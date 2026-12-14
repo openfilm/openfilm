@@ -84,6 +84,7 @@ export function PublishSteps({ sharing, film = false, onAgain }: { sharing: Shar
       }
       if (job.doing === 'reading' && job.files) return <small>{t('publishProgress.reading').replace('{n}', String(job.read ?? 0)).replace('{total}', String(job.files))}</small>;
       if (job.doing === 'asking') return <small>{t('publishProgress.asking')}</small>;
+      if (job.doing === 'checking') return <small>{t('publishProgress.checking')}</small>;
       return null;
     }
     if (step === 'upload') {

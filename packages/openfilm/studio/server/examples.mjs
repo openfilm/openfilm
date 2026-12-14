@@ -194,6 +194,8 @@ export function readExamples(raw) {
       ...(typeof entry.spoken === 'string' && (entry.spoken === 'none' || LANGUAGE.test(entry.spoken)) ? { spoken: entry.spoken } : {}),
       /* the models it was made with, as its author or a reviewer named them */
       ...(modelsOf(entry.models).length ? { models: modelsOf(entry.models) } : {}),
+      /* what it loads from other sites as it plays, as OpenFilm found sharing it: said to whoever makes it their own */
+      ...(networkOf(entry.network).length ? { network: networkOf(entry.network) } : {}),
       ...(contents ? { contents } : {}),
       ...(playback ? { playback } : {}),
       ...(readme ? { readme } : {}),
@@ -233,6 +235,19 @@ function readmeOf(raw) {
 function tagsOf(raw) {
   return Array.isArray(raw) ? [...new Set(raw.filter((t) => typeof t === 'string' && t.trim() && t.trim().length <= 24).map((t) => t.trim()))].slice(0, 8) : [];
 }
+/**
+ * What a film loads from other sites (the film library's web-libraries.mjs names them): each a site, maybe a library's
+ * name and version; up to 30. @param {unknown} raw @returns {{ host: string, name?: string, version?: string }[]}
+ */
+function networkOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 30).flatMap((one) => {
+    const { host, name, version } = one && typeof one === 'object' ? one : {};
+    if (typeof host !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(host)) return [];
+    return [{ host, ...(typeof name === 'string' && name.trim() && name.length <= 80 ? { name: name.trim() } : {}), ...(typeof version === 'string' && /^[\w.+-]{1,40}$/.test(version) ? { version } : {}) }];
+  });
+}
+
 /** The models a film was made with (Claude Opus 5.5, Seedance 2.0…): up to 8, each a line of at most 40 characters. @param {unknown} raw */
 function modelsOf(raw) {
   return Array.isArray(raw) ? [...new Set(raw.filter((m) => typeof m === 'string' && /^[^\p{Cc}\p{Cf}]{1,40}$/u.test(m.trim())).map((m) => m.trim()))].slice(0, 8) : [];

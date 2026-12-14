@@ -259,6 +259,39 @@ test('a film.html Studio cannot read is not shared, and says what is wrong in it
   assert.deepEqual(cloud.calls, []);
 });
 
+test('a film that would not open for one who makes it their own is not shared: the file it asks for, or the page that fails, is named', async (t) => {
+  const { root } = project(t);
+  const none = { files: [], missing: [], failed: [], network: [], partial: [] };
+  /* as Publish shows it, while it is looked at and once it is */
+  assert.deepEqual((await filmShareable(root, null, { state: 'checking' })).check, { state: 'checking' });
+  const lacking = await filmShareable(root, null, { state: 'done', ...none, missing: [{ page: 'scene.html', file: 'art/gone.png' }] });
+  assert.deepEqual([lacking.problem, lacking.file, lacking.detail, lacking.check], ['remix-missing', 'art/gone.png', 'scene.html', { state: 'done', network: [] }]);
+  for (const [found, code, item, detail] of [[{ ...none, missing: [{ page: 'scene.html', file: 'art/gone.png' }] }, 'remix-missing', 'art/gone.png', 'scene.html'], [{ ...none, failed: [{ page: 'scene.html', error: 'it threw' }] }, 'remix-page', 'scene.html', 'it threw']]) {
+    const cloud = sharing();
+    const refused = await done((await startFilmShare(root, request(), { ...how(), fetch: cloud.get, check: async () => found })).job);
+    assert.deepEqual([refused.state, refused.code, refused.item, refused.detail], ['failed', code, item, detail]);
+    assert.deepEqual(cloud.calls, []);
+  }
+});
+
+test('a film that opens for one who makes it their own goes with what its pages load, and says what it needs the network for', async (t) => {
+  const { root } = project(t, { more: { 'art/built.png': 'a picture a page names as it plays' } });
+  const loads = { files: ['art/built.png'], missing: [], failed: [], network: [{ host: 'cdn.jsdelivr.net', name: 'three.js', version: '0.184.0' }], partial: [] };
+  /* what the check keeps in the project, as it found it */
+  mkdirSync(join(root, '.openfilm/cache'), { recursive: true });
+  writeFileSync(join(root, '.openfilm/cache/film-loads.json'), JSON.stringify({ stamp: 'x', deps: [], loads }));
+  const seen = {};
+  const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: sharing(seen).get, check: async () => loads })).job);
+  assert.equal(ended.state, 'done');
+  assert.ok(seen.asked.files.some((f) => f.path === 'art/built.png'));
+  assert.ok(!seen.asked.files.some((f) => f.path.startsWith('.openfilm/cache')));
+  assert.deepEqual(seen.asked.remix, { checked: true, network: loads.network });
+  /* with no check asked (a service of its own), nothing is said of one */
+  const plain = {};
+  await done((await startFilmShare(root, request(), { ...how(), fetch: sharing(plain).get })).job);
+  assert.equal(plain.asked.remix, undefined);
+});
+
 test('a clip named as the film\'s render is written is a clip of it, never its render: it is not shared, rendered over or trashed for one', async (t) => {
   /* the film plays `Rain Night.mp4`, the name its render takes in the folder `Rain Night` */
   const { root } = project(t, { more: { 'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'c0', src: 'Rain Night.mp4', at: 0 }, { id: 'c1', src: 'assets/still.png', at: 2, time: [0, 1] }] }] }), 'Rain Night.mp4': 'the only clip' } });
@@ -636,6 +669,10 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   });
   /* the address it is fetched at is one a fetch takes as a listed film's */
   assert.deepEqual(parseHosted(examples[0].url), { owner: 'mika', name: 'rain-night', manifest: digest });
+  /* what it loads from other sites, as its listing says it: each a site, maybe a library; anything else is not said */
+  const network = [{ host: 'cdn.jsdelivr.net', name: 'three.js', version: '0.184.0' }, { host: 'fonts.googleapis.com', name: 'Google Fonts' }, { host: 'a b' }, { name: 'no host' }, 'x'];
+  assert.deepEqual(readExamples({ version: 1, examples: [{ ...shared, network }] })[0].network, network.slice(0, 2));
+  assert.equal(readExamples({ version: 1, examples: [{ ...shared, network: 'three.js' }] })[0].network, undefined);
 });
 
 test('with its render, a film is shared with what it is played from (made here once), its render said, large files in parts', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {

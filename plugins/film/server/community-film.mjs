@@ -12,6 +12,7 @@ import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { filmPlayback, playbackMade, playbackMaking, probe } from './community-playback.mjs';
 import { filmClosure, folderView } from './closure.mjs';
+import { keptLoads, remixProblem } from './remix-check.mjs';
 import { kindOf, readFilmFile } from '../lib/film-doc.mjs';
 import { cuePlain, readVtt } from '../lib/captions.mjs';
 import { MARKERS_FILE, parseMarkers } from '../markers.mjs';
@@ -313,8 +314,8 @@ export function readmePictures(text) {
 /**
  * A project's files by the part of a shared film each belongs to, in that order: `edit`, then each plugin's that keeps
  * something of it (by its name: the canvas's boards and the files only they show), then `media`. A file the film plays
- * is its edit's, even when a board shows it too, and so are its description (README.md) and the pictures that shows,
- * the film's own render (`<folder>.mp4` beside film.html, as `openfilm film render` writes it), which its page in the
+ * (or one of its pages was seen to load as it plays: remix-check.mjs) is its edit's, even when a board shows it too,
+ * and so are its description (README.md) and the pictures that shows, the film's own render (`<folder>.mp4` beside film.html, as `openfilm film render` writes it), which its page in the
  * Community plays, and what the film library shares of Studio's folder; so are the licences, credits and notices at its
  * top and in each folder that holds a file of its edit or above one, and those folders' READMEs (the fonts' OFL.txt
  * beside them, the LICENSE of code it plays), which go wherever what they speak for goes; what another plugin shares of that folder and
@@ -328,6 +329,9 @@ export async function filmParts(root) {
      folder), without its history or conversations */
   const all = new Map((await projectFiles(root, [])).map((file) => [file.name, file]));
   const played = await filmClosure(folderView(root));
+  /* and what its pages were seen to load as it plays (remix-check.mjs): a name a page builds as it runs, which no
+     reading of its files sees, goes with the film too, or no one who made it their own could open that page */
+  for (const path of await keptLoads(root)) if (all.has(path) && !played.has(path)) played.set(path, /** @type {FilmFile} */ (all.get(path)).size);
   /* its description and the pictures it shows go with its edit, always: its page in the Community reads them there */
   const readme = [...all.keys()].find((name) => README.test(name));
   const described = new Set(readme ? [readme] : []);
@@ -512,11 +516,16 @@ async function unreadable(root) {
  * `no-film`, there is no film.html or it plays nothing; `unreadable`, Studio cannot read its film.html, what is wrong
  * in `detail`; `render-name`, a clip has the name its render is written to, named in `file`; `too-big` or `too-many`,
  * the edit alone is more than a shared film may be; `secret`, a file of the edit holds what looks like a key, named in
- * `file`). `parts`: each that holds
- * something, in its order, the edit always first. `left`: files that cannot go.
+ * `file`; `remix-missing`, the film or a page of it asks for a file that is not there, named in `file`, the page in
+ * `detail`; `remix-page`, a page that cannot be opened as the film plays it, named in `file`, why in `detail`). `parts`:
+ * each that holds something, in its order, the edit always first. `left`: files that cannot go. `check`: whether it
+ * opens for one who makes it their own, as remix-check.mjs found (remixCheckState): `checking` while it looks, then
+ * what the film loads from other sites (`network`).
  * @param {string} root
+ * @param {number | null | undefined} [seconds]
+ * @param {ReturnType<typeof import('./remix-check.mjs').remixCheckState>} [check]
  */
-export async function filmShareable(root, /** @type {number | null | undefined} */ seconds = null) {
+export async function filmShareable(root, seconds = null, check = null) {
   const found = await filmParts(root);
   const { parts: byPart, left } = found;
   const parts = { edit: byPart.edit ?? [] };
@@ -538,8 +547,11 @@ export async function filmShareable(root, /** @type {number | null | undefined} 
   const chapters = length ? await filmChapters(root, length).catch(() => []) : [];
   /* what its subtitles say (filmSubtitles), for Publish to tell the language its words are in */
   const subtitles = await filmSubtitles(root, Object.values(byPart).flat()).catch(() => '');
-  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string, owner?: string, at?: string, changed: boolean } | null, chapters: { title: string, from: number, to: number }[], subtitles?: string, duration?: number, problem?: string, file?: string, detail?: string }} */
-  const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters, ...(subtitles ? { subtitles } : {}), ...(length ? { duration: length } : {}) };
+  /* whether it opens for one who makes it their own: still looking, or what it loads from other sites */
+  const checked = check?.state === 'checking' ? { state: /** @type {const} */ ('checking') }
+    : check?.state === 'done' ? { state: /** @type {const} */ ('done'), network: check.network } : null;
+  /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string, owner?: string, at?: string, changed: boolean } | null, chapters: { title: string, from: number, to: number }[], subtitles?: string, duration?: number, check?: { state: 'checking' } | { state: 'done', network: import('./remix-check.mjs').WebLibrary[] }, problem?: string, file?: string, detail?: string }} */
+  const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters, ...(subtitles ? { subtitles } : {}), ...(length ? { duration: length } : {}), ...(checked ? { check: checked } : {}) };
   /* a film.html alone plays nothing: what it plays is what is shared */
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.openfilm/')).length < 2) return { ...out, problem: 'no-film' };
   /* a film.html Studio cannot read opens for no one who makes it their own: said with what is wrong in it */
@@ -552,6 +564,9 @@ export async function filmShareable(root, /** @type {number | null | undefined} 
      the film would not play, so it is said before anything is sent, with the file */
   const played = left.find((file) => file.part === 'edit');
   if (played) return { ...out, problem: `left-${played.why}`, file: played.path };
+  /* a file the film asks for that is not there, or a page that does not open: no one who made it their own could open it */
+  const unopened = check?.state === 'done' ? remixProblem(check) : null;
+  if (unopened) return { ...out, problem: unopened.code, file: unopened.item, detail: unopened.detail };
   if (edit.bytes - (made?.size ?? 0) > FILM_LIMITS.bytes || (made?.size ?? 0) > FILM_LIMITS.renderBytes) return { ...out, problem: 'too-big' };
   if (edit.files > FILM_LIMITS.files) return { ...out, problem: 'too-many' };
   const secret = await secretIn(parts.edit);
@@ -702,17 +717,21 @@ export async function prepareFilmPlayback(root) {
  * gives the film's poster (a picture's file, or its bytes); `how.duration` its length in milliseconds, asked before
  * anything is read (null: it could not be learnt, and nothing is sent). `how.render`, when the film has no render that
  * is current: its render made first, as part of the share (the person need not wait on the page for it; River,
- * 2026-12-06: upload in the background), told how far it is and stopped with the share.
+ * 2026-12-06: upload in the background), told how far it is and stopped with the share. `how.check`: whether it opens
+ * for one who makes it their own (remix-check.mjs checkFilm), asked first: a file it asks for that is not there, or a
+ * page that does not open, stops it; what its pages load goes with its edit, and what it loads from other sites is said
+ * with it (`remix`).
  * @param {string} root the project's folder @param {unknown} raw what the editor asked (readFilmRequest)
  * @param {Options & { poster: () => Promise<{ file: string } | { bytes: Uint8Array } | null>, duration: () => Promise<number | null> | number | null,
- *   render?: (progress: (share: number) => void, signal: AbortSignal) => Promise<void> }} how
+ *   render?: (progress: (share: number) => void, signal: AbortSignal) => Promise<void>,
+ *   check?: () => Promise<import('./remix-check.mjs').FilmLoads> }} how
  * @returns {Promise<{ job: string }>}
  */
-export async function startFilmShare(root, raw, { fetch: get = fetch, poster, duration, render }) {
+export async function startFilmShare(root, raw, { fetch: get = fetch, poster, duration, render, check }) {
   const key = await accountKey();
   if (!key) throw signInFirst();
   const asked = readFilmRequest(raw);
-  const { id, job, signal, get: send } = newJob('film', asked.title, () => startFilmShare(root, raw, { fetch: get, poster, duration, ...(render ? { render } : {}) }), get);
+  const { id, job, signal, get: send } = newJob('film', asked.title, () => startFilmShare(root, raw, { fetch: get, poster, duration, ...(render ? { render } : {}), ...(check ? { check } : {}) }), get);
   /* its poster as a JPEG small enough to be one: a cover the person chose may be any picture */
   const posterJpeg = async () => {
     const picture = await unlessCancelled(poster(), signal);
@@ -722,6 +741,18 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     return jpeg;
   };
   void (async () => {
+    /* whether it opens for one who makes it their own, first: what its pages load is then part of its edit (filmParts),
+       compared with its listing below as the rest is; begun as Publish opened, so seldom waited on here */
+    /** @type {import('./remix-check.mjs').FilmLoads | null} */
+    let loads = null;
+    if (check) {
+      job.doing = 'checking';
+      loads = await unlessCancelled(check(), signal);
+      goOn(signal);
+      delete job.doing;
+      const unopened = remixProblem(loads);
+      if (unopened) throw new HttpError(422, unopened.message, { code: unopened.code, item: unopened.item, detail: unopened.detail });
+    }
     /* shared before as this film, and the Community lists it with the parts chosen and every file of them as they are
        here, byte for byte (its render aside, which is the film they play): what is written of it alone goes, with its
        poster, its video, files and what it is played from kept as listed; nothing is rendered, cut or uploaded again
@@ -819,7 +850,10 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     const held = order.filter((part) => part === 'edit' || parts[part]?.length);
     /* its chapters: as the editor named them, else as its markers or its picture track give them */
     const chapters = (asked.chapters ?? await filmChapters(root, durationMs / 1000).catch(() => [])).filter((c) => c.to <= durationMs / 1000 + 1);
-    const body = { ...asked, ...(chapters.length ? { chapters } : {}), parts: held, agreed: true, durationMs, poster: posterFile, files, ...(rendered ? { render: rendered.name } : {}), ...(playback ? { playback } : {}), multipart: true };
+    /* opened as one who makes it their own will open it, every file its pages load among its files: said, with what it
+       loads from other sites, so the Community can tell what was checked and say what it needs the network for */
+    const remix = loads ? { checked: true, network: loads.network } : null;
+    const body = { ...asked, ...(chapters.length ? { chapters } : {}), parts: held, agreed: true, durationMs, poster: posterFile, files, ...(rendered ? { render: rendered.name } : {}), ...(playback ? { playback } : {}), ...(remix ? { remix } : {}), multipart: true };
     job.doing = 'asking';
     const made = await ask('POST', '/v1/community/films', { key, body, fetch: send, timeoutMs: 120_000 });
     job.submission = made.submission;

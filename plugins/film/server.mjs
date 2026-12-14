@@ -76,6 +76,7 @@ import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
+import { checkFilm, remixCheckState } from './server/remix-check.mjs';
 
 export { history } from './history.mjs';
 export { watch } from './watch.mjs';
@@ -594,10 +595,14 @@ export default (studio) => {
       const parts = (url.searchParams.get('parts') ?? 'edit').split(',').filter(Boolean);
       return { same: film ? await sameAsListed(project.path, film, parts, { timeoutMs: 8000 }).catch(() => false) : false };
     },
+    /* what of the project would go, and whether it opens for one who makes it their own: looked at from here on, as
+       the person writes (remix-check.mjs), and said as it is now (`check`); Publish reads this again until it is done */
     'GET /projects/:project/community': async ({ params }) => {
       const project = await projectById(params.project);
-      await studio.project(params.project);
-      const shareable = await filmShareable(project.path, project.duration);
+      const folder = studio.folderOf(await studio.project(params.project));
+      /* a check kept from before answers at once: said now, not on the next read */
+      await Promise.race([checkFilm(project.path, folder).catch(() => {}), new Promise((done) => setTimeout(done, 400))]);
+      const shareable = await filmShareable(project.path, project.duration, remixCheckState(project.path));
       return { ...shareable, title: project.name, exported: await exportedVideos(project.path, exports.list(project.id)) };
     },
     /* the film's render made for the Community (Publish's Content step): a video export into the project's own folder
@@ -686,7 +691,7 @@ export default (studio) => {
         const drawn = (await projectById(project.id)).duration;
         return drawn != null ? drawn * 1000 : null;
       };
-      return await startFilmShare(project.path, asked, { poster: picture, duration, ...(makeRender === true ? { render } : {}) });
+      return await startFilmShare(project.path, asked, { poster: picture, duration, check: () => checkFilm(project.path, folder), ...(makeRender === true ? { render } : {}) });
     },
     /* the project's own cover made of the film at a moment (`ms`) */
     'POST /projects/:project/cover/frame': async ({ req, params }) => {

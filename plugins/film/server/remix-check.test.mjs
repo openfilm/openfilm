@@ -1,0 +1,109 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { startStudio } from 'openfilm/server';
+import { filmHtml } from '../lib/film-doc.mjs';
+import { filmParts } from './community-film.mjs';
+import { loadMoments } from './pageframes.mjs';
+import { LOADS_FILE, remixProblem } from './remix-check.mjs';
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+test('a page is drawn to learn what it loads at its first moment, every 2 s through what the film plays of it, and its last; 40 at most', () => {
+  assert.deepEqual(loadMoments([[0, 5]], 10), [0, 2, 4, 5]);
+  /* two clips of it: each span's own moments, once each */
+  assert.deepEqual(loadMoments([[0, 2], [1, 3]], 10), [0, 1, 2, 3]);
+  /* past its end: its last frame */
+  assert.deepEqual(loadMoments([[8, 20]], 10), [8, 9.999]);
+  /* to its end; with none, a while on */
+  assert.deepEqual(loadMoments([[0, null]], 3), [0, 2, 2.999]);
+  assert.ok(loadMoments([[0, null]], null).length > 1);
+  const long = loadMoments([[0, 600]], 600);
+  assert.equal(long.length, 40);
+  assert.deepEqual([long[0], long.at(-1)], [0, 600 - 0.001]);
+});
+
+test('what stops a film being shared, as one who makes it their own would meet it: a file it asks for that is not there, else a page that does not open', () => {
+  const none = { files: [], missing: [], failed: [], network: [], partial: [] };
+  assert.equal(remixProblem(none), null);
+  assert.deepEqual(remixProblem({ ...none, missing: [{ page: 'scene.html', file: 'art/gone.png' }] }), {
+    code: 'remix-missing', item: 'art/gone.png', detail: 'scene.html',
+    message: 'scene.html asks for art/gone.png, which is not in the project. Put it back, or take it out of the film, then share it.',
+  });
+  assert.match(remixProblem({ ...none, missing: [{ page: 'film.html', file: 'a.mp4' }] }).message, /^The film asks for a\.mp4/);
+  assert.deepEqual(remixProblem({ ...none, failed: [{ page: 'scene.html', error: 'it threw' }] }), {
+    code: 'remix-page', item: 'scene.html', detail: 'it threw', message: 'scene.html could not be opened as the film plays it: it threw',
+  });
+});
+
+/* ── a film's pages opened as one who makes it their own would open them ─────────── */
+
+let studio, scratch;
+before(async () => {
+  scratch = mkdtempSync(join(tmpdir(), 'of-remix-check-'));
+  process.env.OPENFILM_HOME = join(scratch, 'home');
+  process.env.OPENFILM_LIBRARY = join(scratch, 'library');
+  process.env.OPENFILM_TRASH_DIR = join(scratch, 'trash');
+  mkdirSync(process.env.OPENFILM_TRASH_DIR);
+  studio = await startStudio({ port: 0, openBrowser: () => {} });
+});
+after(() => studio.close());
+
+const api = (path, { method = 'GET', body } = {}) => fetch(`${studio.origin}${path}`, {
+  method,
+  headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});
+/** A project of `files`, its film one page clip of scene.html played for 4 s. */
+async function projectOf(name, files) {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, name) } })).json();
+  const all = { 'film.html': filmHtml({ tracks: [{ clips: [{ id: 'p', src: 'scene.html', at: 0, time: [0, 4] }] }] }), ...files };
+  for (const [path, body] of Object.entries(all)) {
+    mkdirSync(dirname(join(project.path, path)), { recursive: true });
+    writeFileSync(join(project.path, path), body);
+  }
+  return project;
+}
+/** What Publish reads of it, read again (as Publish does) until it has looked whether it opens. */
+async function checked(project) {
+  for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) {
+    const res = await api(`/api/plugins/film/projects/${encodeURIComponent(project.id)}/community`);
+    assert.equal(res.status, 200);
+    const read = await res.json();
+    if (read.check?.state === 'done') return read;
+  }
+  assert.fail('never checked');
+}
+/* a picture whose name the page builds as it plays, in a way no reading of its files sees; and a site of its own */
+const scene = (names) => `<!doctype html><body style="margin:0;background:#123"><img id="i" style="width:100%"><script>
+  const names = ${JSON.stringify(names)};
+  fetch('https://lib.invalid/x.json').catch(() => {});
+  window.film = { duration: 4, frame(t) { document.getElementById('i').src = ['art', names[t < 2 ? 0 : 1] + '.png'].join('/'); } };
+</script></body>`;
+
+test('a picture a page names as it plays goes with the film\'s edit, and what it loads from other sites is said by name', async () => {
+  const project = await projectOf('Built', { 'scene.html': scene(['a', 'b']), 'art/a.png': PNG, 'art/b.png': PNG, 'art/unused.png': PNG });
+  /* read statically, the pictures are the rest of its media */
+  assert.ok(!(await filmParts(project.path)).parts.edit.some((f) => f.name.startsWith('art/')));
+  const read = await checked(project);
+  assert.equal(read.problem, undefined);
+  assert.deepEqual(read.check, { state: 'done', network: [{ host: 'lib.invalid' }] });
+  /* once seen, each picture it showed is its edit's; one it never shows is not */
+  const edit = (await filmParts(project.path)).parts.edit.map((f) => f.name);
+  assert.ok(edit.includes('art/a.png') && edit.includes('art/b.png'), edit.join(', '));
+  assert.ok(!edit.includes('art/unused.png'));
+  assert.ok(!edit.includes(LOADS_FILE));
+});
+
+test('a picture a page asks for that is not in the project stops the film being shared, naming it and the page', async () => {
+  const project = await projectOf('Gone', { 'scene.html': scene(['a', 'gone']), 'art/a.png': PNG });
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file, read.detail], ['remix-missing', 'art/gone.png', 'scene.html']);
+  /* put back: seen again, it may go */
+  writeFileSync(join(project.path, 'art/gone.png'), PNG);
+  await api(`/api/plugins/film/projects/${encodeURIComponent(project.id)}/community`);
+  const again = await checked(project);
+  assert.equal(again.problem, undefined);
+});

@@ -29,6 +29,7 @@ import { usePlugins } from '@/lib/plugins';
 import { sourcesApi, type ExampleKept } from '@/lib/project-sources';
 import { workUrl } from '@/lib/work-links';
 import { filmEntry, filmReadmeNow, filmSort, lengthOf, readFilmReadme, spokenName, timeOf, useFilmKind, type FilmChapter, type FilmExample, type FilmFrames, type FilmReadmeRead } from '@/lib/film-pages';
+import { librariesSaid } from '@/lib/web-libraries';
 import { collectionFor, entryOfFilm, nextIn, playCollection, useCollections, usePlaying } from '@/lib/film-collections';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { FilePreview, previewTag, previewerOf } from '../surfaces';
@@ -548,6 +549,12 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
                   ? <span key={m} className={styles.model} data-film-model={m}><ModelMark name={m} size={14} />{m}</span>
                   : <button key={m} type="button" className={styles.model} title={t('film.madeWithFind').replace('{model}', m)} data-film-model={m}
                     onClick={() => { askFilmsMadeWith(m); showPluginsLine('examples'); }}><ModelMark name={m} size={14} />{m}</button>))}
+              </p>
+            ) : null}
+            {/* what it loads from other sites as it plays, so whoever makes it their own knows what the network is for */}
+            {film.network?.length ? (
+              <p className={styles.network} data-film-network="">
+                {t('film.remixNetwork').replace('{libs}', () => librariesSaid(film.network ?? [], { lib: t('filmPublish.networkLib'), site: t('filmPublish.networkSite') }, language))}
               </p>
             ) : null}
             {/* the article it was written up in: in sight folded or not, the one way on from the box (lib/film-readme) */}
