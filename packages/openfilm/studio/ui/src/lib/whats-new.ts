@@ -3,7 +3,7 @@
  * all does not compile), grouped as new, improved and fixed. Only this release's: the dialog tells what the version now
  * running brings, and the changelog on GitHub keeps every release's.
  *
- * Written when a release is made (the "Version packages" pull request), in place of the release before's: the
+ * Written when a release is made (the release pull request), in place of the release before's: the
  * changesets say everything that changed, for the changelog; these say every change a person would notice, in their
  * words, one line each (at most 24). A version without them fails the tests (whats-new.test.ts), so that pull request
  * cannot be merged until they are written.
