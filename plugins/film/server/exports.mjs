@@ -95,7 +95,7 @@ import { STUDIO_SHUTDOWN } from '../lib/render-resume.mjs';
 import { OutputFolderError, prepareOutputFolder } from './output-access.mjs';
 import { openExportFolder } from './export-folder.mjs';
 import { externalDestination, requireDestination, observeStage, discardStage, queuedVolume, requireQueuedVolume, observeDraftStage, isOriginalDraftStage, discardEmptyDraftStage } from './export-volume.mjs';
-import { publishFile, publishFolder, removePublishedFile, renameSafely } from './export-publish.mjs';
+import { isCompanion, nameRetries, publishFile, publishFolder, removePublishedFile, renameSafely } from './export-publish.mjs';
 export { renameSafely } from './export-publish.mjs';
 import { recoverMoviePairs } from './movie-pair.mjs';
 import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
@@ -504,6 +504,7 @@ const partialOf = (out, id) => { const ext = extname(out); return join(dirname(o
 async function publishAvailableFile(part, name, signal) {
   const dir = dirname(part);
   const ext = extname(part);
+  const another = nameRetries();
   for (;;) {
     signal.throwIfAborted();
     const out = freeFile(dir, name, ext);
@@ -511,7 +512,7 @@ async function publishAvailableFile(part, name, signal) {
       await publishFile(part, out, signal);
       return out;
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST') throw e;
+      if (!another(e)) throw e;
     }
   }
 }
@@ -833,7 +834,9 @@ export async function projectFiles(root, parts, skip, active = FILM_FILE) {
   const walk = async (/** @type {string} */ dir, /** @type {string} */ rel) => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     if (entries.some((entry) => entry.name === TOOL_DIR && entry.isDirectory())) state.add(rel);
-    const sorted = entries.filter((entry) => !NOT_THE_PROJECT.has(entry.name) && entry.name !== TOOL_DIR && join(dir, entry.name) !== skip)
+    const names = new Set(entries.map((entry) => entry.name));
+    const sorted = entries.filter((entry) => !NOT_THE_PROJECT.has(entry.name) && entry.name !== TOOL_DIR && join(dir, entry.name) !== skip
+      && !isCompanion(entry.name, names))
       .sort((a, b) => a.name.localeCompare(b.name));
     // Overlap metadata reads on Windows and macOS, then visit each batch in directory order.
     const batchSize = process.platform === 'win32' ? 8 : process.platform === 'darwin' ? 12 : 1;
@@ -2040,6 +2043,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   async function saveMovie(job, dir, parts, signal) {
     phase(job, 'saving');
     const name = baseName(job.name, job.ask);
+    const another = nameRetries();
     for (let n = 1; ; n++) {
       signal.throwIfAborted();
       const stem = join(dir, n === 1 ? name : `${name} ${n}`);
@@ -2058,7 +2062,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         return;
       } catch (e) {
         for (const { file, proof } of placed) await removePublishedFile(file, proof);
-        if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST') throw e;
+        if (!another(e)) throw e;
       }
     }
   }
@@ -3903,9 +3907,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         if (moved) ownsStage = false;
       } : undefined)) return false;
       await requireDestination(destination);
-      const media = existsSync(join(final, 'media')) ? (await readdir(join(final, 'media'))).sort().map((n) => join(final, 'media', n)) : [];
+      const namesIn = async (/** @type {string} */ folder) => {
+        const names = await readdir(folder), all = new Set(names);
+        return names.filter((n) => !isCompanion(n, all));
+      };
+      const media = existsSync(join(final, 'media')) ? (await namesIn(join(final, 'media'))).sort().map((n) => join(final, 'media', n)) : [];
       const first = app ? 'draft_info.json' : fcp ? '.fcpxml' : otio ? '.otio' : '.xml';
-      const top = (await readdir(final)).filter((n) => n !== 'media').sort((a, b) => Number(!a.endsWith(first)) - Number(!b.endsWith(first)) || a.localeCompare(b));
+      const top = (await namesIn(final)).filter((n) => n !== 'media').sort((a, b) => Number(!a.endsWith(first)) - Number(!b.endsWith(first)) || a.localeCompare(b));
       /* the XML (the draft) first: "Show in Finder" shows the first */
       const outputs = [...top.map((n) => join(final, n)), ...media];
       update(job, { out: outputs[0], outputs });
@@ -4007,10 +4015,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       });
       await mkdir(staging, { recursive: true });
       phase(job, 'saving');
+      const another = nameRetries();
       for (;;) {
         signal.throwIfAborted();
         const final = freeFile(dir, title, '');
-        if (!await publishFolder(staging, final, signal)) continue;
+        try { if (!await publishFolder(staging, final, signal)) continue; }
+        catch (e) { if (another(e)) continue; throw e; }
         update(job, { out: final, outputs: [final], bytes });
         break;
       }

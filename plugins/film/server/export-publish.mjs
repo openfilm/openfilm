@@ -21,19 +21,45 @@ function run(argv) {
 const codeOf = (error) => /** @type {NodeJS.ErrnoException} */ (error)?.code ?? '';
 /** @param {string} path */
 const identity = (path) => lstat(path, { bigint: true });
-/** @param {import('node:fs').BigIntStats} now @param {import('node:fs').BigIntStats} was */
-const sameEntry = (now, was) => now.dev === was.dev && now.ino === was.ino && now.birthtimeNs === was.birthtimeNs;
+/** A Mac numbers a file on exFAT or FAT by its first cluster, and by a negative placeholder until it has one. macOS 26
+ * settles the number as the file is written; on macOS 27.2 a written file was seen to keep the placeholder until it was
+ * closed. So a placeholder read before is the same file's as the number there now when its creation time and size are.
+ * @param {import('node:fs').BigIntStats} now @param {import('node:fs').BigIntStats} was */
+const sameEntry = (now, was) => now.dev === was.dev && now.birthtimeNs === was.birthtimeNs
+  && (now.ino === was.ino || was.ino < 0n && now.ino > 0n && now.isFile() && now.size === was.size);
 /** @param {string} path @param {import('node:fs').BigIntStats} was */
 async function stillOwned(path, was) {
   const now = await identity(path).catch(() => null);
   return now && sameEntry(now, was);
 }
-const cannotLink = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EACCES', 'EPERM', 'EMLINK', 'EXDEV']);
+/* EISDIR: what Node calls Windows' ERROR_INVALID_FUNCTION, its answer on a drive with no hard links (exFAT, FAT) */
+const cannotLink = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EACCES', 'EPERM', 'EMLINK', 'EXDEV', 'EISDIR']);
+const cannotFlush = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL']);
 const entryDocument = /^(film\.html|draft_(content|info|meta_info)\.json)$|\.(fcpxml|xml|otio)$/i;
 class ChangedFolder extends Error {}
 
-/** Record the identity from the still-open descriptor after the write. An empty exFAT file gets a
- * different inode when it allocates its first cluster. Another process can replace the pathname at any time.
+/** A Mac's own `._name` beside `name`: where it keeps a file's extended attributes on a volume with no place for them
+ * (exFAT, FAT, some shares). It writes one beside each copy as well, over any that was copied there: never the export's.
+ * @param {string} name @param {Set<string>} beside the names in its folder */
+export const isCompanion = (name, beside) => process.platform === 'darwin' && name.startsWith('._') && beside.has(name.slice(2));
+
+/** What was written under the export's own name is not there any more: something else took the name, or moved it, meanwhile.
+ * Not EEXIST (a name in use before anything was written): here a whole copy of the export may be left on the drive. */
+class ReplacedExport extends Error {
+  code = 'EXPORT_REPLACED';
+  /** @param {string} path */
+  constructor(path) { super(`The export changed while it was being saved: ${path}. Check that folder, then export again.`); }
+}
+
+/** Whether to try the next name after an export could not be placed. A name in use costs nothing to pass over. A lost
+ * copy is as big as the export, so there is one more and no third: a drive on which it happens every time would fill up. */
+export function nameRetries() {
+  let lost = 0;
+  return (/** @type {unknown} */ error) => codeOf(error) === 'EEXIST' || codeOf(error) === 'EXPORT_REPLACED' && ++lost < 2;
+}
+
+/** Record the identity from the still-open descriptor after the write (see `sameEntry` for a file whose number is not
+ * settled by then). Another process can replace the pathname at any time.
  * @param {string} dest @param {number | undefined} mode
  * @param {(proof: import('node:fs').BigIntStats) => void} claimed
  * @param {(fd: import('node:fs/promises').FileHandle) => Promise<void>} fill */
@@ -50,7 +76,7 @@ async function writeClaimed(dest, mode, claimed, fill) {
 /** Copy into a new file descriptor. Never reopen or rename over the destination while filling it.
  * @param {string} src @param {string} dest @param {AbortSignal} signal
  * @param {(proof: import('node:fs').BigIntStats) => void} claimed
- * @param {() => Promise<void>} [start] */
+ * @param {() => Promise<void>} [start] for a file delivered by itself: run once its name is claimed */
 async function copyExclusive(src, dest, signal, claimed, start) {
   const reader = await open(src, 'r');
   try {
@@ -66,6 +92,11 @@ async function copyExclusive(src, dest, signal, claimed, start) {
           if (!bytesWritten) throw new Error('The export folder stopped accepting data.');
           pos += bytesWritten;
         }
+      }
+      /* still a placeholder: none of it is on the drive yet. Flushed, the number is the file's own, and what the drive
+         refuses is an error now, before the staged file goes. (A folder's files, thousands at times, are not: too slow.) */
+      if (start && (await writer.stat({ bigint: true })).ino < 0n) {
+        await writer.sync().catch((error) => { if (!cannotFlush.has(codeOf(error))) throw error; });
       }
     });
   } finally { await reader.close(); }
@@ -96,7 +127,7 @@ export async function publishFile(src, dest, signal) {
         (notice) => notice.writeFile(`The export of ${basename(dest)} has not finished. If the app was interrupted, export again before using this file.\n`));
     });
     signal.throwIfAborted();
-    if (!proof || !await stillOwned(dest, proof)) throw Object.assign(new Error('The export name changed during delivery.'), { code: 'EEXIST' });
+    if (!proof || !await stillOwned(dest, proof)) throw new ReplacedExport(dest);
     return proof;
   } catch (error) {
     if (proof) await removePublishedFile(dest, proof);
@@ -160,9 +191,10 @@ async function undoLocalFolder(root, owned) {
  * Filesystems that lack an exclusive directory rename receive the complete staged tree under
  * an exclusively created directory. A visible notice survives a process/power loss. Editor
  * documents arrive after media. Cleanup only removes this operation's identified entries.
+ * False when the name is in use; a folder that changed while it was being filled is an error (ReplacedExport).
  * @param {string} from @param {string} to @param {AbortSignal} signal @param {RememberFolder} [remember]
  */
-async function publishOnMount(from, to, signal, remember) {
+export async function publishOnMount(from, to, signal, remember) {
   try { await mkdir(to); } catch (e) { if (codeOf(e) === 'EEXIST') return false; throw e; }
   const root = await identity(to);
   /** @type {Map<string, import('node:fs').BigIntStats>} */
@@ -198,7 +230,10 @@ async function publishOnMount(from, to, signal, remember) {
   const documents = [];
   /** @param {string} src @param {string} dest */
   async function copyTree(src, dest) {
-    for (const e of await readdir(src, { withFileTypes: true })) {
+    const entries = await readdir(src, { withFileTypes: true });
+    const names = new Set(entries.map((e) => e.name));
+    for (const e of entries) {
+      if (isCompanion(e.name, names)) continue;
       const child = join(src, e.name), out = join(dest, e.name);
       await check(out);
       if (e.isDirectory()) {
@@ -232,7 +267,7 @@ async function publishOnMount(from, to, signal, remember) {
       if (proof.isDirectory()) await rmdir(path).catch(() => {});
       else await unlink(path).catch(() => {});
     }
-    if (error instanceof ChangedFolder || codeOf(error) === 'EEXIST') return false;
+    if (error instanceof ChangedFolder || codeOf(error) === 'EEXIST') throw new ReplacedExport(to);
     throw error;
   }
 }
