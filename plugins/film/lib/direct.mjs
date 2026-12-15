@@ -542,7 +542,8 @@ export async function straight(plan, file, { size, rate, ground, format, picture
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal);
     try {
-      await encodeGraph([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file],
+      await encodeGraph([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate),
+        ...format.video, '-map_metadata', '-1', '-map_chapters', '-1', file],
         { signal, timeoutMs: encoderTimeoutMs, onFrames }).finally(release);
       const frames = await framesIn(file, signal);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames read straight from the footage, ${plan.frames} wanted`);
