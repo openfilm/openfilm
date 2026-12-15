@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { waitForHeadlessInstallation } from 'openfilm/browser';
 
-test('an export at Studio ready waits for the first Mac browser probe, but not its cleanup', { timeout: 10000 }, async (t) => {
+test('an export at Studio ready waits for the first browser probe, but not its cleanup', { timeout: 10000 }, async (t) => {
   const entry = new URL('./studio-process.mjs', import.meta.url).href;
   const launch = Promise.withResolvers();
   const cleanup = Promise.withResolvers();
@@ -62,7 +62,8 @@ test('an export at Studio ready waits for the first Mac browser probe, but not i
   const duringCleanup = [...results];
   cleanup.resolve();
   await utility;
-  const mac = process.platform === 'darwin';
-  assert.deepEqual(duringProbe, mac ? ['AbortError'] : ['ready', 'second']);
-  assert.deepEqual(duringCleanup, mac ? ['AbortError', 'ready'] : ['ready', 'second']);
+  /* Studio starts the gate on a Mac and on Windows (studio-process.mjs); Linux has none. */
+  const gated = process.platform === 'darwin' || process.platform === 'win32';
+  assert.deepEqual(duringProbe, gated ? ['AbortError'] : ['ready', 'second']);
+  assert.deepEqual(duringCleanup, gated ? ['AbortError', 'ready'] : ['ready', 'second']);
 });
