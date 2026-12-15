@@ -4702,7 +4702,9 @@ export const Timeline = React.memo(function Timeline({
     if (!lead?.clipId) return;
     const ids = [lead.clipId, ...linkedIds(modelRef.current, [lead.clipId]).filter((id) => id !== lead.clipId)];
     const plan = planRippleTrimTo(modelRef.current, ids, edge, atMs, switchesOf(prefsRef.current));
-    void runPlan(plan, `history.stepRippleTrimmed|${lead.clipId}`).then((done) => { if (done && edge === 'start') onSeek(lead.startMs); });
+    const start = plan?.placed.get(lead.clipId)?.startMs;
+    /* after a head trim the playhead goes to where the clip starts now: a cue's start moves with its words */
+    void runPlan(plan, `history.stepRippleTrimmed|${lead.clipId}`).then((done) => { if (done && edge === 'start') onSeek(start ?? lead.startMs); });
   }, [tracks, mainDoc, runPlan, onSeek]);
 
   /** Link clips (one `data-link`), or unlink them. */

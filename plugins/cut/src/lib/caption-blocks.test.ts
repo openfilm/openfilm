@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt, writeVtt } from '@openfilm/film/page';
+import { planRippleTrimTo, readVtt, writeVtt } from '@openfilm/film/page';
 import type { Op } from '@openfilm/film/page';
 import { withIds, type Vtt } from '@openfilm/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, withCueBlocks } from './caption-blocks.ts';
@@ -25,6 +25,15 @@ test('a caption track\'s cues are blocks of its row, known by their file and id'
   ]);
   assert.deepEqual(cueOf(id(A, 'c2')), { src: A, id: 'c2' });
   assert.equal(cueOf('v'), null);
+});
+
+test('a cue trimmed at its head starts where it was cut, and the cue after it stays on its words', () => {
+  const cue = (id: string, start: number, end: number) => ({ id, startMs: start, endMs: end, inMs: 0, speed: 1, sourceMs: Infinity, still: true, cue: true });
+  const model = [{ index: 0, captions: true, clips: [cue(id(A, 'c1'), 1000, 2000), cue(id(A, 'c2'), 2000, 3000)] }];
+  const plan = planRippleTrimTo(model, [id(A, 'c1')], 'start', 1500)!;
+  const edit = cueEditOf(film, plan.ops, vttOf)!;
+  const next = edit.files.find((f) => f.src === A)!.next;
+  assert.deepEqual(next.cues.map((c) => [c.id, c.start, c.end]), [['c1', 1.5, 2], ['c2', 2, 3]]);
 });
 
 test('an edit\'s operations on cues leave film.html alone and become the files\' new times, words with them', () => {
