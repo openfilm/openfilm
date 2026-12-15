@@ -773,6 +773,7 @@
     "destinationAccess": {
       "notDirectory": "An item in the export path cannot be opened as a folder. Choose another folder and export again.",
       "denied": "OpenFilm can’t write to this export folder. Choose a writable folder, or check Files and Folders in macOS System Settings, then export again.",
+      "deniedWindows": "Windows won’t let OpenFilm write in this folder: a system folder such as C:\\Users is for administrators only. Choose the Desktop, Videos or a folder of your own, then export again.",
       "readOnly": "This export location is read-only. Choose a writable disk or folder, then export again."
     },
     "diskFull": "The disk is full. Free up some space, then export again.",

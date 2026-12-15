@@ -768,6 +768,7 @@
     "destinationAccess": {
       "notDirectory": "Un elemento de la ruta de exportación no se puede abrir como carpeta. Elige otra carpeta y vuelve a exportar.",
       "denied": "OpenFilm no puede escribir en esta carpeta de exportación. Elige otra carpeta o revisa Archivos y carpetas en los ajustes de macOS y vuelve a exportar.",
+      "deniedWindows": "Windows no permite escribir en esta carpeta: una carpeta del sistema como C:\\Users es solo para administradores. Elige el Escritorio, Vídeos o una carpeta tuya y vuelve a exportar.",
       "readOnly": "La ubicación de exportación es de solo lectura. Elige un disco o carpeta con acceso de escritura y vuelve a exportar."
     },
     "diskFull": "El disco está lleno. Libera espacio y vuelve a exportar.",

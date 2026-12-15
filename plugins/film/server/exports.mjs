@@ -522,7 +522,7 @@ const tidy = (path) => rm(path, { recursive: true, force: true, maxRetries: 5, r
 
 /* what an export makes on its way, each named with the process making it: a half-made file or draft beside the made
    ones, a project's export scratch, a render's parts, a seek copy being written (src/seekable.mjs) */
-const LEFT = {
+export const LEFT = {
   output: /^\..+\.partial-(\d+)-[0-9a-f]+/,
   scratch: /^(?:clip|burn|nle)-(\d+)-[0-9a-f]+$/,
   parts: /^\.parts-(\d+)$/,
