@@ -12,13 +12,14 @@
  *   its uid, OpenFilm's own first, then the project's, the person's, those installed (openfilm/skills catalogueOrder),
  *   every one in full; the person's skills folder, where a skill they ask for goes (openfilm/skills mineLine: theirs in
  *   every project, not the project's `skills/`); the connectors usable, on and
- *   signed in; and for Pi, which reads no file of the project by itself, the project's own instructions (its AGENTS.md,
- *   else CLAUDE.md, as Pi would read them). Nothing that is off: a plugin, a skill or a connector the person turned off
- *   is never named, as they do not want it used.
+ *   signed in; the project's media linked in where it is kept with no file in assets/ (linkedMedia); and for Pi, which
+ *   reads no file of the project by itself, the project's own instructions (its AGENTS.md, else CLAUDE.md, as Pi would
+ *   read them). Nothing that is off: a plugin, a skill or a connector the person turned off is never named, as they do
+ *   not want it used.
  *
  *   A note (`<openfilm_context_note>`), with the next message after something changed: the skills given since and
- *   those changed (each in full), the connectors, the folder, the instructions. One turned off is not named: it is no
- *   longer given, and no command reads it.
+ *   those changed (each in full), the connectors, the folder, the linked media, the instructions. One turned off is not
+ *   named: it is no longer given, and no command reads it.
  *
  *   Whole again once the agent compacted its conversation (compactedBy), or when what it was told is not known (a
  *   conversation from before this, or one whose record is gone).
@@ -27,10 +28,12 @@
  * app or the session restarted, is told only what changed. Reads no Electron module; tested by agent-context.test.mjs.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { mediaReferences } from 'openfilm/kernel/media-links';
+import { outerProject } from 'openfilm/kernel/project-folder';
 import { systemPrompt } from 'openfilm/system-prompt';
 
 const require = createRequire(import.meta.url);
@@ -44,9 +47,11 @@ export const NOTE = 'openfilm_context_note';
  * @typedef {{ name: string, after: string[], description: string }} CatalogueSkill  a skill as the catalogue lists it (openfilm/skills skillCatalogue)
  * @typedef {{ name: string, title: string }} Connector  a service signed in here, by its command's word
  * @typedef {{ path: string, content: string }} Instructions  a project file of instructions, by its name in the folder
- * @typedef {{ cwd: string, skills: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[] }} Context
+ * @typedef {{ name: string, to: string, folder?: boolean }} LinkedMedia  media of the project kept elsewhere with no file
+ *   in assets/: its path in the project (from the folder the agent works in), and where it is
+ * @typedef {{ cwd: string, skills: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[] }} Context
  *   what an agent is to know now; `mine`, the person's skills folder
- * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[] }} Told
+ * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[] }} Told
  *   what it was told: `given` every skill's name then, `listed` those it was told of, as they were
  * @typedef {{ catalogueLines: (skills: CatalogueSkill[]) => string[], mineLine?: (mine: string) => string }} NoteLib
  *   how the skills are said (openfilm/skills): their lines, and where the person's skills folder is
@@ -87,6 +92,36 @@ export function projectInstructions(cwd) {
   return [];
 }
 
+/**
+ * The project's media kept where it is with no file in assets/: where Windows refused a link in the folder (no
+ * Developer Mode, a share that takes none), OpenFilm names it in the project's .openfilm/media-links.json alone
+ * (openfilm/kernel/media-links), so an agent looking in assets/ finds nothing there. A person dragged a video from
+ * another disk into the media pane twice, and the agent said the project had no video (2026-12-15). A file put back
+ * at its name is the project's own again, as Studio takes it. Each by its path from `cwd`: a part of a project (a
+ * compound clip's film) keeps its media in the project's assets/.
+ * @param {string} cwd @returns {LinkedMedia[]}
+ */
+export function linkedMedia(cwd) {
+  try {
+    const root = outerProject(cwd);
+    return mediaReferences(root).flatMap((ref) => {
+      const at = join(root, ...ref.name.split('/'));
+      if (lstatSync(at, { throwIfNoEntry: false })) return [];
+      return [{ name: relative(cwd, at).split(sep).join('/'), to: ref.to, ...(ref.directory ? { folder: true } : {}) }];
+    });
+  } catch { return []; }
+}
+
+/** at most this many linked media named in a message; the rest are in the project's .openfilm/media-links.json */
+const LINKED_SAID = 50;
+
+/** The linked media, as told. @param {readonly LinkedMedia[]} linked */
+const linkedText = (linked) => [
+  'Media of the project kept where it is (another disk, a NAS), with no file of its own in assets/: the person sees it in Studio\'s media pane, and Studio and exports play it by its path in the project, so the film names it by that path as any other. To read it yourself (`openfilm film look`, ffmpeg, a transcription), use where it is:',
+  ...linked.slice(0, LINKED_SAID).map((m) => (m.folder ? `- \`${m.name}/\` (a folder: what is in it is named under it): ${m.to}` : `- \`${m.name}\`: ${m.to}`)),
+  ...(linked.length > LINKED_SAID ? [`- and ${linked.length - LINKED_SAID} more: the project's .openfilm/media-links.json has each (\`name\`, its path in the project; \`to\`, where it is)`] : []),
+].join('\n');
+
 /** The connectors, as told: each a command. @param {readonly Connector[]} connectors */
 const connectorsText = (connectors) => `The person's services and apps connected here (connectors), each a command: ${connectors.map((c) => `\`openfilm ${c.name}\` (${c.title})`).join(', ')}. Alone it lists what it does; \`openfilm <connector> <tool> --help\` says what a tool takes.`;
 
@@ -96,7 +131,8 @@ const instructionsText = (instructions) => instructions.map((f) => `The project'
 const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** What it is told now, kept to say later what changed. @param {Context} now @returns {Told} */
-const toldNow = (now) => ({ cwd: now.cwd, given: now.skills.map((s) => s.name), listed: now.skills, ...(now.mine ? { mine: now.mine } : {}), connectors: now.connectors, instructions: now.instructions });
+const toldNow = (now) => ({ cwd: now.cwd, given: now.skills.map((s) => s.name), listed: now.skills, ...(now.mine ? { mine: now.mine } : {}), connectors: now.connectors, instructions: now.instructions,
+  ...(now.linked?.length ? { linked: now.linked } : {}) });
 
 /**
  * All of it, as a session's first message carries it, and what that told.
@@ -111,6 +147,7 @@ export function wholeContext(now, { catalogueLines, head, mineLine }) {
       now.skills.length ? `${head}\n${catalogueLines(now.skills).join('\n')}` : 'Skills: none, no OpenFilm plugin is on.',
       now.mine && mineLine ? mineLine(now.mine) : '',
       now.connectors.length ? connectorsText(now.connectors) : '',
+      now.linked?.length ? linkedText(now.linked) : '',
       ...instructionsText(now.instructions),
     ].filter(Boolean).join('\n\n'),
     `</${CONTEXT}>`,
@@ -136,6 +173,8 @@ export function contextNote(was, now, { catalogueLines, mineLine }) {
   if (fresh.length) parts.push(`Skills given now, or changed (\`openfilm skill <name>…\` prints them):\n${catalogueLines(fresh).join('\n')}`);
   if (now.mine && now.mine !== was.mine && mineLine) parts.push(mineLine(now.mine));
   if (!same(now.connectors, was.connectors)) parts.push(now.connectors.length ? connectorsText(now.connectors) : 'No service is signed in here now: there are no connectors.');
+  /* all of them again when one came or went: what the project has, not a change to work out */
+  if (!same(now.linked ?? [], was.linked ?? [])) parts.push(now.linked?.length ? linkedText(now.linked) : 'None of the project\'s media is kept elsewhere now: what it has is all in assets/.');
   if (!same(now.instructions, was.instructions)) parts.push(...(now.instructions.length ? instructionsText(now.instructions) : ['The project has no instructions of its own now.']));
   return { text: parts.length ? `<${NOTE}>\nSince you were last told:\n\n${parts.join('\n\n')}\n</${NOTE}>` : '', told: toldNow(now) };
 }
@@ -230,7 +269,16 @@ export function toldOf(raw) {
       .map((/** @type {any} */ c) => ({ name: c.name, title: typeof c.title === 'string' ? c.title : c.name })),
     instructions: (Array.isArray(r.instructions) ? r.instructions : []).filter((/** @type {any} */ f) => f && typeof f.path === 'string' && typeof f.content === 'string')
       .map((/** @type {any} */ f) => ({ path: f.path, content: f.content })),
+    /* none in a record from before they were said: said with the next message, when the project has any */
+    ...linkedOf(r.linked),
   };
+}
+
+/** @param {unknown} raw @returns {{ linked?: LinkedMedia[] }} */
+function linkedOf(raw) {
+  const linked = (Array.isArray(raw) ? raw : []).filter((/** @type {any} */ m) => m && typeof m.name === 'string' && typeof m.to === 'string')
+    .map((/** @type {any} */ m) => ({ name: m.name, to: m.to, ...(m.folder === true ? { folder: true } : {}) }));
+  return linked.length ? { linked } : {};
 }
 
 /** a session's record is kept this long after it was last told something: one taken up later is told all again */
