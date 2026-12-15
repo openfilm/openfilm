@@ -1,18 +1,17 @@
 name: Feature request
-description: An idea for OpenFilm.
+description: Suggest a new feature or an improvement to OpenFilm.
 labels: [enhancement]
 body:
   - type: textarea
-    id: problem
-    attributes:
-      label: The problem
-      description: What you were trying to do, and what got in the way.
-    validations:
-      required: true
-  - type: textarea
     id: idea
     attributes:
-      label: The idea
-      description: What would solve it. Anything you tried instead is welcome too.
+      label: What would you like to do?
+      description: Write in any language. One example of what you want to do is enough.
+      placeholder: I'd like to export the same video with different subtitle languages without duplicating the project.
     validations:
       required: true
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove personal details and secrets before posting.
+        [Ask a usage question](https://github.com/openfilm/openfilm/discussions) or [report a security issue privately](https://github.com/openfilm/openfilm/blob/main/SECURITY.md).
