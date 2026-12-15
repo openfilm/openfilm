@@ -133,6 +133,9 @@ const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
 /* Discover is read again as it opens, unless it was a minute ago; what it last read shows meanwhile */
 const FRESH_MS = 60 * 1000;
+/* Discover not read again now, what it shows read less than this ago: nothing said, as the films say nothing (River,
+   2026-12-15: a note over the Community each time it opened, of a list read half an hour before) */
+const SAID_OLD_MS = 24 * 3_600_000;
 /* Discover could not be read when last asked, while Studio is open */
 let discoverFailed: 'failed' | 'partial' | null = null;
 let discoverRequest = 0;
@@ -676,7 +679,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
      said so */
   const read = seenCatalog();
   const note = discover === 'partial' ? t('assetDrawer.discoverPartial') : discover === 'failed'
-    ? (read ? t('assetDrawer.discoverOffline').replace('{when}', new Date(read).toLocaleString()) : t('assetDrawer.discoverNever'))
+    ? (!read ? t('assetDrawer.discoverNever')
+      : Date.now() - Date.parse(read) < SAID_OLD_MS ? null
+      : t('assetDrawer.discoverOffline').replace('{when}', new Date(read).toLocaleString()))
     : null;
   const waiting = discover === 'reading' && !offered.length && !q;
   /* The author and the source warning for plugins from added catalogs. */

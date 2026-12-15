@@ -9,8 +9,9 @@ import { serviceUrl } from './providers/common.mjs';
 import { serviceFetch } from './service-fetch.mjs';
 
 const GLOBAL = 'https://openfilm.dev';
-/** How long the service is waited for. */
-const EACH_MS = 6000;
+/** How long the service is waited for: within Discover's 15 s (skill-catalog.mjs REFRESH_TIMEOUT_MS). It was 6 s,
+ *  and on 2026-12-15 one read in six of an unchanged index (304, no body) took 10 s from China. */
+const EACH_MS = 12_000;
 
 /** OpenFilm's service to read the Community from, as a list of the one address. @returns {string[]} */
 export function communityServices() {
@@ -86,9 +87,13 @@ function readAt(base, get, signal, refresh = false) {
       const seconds = Number(res.headers.get('retry-after'));
       limitedUntil.set(base, Date.now() + (seconds > 0 && Number.isFinite(seconds) ? seconds : 10) * 1000);
     }
+    /* the edge's copy past its max-age, given at once while it reads the service again behind (cloud apps/site
+       worker.js): a visit's check (`refresh`) that the edge could not make is said as not made; a plain read, once
+       one was read, keeps that one, which may be newer than the edge's. Before, a plain read failed on it, and with
+       the edge fresh only 15 s, Discover said most times it opened that the Community could not be read */
     if ((refresh || kept) && res.headers.get('x-openfilm-edge') === 'stale') {
       await res.body?.cancel().catch(() => {});
-      return { status: 503 };
+      return refresh || !kept ? { status: 503 } : { status: 200, raw: kept.raw };
     }
     if (res.status === 304 && kept) { await res.body?.cancel().catch(() => {}); return { status: 200, raw: kept.raw }; }
     if (!res.ok) { await res.body?.cancel().catch(() => {}); return { status: res.status }; }
