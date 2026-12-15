@@ -484,8 +484,10 @@ const tray = {
 /* ── the app's update, for Studio's top bar: a version downloaded and ready (src/updates.mjs), Restart to install it ── */
 const WAITING = ['agent-busy', 'exporting', 'install-failed'] as const;
 function shownUpdate(state: unknown): HostUpdate | null {
-  const s = state as { status?: string; availableVersion?: string | null; error?: string | null } | null;
-  if (!s || (s.status !== 'ready' && s.status !== 'installing')) return null;
+  const s = state as { status?: string; availableVersion?: string | null; error?: string | null; manual?: boolean } | null;
+  if (!s) return null;
+  if (s.manual && s.status === 'available') return { status: 'available', version: s.availableVersion ?? '', manual: true, waiting: null };
+  if (s.status !== 'ready' && s.status !== 'installing') return null;
   const waiting = WAITING.find((w) => w === s.error) ?? null;
   return { status: s.status, version: s.availableVersion ?? '', waiting };
 }

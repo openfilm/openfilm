@@ -458,10 +458,16 @@ export interface HostUpdateState {
   progress: number;
   checkedAt: number | null;
   error: string | null;
+  manual?: boolean;
 }
 
-/** An update of the app, ready to install or installing; `waiting`: why the last Restart did not go ahead. */
-export type HostUpdate = { status: 'ready' | 'installing'; version: string; waiting?: 'agent-busy' | 'exporting' | 'install-failed' | null };
+/** An update of the app, available for manual download, ready to install, or installing; `waiting`: why the last Restart did not go ahead. */
+export type HostUpdate = {
+  status: 'available' | 'ready' | 'installing';
+  version: string;
+  manual?: boolean;
+  waiting?: 'agent-busy' | 'exporting' | 'install-failed' | null;
+};
 
 export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'
   | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'byok';

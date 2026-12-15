@@ -223,8 +223,11 @@ export const es: Words = {
   update: {
     cardTitle: "Nueva versión {version}",
     cardNote: "Reinicia para actualizar, o se instalará al salir.",
+    cardNoteDownload: "Descarga el paquete nuevo en openfilm.dev.",
     later: "Más tarde",
+    download: 'Descargar',
     restart: 'Reiniciar para actualizar',
+    available: 'OpenFilm {version} está disponible. Descarga el paquete nuevo en openfilm.dev para actualizar.',
     ready: 'OpenFilm {version} está listo. Reinicia para actualizar ahora, o se instalará al salir y la próxima vez se abrirá la nueva versión.',
     agentBusy: 'Un agente sigue trabajando. Reinicia cuando termine.',
     exporting: 'Hay una exportación en curso. Reinicia cuando termine.',

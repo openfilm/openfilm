@@ -225,8 +225,11 @@ export const zhCN: Words = {
   update: {
     cardTitle: "新版本 {version}",
     cardNote: "重启即可更新，也会在退出时自动安装。",
+    cardNoteDownload: "前往 openfilm.dev 下载新安装包。",
     later: "稍后",
+    download: '下载',
     restart: '重启以更新',
+    available: 'OpenFilm {version} 已发布。前往 openfilm.dev 下载新安装包以更新。',
     ready: 'OpenFilm {version} 已准备好。现在重启即可更新；或者退出时自动安装，下次打开就是新版本。',
     agentBusy: '智能体还在工作，等它完成后再重启。',
     exporting: '正在导出，导出完成后再重启。',

@@ -125,11 +125,13 @@ test('the update dialogs have every line in every language', async () => {
   });
   await check({ status: 'current', version: '0.2.3', channel: 'beta' })('zh-CN');
   await check({ status: 'downloading' })('ja');
+  await check({ status: 'available', availableVersion: '0.2.4', manual: true })('es');
   await check({ status: 'ready', availableVersion: '0.2.4' })('ko');
   await check({ status: 'error', error: 'offline' })('es');
   assert.deepEqual(messages.map((m) => [m.title, m.message, m.detail, m.buttons]), [
     ['检查更新', 'OpenFilm 已是最新版本', '版本 0.2.3（Beta）', ['好']],
     ['アップデートを確認', 'OpenFilm をダウンロードしています', UPDATE_DIALOG_WORDS.ja.downloadingDetail, ['OK']],
+    ['Buscar actualizaciones', 'OpenFilm 0.2.4 está disponible', UPDATE_DIALOG_WORDS.es.availableDetail, ['Descargar', 'Más tarde']],
     ['업데이트 확인', 'OpenFilm 0.2.4 준비가 끝났습니다', UPDATE_DIALOG_WORDS.ko.readyDetail, ['재시작', '나중에']],
     ['업데이트 확인', '아직 재시작할 수 없습니다', UPDATE_DIALOG_WORDS.ko.errors['agent-busy'], ['확인']],
     ['Buscar actualizaciones', 'No se pudo buscar actualizaciones', `${UPDATE_DIALOG_WORDS.es.errors.offline} OpenFilm también lo volverá a intentar por sí solo.`, ['Aceptar']],

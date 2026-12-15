@@ -370,6 +370,7 @@ function AppAboutGroup() {
     : s.status === 'off' ? t('settings.about.appOff')
     : s.status === 'idle' || s.status === 'checking' ? busy(t('settings.about.checking'))
     : s.status === 'current' ? `${t('settings.about.upToDate')}${s.checkedAt ? ` ${t('settings.about.appChecked').replace('{time}', ago(s.checkedAt))}` : ''}`
+    : s.manual && s.status === 'available' ? t('update.available').replace('{version}', next)
     : s.status === 'available' || s.status === 'downloading' ? busy(`${t('settings.about.appDownloading').replace('{version}', next)}${s.status === 'downloading' ? ` ${Math.round(s.progress)}%` : ''}`)
     : s.status === 'staging' ? busy(t('settings.about.appStaging').replace('{version}', next))
     : s.status === 'ready' ? (why ?? t('update.ready').replace('{version}', next))
@@ -378,6 +379,7 @@ function AppAboutGroup() {
   const control = !s ? null
     : s.status === 'current' ? <SettingsButton onClick={check}>{t('settings.about.check')}</SettingsButton>
     : s.status === 'error' ? <SettingsButton onClick={check}>{t('settings.about.appRetry')}</SettingsButton>
+    : s.manual && s.status === 'available' ? <SettingsButton variant="primary" onClick={restart}>{t('update.download')}</SettingsButton>
     : s.status === 'ready' ? <SettingsButton variant="primary" onClick={restart}>{t('update.restart')}</SettingsButton>
     : null;
   return (
