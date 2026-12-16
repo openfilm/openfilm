@@ -30,13 +30,13 @@ import { binDelete, binList } from './recycle-bin.mjs';
 
 /**
  * The cache's folders that hold only what can be made again: among them where a draft's drawn clips went, for the next
- * draft to clone them from there (draft-media), the timeline's strips of footage pictures (strips) and what pages were
- * found to be (pagefacts), which were kept for good before.
+ * draft to clone them from there (draft-media), the timeline's strips of footage pictures (strips), what pages were
+ * found to be (pagefacts) and the pictures made of HEIC photos (heic), which were kept for good before.
  */
 const CLEARABLE = new Set(['audio', 'frames', 'look', 'pageframes', 'posters', 'preview', 'probe', 'render', 'seek', 'waves', 'proxies', 'playable', 'commits', 'export',
-  'draft-media', 'strips', 'pagefacts']);
+  'draft-media', 'strips', 'pagefacts', 'heic']);
 /** The ones a render, an export or an agent at work reads back before it is done: left alone while one may be running. */
-const IN_USE = new Set(['render', 'seek', 'export', 'look', 'draft-media']);
+const IN_USE = new Set(['render', 'seek', 'export', 'look', 'draft-media', 'heic']);
 /** Written this recently, a render's parts are a render under way (one started from a terminal is not Studio's to know of). */
 const RECENT = 15 * 60_000;
 

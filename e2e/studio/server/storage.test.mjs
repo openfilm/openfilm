@@ -79,7 +79,9 @@ test('clearing gives back what can be made again, and leaves the work, the versi
 
 test('while an export or an agent is at work, or a render wrote a moment ago, what a render reads back is left', async () => {
   const { root } = await project('Busy');
+  put(root, '.openfilm/cache/heic/photo.png', 600);
   assert.equal(await clearProjectCache(root, { busy: true }), 300);
+  assert.equal(existsSync(join(root, '.openfilm/cache/heic/photo.png')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/render/r1/part-0.mp4')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/seek/a/copy.mp4')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/look/sheet.jpg')), true);
@@ -282,16 +284,17 @@ test('the sidebar hears how much of the caches can be cleared, the budget, and t
   put(root, '.openfilm/cache/draft-media/k/manifest.json', 40);
   put(root, '.openfilm/cache/strips/s.2.jpg', 200);
   put(root, '.openfilm/cache/pagefacts/p.json', 60);
+  put(root, '.openfilm/cache/heic/photo.png', 700);
   put(root, '.openfilm/cache/turn-files/t/x', 50);
   put(home, 'cache/examples/one/film.html', 900);
   const hint = await storageHint({ fresh: true, roomOf: async () => ({ free: 1000, keep: 5000 }) });
-  assert.deepEqual(hint, { clearable: 3300 + 900, budget: CACHE_BUDGET_GB * 1e9, auto: true, low: { free: 1000, keep: 5000, clearable: 3300 } });
+  assert.deepEqual(hint, { clearable: 4000 + 900, budget: CACHE_BUDGET_GB * 1e9, auto: true, low: { free: 1000, keep: 5000, clearable: 4000 } });
   assert.equal((await storageHint({ fresh: true, roomOf: roomy })).low, null);
   /* the person's own budget, and cleaning by itself turned off */
   writeFileSync(join(home, 'prefs.json'), JSON.stringify({ cacheBudget: 2, autoClean: false }));
   assert.equal(cacheBudget(), 2e9);
-  assert.deepEqual(await storageHint({ fresh: true, roomOf: roomy }), { clearable: 4200, budget: 2e9, auto: false, low: null });
-  assert.equal(await clearProjectCache(root), 3300);
-  for (const gone of ['draft-media', 'strips', 'pagefacts']) assert.equal(existsSync(join(root, '.openfilm/cache', gone)), false, gone);
+  assert.deepEqual(await storageHint({ fresh: true, roomOf: roomy }), { clearable: 4900, budget: 2e9, auto: false, low: null });
+  assert.equal(await clearProjectCache(root), 4000);
+  for (const gone of ['draft-media', 'strips', 'pagefacts', 'heic']) assert.equal(existsSync(join(root, '.openfilm/cache', gone)), false, gone);
   assert.equal(existsSync(join(root, '.openfilm/cache/turn-files/t/x')), true);
 });
