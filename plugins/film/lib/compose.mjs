@@ -907,6 +907,30 @@ export async function pagesAlone(page) {
   });
 }
 
+/** @typedef {{ x: number, y: number, w: number, h: number, of: { w: number, h: number } }} Painted */
+/** @type {Map<string, Painted | null>} what each picture of the pages paints (paintedBox), by its file */
+const painted = new Map();
+
+/**
+ * The box a picture of the pages paints in (every pixel not wholly clear) and the picture's own size, read once by
+ * ffmpeg's bbox; composeGraph lays the picture over only there. A caption's picture at 2160×2880 is a band a seventh
+ * of the frame high: laid over whole, eight of them took a 4K part 9% more of the processor and a quarter more memory
+ * (#646). Null when it cannot be read (no alpha, nothing painted): laid over whole.
+ * @param {string} file @param {AbortSignal} [signal] @returns {Promise<Painted | null>}
+ */
+export function paintedBox(file, signal) {
+  return new Promise((done) => {
+    execFile('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'info', '-i', file, '-vf', 'alphaextract,bbox=min_val=1', '-f', 'null', '-'],
+      { windowsHide: true, timeout: 20_000, signal }, (error, _out, err) => {
+        const box = !error && /x1:(\d+) x2:\d+ y1:(\d+) y2:\d+ w:(\d+) h:(\d+)/.exec(String(err));
+        const of = !error && /Stream #0:0.*?Video: .*?, (\d+)x(\d+)/.exec(String(err));
+        const found = box && of ? { x: Number(box[1]), y: Number(box[2]), w: Number(box[3]), h: Number(box[4]), of: { w: Number(of[1]), h: Number(of[2]) } } : null;
+        painted.set(file, found);
+        done(found);
+      });
+  });
+}
+
 /**
  * Frames [f0, f1) as runs, each composed here or drawn: where every frame can be composed and doing so costs less
  * (`states`: pageStates' over [f0, f1)). A run normally begins and ends `grid` frames (or a multiple) from f0, as render's
@@ -1359,10 +1383,9 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
       inputs.push(...decoder, '-i', /** @type {string} */ (l.file));
       chains.push(`[${input++}:v:0]${fit},${lookChain(look.kind, look.cube)},${once},loop=loop=${p.frames - 1}:size=1:start=0,settb=AVTB,setpts=N/((${R})*TB),${each}${at(p.first)}[p${under}]`);
     }
-    // The first opaque video can supply the stage for all later layers. Its fitted pixels already fill every frame.
-    // UHD timings varied across runs. Use this form for the measured macOS HD sizes.
-    const base = process.platform === 'darwin' && size.w * size.h <= 1920 * 1080 && under === 0
-      && l.kind === 'video' && !l.motion && look.kind.codec === 'h264' && look.kind.depth === 8
+    // The first opaque video can supply the stage for all later layers. Its fitted pixels already fill every frame,
+    // and a frame is one blend over the whole stage lighter: a 2160×2880 part took 11% less of the processor (#646).
+    const base = under === 0 && l.kind === 'video' && !l.motion && look.kind.codec === 'h264' && look.kind.depth === 8
       && p.first === 0 && p.frames === plan.frames && at0.x === 0 && at0.y === 0 && at0.cw === size.w && at0.ch === size.h;
     if (base) {
       // The existing ground still supplies every missing frame when the source ends before the requested cut.
@@ -1377,8 +1400,11 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
     if (!file) throw new Error(`no picture of the pages for state ${pic.state}`);
     inputs.push(...decoder, '-i', file);
     const on = pic.runs.map(([from, to]) => `between(n,${from},${to - 1})`).join('+');
-    chains.push(`[${input++}:v:0]scale=${size.w}:${size.h},format=gbrap[q${under}]`);
-    chains.push(`[b${under}][q${under}]overlay=format=gbrp:eof_action=repeat:enable='${on}'[b${under + 1}]`);
+    /* laid over only where it paints (paintedBox), when it was drawn at the film's size */
+    const box = painted.get(file);
+    const only = box && box.of.w === size.w && box.of.h === size.h ? box : null;
+    chains.push(`[${input++}:v:0]${only ? `crop=${only.w}:${only.h}:${only.x}:${only.y}` : `scale=${size.w}:${size.h}`},format=gbrap[q${under}]`);
+    chains.push(`[b${under}][q${under}]overlay=${only ? `x=${only.x}:y=${only.y}:` : ''}format=gbrp:eof_action=repeat:enable='${on}'[b${under + 1}]`);
     under++;
   }
   chains.push(`[b${under}]null[film]`);
@@ -1752,7 +1778,10 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     folder = null;
     /* on Windows a file just let go may be held a moment longer (ffmpeg's tree going, a scanner): tried again while
        held, and never thrown over the render's own outcome (one left is swept by a later render, render-resume.mjs) */
-    if (was) await removeLetGo(was, { recursive: true, force: true }).catch(() => {});
+    if (was) {
+      for (const file of painted.keys()) if (file.startsWith(was)) painted.delete(file);
+      await removeLetGo(was, { recursive: true, force: true }).catch(() => {});
+    }
   };
   try {
     /** @type {Promise<WindowsFilterMode>} */
@@ -1796,7 +1825,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
         if (!alone) throw new Error('cannot capture an overlay from a film with no overlay layers');
         folder ??= mkdtempSync(join(outDir(dir, 'render'), `.pages-${process.pid}-`));
         const file = join(folder, `pages-${state}.png`);
-        const drawing = queue.then(async () => {
+        const taken = queue.then(async () => {
           if (closed) throw new Error('cancelled');
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
           if (!warm) { await read(alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end))); await read(alone.capture({ format: 'png' })); warm = true; }
@@ -1806,8 +1835,13 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
           writeFileSync(file, shot);
           return file;
         });
-        queue = drawing.then(() => {}, () => {});
-        made.set(state, drawing);
+        queue = taken.then(() => {}, () => {});
+        /* where it paints, read while the next picture is drawn */
+        made.set(state, taken.then(async (done) => {
+          await paintedBox(done);
+          if (closed) painted.delete(done);
+          return done;
+        }));
       }
       return /** @type {Promise<string>} */ (made.get(state));
     };

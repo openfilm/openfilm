@@ -1436,6 +1436,10 @@ export async function render(args, opts = {}) {
         ? sourceBudget(new Set(composing.film.layers.flatMap(l => l.kind === 'video' && l.file ? [l.file] : [])))
         : { limit: 3, fast: false };
       together = Math.min(together, storage.limit);
+      // Three 4K parts composed at once took 2–4 GB each, and the machine's memory with them (#646). As many start as
+      // the memory free now holds (composeMemory), past what is kept for the person's own apps and the browsers beside.
+      const heaviest = Math.max(0, ...read.flatMap((c) => { const p = composedPlans.get(c); return p ? [composeMemory(p, size)] : []; }));
+      if (together > 1 && heaviest) together = Math.min(together, Math.max(1, Math.floor((budget().available - RESERVE - (left.length ? workers * each : 0)) / heaviest)));
       const phone = process.platform === 'win32' && together === 2 && !left.length && !plans.size && !pool
         && !opts.partSeconds && readQueue.length >= 4 && size.w * size.h <= 1920 * 1080 && encoderOf(f.video).endsWith('_nvenc')
         ? phoneSample(composedPlans.values()) : undefined;
@@ -1855,6 +1859,18 @@ export function drawingMemory(size) {
 /** Allow roughly 512 MiB per UHD decoder for queued frames, references and compositing surfaces.
  * @param {{w: number, h: number}} size */
 export const decoderMemory = ({ w, h }) => (w > 0 && h > 0 ? w * h : 1920 * 1080) * 64;
+
+/**
+ * What one ffmpeg composing `plan` at `size` holds at most: each video's reader (decoderMemory), each still decoded,
+ * the frames between its filters and its encoder's (a 2160×2880 part of one camera held 345 MB on a Mac, 56 bytes a
+ * pixel), and each picture of the pages over it, taken whole (10 bytes a pixel: decoded, then laid over).
+ * @param {import('./compose.mjs').Plan} plan @param {{ w: number, h: number }} size
+ */
+export function composeMemory(plan, size) {
+  let bytes = size.w * size.h * (56 + 10 * plan.pictures.length);
+  for (const { layer } of plan.pieces) bytes += layer.kind === 'video' ? decoderMemory(layer.own) : layer.own.w * layer.own.h * 8;
+  return bytes;
+}
 
 /** A cut replaces a decoder. Overlapping layers each have their own, even for the same source.
  * @param {{at: number, end: number, w: number, h: number}[]} layers

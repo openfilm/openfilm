@@ -7,14 +7,14 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync } from 'node:zlib';
-import { blocksEveryRun, composeFrames, COMPOSE_INPUTS, backdropConflicts, composable, compose, composeFilm, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, nv12Footage, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { blocksEveryRun, composeFrames, COMPOSE_INPUTS, paintedBox, backdropConflicts, composable, compose, composeFilm, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, nv12Footage, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { FootageDecodeError } from './encoder-wait.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FRAMES_709 } from 'openfilm/kernel/encoders';
 import { framing } from '../server/exports.mjs';
-import { phoneWorkers, render } from './render.mjs';
+import { composeMemory, decoderMemory, phoneWorkers, render } from './render.mjs';
 import { open } from './shared.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -657,9 +657,10 @@ test('an opaque full-stage camera, caption and cutaway preserve every clocked RG
         // selects the full overlay graph, without altering the matrix or its look table.
         const generic = { ...original, layer: { ...camera, look: { ...look, kind: { ...look.kind, codec: 'hevc' } } } };
         const actual = composeGraph(plan, film, how);
-        assert.ok(!composeGraph(plan, film, { ...how, size: { w: 3840, h: 2160 }, scale: 24 }).graph.includes('[camera][b0]'));
+        // on every system and at every size (#646)
+        assert.ok(composeGraph(plan, film, { ...how, size: { w: 3840, h: 2160 }, scale: 24 }).graph.includes('[camera][b0]'));
         const reference = composeGraph({ ...plan, pieces: [generic, cutaway] }, film, how);
-        assert.equal(actual.graph.includes('[camera][b0]'), process.platform === 'darwin');
+        assert.ok(actual.graph.includes('[camera][b0]'));
         assert.ok(!reference.graph.includes('[camera][b0]'));
         const hashes = ({inputs, graph}) => execFileSync('ffmpeg', ['-v', 'error', ...inputs, '-filter_complex_threads', '1',
           '-filter_complex', graph, '-map', '[film]', '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'gbrp',
@@ -676,6 +677,59 @@ test('an opaque full-stage camera, caption and cutaway preserve every clocked RG
       }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a picture of the pages is laid over only where it paints, frame for frame the same (#646)', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-painted-'));
+  try {
+    const size = { w: 160, h: 90 }, file = join(dir, 'camera.mp4');
+    const caption = join(dir, 'caption.png'), opaque = join(dir, 'opaque.png'), clear = join(dir, 'clear.png'), small = join(dir, 'small.png');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+    const still = (/** @type {string} */ to, /** @type {string} */ vf, s = '160x90') => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi',
+      '-i', `color=c=black@0.0:s=${s},format=rgba`, '-frames:v', '1', '-vf', vf, '-threads', '1', to]);
+    /* a soft edge: its faintest pixels are inside the box too */
+    still(caption, 'drawbox=x=21:y=61:w=100:h=20:color=black@0.5:t=fill:replace=1,drawbox=x=20:y=60:w=1:h=1:color=white@0.01:t=fill:replace=1');
+    still(clear, 'null');
+    still(small, 'drawbox=x=4:y=4:w=10:h=10:color=red:t=fill:replace=1', '80x45');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90', '-frames:v', '1', '-pix_fmt', 'rgb24', opaque]);
+    writeFileSync(join(dir, 'identity.cube'), 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n');
+    const look = { cube: 'identity.cube', kind: lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p', height: 90,
+      color_space: 'bt709', color_primaries: 'bt709', color_transfer: 'bt709', color_range: 'tv' }) };
+    const camera = layer({ file, track: 1, own: size, box: { x: 0, y: 0, ...size }, fit: 'fill', look });
+    const film = { stage: size, ground: '0x000000', layers: [] };
+    const plan = { frames: 20, pieces: [{ layer: camera, first: 0, frames: 20, want: 0, frame: 0 }],
+      pictures: [{ state: 1, at: 0, runs: [[2, 9]] }, { state: 2, at: 0, runs: [[9, 15]] }] };
+    const how = { size, scale: 1, rate: { fps: 24, num: 24, den: 1 }, pictures: new Map([[1, caption], [2, small]]) };
+    const hashes = (/** @type {{ inputs: string[], graph: string }} */ { inputs, graph }) => execFileSync('ffmpeg', ['-v', 'error', ...inputs,
+      '-filter_complex_threads', '1', '-filter_complex', graph, '-map', '[film]', '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'gbrp',
+      '-fps_mode', 'passthrough', '-f', 'framehash', '-hash', 'sha256', '-'], { cwd: dir, encoding: 'utf8' }).split('\n').filter(row => row.startsWith('0,'));
+    const whole = composeGraph(plan, film, how);
+    assert.doesNotMatch(whole.graph, /crop=100/);
+    assert.deepEqual(await paintedBox(caption), { x: 20, y: 60, w: 101, h: 21, of: size });
+    assert.deepEqual(await paintedBox(small), { x: 4, y: 4, w: 10, h: 10, of: { w: 80, h: 45 } });
+    /* nothing painted, or no alpha to tell by: laid over whole */
+    assert.equal(await paintedBox(clear), null);
+    assert.equal(await paintedBox(opaque), null);
+    assert.equal(await paintedBox(join(dir, 'missing.png')), null);
+    const only = composeGraph(plan, film, how);
+    assert.match(only.graph, /\[1:v:0\]crop=101:21:20:60,format=gbrap\[q1\];\[b1\]\[q1\]overlay=x=20:y=60:format=gbrp:/);
+    /* a picture drawn at another size than the film's is sized to it whole */
+    assert.match(only.graph, /\[2:v:0\]scale=160:90,format=gbrap\[q2\];\[b2\]\[q2\]overlay=format=gbrp:/);
+    const frames = hashes(only);
+    assert.equal(frames.length, plan.frames);
+    assert.deepEqual(frames, hashes(whole));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the memory of a composed part: its readers, its frames and each picture over it (#646)', () => {
+  const size = { w: 2160, h: 2880 }, px = size.w * size.h;
+  const camera = layer({ own: size }), photo = layer({ kind: 'still', own: { w: 1000, h: 800 } });
+  const plan = (/** @type {any[]} */ pieces, pictures = 0) => ({ frames: 30, pieces: pieces.map((l) => ({ layer: l, first: 0, frames: 30, want: 0, frame: 0 })),
+    pictures: Array.from({ length: pictures }, (_, i) => ({ state: i + 1, at: 0, runs: [[0, 30]] })) });
+  assert.equal(composeMemory(plan([camera]), size), 56 * px + decoderMemory(size));
+  assert.equal(composeMemory(plan([camera, photo], 8), size), (56 + 80) * px + decoderMemory(size) + 1000 * 800 * 8);
+  /* a 4K part with eight captions comes to about 1.2 GB: three of them at once do not fit beside two 4K browsers on 16 GB */
+  assert.ok(composeMemory(plan([camera], 8), size) > 1.1 * 2 ** 30 && composeMemory(plan([camera], 8), size) < 1.3 * 2 ** 30);
 });
 
 test('only a confirmed untransformed square raster selects the upscaling graph', () => {
