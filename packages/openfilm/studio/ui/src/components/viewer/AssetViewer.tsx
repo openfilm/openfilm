@@ -115,7 +115,7 @@ export function FileStage({ file, sources, framed = false }: { file: WorkspaceRe
     </div>
   );
   if (file.kind === 'audio') return <SoundStage src={sources.file(file)} music={false} name={file.name} framed={framed} />;
-  const picture = file.kind === 'image' ? sources.file(file) : file.kind === 'mg' ? sources.pagePoster?.(file) : undefined;
+  const picture = file.kind === 'image' ? sources.still?.(file) ?? sources.file(file) : file.kind === 'mg' ? sources.pagePoster?.(file) : undefined;
   const media = broken ? null
     : file.kind === 'video' ? <video key={file.path} src={sources.file(file)} poster={sources.poster?.(file)} controls autoPlay={!framed} playsInline onError={() => setBroken(true)} className={framed ? MEDIA_BOX : MEDIA_FREE} />
     : picture ? <img src={picture} alt="" onError={() => setBroken(true)} className={framed ? MEDIA_BOX : MEDIA_FREE} />

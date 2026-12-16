@@ -5,6 +5,7 @@
  */
 import * as React from 'react';
 import { api, type Listing, type Project } from '@/api';
+import { macHeic } from '../../../../src/media-kind.mjs';
 import { batchMap } from './batch-map';
 import { mediaProbeTargets } from './media-probes';
 import { mediaFetch } from './media-queue';
@@ -19,6 +20,7 @@ export function projectMediaSources(projectId: string, folder: string, tick: num
     file: (f) => `${onOrigin(f.path)}?of-original=1&v=${Math.round(f.mtimeMs)}`,
     videoCopy: (f) => `/api/projects/${id}/playback?path=${encodeURIComponent(f.path)}&v=${Math.round(f.mtimeMs)}`,
     poster: (f) => (f.kind === 'video' ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
+    still: (f) => (macHeic(f.path) ? `${onOrigin(f.path)}?v=${Math.round(f.mtimeMs)}` : undefined),
     wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
     pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${tick}`),
     pageSurface: (f) => onOrigin(f.path),
