@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetNamed, featuredFirst, homeFirst, makersShown, orderedHomeSections, shelfThings, shelvesShown, thingKey, type Featured, type FeaturedShelf } from './community-featured.ts';
+import { assetNamed, featuredFirst, homeFirst, homeHero, makersShown, orderedHomeSections, shelfThings, shelvesShown, thingKey, type Featured, type FeaturedShelf } from './community-featured.ts';
 
 const HEX = 'a'.repeat(64);
 
@@ -17,6 +17,41 @@ test('direct home selections take precedence and only existing recommendations f
   assert.deepEqual(homeFirst(fallback, key, ['c', 'missing', 'selected', 'c'], extra).map(key), ['c', 'selected', 'a', 'b']);
   assert.deepEqual(homeFirst(fallback, key, [], extra), fallback);
 });
+
+test('one banner turn per content tab, in navigation order, with previews from that tab only', () => {
+  const rows = {
+    assets: ['pack:mira/loops', 'asset:media/clouds'], plugins: ['skill:mira/editor'], skills: ['skill:mira/cut'],
+    posts: ['tutorial:mira/editing', 'tutorial:mira/light'], films: ['night', 'dawn', 'rain', 'lake', 'sun', 'snow'],
+    creators: ['mira'], benchmark: ['model'],
+  };
+  assert.deepEqual(homeHero(rows), [
+    { section: 'films', lead: 'night', preview: ['dawn', 'rain', 'lake', 'sun'] },
+    { section: 'posts', lead: 'tutorial:mira/editing', preview: ['tutorial:mira/light'] },
+    { section: 'plugins', lead: 'skill:mira/editor', preview: [] },
+    { section: 'skills', lead: 'skill:mira/cut', preview: [] },
+    { section: 'assets', lead: 'pack:mira/loops', preview: ['asset:media/clouds'] },
+  ]);
+});
+
+test('banner preferences select works within a tab without replacing other tabs', () => {
+  const ids = ['skill:mira/cut', 'example:mira/dawn', 'example:mira/night', 'example:mira/gone'];
+  const row = (...keys: string[]) => homeFirst(keys, id => id, ids);
+  const slides = homeHero({
+    films: row('example:mira/night', 'example:mira/dawn'), posts: [],
+    plugins: row('skill:mira/editor'), skills: row('skill:mira/sound', 'skill:mira/cut'), assets: [],
+  });
+  assert.deepEqual(slides.map(s => s.lead), ['example:mira/dawn', 'skill:mira/editor', 'skill:mira/cut']);
+  assert.deepEqual(slides[0].preview, ['example:mira/night']);
+});
+
+test('an empty category takes no turns, even when another category has many picks', () => {
+  const empty = { films: [], posts: [], plugins: [], skills: [], assets: [] };
+  assert.deepEqual(homeHero(empty), []);
+  assert.deepEqual(homeHero({ ...empty, posts: ['one', 'two', 'three'] }), [
+    { section: 'posts', lead: 'one', preview: ['two', 'three'] },
+  ]);
+});
+
 const HERE = {
   skills: [{ uid: 'openfilm/replicate' }, { uid: 'someone/board' }],
   examples: [{ id: 'one-prompt' }, { id: 'mira.rain-night' }],

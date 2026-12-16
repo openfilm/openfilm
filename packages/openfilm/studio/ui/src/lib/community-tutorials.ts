@@ -424,18 +424,6 @@ export function postsForHome(list: readonly CommunityTutorial[], counts: Paramet
   return [...new Set([...pinned, ...rest])].slice(0, most);
 }
 
-/**
- * The posts put forward as featured (the Posts page's Community highlights, the Community's first page): those OpenFilm
- * pinned, in its order; with none, the posts with a picture of their own that people took to most (likes and comments,
- * then the newest). Never empty while there is a post with a picture.
- */
-export function postsFeatured(list: readonly CommunityTutorial[], counts: Parameters<typeof postPoints>[1], pins: readonly string[] = [], most = 6): CommunityTutorial[] {
-  const pinned = pins.map((p) => list.find((a) => articleSub(a).toLowerCase() === p.toLowerCase())).filter((a): a is CommunityTutorial => Boolean(a));
-  if (pinned.length) return pinned.slice(0, most);
-  return list.filter((a) => hasPicture(a))
-    .sort((a, b) => postPoints(b, counts) - postPoints(a, counts) || (b.at ?? '').localeCompare(a.at ?? '')).slice(0, Math.min(most, 4));
-}
-
 /** The Posts' picks page, as the Posts line's sub-level (a post's is `<owner>/<name>`). */
 export const PICKS_SUB = 'picks';
 /** How many likes and comments together an article needs to be picked by itself. */

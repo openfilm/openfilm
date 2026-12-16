@@ -73,7 +73,7 @@ let savedRaw = /** @type {unknown} */ (null);
  *   `id` as OpenFilm knows the thing: a skill's `owner/name`, an example's id here, a pack's `by/slug`, an asset's
  *   `category/slug`
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, items: FeaturedItem[] }} FeaturedShelf
- * @typedef {Partial<Record<'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>} HomeItems
+ * @typedef {Partial<Record<'hero' | 'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>} HomeItems
  * @typedef {{ shelves: FeaturedShelf[], makers: string[], pins: string[], homeOrder?: string[], homeItems?: HomeItems }} Featured
  *   `pins`: the posts pinned over the others, by their owner and name (`<owner>/<name>`)
  */
@@ -297,6 +297,15 @@ function readHomeItems(raw) {
   const source = /** @type {Record<string, unknown>} */ (raw);
   /** @type {HomeItems} */
   const out = {};
+  /* The client resolves these preferences per category. Plugins and skills share the skill: prefix. */
+  if (Array.isArray(source.hero)) {
+    const hero = new Set();
+    for (const id of source.hero) {
+      if (typeof id === 'string' && (FEATURED_ITEM.test(id) || FEATURED_POST.test(id))) hero.add(id);
+      if (hero.size === 6) break;
+    }
+    if (hero.size) out.hero = [...hero];
+  }
   const sections = /** @type {const} */ (['posts', 'films', 'plugins', 'skills', 'assets', 'creators']);
   for (const section of sections) {
     const list = source[section];

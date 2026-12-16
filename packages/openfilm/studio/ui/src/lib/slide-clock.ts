@@ -1,8 +1,8 @@
 /**
  * The Community banner's clock (library/CommunityHome `Hero`): how long the slide shown has played (shown, and not
- * paused), so the banner turns once a slide has played HERO_SLIDE_MS, as its ring draws a turn.
+ * paused), so the banner turns once a slide has played HERO_SLIDE_MS, as its progress ring counts down.
  *
- * The turn is timed here, never by the ring's animation ending. A system set to reduce motion (Windows with its
+ * The turn is timed here, never by the progress animation ending. A system set to reduce motion (Windows with its
  * animation effects off or "best performance", macOS's Reduce motion) has every animation end at once (globals.css),
  * paused or not, and the banner turned at every frame, 59 times a second (Windows users, 2026-12-02: the Community's
  * banner kept flickering).

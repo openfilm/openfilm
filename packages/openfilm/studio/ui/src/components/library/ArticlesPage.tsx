@@ -79,40 +79,11 @@ function PostBy({ owner }: { owner: string }) {
   return <>{profile?.displayName || (byOpenFilm(owner) ? 'OpenFilm' : makerName(owner))}</>;
 }
 
-function Likes({ entry }: { entry: string }) {
-  const social = useSocial();
-  const likes = social.counts[entry]?.likes ?? 0;
-  return <span className={styles.likes}><Heart size={13} strokeWidth={2} fill={social.liked.has(entry) ? 'currentColor' : 'none'} aria-hidden />{likes.toLocaleString()}</span>;
-}
-
 /* a post the pointer rests on is read ahead, its comments too, and the editor that draws its blocks fetched, so it opens at once */
 function readAhead(article: CommunityTutorial, language: string) {
   void tutorialsApi.read(article.owner, article.name, language).catch(() => {});
   commentsApi.readAhead(articleEntry(article));
   void import('./ArticleBlockEditor').catch(() => {});
-}
-
-/**
- * A post as a card: its cover (or, a post of words only, its words on a quiet panel), its title (two lines at most),
- * whose, its likes. `compact` (the home's banner): its cover no taller than `--cover-max`
- * lets it be, and its title on one line.
- */
-export function ArticleCard({ article, compact = false }: { article: CommunityTutorial; compact?: boolean }) {
-  const language = useLanguage();
-  const words = !hasPicture(article);
-  const seen = useSeen(articleEntry(article));
-  return (
-    <button ref={seen} type="button" className={styles.card} onClick={() => open(article)} onPointerEnter={() => readAhead(article, language)} onFocus={() => readAhead(article, language)}
-      data-community-article-card={articleSub(article)} data-compact={compact || undefined}>
-      {words ? (
-        <span className={`${styles.cover} ${styles.wordsCover}`} data-words-cover="">
-          <span>{articleAbout(article, language) || articleTitle(article, language)}</span>
-        </span>
-      ) : <span className={styles.cover}><CardPicture src={tutorialsApi.cover(article)} look={article.look} /></span>}
-      <span className={styles.cardTitle}>{articleTitle(article, language)}</span>
-      {compact ? null : <span className={styles.meta}><ArticleBy owner={article.owner} /><Likes entry={articleEntry(article)} /></span>}
-    </button>
-  );
 }
 
 /**
