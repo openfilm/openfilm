@@ -34,6 +34,9 @@ class ChangedFolder extends Error {}
 
 /** Record the identity from the still-open descriptor after the write. An empty exFAT file gets a
  * different inode when it allocates its first cluster. Another process can replace the pathname at any time.
+ * A volume may also keep the first inode for as long as the file is open and give its path the other one. Then
+ * the file's own path is known as it is closed, by its volume, creation time and size, and its identity there
+ * is the proof: every later check is of a path.
  * @param {string} dest @param {number | undefined} mode
  * @param {(proof: import('node:fs').BigIntStats) => void} claimed
  * @param {(fd: import('node:fs/promises').FileHandle) => Promise<void>} fill */
@@ -42,8 +45,13 @@ async function writeClaimed(dest, mode, claimed, fill) {
   try {
     await fill(writer);
   } finally {
-    try { claimed(await writer.stat({ bigint: true })); }
+    /** @type {import('node:fs').BigIntStats} */
+    let opened;
+    try { claimed(opened = await writer.stat({ bigint: true })); }
     finally { await writer.close(); }
+    const closed = await identity(dest).catch(() => null);
+    if (closed?.isFile() && closed.ino !== opened.ino && closed.dev === opened.dev
+      && closed.birthtimeNs > 0n && closed.birthtimeNs === opened.birthtimeNs && closed.size === opened.size) claimed(closed);
   }
 }
 

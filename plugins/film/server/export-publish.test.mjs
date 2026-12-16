@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { publishFile, publishFolder } from './export-publish.mjs';
+import { publishFile, publishFolder, removePublishedFile } from './export-publish.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -74,6 +74,49 @@ test('publishing keeps the final descriptor identity when allocating the first c
     assert.deepEqual(await fs.readFile(complete), bytes);
     await assert.rejects(publishFile(plain, stopped, controller.signal), {name: 'AbortError'});
     assert.deepEqual((await fs.readdir(dir)).sort(), ['delivered', 'source']);
+  } finally {
+    openStub.mock.restore();
+    linkStub.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('publishing keeps a copy whose open descriptor had another inode than its path has', async (t) => {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'openfilm-renumbered-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const source = join(dir, 'source'), delivered = join(dir, 'delivered'), stopped = join(dir, 'stopped');
+  const bytes = Buffer.alloc(1_100_001, 23);
+  await fs.writeFile(source, bytes);
+  const controller = new AbortController();
+  const originalOpen = fs.open;
+  const linkStub = t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' }); });
+  let created = 0;
+  const openStub = t.mock.method(fs, 'open', async (path, flags, ...args) => {
+    const fd = await originalOpen(path, flags, ...args);
+    if (flags !== 'wx') return fd;
+    // The number a new file is given while it is open, kept through its writes. Its path has the real one.
+    const provisional = BigInt(-3161 - created++);
+    const stat = fd.stat.bind(fd);
+    t.mock.method(fd, 'stat', async (...args) => Object.assign(await stat(...args), { ino: provisional }));
+    if (path === stopped) {
+      const write = fd.write.bind(fd);
+      t.mock.method(fd, 'write', async (...args) => {
+        const result = await write(...args);
+        controller.abort();
+        return result;
+      });
+    }
+    return fd;
+  });
+  syncBuiltinESMExports();
+  try {
+    const proof = await publishFile(source, delivered, controller.signal);
+    assert.deepEqual(await fs.readFile(delivered), bytes);
+    assert.deepEqual((await fs.readdir(dir)).sort(), ['delivered', 'source'], 'one copy, and its notice is taken away');
+    await assert.rejects(publishFile(source, stopped, controller.signal), { name: 'AbortError' });
+    assert.deepEqual((await fs.readdir(dir)).sort(), ['delivered', 'source'], 'a stopped copy and its notice are taken away');
+    await removePublishedFile(delivered, proof);
+    assert.deepEqual(await fs.readdir(dir), ['source'], 'the proof is one the path answers to');
   } finally {
     openStub.mock.restore();
     linkStub.mock.restore();
