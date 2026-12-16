@@ -129,7 +129,7 @@ test('Mac HEIC preserves color edges when mirroring and rotating a portrait into
   assert.ok(picture.every((value, i) => Math.abs(value - reference[i]) <= 8), 'color change along a mirrored edge');
 });
 
-test('inside the desktop app osascript is handed the copy of the script unpacked beside app.asar', () => {
+test('inside the desktop app osascript is handed the copy of the script unpacked beside app.asar', mac, () => {
   const inApp = 'file:///Applications/OpenFilm.app/Contents/Resources/app.asar/node_modules/openfilm/src/heic-picture.mjs';
   assert.equal(heicScript(inApp), '/Applications/OpenFilm.app/Contents/Resources/app.asar.unpacked/node_modules/openfilm/src/heic-picture.jxa');
   assert.equal(heicScript(), fileURLToPath(new URL('./heic-picture.jxa', import.meta.url)));   // from source: the file itself
