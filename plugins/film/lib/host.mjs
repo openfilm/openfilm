@@ -83,7 +83,7 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
 /* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['video-effects.mjs', 'video-lut.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */

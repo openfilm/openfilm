@@ -4740,7 +4740,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       box: (clip.box as FilmBox | undefined) ?? null,
       reflows: reflows.has(clip.id),
       size: clip.size ?? null,
-      fit: looks.get(clip.id)?.fit ?? null,
+      /* its bars filled with it blurred: the canvas whatever its shape, as a cover (#674) */
+      fit: /--of-fill\s*:\s*blur/.test(String(clip.style ?? '')) ? 'blur' : looks.get(clip.id)?.fit ?? null,
       position: positionOf(looks.get(clip.id)?.position),
     })));
     return [

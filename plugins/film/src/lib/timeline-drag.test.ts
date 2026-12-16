@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, trimFence, type DropLane } from './timeline-drag.ts';
+import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimFence, type DropLane } from './timeline-drag.ts';
+import type { TimelineBlock } from './timeline-layout.ts';
 
 /* Clips on one track do not overlap (SPEC): every gesture that writes a time keeps it that way. */
 
@@ -209,4 +210,14 @@ test('a press becomes a drag past the threshold: a click (a few px of jitter) is
 test('a move is put down without cutting what is there; with ⌥ it goes in between', () => {
   assert.equal(moveEditMode(false), 'place');
   assert.equal(moveEditMode(true), 'insert');
+});
+
+test('a selected text\'s edge takes the other selected texts along, captions and library texts, and nothing else (#674)', () => {
+  const block = (id: string, kind: TimelineBlock['kind'], words?: string) => ({ id, clipId: id, kind, startMs: 0, endMs: 1000, title: id, ...(words != null ? { words } : {}) }) as TimelineBlock;
+  const blocks = [block('title', 'mg', 'Hello'), block('cue', 'caption', 'Hi'), block('page', 'mg'), block('shot', 'video'), block('other', 'mg', 'Not selected')];
+  const ids = (list: TimelineBlock[]) => list.map((b) => b.id);
+  assert.deepEqual(ids(textTrimCompanions('title', ['title', 'cue', 'page', 'shot'], blocks)), ['cue'], 'the selected cue; not the page, not the footage');
+  assert.deepEqual(ids(textTrimCompanions('cue', ['title', 'cue'], blocks)), ['title']);
+  assert.deepEqual(textTrimCompanions('title', ['cue'], blocks), [], 'the clip held is not in the selection: it is trimmed alone');
+  assert.deepEqual(textTrimCompanions('page', ['title', 'cue', 'page'], blocks), [], 'a page held takes no text along');
 });

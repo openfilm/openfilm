@@ -8,6 +8,7 @@ import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, readVtt, regionBox, subtitleLayout } from './captions.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
+import { clearFill, drawFill, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -1490,6 +1491,7 @@ function rest(c) {
   c.wakeAbort = null;
   clearVideoEffects(c);
   clearVideoLut(c);
+  clearFill(c);
   const v = c.el;
   if (!v.paused) v.pause();
   v.preload = 'none';
@@ -2681,6 +2683,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   if (on && !live && c.gradePending) await c.gradePending;
   if (!on) {
     hideVideoEffects(c);
+    hideFill(c);
     if (c.kind !== 'video') return;
     hideVideoLut(c);
     if (play && c.awake && c.at > t && c.at - play.now < CUE_AHEAD * play.rate) getReady(c, c.at - play.now, play.rate);
@@ -2689,6 +2692,11 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   }
   if (c.kind === 'still') {
     if (c.anim) { if (live) animate(c, t, false); else await animate(c, t, true); }
+    /* its bars filled with it blurred (video-fill.mjs): an exact frame waits for the picture */
+    if (fillsBlurred(c)) {
+      if (!live && !(c.el.complete && c.el.naturalWidth)) await c.el.decode().catch(() => {});
+      drawFill(c);
+    }
     return;
   }
   if (c.kind === 'video') {
@@ -2697,6 +2705,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       follow(c);
       void drawVideoEffects(c, c.el.currentTime, false, { playing: true });
       gradeLive(c);
+      drawFill(c);
       return;
     }
     const want = sourceAt(c.span, t - c.at, c.row);
@@ -2706,6 +2715,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       await drawVideoEffects(c, want);
       if (turn !== watched || c.lastWant !== want) return false;
       gradeLive(c);
+      drawFill(c);
       return true;
     }
     if (!c.el.paused) c.el.pause();
@@ -2714,6 +2724,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (videoEffectsOn(c)) {
       await glance(c, want);
       await drawVideoEffects(c, want, true);
+      drawFill(c);
       videoSeen.shown++;
       return;
     }
@@ -2726,6 +2737,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (await showVideoAt(c, want, clock === undefined ? await frameOf(c) : clock, packetClocks.get(url(c.row.src).pathname), c.span)) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
     gradeLive(c);
+    drawFill(c);
     return;
   }
   /* a page closed while the playhead was far (see near): opened again, then drawn; one that will not open is the
@@ -3078,7 +3090,7 @@ window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false) => {
   for (const c of clips) {
     if (c.visibilityDraw === draws) settled = false;
     if (!c.seen || c.kind === 'sound') continue;
-    if (c.moves || !plainLayer(c.el, c.kind === 'video')) return false;
+    if (c.moves || !plainLayer(c.el, c.kind === 'video') || fillShown(c)) return false;
     const previous = paintedClips.get(c.el);
     const style = c.el.style.cssText, src = c.el.currentSrc, classes = c.el.className;
     if (previous?.draw !== draws - 1 || previous.style !== style || previous.src !== src || previous.classes !== classes) same = false;
@@ -3294,6 +3306,7 @@ async function change(value, look) {
   for (const c of clips) {
     if (now.has(c)) continue;
     if (c.kind === 'video' || c.kind === 'page') rest(c);
+    else clearFill(c);
     c.node.remove();
   }
   clips.splice(0, clips.length, ...records);
@@ -3440,6 +3453,7 @@ window.__filmEditor = {
       if (c.kind === 'page' && !c.own) { const s = size ?? c.row.size ?? stage; c.nw = s.w; c.nh = s.h; }
       place(c, box ?? c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
+      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c);
     },
     /** Show a clip in CSS of its own not kept yet (null: its own again), as an inspector's value is dragged. */
     look(id, css) {
@@ -3450,6 +3464,7 @@ window.__filmEditor = {
       moving(c);
       place(c, c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
+      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c);
     },
     updated: null,
     woke: null,

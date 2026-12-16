@@ -89,6 +89,8 @@ test('what the controls say is left out of the raw CSS', () => {
   assert.ok(ownedDeclaration('filter', 'brightness(1.1) drop-shadow(0 8px 24px #000)', none));
   assert.ok(!ownedDeclaration('filter', 'sepia(1)', none), 'a function without a control');
   assert.ok(ownedDeclaration('clip-path', 'inset(10%)', none));
+  assert.ok(ownedDeclaration('--of-fill', 'blur', none), 'the fit control\'s Blur fill (#674)');
+  assert.ok(!ownedDeclaration('--of-fill', 'red', none));
   assert.ok(!ownedDeclaration('clip-path', 'circle(40%)', none));
   assert.ok(!ownedDeclaration('box-shadow', '0 8px 24px #000', none));
   assert.ok(ownedDeclaration('mask-image', 'linear-gradient(to right, transparent, #000 15%)', none));

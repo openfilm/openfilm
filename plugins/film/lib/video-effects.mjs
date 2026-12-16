@@ -68,15 +68,21 @@ const APPEARANCE = [
   'z-index',
   'backface-visibility',
 ];
-/** A canvas drawn in a video clip's place: its look as the video's (APPEARANCE), shown while the clip is, just after it. */
-export function followVideo(c, canvas) {
+/**
+ * A canvas drawn in a video clip's place: its look as the video's (APPEARANCE), shown while the clip is, just after it;
+ * `before`, just before it (under it: a fill of its bars, video-fill.mjs), `fill`, its picture filling the box.
+ * @param {{ el: HTMLElement, shown?: boolean }} c @param {HTMLCanvasElement} canvas @param {{ before?: boolean, fill?: boolean }} [o]
+ */
+export function followVideo(c, canvas, { before = false, fill = false } = {}) {
   const css = getComputedStyle(c.el);
   for (const key of APPEARANCE) {
-    const value = css.getPropertyValue(key);
+    const value = fill && key === 'object-fit' ? 'fill' : css.getPropertyValue(key);
     if (canvas.style.getPropertyValue(key) !== value) canvas.style.setProperty(key, value);
   }
   canvas.style.visibility = c.shown && c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
-  if (canvas.previousElementSibling !== c.el) c.el.after(canvas);
+  if (before ? canvas.nextElementSibling !== c.el : canvas.previousElementSibling !== c.el) {
+    if (before) c.el.before(canvas); else c.el.after(canvas);
+  }
 }
 function sync(c, state) {
   if (state.canvas) followVideo(c, state.canvas);

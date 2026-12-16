@@ -1070,6 +1070,7 @@
     "fitContain": "Fit",
     "fitCover": "Fill",
     "fitFill": "Stretch",
+    "fitBlur": "Blur fill",
     "fontElsewhere": "other page",
     "fontFamily": "Font",
     "fontGroupJa": "Japanese",

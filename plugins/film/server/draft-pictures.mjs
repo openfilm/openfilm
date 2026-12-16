@@ -595,10 +595,13 @@ export async function isolatePage({ shown, restore = false, settle = true }) {
   }
   for (const x of w.__filmEditor.stage.clips()) {
     if (!x.el) continue;
-    /* the clip's element and what the host draws for it right after it (its vision effects, its grade) */
+    /* the clip's element and what the host draws for it right after it (its vision effects, its grade), and right
+       before it (its bars filled, video-fill.mjs) */
     for (let at = /** @type {Element | null} */ (x.el); at && (at === x.el || at instanceof HTMLCanvasElement); at = at.nextElementSibling) {
       at.toggleAttribute('data-draft-aside', !restore && x.id !== shown);
     }
+    const fill = x.el.previousElementSibling;
+    if (fill instanceof HTMLCanvasElement && fill.hasAttribute('data-film-fill')) fill.toggleAttribute('data-draft-aside', !restore && x.id !== shown);
   }
   if (restore) for (const el of document.querySelectorAll('[data-draft-aside]')) el.removeAttribute('data-draft-aside');
   if (settle) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined))));

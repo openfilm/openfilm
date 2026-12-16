@@ -8,6 +8,7 @@
  *   · a clip never snaps to itself, or it could not move at all.
  */
 import { snapToFrame } from './timecode.ts';
+import type { TimelineBlock } from './timeline-layout.ts';
 
 /** Past this many pixels a press is a drag; under it, a click. */
 export const DRAG_THRESHOLD_PX = 5;
@@ -66,6 +67,21 @@ export interface Block {
 export function dragCompanions(id: string, selected: readonly string[]): string[] {
   if (!selected.includes(id)) return [];
   return selected.filter((one) => one !== id);
+}
+
+/** A text clip on the timeline: a caption's cue, or a text of the library (its words shown on its block). */
+export const isTextBlock = (b: Pick<TimelineBlock, 'kind' | 'words'>): boolean => b.kind === 'caption' || b.words != null;
+
+/**
+ * The selected text clips a text clip's edge takes along (#674): each trimmed at the same edge by the same amount,
+ * keeping where they are to each other. None when the clip held is not text or not in the selection; the selection's
+ * clips that are not text stay as they are.
+ */
+export function textTrimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
+  const held = blocks.find((b) => b.id === id);
+  if (!held || !isTextBlock(held)) return [];
+  const others = new Set(dragCompanions(id, selected));
+  return blocks.filter((b) => others.has(b.id) && isTextBlock(b));
 }
 
 /**

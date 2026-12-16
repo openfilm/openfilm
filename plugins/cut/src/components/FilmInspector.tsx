@@ -1591,6 +1591,7 @@ function ClipPanel({
                 look={look}
                 t={t}
                 fit={block.kind === 'video'}
+                blurFill={block.kind === 'video'}
                 framing={block.kind === 'video'}
                 box={geo ? { w: geo.w, h: geo.h } : null}
                 own={own}

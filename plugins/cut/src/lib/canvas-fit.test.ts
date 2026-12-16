@@ -39,6 +39,8 @@ test('a video that was the canvas, fitted whole, gets a box of its own shape on 
     /* cropped or stretched to the canvas, it fills any: left as it is */
     { id: 'cover', kind: 'video', own: wide, fit: 'cover' },
     { id: 'fill', kind: 'still', own: wide, fit: 'fill' },
+    /* its bars filled with it blurred (#674): it fills any canvas too */
+    { id: 'blurred', kind: 'video', own: wide, fit: 'blur' },
     /* its shape not known yet */
     { id: 'unknown', kind: 'video' },
   ], wide, portrait);

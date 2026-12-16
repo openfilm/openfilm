@@ -2969,6 +2969,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           if (!f.w || !f.h) continue;
           /* what the plan places as it is (nle.mjs containMotion) stays as it was */
           const styled = Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect || lutsOf(row).length);
+          /* its bars filled with it blurred (video-fill.mjs): no editor's own look draws that, so it is drawn as a picture */
+          if (/--of-fill\s*:\s*blur/.test(row.style ?? '')) {
+            pictureMotions.set(row.id, { reason: 'a blurred fill' });
+            continue;
+          }
           if (!fade) {
             const look = draftLookFor(row, c, kind, f);
             // placementOf in nle.mjs applies a native look's rotation separately and only uses motion for a bake.
