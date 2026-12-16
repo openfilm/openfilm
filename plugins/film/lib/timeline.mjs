@@ -1774,7 +1774,10 @@ function near(t, { only = false, playing = false, scrub = false, exact = false }
       if (activeAt(c, t)) active.push(c);
       else if (c.awake && !cueing.has(c)) rest(c);
     }
-    for (const c of active) wake(c, sourceAt(c.span, t - c.at, c.row));
+    /* A video coming on (out of sight a frame ago) is woken without seeking: it is made visible and waits two
+       frames before it is sought (see drawClip), so a frame presented as it turns visible is not taken for the one
+       asked for. One already in sight, or a strip sample, is woken at its time as before. */
+    for (const c of active) wake(c, window.filmHost?.stillFrames || c.seen ? sourceAt(c.span, t - c.at, c.row) : undefined);
   } else {
     // The export queue is already preparing future files. Speculative video requests would occupy every
     // connection while those copies are made, keeping even the first frame from reading its own bytes.

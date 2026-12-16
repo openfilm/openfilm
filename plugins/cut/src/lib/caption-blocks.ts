@@ -1,7 +1,8 @@
 /**
  * A caption track's cues as clips of the timeline (SPEC §1 Captions): each cue a block on its track's row, selected,
- * boxed, moved, trimmed, split, deleted, rippled and carried by linkage as any clip is, by the same edits
- * (lib/timeline-edit). film.html has no clip for a cue: an edit's operations that name one are taken out of what
+ * boxed, moved, trimmed, split, deleted and carried by linkage as any clip is, by the same edits (lib/timeline-edit);
+ * a trim moves the cue's own edge, the cues after it staying with their words. film.html has no clip for a cue: an
+ * edit's operations that name one are taken out of what
  * film.html is sent, and made what they do to the cues of the caption files instead (cueEditOf).
  *
  * How: the film is worked out with each caption track holding its cues as stand-in clips (stills, a cue's length) and

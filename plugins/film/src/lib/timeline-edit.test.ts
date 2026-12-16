@@ -459,6 +459,21 @@ test('Q and W trim to the playhead and close up', () => {
   assert.equal(planRippleTrimTo(m, ['a'], 'end', 5000), null, 'the playhead is not over it');
 });
 
+test('a caption cue is trimmed on its own edge; the cues after it keep their words where they are', () => {
+  const cue = (id: string, start: number, end: number): EditClip => ({ id, startMs: start, endMs: end, inMs: 0, speed: 1, sourceMs: Infinity, still: true, cue: true });
+  const m: EditModel = [{ index: 0, captions: true, clips: [cue('c1', 0, 530), cue('c2', 700, 1220), cue('c3', 1350, 1900)] }];
+  const head = planRippleTrimTo(m, ['c1'], 'start', 317)!;
+  assert.deepEqual(head.placed.get('c1'), { startMs: 317, endMs: 530, track: 0 });
+  assert.equal(head.placed.has('c2'), false, 'the cue after it does not move off its words');
+  assert.deepEqual(head.ops, [{ op: 'props', edits: [
+    { clip: 'c1', prop: 'at', value: 0.317 },
+    { clip: 'c1', prop: 'end', value: 0.213 },
+  ] }]);
+  const tail = planRippleTrimTo(m, ['c1'], 'end', 400)!;
+  assert.deepEqual(tail.placed.get('c1'), { startMs: 0, endMs: 400, track: 0 });
+  assert.equal(tail.placed.has('c2'), false);
+});
+
 /* ── speed ── */
 
 test('slower with a ripple pushes what follows on its track; without, it says how slow it can go', () => {
