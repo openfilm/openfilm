@@ -2160,7 +2160,7 @@ export const en = {
       select: 'Your browser didn’t let Studio copy it: select the report below and copy it.',
       group: 'Diagnostics',
       export: 'Diagnostic file',
-      exportHint: 'Everything else that says why something went wrong, as one zip in your exports folder: the report, the problems of the last two weeks, the logs, how the failed turns went, and on a Mac the app’s crash reports. Look at it before you attach it to an issue.',
+      exportHint: 'Everything else that says why something went wrong, as one zip in your exports folder: the report, the problems of the last two weeks, the logs, how the failed turns went, and on a Mac the app’s crash reports and the system’s reports of its processes that wrote a great deal. Look at it before you attach it to an issue.',
       exportButton: 'Export',
       exporting: 'Exporting…',
       exported: 'Exported {name}, shown in its folder.',

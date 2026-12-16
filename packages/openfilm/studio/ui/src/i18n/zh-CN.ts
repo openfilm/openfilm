@@ -2159,7 +2159,7 @@ export const zhCN: Words = {
       select: '浏览器不允许 Studio 复制，请选中下面的报告手动复制。',
       group: '诊断',
       export: '诊断文件',
-      exportHint: '其余能说明问题原因的内容，打成一个 zip 放在导出文件夹里：报告、最近两周的问题、日志、失败的那几轮是怎么进行的，在 Mac 上还有应用的崩溃报告。附到 issue 之前请先看一下。',
+      exportHint: '其余能说明问题原因的内容，打成一个 zip 放在导出文件夹里：报告、最近两周的问题、日志、失败的那几轮是怎么进行的，在 Mac 上还有应用的崩溃报告，以及系统对它大量写盘的记录。附到 issue 之前请先看一下。',
       exportButton: '导出',
       exporting: '导出中…',
       exported: '已导出 {name}，并在文件夹中显示。',

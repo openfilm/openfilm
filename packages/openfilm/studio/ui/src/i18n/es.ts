@@ -2133,7 +2133,7 @@ export const es: Words = {
       select: 'Tu navegador no dejó que Studio lo copiara: selecciona el informe de abajo y cópialo.',
       group: 'Diagnóstico',
       export: 'Archivo de diagnóstico',
-      exportHint: 'Todo lo demás que explica por qué algo falló, en un zip en tu carpeta de exportaciones: el informe, los problemas de las últimas dos semanas, los registros, cómo fueron los turnos que fallaron y, en un Mac, los informes de fallos de la app. Revísalo antes de adjuntarlo a un issue.',
+      exportHint: 'Todo lo demás que explica por qué algo falló, en un zip en tu carpeta de exportaciones: el informe, los problemas de las últimas dos semanas, los registros, cómo fueron los turnos que fallaron y, en un Mac, los informes de fallos de la app y los del sistema sobre sus procesos que escribieron mucho en el disco. Revísalo antes de adjuntarlo a un issue.',
       exportButton: 'Exportar',
       exporting: 'Exportando…',
       exported: 'Se exportó {name}; se muestra en su carpeta.',
