@@ -1925,12 +1925,12 @@ let speedKeyed: { id: string; at: number } | null = null;
 
 /**
  * A clip's speed, as editors give it: a slider on a log scale (0.1× to 1× takes as much room as 10× to 100×) with its
- * stops marked, and the number beside it for an exact one. Dragged, it says the speed and how long the clip lasts then,
- * and writes nothing; let go, it is written once (one undo step), and shown until the clip has it. A click on the
- * slider alone moves nothing (a stop is a click away); a double-click puts it back to 1×, as the reset does. Its keys
- * (arrows, Page Up / Down, Home, End) write 400 ms after the last. Never slower than `min` (the clip after it, or after
- * a clip linked to it, without the magnet). For several clips, their speed is MIXED where they differ, and what it
- * says is how long they last together (`lengthAt`).
+ * stops marked, and the number beside it for an exact one. Clicked, it takes the speed there. Dragged, it says the
+ * speed and how long the clip lasts then, and writes nothing; let go, it is written once (one undo step), and shown
+ * until the clip has it. Its knob pressed and let go moves nothing; a double-click puts it back to 1×, as the reset
+ * does. Its keys (arrows, Page Up / Down, Home, End) write 400 ms after the last. Never slower than `min` (the clip
+ * after it, or after a clip linked to it, without the magnet). For several clips, their speed is MIXED where they
+ * differ, and what it says is how long they last together (`lengthAt`).
  */
 function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: {
   t: T;
@@ -1953,7 +1953,9 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
   const [slide, setSlide] = React.useState<number | null>(null);
   /* the keys' write, waiting for the last of them */
   const keyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pressX = React.useRef<number | null>(null);
+  /* the press on the slider: where it began, whether the pointer moved since, whether the knob went to it at once (the
+     press was on the slider beside its knob: the browser moves the knob there before the pointer moves) */
+  const press = React.useRef<{ x: number; moved: boolean; jumped: boolean } | null>(null);
   /* the speed being written: shown until the clip has it, or the write is refused */
   const writing = React.useRef<number | null>(null);
   const rangeRef = React.useRef<HTMLInputElement | null>(null);
@@ -2027,17 +2029,22 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
               value={Math.round(pos * SPEED_PLACES)}
               aria-label={t('plugin.cut.inspector.speed')}
               aria-valuetext={filled ? speedText(shown) : t('plugin.cut.inspector.mixed')}
-              onChange={(e) => setSlide(fit(speedAtPosition(Number(e.target.value) / SPEED_PLACES)))}
-              onPointerDown={(e) => { pressX.current = e.clientX; }}
-              /* dragged: written. A click alone moves nothing: the first click of a double-click (back to 1×) must not
-                 write a speed of its own, which would be a second undo step */
+              onChange={(e) => {
+                if (press.current && !press.current.moved) press.current.jumped = true;
+                setSlide(fit(speedAtPosition(Number(e.target.value) / SPEED_PLACES)));
+              }}
+              onPointerDown={(e) => { press.current = { x: e.clientX, moved: false, jumped: false }; }}
+              onPointerMove={() => { if (press.current) press.current.moved = true; }}
+              /* clicked beside its knob, or dragged: written. The knob pressed with a hand that shakes a little is
+                 neither: a double-click on it (back to 1×) writes no speed of its own first, which would be a second
+                 undo step */
               onPointerUp={(e) => {
-                const dragged = pressX.current != null && Math.abs(e.clientX - pressX.current) >= 3;
-                pressX.current = null;
-                if (dragged) settle(slide);
+                const from = press.current;
+                press.current = null;
+                if (from && (from.jumped || Math.abs(e.clientX - from.x) >= 3)) settle(slide);
                 else setSlide(null);
               }}
-              onPointerCancel={() => { pressX.current = null; setSlide(null); }}
+              onPointerCancel={() => { press.current = null; setSlide(null); }}
               onKeyDown={(e) => {
                 const to = sliderKeyPosition(e.key, speedPosition(shown), e.shiftKey);
                 if (to == null) return;
