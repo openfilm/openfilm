@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, findExecutable, inDoubaoPackage, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
@@ -510,6 +510,44 @@ test("the maker's desktop app is told without its agent: by its bundle on a Mac,
   assert.equal(desktopApp('minimax', win), 'MiniMax');
   mkdirSync(join(home, 'AppData', 'Local', 'AnthropicClaude'), { recursive: true });
   assert.equal(desktopApp('claude', win), 'Claude');
+});
+
+test('WorkBuddy is found inside its desktop app, never as a global CodeBuddy CLI', () => {
+  if (process.platform === 'win32') return;
+  const home = mkdtempSync(join(tmpdir(), 'of-workbuddy-'));
+  const apps = join(home, 'Applications');
+  const none = { home, env: { PATH: '' }, pathDirs: [], applicationDirs: [apps] };
+  assert.equal(detectAgentInstallation('workbuddy', none).cli, null);
+  const root = join(apps, 'WorkBuddy.app');
+  const cli = put(join(root, 'Contents', 'Resources', 'app.asar.unpacked', 'cli', 'dist', 'codebuddy-lite-wb.mjs'));
+  const bin = put(join(root, 'Contents', 'Resources', 'app.asar.unpacked', 'cli', 'bin', 'codebuddy'), '#!/usr/bin/env node\n', 0o755);
+  assert.equal(detectAgentInstallation('workbuddy', none).cli, cli);
+  assert.equal(chosenProgram(root, { names: ['codebuddy'], win: false, id: 'workbuddy' }), cli);
+  assert.equal(detectAgentInstallation('workbuddy', { ...none, chosen: root }).source, 'chosen');
+  assert.equal(desktopApp('workbuddy', { home, applicationDirs: [apps], win: false }), 'WorkBuddy');
+  assert.equal(notTheAgent('workbuddy', cli), null);
+  /* a global CodeBuddy CLI is not WorkBuddy */
+  const otherBin = join(home, 'bin');
+  const codebuddy = put(join(otherBin, 'codebuddy'), '#!/bin/sh\n', 0o755);
+  assert.equal(notTheAgent('workbuddy', codebuddy), 'not-workbuddy-cli');
+  assert.equal(detectAgentInstallation('workbuddy', { ...none, env: { PATH: otherBin }, pathDirs: [otherBin] }).cli, cli, 'the app CLI is still found');
+  const noApps = join(home, 'NoApps');
+  assert.equal(detectAgentInstallation('workbuddy', { ...none, applicationDirs: [noApps], env: { PATH: otherBin }, pathDirs: [otherBin] }).cli, null);
+  /* the bin beside the lite bundle is the fallback when the bundle file is absent */
+  rmSync(cli);
+  assert.equal(detectAgentInstallation('workbuddy', none).cli, bin);
+});
+
+test('WorkBuddy on Windows is found in its install folder and WorkBuddy.exe resolves to its CLI', () => {
+  const home = mkdtempSync(join(tmpdir(), 'of-workbuddy-win-'));
+  const root = join(home, 'AppData', 'Local', 'Programs', 'WorkBuddy');
+  const cli = put(join(root, 'resources', 'app.asar.unpacked', 'cli', 'dist', 'codebuddy-lite-wb.mjs'));
+  put(join(root, 'WorkBuddy.exe'), peProgram(2));
+  const opts = { home, env: { PATH: '' }, pathDirs: [], applicationDirs: [], windowsApps: [], win: true };
+  assert.equal(detectAgentInstallation('workbuddy', opts).cli, cli);
+  assert.equal(chosenProgram(join(root, 'WorkBuddy.exe'), { names: ['codebuddy'], win: true, home, id: 'workbuddy' }), cli);
+  assert.equal(detectAgentInstallation('workbuddy', { ...opts, chosen: join(root, 'WorkBuddy.exe') }).source, 'chosen');
+  assert.equal(desktopApp('workbuddy', { home, applicationDirs: [], win: true, windowsApps: [] }), 'WorkBuddy');
 });
 
 test("the newer agents are found in their own installers' folders, off the PATH", () => {

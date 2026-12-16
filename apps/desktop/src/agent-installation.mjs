@@ -29,6 +29,10 @@ export const AGENT_PROGRAMS = Object.freeze({
   opencode: { names: ['opencode'], dirs: (home) => [join(home, '.opencode', 'bin')] },
   /* CodeBuddy's own installer keeps it in %LOCALAPPDATA%\codebuddy\bin on Windows */
   codebuddy: { names: ['codebuddy', 'cbc'], dirs: (home, win) => (win ? [join(localAppData(home), 'codebuddy', 'bin')] : []) },
+  /* WorkBuddy's own CLI ships inside its desktop app (CodeBuddy's lite-wb build), never a global CodeBuddy CLI */
+  workbuddy: { names: ['codebuddy'], dirs: (home, win, apps = ['/Applications', join(home, 'Applications')]) => (win
+    ? [join(localAppData(home), 'Programs', 'WorkBuddy', 'resources', 'app.asar.unpacked', 'cli', 'bin')]
+    : apps.map((dir) => join(dir, 'WorkBuddy.app', 'Contents', 'Resources', 'app.asar.unpacked', 'cli', 'bin'))) },
   /* Qwen Code's own installer keeps it in %LOCALAPPDATA%\qwen-code\bin on Windows */
   qwen: { names: ['qwen'], dirs: (home, win) => (win ? [join(localAppData(home), 'qwen-code', 'bin')] : []) },
   /* Kimi Code's own installer keeps it in ~/.kimi-code/bin; kimi-cli (uv) puts it in ~/.local/bin */
@@ -75,6 +79,28 @@ const DEVIN_IN_APP = 'Contents/Resources/app/extensions/windsurf/devin/bin';
 
 /* where DeepSeek Harness is inside DeepSeek Harness.app, its desktop app (macOS) */
 const DSH_IN_APP = 'Contents/Resources/runtime/cli/bin/dsh';
+
+/* where WorkBuddy keeps its lite CLI inside its desktop app */
+const WORKBUDDY_IN_APP = 'Contents/Resources/app.asar.unpacked/cli';
+const WORKBUDDY_IN_WIN = ['resources', 'app.asar.unpacked', 'cli'];
+
+function workbuddyCliIn(root, win) {
+  const base = win ? join(root, ...WORKBUDDY_IN_WIN) : join(root, WORKBUDDY_IN_APP);
+  for (const file of [join(base, 'dist', 'codebuddy-lite-wb.mjs'), join(base, 'bin', 'codebuddy')]) {
+    if (existsFile(file) || executableFile(file)) return file;
+  }
+  return null;
+}
+
+/** WorkBuddy's CLI inside its desktop app: the lite-wb script (started by our own Node) or its bin. */
+export function workbuddyAppCli(home = homedir(), { win = windows, applicationDirs = ['/Applications', join(home, 'Applications')], windowsApps } = {}) {
+  const roots = win ? windowsAppDirs('workbuddy', home, windowsApps) : applicationDirs.map((dir) => join(dir, 'WorkBuddy.app'));
+  for (const root of roots) {
+    const cli = workbuddyCliIn(root, win);
+    if (cli) return cli;
+  }
+  return null;
+}
 
 /** %LOCALAPPDATA% (Windows). */
 const localAppData = (home) => (home === homedir() && process.env.LOCALAPPDATA) || join(home, 'AppData', 'Local');
@@ -149,7 +175,19 @@ export function notTheAgent(id, file, { chosen = null, win = windows } = {}) {
   if (win && /\.exe$/i.test(file) && exeSubsystem(real(file)) === WINDOW_SUBSYSTEM) return 'app';
   if (id === 'cursor' && !inCursorFolder(file)) return 'not-cursor-agent';
   if (id === 'doubao' && !inDoubaoPackage(file)) return 'not-doubao-cli';
+  if (id === 'workbuddy' && !inWorkbuddyApp(file)) return 'not-workbuddy-cli';
   return null;
+}
+
+/**
+ * Whether a program is the CLI inside WorkBuddy's desktop app: on a Mac WorkBuddy.app's app.asar.unpacked/cli, on
+ * Windows its install folder's resources/app.asar.unpacked/cli. A global CodeBuddy CLI is not WorkBuddy's.
+ */
+export function inWorkbuddyApp(file) {
+  let real = file;
+  try { real = realpathSync(file); } catch { /* as it is */ }
+  return /[\\/]WorkBuddy\.app[\\/]Contents[\\/]Resources[\\/]app\.asar\.unpacked[\\/]cli[\\/]/i.test(real)
+    || /[\\/]WorkBuddy[\\/]resources[\\/]app\.asar\.unpacked[\\/]cli[\\/]/i.test(real);
 }
 
 export function executableFile(path) {
@@ -533,6 +571,7 @@ const WINDOWS_APP_NAMES = {
   cursor: /^Cursor(?:\s|$)/i,
   opencode: /^OpenCode(?:\s|$)/i,
   codebuddy: /^CodeBuddy(?:\s|$)/i,
+  workbuddy: /^WorkBuddy(?:\s|$)/i,
   kimi: /^Kimi(?:\s|$)/i,
   minimax: /^MiniMax(?:\s|$)/i,
   deepseek: /^DeepSeek Harness(?:\s|$)/i,
@@ -540,7 +579,7 @@ const WINDOWS_APP_NAMES = {
 };
 const WINDOWS_APP_FOLDERS = {
   copilot: /^GitHub Copilot$/i, cursor: /^cursor$/i, opencode: /^(?:@opencodedesktop|OpenCode)$/i,
-  codebuddy: /^CodeBuddy/i, kimi: /^Kimi/i, minimax: /^MiniMax/i, deepseek: /^DeepSeek Harness$/i,
+  codebuddy: /^CodeBuddy/i, workbuddy: /^WorkBuddy$/i, kimi: /^Kimi/i, minimax: /^MiniMax/i, deepseek: /^DeepSeek Harness$/i,
   antigravity: /^Antigravity$/i,
 };
 const directoryExists = (dir) => { try { return statSync(dir).isDirectory(); } catch { return false; } };
@@ -573,7 +612,7 @@ export function copilotAppCopies(home = homedir()) {
  * The program the person chose for an agent, as it can be started: a `.cmd` shim's target, the `.cmd` beside a
  * PowerShell shim (`.ps1`), the program inside a folder or an app chosen instead of it. Null when it is not there.
  */
-export function chosenProgram(path, { names = [], win = windows, home = homedir() } = {}) {
+export function chosenProgram(path, { names = [], win = windows, home = homedir(), id = null } = {}) {
   if (typeof path !== 'string' || !isAbsolute(path)) return null;
   let folder = false;
   try { folder = statSync(path).isDirectory(); } catch { /* a file, or not there */ }
@@ -591,18 +630,21 @@ export function chosenProgram(path, { names = [], win = windows, home = homedir(
       if (best) return best;
     }
     const app = folder || (names.includes('dsh') && /^DeepSeek Harness\.exe$/i.test(basename(path)))
-      || (names.includes('opencode') && /^OpenCode\.exe$/i.test(basename(path)));
+      || (names.includes('opencode') && /^OpenCode\.exe$/i.test(basename(path)))
+      || (id === 'workbuddy' && /^WorkBuddy\.exe$/i.test(basename(path)));
     if (app) {
       const bundled = [
         ...(names.includes('dsh') ? [join(root, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')] : []),
         ...(names.includes('opencode') ? [join(root, 'resources', 'opencode-cli.exe')] : []),
-      ].find((file) => presentFile(file) && !notTheAgent('', file, { win: true }));
+        ...(id === 'workbuddy' ? [workbuddyCliIn(root, true)] : []),
+      ].filter(Boolean).find((file) => presentFile(file) && !notTheAgent('', file, { win: true }));
       if (bundled) return isCmdScript(bundled) ? cmdTarget(bundled) ?? bundled : bundled;
     }
   }
   if (folder) {
-    const inApp = /\.app$/i.test(path) ? [...CODEX_IN_APP, OPENCODE_IN_APP, DSH_IN_APP, ...(names.includes('devin') ? [`${DEVIN_IN_APP}/devin`] : []),
-      ...names.map((n) => `Contents/MacOS/${n}`)].map((p) => join(path, p)).find(executableFile) : null;
+    const workbuddy = id === 'workbuddy' ? workbuddyCliIn(path, false) : null;
+    const inApp = workbuddy ?? (/\.app$/i.test(path) ? [...CODEX_IN_APP, OPENCODE_IN_APP, DSH_IN_APP, ...(names.includes('devin') ? [`${DEVIN_IN_APP}/devin`] : []),
+      ...names.map((n) => `Contents/MacOS/${n}`)].map((p) => join(path, p)).find(executableFile) : null);
     return inApp ?? names.map((n) => findExecutable(n, [path, join(path, 'bin')], { PATH: '' }, { win })).find(Boolean) ?? null;
   }
   if (win) {
@@ -628,8 +670,12 @@ export function detectAgentInstallation(id, { home = homedir(), env = process.en
   opencodeVersionOf = opencodeVersion, copilotVersionOf = copilotVersion, windowsApps } = {}) {
   const program = AGENT_PROGRAMS[id] ?? { names: [id] };
   const install = AGENT_DOWNLOADS[id] ?? null;
-  const picked = chosen ? chosenProgram(chosen, { names: program.names, win, home }) : null;
+  const picked = chosen ? chosenProgram(chosen, { names: program.names, win, home, id }) : null;
   if (picked && !notTheAgent(id, picked, { chosen, win })) return { installed: true, cli: picked, source: 'chosen', install };
+  if (id === 'workbuddy') {
+    const bundled = workbuddyAppCli(home, { win, applicationDirs, windowsApps });
+    if (bundled) return { installed: true, cli: bundled, source: 'app', install };
+  }
   const dirs = [...pathDirs, ...(program.dirs?.(home, win, applicationDirs) ?? []),
     ...(win && id === 'deepseek' ? windowsAppDirs(id, home, windowsApps).map((dir) => join(dir, 'resources', 'runtime', 'cli', 'bin')) : [])];
   let cli = null;
@@ -690,6 +736,7 @@ const DESKTOP_APPS = {
     with: (home) => folders(join(home, '.vscode', 'extensions'), /^github\.copilot/i).length > 0 },
   cursor: { name: 'Cursor', mac: /^Cursor\.app$/i, win: (local) => folders(join(local, 'Programs'), /^cursor$/i) },
   codebuddy: { name: 'CodeBuddy', mac: /^CodeBuddy.*\.app$/i, win: (local) => folders(join(local, 'Programs'), /^CodeBuddy/i) },
+  workbuddy: { name: 'WorkBuddy', mac: /^WorkBuddy\.app$/i, win: (local) => folders(join(local, 'Programs'), /^WorkBuddy$/i) },
   kimi: { name: 'Kimi', mac: /^Kimi.*\.app$/i, win: (local) => folders(join(local, 'Programs'), /^Kimi/i) },
   minimax: { name: 'MiniMax', mac: /^MiniMax.*\.app$/i, win: (local) => folders(join(local, 'Programs'), /^MiniMax/i) },
   antigravity: { name: 'Antigravity', mac: /^(?:Google )?Antigravity\.app$/i, win: (local) => folders(join(local, 'Programs'), /^Antigravity$/i) },

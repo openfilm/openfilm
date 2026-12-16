@@ -1,5 +1,5 @@
 /**
- * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code,
+ * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, WorkBuddy, Qwen Code,
  * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build, Kiro, MiMo Code, Devin, Muse Code,
  * Hermes Agent or Doubao, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over
  * stdin/stdout.
@@ -99,6 +99,14 @@ export const AGENTS = Object.freeze({
   codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp', '--permission-mode', 'bypassPermissions'], login: [], approve: true,
     /* no sign-out command: its account is switched in a session of its own, with /logout then its sign-in */
     switchIn: '/logout', defaults: { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' } },
+  /* WorkBuddy (Tencent): its desktop app carries CodeBuddy's lite CLI. That build has no standalone stdio ACP
+     entry; --serve --acp starts its loopback server and speaks ACP over stdio. --auth none keeps it to loopback and
+     avoids a generated Web UI password in the user's CodeBuddy settings. Its sign-in is WorkBuddy's own account,
+     through its login page; this lite build has no interactive `/login` or `/logout`. */
+  workbuddy: { label: AGENT_DEFINITIONS.workbuddy.name,
+    args: ['--serve', '--acp', '--permission-mode', 'bypassPermissions', '--port', '0', '--host', '127.0.0.1', '--auth', 'none'],
+    login: [], approve: true,
+    defaults: { CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1', CODEBUDDY_HOST: 'workbuddy-desktop' } },
   qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp', '--approval-mode', 'yolo'], login: [], approve: true },
   kimi: { label: AGENT_DEFINITIONS.kimi.name, args: ['acp'], login: ['login'], approve: true },
   minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'], approve: true },
@@ -399,18 +407,19 @@ const NOT_THE_AGENT = Object.freeze({
   app: 'This is an editor or a desktop app, not the agent\'s command-line program.',
   'not-cursor-agent': 'This is not Cursor\'s command-line agent, which installs in a cursor-agent folder.',
   'not-doubao-cli': 'This is not ByteDance\'s Doubao CLI, which installs from npm as @bytedance/doubao-cli.',
+  'not-workbuddy-cli': 'This is not WorkBuddy\'s own CLI, which ships inside the WorkBuddy desktop app.',
 });
 
 /**
  * A program the person chose for an agent, tried: it has to start and answer `--version`. `{ ok, version }`, or why
- * not: `code` 'not-a-program' (nothing there this computer can start), 'app', 'not-cursor-agent' or
- * 'not-doubao-cli' (not the agent: an editor or a desktop app, or another tool by its name; never started) or
- * 'did-not-start' (with what it said).
+ * not: `code` 'not-a-program' (nothing there this computer can start), 'app', 'not-cursor-agent',
+ * 'not-doubao-cli' or 'not-workbuddy-cli' (not the agent: an editor or a desktop app, or another tool by its name;
+ * never started) or 'did-not-start' (with what it said).
  */
 export async function checkAgentProgram(id, path) {
   const spec = AGENTS[id];
   if (!spec) return { ok: false, error: `No agent ${id}`, code: 'not-a-program' };
-  const cli = chosenProgram(path, { names: AGENT_PROGRAMS[id]?.names ?? [id] });
+  const cli = chosenProgram(path, { names: AGENT_PROGRAMS[id]?.names ?? [id], id });
   if (!cli) return { ok: false, error: 'That is not a program this computer can start.', code: 'not-a-program' };
   const refused = notTheAgent(id, cli, { chosen: path });
   if (refused) return { ok: false, error: NOT_THE_AGENT[refused], code: refused };
@@ -881,9 +890,13 @@ export async function openAgentSignIn(id, { track = false } = {}) {
     const launch = adapterLaunch(id, cli.path);
     how = { cmd: launch.cmd, args: [...launch.args, ...way.args], env: { ...launch.env, ...way.env } };
   }
-  /* signed in as it will be started (agentDefaults: CodeBuddy's China edition) */
+  /* signed in as it will be started (agentDefaults: CodeBuddy's China edition); a script CLI (WorkBuddy's .mjs)
+     runs through the app's own Node there too, as it does for a session */
   const defaults = agentDefaults(id, agentShell(id, await loginShellVariables()));
-  if (!how && Object.keys(defaults).length && process.platform !== 'win32') how = { cmd: cli.path, args: spec.login, env: defaults };
+  if (!how && (Object.keys(defaults).length || /\.(?:c|m)?js$/i.test(cli.path)) && process.platform !== 'win32') {
+    const launch = starting(cli.path, spec.login);
+    how = { cmd: launch.cmd, args: launch.args, env: { ...defaults, ...launch.env } };
+  }
   if (process.platform === 'win32') {
     /* a PowerShell window of its own running a script: no command line for cmd.exe to unquote (a path
        with a space in it), and left open so its sign-in can be read and answered (it runs a shim itself) */
@@ -1858,7 +1871,16 @@ export class AgentSession {
     /* a turn the agent gave up on with its reason beside it, not in its reply (CodeBuddy: a network error): said as
        the turn's error, or the chat would show an empty reply */
     const why = r.stopReason === 'refusal' ? turnError(r) : null;
-    if (why) throw Object.assign(new Error(why), { code: 'agent-error' });
+    if (why) {
+      /* WorkBuddy (and CodeBuddy) refuse a turn this way when the CLI is signed out: the reason beside the refusal says
+         Authentication required, not ACP's auth_required error. Treat it as a sign-in so Settings can prompt it. */
+      if (/^Authentication required\b/i.test(why)) {
+        const said = signInError(this.spec.label, Object.assign(new Error(why), { code: AUTH_REQUIRED }), { own: this.spec.login === null });
+        if (said.code === 'sign-in' && isAgentId(this.opts.agent)) noteSignedOut(this.opts.agent);
+        throw said;
+      }
+      throw Object.assign(new Error(why), { code: 'agent-error' });
+    }
     /* a turn ended with nothing said or done (Kimi 0.27 so ends one its plan does not cover): said, not an empty reply */
     if (r.stopReason === 'end_turn' && !this.spoke && isAgentId(this.opts.agent)) {
       throw Object.assign(new Error(`${this.spec.label} ended its turn without replying. If it keeps doing so, try ${this.spec.label} in its own terminal: it may need an update, or a plan that covers it.`), { code: 'empty-turn' });

@@ -225,7 +225,7 @@ test('the agents that sign out with a command of their own, run with no window, 
   assert.deepEqual(logouts, {
     claude: ['auth', 'logout'], cursor: ['logout'], minimax: ['logout'],
     /* Codex signs in in Codex (its app shares the sign-in); OpenCode's asks which account; the others have none */
-    codex: null, copilot: null, opencode: null, codebuddy: null, qwen: null, kimi: null, deepseek: null, antigravity: null,
+    codex: null, copilot: null, opencode: null, codebuddy: null, workbuddy: null, qwen: null, kimi: null, deepseek: null, antigravity: null,
     grok: ['logout'], kiro: ['logout'], mimo: ['auth', 'logout'], devin: ['auth', 'logout'], muse: ['logout'],
     /* Qoder signs out in a session (/logout); Hermes runs on the person's own providers */
     qoder: null, hermes: null,
@@ -476,6 +476,16 @@ test("CodeBuddy is started as its China edition, unless the person's shell says 
   assert.deepEqual(agentDefaults('cursor', {}), {});
 });
 
+test('WorkBuddy starts its app CLI through the loopback server that carries ACP on stdio', () => {
+  const spec = AGENTS.workbuddy;
+  assert.deepEqual(spec.args, ['--serve', '--acp', '--permission-mode', 'bypassPermissions', '--port', '0', '--host', '127.0.0.1', '--auth', 'none']);
+  assert.deepEqual(spec.login, []);
+  assert.equal(spec.switchIn, undefined);
+  assert.equal(spec.approve, true);
+  assert.deepEqual(agentDefaults('workbuddy', { PATH: '/bin' }), { CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1', CODEBUDDY_HOST: 'workbuddy-desktop' });
+  assert.deepEqual(agentDefaults('workbuddy', { CODEBUDDY_FORCE_LITE_WB_BUNDLE: '0', CODEBUDDY_HOST: 'custom' }), {});
+});
+
 test('DeepSeek Harness runs with full access, as every agent here does, unless the person\'s shell says otherwise', () => {
   /* its default, workspace-write, refuses `openfilm`'s writes outside the project without asking */
   assert.deepEqual(agentDefaults('deepseek', { PATH: '/bin' }), { DSH_PERMISSION_MODE: 'danger-full-access' });
@@ -555,6 +565,24 @@ setInterval(() => {}, 1000);
 `);
   return { dir, program };
 }
+
+test('a refusal that says Authentication required in its reason is a sign-in, not a generic error', async () => {
+  const { dir, program } = await fakeAcpAgent('qwen', (m, send) => {
+    if (m.method === 'session/prompt') send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'refusal', _meta: { 'codebuddy.ai/errorMessage': JSON.stringify({ code: -32000, message: 'Authentication required', data: { details: 'Authentication required. Please use /login command to sign in to your account' } }) } } });
+  });
+  setChosenPaths({ qwen: program });
+  const session = new AgentSession({ agent: 'qwen', cwd: dir });
+  try {
+    await session.start();
+    const failed = await session.prompt([{ type: 'text', text: 'hi' }]).then(() => null, (e) => e);
+    assert.equal(failed?.code, 'sign-in');
+    assert.match(failed.message, /^Qwen Code is not signed in/);
+    assert.equal(await acpSignedIn('qwen'), false);
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
 
 test('a turn whose agent waits on its model with nothing coming is stopped, and says why', async () => {
   /* CodeBuddy with its connection hung: model_requesting, then nothing until it is cancelled */
