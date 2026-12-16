@@ -115,9 +115,10 @@ export function applicationMenuTemplate({ productName, packaged, language = 'en'
         { role: 'zoomOut', label: say('zoomOut') },
         { type: 'separator' },
         { role: 'togglefullscreen', label: say('toggleFullScreen') },
+        /* in every build: a page that shows nothing, or hangs, loaded again without quitting the app (#676) */
+        { type: 'separator' },
+        { label: say('reload'), accelerator: 'CmdOrCtrl+Shift+R', click: reload },
         ...(packaged ? [] : [
-          { type: 'separator' },
-          { label: say('reload'), accelerator: 'CmdOrCtrl+Shift+R', click: reload },
           { label: say('developerTools'), accelerator: 'Alt+CmdOrCtrl+I', click: () => devTools() },
         ]),
       ],
