@@ -46,8 +46,10 @@ test('an estimate is picked as any other model is', () => {
   assert.equal(picks.best?.name, 'GPT-6.3 Astra');
 });
 
-test('the strongest one can buy on WebDev is its first', () => {
+test('the strongest one can buy on WebDev is its first, and the cheapest worth having DeepSeek V4.1 Flash 1214', () => {
   const picks = picksOf(webdev.metric, webdev.views[0]!.rows);
   assert.equal(picks.first?.name, 'GPT-6.3 Astra');
   assert.equal(picks.best?.name, 'GPT-6.3 Astra');
+  /* $0.18 a task, under a twentieth of GPT-6.3 Astra's $9.42 */
+  assert.equal(picks.budget?.name, 'DeepSeek-V4.1-Flash-20261214');
 });
