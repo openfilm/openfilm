@@ -1483,7 +1483,8 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal).catch((e) => { filter.done(); throw e; });
     try {
-      await encodeGraph([...inputs, ...filter.args, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file],
+      await encodeGraph([...inputs, ...filter.args, '-map', '[out]', '-r', ffmpegRate(rate),
+        ...format.video, '-map_metadata', '-1', '-map_chapters', '-1', file],
         { cwd: looksDir(), signal, timeoutMs: encoderTimeoutMs, onFrames }).finally(release);
       const frames = await framesIn(file, signal);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames composed, ${plan.frames} wanted`);
