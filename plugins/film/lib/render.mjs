@@ -1123,7 +1123,7 @@ export async function render(args, opts = {}) {
           const parts = composeParts(composing.film, composing.states, f0, run[0], run[0] + run.length, fps, end, continuous);
           const samples = [];
           for (const { plan } of parts) {
-            /** @type {Map<number, string>} */
+            /** @type {Map<number, import('./compose.mjs').PictureImage>} */
             const over = new Map();
             for (const pic of plan.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
             samples.push(await composeFrames(plan, composing.film, { size, scale, rate, pictures: over }));
@@ -1423,7 +1423,7 @@ export async function render(args, opts = {}) {
             let cached = false;
             /* composed here: the pages' pictures over it, each drawn once, alone, the first time it is on */
             try {
-              /** @type {Map<number, string>} */
+              /** @type {Map<number, import('./compose.mjs').PictureImage>} */
               const over = new Map();
               for (const pic of made.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
               const how = { size, scale, rate, format: f, pictures: over, signal: stop.signal, onFrames: tell };

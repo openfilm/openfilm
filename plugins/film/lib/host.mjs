@@ -1111,10 +1111,11 @@ export class FilmPage {
     return results.some(x => !x?.exceptionDetails && x?.result?.value > 0);
   }
 
-  async capture({ format = 'png', quality, width } = {}) {
+  async capture({ format = 'png', quality, width, region } = {}) {
     // Without a clip, headless Chromium returns CSS pixels; a clip returns the page's real pixels (its pixel ratio is
-    // `scale`, held by this session: see open), times the clip's scale.
-    const clip = { x: 0, y: 0, width: this.meta.width, height: this.meta.height, scale: width > 0 ? width / (this.meta.width * this.scale) : 1 };
+    // `scale`, held by this session: see open), times the clip's scale. `region`: part of the stage in CSS pixels.
+    const clip = { x: region?.x ?? 0, y: region?.y ?? 0, width: region?.width ?? this.meta.width,
+      height: region?.height ?? this.meta.height, scale: width > 0 ? width / (this.meta.width * this.scale) : 1 };
     const nextPicture = () => inTime(this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))))),
       CAPTURE_MS, `the picture did not come within ${CAPTURE_MS / 1000} s`);
     // Fast compression, for a PNG too: the same pixels in a larger file, two to four times sooner (a 4K frame of

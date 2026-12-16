@@ -72,6 +72,8 @@ export async function warmMain10(file, signal) {
  * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[], cudaFit?: WindowsFilterMode, hasOverlays?: boolean }} Film
  * @typedef {{ layer: Layer, first: number, frames: number, want: number, frame: number }} Piece frames [first, first + frames) of a plan of one clip, the film's frame `frame` its first
  * @typedef {{ state: number, runs: [number, number][], at: number }} Picture the pages' picture over frames [from, to) of a plan, drawn at the film's frame `at`
+ * @typedef {{ file: string, box: { x: number, y: number, w: number, h: number } }} CroppedPicture a page's picture cropped to a box of the output
+ * @typedef {string | CroppedPicture} PictureImage a page's picture: the whole stage as a PNG, or a cropped one with its box
  * @typedef {{ frames: number, pieces: Piece[], pictures: Picture[] }} Plan
  */
 
@@ -711,6 +713,17 @@ function paintReason(reasons) {
 /** In the pages' page: each moment's pages and captions, as a number that is the same when their pictures are; null when something in them moves by itself. */
 const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ groups) => {
   const W = /** @type {any} */ (window);
+  /* A caption's CSS animation (its way in, loop or out, a word's effect) changes its picture while its markup stays the
+     same. Each animation is read as its element, name and progress: the same while it has not begun or has finished,
+     different on every frame in between. */
+  const captionMotion = (/** @type {Element} */ el) => {
+    const nodes = [el, ...el.querySelectorAll('*')];
+    return (el.getAnimations?.({ subtree: true }) ?? []).map((/** @type {any} */ a) => {
+      const timing = a.effect?.getComputedTiming?.();
+      return [nodes.indexOf(a.effect?.target), a.effect?.pseudoElement ?? '', a.animationName ?? a.transitionProperty ?? a.id ?? '',
+        timing?.progress ?? '-', timing?.currentIteration ?? '-'].join(':');
+    }).sort().join(',');
+  };
   /* cyrb53: a string as a 53-bit number */
   const digest = (/** @type {string} */ s) => {
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -750,7 +763,7 @@ const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ group
         movingFrames++;
         continue;
       }
-      for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
+      for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML, captionMotion(el));
       out.push(parts.length ? digest(parts.join('\u0001')) : 0);
     }
   }
@@ -1265,7 +1278,7 @@ function fullStageCuts(plan, size, scale, nv12) {
  * on, then each picture of the pages over the frames it is on at (`pictures`: its file, a PNG with alpha, by its
  * state). `[film]` is 8-bit RGB. Run in looksDir(), where the looks are read by name.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, string>, joinCuts?: boolean, surfaces?: boolean, cudaFit?: WindowsFilterMode }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, decoding?: string[], pictures?: Map<number, PictureImage>, joinCuts?: boolean, surfaces?: boolean, cudaFit?: WindowsFilterMode }} how
  * @returns {{ inputs: string[], graph: string, count: number, surfaceFrames?: number, cudaTurns?: number, cudaScales?: number }}
  */
 export function composeGraph(plan, film, { size, scale, rate, decoding = [], pictures = new Map(), joinCuts = false, surfaces = false, cudaFit = null }) {
@@ -1373,12 +1386,14 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
     under++;
   }
   for (const pic of plan.pictures) {
-    const file = pictures.get(pic.state);
+    const image = pictures.get(pic.state);
+    const file = typeof image === 'string' ? image : image?.file;
     if (!file) throw new Error(`no picture of the pages for state ${pic.state}`);
+    const box = typeof image === 'string' ? null : image?.box;
     inputs.push(...decoder, '-i', file);
     const on = pic.runs.map(([from, to]) => `between(n,${from},${to - 1})`).join('+');
-    chains.push(`[${input++}:v:0]scale=${size.w}:${size.h},format=gbrap[q${under}]`);
-    chains.push(`[b${under}][q${under}]overlay=format=gbrp:eof_action=repeat:enable='${on}'[b${under + 1}]`);
+    chains.push(`[${input++}:v:0]scale=${box?.w ?? size.w}:${box?.h ?? size.h},format=gbrap[q${under}]`);
+    chains.push(`[b${under}][q${under}]overlay=${box ? `x=${box.x}:y=${box.y}:` : ''}format=gbrp:eof_action=repeat:enable='${on}'[b${under + 1}]`);
     under++;
   }
   chains.push(`[b${under}]null[film]`);
@@ -1439,7 +1454,7 @@ export function continuousFootage(plan, rate, scale) {
  * @param {Plan} plan @param {Film} film @param {string} file
  * `onFrames`: told how many of the plan's frames are written, as they are (a try on the processor after the chip's
  * failed counts from 0 again).
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void, onSurfaces?: (n: number, device: string, turns: number, scales: number) => void, alternate?: string[], onAlternateFailure?: () => void }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, PictureImage>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void, onSurfaces?: (n: number, device: string, turns: number, scales: number) => void, alternate?: string[], onAlternateFailure?: () => void }} how
  */
 export async function compose(plan, film, file, { size, scale, rate, format, pictures, repeat, signal, onFrames, onSurfaces, encoderTimeoutMs, alternate, onAlternateFailure }) {
   const chip = await hardwareDecoding();
@@ -1469,7 +1484,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
       const media = [];
       /** @type {string[]} */
       const generated = [];
-      const overlays = new Set(pictures.values());
+      const overlays = new Set([...pictures.values()].map((image) => typeof image === 'string' ? image : image.file));
       const args = inputs.map((v, i) => {
         if (inputs[i - 1] !== '-i') return v;
         return overlays.has(v) ? ['overlay', generated.push(v) - 1] : ['media', media.push(v) - 1];
@@ -1527,7 +1542,7 @@ function deviceSurfaces(plan, decoding) {
  * pixels (`most`, the furthest block apart; `mean`, all of it) and in color over all of it, in levels of 255. Null
  * when it could not be told.
  * @param {Plan} plan @param {Film} film @param {Buffer} drawn
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding?: string[], surfaces?: boolean, cudaFit?: WindowsFilterMode }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, PictureImage>, decoding?: string[], surfaces?: boolean, cudaFit?: WindowsFilterMode }} how
  * @param {{ x: number, y: number, w: number, h: number }} [region]
  * @returns {Promise<{ most: number, mean: number, color: number } | null>}
  */
@@ -1575,7 +1590,7 @@ export const alikeComposed = (far) => !!far && far.most < BLOCK_APART && far.mea
  * @param {{ seek: (t: number) => Promise<unknown>, capture: (how: { format: 'png' }) => Promise<Buffer> }} drawn
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} f1
  * A way found alike is remembered (`known`, by the browser it was found with): it is not checked again.
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string, read?: <T>(p: Promise<T>) => Promise<T> }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<PictureImage>, known?: string, read?: <T>(p: Promise<T>) => Promise<T> }} how
  * @returns {Promise<{ checked: number, known: number, refused: string[] }>}
  */
 export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known, read = p => p }) {
@@ -1622,7 +1637,7 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
     let far = null;
     for (const { f, l } of moments) {
       const plan = composePlan(film, states, f0, f, f + 1, fps, duration);
-      /** @type {Map<number, string>} */
+      /** @type {Map<number, PictureImage>} */
       const pictures = new Map();
       const overlays = async () => {
         for (const pic of plan.pictures) pictures.set(pic.state, await picture(pic.at, pic.state));
@@ -1715,11 +1730,58 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
 }
 
 /**
+ * In the pages' page at a frame: the rectangle of the visible captions on the stage (CSS px), with their largest font
+ * size for room for strokes, shadows and blurs; null when a page clip is on (it is drawn whole) or no caption shows.
+ */
+const captionArea = () => {
+  const W = /** @type {any} */ (window);
+  for (const c of W.__filmEditor.stage.clips()) {
+    if (c.kind === 'page' && c.el && c.el.style.visibility === 'visible') return null;
+  }
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, font = 0;
+  for (const layer of document.querySelectorAll('[data-film-captions]')) {
+    const style = getComputedStyle(layer);
+    if (style.visibility === 'hidden' || style.display === 'none') continue;
+    for (const box of layer.querySelectorAll('.cue-text, [data-subtitle-text]')) {
+      for (const el of [box, ...box.querySelectorAll('*')]) {
+        const css = getComputedStyle(el);
+        if (css.visibility === 'hidden' || css.display === 'none') continue;
+        const r = el.getBoundingClientRect();
+        if (!(r.width > 0 && r.height > 0)) continue;
+        left = Math.min(left, r.left); top = Math.min(top, r.top);
+        right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+        font = Math.max(font, parseFloat(css.fontSize) || 0);
+      }
+    }
+  }
+  return Number.isFinite(left) && font > 0 ? { left, top, right, bottom, font } : null;
+};
+
+/**
+ * The output-pixel box of a caption area read at the stage's CSS size, with room around it for strokes, shadows and
+ * blurs; null when it fills the stage.
+ * @param {{ left: number, top: number, right: number, bottom: number, font: number } | null} area
+ * @param {{ width: number, height: number }} meta @param {{ w: number, h: number }} size
+ */
+function captionBox(area, meta, size) {
+  if (!area || !(meta.width > 0 && meta.height > 0)) return null;
+  const pad = area.font * 2;
+  const sx = size.w / meta.width, sy = size.h / meta.height;
+  const x = Math.max(0, Math.floor((area.left - pad) * sx));
+  const y = Math.max(0, Math.floor((area.top - pad) * sy));
+  const right = Math.min(size.w, Math.ceil((area.right + pad) * sx));
+  const bottom = Math.min(size.h, Math.ceil((area.bottom + pad) * sy));
+  if (right <= x || bottom <= y) return null;
+  const box = { x, y, w: right - x, h: bottom - y };
+  return box.x === 0 && box.y === 0 && box.w === size.w && box.h === size.h ? null : box;
+}
+
+/**
  * A film's composing, decided before any frame is drawn: its layers (composeLayers), the pictures of its pages over
  * [f0, f1) (pageStates), each way a clip is composed checked against the browser's frame (composeChecked), and the
  * frames as runs (composeRuns). Null when nothing is composed. `picture(f, state)` draws the pages' picture of a
- * state at frame f, once (a PNG with alpha in the render's folder); `close()` lets go of the pages it opened and
- * removes the pictures.
+ * state at frame f, once (a PNG with alpha in the render's folder, cropped to the captions' band when nothing else
+ * is over the stage); `close()` lets go of the pages it opened and removes the pictures.
  * Footage a render's browser is given as a copy it shows as it is (`asIs`, composeLayers) is checked as the page plays
  * its file, and composed in its copy's colors, which the frames the browser draws show.
  * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
@@ -1788,7 +1850,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     const pagePlan = process.platform === 'darwin' || process.platform === 'win32'
       ? { film, grid: second, pixels: size.w * size.h, workers, overFootage: process.platform === 'win32' } : undefined;
     const states = alone ? await pageStates(alone, f0, f1, rate.fps, end, pagePlan) : new Int32Array(f1 - f0);
-    /** @type {Map<number, Promise<string>>} */
+    /** @type {Map<number, Promise<PictureImage>>} */
     const made = new Map();
     let warm = false;
     const picture = (/** @type {number} */ f, /** @type {number} */ state) => {
@@ -1801,15 +1863,21 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
           /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
           if (!warm) { await read(alone.seek(secondOf(Math.max(0, f - 1), rate.fps, end))); await read(alone.capture({ format: 'png' })); warm = true; }
           await read(alone.seek(secondOf(f, rate.fps, end)));
-          const shot = await read(alone.capture({ format: 'png' }));
+          /* a crop only matches the whole-stage picture when the output is the stage at exactly this scale: an odd or
+             rounded output size scales the whole capture differently and would shift the caption by a fraction of a pixel */
+          const exact = Math.abs(alone.meta.width * scale - size.w) < 1e-6 && Math.abs(alone.meta.height * scale - size.h) < 1e-6;
+          const box = exact ? captionBox(await read(alone.page.evaluate(captionArea)), alone.meta, size) : null;
+          const sx = alone.meta.width / size.w, sy = alone.meta.height / size.h;
+          const region = box && { x: box.x * sx, y: box.y * sy, width: box.w * sx, height: box.h * sy };
+          const shot = await read(alone.capture({ format: 'png', ...(region ? { region } : {}) }));
           if (closed) throw new Error('cancelled');
           writeFileSync(file, shot);
-          return file;
+          return box ? { file, box } : file;
         });
         queue = drawing.then(() => {}, () => {});
         made.set(state, drawing);
       }
-      return /** @type {Promise<string>} */ (made.get(state));
+      return /** @type {Promise<PictureImage>} */ (made.get(state));
     };
     /* a way checked alike before by this browser, on this machine, is not checked again */
     const known = JSON.stringify([CHECKS, browser.version(), renderer, process.platform, process.arch]);
@@ -1844,7 +1912,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
  * One bounded graph's raw GBRP frames, in order. Iteration applies pipe backpressure, including inside a frame.
  * On early return its decoder and any graph script are gone before the next graph or a browser starts.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding: string[], signal?: AbortSignal, joinCuts?: boolean }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, PictureImage>, decoding: string[], signal?: AbortSignal, joinCuts?: boolean }} how
  * @returns {AsyncGenerator<Buffer>}
  */
 async function* rawComposed(plan, film, how) {
@@ -1890,7 +1958,7 @@ async function* rawComposed(plan, film, how) {
  * Only whole validated parts enter the resume store. A decoder or encoder failure returns the entire window to
  * render's browser fallback. No raw intermediate is written or held between graphs.
  * @param {{ plan: Plan }[]} parts @param {Film} film @param {string} file
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, signal: AbortSignal, onFrames?: (n: number) => void, encoderTimeoutMs?: number }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, PictureImage>, signal: AbortSignal, onFrames?: (n: number) => void, encoderTimeoutMs?: number }} how
  */
 export async function composeWindow(parts, film, file, how) {
   const { size, rate, format, signal, onFrames } = how;
@@ -1931,7 +1999,7 @@ export async function composeWindow(parts, film, file, how) {
  * A plan's frames as ffmpeg composes them, raw (8-bit planar RGB, `size`), as keeps-change.mjs reads a moment: its
  * input options and the bytes. Decoded on the graphics chip where it decodes here, else on the processor.
  * @param {Plan} plan @param {Film} film
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string> }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, PictureImage> }} how
  * @returns {Promise<{ input: string[], data: Buffer }>}
  */
 export async function composeFrames(plan, film, { size, scale, rate, pictures }) {

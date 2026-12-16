@@ -55,7 +55,7 @@ export declare class FilmPage {
    * further (`filmHost.progress()`) fails after `timeoutMs`.
    */
   seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean }): Promise<void>;
-  capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number }): Promise<Buffer>;
+  capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number; region?: { x: number; y: number; width: number; height: number } }): Promise<Buffer>;
   /** What the page leaves unpainted from now on: clear (a capture keeps it transparent), else black. */
   ground(clear: boolean): Promise<void>;
   close(): Promise<void>;

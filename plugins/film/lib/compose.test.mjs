@@ -262,6 +262,297 @@ test('moving pages over footage stop planning only after the grid is too expensi
   await assert.rejects(read(plan, 89), /page failed at 89/);
 });
 
+test('a caption\'s CSS animation is a different picture while it runs and one picture once it settles', async () => {
+  const fps = 10, f0 = 0, f1 = 30, duration = 3;
+  const word = { id: 'word' };
+  let frame = 0, captionHtml = '', animations = [];
+  const caption = {
+    get outerHTML() { return captionHtml; },
+    querySelectorAll: () => [word],
+    getAnimations: ({ subtree } = {}) => { assert.equal(subtree, true); return animations; },
+  };
+  const window = {
+    __filmEditor: { stage: { clips: () => [] } },
+    film: { frame(t) {
+      frame = Math.round(t * fps);
+      const on = frame >= 2 && frame < 20;
+      captionHtml = on ? '<div class="cue"><span class="cue-text"><span class="cue-words">Animated caption</span></span></div>' : '';
+      if (!on) { animations = []; return; }
+      // An entrance fade over frames 2..7, then held at its end (as fill: both does).
+      const progress = Math.min(1, (frame - 2) / 5);
+      animations = [{ animationName: 'fade', effect: { target: word, pseudoElement: null,
+        getComputedTiming: () => ({ progress, currentIteration: 0 }) } }];
+    } },
+  };
+  const document = { querySelectorAll: (sel) => (sel === '[data-film-captions]' && captionHtml ? [caption] : []) };
+  const page = { evaluate: (fn, groups) => runInNewContext(`(${fn})(groups)`, { window, document, groups }) };
+  const states = await pageStates({ page }, f0, f1, fps, duration);
+  assert.equal(new Set(states.subarray(2, 8)).size, 6, 'each frame of the fade is its own picture');
+  assert.equal(new Set(states.subarray(7, 20)).size, 1, 'the rest of the cue is one picture');
+  assert.equal(states[0], 0);
+  assert.equal(states[1], 0);
+  assert.equal(states[20], 0, 'no caption again once it is gone');
+});
+
+test('caption motion digests every layer, target and loop iteration, while still captions stay one picture', async () => {
+  const fps = 10, f0 = 0, f1 = 12, duration = 1.2;
+  const wordA = { id: 'a' }, wordB = { id: 'b' }, other = { id: 'c' };
+  const captionA = {
+    outerHTML: '<div class="cue"><span class="cue-text"><span class="cue-words"><span>A</span><span>B</span></span></span></div>',
+    querySelectorAll: () => [wordA, wordB],
+    getAnimations: () => animationsA,
+  };
+  const captionB = {
+    outerHTML: '<div class="cue"><span class="cue-text"><span class="cue-words">Other</span></span></div>',
+    querySelectorAll: () => [other],
+    getAnimations: () => animationsB,
+  };
+  let animationsA = [], animationsB = [];
+  const anim = (target, name, progress, iteration) => ({ animationName: name,
+    effect: { target, pseudoElement: null, getComputedTiming: () => ({ progress, currentIteration: iteration }) } });
+  const same = () => [anim(wordA, 'wave', 0.5, 1), anim(wordB, 'wave', 0.5, 1)];
+  const animationAt = (frame) => {
+    animationsA = [];
+    animationsB = [];
+    if (frame === 0) animationsA = [anim(wordA, 'wave', 0.2, 0), anim(wordB, 'wave', 0.8, 0)];
+    else if (frame === 1) animationsA = [anim(wordA, 'wave', 0.8, 0), anim(wordB, 'wave', 0.2, 0)];
+    else if (frame === 2) animationsA = [anim(wordA, 'wave', 0.5, 0), anim(wordB, 'wave', 0.5, 0)];
+    else if (frame <= 4) animationsA = same();
+    else if (frame <= 7) {
+      animationsA = same();
+      animationsB = [anim(other, 'loop', frame === 5 ? 0.1 : 0.9, 0)];
+    }
+  };
+  const window = {
+    __filmEditor: { stage: { clips: () => [] } },
+    film: { frame(t) { animationAt(Math.round(t * fps)); } },
+  };
+  const document = { querySelectorAll: (sel) => (sel === '[data-film-captions]' ? [captionA, captionB] : []) };
+  const page = { evaluate: (fn, groups) => runInNewContext(`(${fn})(groups)`, { window, document, groups }) };
+  const states = await pageStates({ page }, f0, f1, fps, duration);
+  assert.notEqual(states[0], states[1], 'the same progress on two targets is not the same picture');
+  assert.notEqual(states[2], states[3], 'a loop\'s next iteration is a different picture');
+  assert.equal(states[3], states[4], 'the same loop progress and iteration is one picture');
+  assert.notEqual(states[5], states[4], 'a second caption track\'s animation changes the picture');
+  assert.notEqual(states[5], states[6], 'its progress changes the picture');
+  assert.equal(states[6], states[7], 'its settled loop is one picture');
+  assert.equal(new Set(states.subarray(8, 12)).size, 1, 'captions with no animations are one picture');
+});
+
+test('an animated caption keeps its animation in composed frames instead of freezing at its first frame', { ...ffmpeg }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-animated-caption-'));
+  try {
+    mkdirSync(join(dir, 'captions'));
+    /* A dark still gradient behind the caption, so its growing brightness can be read from the frames. */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=size=320x180:c0=0x1a2a3a:c1=0x24384a',
+      '-frames:v', '1', '-pix_fmt', 'rgb24', join(dir, 'base.png')]);
+    writeFileSync(join(dir, 'captions', 'c.vtt'), ['WEBVTT', '', 'STYLE', '@keyframes cueIn { from { opacity: 0 } }',
+      '::cue { font: 700 24px sans-serif; color: #ffffff; background: rgba(0, 0, 0, 0.6); padding: 3px 8px; animation: cueIn 0.3s linear both; }',
+      '', '00:00:00.200 --> 00:00:01.200', 'Animated caption', ''].join('\n'));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { captions: { src: 'captions/c.vtt', kind: 'captions' } },
+      { clips: [{ id: 'base', src: 'base.png', time: [0, 1.5] }] },
+    ] }));
+    const routes = [];
+    const result = await render([dir], { fps: 10, workers: 1, hardware: false, silent: true, out: join(dir, 'out.mp4'),
+      onProgress() {}, onChunkRoute: (r) => { if (r) routes.push(r); } });
+    assert.ok(result.composed > 0, 'the film went through composition');
+    assert.ok(routes.some((r) => r.route === 'composition' && r.state === 'completed'), JSON.stringify(routes));
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-vf', 'format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 20 * 1024 * 1024 });
+    const W = 320, H = 180, N = W * H;
+    /* The brightest caption pixel of a frame, in the band the caption sits in. */
+    const brightest = (/** @type {number} */ n) => {
+      let max = 0;
+      for (let y = 110; y < 172; y++) for (let x = 20; x < 300; x++) max = Math.max(max, raw[n * N + y * W + x]);
+      return max;
+    };
+    /* cue at 0.2s, fade over 0.3s at 10 fps: frame 2 is transparent, 3 and 4 grow, 5 is whole, 12 is gone */
+    const at = [2, 3, 4, 5, 10, 12].map(brightest);
+    assert.ok(at[0] < 80, `caption invisible at its first frame: ${at[0]}`);
+    assert.ok(at[1] > at[0] + 30 && at[2] > at[1] + 30, `the fade grows in composed frames: ${at.slice(0, 3)}`);
+    assert.ok(at[3] > 200 && at[4] > 200, `the caption reaches its full opacity: ${at.slice(3, 5)}`);
+    assert.ok(at[5] < 80, `the caption leaves after its cue: ${at[5]}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a looping animation on a caption word keeps moving in composed frames', { ...ffmpeg }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-looping-caption-'));
+  try {
+    mkdirSync(join(dir, 'captions'));
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=size=320x180:c0=0x1a2a3a:c1=0x24384a',
+      '-frames:v', '1', '-pix_fmt', 'rgb24', join(dir, 'base.png')]);
+    writeFileSync(join(dir, 'captions', 'c.vtt'), ['WEBVTT', '', 'STYLE', '@keyframes twinkle { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }',
+      '::cue { font: 700 24px sans-serif; color: #ffffff; background: rgba(0, 0, 0, 0.6); padding: 3px 8px; }',
+      '::cue(.twinkle) { animation: twinkle 0.2s linear infinite; }', '', '00:00:00.200 --> 00:00:01.200', '<c.twinkle>Looping</c>', ''].join('\n'));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { captions: { src: 'captions/c.vtt', kind: 'captions' } },
+      { clips: [{ id: 'base', src: 'base.png', time: [0, 1.5] }] },
+    ] }));
+    const routes = [];
+    const result = await render([dir], { fps: 10, workers: 1, hardware: false, silent: true, out: join(dir, 'out.mp4'),
+      onProgress() {}, onChunkRoute: (r) => { if (r) routes.push(r); } });
+    assert.ok(result.composed > 0, 'the film went through composition');
+    assert.ok(routes.some((r) => r.route === 'composition' && r.state === 'completed'), JSON.stringify(routes));
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-vf', 'format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 20 * 1024 * 1024 });
+    const W = 320, H = 180, N = W * H;
+    const brightest = (/** @type {number} */ n) => {
+      let max = 0;
+      for (let y = 110; y < 172; y++) for (let x = 20; x < 300; x++) max = Math.max(max, raw[n * N + y * W + x]);
+      return max;
+    };
+    /* The word's loop is 0.2 s: at 10 fps its frames alternate between 25% and full opacity. */
+    const at = Array.from({ length: 10 }, (_, i) => brightest(2 + i));
+    assert.ok(Math.max(...at) > 180, `the loop reaches full opacity: ${at}`);
+    assert.ok(Math.min(...at) < 120, `the loop returns to its faint phase: ${at}`);
+    assert.ok(new Set(at).size >= 2, `the loop never freezes at its first frame: ${at}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a cropped page picture is scaled to its box and laid over the stage at that offset', () => {
+  const size = { w: 160, h: 90 };
+  const film = { stage: size, ground: '0x000000', layers: [] };
+  const plan = { frames: 8, pieces: [], pictures: [{ state: 3, at: 0, runs: [[0, 8]] }] };
+  const box = { x: 12, y: 46, w: 100, h: 24 };
+  const how = { size, scale: 1, rate: { fps: 24, num: 24, den: 1 } };
+  const cropped = composeGraph(plan, film, { ...how, pictures: new Map([[3, { file: '/tmp/caption.png', box }]]) });
+  assert.deepEqual(cropped.inputs, ['-i', '/tmp/caption.png']);
+  assert.match(cropped.graph, /\[0:v:0\]scale=100:24,format=gbrap\[q0\]/);
+  assert.match(cropped.graph, /\[b0\]\[q0\]overlay=x=12:y=46:format=gbrp:eof_action=repeat:enable='between\(n,0,7\)'\[b1\]/);
+  const full = composeGraph(plan, film, { ...how, pictures: new Map([[3, '/tmp/caption.png']]) });
+  assert.match(full.graph, /\[0:v:0\]scale=160:90,format=gbrap\[q0\]/);
+  assert.match(full.graph, /\[b0\]\[q0\]overlay=format=gbrp/);
+});
+
+test('a cropped caption PNG lands at its box on the composed frame', { ...ffmpeg }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-crop-picture-'));
+  try {
+    const size = { w: 64, h: 36 }, file = join(dir, 'caption.png');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=30x8', '-frames:v', '1', '-pix_fmt', 'rgba', file]);
+    const box = { x: 10, y: 20, w: 30, h: 8 };
+    const plan = { frames: 1, pieces: [], pictures: [{ state: 1, at: 0, runs: [[0, 1]] }] };
+    const film = { stage: size, ground: '0x000000', layers: [] };
+    const { data } = await composeFrames(plan, film, { size, scale: 1, rate: { fps: 30, num: 30, den: 1 },
+      pictures: new Map([[1, { file, box }]]) });
+    const N = size.w * size.h;
+    assert.equal(data.length, N * 3);
+    const at = (x, y) => ({ g: data[y * size.w + x], b: data[N + y * size.w + x], r: data[2 * N + y * size.w + x] });
+    const inside = at(box.x + box.w - 1, box.y + box.h - 1), outside = at(box.x - 1, box.y);
+    assert.ok(inside.r > 200 && inside.g < 40 && inside.b < 40, JSON.stringify(inside));
+    assert.ok(outside.r < 20 && outside.g < 20 && outside.b < 20, JSON.stringify(outside));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a composed caption frame is captured from its caption band, not the whole stage', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-band-'));
+  let composed = null, session = null;
+  try {
+    mkdirSync(join(dir, 'captions'));
+    /* a still background (not moving footage): the layer plan validates without a colour cache from an earlier run */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=size=320x180:c0=0x1a2a3a:c1=0x24384a',
+      '-frames:v', '1', '-pix_fmt', 'rgb24', join(dir, 'base.png')]);
+    writeFileSync(join(dir, 'captions', 'c.vtt'), ['WEBVTT', '', 'STYLE', '@keyframes cueIn { from { opacity: 0 } }',
+      '::cue { font: 700 16px sans-serif; color: #ffffff; background: rgba(0, 0, 0, 0.6); animation: cueIn 0.3s linear both; }',
+      '', '00:00:00.200 --> 00:00:01.200', 'Animated caption', ''].join('\n'));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { captions: { src: 'captions/c.vtt', kind: 'captions' } },
+      { clips: [{ id: 'base', src: 'base.png', time: [0, 1.5] }] },
+    ] }));
+    session = await open(dir);
+    const size = { w: 320, h: 180 }, rate = { fps: 10, num: 10, den: 1 };
+    const renderer = await session.film.gpu().catch(() => '');
+    composed = await composeFilm({ browser: session.browser, site: session.site, entry: session.entry, root: session.root, dir: session.dir,
+      renderer, scale: 1, size, rate, f0: 0, f1: 15, end: 1.5, second: 10, workers: 1, graded: () => null });
+    assert.ok(composed, 'the film composes');
+    const state = composed.states[3];
+    assert.ok(state > 0, 'the animated caption has a picture');
+    const pic = await composed.picture(3, state);
+    assert.equal(typeof pic, 'object');
+    assert.ok(pic.box.x >= 0 && pic.box.y >= 0 && pic.box.x + pic.box.w <= size.w && pic.box.y + pic.box.h <= size.h);
+    assert.ok(pic.box.w * pic.box.h < size.w * size.h * 0.75, `the picture is cropped: ${JSON.stringify(pic.box)}`);
+    const png = readFileSync(pic.file);
+    assert.ok(Math.abs(png.readUInt32BE(16) - pic.box.w) <= 1 && Math.abs(png.readUInt32BE(20) - pic.box.h) <= 1,
+      `the PNG is the box's size: ${png.readUInt32BE(16)}x${png.readUInt32BE(20)} vs ${JSON.stringify(pic.box)}`);
+    await composed.close();
+    composed = null;
+    /* 4/3 of 320×180 rounds to 427×240 and 426×240 written: the whole capture is scaled, so the crop would shift */
+    const rounded = { w: 426, h: 240 };
+    composed = await composeFilm({ browser: session.browser, site: session.site, entry: session.entry, root: session.root, dir: session.dir,
+      renderer, scale: 4 / 3, size: rounded, rate, f0: 0, f1: 15, end: 1.5, second: 10, workers: 1, graded: () => null });
+    assert.ok(composed, 'the film composes at a rounded output size');
+    const whole = await composed.picture(3, composed.states[3]);
+    assert.equal(typeof whole, 'string', 'a rounded output keeps the whole-stage picture instead of shifting a crop');
+  } finally {
+    await composed?.close();
+    await session?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a visible page clip above captions keeps the whole-stage picture', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-page-'));
+  let composed = null, session = null;
+  try {
+    mkdirSync(join(dir, 'captions'));
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=size=320x180:c0=0x1a2a3a:c1=0x24384a',
+      '-frames:v', '1', '-pix_fmt', 'rgb24', join(dir, 'base.png')]);
+    writeFileSync(join(dir, 'captions', 'c.vtt'), ['WEBVTT', '', 'STYLE',
+      '::cue { font: 700 16px sans-serif; color: #ffffff; background: rgba(0, 0, 0, 0.6); }',
+      '', '00:00:00.200 --> 00:00:01.200', 'Caption over page', ''].join('\n'));
+    writeFileSync(join(dir, 'title.html'), '<!doctype html><style>html,body{margin:0;background:transparent}#t{position:absolute;left:18px;top:18px;width:120px;height:60px;background:#d22}</style><div id="t"></div>'
+      + '<script>window.film = { duration: 1.5, width: 320, height: 180, frame() {} };</script>');
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { captions: { src: 'captions/c.vtt', kind: 'captions' } },
+      { clips: [{ id: 'title', src: 'title.html', time: [0, 1.5] }] },
+      { clips: [{ id: 'base', src: 'base.png', time: [0, 1.5] }] },
+    ] }));
+    session = await open(dir);
+    const renderer = await session.film.gpu().catch(() => '');
+    composed = await composeFilm({ browser: session.browser, site: session.site, entry: session.entry, root: session.root, dir: session.dir,
+      renderer, scale: 1, size: { w: 320, h: 180 }, rate: { fps: 10, num: 10, den: 1 }, f0: 0, f1: 15, end: 1.5,
+      second: 10, workers: 1, graded: () => null });
+    assert.ok(composed, 'a page clip and captions compose together');
+    const pic = await composed.picture(3, composed.states[3]);
+    assert.equal(typeof pic, 'string', 'the page clip keeps the overlay as a whole-stage picture');
+  } finally {
+    await composed?.close();
+    await session?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('two caption tracks on screen together keep both inside the cropped picture', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-tracks-'));
+  let composed = null, session = null;
+  try {
+    mkdirSync(join(dir, 'captions'));
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=size=320x180:c0=0x1a2a3a:c1=0x24384a',
+      '-frames:v', '1', '-pix_fmt', 'rgb24', join(dir, 'base.png')]);
+    const vtt = (/** @type {string} */ settings, /** @type {string} */ text) => ['WEBVTT', '', 'STYLE',
+      '::cue { font: 700 14px sans-serif; color: #ffffff; background: rgba(0, 0, 0, 0.6); }',
+      '', `00:00:00.200 --> 00:00:01.200 ${settings}`, text, ''].join('\n');
+    writeFileSync(join(dir, 'captions', 'top.vtt'), vtt('line:10%', 'Top caption'));
+    writeFileSync(join(dir, 'captions', 'bottom.vtt'), vtt('', 'Bottom caption'));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { captions: { src: 'captions/top.vtt', kind: 'captions' } },
+      { captions: { src: 'captions/bottom.vtt', kind: 'captions' } },
+      { clips: [{ id: 'base', src: 'base.png', time: [0, 1.5] }] },
+    ] }));
+    session = await open(dir);
+    const renderer = await session.film.gpu().catch(() => '');
+    composed = await composeFilm({ browser: session.browser, site: session.site, entry: session.entry, root: session.root, dir: session.dir,
+      renderer, scale: 1, size: { w: 320, h: 180 }, rate: { fps: 10, num: 10, den: 1 }, f0: 0, f1: 15, end: 1.5,
+      second: 10, workers: 1, graded: () => null });
+    assert.ok(composed, 'two caption tracks compose together');
+    const pic = await composed.picture(3, composed.states[3]);
+    assert.equal(typeof pic, 'object');
+    assert.ok(pic.box.y < 40 && pic.box.y + pic.box.h > 140 && pic.box.h > 90, `both tracks are inside the crop: ${JSON.stringify(pic.box)}`);
+  } finally {
+    await composed?.close();
+    await session?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('Windows backdrop conflicts require simultaneous footage in front on the actual frame clock', () => {
   const fps = 30000 / 1001, grid = 30, f0 = 13, f1 = f0 + 90, duration = f1 / fps;
   const clip = layer({ at: f0 / fps, end: duration, track: 2, order: 4 });
