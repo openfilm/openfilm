@@ -6,9 +6,18 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { unpacked } from './node-program.mjs';
 
 const run = promisify(execFile);
-const script = fileURLToPath(new URL('./heic-picture.jxa', import.meta.url));
+
+/** The script as osascript, a program outside this process, reads it: inside the desktop app that is the copy the app
+ * unpacked beside app.asar, since osascript reads no archive.
+ * @param {string} [here] this module's URL */
+export function heicScript(here = import.meta.url) {
+  return unpacked(fileURLToPath(new URL('./heic-picture.jxa', here)));
+}
+const script = heicScript();
+
 /** @type {Map<string, { result: Promise<string>, controller: AbortController, readers: number }>} */
 const pending = new Map();
 /* Each ImageIO decode holds a full-size bitmap. Two shared lanes cover preview, thumbnails and export. */
