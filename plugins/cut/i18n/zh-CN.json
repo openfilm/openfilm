@@ -1853,6 +1853,17 @@
     "upgradePortrait": "切换人像细节 · 无需下载",
     "warm": "肤色冷暖"
   },
+  "stabilize": {
+    "title": "画面稳定",
+    "on": "防抖",
+    "strength": "强度",
+    "crop": "自动裁切",
+    "cropHint": "稍微放大画面，稳定后边缘不露黑边。",
+    "uncroppedHint": "保持原大小：移进来的边缘显示为黑色。",
+    "making": "正在稳定…",
+    "ready": "已稳定",
+    "failed": "这段视频无法稳定，按原样播放。"
+  },
   "viewer": {
     "frameCustom": "自定义",
     "frameCustomApply": "使用这个比例",

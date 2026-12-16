@@ -5952,6 +5952,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                         if (retry) await preview.current?.visionRetry?.(id);
                         return preview.current?.stage?.('vision', { id });
                       }}
+                      steadyStatus={async (id) => preview.current?.stage?.('processed', { id })}
                       onPreviewLook={previewLook}
                       colorHost={colorHost}
                       onStartCrop={startStageCrop}

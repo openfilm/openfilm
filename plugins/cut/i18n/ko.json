@@ -1852,6 +1852,17 @@
     "upgradePortrait": "정밀 인물로 전환 · 내장",
     "warm": "혈색"
   },
+  "stabilize": {
+    "title": "흔들림 보정",
+    "on": "흔들림 보정",
+    "strength": "강도",
+    "crop": "자동 자르기",
+    "cropHint": "가장자리가 보이지 않도록 필요한 만큼만 확대합니다.",
+    "uncroppedHint": "원래 크기 유지: 움직인 가장자리는 검게 보입니다.",
+    "making": "보정하는 중…",
+    "ready": "보정됨",
+    "failed": "이 동영상은 보정할 수 없어 그대로 재생됩니다."
+  },
   "viewer": {
     "frameCustom": "사용자 지정",
     "frameCustomApply": "이 비율 사용",

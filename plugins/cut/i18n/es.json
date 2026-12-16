@@ -1852,6 +1852,17 @@
     "upgradePortrait": "Usar retrato detallado · Incluido",
     "warm": "Tono rosado"
   },
+  "stabilize": {
+    "title": "Estabilizar",
+    "on": "Estabilizar el movimiento",
+    "strength": "Intensidad",
+    "crop": "Recorte automático",
+    "cropHint": "Se amplía lo justo para que no se vea ningún borde.",
+    "uncroppedHint": "Conserva su tamaño: los bordes que entran se ven en negro.",
+    "making": "Estabilizando…",
+    "ready": "Estabilizado",
+    "failed": "No se pudo estabilizar este vídeo; se reproduce tal cual."
+  },
   "viewer": {
     "frameCustom": "Personalizado",
     "frameCustomApply": "Usar esta proporción",

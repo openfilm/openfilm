@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clipOutsideRanges, clipSpan, clipSpeed, kindOf, lutsOf, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
+import { clipOutsideRanges, clipSpan, clipSpeed, kindOf, lutsOf, readFilmFile, sourceAt, srcHref, steadyOf } from './film-doc.mjs';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { gradeRange } from 'openfilm/kernel/seekable';
 
@@ -37,7 +37,7 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
   for (const track of doc?.tracks ?? []) {
     if (renderRanges && track.hidden) continue;
     for (const clip of track.clips) {
-      if (kindOf(clip) !== 'video' || (ungraded && lutsOf(clip).length) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
+      if (kindOf(clip) !== 'video' || (ungraded && (lutsOf(clip).length || steadyOf(clip))) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
       try { files.add(resolveClip(clip.src)); } catch { /* a source out of the folder: not served either */ }
     }
   }
@@ -103,10 +103,10 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
 }
 
 /**
- * The film's video clips graded by LUTs (lutsOf): film.html at `film` (a path in `root`, as a URL says it), each one's
- * file, LUT files and the part of the file it plays (gradeRange), once each.
+ * The film's video clips graded by LUTs (lutsOf) or steadied (steadyOf): film.html at `film` (a path in `root`, as a
+ * URL says it), each one's file, LUT files, steadying and the part of the file it plays (gradeRange), once each.
  * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
- * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null }[]}
+ * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null, steady: { strength: number, crop: boolean } | null }[]}
  */
 export function filmGrades(root, film, { timeline, renderRanges } = {}) {
   let doc;
@@ -115,12 +115,12 @@ export function filmGrades(root, film, { timeline, renderRanges } = {}) {
   for (const track of doc?.tracks ?? []) {
     if (renderRanges && track.hidden) continue;
     for (const clip of track.clips) {
-      const luts = lutsOf(clip);
-      if (!luts.length || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
+      const luts = lutsOf(clip), steady = steadyOf(clip);
+      if ((!luts.length && !steady) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
       try {
         const range = gradeRange(clip.time);
-        const grade = { file: fileOf(root, film, srcHref(clip.src)), luts: luts.map((lut) => fileOf(root, film, srcHref(lut))), range };
-        grades.set([grade.file, range ? `${range.from}-${range.to}` : '', ...grade.luts].join('\0'), grade);
+        const grade = { file: fileOf(root, film, srcHref(clip.src)), luts: luts.map((lut) => fileOf(root, film, srcHref(lut))), range, steady };
+        grades.set([grade.file, range ? `${range.from}-${range.to}` : '', steady ? `steady ${steady.strength}${steady.crop ? '' : ' uncropped'}` : '', ...grade.luts].join('\0'), grade);
       } catch { /* a source or a LUT out of the folder: not served either */ }
     }
   }

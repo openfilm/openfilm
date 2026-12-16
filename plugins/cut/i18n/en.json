@@ -1853,6 +1853,17 @@
     "upgradePortrait": "Use detailed portrait · Built in",
     "warm": "Warmth"
   },
+  "stabilize": {
+    "title": "Stabilize",
+    "on": "Stabilize shaky footage",
+    "strength": "Strength",
+    "crop": "Auto crop",
+    "cropHint": "Enlarged just enough that no edge shows as the picture is held still.",
+    "uncroppedHint": "Kept its size: edges moved in show black.",
+    "making": "Stabilizing…",
+    "ready": "Stabilized",
+    "failed": "This video could not be stabilized; it plays as it is."
+  },
   "viewer": {
     "frameCustom": "Custom",
     "frameCustomApply": "Use this ratio",

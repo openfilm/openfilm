@@ -2,7 +2,7 @@
 // in host.mjs); the file's own elements are the clips: an <iframe> a web page, a <video>, an <img> a still, an
 // <audio> a sound for the mix. Where each plays and sits is what film-doc.mjs reads in the file, the same reading
 // Studio plays and exports by; how each looks is the file's own CSS. Track 0, the first <section>, is on top.
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, steadyOf } from './film-doc.mjs';
 import { macHeic } from './media-kind.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, readVtt, regionBox, subtitleLayout } from './captions.mjs';
@@ -1979,8 +1979,8 @@ function fromFilm(src) {
  * does not grade (a plain web server) answers nothing, and the video plays as it is.
  */
 const GRADE_POLL_MS = 1000;
-/** A clip's grade as the host is asked it (its video and its LUTs, from the film's folder); null without LUTs, or for
-    a video or a LUT from another site. */
+/** A clip's grade as the host is asked it (its video and its LUTs, from the film's folder, and how it is steadied); null
+    without LUTs or a steadying, or for a video or a LUT from another site. */
 /** Whether the picture shows every video as its file is, its grade left off (an editor's before and after). */
 let ungraded = false;
 /** Where the picture is split between each video as its file is (left) and graded (right), 0–1 across; null: not. */
@@ -1988,10 +1988,13 @@ let splitAt = null;
 function gradeAsk(row) {
   if (ungraded) return null;
   const luts = lutsOf(row);
-  if (!luts.length) return null;
+  const steady = steadyOf(row);
+  if (!luts.length && !steady) return null;
   const src = url(row.src);
   if (src.origin !== location.origin) return null;
   const ask = new URLSearchParams({ of: fromFilm(src) });
+  /* steadied (SPEC.md --of-stabilize): in the same copy as its grade */
+  if (steady) { ask.set('steady', String(steady.strength)); if (!steady.crop) ask.set('steady-crop', 'none'); }
   for (const lut of luts) {
     const at = url(lut);
     if (at.origin !== location.origin) return null;
@@ -2006,11 +2009,18 @@ function gradeAsk(row) {
 const askGrade = (ask) => fetch(new URL(`__film/graded?${ask}`, location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 /** @type {Map<string, Promise<string | null>>} the grades being asked now */
 const asking = new Map();
+/** @type {Map<string, { phase: 'making' | 'ready' | 'failed', progress?: number | null }>} what the host last said of each grade's copy */
+const gradeState = new Map();
+/** What the host said of a grade's copy, kept (see stage.processed). */
+function heard(ask, said) {
+  gradeState.set(ask, said?.src ? { phase: 'ready' } : said?.making ? { phase: 'making', progress: Number.isFinite(said.progress) ? said.progress : null } : { phase: 'failed' });
+}
 /** Where a graded video plays from: its graded copy (`href`, and `from`, the source second it starts at), or null (its
     own file) while there is none. */
 function gradeOf(ask) {
   if (!asking.has(ask)) {
     asking.set(ask, askGrade(ask).then((said) => {
+      heard(ask, said);
       if (said?.making) { pollGrade(ask); void liveGrade(ask); }
       return said?.src ? { href: new URL(said.src, location.href).href, from: Number(said.from) || 0 } : null;
     }).finally(() => asking.delete(ask)));
@@ -2059,6 +2069,8 @@ function liveBake(files, texts = {}, key = '') {
 /** The files a grade's ask names, as urls. */
 const askFiles = (ask) => new URLSearchParams(ask).getAll('lut').map((lut) => new URL(lut, location.href).href);
 function liveGrade(ask) {
+  /* steadied alone: nothing to draw live, the video as it is until its copy is made */
+  if (!askFiles(ask).length) return Promise.resolve(null);
   if (!liveGrades.has(ask)) {
     liveGrades.set(ask, liveBake(askFiles(ask), {}, ask).then((lut) => {
       /* the clips playing this grade's video as it is get it at the next frame drawn */
@@ -2099,6 +2111,7 @@ function pollGrade(ask) {
   polling.add(ask);
   const again = async () => {
     const said = await askGrade(ask);
+    heard(ask, said);
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
     polling.delete(ask);
     if (!said?.src) return;
@@ -3473,6 +3486,21 @@ window.__filmEditor = {
     captions: () => captionLayers.filter((l) => !l.hidden).sort((a, b) => a.ti - b.ti)
       .flatMap((l) => [...l.on].map(([cue, el]) => ({ track: l.ti, src: l.src, id: cue.id, locked: l.locked, el }))),
     vision: (id) => { const c = clips.find((c) => c.id === id); return c ? { ...videoEffectsState(c), ...(renderOn ? { preview: 'cached', phase: 'ready' } : {}) } : { phase: 'idle' }; },
+    /**
+     * Where a video clip's processed copy stands (its grade, its steadying: SPEC.md --of-lut, --of-stabilize): `making`
+     * (how far along, 0–1, once the host can tell), `ready`, or `failed` (it plays as it is); null when it has none.
+     * Asked of one not asked for yet (a clip far from the playhead), its copy is begun.
+     */
+    processed(id) {
+      const c = clips.find((x) => x.id === id);
+      if (!c || c.kind !== 'video') return null;
+      const ask = gradeAsk(c.row);
+      if (!ask) return null;
+      const state = gradeState.get(ask);
+      if (state) return state;
+      void gradeOf(ask);
+      return { phase: 'making', progress: null };
+    },
     visionPreview: setVideoPreview,
     visionClear: clearVideoAnalysisCache,
     visionRetry: (id) => { const c = clips.find((c) => c.id === id); if (c) { retryVideoEffects(c); if (c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime); } },

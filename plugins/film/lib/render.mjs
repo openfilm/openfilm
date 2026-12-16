@@ -240,10 +240,10 @@ export async function render(args, opts = {}) {
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
-  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null) => {
+  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, /** @type {{ strength: number, crop: boolean } | null | undefined} */ steady = null) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
     const range = gradeRange(time);
-    const key = gradeKey(file, luts, !!opts.fine, range);
+    const key = gradeKey(file, luts, !!opts.fine, range, steady ?? null);
     return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and
@@ -319,7 +319,7 @@ export async function render(args, opts = {}) {
   const film = isFilm ? entry : opts.root ? main : null;
   filmPath = film ? `/${decodeURI(film)}` : null;
   const source = film === main ? { timeline: opts.timeline, renderRanges } : undefined;
-  /* the film's videos graded by LUTs (SPEC.md --of-lut) get their graded copies, the ones the preview plays (a master
+  /* the film's videos graded by LUTs (SPEC.md --of-lut) or steadied (--of-stabilize) get their graded copies, the ones the preview plays (a master
      export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
      from when the two are compared */
@@ -328,9 +328,10 @@ export async function render(args, opts = {}) {
   const ungraded = [];
   if (grades.length) {
     try {
-      graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, failed: ({ file, luts }) => {
+      graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, failed: ({ file, luts, steady }) => {
         ungraded.push(file);
-        console.error(`openfilm film render: ${shown(file)}: its copy graded by ${luts.map(shown).join(', ')} could not be made, so it is drawn as it is`);
+        const how = [...(luts.length ? [`graded by ${luts.map(shown).join(', ')}`] : []), ...(steady ? ['steadied'] : [])].join(' and ');
+        console.error(`openfilm film render: ${shown(file)}: its copy ${how} could not be made, so it is drawn as it is`);
       } });
     } catch (e) {
       await probe.close();

@@ -86,6 +86,7 @@
     "./kernel/server/zip": "./studio/server/zip.mjs",
     "./kernel/sound-engine": "./src/sound-engine.mjs",
     "./kernel/sound-render": "./src/sound-render.mjs",
+    "./kernel/stabilize": "./src/stabilize.mjs",
     "./kernel/usage-error": "./src/usage-error.mjs",
     "./kernel/vision-assets": "./src/vision-assets.mjs",
     "./kernel/vision-config": "./src/vision-config.mjs",

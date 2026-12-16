@@ -60,6 +60,7 @@ import type { StagePictureActions } from './stage-menu';
 import { InspectorCategory, InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './InspectorWorkspace';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { VideoEffectsSection, type VisionStatusReader } from './VideoEffectsSection';
+import { StabilizeSection, type SteadyStatusReader } from './StabilizeSection';
 
 /** A change of a layer's words (kept as its `text` override). `expect` is what it said before: painted back on refusal. */
 export type StageTextEdit = {
@@ -220,9 +221,12 @@ export const FilmInspector = React.memo(function FilmInspector({
   layerProps,
   visionStatus,
   visionPreview,
+  steadyStatus,
 }: {
   visionStatus?: VisionStatusReader;
   visionPreview?: PreviewRenderControl;
+  /** Where a video clip's steadied copy stands (StabilizeSection). */
+  steadyStatus?: SteadyStatusReader;
   element: StageElement | null;
   /** The clips selected on the timeline. A layer picked on the picture wins: one selection at a time. */
   clips?: readonly TimelineBlock[];
@@ -402,7 +406,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
-            visionStatus={visionStatus} visionPreview={visionPreview}
+            visionStatus={visionStatus} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
           />
         ) : many ? (
           <MultiClipPanel
@@ -1445,12 +1449,13 @@ function clipsLook(
  */
 function ClipPanel({
   block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
+  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, steadyStatus, colorHost,
 }: {
   colorHost?: ColorHost;
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   playhead?: PlayheadHost;
   visionStatus?: VisionStatusReader;
+  steadyStatus?: SteadyStatusReader;
   visionPreview?: PreviewRenderControl;
   fades?: ReadonlyMap<string, FadeMs>;
   motion?: ClipMotionHost;
@@ -1598,6 +1603,9 @@ function ClipPanel({
                 /* cropping on the picture is a video's or a still's (a page, a sticker, crops by its numbers here) */
                 {...(onStartCrop && block.kind === 'video' ? { onStartCrop } : {})}
               />
+              {/* a video clip's frame steadied (#674): a still has no camera moving */}
+              {block.kind === 'video' && block.clipId && block.src && !/\.(?:png|jpe?g|webp|gif|avif|heic|svg)$/i.test(block.src)
+                ? <StabilizeSection look={look} clipId={block.clipId} {...(steadyStatus ? { readStatus: steadyStatus } : {})} /> : null}
               <MaskSection
                 look={look}
                 t={t}

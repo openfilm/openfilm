@@ -142,8 +142,8 @@ export async function open(target, opts = {}) {
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file)
       ?? (source && !query?.has('of-grade') ? matrix?.readyPreviewMatrix(source, loc.root) : null) ?? null,
     missed: opts.missed,
-    grade: opts.grade ?? ((file, luts, time) => {
-      const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range);
+    grade: opts.grade ?? ((file, luts, time, steady) => {
+      const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range, steady ?? null);
       return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
     }),
   });

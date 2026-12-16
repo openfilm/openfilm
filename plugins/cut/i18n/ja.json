@@ -1852,6 +1852,17 @@
     "upgradePortrait": "精細な人物に切り替え · 内蔵",
     "warm": "血色"
   },
+  "stabilize": {
+    "title": "手ぶれ補正",
+    "on": "手ぶれを補正",
+    "strength": "強さ",
+    "crop": "自動トリミング",
+    "cropHint": "端が見えないよう、必要な分だけ拡大します。",
+    "uncroppedHint": "元のサイズのまま：動いた端は黒く表示されます。",
+    "making": "補正中…",
+    "ready": "補正済み",
+    "failed": "この動画は補正できませんでした。そのまま再生します。"
+  },
   "viewer": {
     "frameCustom": "カスタム",
     "frameCustomApply": "この比率を使う",
