@@ -6,7 +6,7 @@
  * The host fills a `MediaListing` from Studio's API (`GET files`, plus `media?what=probe` for lengths and sizes) with
  * `mediaListingOf`, and turns the pane's callbacks into `PUT/PATCH/DELETE files` and `POST folders`.
  */
-import { clipKind, soundOnly } from '../../../../src/media-kind.mjs';
+import { clipKind, macHeic, soundOnly } from '../../../../src/media-kind.mjs';
 import { mediaFetch } from './media-queue.ts';
 import type { RecycleRefusal } from './recycle.ts';
 
@@ -188,6 +188,11 @@ export function resourceKindOf(path: string, facts?: MediaFacts | null): Workspa
   const kind = clipKind(path.slice(path.lastIndexOf('/') + 1));
   if (soundOnly(path, facts)) return 'audio';
   return kind === 'still' ? 'image' : kind === 'sound' ? 'audio' : kind === 'page' ? 'mg' : kind === 'video' ? 'video' : 'other';
+}
+
+/** Whether Studio's poster is the picture of this file: a video's, or a Mac HEIC photo's, which a browser cannot draw. */
+export function usesStudioPoster(file: WorkspaceResource): boolean {
+  return file.kind === 'video' || (file.kind === 'image' && macHeic(file.path));
 }
 
 /**

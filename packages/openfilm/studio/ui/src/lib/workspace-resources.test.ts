@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatClipDuration, mediaListingOf, mediaNameMatches, renameChangesKind, renamedPath, safeName, srcHitsAsset } from './workspace-resources.ts';
+import { formatClipDuration, mediaListingOf, mediaNameMatches, renameChangesKind, renamedPath, safeName, srcHitsAsset, usesStudioPoster } from './workspace-resources.ts';
 
 test('names keep spaces and every script; only what file systems refuse goes (the server’s rule, files.mjs)', () => {
   assert.equal(safeName('镜头 01.mp4'), '镜头 01.mp4');
@@ -104,4 +104,11 @@ test('a timeline lists its project\'s media and other files from its project\'s 
   assert.deepEqual(listing.files.map((f) => [f.path, f.dir]), [['../../assets/data/a.mp4', 'data']]);
   assert.deepEqual(listing.others?.map((f) => [f.path, f.name, f.dir, f.kind]), [['../../README.md', 'README.md', '', 'other'], ['../../output/x.png', 'x.png', 'output', 'image']]);
   assert.deepEqual(listing.otherDirs, ['output']);
+});
+
+test('a video and a Mac HEIC photo take the Studio poster; another picture shows itself', () => {
+  const file = (kind, path) => ({ path, name: path, dir: '', size: 9, kind, mtimeMs: 1 });
+  assert.equal(usesStudioPoster(file('video', 'assets/a.mp4')), true);
+  assert.equal(usesStudioPoster(file('image', 'assets/a.png')), false);
+  assert.equal(usesStudioPoster(file('image', 'assets/IMG_0001.HEIC')), process.platform === 'darwin');
 });

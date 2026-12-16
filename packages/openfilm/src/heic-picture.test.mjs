@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { heicPicture } from './heic-picture.mjs';
+import { heicPicture, heicScript } from './heic-picture.mjs';
 import { folderServer } from './folder-server.mjs';
 import { isStill } from './media-kind.mjs';
 const run = promisify(execFile);
@@ -126,4 +127,10 @@ test('Mac HEIC preserves color edges when mirroring and rotating a portrait into
   }
   const reference = await rgb('reference', input), picture = await rgb('result', actual);
   assert.ok(picture.every((value, i) => Math.abs(value - reference[i]) <= 8), 'color change along a mirrored edge');
+});
+
+test('inside the desktop app osascript is handed the copy of the script unpacked beside app.asar', mac, () => {
+  const inApp = 'file:///Applications/OpenFilm.app/Contents/Resources/app.asar/node_modules/openfilm/src/heic-picture.mjs';
+  assert.equal(heicScript(inApp), '/Applications/OpenFilm.app/Contents/Resources/app.asar.unpacked/node_modules/openfilm/src/heic-picture.jxa');
+  assert.equal(heicScript(), fileURLToPath(new URL('./heic-picture.jxa', import.meta.url)));   // from source: the file itself
 });
