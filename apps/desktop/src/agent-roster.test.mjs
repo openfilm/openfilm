@@ -242,11 +242,13 @@ test('an address that answers with a web page is said so, not shown as its HTML,
   assert.equal(readChoices(dir).byok, null, 'nothing kept');
 });
 
-test('a key goes over https://, or over http:// only to this computer; another http:// address is refused before any request', async () => {
-  for (const ok of ['https://api.example.com/v1', 'http://localhost:11434/v1', 'http://127.0.0.1:1234', 'http://[::1]:8080/v1', 'http://models.localhost/v1']) {
+test('a key goes over https://, or over http:// only on the person\'s own machines; another http:// address is refused before any request', async () => {
+  for (const ok of ['https://api.example.com/v1', 'http://localhost:11434/v1', 'http://127.0.0.1:1234', 'http://[::1]:8080/v1', 'http://models.localhost/v1',
+    'http://192.168.1.20:11434/v1', 'http://10.0.0.5:8000/v1', 'http://172.20.1.2/v1', 'http://gpu-box.local:8000/v1', 'http://[fd12:3456::1]:8000/v1']) {
     assert.equal(keyAddress(ok), true, ok);
   }
-  for (const no of ['http://example.com/v1', 'http://192.168.1.20:11434/v1', 'http://localhost.example.com', 'ftp://127.0.0.1', 'https://api.example.com/v 1', 'api.example.com']) {
+  for (const no of ['http://example.com/v1', 'http://8.8.8.8/v1', 'http://172.32.0.1/v1', 'http://192.169.1.1/v1', 'http://localhost.example.com', 'http://local/v1',
+    'ftp://127.0.0.1', 'https://api.example.com/v 1', 'api.example.com']) {
     assert.equal(keyAddress(no), false, no);
   }
   let asked = 0;
@@ -321,6 +323,33 @@ test('each model is its own service with its own key; a key left empty is the on
   ], 'the official address when none is given; known efforts, in order');
   assert.deepEqual(h.env, { OPENFILM_BYOK_KEY_1: 'sk-a', OPENFILM_BYOK_KEY_2: 'sk-d', OPENFILM_BYOK_KEY_3: 'sk-d' });
   assert.deepEqual(r.list().find((a) => a.id === 'byok').byok.models.map((m) => m.name), ['GPT', 'DeepSeek Flash', 'deepseek-reasoner']);
+});
+
+test('a model on the person\'s own machines needs no key: none is kept, the one of a version before is not taken, and the agent sends a stand-in (#674)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-roster-'));
+  writeFileSync(join(dir, 'byok.key'), 'sealed:sk-old');
+  const sent = [];
+  const r = roster(dir, async (url, init) => { sent.push({ url, auth: init.headers.authorization }); return new Response('{}', { status: 200 }); });
+  assert.equal(r.list().find((a) => a.id === 'byok').status, 'key', 'nothing set up yet');
+  const local = await r.saveOwnModel({ format: 'chat', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5vl:7b' });
+  assert.equal(local.ok, true, local.error);
+  const lan = await r.saveOwnModel({ format: 'chat', baseUrl: 'http://192.168.1.20:8000/v1/', model: 'Qwen/Qwen2.5-VL-7B-Instruct', key: 'vllm-key' });
+  assert.equal(lan.ok, true, lan.error);
+  assert.deepEqual(sent, [
+    { url: 'http://127.0.0.1:11434/v1/chat/completions', auth: 'Bearer none' },
+    { url: 'http://192.168.1.20:8000/v1/chat/completions', auth: 'Bearer vllm-key' },
+  ], 'a key given is sent, as anywhere');
+  const byok = r.list().find((a) => a.id === 'byok');
+  assert.equal(byok.status, 'ready');
+  assert.deepEqual(byok.byok.models.map((m) => m.last4), ['', '-key']);
+  const h = r.harness('byok');
+  assert.deepEqual(h.models.map((m) => m.baseUrl), ['http://127.0.0.1:11434/v1', 'http://192.168.1.20:8000/v1']);
+  assert.deepEqual(h.env, { OPENFILM_BYOK_KEY_1: 'none', OPENFILM_BYOK_KEY_2: 'vllm-key' });
+  /* another model on the same address with no key of its own: none, as the first */
+  const second = await r.saveOwnModel({ format: 'chat', baseUrl: 'http://127.0.0.1:11434/v1', model: 'gemma3:4b' });
+  assert.equal(r.harness('byok').env[`OPENFILM_BYOK_KEY_${r.harness('byok').models.findIndex((m) => m.id === second.id) + 1}`], 'none');
+  /* anywhere else, a key is still needed */
+  assert.equal((await r.saveOwnModel({ format: 'chat', baseUrl: 'https://api.example.com/v1', model: 'm' })).code, 'no-key');
 });
 
 test('a model changed keeps its place, its id and, given none, its key; one removed takes its key with it', async () => {

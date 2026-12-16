@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     copyReport: (options) => ipcRenderer.invoke('desktop:diagnostics:copy', options),
     saveOwnModel: (config) => ipcRenderer.invoke('desktop:agents:own-model', { config }),
     removeOwnModel: (id) => ipcRenderer.invoke('desktop:agents:own-model-remove', { id }),
+    localServices: () => ipcRenderer.invoke('desktop:agents:own-services'),
+    modelsAt: (format, baseUrl) => ipcRenderer.invoke('desktop:agents:own-models-at', { format, baseUrl }),
     /* the MCP servers the person added to it themselves, each let into OpenFilm or not (skills-ipc.mjs) */
     mcp: (id) => ipcRenderer.invoke('desktop:agents:mcp', { id }),
     /* the skills the person installed in it themselves, each let into OpenFilm or not */

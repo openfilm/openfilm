@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOrg, missingActions, ownModelError, switchOffer } from './agent-row.ts';
+import { accountOrg, missingActions, ownModelError, ownNetwork, switchOffer } from './agent-row.ts';
 import { zhCN } from '../i18n/zh-CN.ts';
 
 test('an agent not found offers Locate and its installer, or its install page', () => {
@@ -40,4 +40,12 @@ test('a connected agent switches account here when it signs out with its own com
   /* CodeBuddy: no sign-out command, its own session opened in Terminal (an older app: told where, as before) */
   assert.equal(switchOffer({ id: 'codebuddy', status: 'ready', switchIn: '/logout' }, host), 'terminal');
   assert.equal(switchOffer({ id: 'codebuddy', status: 'ready', switchIn: '/logout' }, { switchAccount: false }), 'elsewhere');
+});
+
+test('an own model on the person\'s own machines, as the address is typed: this computer, or a private address on their network (#674)', () => {
+  for (const [address, where] of [
+    ['http://localhost:11434/v1', 'computer'], ['http://127.0.0.1:1234/v1', 'computer'], ['http://[::1]:8000', 'computer'],
+    ['http://192.168.1.20:11434/v1', 'network'], ['http://10.1.2.3/v1', 'network'], ['http://172.16.0.1/v1', 'network'], ['http://gpu-box.local:8000/v1', 'network'], ['http://[fd00::12]:8000/v1', 'network'],
+    ['https://api.openai.com/v1', null], ['http://172.32.0.1/v1', null], ['http://8.8.8.8/v1', null], ['http://local/v1', null], ['', null], ['192.168.1.20:11434', null],
+  ] as const) assert.equal(ownNetwork(address), where, address);
 });

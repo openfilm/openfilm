@@ -303,6 +303,10 @@ export interface StudioHost {
      */
     saveOwnModel: (config: HostOwnModelConfig) => Promise<{ ok: true; id: string } | { ok: false; error: string; code?: string; url?: string; status?: number; reason?: string }>;
     removeOwnModel: (id: string) => Promise<unknown>;
+    /** The model services running on this computer (Ollama, LM Studio, vLLM, llama.cpp), each with its models. */
+    localServices?: () => Promise<Array<{ name: string; baseUrl: string; models: string[] }>>;
+    /** The models at an address on the person's own machines, `pictures: false` where the service says it reads none; null elsewhere. */
+    modelsAt?: (format: HostByokFormat, baseUrl: string) => Promise<Array<{ id: string; pictures?: false }> | null>;
     /**
      * The MCP servers the person added to an agent themselves (its maker's not among them), each let into the app or
      * not: hidden there until let in. `filtered` false: the agent cannot be told, and has them all.

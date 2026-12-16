@@ -33,6 +33,27 @@ export function accountOrg(account: { org?: string | null; email?: string | null
 }
 
 /**
+ * Where an own model's address is, when it is on the person's own machines: 'computer' (localhost, 127.x.x.x, ::1) or
+ * 'network' (a private address: 10.x, 172.16–31.x, 192.168.x, fc00::/7, or a .local name); null for anywhere else. A
+ * service there needs no key and may be over http://: the desktop app's rule (apps/desktop/src/local-models.mjs
+ * ownNetwork), said here as the address is typed.
+ */
+export function ownNetwork(baseUrl: string): 'computer' | 'network' | null {
+  let url: URL;
+  try { url = new URL(baseUrl.trim()); } catch { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host)) return 'computer';
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ? 'network' : null;
+  }
+  if (/^f[cd][0-9a-f]{0,2}:/.test(host)) return 'network';
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.local$/.test(host) ? 'network' : null;
+}
+
+/**
  * Why one of the person's own models was not saved, in their language: the desktop app names each of its own
  * sentences by a code (agent-roster.mjs probeModel and saveOwnModel), with the address, status or reason it names.
  * The service's own words, and a code with no words here, are shown as the app said them.
