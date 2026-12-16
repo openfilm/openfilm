@@ -341,6 +341,20 @@ export function rulerMarks(fromMs: number, toMs: number, steps: RulerSteps): Rul
 
 /* ── Tracks and clips ─────────────────────────────────────────────────────── */
 
+/**
+ * The colors a person marks clips with on the timeline, as editors label them (#574): film.html's `data-label`, an
+ * attribute of Studio's own that says nothing to the film (SPEC §1), so it goes with the clip when it is moved, cut,
+ * copied or shared. Any other value is no label.
+ */
+export const CLIP_LABELS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+export type ClipLabel = (typeof CLIP_LABELS)[number];
+
+/** The label a clip of film.html carries (`data-label`), or null. */
+export function clipLabel(clip: Record<string, unknown> | undefined): ClipLabel | null {
+  const v = (clip?.attrs as Record<string, unknown> | undefined)?.['data-label'];
+  return typeof v === 'string' && (CLIP_LABELS as readonly string[]).includes(v) ? v as ClipLabel : null;
+}
+
 /** What a clip on the timeline is — the timeline's own grouping: its color and the kind of row it sits on. */
 export type TimelineBlockKind = 'mg' | 'video' | 'voice' | 'sfx' | 'music' | 'caption';
 
@@ -359,6 +373,8 @@ export interface TimelineBlock {
   kind: TimelineBlockKind;
   /** Its bar's color, in place of its kind's (a layer's label, in Motion). */
   color?: string;
+  /** The color the person marked it with (film.html's `data-label`): its bar's, over any other. */
+  label?: ClipLabel;
   /** Where its keyframes are, ms from its start: marked on its bar (a layer's, in Motion). */
   keysMs?: readonly number[];
   /** Turned off (or on a hidden track): drawn see-through. */
@@ -876,6 +892,8 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
   const film = withDocTimes(evaluated);
   const disabled = new Set(docTracksOf(film.doc).flatMap((tr) => (Array.isArray(tr.clips) ? tr.clips : [])
     .filter((c) => c && typeof c === 'object' && c.disabled).map((c) => c.id)));
+  const labels = new Map(docTracksOf(film.doc).flatMap((tr) => (Array.isArray(tr.clips) ? tr.clips as Record<string, unknown>[] : []))
+    .flatMap((c) => { const label = typeof c?.id === 'string' ? clipLabel(c) : null; return label ? [[c.id as string, label] as const] : []; }));
   const tracks: TimelineTrack[] = [];
   interface DocRow {
     name: string; kind: string; blocks: Block[];
@@ -1078,7 +1096,8 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
     const locked = Boolean(flags?.locked);
     const painted = (hidden ? blocks.map((b) => ({ ...b, off: true as const })) : blocks).map((b) => {
       const nextMs = trimFence(b, blocks.filter((o) => o.id !== b.id)).endMs;
-      return { ...b, ...(nextMs != null ? { nextMs } : {}), ...(b.clipId && disabled.has(b.clipId) ? { disabled: true, off: true } : {}) };
+      const label = b.clipId ? labels.get(b.clipId) : undefined;
+      return { ...b, ...(nextMs != null ? { nextMs } : {}), ...(b.clipId && disabled.has(b.clipId) ? { disabled: true, off: true } : {}), ...(label ? { label } : {}) };
     });
     const layers = layered(painted);
     /* an empty track still takes a row: rows split on overlap, no clips is not no track */

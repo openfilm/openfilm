@@ -57,10 +57,11 @@ import {
   Blend,
   Plus,
   Gauge,
+  Tag,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
-import { filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
+import { CLIP_LABELS, filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type ClipLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
@@ -93,7 +94,7 @@ import {
   type ContextMenuEntry, type ContextMenuItem,
 } from 'openfilm/studio/ui';
 import { CoverTile } from './cover/CoverChrome';
-import { toggleClipEdits } from '../lib/film-clip-edits';
+import { labelClipEdits, toggleClipEdits } from '../lib/film-clip-edits';
 import type { PlaybackClock } from './LiveTime';
 import { MarkerGlyph } from './TimelineMarkers';
 import { SoloButton, TrackHeadDividerToggle, TrackResizeHandle } from './timeline-head-extras';
@@ -211,6 +212,14 @@ const KIND_COLOR: Record<TimelineBlockKind, string> = {
   music: 'var(--clip-audio)',
   caption: 'var(--clip-text)',
 };
+
+/** The colors a person marks clips with (film.html's `data-label`, #574): globals.css `--clip-label-*`, under white words. */
+const labelColor = (label: ClipLabel) => `var(--clip-label-${label})`;
+
+/** A label's color in the Label menu: a small square of it. */
+function LabelSwatch({ label }: { label: ClipLabel }) {
+  return <span aria-hidden className="inline-block h-3 w-3 rounded-[3px]" style={{ background: labelColor(label) }} />;
+}
 
 /** The timeline's surfaces: the app's (globals.css), and the lanes' own `--tl-*`. */
 const TL = {
@@ -3940,7 +3949,7 @@ export const Timeline = React.memo(function Timeline({
             /* a filter or an effect of the library over the film: a block of its kind's color, its mark and name, no
                pictures (a filter's page is see-through, an effect's says nothing at a glance) */
             const laid = textRow || sticker ? null : isFilterLayer(block.src) ? 'filter' as const : isLibraryEffect(block.src) ? 'effect' as const : null;
-            const color = textRow ? 'var(--clip-text)' : sticker ? 'var(--clip-sticker)' : laid ? `var(--clip-${laid})`
+            const color = block.label ? labelColor(block.label) : textRow ? 'var(--clip-text)' : sticker ? 'var(--clip-sticker)' : laid ? `var(--clip-${laid})`
               : block.kind === 'video' && block.src && filmSrcIsStill(block.src) ? 'var(--clip-image)' : block.color ?? KIND_COLOR[block.kind];
             const able = drag.can(block);
             const strip = clipThumbs.get(clipThumbId(block));
@@ -5041,6 +5050,25 @@ export const Timeline = React.memo(function Timeline({
         icon: enable ? <Eye size={14} /> : <EyeOff size={14} />, shortcut: keyHint('toggle-clip'),
         disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
         onSelect: () => { void onEditBlocks(enableEdits); },
+      });
+    }
+    /* a color to tell clips apart by at a glance (#574): film.html's `data-label`, each picked clip marked or cleared */
+    const labelable = picked.filter((b) => b.loc && parseFilmDocLoc(b.loc) != null);
+    if (onEditBlocks && labelable.length) {
+      const first = labelable[0]!.label ?? null;
+      const shared = labelable.every((b) => (b.label ?? null) === first) ? first : undefined;
+      const mark = (label: ClipLabel | null) => () => {
+        const edits = labelClipEdits(labelable, label);
+        if (edits.length) void onEditBlocks(edits);
+      };
+      out.push({
+        id: 'label', label: t('plugin.cut.timeline.menuLabel'), icon: <Tag size={14} />,
+        disabled: pickedLocked, hint: t('plugin.cut.timeline.trackLocked'),
+        submenu: [
+          ...CLIP_LABELS.map((label) => ({ id: `label-${label}`, label: t(`plugin.cut.timeline.label_${label}`), icon: <LabelSwatch label={label} />, checked: shared === label, onSelect: mark(label) })),
+          { id: 'label-sep', separator: true as const },
+          { id: 'label-none', label: t('plugin.cut.timeline.labelNone'), checked: shared === null, disabled: shared === null, hint: t('plugin.cut.timeline.labelNoneHint'), onSelect: mark(null) },
+        ],
       });
     }
     /* a clip's own sound: film.html's `volume` 0 is silent; unmuted it plays as is (the inspector sets a level) */

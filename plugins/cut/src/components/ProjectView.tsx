@@ -174,6 +174,7 @@ function editStepLabel(edits: readonly ClipEdit[], tracks: readonly TimelineTrac
   if (props.has('fade')) return 'plugin.cut.history.stepFade';
   if (props.has('volume') || props.has('muted')) return 'plugin.cut.history.stepVolume';
   if (props.has('disabled')) return first?.value === true ? 'plugin.cut.history.stepClipsDisabled' : 'plugin.cut.history.stepClipsEnabled';
+  if (props.size === 1 && props.has('label')) return 'plugin.cut.history.stepLabel';
   if (first?.prop === 'reverse' && edits.length === 1) {
     const id = tracks.flatMap((tr) => tr.blocks).find((b) => b.loc === first.loc)?.clipId;
     if (id) return clipStep(first.value === true ? 'plugin.cut.history.stepReverse' : 'plugin.cut.history.stepForward', [id]);

@@ -140,6 +140,16 @@
   --clip-filter: #584a9e;
   --clip-effect: #874873;
   --clip-audio: #296868;
+  /* the colors a person marks clips with on the timeline (film.html's data-label, Cut's Label menu): as quiet as the
+     kinds', under white words */
+  --clip-label-red: #9a4444;
+  --clip-label-orange: #9b5a2b;
+  --clip-label-yellow: #85701f;
+  --clip-label-green: #3d7140;
+  --clip-label-teal: #2c726e;
+  --clip-label-blue: #3b5d9b;
+  --clip-label-purple: #6a4896;
+  --clip-label-pink: #944570;
 
   /* the timeline's own: a well (meters), the playhead and the frame of a picked clip, and waveforms drawn lighter
      over a clip's own color (canvas reads these back from the element) */
@@ -252,6 +262,14 @@
   --clip-filter: #4b3f96;
   --clip-effect: #74365f;
   --clip-audio: #1c5757;
+  --clip-label-red: #823737;
+  --clip-label-orange: #834a22;
+  --clip-label-yellow: #705e1a;
+  --clip-label-green: #315d34;
+  --clip-label-teal: #225e5b;
+  --clip-label-blue: #304d83;
+  --clip-label-purple: #573b7e;
+  --clip-label-pink: #7c385d;
 
   --tl-lane: #151518;
   --tl-row: #1d1d1d;

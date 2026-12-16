@@ -96,6 +96,9 @@ function applyTrackLayout(value, { at, from, to }) {
   value.tracks.splice(at, from.length, ...to.map((row) => ({ clips: row.map((id) => /** @type {Clip} */ (clips.get(id))) })));
 }
 
+/** The colors a clip is labelled with on the timeline (`data-label`; src/lib/timeline-layout.ts CLIP_LABELS, #574). */
+const CLIP_LABELS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+
 /** Fields a person sets from Studio, by kind of clip (the rest of a clip is the agent's to write). */
 const SETTABLE = new Set(['at', 'time', 'box', 'size', 'volume', 'speed', 'reverse', 'overrides', 'src']);
 
@@ -555,11 +558,15 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else delete raw.overrides;
     return;
   }
-  if (prop === 'link' || prop === 'props' || prop === 'name') {
+  if (prop === 'link' || prop === 'props' || prop === 'name' || prop === 'label') {
     /* Studio's own attributes, which the film keeps and gives no meaning (SPEC §1): linked clips (a video and the sound
        taken off it) share a `data-link`; a page clip's component properties are its `data-props` (a JSON list); the
-       name the person gave a clip on the timeline (its file's, until then) is its `data-name` */
-    const name = prop === 'link' ? 'data-link' : prop === 'props' ? 'data-props' : 'data-name';
+       name the person gave a clip on the timeline (its file's, until then) is its `data-name`; the color they marked it
+       with there is its `data-label`, one of CLIP_LABELS */
+    if (prop === 'label' && v !== null && !CLIP_LABELS.includes(/** @type {string} */ (v))) {
+      throw new EditError(`a clip's label is one of ${CLIP_LABELS.join(', ')}, or null for none`, 'invalid');
+    }
+    const name = prop === 'link' ? 'data-link' : prop === 'props' ? 'data-props' : prop === 'name' ? 'data-name' : 'data-label';
     const attrs = /** @type {Record<string, string>} */ ({ ...(/** @type {Record<string, string> | undefined} */ (raw.attrs) ?? {}) });
     if (typeof v === 'string' && v) attrs[name] = v;
     else delete attrs[name];

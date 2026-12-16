@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFilm } from '../../lib/film-doc.mjs';
-import { layoutTracks, ownName, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
+import { clipLabel, layoutTracks, ownName, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
 
 /* film.html changes at once on an edit or an undo; the preview's spans follow a moment later. The timeline draws
    (and edits from) film.html's times, so nothing is worked out from where clips were a version ago. */
@@ -37,6 +37,23 @@ test('when film.html and the evaluation agree nothing changes', () => {
   const [row] = layoutTracks(film);
   assert.deepEqual(row!.blocks.map((b) => [b.startMs, b.endMs]), [[0, 2000], [2000, 4000], [4000, 10_000]]);
   assert.equal(row!.incomplete, undefined);
+});
+
+test('a clip the person marked with a color (its data-label) is drawn in it; a color the timeline has not, none', () => {
+  const marked = { ...doc, tracks: [{ clips: [
+    { ...doc.tracks[0]!.clips[0]!, attrs: { 'data-label': 'orange', 'data-name': 'Opening' } },
+    { ...doc.tracks[0]!.clips[1]!, attrs: { 'data-label': 'chartreuse' } },
+    doc.tracks[0]!.clips[2]!,
+  ] }] };
+  const film: TimelineFilm = {
+    scenes: [], sounds: [], captions: [], doc: marked,
+    videos: [video('open', 0, 0, 2000, 2000), video('open-b', 1, 2000, 2000, 4000), video('slow', 2, 4000, 6000, 6000)],
+  };
+  const [row] = layoutTracks(film);
+  assert.deepEqual(row!.blocks.map((b) => b.label ?? null), ['orange', null, null]);
+  assert.equal(clipLabel({ attrs: { 'data-label': 'teal' } }), 'teal');
+  assert.equal(clipLabel({ attrs: { 'data-label': 'Teal' } }), null);
+  assert.equal(clipLabel(undefined), null);
 });
 
 test('a clip is called by its file\'s name, as in any editor, not by its id', () => {
