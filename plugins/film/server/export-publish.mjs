@@ -198,7 +198,12 @@ async function publishOnMount(from, to, signal, remember) {
   const documents = [];
   /** @param {string} src @param {string} dest */
   async function copyTree(src, dest) {
-    for (const e of await readdir(src, { withFileTypes: true })) {
+    const entries = await readdir(src, { withFileTypes: true });
+    const names = new Set(entries.map((e) => e.name));
+    for (const e of entries) {
+      // On a volume without extended attributes macOS keeps an entry's in `._name` beside it, and writes that
+      // file itself for every entry made here: a copy of the staged one would be replaced under this claim.
+      if (e.name.startsWith('._') && names.has(e.name.slice(2))) continue;
       const child = join(src, e.name), out = join(dest, e.name);
       await check(out);
       if (e.isDirectory()) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -125,4 +126,43 @@ test('Mac late cancellation preserves added, edited and replaced entries, includ
   assert.equal(await fs.readFile(join(dir, 'displaced', 'source'), 'utf8'), 'linked');
   assert.ok((await fs.lstat(join(to, 'media'))).isSymbolicLink());
   await assert.rejects(fs.lstat(join(to, 'untouched')), { code: 'ENOENT' });
+});
+
+// Windows publishes a folder by renaming it and never copies a tree onto a mount.
+test('a folder copied onto a mount leaves the attribute files macOS keeps beside its entries to macOS', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'openfilm-apple-double-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const from = join(dir, '.partial'), to = join(dir, 'Edit');
+  await fs.mkdir(join(from, 'media'), { recursive: true });
+  await fs.writeFile(join(from, 'media', 'clip.mov'), 'footage');
+  await fs.writeFile(join(from, 'project.otio'), 'edit');
+  // As macOS leaves a staged tree on a volume without extended attributes: `._name` beside each entry.
+  for (const name of ['._media', '._project.otio', join('media', '._clip.mov')]) await fs.writeFile(join(from, name), 'staged attributes');
+  await fs.writeFile(join(from, 'media', '._alone'), 'a file of the export');
+  // The copy route: the Mac's exclusive rename is not there, as on a managed Mac. Set by hand: a mocked method
+  // still carries execFile's own promisified form, which runs the program.
+  const { execFile } = childProcess;
+  childProcess.execFile = (file, args, done) => done(new Error('unavailable'));
+  // And as macOS answers a folder made on such a volume: its own `._name` beside it, in place of any there.
+  const { mkdir } = fs;
+  const mkdirStub = t.mock.method(fs, 'mkdir', async (path, ...args) => {
+    const made = await mkdir(path, ...args);
+    if (path === join(to, 'media')) await fs.rm(join(to, '._media'), { force: true }).then(() => fs.writeFile(join(to, '._media'), 'attributes'));
+    return made;
+  });
+  syncBuiltinESMExports();
+  try {
+    const mount = await import(new URL('./export-publish.mjs?mount', import.meta.url).href);
+    assert.equal(await mount.publishFolder(from, to, new AbortController().signal), true);
+    const text = (...path) => fs.readFile(join(to, ...path), 'utf8');
+    assert.deepEqual((await fs.readdir(to, { recursive: true })).sort(), ['._media', 'media', join('media', '._alone'), join('media', 'clip.mov'), 'project.otio']);
+    assert.equal(await text('media', 'clip.mov'), 'footage');
+    assert.equal(await text('project.otio'), 'edit');
+    assert.equal(await text('._media'), 'attributes', 'the one macOS wrote');
+    assert.equal(await text('media', '._alone'), 'a file of the export', 'a name that is no entry\'s attribute file is copied');
+  } finally {
+    mkdirStub.mock.restore();
+    childProcess.execFile = execFile;
+    syncBuiltinESMExports();
+  }
 });
