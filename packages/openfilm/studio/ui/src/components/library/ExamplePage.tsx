@@ -13,17 +13,22 @@ import { usePluginsOf } from '@/lib/project-plugins';
 import { openProject } from '@/lib/navigate';
 import { closePlugins, showPluginsLine } from '@/lib/plugins-window';
 import { sourcesApi, type Example, type ExampleKept } from '@/lib/project-sources';
+import { keepRemix } from '@/lib/remix-downloads';
 import { useFilms, type FilmExample } from '@/lib/film-pages';
 import { GitHubDialog } from '../ProjectSources';
 import { useInSidePage } from '../SidePage';
 import { FilmPage, FilmPageSkeleton, type FilmPart } from './FilmPage';
 
-/** 做同款 from anywhere a film is shown: the dialog that gets it into a new project, then that project opened. */
+/**
+ * 做同款 from anywhere a film is shown: the dialog that gets it into a new project, then that project opened; minimized,
+ * its download goes on in the sidebar's card (components/RemixingNotice), which opens the project once it is ready.
+ */
 export function useRemix(): { remix: (film: Example) => void; dialog: React.ReactNode } {
   const [getting, setGetting] = React.useState<Example | null>(null);
   const dialog = getting ? (
     <GitHubDialog url={getting.url} start title={getting.title}
       onDone={(made) => { setGetting(null); closePlugins(); openProject(made); }}
+      onMinimize={(job) => { keepRemix({ id: job.id, title: getting.title, url: getting.url }); setGetting(null); }}
       onClose={() => setGetting(null)} />
   ) : null;
   return { remix: setGetting, dialog };

@@ -1,7 +1,8 @@
 /**
  * The desktop sidebar: a search at its top; its pages (the projects, the Community, the library), each shown right of
  * it in place of the chat and the editor (shell/top-bar); pinned conversations, then the person's projects and their
- * other conversations; a share on its way (PublishingNotice), a disk short of room (StorageNotice) and the app's update
+ * other conversations; a share on its way (PublishingNotice), a remix's download minimized (RemixingNotice), a disk short
+ * of room (StorageNotice) and the app's update
  * above the account at its foot.
  *
  * Under Projects, a project's row is its folder (open while its conversations show, shut, a line across it, while they
@@ -34,6 +35,7 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
 import { useHostTabs } from './ProjectCard';
 import { PublishingNotice } from './PublishingNotice';
+import { RemixingNotice } from './RemixingNotice';
 import { StorageNotice } from './StorageNotice';
 import { UpdateNotice } from './UpdateNotice';
 import styles from './DesktopNavigation.module.css';
@@ -601,6 +603,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     </div>
     {error && <p role="status" className={styles.notice}>{error}</p>}
     <PublishingNotice />
+    <RemixingNotice />
     <StorageNotice />
     <UpdateNotice />
     <footer data-navigation-footer className={styles.footer}>{footer}</footer>

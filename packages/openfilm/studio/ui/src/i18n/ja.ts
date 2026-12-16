@@ -496,6 +496,9 @@ export const ja: Words = {
       retry: 'もう一度',
       left: '残り約 {time}',
       close: '閉じる',
+      minimize: '最小化',
+      minimizeTip: '最小化：サイドバーの下でダウンロードを続けます',
+      card: { running: 'ダウンロード中', ready: '準備完了', openHint: 'クリックして開く', failed: 'ダウンロードできませんでした', show: '進行状況を表示', cancel: 'ダウンロードをキャンセル', cancelAsk: 'このダウンロードをキャンセルしますか？', cancelYes: 'キャンセル', cancelNo: '続ける', putAway: '閉じる' },
       phase: {
         lookup: 'ファイルの一覧を取得しています…',
         download: 'ダウンロードしています…',

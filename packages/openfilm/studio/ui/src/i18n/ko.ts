@@ -491,6 +491,9 @@ export const ko: Words = {
       retry: '다시 시도',
       left: '약 {time} 남음',
       close: '닫기',
+      minimize: '최소화',
+      minimizeTip: '최소화: 사이드바 아래에서 계속 다운로드합니다',
+      card: { running: '다운로드 중', ready: '준비됨', openHint: '눌러서 열기', failed: '다운로드하지 못했습니다', show: '진행 상황 보기', cancel: '다운로드 취소', cancelAsk: '이 다운로드를 취소할까요?', cancelYes: '취소', cancelNo: '계속하기', putAway: '닫기' },
       phase: {
         lookup: '파일 목록을 가져오는 중…',
         download: '다운로드하는 중…',

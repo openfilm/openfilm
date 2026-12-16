@@ -496,6 +496,9 @@ export const es: Words = {
       retry: 'Reintentar',
       left: 'Quedan unos {time}',
       close: 'Cerrar',
+      minimize: 'Minimizar',
+      minimizeTip: 'Minimizar: sigue descargándose abajo en la barra lateral',
+      card: { running: 'Descargando', ready: 'Listo', openHint: 'Pulsa para abrirlo', failed: 'No se descargó', show: 'Ver el progreso', cancel: 'Cancelar descarga', cancelAsk: '¿Cancelar esta descarga?', cancelYes: 'Cancelar', cancelNo: 'Seguir', putAway: 'Cerrar' },
       phase: {
         lookup: 'Obteniendo la lista de archivos…',
         download: 'Descargando…',

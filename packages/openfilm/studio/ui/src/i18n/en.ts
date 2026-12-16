@@ -499,6 +499,9 @@ export const en = {
       retry: 'Try again',
       left: 'About {time} left',
       close: 'Close',
+      minimize: 'Minimize',
+      minimizeTip: 'Minimize: it goes on downloading at the bottom of the sidebar',
+      card: { running: 'Downloading', ready: 'Ready', openHint: 'Press to open it', failed: "Didn't download", show: 'Show its progress', cancel: 'Cancel download', cancelAsk: 'Cancel this download?', cancelYes: 'Cancel it', cancelNo: 'Keep going', putAway: 'Close' },
       phase: {
         lookup: 'Getting the list of files…',
         download: 'Downloading…',

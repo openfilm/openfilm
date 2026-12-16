@@ -498,6 +498,9 @@ export const zhCN: Words = {
       retry: '重试',
       left: '还剩约 {time}',
       close: '关闭',
+      minimize: '最小化',
+      minimizeTip: '最小化：在侧栏底部继续下载',
+      card: { running: '正在下载', ready: '已就绪', openHint: '点击打开', failed: '没有下载成功', show: '查看进度', cancel: '取消下载', cancelAsk: '取消这次下载？', cancelYes: '取消', cancelNo: '继续下载', putAway: '关闭' },
       phase: {
         lookup: '正在获取文件列表…',
         download: '正在下载…',
