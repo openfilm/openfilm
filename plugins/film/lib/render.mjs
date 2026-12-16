@@ -328,7 +328,7 @@ export async function render(args, opts = {}) {
   const ungraded = [];
   if (grades.length) {
     try {
-      graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, failed: ({ file, luts, steady }) => {
+      graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, commit: windowsCommitAvailable(), failed: ({ file, luts, steady }) => {
         ungraded.push(file);
         const how = [...(luts.length ? [`graded by ${luts.map(shown).join(', ')}`] : []), ...(steady ? ['steadied'] : [])].join(' and ');
         console.error(`openfilm film render: ${shown(file)}: its copy ${how} could not be made, so it is drawn as it is`);
@@ -762,7 +762,7 @@ export async function render(args, opts = {}) {
       }
       const slow = total >= fps * 2 || (opts.draftSeek && total >= 6 ? /** @type {const} */ ('draft') : false);
       copies = await browserCopies(browser, site.url, root, initial, { signal: opts.signal, requirePlayable: true, normalizeCameraFields: true, slow, fine: !!opts.fine, failed: copyFailed, played,
-        onFile: (done) => prepared(0.5 + 0.22 * done / initial.length) });
+        commit: windowsCommitAvailable(), onFile: (done) => prepared(0.5 + 0.22 * done / initial.length) });
       // Deferring the only expensive copy can otherwise leave less than
       // one 200 ms CPU sampling interval before choosing the worker count.
       const remaining = 225 - (performance.now() - samplingAt);
@@ -1609,7 +1609,7 @@ export async function render(args, opts = {}) {
           const layers = composing?.film.layers ?? /** @type {import('./direct.mjs').Layers} */ (footage).layers;
           const late = [...new Set(refused.flatMap((c) => layers.filter((l) => l.file && l.at < c.b / fps && l.end > c.a / fps).map((l) => /** @type {string} */ (l.file))))];
           if (opts.seekable !== false) {
-            copies = new Map([...copies, ...await browserCopies(browser, site.url, root, late.filter((file) => !copies.has(file)), { signal: opts.signal, requirePlayable: true, normalizeCameraFields: true, slow: true, fine: !!opts.fine, failed: () => {}, played })]);
+            copies = new Map([...copies, ...await browserCopies(browser, site.url, root, late.filter((file) => !copies.has(file)), { signal: opts.signal, requirePlayable: true, normalizeCameraFields: true, slow: true, fine: !!opts.fine, failed: () => {}, played, commit: windowsCommitAvailable() })]);
           }
           /* shown as it is, as the rest of it (one whose copy can't be made now is drawn lifted in these parts alone) */
           asIs = new Map([...asIs, ...await asIsCopies(late, root, { copies, played, signal: opts.signal, failed: (file, why) => {

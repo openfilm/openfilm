@@ -479,10 +479,11 @@ export const firstFrame = (url) => new Promise((done) => {
  * browser itself through a page that loads it from the site at `origin`, which serves `root`. `slow`: slow-seeking
  * ones too. A video that cannot be copied stays as it is and is told to `failed`. An exact render asks for
  * `requirePlayable` to stop when insufficient disk space prevents a copy its browser needs to draw any picture. `played`: what the render plays of each file (filmVideoParts), for a copy of the parts of a long one.
+ * `commit`: on Windows, how much memory can still be committed (seekableCopies).
  * @param {import('playwright-core').Browser} browser @param {string} origin @param {string} root @param {string[]} files
- * @param {{ signal?: AbortSignal, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, requirePlayable?: boolean, normalizeCameraFields?: boolean, failed?: (file: string) => void, played?: Map<string, [number, number][] | null>, commit?: number }} [options]
  */
-export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
+export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile, commit } = {}) {
   if (!files.length) return new Map();
   /** @type {Promise<import('playwright-core').Page> | null} */
   let tester = null;
@@ -495,7 +496,7 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
   /** @type {string | undefined} */
   let required;
   try {
-    copies = await seekableCopies(files, root, { signal, plays, slow, fine, played, normalizeCameraFields, onFile,
+    copies = await seekableCopies(files, root, { signal, plays, slow, fine, played, normalizeCameraFields, onFile, commit,
       failed: (file, neededSpace) => {
         if (neededSpace) required ??= file;
         failed?.(file);
@@ -520,10 +521,12 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
  * file as a browser plays, so a dark gradient keeps its grain instead of breaking into bands. `played`: what the render
  * plays of each file (filmVideoParts): a slow-seeking file too long to copy whole gets a copy of those parts
  * (copyNeed), named by them, which only that render's film plays (partialCopy): the preview never finds it.
+ * `commit`: on Windows, how much memory can still be committed (RAM and page file), which this process can't read
+ * itself (the film plugin's windows-memory.mjs): RAM free with that allowance nearly used up is short all the same.
  * @param {string[]} files @param {string} root
- * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ signal?: AbortSignal, plays?: (file: string) => Promise<boolean>, slow?: boolean | 'draft', onFile?: (done: number) => void, fine?: boolean, normalizeCameraFields?: boolean, failed?: (file: string, requiredDiskSpace?: boolean) => void, played?: Map<string, [number, number][] | null>, commit?: number }} [options]
  */
-export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
+export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile, commit } = {}) {
   const copies = new Map();
   outDir(root, 'seek');
   const queue = [...new Set(files)];
@@ -607,12 +610,18 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       else if (result !== 'cancelled') failed?.(file, result === 'disk-full' && need.why === 'unplayable');
     }
   };
-  // Master copies use software encoding before the render worker limit takes effect.
-  // On Windows with little RAM left, avoid overlapping two full-source transcodes.
-  if (fine && process.platform === 'win32' && freemem() < 4 * 2 ** 30) await worker();
-  else await Promise.all([worker(), worker()]);
+  await Promise.all(Array.from({ length: copiesAtOnce(fine, commit) }, () => worker()));
   return copies;
 }
+
+/**
+ * How many copies are made at once: two, or one of master copies on Windows with under 4 GiB left, of RAM or of what
+ * can still be committed (`commit`, RAM and page file, which the process making them may not read itself). Master copies
+ * use software encoding before the render worker limit takes effect, and two full-source transcodes at once could take
+ * what the export's browsers then need (#677; #675: 13.6 GB of RAM free, and the allowance nearly gone).
+ * @param {boolean} fine @param {number | undefined} commit
+ */
+const copiesAtOnce = (fine, commit) => fine && process.platform === 'win32' && Math.min(freemem(), commit ?? Infinity) < 4 * 2 ** 30 ? 1 : 2;
 
 /**
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
@@ -1185,10 +1194,11 @@ function makeGraded(grade, root, key, fine, signal) {
  * (or found there from before): a map from each one's key (gradeKey) to its copy. One that can't be made (a LUT ffmpeg
  * does not read) is told to `failed`, and its clip is played as it is. `fine`: copies for a master export
  * (seekableCopies).
+ * `commit`: on Windows, how much memory can still be committed (seekableCopies).
  * @param {Grade[]} grades @param {string} root
- * @param {{ signal?: AbortSignal, fine?: boolean, failed?: (grade: Grade) => void }} [options]
+ * @param {{ signal?: AbortSignal, fine?: boolean, failed?: (grade: Grade) => void, commit?: number }} [options]
  */
-export async function gradedCopies(grades, root, { signal, fine = false, failed } = {}) {
+export async function gradedCopies(grades, root, { signal, fine = false, failed, commit } = {}) {
   /** @type {Map<string, string>} */
   const copies = new Map();
   const queue = [...grades];
@@ -1215,7 +1225,7 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
       else if (result !== 'cancelled') failed?.(grade);
     }
   };
-  await Promise.all([worker(), worker()]);
+  await Promise.all(Array.from({ length: copiesAtOnce(fine, commit) }, () => worker()));
   return copies;
 }
 

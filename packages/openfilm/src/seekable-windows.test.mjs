@@ -24,7 +24,7 @@ test('a cancelled copy waiter detaches without stopping the owner or losing a la
   await assert.rejects(waitSharedCopy(Promise.reject(new Error('owner failed')), new AbortController().signal), /owner failed/);
 });
 
-test('Windows master copies share one worker below 4 GiB free and keep both at the boundary', async t => {
+test('Windows master copies share one worker below 4 GiB free or committable, and keep both at the boundary', async t => {
   const root = await mkdtemp(join(tmpdir(), 'film-copy-memory-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const files = ['first.mkv', 'second.mkv', 'third.mkv'].map(name => join(root, name));
@@ -38,15 +38,17 @@ test('Windows master copies share one worker below 4 GiB free and keep both at t
   });
   syncBuiltinESMExports();
   t.after(() => { memory.mock.restore(); probe.mock.restore(); syncBuiltinESMExports(); });
-  const boundary = 4 * 2 ** 30;
-  for (const [bytes, fine, expected] of [[boundary - 1, true, process.platform === 'win32' ? 1 : 2],
-    [boundary, true, 2], [boundary - 1, false, 2]]) {
+  const boundary = 4 * 2 ** 30, windows = process.platform === 'win32';
+  /* #675: 13.6 GB of RAM free while what Windows could still commit was nearly gone */
+  for (const [bytes, commit, fine, expected] of [[boundary - 1, undefined, true, windows ? 1 : 2],
+    [boundary, undefined, true, 2], [boundary - 1, undefined, false, 2],
+    [16 * 2 ** 30, boundary - 1, true, windows ? 1 : 2], [16 * 2 ** 30, boundary, true, 2], [16 * 2 ** 30, boundary - 1, false, 2]]) {
     free = bytes;
     peak = 0;
     const progress = [];
-    await seekableCopies(files, root, { fine, onFile: n => progress.push(n) });
+    await seekableCopies(files, root, { fine, commit, onFile: n => progress.push(n) });
     assert.deepEqual(progress, [1, 2, 3]);
-    assert.equal(peak, expected, 'free=' + bytes + ', fine=' + fine);
+    assert.equal(peak, expected, 'free=' + bytes + ', commit=' + commit + ', fine=' + fine);
   }
 });
 
