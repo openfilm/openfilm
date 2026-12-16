@@ -480,7 +480,7 @@ export async function render(args, opts = {}) {
     && !grades.length && !opts.keepsChange && !opts.fine && !opts.partSeconds && !opts.holdStill
     && extname(out).toLowerCase() === '.mp4'
     && nativeRaster && source?.timeline != null
-    && (pagesOnly || (plain.size && (plain.size > 1 || total >= 10 * fps || /<iframe\b|(?:clip-path|mask-image|mix-blend-mode|animation|filter)\s*:/i.test(source.timeline))));
+    && (pagesOnly || (plain.size && (plain.size > 1 || total >= 10 * fps || /<(?:iframe|track)\b|(?:clip-path|mask-image|mix-blend-mode|animation|filter)\s*:/i.test(source.timeline))));
   if (opts.metal !== false && (draftLayer || metalDelivery)
     && size.w === meta.width * scale && size.h === meta.height * scale && Math.max(size.w, size.h) <= 4096) {
     const cancel = () => void browser.close().catch(() => {});
@@ -895,7 +895,7 @@ export async function render(args, opts = {}) {
     ...(composing?.film.cudaFit ? { cudaFit: composing.film.cudaFit } : {}),
     ...(deferredPageColor ? { deferredPageColor: 1 } : {}),
     ...(pageCuts.length ? { pageCuts } : {}),
-    ...(metal ? { ...(windowsGPU ? { webgpu: 2 } : { metal: 2 }), intervals: hash(Buffer.from(JSON.stringify(metal.chunks.map(c => [c.a, c.b, c.mode])))) } : {}),
+    ...(metal ? { ...(windowsGPU ? { webgpu: 2 } : { metal: 3 }), intervals: hash(Buffer.from(JSON.stringify(metal.chunks.map(c => [c.a, c.b, c.mode])))) } : {}),
     ...(fullRangeDisplays.size ? { fullRangeDisplays: [...fullRangeDisplays].sort() } : {}),
     ...(filmText ? { timeline: filmText } : {}),
     ...(frameHolds ? { frameHolds: [...frameHolds] } : {}),
@@ -923,7 +923,8 @@ export async function render(args, opts = {}) {
   const rateParts = new Map();
   let heldFrames = 0;
   /** what drawing the frames took, every browser's together: seeks, captures, the pages' documents read (holdStill) */
-  const clock = { seeks: 0, seekMs: 0, captures: 0, captureMs: 0, keysMs: 0, pageEvents: 0, eventFrames: 0, regionFrames: 0, regionPixels: 0, sheets: 0 };
+  const clock = { seeks: 0, seekMs: 0, captures: 0, captureMs: 0, keysMs: 0, pageEvents: 0, eventFrames: 0, regionFrames: 0, regionPixels: 0, sheets: 0,
+    overlayCaptures: 0, overlayCaptureMs: 0 };
   opts.onEncoder?.(encoder);
   /* a terminal gets a live counter; an agent's shell (no TTY) a line every tenth, so a long render never looks hung */
   let t0 = Date.now();
@@ -1357,6 +1358,7 @@ export async function render(args, opts = {}) {
                   for (const { file } of plan.movies) onSource(file, file);
                   if (c.pages && overlays === undefined) overlays = await metalPages({
                     browser: engine, site, entry, scale, fps, end, signal: stop.signal, expected: metal.expected,
+                    onCapture(ms) { clock.overlayCaptures++; clock.overlayCaptureMs += ms; },
                     ...(windowsGPU ? { measured: probe.film.page } : {}) });
                   const ink = c.pages ? await overlays?.draw(c.a, c.b, c.b - c.a > 64) : {};
                   if (ink) {
@@ -1784,7 +1786,7 @@ export async function render(args, opts = {}) {
     ...(heldFrames ? { heldFrames } : {}),
     /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
     gpu: { renderer, switches: drawingOf(browser) },
-    ...(timing || clock.seeks || d3d11LayerFrames || cudaLayerFrames || cudaReadCandidates || (metal && windowsGPU) ? { drawing: { ...timing,
+    ...(timing || clock.seeks || clock.overlayCaptures || d3d11LayerFrames || cudaLayerFrames || cudaReadCandidates || (metal && windowsGPU) ? { drawing: { ...timing,
       ...(cudaReadCandidates ? { cudaReadCandidates, cudaReadPairs } : {}),
       ...(phonePeak ? { phonePeak, phoneThrottled, alternateProbes, alternateFailures } : {}),
       ...(balancedChunks || drawingWaits ? { balancedChunks, drawingWaits } : {}),
@@ -1793,6 +1795,7 @@ export async function render(args, opts = {}) {
       ...(windowsAhead && later.size ? { deferredVideos: later.size } : {}),
       ...(d3d11LayerFrames ? { d3d11LayerFrames } : {}),
       ...(clock.pageEvents ? { pageEvents: clock.pageEvents, eventFrames: clock.eventFrames } : {}),
+      ...(clock.overlayCaptures ? { overlayCaptures: clock.overlayCaptures, overlayCaptureMs: Math.round(clock.overlayCaptureMs) } : {}),
       ...(clock.regionFrames ? { regionFrames: clock.regionFrames, regionPixels: clock.regionPixels, sheets: clock.sheets } : {}),
       ...(clock.seeks ? { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } : {}),
       ...(metal && windowsGPU ? { webgpuFrames: composedFrames, webgpuScaleFrames, webgpuFallbacks: gpuFallbacks } : {}),

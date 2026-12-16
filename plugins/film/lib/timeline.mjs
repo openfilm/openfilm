@@ -83,6 +83,7 @@ const captionLayers = [];
 let captionBase = null;
 /** The text component's fonts and motions loading (see syncCaptions). */
 let captionText = null;
+let captionFonts = null;
 
 /** A gate that runs what is given to it when fewer than `most` of its runs are going. */
 function gate(most) {
@@ -2812,6 +2813,7 @@ async function syncCaptions(value) {
     document.head.append(captionBase);
     /* the library text's fonts and motions: a caption's look can be any of its looks */
     const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '__film/caption-text.css' });
+    captionFonts = link;
     captionText = new Promise((done) => { link.onload = done; link.onerror = done; });
     document.head.append(link);
   }
@@ -2927,6 +2929,61 @@ function cueElement(layer, cue) {
 
 /** @type {WeakMap<Element, { words: { el: Element, at: number, past: boolean | null, future: boolean | null }[], anims: Map<Animation, number>, read: boolean }>} */
 const cuesKept = new WeakMap();
+
+// A native compositor can hold a caption until the cue or a styled word changes. Read the same parsed
+// cues as drawCaptions, including those not on screen yet. A legacy subtitle uses its own clock and paint.
+function captionPlan(boundary) {
+  if (!captionLayers.length || !captionBase?.sheet || !captionFonts?.sheet) return null;
+  const sheets = new Set([captionBase.sheet, captionFonts.sheet]);
+  const tracks = [];
+  for (const { ti, src, el, css, cues, hidden, legacy } of captionLayers) {
+    if (legacy || hidden || !css.sheet) return null;
+    sheets.add(css.sheet);
+    let past = false, future = false;
+    for (const rule of css.sheet.cssRules) {
+      // Only rules confined to the cue and independent of the underlying picture. In particular a
+      // transition, CSS animation or animated image can change between two word timestamps.
+      if (!(rule instanceof CSSStyleRule) || rule.cssRules.length
+        || /(?:url|image-set|paint|random)\(/i.test(rule.style.cssText)) return null;
+      for (const property of rule.style) {
+        if (/^(?:animation-|transition-|backdrop-filter|mix-blend-mode)/.test(property)) return null;
+        if (['--in', '--out', '--loop'].includes(property) && rule.style.getPropertyValue(property).trim() !== 'none') return null;
+      }
+      const scope = `[data-film-captions="${ti}"] .cue-text`;
+      for (const selector of rule.selectorText.split(',')) {
+        const s = selector.trim();
+        if (!s.startsWith(scope) || !/^(?: ?:is\((?:[.\w-]+|\[data-cue-id="[\w-]+"\])\))?$/.test(s.slice(scope.length))) return null;
+        past ||= s.includes('.past');
+        future ||= s.includes('.future');
+      }
+    }
+    const changes = new Set();
+    if (boundary) {
+      const words = nodes => {
+        for (const n of nodes) {
+          // Exactly at a timestamp the word is neither past nor future.
+          if (n.t != null) {
+            if (future) changes.add(boundary(n.t));
+            if (past) changes.add(boundary(n.t, true));
+          }
+          if (n.type === 'tag') words(n.children);
+        }
+      };
+      let previous = -Infinity;
+      for (const cue of cues) {
+        // A backwards seek into out-of-order overlapping cues could stack the text differently.
+        if (cue.start < previous) return null;
+        previous = cue.start;
+        changes.add(boundary(cue.start));
+        changes.add(boundary(cue.end));
+        if (past || future) words(cueNodes(cue.text));
+      }
+    }
+    tracks.push({ track: ti, src, el, changes: [...changes].sort((a, b) => a - b) });
+  }
+  return { tracks, sheets };
+}
+
 /** The caption tracks at film second t: the cues on now shown, their words past and future, their animations at their own time. */
 function drawCaptions(t) {
   for (const layer of captionLayers) {
@@ -2955,6 +3012,19 @@ function drawCaptions(t) {
       layer.changedAtDraw = draws;
       el.remove();
       layer.on.delete(cue);
+    }
+    // After a backward seek an earlier cue may reappear before a surviving cue.
+    // Appending it at the end would invert their stack relative to a fresh draw.
+    if (layer.on.size && now.size > 1) {
+      let inserting = false;
+      for (const cue of now) {
+        if (!layer.on.has(cue)) inserting = true;
+        else if (inserting) {
+          layer.on.clear();
+          layer.el.replaceChildren();
+          break;
+        }
+      }
     }
     for (const cue of now) {
       let el = layer.on.get(cue);
@@ -3383,6 +3453,7 @@ window.__filmEditor = {
     },
     updated: null,
     woke: null,
+    captionPlan,
     /** The caption cues on the picture now, each with its element (`.cue`, its text in `.cue-text`), top track first. */
     captions: () => captionLayers.filter((l) => !l.hidden).sort((a, b) => a.ti - b.ti)
       .flatMap((l) => [...l.on].map(([cue, el]) => ({ track: l.ti, src: l.src, id: cue.id, locked: l.locked, el }))),

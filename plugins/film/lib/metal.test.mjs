@@ -64,6 +64,43 @@ test('alpha scans cover every window in timeline order or fall back to a full sc
 
 const mac = process.platform === 'darwin' && process.arch === 'arm64'
   && spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
+
+test('a CSS title holds across Metal workers while the original video keeps playing',
+  { skip: !mac, timeout: 90_000 }, async t => {
+    if (!await holdsQuality('h264_videotoolbox')) return t.skip('no hardware H.264 quality mode');
+    const dir = mkdtempSync(join(tmpdir(), 'of-metal-title-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=16:d=1.5',
+      '-f', 'lavfi', '-i', 'color=blue:s=320x180:r=16:d=1.5', '-filter_complex',
+      '[0:v][1:v]concat=n=2:v=1:a=0,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'shot.mp4')]);
+    writeFileSync(join(dir, 'title.html'), '<!doctype html><style>body{margin:0}div{background:white;width:112px;height:48px;'
+      + 'animation:enter .5s linear both}@keyframes enter{from{opacity:0;transform:translateX(-32px)}'
+      + 'to{opacity:1;transform:translateX(0px)}}</style><div></div>'
+      + '<script>window.film={width:320,height:180,duration:3,frame(t){}}</script>');
+    const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+      { clips: [{ id: 'title', src: 'title.html', time: [0, 3] }] },
+      { clips: [{ id: 'base', src: 'shot.mp4', time: [0, 3] }] },
+    ] });
+    writeFileSync(join(dir, 'film.html'), timeline);
+    const out = join(dir, 'movie.mp4');
+    const result = await render([dir], { timeline, out, fps: 16, workers: 2, silent: true,
+      verifyDolbyPicture: { burn: false }, onProgress() {} });
+    assert.equal(result.composed, 48);
+    assert.equal(result.workerLimitUsed, 2);
+    // Eight moving pictures, then at most one held picture per one-second window.
+    assert.ok(result.drawing.overlayCaptures <= 11, JSON.stringify(result.drawing));
+    assert.ok(result.drawing.overlayCaptureMs >= 0);
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'scale=40:22',
+      '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    assert.equal(pixels.length, 48 * 40 * 22 * 3);
+    for (let f = 0; f < 48; f++) {
+      const base = 3 * (40 * 22 * f + 40 * 2);
+      assert.ok(Math.abs(pixels[base + 3 * 4] - 255 * Math.min(f / 8, 1)) < 8, 'title at ' + f);
+      assert.ok(Math.abs(pixels[base + 3 * 30 + 2] - (f < 24 ? 0 : 255)) < 8, 'footage at ' + f);
+    }
+  });
+
 test('isolated draft footage keeps straight alpha, clipping and source time, including browser fallback',
   { skip: !mac, timeout: 120_000 }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'of-metal-layer-'));

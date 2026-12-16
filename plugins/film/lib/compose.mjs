@@ -354,6 +354,9 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
   // Match onAt and composePlan exactly, including a clip that begins on the last frame or crosses either edge.
   const range = rate && duration != null && f0 != null && f1 != null && f1 > f0
     ? [secondOf(f0, rate.fps, duration), secondOf(f1 - 1, rate.fps, duration)] : null;
+  // pagesAlone flattens all captions and pages into one picture above the footage.
+  // Keep any cut in front of a visible caption track on the original stage.
+  const lastCaption = doc.tracks.findLastIndex(track => track.captions && !track.hidden);
   /** @type {Map<string, string>} One synchronous snapshot, including repeated cuts of the same network file. */
   const resolved = new Map();
   const prepared = facts.layers.map((f) => {
@@ -364,6 +367,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
       filter: lookFilter(f.filter), why: [...f.why], look: null };
     if (f.kind === 'page') return { f, row, layer };
+    if (f.track < lastCaption) layer.why.push('a caption behind the footage');
     try {
       const href = srcHref(row.src);
       layer.file = resolved.get(href) ?? fileOf(root, entry, href);
@@ -745,12 +749,21 @@ const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ group
         if (moving) break;
         parts.push(c.id, c.el.getAttribute('style') ?? '', d.documentElement.outerHTML);
       }
+      if (!moving) for (const el of document.querySelectorAll('[data-film-captions]')) {
+        parts.push(el.outerHTML);
+        // The same cue markup can be fading in or out. Include the held animation
+        // clock so the finished pose can still be shared for the rest of the cue.
+        for (const animation of el.getAnimations({ subtree: true })) {
+          const timing = animation.effect?.getComputedTiming();
+          if (!timing || animation.playState !== 'paused') { moving = true; break; }
+          parts.push(`${timing.currentIteration}:${timing.progress}`);
+        }
+      }
       if (moving) {
         out.push(null);
         movingFrames++;
         continue;
       }
-      for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
       out.push(parts.length ? digest(parts.join('\u0001')) : 0);
     }
   }

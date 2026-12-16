@@ -3,80 +3,10 @@
 // a small moving iframe. The browser owns animation sampling in every case.
 import { EMPTY_PAGE_FRAME, inspect } from './metal-pages.mjs';
 import { HOST_FLAG, PagePlanningTimeout, watchPagePlanning } from './host.mjs';
+import { sampleMotion } from './css-motion.mjs';
 import { pageEvents, timing } from './windows-pages.mjs';
 
 /** @typedef {{x:number, y:number, width:number, height:number}} Box */
-
-/** Runs inside the stage after the first seek. Only a checked, no-op
- * page script may use this. Playwright serializes the function on its own.
- * @param {number[]} times */
-async function motion(times) {
-  const host = /** @type {any} */ (window);
-  const clips = () => /** @type {any[]} */ (host.__filmEditor.stage.clips()).filter(c => c.el?.style.visibility === 'visible');
-  const [clip, ...more] = clips();
-  if (!clip || more.length || !clip.win || clip.kind !== 'page') return null;
-  const win = clip.win, doc = /** @type {Document} */ (win.document);
-  const animations = doc.getAnimations();
-  if (!animations.length || animations.length > 32) return null;
-  const box = clip.el.getBoundingClientRect();
-  const area = { x: box.x, y: box.y, width: box.width, height: box.height };
-  // The iframe clips descendants to its viewport. Do not crop through
-  // a filter, backdrop, perspective or other non-local effect on the host.
-  let tileable = box.width * box.height <= innerWidth * innerHeight / 4;
-  for (let el = clip.el; el; el = el.parentElement) {
-    const style = getComputedStyle(el);
-    if (style.backgroundImage !== 'none') tileable = false;
-    if (style.filter !== 'none' || style.backdropFilter !== 'none' || style.mixBlendMode !== 'normal'
-      || style.perspective !== 'none' || style.transformStyle === 'preserve-3d') return null;
-  }
-  const tracks = [];
-  for (const animation of animations) {
-    if (!(animation instanceof win.CSSAnimation) || animation.playState !== 'paused'
-        || animation.timeline !== doc.timeline) return null;
-    const effect = /** @type {KeyframeEffect} */ (animation.effect);
-    const target = effect.target;
-    if (!target || effect.pseudoElement) return null;
-    const keys = effect.getKeyframes();
-    if (!keys.length || effect.composite !== 'replace' || keys.some(k => !['auto', 'replace'].includes(k.composite))) return null;
-    const properties = [...new Set(keys.flatMap(k => Object.keys(k)))].filter(k =>
-      !['offset', 'computedOffset', 'easing', 'composite'].includes(k));
-    if (!properties.length || properties.some(k => !['opacity','translate','scale','rotate','transform'].includes(k))) return null;
-    const stepped = keys.length >= 2 && keys.slice(0, -1).every(k => /^steps\(|^step-(?:start|end)$/.test(k.easing));
-    tracks.push({ animation, effect, target, properties, stepped });
-  }
-  const geometry = { area, width: innerWidth, height: innerHeight };
-  // Read the reference clock for every animation. A paused animation,
-  // a trimmed page and a reversed clip can have different local times.
-  /** @type {string[]} */
-  const states = [];
-  const poses = [];
-  let changes = 0;
-  for (const t of times) {
-    host.__filmPlanningTime = t;
-    host.filmHost.time(t, 0);
-    await host.film.frame(t, { sample: 0, samples: 1 });
-    host.filmHost.settle(t);
-    const active = clips();
-    const actual = doc.getAnimations();
-    if (active.length !== 1 || active[0] !== clip || clip.win?.document !== doc || win.filmHost.frameRequested
-      || actual.length !== tracks.length || tracks.some(({ animation, effect }, i) =>
-        actual[i] !== animation || animation.effect !== effect || animation.playState !== 'paused')) return null;
-    const sample = actual.map(animation => animation.currentTime);
-    if (sample.some(t => typeof t !== 'number' || !Number.isFinite(t))) return null;
-    poses.push(/** @type {number[]} */ (sample));
-    const state = tracks.map(({ effect, target, properties, stepped }) => {
-      const timing = effect.getComputedTiming();
-      const style = win.getComputedStyle(target);
-      // A steps() segment can have constant paint at many different
-      // progress values. Never quantize a continuously varying effect.
-      return [timing.currentIteration, stepped ? null : timing.progress, ...properties.map(k => style.getPropertyValue(k))];
-    });
-    const key = JSON.stringify(state);
-    if (!tileable && key !== states.at(-1) && ++changes > Math.min(16, times.length / 4)) return null;
-    states.push(key);
-  }
-  return { ...geometry, keys: states, poses, tileable };
-}
 
 /** Include a full JPEG block around the iframe and align the readback to
  * chroma blocks. Keep tiny margins in the patch instead of stacking slivers.
@@ -120,7 +50,7 @@ export async function planMotion(film, a, b, time, seek, signal) {
       { ids, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source, whole: true, cssClock: true }));
     const before = await check();
     if (!before?.key) return null;
-    const plan = await read(film.page.evaluate(motion, Array.from({ length: b - a }, (_,i) => time(a + i))));
+    const plan = await read(film.page.evaluate(sampleMotion, { times: Array.from({ length: b - a }, (_,i) => time(a + i)) }));
     signal?.throwIfAborted();
     if (!plan || plan.width !== film.meta.width || plan.height !== film.meta.height
         || (await check())?.key !== before.key || film.externalRequests.size || film.problems.length) return null;

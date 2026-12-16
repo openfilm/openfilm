@@ -7,24 +7,23 @@
  * @typedef {{ id: string, src: string, time: number, box: [number, number, number, number],
  *   position: [number, number], fit?: 'contain'|'fill', scale: number, opacity: number, blend: string, filter: string,
  *   clip: string, mask: string }} MetalLayer
- * @typedef {{a: number, b: number, id: string, kind: string, track: number, src: string, blocked?: boolean, moving?: boolean}} MetalWindow
+ * @typedef {{a: number, b: number, id: string, kind: string, track: number, src: string, blocked?: boolean, moving?: boolean, changes?: number[]}} MetalWindow
  */
 
-/** @param {{first: number, last: number, fps: number, end: number, scan: boolean}} how
+/** @param {{first: number, last: number, fps: number, end: number, scan: boolean, captions: boolean}} how
  * @returns {{ frames: MetalLayer[][], overlay: boolean } | MetalWindow[] | null} */
-function readLayers({ first, last, fps, end, scan }) {
+function readLayers({ first, last, fps, end, scan, captions }) {
   const W = /** @type {any} */ (window);
   const stage = W.__filmEditor?.stage;
-  // Captions may be between cues when the planner opens the page.
-  if (!stage || document.querySelector('[data-film-captions]') || stage.captions().length) return null;
+  if (!stage) return null;
   const clips = /** @type {any[]} */ (stage.clips());
   const at = (/** @type {number} */ f) => Math.min(f / fps, end - 1e-4);
   // The first tick at or after a cut. Multiplying by fps and rounding up is off by one at some exact cuts.
-  const boundary = (/** @type {number} */ t) => {
+  const boundary = (/** @type {number} */ t, after = false) => {
     let lo = first, hi = last;
     while (lo < hi) {
       const mid = lo + Math.floor((hi - lo) / 2);
-      if (at(mid) < t) lo = mid + 1; else hi = mid;
+      if (after ? at(mid) <= t : at(mid) < t) lo = mid + 1; else hi = mid;
     }
     return lo;
   };
@@ -41,10 +40,26 @@ function readLayers({ first, last, fps, end, scan }) {
   const { body, documentElement: html } = document;
   const sections = [...body.children];
   const transparent = 'rgba(0, 0, 0, 0)';
-  const nodes = sections.flatMap(s => [...s.children]);
+  // A caption layer is present even between cues. The alpha tab draws titles and text together
+  // in track order. Neither can be flattened over footage that should cover it.
+  const withText = !!document.querySelector('track, [data-film-captions]') || stage.captions().length;
+  const text = withText && captions && stage.captionPlan(scan ? boundary : null);
+  if (withText && (!text || clips.some(c => !['video', 'sound', 'page'].includes(c.kind)))) return null;
+  const textSections = new Set();
+  /** @type {MetalWindow[]} */
+  const overlays = [];
+  if (text) for (const { track, el, src, changes } of text.tracks) {
+    const section = sections[track];
+    if (!section || section.children.length !== 2 || section.firstElementChild?.tagName !== 'TRACK'
+      || section.lastElementChild !== el || getComputedStyle(el).zIndex !== String(sections.length - track)
+      || active.some(({ c }) => c.kind === 'video' && c.track <= track)) return null;
+    textSections.add(section);
+    overlays.push({ a: first, b: last, id: 'captions-' + track, kind: 'captions', src, track, changes });
+  }
+  const nodes = sections.filter(s => !textSections.has(s)).flatMap(s => [...s.children]);
   if (sections.some(s => s.tagName !== 'SECTION') || nodes.length !== clips.length
     || clips.some((c, i) => c.node !== nodes[i] || c.node.parentElement !== sections[c.track])) return null;
-  const parents = new Set([html, body, ...active.map(({ c }) => sections[c.track])]);
+  const parents = new Set([html, body, ...active.map(({ c }) => sections[c.track]), ...textSections]);
 
   // Allow only simple, time-independent selectors. A rule matching hidden neighbors, for example, would make
   // a clip's look depend on which other clips were visible while we read it.
@@ -52,6 +67,7 @@ function readLayers({ first, last, fps, end, scan }) {
     /^(object-fit|object-position|opacity|mix-blend-mode|filter|clip-path|mask-image|scale|animation-[a-z-]+)$/.test(p));
   const blockedRules = [], filteredRules = [];
   for (const sheet of document.styleSheets) {
+    if (text && text.sheets.has(sheet)) continue;
     // host.mjs filmStart installs these layout rules before the film's own CSS.
     if (sheet === document.styleSheets[0] && sheet.cssRules.length === 7
       && sheet.ownerNode?.textContent?.startsWith('html,body{margin:0;overflow:hidden}:where(body)')) continue;
@@ -59,6 +75,7 @@ function readLayers({ first, last, fps, end, scan }) {
       if (rule instanceof CSSKeyframesRule) continue; // check each active animation below
       if (!(rule instanceof CSSStyleRule) || rule.cssRules.length) return null;
       if (rule.selectorText === 'video, img' && rule.style.cssText === 'dynamic-range-limit: standard;') continue;
+      if (text && !rule.selectorText.split(',').every(s => /^video(?:[.#][\w-]+)*$/.test(s.trim()))) return null;
       if (!rule.selectorText.split(',').every(s => /^(?:video|iframe|img|audio)?(?:[.#][\w-]+)*$/.test(s.trim()))) return null;
       // Ignore effects belonging solely to another window. A rule forcing an inactive clip visible is unsafe.
       if (rule.style.visibility) return null;
@@ -103,13 +120,13 @@ function readLayers({ first, last, fps, end, scan }) {
     return el.tagName !== 'VIDEO' || !!c.el.controls || !!c.el.poster || !['cover', 'contain', 'fill'].includes(css.objectFit)
       || !['normal', 'screen'].includes(css.mixBlendMode);
   };
-  if (scan) return active.map(({ c, a, b }) => ({ a, b, id: c.id, kind: c.kind, track: c.track, src: c.row.src,
+  if (scan) return [...overlays, ...active.map(({ c, a, b }) => ({ a, b, id: c.id, kind: c.kind, track: c.track, src: c.row.src,
     ...(c.kind === 'page' && c.moves ? { moving: true } : {}),
-    ...(blocked(c) ? { blocked: true } : {}) }));
+    ...(blocked(c) ? { blocked: true } : {}) }))];
 
   // The browser flattens the pages to a single transparent image. No video may need to paint above it.
   const front = new Float64Array(last - first).fill(Infinity);
-  let video = false, overlay = false;
+  let video = false, overlay = !!text;
   for (const { c, a, b } of active) {
     if (blocked(c)) return null;
     if (c.kind === 'video') {
@@ -193,16 +210,16 @@ const valid = (first, last, fps, end) => Number.isSafeInteger(first) && first >=
 
 /** Active clips on [first, last), in document order. No media seeks or animation sampling.
  * @param {import('playwright-core').Page} page @param {number} first @param {number} last @param {number} fps @param {number} end */
-export async function metalWindows(page, first, last, fps, end) {
+export async function metalWindows(page, first, last, fps, end, captions = false) {
   if (!valid(first, last, fps, end)) return null;
-  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: true }).catch(() => null);
+  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: true, captions }).catch(() => null);
   return Array.isArray(result) ? result : null;
 }
 
 /** @param {import('playwright-core').Page} page @param {number} frames @param {number} fps @param {number} end @param {number} [first] */
-export async function metalLayers(page, frames, fps, end, first = 0) {
+export async function metalLayers(page, frames, fps, end, first = 0, captions = false) {
   const last = first + frames;
   if (!valid(first, last, fps, end)) return null;
-  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false }).catch(() => null);
+  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions }).catch(() => null);
   return Array.isArray(result) ? null : result;
 }

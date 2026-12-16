@@ -262,6 +262,46 @@ test('moving pages over footage stop planning only after the grid is too expensi
   await assert.rejects(read(plan, 89), /page failed at 89/);
 });
 
+test('caption motion changes the FFmpeg overlay even while the cue markup stays the same', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-motion-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'bg.html'), '<!doctype html><body><script>window.film={duration:2,width:320,height:180,frame(){}}</script></body>');
+  writeFileSync(join(dir, 'text.vtt'), 'WEBVTT\n\nSTYLE\n::cue { --in: fade; --in-time: 1s; }\n\n00:00:00.000 --> 00:00:02.000\nFading words\n');
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [], captions: { src: 'text.vtt' } }, { clips: [{ id: 'bg', src: 'bg.html' }] },
+  ] });
+  const source = await open(dir, { timeline });
+  t.after(() => source.close());
+  const states = await pageStates(source.film, 0, 8, 4, 2);
+  await source.film.seek(0);
+  const opacity = () => source.film.page.locator('.cue-words').evaluate(el => getComputedStyle(el).opacity);
+  assert.equal(await opacity(), '0');
+  await source.film.seek(1);
+  assert.equal(await opacity(), '1');
+  assert.equal(new Set(states.slice(0, 5)).size, 5);
+  assert.equal(new Set(states.slice(4)).size, 1, 'the finished fade can still be held');
+});
+
+test('FFmpeg never flattens a caption over a cut in front of its track', ffmpeg, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-caption-order-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=320x180:r=8:d=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', join(root, 'shot.mp4')]);
+  writeFileSync(join(root, 'text.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nOne line\n');
+  const caption = { clips: [], captions: { src: 'text.vtt' } };
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'cover', src: 'shot.mp4', time: [0, 1] }] },
+    caption,
+    { clips: [{ id: 'back', src: 'shot.mp4', at: 1, time: [0, 1] }] },
+    { ...caption, hidden: true },
+  ] });
+  const source = await open(root, { timeline });
+  t.after(() => source.close());
+  const layers = await composeLayers(source.film, { root, timeline, entry: source.entry, browser: source.browser });
+  assert.equal(composable(layers, 0.5), false, 'the video covers the caption');
+  assert.equal(composable(layers, 1.5), true, 'the visible caption is on top, the hidden track does not block it');
+});
+
 test('Windows backdrop conflicts require simultaneous footage in front on the actual frame clock', () => {
   const fps = 30000 / 1001, grid = 30, f0 = 13, f1 = f0 + 90, duration = f1 / fps;
   const clip = layer({ at: f0 / fps, end: duration, track: 2, order: 4 });

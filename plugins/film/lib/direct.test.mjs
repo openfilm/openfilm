@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alike, apart, footageOf, repeatedPlans, straight, straightGraph, straightPlan, straightRuns } from './direct.mjs';
+import { alike, apart, footageOf, layersOf, repeatedPlans, straight, straightGraph, straightPlan, straightRuns } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage } from './host.mjs';
 import { exactRate } from './rate.mjs';
@@ -104,6 +104,22 @@ test('captions over the footage: the cues on are one picture for as long as they
   assert.ok(straightPlan({ ...said, captions: { ...said.captions, still: false } }, 0, 15, 30, 3), 'the frames with no cue on are still read straight');
   /* a caption track under the footage is not over it */
   assert.equal(straightPlan(film([video('a', 0, 0, 3)], { captions: { tracks: [{ track: 1, cues }], still: true } }), 0, 90, 30, 3), null);
+});
+
+test('Studio caption motion prevents direct reuse only while cues are visible', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-direct-caption-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [], captions: { src: 'text.vtt' } }] });
+  const page = { evaluate: async () => ({ depth: 'none', picture: 'none', ground: 'rgb(0, 0, 0)', spans: [], tracks: [[]] }) };
+  for (const [style, still] of [
+    ['--in: fade; --in-time: 0.5s;', false], ['--out:fade-out', false], ['--loop:var(--motion)', false],
+    ['--in: none; --out:none; --loop: none; --loop-time: 1s;', true],
+  ]) {
+    writeFileSync(join(dir, 'text.vtt'), `WEBVTT\n\nSTYLE\n::cue { ${style} }\n\n00:00:00.500 --> 00:00:02.000\nOne line\n`);
+    const layers = await layersOf({ page }, dir, 'film.html', undefined, timeline);
+    assert.ok(straightPlan(layers, 0, 2, 4, 2), 'before the cue');
+    assert.equal(Boolean(straightPlan(layers, 2, 8, 4, 2)), still, style);
+  }
 });
 
 test('a film in runs: footage alone from one whole second to another, the rest drawn; a short stretch of footage drawn with it', () => {

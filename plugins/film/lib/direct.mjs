@@ -246,6 +246,9 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
     try { vtt = readVtt(readFileSync(fileOf(root, entry, srcHref(track.captions.src)), 'utf8')); } catch { continue; }
     const layout = await subtitleLayout(vtt);
     if (layout?.style.fadeMs || layout?.style.karaoke) captions.still = false;
+    // The library supplies the keyframes and animation declarations for these variables.
+    // Studio also writes explicit "none" for captions with no motion.
+    if (!layout && vtt.styles.some(css => /--(?:in|loop|out)\s*:(?!\s*none\s*(?:!important\s*)?[;}])/i.test(css))) captions.still = false;
     if (vtt.styles.some((css) => /animation|@keyframes|transition|:past|:future/i.test(css)) || vtt.cues.some((c) => /<\d+:\d\d/.test(c.text))) captions.still = false;
     captions.tracks.push({ track: ti, cues: vtt.cues.map((c) => ({ start: c.start, end: c.end })) });
   }
