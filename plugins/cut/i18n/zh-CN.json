@@ -1704,7 +1704,7 @@
     "streamChip": "声音 {n}",
     "streamOfTitle": "此文件 {m} 路声音中的第 {n} 路（录屏常把麦克风和电脑声音分开录）",
     "streamTitle": "此文件的第 {n} 路声音",
-    "streamsPlaced": "这段视频有多路声音：其余 {n} 路已分别放在下方的声音轨上，与画面链接，每一路都会播放。如果其中一路是另外几路的混音，把它静音即可。",
+    "streamsMore": "这段视频有多路声音，播放的是第一路。需要其余声音时，右键片段，选“添加其余声音”。",
     "subtitleLanguageTranslate": "翻译为",
     "subtitleTranslateAgent": "翻译字幕用你的 Agent 自己的模型：请在设置（左上角的 OpenFilm 标志）→ 智能体中连接一个 Agent。",
     "subtitleTranslateConnect": "请在设置（左上角的 OpenFilm 标志）→ 服务中连接一个翻译服务。",

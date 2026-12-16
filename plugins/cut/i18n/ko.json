@@ -1703,7 +1703,7 @@
     "streamChip": "소리 {n}",
     "streamOfTitle": "이 파일에 있는 소리 {m}개 중 {n}번째 (녹화는 마이크와 컴퓨터 소리를 따로 담기도 합니다)",
     "streamTitle": "이 파일의 {n}번째 소리",
-    "streamsPlaced": "이 비디오에는 소리가 여러 개 있습니다. 나머지 {n}개는 아래 사운드 트랙에 놓이고 화면과 연결되었으며 모두 재생됩니다. 그중 하나가 다른 소리를 섞은 것이라면 그것을 음소거하세요.",
+    "streamsMore": "이 비디오에는 소리가 여러 개 있으며 첫 번째 소리를 재생합니다. 나머지를 쓰려면 클립을 오른쪽 클릭해 ‘나머지 소리 추가’를 선택하세요.",
     "subtitleLanguageTranslate": "번역할 언어",
     "subtitleTranslateAgent": "자막 번역에는 에이전트 자체 모델을 씁니다. 설정(왼쪽 위 OpenFilm 로고) → 에이전트에서 연결하세요.",
     "subtitleTranslateConnect": "설정(왼쪽 위 OpenFilm 로고) → 서비스에서 번역 서비스를 연결하세요.",

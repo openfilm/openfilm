@@ -1704,7 +1704,7 @@
     "streamChip": "Sound {n}",
     "streamOfTitle": "Sound {n} of the {m} this file holds (a recording can keep the microphone and the computer's sound apart)",
     "streamTitle": "This file's sound {n}",
-    "streamsPlaced": "This video holds more than one sound: its other {n} are on sound tracks below it, linked to it, and every one is heard. If one is a mix of the others, mute it.",
+    "streamsMore": "This video holds more than one sound and plays the first. To add the others, right-click the clip and choose “Add its other sounds”.",
     "subtitleLanguageTranslate": "Translate into",
     "subtitleTranslateAgent": "Translating subtitles uses your agent's own model: connect an agent in Settings (the OpenFilm logo at the top left) → Agents.",
     "subtitleTranslateConnect": "Connect a service that translates in Settings (the OpenFilm logo at the top left) → Services.",
