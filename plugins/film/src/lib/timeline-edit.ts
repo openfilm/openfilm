@@ -12,9 +12,10 @@
  *   · with linkage, a clip on another track that rides on a main-track clip (ridesOn) keeps the moment of that clip's
  *     footage it starts at wherever the edit takes the footage, and goes with the clip when it is deleted; carried
  *     into another clip on its track, it goes to a free track nearby;
- *   · a caption track's cues are clips of it (lib/caption-blocks): they move, trim, split, ripple and ride as any; a cue
- *     goes only onto a caption track and nothing else does, and a cue put over another stays there (its file cuts the
- *     other short) rather than opening a track;
+ *   · a caption track's cues are clips of it (lib/caption-blocks): they move, split and ride as any, and a trim of one
+ *     edge moves that edge alone (a cue's times are its words', not footage); a cue goes only onto a caption track and
+ *     nothing else does, and a cue put over another stays there (its file cuts the other short) rather than opening a
+ *     track;
  *   · a ripple (a ripple delete, a closed gap, an insert, a ripple trim) moves what follows on the tracks edited
  *     alone; other tracks follow only by linkage. `shortMs` says how much time could not be closed.
  *
@@ -1269,6 +1270,9 @@ export function planEdges(model: EditModel, moves: readonly EdgeMove[], deltaMs:
  * what comes after follows on their tracks (with linkage, what rides on the main track along). The start edge trims
  * the head and keeps the clip where it starts: it is the clip that gets shorter, and what follows moves
  * back. Shortening stops where the clips' own tracks have no room.
+ *
+ * A cue is not footage but when its words show: it is trimmed on its own edge, and the cues after it stay where they
+ * are (moving them would take them off their speech).
  */
 export function planRippleTrim(
   model: EditModel,
@@ -1282,6 +1286,15 @@ export function planRippleTrim(
   const parts = ids.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked));
   const main = parts[0];
   if (!main) return { ...emptyPlan(), deltaMs: 0 };
+  /*
+   * A cue's start and end are when its words show, not footage to pull: trimming one edge moves that edge
+   * alone. Rippling the cues after it would move them off their speech, and rippling this one would take
+   * its other edge instead (a head trim that shortens the tail, which is what a person sees as deleting
+   * the end they did not ask for).
+   */
+  if (parts.every(({ clip }) => clip.cue)) {
+    return planEdges(model, parts.map(({ clip }) => ({ id: clip.id, kind: edge })), deltaMs, sw);
+  }
   /* how much longer each gets (a head pulled left lengthens too) */
   let grow = edge === 'end' ? deltaMs : -deltaMs;
   for (const { clip } of parts) {
