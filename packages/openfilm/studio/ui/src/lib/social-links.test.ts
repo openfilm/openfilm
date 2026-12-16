@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WEBSITE, contactId, linkOf, linkWords, platformById, platformIn, platformOf, platformsFor, typedOf } from './social-links.ts';
 
-test('Chinese speakers see China\'s platforms first, everyone else the world\'s', () => {
-  assert.deepEqual(platformsFor('zh-CN').map((p) => p.id), ['wechat', 'bilibili', 'xiaohongshu', 'douyin', 'channels', 'github', 'x', 'youtube', 'tiktok', 'instagram', 'reel', 'linkedin', 'pinterest', 'reddit']);
-  assert.equal(platformsFor('en')[0]!.id, 'github');
-  assert.equal(platformsFor('ja')[0]!.id, 'github');
+test('an email address comes first, then Chinese speakers see China\'s platforms, everyone else the world\'s', () => {
+  assert.deepEqual(platformsFor('zh-CN').map((p) => p.id), ['email', 'wechat', 'bilibili', 'xiaohongshu', 'douyin', 'channels', 'github', 'x', 'youtube', 'tiktok', 'instagram', 'reel', 'linkedin', 'pinterest', 'reddit']);
+  assert.equal(platformsFor('en')[0]!.id, 'email');
+  assert.equal(platformsFor('en')[1]!.id, 'github');
+  assert.equal(platformsFor('ja')[1]!.id, 'github');
   assert.equal(platformsFor('zh-CN').length, platformsFor('en').length);
 });
 
@@ -49,6 +50,27 @@ test('WeChat and 视频号 are ids, kept under OpenFilm\'s address and shown as 
   assert.equal(contactId(channels!), '河流在做片');
   assert.equal(linkOf(platformById('wechat'), 'two words'), null);
   assert.equal(contactId('https://river.studio/'), null);
+});
+
+test('an email address is an id too, kept under OpenFilm\'s address and shown as it is', () => {
+  const email = platformById('email');
+  const kept = linkOf(email, 'river@openfilm.dev');
+  assert.equal(kept, 'https://openfilm.dev/email/river@openfilm.dev');
+  assert.equal(platformOf(kept!).id, 'email');
+  assert.equal(contactId(kept!), 'river@openfilm.dev');
+  assert.equal(linkWords(kept!), 'river@openfilm.dev');
+  assert.equal(typedOf(email, kept!), 'river@openfilm.dev');
+  assert.equal(linkOf(email, kept!), kept, 'one kept already stays as it is');
+  assert.equal(linkOf(email, 'mailto:river.chen+film@mail.example.co'), 'https://openfilm.dev/email/river.chen+film@mail.example.co');
+  assert.equal(linkOf(email, '邮箱：river@openfilm.dev'), 'https://openfilm.dev/email/river@openfilm.dev');
+  assert.equal(linkOf(email, 'river'), null);
+  assert.equal(linkOf(email, 'river@openfilm'), null, 'a domain has a dot');
+  assert.equal(linkOf(email, 'two words@openfilm.dev'), null);
+  assert.equal(linkOf(email, 'river@open/film.dev'), null);
+  assert.equal(linkOf(email, `${'r'.repeat(170)}@openfilm.dev`), null, 'kept in the Community\'s 200 characters');
+  assert.equal(platformIn('river@openfilm.dev')?.id, 'email', 'an address pasted in another row moves it to Email');
+  assert.equal(platformIn('mailto:river@openfilm.dev')?.id, 'email');
+  assert.equal(platformIn('river'), null);
 });
 
 test('a reel is a Vimeo page, or any address chosen as the reel', () => {

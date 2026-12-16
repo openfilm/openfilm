@@ -4,12 +4,14 @@
  * Chinese speakers see China's first (微信, 哔哩哔哩, 小红书, 抖音, 视频号), everyone else the world's (GitHub, X,
  * YouTube, TikTok, Instagram, Reel, LinkedIn, Pinterest, Reddit). A link of no platform here is a website.
  *
- * WeChat and WeChat Channels (视频号) have no page to link to, only an id people add or search: kept as an OpenFilm
- * address (`https://openfilm.dev/wechat/<id>`, the Community keeps https links only), shown as the id and copied when
- * pressed (`contact`). A reel is a showreel anywhere: a Vimeo page, or any address chosen as the Reel (kept with
- * `#reel` after it, so it is told from a website).
+ * An email address comes first, for everyone.
+ *
+ * WeChat and WeChat Channels (视频号) have no page to link to, only an id people add or search, and an email address is
+ * no page either: kept as an OpenFilm address (`https://openfilm.dev/wechat/<id>`, `…/email/<address>`, the Community
+ * keeps https links only), shown as the id and copied when pressed (`contact`). A reel is a showreel anywhere: a Vimeo
+ * page, or any address chosen as the Reel (kept with `#reel` after it, so it is told from a website).
  */
-import { Clapperboard, Globe, type LucideIcon } from 'lucide-react';
+import { Clapperboard, Globe, Mail, type LucideIcon } from 'lucide-react';
 import type { SocialPlatform as BrandMark } from '../components/SocialLogo';
 
 export interface SocialPlatform {
@@ -42,6 +44,12 @@ const parts = (u: URL) => u.pathname.split('/').filter(Boolean).map(plain);
 function plain(text: string): string { try { return decodeURIComponent(text); } catch { return text; } }
 /** a site's own pages: under none of them is anyone's name */
 const own = (...words: string[]) => new RegExp(`^/(${words.join('|')})(/|$)`, 'i');
+/** an email address: kept whole under OpenFilm's address in 200 characters, so nothing an address breaks on (/ ? # %) */
+const ADDRESS = /^(?=.{6,170}$)[A-Za-z0-9._+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/;
+/** what people write before an address (mailto:, Email:, 邮箱：) */
+const ADDRESS_LEAD = /^(mailto:|(e-?mail|邮箱|电子邮[件箱])\s*[:：]\s*)/i;
+export const EMAIL: SocialPlatform = { id: 'email', name: { zh: '邮箱', en: 'Email' }, mark: Mail, host: /$^/, page: (n) => `${CONTACT}email/${n}`, contact: true,
+  input: { prefix: '', name: ADDRESS, from: () => null, lead: ADDRESS_LEAD } };
 export const CHINA: readonly SocialPlatform[] = [
   P({ id: 'wechat', name: { zh: '微信', en: 'WeChat' }, mark: { logo: 'wechat' }, host: /$^/, page: (n) => `${CONTACT}wechat/${n}`, contact: true, input: { prefix: '', name: /^[A-Za-z][A-Za-z0-9_-]{5,19}$/, from: () => null, lead: /^(微信号?|wechat(\s*id)?)\s*[:：]\s*/i } }),
   P({ id: 'bilibili', name: { zh: '哔哩哔哩', en: 'Bilibili' }, mark: { logo: 'bilibili' }, host: /(^|\.)(bilibili\.com|b23\.tv)$/, page: (n) => `https://space.bilibili.com/${n}`, copied: true, input: {
@@ -101,11 +109,11 @@ export const WORLD: readonly SocialPlatform[] = [
 export const WEBSITE: SocialPlatform = { id: 'website', name: { zh: '个人网站', en: 'Website' }, mark: Globe, host: /$^/, page: (n) => n };
 
 const chinese = (language: string) => language.toLowerCase().startsWith('zh');
-/** every platform, those the person most likely has first */
-export const platformsFor = (language: string): readonly SocialPlatform[] => (chinese(language) ? [...CHINA, ...WORLD] : [...WORLD, ...CHINA]);
+/** every platform: an email address, then those the person most likely has first */
+export const platformsFor = (language: string): readonly SocialPlatform[] => (chinese(language) ? [EMAIL, ...CHINA, ...WORLD] : [EMAIL, ...WORLD, ...CHINA]);
 export const platformName = (p: SocialPlatform, language: string) => (chinese(language) ? p.name.zh : p.name.en);
 
-const ALL = [...CHINA, ...WORLD];
+const ALL = [EMAIL, ...CHINA, ...WORLD];
 const REEL = ALL.find((p) => p.id === 'reel')!;
 const hostOf = (href: string) => { try { return new URL(href).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 /** a contact's platform and id, when the address is one */
@@ -142,8 +150,10 @@ export function linkWords(href: string): string {
 const linksIn = (text: string) => text.match(/https?:\/\/[^\s，。！？、；：“”‘’"'<>()（）【】「」]+/gi) ?? [];
 /** the platform's own address in words a share copied around it, if they hold one */
 const sharedIn = (platform: SocialPlatform, text: string) => linksIn(text).find((found) => platform.host.test(hostOf(found))) ?? null;
-/** the platform of the first address in what was typed or pasted (whole, or in a share's words), when it is one of these */
+/** the platform of the first address in what was typed or pasted (whole, or in a share's words), when it is one of
+    these; an email address pasted whole is one's email */
 export function platformIn(text: string): SocialPlatform | null {
+  if (ADDRESS.test(text.trim().replace(ADDRESS_LEAD, ''))) return EMAIL;
   const [found] = linksIn(text.trim());
   const on = found ? platformOf(found) : WEBSITE;
   return on === WEBSITE ? null : on;
