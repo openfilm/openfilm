@@ -1,7 +1,7 @@
 /**
  * A remix's download minimized from its dialog (components/ProjectSources GitHubDialog) to the sidebar's bottom, as a
- * share on its way is (River, 2026-12-16: "社区remix的下载右上角增加一个最小化按钮放在和发布那样放在左侧栏下面，避免
- * 一直抢占屏幕无法操作"): Studio's fetch job goes on, its card (components/RemixingNotice) follows it. Kept in the
+ * share on its way is (River, 2026-12-16: it kept the screen until it was done, with nothing else to be done meanwhile):
+ * Studio's fetch job goes on, its card (components/RemixingNotice) follows it. Kept in the
  * browser's storage, which every window of the app shares, so each sidebar shows it; once done, the project it made is
  * kept with it (Studio forgets a finished job after a while), until its card opens it or is put away.
  */

@@ -186,7 +186,7 @@ export function linkOf(platform: SocialPlatform, typed: string): string | null {
     return `${href.replace(/#.*$/, '')}#reel`;
   }
   /* one of its pages, whole (or its address written without https://), or in the words its app's "copy link" puts
-     around it (抖音's 长按复制此条消息…, 小红书's, 哔哩哔哩's 【…】) */
+     around it (Douyin, Xiaohongshu and Bilibili do) */
   const whole = /\s/.test(text) ? sharedIn(platform, text)
     : /^https?:\/\//i.test(text) ? text : /^[^\s/@]+\.[a-z]{2,}\/\S+$/i.test(text) ? `https://${text}` : null;
   if (whole) {
