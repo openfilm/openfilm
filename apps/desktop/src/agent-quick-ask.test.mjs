@@ -4,8 +4,8 @@ import { quickAsk, quickRequest } from './agent-quick-ask.mjs';
 import { lightestEffort } from './effort-levels.mjs';
 import { agentOffer } from './openfilm-agent.mjs';
 
-const offer = agentOffer({ default: 'deepseek/deepseek-v4.1-flash-1017', data: [
-  { id: 'deepseek/deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash', efforts: ['off', 'low', 'high', 'max'], default_effort: 'high' },
+const offer = agentOffer({ default: 'deepseek/deepseek-v4.1-flash-1214', data: [
+  { id: 'deepseek/deepseek-v4.1-flash-1214', name: 'DeepSeek V4.1 Flash', efforts: ['off', 'low', 'high', 'max'], default_effort: 'high' },
   { id: 'google/gemini-4-carbon', name: 'Gemini 4 Carbon', efforts: ['low', 'medium', 'high'], default_effort: 'high' },
   { id: 'tencent/hy4-flash', name: 'Hy4 Flash', efforts: ['off', 'on'], default_effort: 'on' },
 ] }, 'https://openfilm.test/v1/agent');
@@ -23,7 +23,7 @@ test('quick work asks the model straight at its lightest thinking, unless an eff
   const quick = quickRequest(harness, {}, true);
   assert.equal(quick?.url, 'https://openfilm.test/v1/agent/chat/completions');
   assert.equal(quick?.key, 'ofk-test');
-  assert.deepEqual(quick?.body, { model: 'deepseek/deepseek-v4.1-flash-1017', stream: true, reasoning: { effort: 'none' } }, 'off is sent as none');
+  assert.deepEqual(quick?.body, { model: 'deepseek/deepseek-v4.1-flash-1214', stream: true, reasoning: { effort: 'none' } }, 'off is sent as none');
   assert.deepEqual(quickRequest(harness, { model: 'google/gemini-4-carbon' }, true)?.body.reasoning, { effort: 'low' });
   assert.deepEqual(quickRequest(harness, { model: 'tencent/hy4-flash' }, true)?.body.reasoning, { effort: 'none' });
   assert.deepEqual(quickRequest(harness, { effort: 'high' }, true)?.body.reasoning, { effort: 'high' }, 'an effort chosen is kept');

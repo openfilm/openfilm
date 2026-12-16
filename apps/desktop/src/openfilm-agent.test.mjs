@@ -7,9 +7,9 @@ import { agentOffer, createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createRoster } from './agent-roster.mjs';
 import { orderedModels } from './openfilm-models.mjs';
 
-const deepseek = 'deepseek/deepseek-v4.1-flash-1017';
+const deepseek = 'deepseek/deepseek-v4.1-flash-1214';
 const catalog = { default: deepseek, data: [
-  { id: deepseek, name: 'DeepSeek V4.1 Flash 1017', efforts: ['low', 'high', 'max'], default_effort: 'high', context_length: 1_048_576 },
+  { id: deepseek, name: 'DeepSeek V4.1 Flash 1214', efforts: ['low', 'high', 'max'], default_effort: 'high', context_length: 1_048_576 },
   { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku 5.5', efforts: ['off', 'low', 'medium', 'high'], default_effort: 'high', context_length: 1_000_000 },
 ] };
 

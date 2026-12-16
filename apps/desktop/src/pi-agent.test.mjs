@@ -94,10 +94,10 @@ const own = (id, url, over = {}) => ({ id, name: id, api: 'openai-completions', 
 
 test('OpenFilm runs Pi on the shared account, switches cloud models and sends OpenRouter reasoning through the relay', { timeout: 60_000 }, async () => {
   const svc = await service();
-  const deepseek = 'deepseek/deepseek-v4.1-flash-1017';
+  const deepseek = 'deepseek/deepseek-v4.1-flash-1214';
   const haiku = 'anthropic/claude-haiku-5.5';
   const offer = agentOffer({ default: deepseek, data: [
-    { id: deepseek, name: 'DeepSeek V4.1 Flash 1017', efforts: ['low', 'high', 'max'], default_effort: 'high', context_length: 1_048_576 },
+    { id: deepseek, name: 'DeepSeek V4.1 Flash 1214', efforts: ['low', 'high', 'max'], default_effort: 'high', context_length: 1_048_576 },
     { id: haiku, name: 'Claude Haiku 5.5', efforts: ['off', 'low', 'medium', 'high'], default_effort: 'high', context_length: 1_000_000 },
   ] }, svc.url);
   const session = new AgentSession({ agent: 'openfilm', cwd: mkdtempSync(join(tmpdir(), 'of-built-in-')),
