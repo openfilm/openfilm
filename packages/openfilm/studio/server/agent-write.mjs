@@ -9,7 +9,7 @@ import { basename } from 'node:path';
 import { WRITING_ATTACHMENT_LIMIT, writingAttachmentKind } from '../../src/writing-attachments.mjs';
 import { frame, probe } from './derived.mjs';
 import { readable } from './files.mjs';
-import { HttpError, json, readJson } from './http.mjs';
+import { HttpError, errorText, json, readJson } from './http.mjs';
 import { TOOL_DIR } from './projects.mjs';
 
 const TEXT_MAX = 20000;
@@ -108,7 +108,7 @@ export async function agentWriteRoute(req, res, rest, askAgent, root = '') {
       line({ text: text.trim() });
     } catch (e) {
       const code = /** @type {{ code?: unknown }} */ (e)?.code;
-      if (!stop.signal.aborted) line({ error: e instanceof Error ? e.message : String(e), ...(code ? { code: String(code) } : {}) });
+      if (!stop.signal.aborted) line({ error: errorText(e), ...(code ? { code: String(code) } : {}) });
     }
     res.end();
     return true;

@@ -38,7 +38,7 @@ import { isProjectFolder } from '../../src/project-folder.mjs';
 import { spokenLines } from './transcripts.mjs';
 import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, writeTranscript } from './transcripts.mjs';
 import { readable } from './files.mjs';
-import { HttpError, json, readJson } from './http.mjs';
+import { HttpError, errorText, json, readJson } from './http.mjs';
 import { kindOf, providerKey } from './keys.mjs';
 import { keyOf } from './providers/catalog.mjs';
 import { doorFor } from './providers/door.mjs';
@@ -666,7 +666,7 @@ export async function recoverRuns(root, { made, signal } = {}) {
       await runGet(root, String(about.verb), /** @type {any} */ (args), { via: String(about.via), ...(typeof about.model === 'string' ? { model: about.model } : {}), yes: true, recoverOnly: true, ...(made ? { made } : {}), ...(signal ? { signal } : {}) });
       recovered.push(typeof args.out === 'string' ? args.out : String(about.verb));
     } catch (e) {
-      failed.push({ out: typeof args.out === 'string' ? args.out : String(about.verb), why: e instanceof Error ? e.message : String(e) });
+      failed.push({ out: typeof args.out === 'string' ? args.out : String(about.verb), why: errorText(e) });
     }
   }
   return { recovered, failed };
@@ -1240,6 +1240,6 @@ export async function getRoute(req, res, parts, asks, made) {
     json(res, 200, { ok: true, text });
   } catch (e) {
     if (controller.signal.aborted) return;
-    json(res, 200, { ok: false, code: e instanceof GetError ? e.code : 1, text: e instanceof Error ? e.message : String(e), ...(e instanceof GetError && e.reason ? { reason: e.reason } : {}) });
+    json(res, 200, { ok: false, code: e instanceof GetError ? e.code : 1, text: errorText(e), ...(e instanceof GetError && e.reason ? { reason: e.reason } : {}) });
   }
 }

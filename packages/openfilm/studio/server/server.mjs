@@ -35,7 +35,7 @@ import { createAutoVersions } from './auto-versions.mjs';
 import { createHistoryPreviews } from './history-previews.mjs';
 import { ownHost, servable, startPages } from './pages.mjs';
 import { transferLibraryEntries } from './library-transfer.mjs';
-import { HttpError, asking, cookie, json, readJson } from './http.mjs';
+import { HttpError, asking, cookie, errorText, json, readJson } from './http.mjs';
 import { acceptWebSocket } from './websocket.mjs';
 import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
@@ -1172,7 +1172,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, { ...page, items });
       } catch (e) {
         if (e instanceof FeedError) return json(res, 400, { error: e.message });
-        return json(res, /** @type {{ status?: number }} */ (e).status ?? 502, { error: e instanceof Error ? e.message : String(e) });
+        return json(res, /** @type {{ status?: number }} */ (e).status ?? 502, { error: errorText(e) });
       }
     }
     /* the Community's news that is now (examples.mjs listNews): the projects window's card */
@@ -2455,7 +2455,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         || e instanceof FetchError || e instanceof BrowseError ? e.status : 500;
       if (status === 500) console.error(e);
       if (res.headersSent) return res.end();
-      json(res, status, { error: e instanceof Error ? e.message : String(e), ...(e instanceof HttpError ? e.extra : {}),
+      json(res, status, { error: errorText(e), ...(e instanceof HttpError ? e.extra : {}),
         ...((e instanceof ProjectError || e instanceof FetchError || e instanceof BrowseError) && e.code ? { code: e.code } : {}),
         ...(e instanceof HistoryError && e.code ? { code: e.code } : {}) });
     });
@@ -2789,7 +2789,7 @@ function runUpdate(version, then) {
       failed(said || `npx stopped (${code})`);
     });
     child.unref();
-  } catch (e) { return { status: 'failed', version, error: e instanceof Error ? e.message : String(e) }; }
+  } catch (e) { return { status: 'failed', version, error: errorText(e) }; }
   return { status: 'updating', version };
 }
 

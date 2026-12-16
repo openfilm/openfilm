@@ -20,6 +20,7 @@ import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
+import { errorText } from './http.mjs';
 
 export { FetchError };
 
@@ -418,7 +419,7 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
       void fetched
         .then(open)
         .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
-        .catch((e) => Object.assign(job, { state: 'failed', error: e instanceof Error ? e.message : String(e), code: e instanceof FetchError ? e.code : 'failed' }))
+        .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? e.code : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };
     },
