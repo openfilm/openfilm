@@ -119,7 +119,7 @@ export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender'>;
  */
 export interface ShareJob {
   state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string; detail?: string;
-  kind?: ShareKind; title?: string; doing?: 'rendering' | 'checking' | 'reading' | 'encoding' | 'asking'; rendering?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
+  kind?: ShareKind; title?: string; doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking'; rendering?: number; shrinking?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
 }
 export type ShareKind = 'pack' | 'code' | 'tutorial' | 'film';
 

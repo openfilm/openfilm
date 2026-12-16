@@ -10,7 +10,7 @@ import { constants, createReadStream, existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
-import { filmPlayback, playbackMade, playbackMaking, probe } from './community-playback.mjs';
+import { filmPlayback, playbackMade, playbackMaking, probe, smallerRender } from './community-playback.mjs';
 import { filmClosure, folderView } from './closure.mjs';
 import { keptLoads, remixProblem } from './remix-check.mjs';
 import { kindOf, readFilmFile } from '../lib/film-doc.mjs';
@@ -201,7 +201,8 @@ async function newestOf(files) {
  * An export of the film put in as its render (`<folder>.<ext>` beside film.html), the render it had moved to the trash
  * first (`trash`): one the person made before (`from.file`, made from the film as it was at `from.madeAt`, which its
  * render is then dated, so a film changed since is said so). The Community plays it, so it must be a video ffprobe
- * reads, of at most a render's size (FILM_LIMITS.renderBytes). River, 2026-12-04, forwarding a person who had exported
+ * reads; one larger than a render may be (FILM_LIMITS.renderBytes) is sent made smaller (smallerRender, #679). River,
+ * 2026-12-04, forwarding a person who had exported
  * their film and had to export it again. Only what OpenFilm exported of the project goes, never a video picked or sent
  * (River, 2026-12-10: "what is uploaded is always the project's export, never a video uploaded by hand, so that it
  * is right").
@@ -221,7 +222,6 @@ export async function putRender(root, from, trash) {
   try {
     const info = await stat(from.file).catch(() => null);
     if (!info?.isFile()) throw new HttpError(404, 'That video is not there any more.', { code: 'gone' });
-    if (info.size > FILM_LIMITS.renderBytes) throw new HttpError(413, 'The video is more than a film\'s render may be.', { code: 'too-big' });
     /* cloned where the disk can (at once, no more room taken), else copied */
     await copyFile(from.file, into, constants.COPYFILE_FICLONE);
     const seconds = await probe(into).then((p) => p.seconds, () => 0);
@@ -250,7 +250,7 @@ export async function exportedVideos(root, jobs) {
     const file = job.outputs[0];
     if (job.kind !== 'video' || job.status !== 'done' || !file || own.has(file) || !RENDER_KINDS.includes(extname(file).slice(1).toLowerCase())) continue;
     const info = await stat(file).catch(() => null);
-    if (!info?.isFile() || info.size > FILM_LIMITS.renderBytes) continue;
+    if (!info?.isFile()) continue;
     const began = job.startedAt ?? job.at;
     out.push({ id: job.id, name: basename(file), bytes: info.size, at: new Date(job.finishedAt ?? info.mtimeMs).toISOString(), stale: newest > began + 1000 });
   }
@@ -502,6 +502,8 @@ async function secretIn(/** @type {FilmFile[]} */ files) {
 }
 
 const sum = (/** @type {FilmFile[]} */ files) => ({ files: files.length, bytes: files.reduce((n, file) => n + file.size, 0) });
+/** The name of the largest of `files` (what to make smaller or leave out first), if any. @param {FilmFile[]} files */
+const largest = (files) => files.reduce((/** @type {FilmFile | null} */ big, file) => (!big || file.size > big.size ? file : big), null)?.name;
 
 /** What Studio cannot read in a project's film.html (its first problem), or null when it reads it. @param {string} root */
 async function unreadable(root) {
@@ -567,7 +569,9 @@ export async function filmShareable(root, seconds = null, check = null) {
   /* a file the film asks for that is not there, or a page that does not open: no one who made it their own could open it */
   const unopened = check?.state === 'done' ? remixProblem(check) : null;
   if (unopened) return { ...out, problem: unopened.code, file: unopened.item, detail: unopened.detail };
-  if (edit.bytes - (made?.size ?? 0) > FILM_LIMITS.bytes || (made?.size ?? 0) > FILM_LIMITS.renderBytes) return { ...out, problem: 'too-big' };
+  /* more than may go besides its render, said with the largest of it (a render larger than its own may be is sent made
+     smaller: smallerRender) */
+  if (edit.bytes - (made?.size ?? 0) > FILM_LIMITS.bytes) return { ...out, problem: 'too-big', file: largest(parts.edit.filter((f) => f !== made)) };
   if (edit.files > FILM_LIMITS.files) return { ...out, problem: 'too-many' };
   const secret = await secretIn(parts.edit);
   return secret ? { ...out, problem: 'secret', file: secret } : out;
@@ -803,9 +807,19 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     const chosen = order.flatMap((part) => parts[part] ?? []);
     if (!chosen.some((file) => file.name === 'film.html')) throw new HttpError(422, 'There is no film here to share.', { code: 'no-film' });
     /* its render, held apart: the film its Community page plays, cut there for streaming */
-    const rendered = renderName ? chosen.find((file) => file.name === renderName) ?? null : null;
+    let rendered = renderName ? chosen.find((file) => file.name === renderName) ?? null : null;
     const bytes = chosen.reduce((n, file) => n + file.size, 0) - (rendered?.size ?? 0);
-    if (bytes > FILM_LIMITS.bytes || (rendered?.size ?? 0) > FILM_LIMITS.renderBytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' });
+    if (bytes > FILM_LIMITS.bytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big', item: largest(chosen.filter((f) => f !== rendered)) });
+    /* a render larger than the Community takes goes made smaller, by its name; the person's own is left as it is (#679) */
+    if (rendered && rendered.size > FILM_LIMITS.renderBytes) {
+      const own = rendered;
+      Object.assign(job, { doing: 'shrinking', shrinking: 0 });
+      const smaller = await unlessCancelled(smallerRender(root, own.file, FILM_LIMITS.renderBytes, { onProgress: (p) => { if (job.state === 'preparing') job.shrinking = p; } }), signal)
+        .catch((e) => { throw e?.code === 'render-long' ? new HttpError(422, e.message, { code: 'render-long' }) : e; });
+      rendered = { ...own, file: smaller.abs, size: smaller.bytes };
+      chosen[chosen.indexOf(own)] = rendered;
+      delete job.shrinking;
+    }
     if (chosen.length > FILM_LIMITS.files) throw new HttpError(422, 'It has more files than a shared film may have. Share less of it.', { code: 'too-many' });
     const secret = await secretIn(chosen);
     if (secret) throw new HttpError(422, `${secret} holds what looks like a key. Take it out, then share the film.`, { code: 'secret', item: secret });

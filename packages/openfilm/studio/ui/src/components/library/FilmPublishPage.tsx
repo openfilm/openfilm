@@ -458,13 +458,16 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const tags = d.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
   const spoken = d.spoken === 'same' ? words : d.spoken;
 
-  /* the parts chosen, and how much goes besides its render (which has a gigabyte of its own) */
+  /* the parts chosen, and how much goes besides its render (which has a gigabyte of its own, and one larger is sent made
+     smaller: never over for it) */
   const parts: FilmPart[] = chosenIds;
   const chosenTotal = film ? film.parts.filter((p) => parts.includes(p.id)).reduce((n, p) => ({ files: n.files + p.files, bytes: n.bytes + p.bytes }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
   const renderBytes = render?.bytes ?? 0;
   const total = { files: chosenTotal.files, bytes: Math.max(0, chosenTotal.bytes - renderBytes) };
   const limits = film?.limits as (FilmShareable['limits'] & { renderBytes?: number }) | undefined;
-  const over = Boolean(film) && (total.bytes > (limits?.bytes ?? Infinity) || total.files > (limits?.files ?? Infinity) || renderBytes > (limits?.renderBytes ?? Infinity));
+  const over = Boolean(film) && (total.bytes > (limits?.bytes ?? Infinity) || total.files > (limits?.files ?? Infinity));
+  /* a render larger than the Community takes: sent made smaller, said so beside it (#679) */
+  const shrunk = renderBytes > (limits?.renderBytes ?? Infinity);
   /* more going than may go: 更多, where what goes is chosen, opened to say so */
   React.useEffect(() => { if (over) setMoreOpen(true); }, [over]);
   const labelOf = (id: FilmPart) => {
@@ -834,7 +837,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
                 ) : (
                   <>
                     <p className={styles.statusText}>
-                      {renderState === 'ok' && render ? t('filmPublish.renderReadyShort').replace('{size}', sizeOf(render.bytes, language)).replace('{date}', new Date(renderAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' }))
+                      {renderState === 'ok' && render ? t(shrunk ? 'filmPublish.renderShrink' : 'filmPublish.renderReadyShort').replace('{size}', sizeOf(render.bytes, language)).replace('{date}', new Date(renderAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' }))
                         : exported ? t('publish.renderFound').replace('{date}', new Date(exported.at).toLocaleString(language)).replace('{size}', sizeOf(exported.bytes, language))
                           : t('filmPublish.renderLater')}
                     </p>

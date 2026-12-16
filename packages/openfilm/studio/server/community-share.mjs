@@ -734,7 +734,7 @@ export async function sha256OfFile(/** @type {string} */ abs) {
  * files it lacks. Failed: why (`error`), its code, the file it names (`item`) and more of why (`detail`). `kind` and
  * `title`: what is shared; `began`, `ended`: when (ms).
  * @typedef {{ state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled', sent: number, total: number, submission?: Submission, error?: string, code?: string, item?: string, detail?: string,
- *   kind?: ShareKind, title?: string, doing?: 'rendering' | 'checking' | 'reading' | 'encoding' | 'asking', rendering?: number, read?: number, files?: number, encoding?: number, began?: number, ended?: number }} ShareJob
+ *   kind?: ShareKind, title?: string, doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking', rendering?: number, shrinking?: number, read?: number, files?: number, encoding?: number, began?: number, ended?: number }} ShareJob
  * @typedef {'pack' | 'code' | 'tutorial' | 'film'} ShareKind
  */
 /** @type {Map<string, ShareJob & { at: number, away?: boolean }>} */

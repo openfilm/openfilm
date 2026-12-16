@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { cancelShare, shareJob, withdrawSubmission } from 'openfilm/kernel/server/community-share';
 import { HttpError } from 'openfilm/kernel/server/http';
-import { exportedVideos, filmChapters, filmParts, filmShareable, putRender, readmePictures, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare } from './community-film.mjs';
+import { exportedVideos, FILM_LIMITS, filmChapters, filmParts, filmShareable, putRender, readmePictures, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare } from './community-film.mjs';
 import { readExamples } from 'openfilm/kernel/server/examples';
 import { fetchHostedProject, hostedAddress, manifestOf, parseHosted } from 'openfilm/kernel/server/fetch-hosted';
 import { personsSay } from 'openfilm/server';
@@ -854,4 +854,34 @@ test('a video exported before becomes its render: named for its folder, the rend
   await assert.rejects(putRender(root, { file: join(dir, 'notes.txt') }, trash), (e) => e.status === 415);
   await assert.rejects(putRender(root, { file: join(dir, 'gone.mp4') }, trash), (e) => e.status === 404);
   assert.deepEqual(readdirSync(root).filter((f) => /^Rain Night\.|putting$/.test(f)), ['Rain Night.mp4']);
+});
+
+test('a film whose render is larger than the Community takes is shared with it made smaller, by its name; the rest too large names its largest file (#679)', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
+  const { root } = project(t, { more: { 'assets/clip.mp4': 'a clip larger than the rest of it '.repeat(400) } });
+  const render = join(root, 'Rain Night.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
+    '-c:v', 'libx264', '-x264-params', 'nal-hrd=cbr:force-cfr=1', '-b:v', '20M', '-minrate', '20M', '-maxrate', '20M', '-bufsize', '10M', '-c:a', 'aac', '-shortest', render]);
+  const own = readFileSync(render);
+  /* what a render may be, made small enough for a test's render to be more */
+  const limits = { ...FILM_LIMITS };
+  t.after(() => Object.assign(FILM_LIMITS, limits));
+  FILM_LIMITS.renderBytes = 3 * 1024 * 1024;
+  assert.ok(own.length > FILM_LIMITS.renderBytes);
+  /* not a problem before it goes: it is made smaller as it does */
+  assert.equal((await filmShareable(root)).problem, undefined);
+  const seen = {};
+  const cloud = sharing(seen);
+  const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: cloud.get })).job);
+  assert.deepEqual([ended.state, ended.error], ['done', undefined]);
+  assert.equal(seen.asked.render, 'Rain Night.mp4');
+  const sent = seen.asked.files.find((f) => f.path === 'Rain Night.mp4');
+  assert.ok(sent.bytes <= FILM_LIMITS.renderBytes, `sent ${sent.bytes}`);
+  assert.notEqual(sent.sha256, sha(own));
+  assert.equal(cloud.puts.get(sent.sha256).length, sent.bytes, 'what went up is the smaller one');
+  assert.ok(readFileSync(render).equals(own), 'the project\'s own render is left as it is');
+  assert.ok(!seen.asked.files.some((f) => f.path.startsWith('.openfilm/community/')));
+  /* what is too large besides its render: said, with its largest file */
+  FILM_LIMITS.bytes = 4000;
+  const over = await filmShareable(root);
+  assert.deepEqual([over.problem, over.file], ['too-big', 'assets/clip.mp4']);
 });
