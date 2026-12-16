@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { canPrepareAhead, copyNeed, playbackColorTags, prepareParts, preparePreviewMatrix, readyPreviewMatrix, seekableCopies, waitSharedCopy, writeParts } from './seekable.mjs';
@@ -22,6 +22,32 @@ test('a cancelled copy waiter detaches without stopping the owner or losing a la
   later.reject(new Error('failed after cancellation'));
   await new Promise(resolve => setImmediate(resolve));
   await assert.rejects(waitSharedCopy(Promise.reject(new Error('owner failed')), new AbortController().signal), /owner failed/);
+});
+
+test('Windows master copies share one worker below 4 GiB free and keep both at the boundary', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'film-copy-memory-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = ['first.mkv', 'second.mkv', 'third.mkv'].map(name => join(root, name));
+  for (const file of files) await writeFile(file, 'source');
+  let free = 0, active = 0, peak = 0;
+  const memory = t.mock.method(os, 'freemem', () => free);
+  // Hold each probe until the next turn so two workers always overlap, regardless of encoder speed.
+  const probe = t.mock.method(childProcess, 'execFile', (_tool, _args, _opts, done) => {
+    peak = Math.max(peak, ++active);
+    setImmediate(() => { active--; done(null, '{"streams":[]}'); });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { memory.mock.restore(); probe.mock.restore(); syncBuiltinESMExports(); });
+  const boundary = 4 * 2 ** 30;
+  for (const [bytes, fine, expected] of [[boundary - 1, true, process.platform === 'win32' ? 1 : 2],
+    [boundary, true, 2], [boundary - 1, false, 2]]) {
+    free = bytes;
+    peak = 0;
+    const progress = [];
+    await seekableCopies(files, root, { fine, onFile: n => progress.push(n) });
+    assert.deepEqual(progress, [1, 2, 3]);
+    assert.equal(peak, expected, 'free=' + bytes + ', fine=' + fine);
+  }
 });
 
 test('Windows playback colour probe is time bounded and propagates owner cancellation', {

@@ -43,7 +43,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { open, rename, rm, statfs } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { freemem, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { eachLimited } from '../studio/server/clone.mjs';
 import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
@@ -525,7 +525,6 @@ export async function browserCopies(browser, origin, root, files, { signal, slow
 export async function seekableCopies(files, root, { signal, plays, slow = true, fine = false, normalizeCameraFields = false, failed, played, onFile } = {}) {
   const copies = new Map();
   outDir(root, 'seek');
-  /* two at a time: on the processor each one keeps several cores busy; on the graphics chip it leaves them free */
   const queue = [...new Set(files)];
   let done = 0;
   const worker = async () => {
@@ -607,7 +606,10 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       else if (result !== 'cancelled') failed?.(file, result === 'disk-full' && need.why === 'unplayable');
     }
   };
-  await Promise.all([worker(), worker()]);
+  // Master copies use software encoding before the render worker limit takes effect.
+  // On Windows with little RAM left, avoid overlapping two full-source transcodes.
+  if (fine && process.platform === 'win32' && freemem() < 4 * 2 ** 30) await worker();
+  else await Promise.all([worker(), worker()]);
   return copies;
 }
 
