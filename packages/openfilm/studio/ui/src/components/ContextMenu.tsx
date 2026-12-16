@@ -25,6 +25,7 @@ import { Check, ChevronRight, CircleHelp } from 'lucide-react';
 import { MENU_EDGE, menuPosition, menuStep } from '../lib/menu-position';
 import { tidySeparators } from '../lib/menu-separators';
 import { keyedLine } from '../lib/menu-keys';
+import { onFocusLeft } from '../lib/focus-left';
 
 export interface ContextMenuItem {
   id: string;
@@ -212,13 +213,14 @@ export function ContextMenu({
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('scroll', close, true);
     window.addEventListener('resize', close);
-    window.addEventListener('blur', close);
+    /* a click into the stage's frame or the app's Browser; not another app (a screenshot tool takes the focus) */
+    const stopLeft = onFocusLeft(() => onClose());
     window.addEventListener('keydown', onEsc, true);
     return () => {
       window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', close);
-      window.removeEventListener('blur', close);
+      stopLeft();
       window.removeEventListener('keydown', onEsc, true);
     };
   }, [trigger, showSub]);

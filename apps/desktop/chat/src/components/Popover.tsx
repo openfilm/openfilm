@@ -8,6 +8,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { useChatMenu } from '@/lib/chat-menu';
 import { chatLayer } from '@/lib/chat-layer';
+import { onFocusLeft } from 'openfilm/studio-ui/lib/focus-left.ts';
 
 export function keepFocus(e: React.MouseEvent) {
   e.preventDefault();
@@ -155,11 +156,12 @@ export function Popover({
       latest.current.onOpenChange(false);
     };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('blur', close);
+    /* a click into a frame or the app's Browser; not another app (a screenshot tool takes the focus) */
+    const stopLeft = onFocusLeft(() => latest.current.onOpenChange(false));
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('blur', close);
+      stopLeft();
       window.removeEventListener('keydown', onKey);
     };
   }, [open]);

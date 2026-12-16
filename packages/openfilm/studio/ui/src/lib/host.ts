@@ -160,6 +160,11 @@ export interface StudioHost {
     lossless?: boolean; taken?: (rect: { x: number; y: number; width: number; height: number }) => void;
   }) => Promise<string | null>;
   /**
+   * One of the app's windows has the focus: the page's window blurred for another part of the app (its Browser, another
+   * of its windows), not for another app (lib/focus-left.ts).
+   */
+  appFocused?: () => Promise<boolean>;
+  /**
    * What Studio answers the app's chat about references, given once as Studio starts: `describe`, the reference each
    * link names (null: none), for the links an agent writes and the pills kept in a conversation; `frame`, where a
    * reference's `viewer` picture is taken from (the element on screen and how much around its `crop` to keep), null

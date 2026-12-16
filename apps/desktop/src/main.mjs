@@ -1938,6 +1938,9 @@ async function start() {
     if (!image || image.isEmpty()) return null;
     return (how?.lossless === true ? image.toPNG() : image.toJPEG(88)).toString('base64');
   });
+  /* a page's window blurred: for another part of the app (its Browser, another of its windows), or for another app,
+     which a menu open in the page stays open for (a screenshot tool takes the focus: Studio's lib/focus-left.ts) */
+  ipcMain.handle('desktop:app-focused', (event) => fromPage(event) && BaseWindow.getFocusedWindow() !== null);
 
   ipcMain.handle('desktop:update-restart', (event) => (fromPage(event) ? updates?.restart() : { ok: false }));
   /* Settings → About: the state now, and a check that answers with the state it ends in (no dialog) */

@@ -1,5 +1,6 @@
 /** Pointer and keyboard interaction for the project sidebar and the menus it opens in portals. */
 import React from 'react';
+import { onFocusLeft } from './focus-left.ts';
 
 export const PROJECT_SIDEBAR_WIDTH = 224;
 
@@ -118,11 +119,13 @@ export function useHoverOpen() {
       }
     };
     window.addEventListener('keydown', keyDown);
+    let stopLeft = () => {};
     if (!docked) {
       window.addEventListener('pointerover', enter, true);
       window.addEventListener('pointerout', out, true);
       window.addEventListener('pointerdown', outside, true);
-      window.addEventListener('blur', dismissPreview);
+      /* not for another app taking the focus: a screenshot tool pictures the sidebar as it was */
+      stopLeft = onFocusLeft(dismissPreview);
     }
     return () => {
       cancelAnimationFrame(tabFrame);
@@ -130,7 +133,7 @@ export function useHoverOpen() {
       window.removeEventListener('pointerout', out, true);
       window.removeEventListener('pointerdown', outside, true);
       window.removeEventListener('keydown', keyDown);
-      window.removeEventListener('blur', dismissPreview);
+      stopLeft();
     };
   }, [open, docked, clear, dismiss, dismissPreview]);
   return { open, docked, corner, trigger, drawer, hover, leaveCorner, showPreview, toggle, dismissPreview, focusFirst };

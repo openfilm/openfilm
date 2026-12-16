@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { onFocusLeft } from '../lib/focus-left';
 
 function keepFocus(e: React.MouseEvent) {
   e.preventDefault();
@@ -148,11 +149,12 @@ export function Popover({
       }
     };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('blur', close);
+    /* a click into a frame or the app's Browser; not another app (a screenshot tool takes the focus) */
+    const stopLeft = onFocusLeft(() => latest.current(false));
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('blur', close);
+      stopLeft();
       window.removeEventListener('keydown', onKey, true);
     };
   }, [open]);
