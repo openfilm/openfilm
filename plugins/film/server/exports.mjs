@@ -196,7 +196,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, resumable?: boolean, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -4209,6 +4209,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     }
   }
 
+  /** @type {WeakMap<ExportJob, string>} the folder each export was asked to go to, kept after it ends (againAsk) */
+  const folders = new WeakMap();
+
   /**
    * @param {{ id: string, name: string, path: string }} project @param {ExportAsk} ask @param {string} folder @param {string} [twin] @param {string} [timeline]
    * @param {NleTimelineAsk[]} [films] @param {number} [order] @param {ReturnType<typeof queuedVolume>} [selected] @param {(job: ExportJob) => void} [preview] @param {FilmClip} [media]
@@ -4227,6 +4230,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const index = jobs.findIndex((other) => /** @type {number} */ (orderOf.get(other)) <= order);
     jobs.splice(index < 0 ? jobs.length : index, 0, job);
     work.set(job.id, { root: project.path, folder, abort: new AbortController(), twin, timeline, films, media });
+    folders.set(job, folder);
     if (preview) previews.set(job, preview);
     else onChange({ ...job, outputs: [] });
     return job;
@@ -4397,6 +4401,23 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     },
     /** The exports of a project, newest first (those of this launch). */
     list: (/** @type {string} */ projectId) => jobs.filter((j) => j.project === projectId && !previews.has(j)).map((j) => ({ ...j, outputs: [...j.outputs] })),
+    /**
+     * A failed export of the project's (this launch's), to be asked again as it was: its ask and the folder it went to,
+     * so the same file is made and it goes on from the parts it finished (renderTo's resumeAs). `againAs`: the export it
+     * was already asked again as. Null for one that did not fail, or is not known here.
+     * @param {string} projectId @param {string} id @returns {{ ask: ExportAsk, folder: string, againAs?: string } | null}
+     */
+    againAsk(projectId, id) {
+      const job = jobs.find((j) => j.id === id && j.project === projectId && !previews.has(j));
+      const folder = job && folders.get(job);
+      if (!job || job.status !== 'failed' || folder === undefined) return null;
+      return { ask: job.ask, folder, ...(job.againAs ? { againAs: job.againAs } : {}) };
+    },
+    /** The failed export `id` was asked again as `again`: its pages stop offering to. @param {string} id @param {string} again */
+    askedAgain(id, again) {
+      const job = jobs.find((j) => j.id === id);
+      if (job) update(job, { againAs: again });
+    },
     /** Cancel a waiting or running export. */
     cancel(/** @type {string} */ id) {
       const job = jobs.find((j) => j.id === id);

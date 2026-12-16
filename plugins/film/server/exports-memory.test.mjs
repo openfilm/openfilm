@@ -75,7 +75,7 @@ function exporting(t, says, { wait = () => new Promise((r) => setImmediate(r)), 
   const { id } = queue.start({ id: 'p', name: 'Film', path: home }, { kind: 'video', codec: 'h264', hardware: false, audio: false, ...ask }, { folder });
   const now = () => queue.list('p').find((j) => j.id === id);
   const until = async (done) => { while (!done(now())) await new Promise((r) => setImmediate(r)); return now(); };
-  return { asked, seen, told, folder, parts, until, cancel: () => queue.cancel(id), waited: () => waited,
+  return { asked, seen, told, folder, parts, until, queue, home, cancel: () => queue.cancel(id), waited: () => waited,
     ended: () => until((j) => !['waiting', 'running'].includes(j.status)),
     log: () => JSON.parse(readFileSync(join(home, 'logs', 'exports.log'), 'utf8').trim().split('\n').at(-1)) };
 }
@@ -110,6 +110,28 @@ test('memory that never comes back: the export says what to do, and keeps what i
   assert.match(failed.error, /^this computer is out of memory: close some apps, or lower the resolution, then export again$/);
   assert.ok(existsSync(run.parts), 'its parts are there for the next export');
   assert.deepEqual(readdirSync(run.folder), [], 'nothing half made');
+});
+
+test('a failed export asked again goes on into the same file, from the parts it finished (#674)', { timeout: 20_000 }, async (t) => {
+  const run = exporting(t, (n, opts, parts) => {
+    if (n <= 9) return [...drawing(2, 24, 30, parts), SHORT];
+    writeFileSync(opts.out, 'complete');
+    return [...drawing(1, 120, 120, parts), { type: 'progress', done: 120, total: 120 }, { type: 'done', result: {} }];
+  });
+  const failed = await run.ended();
+  assert.equal(failed.resumable, true);
+  assert.ok(existsSync(run.parts));
+  const asked = run.queue.againAsk('p', failed.id);
+  assert.ok(asked);
+  const [again] = await run.queue.submit({ id: 'p', name: 'Film', path: run.home }, { jobs: [asked.ask], folder: asked.folder });
+  let done;
+  while (!['done', 'failed'].includes((done = run.queue.list('p').find((j) => j.id === again.id))?.status)) await new Promise((r) => setImmediate(r));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(run.asked.length, 10);
+  assert.ok(run.asked[0].resumeAs, 'the first goes on from its parts');
+  assert.equal(run.asked[9].resumeAs, run.asked[0].resumeAs, 'the one asked again too, into the same file');
+  assert.equal(done.out, run.asked[0].resumeAs);
+  assert.equal(readFileSync(done.out, 'utf8'), 'complete');
 });
 
 test('an export cancelled while it waits for memory ends at once, its parts with it', { timeout: 20_000 }, async (t) => {

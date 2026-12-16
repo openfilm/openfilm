@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, X } from 'lucide-react';
+import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, RotateCw, X } from 'lucide-react';
 import React from 'react';
 
 import { Popover } from 'openfilm/studio/ui';
@@ -6,7 +6,7 @@ import { Popover } from 'openfilm/studio/ui';
 import { usePageInFront, useT } from 'openfilm/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
-  basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
+  basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,
 } from '@openfilm/film/page';
 import { capCutDraftHints } from '../../lib/nle-settings';
@@ -54,6 +54,19 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   /* Cancel was pressed: said at once, before the server's word that it is stopping arrives */
   const [cancelAsked, setCancelAsked] = React.useState<Set<string>>(() => new Set());
   const cancelling = (job: ExportJob) => jobIsActive(job) && (job.cancelling || cancelAsked.has(job.id));
+  /* a failed export asked again: its button gone at once, so a second click queues nothing more; the new export shown
+     in its place, the failed one under it with the earlier ones */
+  const [againAsked, setAgainAsked] = React.useState<Set<string>>(() => new Set());
+  const askAgain = (job: ExportJob) => {
+    setAgainAsked((s) => new Set(s).add(job.id));
+    void exportAgain(job.project || projectId, job.id).then((queued) => {
+      merge([queued], true);
+      setDismissed((was) => { const closed = new Set(was).add(job.id); keepClosed(projectId, closed); return closed; });
+    }).catch(() => {
+      setAgainAsked((s) => { const next = new Set(s); next.delete(job.id); return next; });
+      onError?.(t('plugin.cut.exportTray.againFailed'));
+    });
+  };
   const cancel = (job: ExportJob) => {
     setCancelAsked((s) => new Set(s).add(job.id));
     void cancelExport(job.project || projectId, job.id).catch(() => setCancelAsked((s) => { const next = new Set(s); next.delete(job.id); return next; }));
@@ -221,6 +234,16 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                     className="shrink-0 rounded-md px-1.5 py-0.5 text-[11.5px] text-[var(--text-muted)] transition enabled:hover:bg-[var(--bg-hover)] enabled:hover:text-[var(--err)] disabled:cursor-default disabled:opacity-50"
                   >
                     {t('plugin.cut.exportTray.cancel')}
+                  </button>
+                ) : job.status === 'failed' && !job.previousSession && !job.againAs && !againAsked.has(job.id) ? (
+                  <button
+                    type="button"
+                    data-export-again=""
+                    onClick={() => askAgain(job)}
+                    className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                  >
+                    <RotateCw size={12} />
+                    {t(job.resumable ? 'plugin.cut.exportTray.continue' : 'plugin.cut.exportTray.again')}
                   </button>
                 ) : job.status === 'done' && job.outputs[0] ? (
                   <span className="flex shrink-0 items-center gap-0.5">

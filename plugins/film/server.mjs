@@ -477,6 +477,36 @@ export default (studio) => {
       ? { ...ask, samples: blur.samples, shutter: ask.shutter ?? blur.shutter }
       : ask);
   };
+  /** @type {Map<string, Promise<{ export: any }>>} failed exports being asked again, by their id */
+  const askingAgain = new Map();
+  /**
+   * Exports of `project` queued as `body` asks (`{ jobs: [ask…], folder? }` → `{ exports }`; one ask → `{ export }`).
+   * @param {{ id: string, name: string, path: string }} project @param {any} body
+   */
+  const queueExports = async (project, body) => {
+    exportRoots.set(project.id, project.path);
+    /* the film exported: there is none yet (the project itself, its folder, is still exported) */
+    /** @type {unknown[]} */
+    const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
+    if (kinds.some((kind) => kind !== 'project') && !await access(join(project.path, FILM_FILE)).then(() => true, () => false)) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
+    const withSampling = await withBlur(project.path);
+    /* an editing project of several timelines (an nle ask's `timelines`): the project's every one, each with the id
+       it is opened as, named as its tab is (the main one, never named, as the project), and the project's name */
+    const several = Array.isArray(body?.jobs) && body.jobs.some((/** @type {any} */ ask) => ask?.kind === 'nle' && Array.isArray(ask.timelines));
+    const outer = several ? timelineOuter(project.path) : null;
+    const outerName = outer ? (await outerOf(project.path))?.name ?? project.name : undefined;
+    const timelines = outer ? (await timelinesOf(outer, { nests: false })).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
+      name: t.name || /** @type {string} */ (outerName) })) : undefined;
+    return exporting(async () => {
+      /* several at once: `{ jobs: [ask…], folder? }` → `{ exports }`; one: the ask itself → `{ export }` */
+      if (body && typeof body === 'object' && 'jobs' in body) {
+        const request = Array.isArray(body.jobs) ? { ...body, jobs: body.jobs.map(withSampling) } : body;
+        return { exports: await exports.submit(project, request, timelines ? { timelines, name: outerName } : {}) };
+      }
+      const [job] = await exports.submit(project, { jobs: [withSampling(body)] }, {}, { single: true });
+      return { export: job };
+    });
+  };
   return {
     /* exports (what one asks: see exports.mjs). GET also says where they go by default, what this machine encodes and
        how many subtitle cues the film has (the subtitle choices need some), and how big the project and its parts are */
@@ -518,31 +548,25 @@ export default (studio) => {
         }));
       } finally { res.off('close', disconnect); }
     },
-    'POST /projects/:project/exports': async ({ req, params }) => {
+    'POST /projects/:project/exports': async ({ req, params }) => queueExports(await studio.project(params.project), /** @type {any} */ (await studio.readJson(req))),
+    /* a failed export asked again as it was, to the same folder under the same name: it goes on from the parts it
+       finished. Asked again while that is being queued, or after, the export it was asked again as */
+    'POST /projects/:project/exports/:id/again': async ({ params }) => {
       const project = await studio.project(params.project);
-      exportRoots.set(project.id, project.path);
-      const body = /** @type {any} */ (await studio.readJson(req));
-      /* the film exported: there is none yet (the project itself, its folder, is still exported) */
-      /** @type {unknown[]} */
-      const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
-      if (kinds.some((kind) => kind !== 'project') && !await access(join(project.path, FILM_FILE)).then(() => true, () => false)) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
-      const withSampling = await withBlur(project.path);
-      /* an editing project of several timelines (an nle ask's `timelines`): the project's every one, each with the id
-         it is opened as, named as its tab is (the main one, never named, as the project), and the project's name */
-      const several = Array.isArray(body?.jobs) && body.jobs.some((/** @type {any} */ ask) => ask?.kind === 'nle' && Array.isArray(ask.timelines));
-      const outer = several ? timelineOuter(project.path) : null;
-      const outerName = outer ? (await outerOf(project.path))?.name ?? project.name : undefined;
-      const timelines = outer ? (await timelinesOf(outer, { nests: false })).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
-        name: t.name || /** @type {string} */ (outerName) })) : undefined;
-      return exporting(async () => {
-        /* several at once: `{ jobs: [ask…], folder? }` → `{ exports }`; one: the ask itself → `{ export }` */
-        if (body && typeof body === 'object' && 'jobs' in body) {
-          const request = Array.isArray(body.jobs) ? { ...body, jobs: body.jobs.map(withSampling) } : body;
-          return { exports: await exports.submit(project, request, timelines ? { timelines, name: outerName } : {}) };
-        }
-        const [job] = await exports.submit(project, { jobs: [withSampling(body)] }, {}, { single: true });
-        return { export: job };
-      });
+      const asked = exports.againAsk(project.id, params.id);
+      if (!asked) throw new studio.HttpError(404, 'that export can no longer be asked again');
+      const known = asked.againAs ? exports.list(project.id).find((j) => j.id === asked.againAs) : undefined;
+      if (known) return { export: known };
+      let queuing = askingAgain.get(params.id);
+      if (!queuing) {
+        queuing = queueExports(project, { jobs: [asked.ask], folder: asked.folder }).then((r) => {
+          const job = /** @type {any} */ (r).exports[0];
+          exports.askedAgain(params.id, job.id);
+          return { export: job };
+        }).finally(() => askingAgain.delete(params.id));
+        askingAgain.set(params.id, queuing);
+      }
+      return queuing;
     },
     'DELETE /projects/:project/exports/:id': async ({ params }) => {
       const project = await studio.project(params.project);

@@ -3345,6 +3345,57 @@ test('opening a finished export distinguishes a rejected system launch from a mo
   assert.equal(opened.length, 2);
 });
 
+test('a failed export is asked again as it was, to the same folder, once however often it is clicked (#674)', { timeout: 30_000 }, async () => {
+  const { default: filmServer } = await import('../server.mjs');
+  const { HttpError } = await import('openfilm/plugin-server');
+  const dir = mkdtempSync(join(scratch, 'Again '));
+  const folder = mkdtempSync(join(scratch, 'Again to '));
+  writeFileSync(join(dir, 'film.html'), '<section></section>');
+  /** @type {Map<string, any>} every export as last told */
+  const told = new Map();
+  const routes = filmServer({ project: async () => project('Again', dir), HttpError, readJson: async (body) => body,
+    emit: (_root, { job }) => { told.set(job.id, job); } });
+  const params = { project: 'p' };
+  const over = async (id) => { for (let n = 0; n < 300 && !['done', 'failed', 'cancelled'].includes(told.get(id)?.status); n++) await new Promise((r) => setTimeout(r, 20)); return told.get(id); };
+  const ask = { kind: 'video', codec: 'h264', clip: 'nope', label: 'One clip' };
+  const { exports: [queued] } = await routes['POST /projects/:project/exports']({ params, req: { jobs: [ask], folder } });
+  const failed = await over(queued.id);
+  assert.equal(failed.status, 'failed');
+  /* two clicks at once, and one after: one export, the same */
+  const again = (id = queued.id) => routes['POST /projects/:project/exports/:id/again']({ params: { ...params, id } });
+  const [a, b] = await Promise.all([again(), again()]);
+  assert.equal(a.export.id, b.export.id);
+  assert.notEqual(a.export.id, queued.id);
+  assert.deepEqual(a.export.ask, failed.ask, 'asked as it was');
+  assert.equal((await again()).export.id, a.export.id);
+  assert.equal(told.get(queued.id).againAs, a.export.id, 'its pages stop offering it');
+  await over(a.export.id);
+  /* the export asked again fails too: asked again in turn, to the folder the first went to */
+  const third = await again(a.export.id);
+  assert.notEqual(third.export.id, a.export.id);
+  await over(third.export.id);
+  await assert.rejects(again('nothing-here'), (e) => e.status === 404);
+  const { exports: [fine] } = await routes['POST /projects/:project/exports']({ params, req: { jobs: [{ kind: 'project' }] } });
+  assert.equal((await over(fine.id)).status, 'done');
+  await assert.rejects(again(fine.id), (e) => e.status === 404, 'only a failed export is asked again');
+});
+
+test('an export that failed keeps what it was asked and the folder it went to (#674)', async () => {
+  const exports = createExports();
+  const folder = mkdtempSync(join(scratch, 'Kept folder '));
+  const ask = { kind: 'video', codec: 'h264', clip: 'nope', range: [0, 1] };
+  const failed = await ended(exports, exports.start(project(), ask, { folder }));
+  assert.equal(failed.status, 'failed');
+  const asked = exports.againAsk('p', failed.id);
+  assert.equal(asked?.folder, folder);
+  assert.equal(asked?.ask.clip, 'nope');
+  assert.deepEqual(asked?.ask.range, [0, 1]);
+  assert.equal(exports.againAsk('another project', failed.id), null, 'only its own project asks it again');
+  exports.askedAgain(failed.id, 'next');
+  assert.equal(exports.againAsk('p', failed.id)?.againAs, 'next');
+  assert.equal(exports.list('p').find((j) => j.id === failed.id)?.againAs, 'next');
+});
+
 test('a caption-only edit gets the duration of the captions its editor can represent', ffmpeg, async () => {
   const dir = mkdtempSync(join(scratch, 'Caption-only-'));
   const drafts = join(dir, 'Drafts');
