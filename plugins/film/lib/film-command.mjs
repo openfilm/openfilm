@@ -73,13 +73,10 @@ async function answerOf(cmd, args, opts, { run, say }) {
     /* below the person's own apps, with every browser and encoder it starts: a render takes the computer whole only
        while nothing else wants it */
     try { setPriority(10); } catch { /* not allowed here: as it is */ }
-    const { render } = await import('./render.mjs');
-    try { return await render(args, opts); } catch (e) {
-      /* a film whose video this browser never showed is drawn once more, in browsers that show video another way */
-      if (!(e instanceof (await import('./host.mjs')).VideoNotShown)) throw e;
-      say(`${run}: ${/** @type {Error} */ (e).message}: drawn again`);
-      return render(args, opts);
-    }
+    const { memoryBack, render } = await import('./render.mjs');
+    const { keepRendering } = await import('./render-retry.mjs');
+    return keepRendering((start, onKept, onWorkerLimit) => render(args, { ...opts, ...start, onKept, onWorkerLimit }), { room: memoryBack,
+      onRetry: ({ memory, kept, error }) => say(`${run}: ${error.message.split('\n')[0]}: ${memory ? 'waiting for memory, then ' : ''}${kept ? `going on from the ${kept} frames finished` : 'drawn again'}`) });
   };
   try {
     try { return await once(); } catch (e) {

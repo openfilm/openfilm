@@ -64,7 +64,7 @@ import {
 import {
   CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
   compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, filmStageOf, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderDefaults, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, healCover, drawCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -499,7 +499,7 @@ export default (studio) => {
       }
       if (view === 'captions') return await exports.captionInfo(project.path);
       if (view === 'project') return await projectSizes(project.path);
-      const settings = async () => ({ folder: exportsRoot(), can: await exportCapabilities(), render: renderDefaults(), drafts: draftApps() });
+      const settings = async () => ({ folder: exportsRoot(), can: await exportCapabilities(), drafts: draftApps() });
       if (view === 'settings') return await settings();
       const [config, captions, sizes] = await Promise.all([settings(), exports.captionInfo(project.path), projectSizes(project.path)]);
       return { exports: exports.list(project.id), ...config, ...captions, project: sizes };

@@ -16,7 +16,7 @@ type Framing = { frame?: FilmFrameId; fill?: FilmFrameFill; burnSubtitles?: bool
  */
 export type NleAlpha = 'auto' | 'png' | 'prores' | 'prores4444';
 
-export type ExportRequest = { range?: [number, number]; ranges?: [number, number][]; label?: string; name?: string; workers?: number } & (
+export type ExportRequest = { range?: [number, number]; ranges?: [number, number][]; label?: string; name?: string } & (
   /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
   | (Framing & { kind: 'video'; codec: ExportVideoCodec; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
@@ -51,7 +51,7 @@ export const PROJECT_PARTS: readonly ProjectPart[] = ['history', 'chat', 'logs']
 export type ProjectSizes = { work: number } & Record<ProjectPart, number | null>;
 
 export type ExportJobStatus = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
-export type ExportPhase = 'preparing' | 'destination' | 'audio' | 'loudness' | 'rendering' | 'encoding' | 'retrying' | 'muxing' | 'cover' | 'subtitles' | 'copying' | 'packaging' | 'saving' | 'checking' | 'finishing';
+export type ExportPhase = 'preparing' | 'destination' | 'audio' | 'loudness' | 'rendering' | 'encoding' | 'retrying' | 'memory' | 'muxing' | 'cover' | 'subtitles' | 'copying' | 'packaging' | 'saving' | 'checking' | 'finishing';
 
 export interface ExportJob {
   /** A completed receipt from an earlier Studio session, visible in the tray on request. */
@@ -95,6 +95,10 @@ export interface ExportJob {
   hevcMasterDepth?: number | null;
   /** The export stopped because the disk is full. */
   diskFull?: boolean;
+  /** The export stopped because the computer ran out of memory, and waiting for it did not help. */
+  lowMemory?: boolean;
+  /** What a failed export finished is kept: the same export asked again goes on from there. */
+  resumable?: boolean;
   destinationAccess?: 'denied' | 'readOnly' | 'notDirectory';
   /** Timeline files missing from a project archive or folder. */
   missingProjectFiles?: string[];
@@ -158,7 +162,7 @@ export function listExports(projectId: string, includeHistory = false): Promise<
   return call(`${endpoint(projectId)}?view=${includeHistory ? 'history' : 'queue'}`, { cache: 'no-store' });
 }
 
-export function exportSettings(projectId: string, signal: AbortSignal): Promise<{ folder: string; can: ExportCapabilities; render: { auto: number; max: number }; drafts: { jianying: boolean; capcut: boolean } }> {
+export function exportSettings(projectId: string, signal: AbortSignal): Promise<{ folder: string; can: ExportCapabilities; drafts: { jianying: boolean; capcut: boolean } }> {
   return call(`${endpoint(projectId)}?view=settings`, { signal, cache: 'no-store' });
 }
 

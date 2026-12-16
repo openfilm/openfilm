@@ -313,12 +313,13 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
     ? t('plugin.cut.exportTray.openingDestination').replace('{folder}', job.packageFolder)
     : job.packageFile && job.kind === 'project' && job.phase === 'packaging'
     ? t(stalled ? 'plugin.cut.exportTray.waitingForSource' : 'plugin.cut.exportTray.packingSource').replace('{file}', job.packageFile)
+    : job.phase === 'memory' ? phaseLabel(job, t)
     : stalled ? t('plugin.cut.exportTray.stalled').replace('{stage}', phaseLabel(job, t))
     : preparing || job.kind === 'nle' ? phaseLabel(job, t)
       : finishing ? t('plugin.cut.exportTray.almostDone')
         : t('plugin.cut.exportTray.exporting');
   const left = prepared != null && prepared > 0 ? t('plugin.cut.exportTray.preparation.progress').replace('{n}', String(Math.floor(prepared * 100)))
-    : drawing && !stalled ? (job.etaMs != null ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(Math.max(1000, job.etaMs))) : t('plugin.cut.exportTray.estimating')) : '';
+    : drawing && !stalled && job.phase !== 'memory' ? (job.etaMs != null ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(Math.max(1000, job.etaMs))) : t('plugin.cut.exportTray.estimating')) : '';
   const details = [
     job.framesTotal ? `${job.framesDone}/${job.framesTotal}` : '',
     job.rate ? `${job.rate.toFixed(job.rate < 10 ? 1 : 0)} fps` : '',
@@ -392,6 +393,7 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
   const frame = job.pageFrameFailure;
   const interrupted = job.rendererClipFailure;
   const error = job.diskFull ? t('plugin.cut.exportTray.diskFull')
+    : job.lowMemory ? t('plugin.cut.exportTray.lowMemory')
     : job.destinationAccess ? [t(`plugin.cut.exportTray.destinationAccess.${destinationAccessKey(job.destinationAccess)}`), job.error].filter(Boolean).join('\n')
     : job.missingProjectFiles?.length ? [t('plugin.cut.exportTray.missingProjectFiles'), ...job.missingProjectFiles].join('\n')
     : job.timelineFailure ? t(`plugin.cut.exportTray.timelineFailure.${job.timelineFailure}`)
@@ -413,16 +415,19 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
   const summary = error ?? t('plugin.cut.exportTray.showFailureDetails');
   const details = error ?? summary + '\n' + job.error;
   return (
-    <p
-      role="button"
-      tabIndex={0}
-      aria-expanded={whole}
-      title={whole ? undefined : details}
-      onClick={() => { if (!window.getSelection()?.toString()) setWhole((w) => !w); }}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setWhole((w) => !w); } }}
-      className={`mt-0.5 cursor-pointer whitespace-pre-wrap break-words text-[11.5px] leading-snug text-[var(--err)] ${whole ? 'select-text' : 'line-clamp-3'}`}
-    >
-      {whole ? details : summary}
-    </p>
+    <>
+      <p
+        role="button"
+        tabIndex={0}
+        aria-expanded={whole}
+        title={whole ? undefined : details}
+        onClick={() => { if (!window.getSelection()?.toString()) setWhole((w) => !w); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setWhole((w) => !w); } }}
+        className={`mt-0.5 cursor-pointer whitespace-pre-wrap break-words text-[11.5px] leading-snug text-[var(--err)] ${whole ? 'select-text' : 'line-clamp-3'}`}
+      >
+        {whole ? details : summary}
+      </p>
+      {job.resumable && <p data-export-resumable className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{t('plugin.cut.exportTray.resumable')}</p>}
+    </>
   );
 }

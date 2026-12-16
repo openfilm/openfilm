@@ -11,7 +11,7 @@ import { filmHtml } from './film-doc.mjs';
 import { randomUUID } from 'node:crypto';
 import { BrowserMemoryError, guard, MEMORY_MAX_MB } from 'openfilm/kernel/browser-memory';
 import { FilmPage, launch } from './host.mjs';
-import { AS_DRAWN, decoderMemory, encodeHighAac, defaultWorkers, machine, moreWorkers, outOfMemory, peakDecoderMemory, peakWorkerMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
+import { AS_DRAWN, decoderMemory, encodeHighAac, defaultWorkers, machine, moreWorkers, outOfMemory, peakDecoderMemory, peakWorkerMemory, render, workerMemory } from './render.mjs';
 import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -433,15 +433,6 @@ test('Windows counts simultaneous source decoders and both encoders when choosin
   assert.equal(workers(28, cost), 4, 'enough physical RAM for all four browsers');
   assert.equal(moreWorkers(1, 4, cost, { available: 6 * GB }), 0, 'a draft cannot grow into postprocessing space');
   assert.equal(moreWorkers(1, 4, cost, { available: 9 * GB }), 1);
-});
-
-test('Studio manual limits override Auto without multiplying short pages or changing the default budget', () => {
-  const budget = { cores: 4, available: 8 * 2 ** 30 };
-  assert.equal(renderWorkerLimit(undefined, 1000, budget), defaultWorkers(budget, 1000));
-  assert.equal(renderWorkerLimit(1, 1000, budget), 1);
-  assert.equal(renderWorkerLimit(8, 1000, budget), 8);
-  assert.equal(renderWorkerLimit(8, 180, budget), 3);
-  assert.equal(renderWorkerLimit(8, 30, budget), 1);
 });
 
 test('a render runs below the person\'s own apps, with every process it starts', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {

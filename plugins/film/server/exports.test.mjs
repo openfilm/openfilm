@@ -1,7 +1,8 @@
 import { chunkFolder } from '../lib/render-resume.mjs';
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import child, { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -55,6 +56,30 @@ function children(parent, pattern) {
 /** End a process as a crash would; one gone already (a browser's helper, ended with the browser) is ended. */
 function end(pid) {
   try { process.kill(pid, 'SIGKILL'); } catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ESRCH') throw e; }
+}
+/**
+ * The render processes Studio starts during a test. `crash()` ends the last one and waits until it is gone; while
+ * `crashing`, each ends a moment after it starts (renders that begin together share one).
+ * @param {import('node:test').TestContext} t
+ */
+function watchRenderers(t) {
+  const start = child.spawn;
+  const renderers = { started: [], crashing: false, async crash() {
+    const last = renderers.started.at(-1), gone = once(last, 'exit');
+    assert.ok(last.kill('SIGKILL'), 'a render process is running');
+    await gone;
+  } };
+  t.mock.method(child, 'spawn', (...args) => {
+    const made = start(...args);
+    if (String(args[1]?.[0]).endsWith('render-worker.mjs')) {
+      renderers.started.push(made);
+      if (renderers.crashing) setTimeout(() => made.kill('SIGKILL'), 200);
+    }
+    return made;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  return renderers;
 }
 /* the tests that end an export's processes find them in the process list, which on Windows (WMI) can stop answering */
 const processes = { skip: process.platform === 'win32' && (() => { try { children(process.pid, '.'); return false; } catch { return 'the process list does not answer'; } })() };
@@ -169,21 +194,21 @@ async function parseXml(texts, query = () => null) {
 const frameCount = (file) => parseInt(execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]).toString(), 10);
 
 /** A small moving film long enough to stop after at least one real FFmpeg chunk has been committed. */
-function resumableVideo(t, { originalImage = false, hang = false } = {}) {
+function resumableVideo(t, { originalImage = false, hang = false, seconds = 6, slow = 0 } = {}) {
   const dir = mkdtempSync(join(scratch, 'Studio resume-'));
   const folder = join(dir, 'delivery');
   const name = 'Office resume';
   const file = join(folder, name + '.mp4');
   const cache = chunkFolder(join(dir, '.openfilm', 'cache', 'render'), file);
-  const ask = { kind: 'video', codec: 'h264', name, fps: 12, workers: 1, hardware: false, audio: false };
+  const ask = { kind: 'video', codec: 'h264', name, fps: 12, hardware: false, audio: false };
   const asset = join(dir, 'card.svg');
   const changeColor = (fill) => writeFileSync(asset, `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><path fill="${fill}" d="M0 0h320v180H0z"/></svg>`);
   if (originalImage) changeColor('#ff0000');
   writeFileSync(join(dir, 'card.html'), `<!doctype html><body style="margin:0">${originalImage ? '<img src="card.svg?of-original" width="320" height="180">' : ''}<script>
-window.film={duration:6,width:320,height:180,frame(t){${hang ? 'if(t>=1.1 && t<2)return new Promise(()=>{});' : ''}document.body.style.background='hsl('+t*60+',90%,50%)'}};
+window.film={duration:${seconds},width:320,height:180,async frame(t){${hang ? 'if(t>=1.1 && t<2)return new Promise(()=>{});' : ''}${slow ? `await new Promise((r)=>setTimeout(r,${slow}));` : ''}document.body.style.background='hsl('+t*60+',90%,50%)'}};
 </script></body>`);
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
-    { clips: [{ src: 'card.html', id: 'card', time: [0, 6] }] },
+    { clips: [{ src: 'card.html', id: 'card', time: [0, seconds] }] },
   ] }));
   const saved = () => existsSync(cache) ? readdirSync(cache).filter((entry) => /^chunk-\d+-\d+\.mp4$/.test(entry)) : [];
   const start = (exports) => exports.start(project(name, dir), ask, { folder });
@@ -602,23 +627,58 @@ test('a full disk is said plainly, whichever words ffmpeg or the system use for 
   assert.equal(done.error, 'the disk is full: free up some space, then export again');
 });
 
-test('a renderer that dies fails its export with the reason, and exports go on', { ...ffmpeg, skip: ffmpeg.skip || processes.skip }, async () => {
-  const exports = createExports();
-  const job = exports.start(project('Crash'), { kind: 'video' });
-  await until(exports, job.id, (j) => j.status === 'running' && j.out);
-  /* the film renders in a process of its own: ended from outside, as a crash would end it */
-  let pid = 0;
-  for (let i = 0; i < 200 && !pid; i++) {
-    [pid] = children(process.pid, 'render-worker');
-    if (!pid) await new Promise((r) => setTimeout(r, 25));
+test('a render process that crashes again and again: the video goes on from what it finished, every frame in its place', { ...ffmpeg, timeout: 180_000 }, async (t) => {
+  const renderers = watchRenderers(t);
+  const fixture = resumableVideo(t, { seconds: 10, slow: 100 });
+  const seen = [];
+  const exports = createExports({ onChange: ({ phase, framesDone, progress, status }) => { if (status === 'running') seen.push({ phase, framesDone, progress }); } });
+  t.after(() => exports.stopAll());
+  const job = fixture.start(exports);
+  for (let crash = 0; crash < 3; crash++) {
+    await fixture.runningWithChunks(exports, job, fixture.saved().length + 1);
+    await renderers.crash();
   }
-  assert.ok(pid, 'a render process is running');
-  process.kill(pid, 'SIGKILL');
+  const done = await ended(exports, job);
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(renderers.started.length, 4);
+  assert.equal(existsSync(fixture.cache), false, 'its parts went with the finished video');
+  const colors = execFileSync('ffmpeg', ['-v', 'error', '-i', done.out, '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.equal(colors.length, 120 * 3);
+  const hsl = (h, s, l) => [0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); });
+  for (let n = 0; n < 120; n++) {
+    const color = [...colors.subarray(n * 3, n * 3 + 3)];
+    assert.ok(near(color, hsl(n * 5 % 360, 0.9, 0.5), 20), `frame ${n} is ${color}`);
+  }
+  assert.ok(seen.some((j) => j.phase === 'retrying'), 'said as it went on');
+  for (const key of ['framesDone', 'progress']) assert.ok(seen.every((j, i) => !i || j[key] >= seen[i - 1][key]), `${key} never goes back`);
+});
+
+test('a render process that never lasts fails the video with the reason; the same export again goes on from what is kept, and exports go on', { ...ffmpeg, timeout: 180_000 }, async (t) => {
+  const renderers = watchRenderers(t);
+  const fixture = resumableVideo(t, { slow: 100 });
+  const exports = createExports();
+  t.after(() => exports.stopAll());
+  const job = fixture.start(exports);
+  await fixture.runningWithChunks(exports, job);
+  renderers.crashing = true;
+  await renderers.crash();
   const failed = await ended(exports, job);
+  renderers.crashing = false;
   assert.equal(failed.status, 'failed');
   assert.match(failed.error, /renderer stopped/);
-  const again = exports.start(project('After'), { kind: 'video' });
-  assert.equal((await ended(exports, again)).status, 'done');
+  assert.equal(renderers.started.length, 5, 'the one that finished a part, and four in a row that finished nothing');
+  assert.equal(failed.resumable, true);
+  assert.equal(existsSync(fixture.file), false, 'nothing under its name');
+  const framesKept = fixture.saved().reduce((n, file) => { const [, a, b] = /^chunk-(\d+)-(\d+)/.exec(file); return n + Number(b) - Number(a); }, 0);
+  assert.ok(framesKept > 0);
+  const seen = [];
+  const later = createExports({ onChange: (j) => { if (j.phase === 'rendering' && j.framesDone > 0) seen.push(j.framesDone); } });
+  t.after(() => later.stopAll());
+  const done = await ended(later, fixture.start(later));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(seen[0], framesKept, 'it goes on from the parts kept');
+  assert.equal(frameCount(done.out), 72);
+  assert.equal(done.resumable, undefined);
 });
 
 test('a video whose browser is ended partway, as a crash would end it, is drawn again and done', { ...ffmpeg, skip: ffmpeg.skip || processes.skip }, async () => {
@@ -674,24 +734,13 @@ test('a cancelled export stops and leaves no file, and a bad ask is refused befo
   assert.throws(() => exports.start(project(), { kind: 'nle', format: 'otio', timelines: ['main', 'copy'] }), /an \.otio holds one timeline/);
 });
 
-test('render concurrency rejects malformed counts and non-render exports before queuing work', () => {
-  const exports = createExports({ drafts: () => null });
-  for (const workers of [0, -1, 1.5, 9, NaN, Infinity, '4', null]) {
-    assert.throws(() => exports.start(project(), { kind: 'video', workers }), /workers:/);
-  }
-  for (const kind of ['audio', 'subtitles', 'project', 'stills', 'poster', 'slides']) {
-    assert.throws(() => exports.start(project(), { kind, workers: 2 }), /workers:/);
-  }
-  assert.equal(exports.list(project().id).length, 0);
-});
-
-test('manual draft concurrency shares one browser limit across pages, preserving complete decoded RGBA', ffmpeg, async () => {
+test('a draft\'s pages drawn several at once are each what the page is drawn alone, to the pixel', ffmpeg, async () => {
   const hashes = [];
-  for (const workers of [1, 4]) {
-    const folder = join(scratch, `Manual workers ${workers}`);
+  for (const count of [1, 4]) {
+    const folder = join(scratch, `Pages at once ${count}`);
     mkdirSync(folder, { recursive: true });
     const clips = [];
-    for (let n = 0; n < 4; n++) {
+    for (let n = 0; n < count; n++) {
       const src = `p${n}.html`;
       writeFileSync(join(folder, src), `<!doctype html><body data-page="${n}" style="margin:0;background:#123"><div style="position:absolute;top:20px;width:80px;height:80px;background:#fa0"></div>
 <script>window.film={duration:2,width:320,height:180,frame(t){document.querySelector('div').style.left=Math.floor(t*60)+'px'}}</script></body>`);
@@ -699,15 +748,14 @@ test('manual draft concurrency shares one browser limit across pages, preserving
     }
     writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
     const exports = createExports({ drafts: () => null });
-    const done = await ended(exports, exports.start(project(`Manual workers ${workers}`, folder), { kind: 'nle', format: 'jianying', alpha: 'png', fps: 30, workers }, { folder: join(scratch, `Manual output ${workers}`) }));
+    const done = await ended(exports, exports.start(project(`Pages at once ${count}`, folder), { kind: 'nle', format: 'jianying', alpha: 'png', fps: 30 }, { folder: join(scratch, `Pages at once output ${count}`) }));
     assert.equal(done.status, 'done', done.error);
-    assert.equal(done.renderWorkers, workers);
-    assert.equal(done.mediaStats.length, 4);
+    assert.equal(done.mediaStats.length, count);
     assert.ok(done.mediaStats.every((x) => !x.cached && x.workers === 1), 'short pages each take one browser from the shared budget');
-    hashes.push(done.outputs.filter((p) => /^p\d\.mov$/.test(basename(p))).sort().map((p) => execFileSync('ffmpeg', ['-v', 'error', '-i', p, '-map', '0:v:0', '-vf', 'fps=30,format=rgba', '-f', 'hash', '-hash', 'sha256', '-']).toString()));
-    assert.equal(hashes.at(-1).length, 4);
+    for (const out of done.outputs.filter((p) => /^p\d\.mov$/.test(basename(p)))) hashes.push(execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-map', '0:v:0', '-vf', 'fps=30,format=rgba', '-f', 'hash', '-hash', 'sha256', '-']).toString());
   }
-  assert.deepEqual(hashes[0], hashes[1]);
+  assert.equal(hashes.length, 5);
+  assert.equal(new Set(hashes).size, 1);
 });
 
 test('cancelling a pipelined draft after its first processed page stops remaining work and removes staging media', ffmpeg, async () => {
@@ -727,7 +775,7 @@ test('cancelling a pipelined draft after its first processed page stops remainin
       exports.cancel(job.id);
     }
   } });
-  const done = await ended(exports, exports.start(project('Cancel pipeline', folder), { kind: 'nle', format: 'jianying', fps: 30, alpha: 'png', workers: 4 }, { folder: output }));
+  const done = await ended(exports, exports.start(project('Cancel pipeline', folder), { kind: 'nle', format: 'jianying', fps: 30, alpha: 'png' }, { folder: output }));
   assert.ok(cancelled, 'cancellation happened after an actual page completed postprocessing');
   assert.equal(done.status, 'cancelled', done.error);
   assert.deepEqual(readdirSync(output), [], 'neither a partial draft nor a final draft was published');
@@ -818,51 +866,6 @@ test('Studio closing stops its exports and waits for their half-made files to go
   assert.deepEqual(existsSync(parts) ? readdirSync(parts).filter((n) => n.startsWith('.parts-')) : [], [], 'no render parts');
 });
 
-test('macOS restarts a crashed video worker once after a committed part and validates the result', { skip: process.platform !== 'darwin' || ffmpeg.skip, timeout: 90_000 }, async (t) => {
-  const { chunkFolder } = await import('../lib/render-resume.mjs');
-  const folder = mkdtempSync(join(tmpdir(), 'of-worker-recovery-'));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const dir = join(folder, 'project');
-  const target = join(folder, 'delivery');
-  mkdirSync(dir);
-  mkdirSync(target);
-  writeFileSync(join(dir, 'film.html'), '<meta name="viewport" content="width=320,height=180"><section><iframe src="card.html#t=0,5"></iframe></section>');
-  writeFileSync(join(dir, 'card.html'), '<body><script>window.film={duration:5,width:320,height:180,frame(t){document.body.style.background="hsl("+t*80+",90%,50%)"}}</script></body>');
-  const queue = createExports();
-  t.after(() => queue.stopAll());
-  for (const count of [1, 2]) {
-    const name = 'Recover-' + count;
-    const path = join(target, name + '.mp4');
-    const kept = chunkFolder(join(dir, '.openfilm', 'cache', 'render'), path);
-    const ask = { kind: 'video', name, shortEdge: 180, fps: 24, workers: 1, hardware: false, audio: false };
-    const job = queue.startAll(project(name, dir), { folder: target, jobs: [ask] })[0];
-    const seen = new Set();
-    for (let i = 0; i < count; i++) {
-      const front = await until(queue, job.id, (j) => {
-        if (j.status !== 'running') return ['done', 'failed', 'cancelled'].includes(j.status);
-        if (!existsSync(join(kept, 'chunk-0-24.mp4')) || j.framesDone < 30) return false;
-        const workers = children(process.pid, 'render-worker');
-        if (workers.length !== 1 || seen.has(workers[0])) return false;
-        seen.add(workers[0]);
-        process.kill(workers[0], 'SIGKILL');
-        return true;
-      });
-      assert.equal(front.status, 'running');
-    }
-    const result = await ended(queue, job);
-    if (count === 1) {
-      assert.equal(result.status, 'done', result.error);
-      assert.deepEqual(result.outputs, [path]);
-      assert.equal(frameCount(path), 120);
-      assert.equal(existsSync(kept), false);
-    } else {
-      assert.equal(result.status, 'failed');
-      assert.match(result.error, /renderer stopped/);
-      assert.equal(existsSync(path), false);
-    }
-  }
-});
-
 test('macOS graceful video shutdown allows a new queue to use a completed chunk; deliberate cancellation discards it', { skip: process.platform !== 'darwin' || ffmpeg.skip, timeout: 90_000 }, async (t) => {
   const { chunkFolder } = await import('../lib/render-resume.mjs');
   const folder = mkdtempSync(join(tmpdir(), 'of-quit-requeue-'));
@@ -874,7 +877,7 @@ test('macOS graceful video shutdown allows a new queue to use a completed chunk;
   writeFileSync(join(dir, 'film.html'), '<meta name="viewport" content="width=320,height=180"><section><iframe src="card.html#t=0,4"></iframe></section>');
   writeFileSync(join(dir, 'card.html'), '<body><script>window.film={duration:4,width:320,height:180,frame(t){document.body.style.background="hsl("+t*80+",90%,50%)"}}</script></body>');
   const item = project('Quit test', dir);
-  const ask = { kind: 'video', name: 'Recover', shortEdge: 180, fps: 24, workers: 1, hardware: false, audio: false };
+  const ask = { kind: 'video', name: 'Recover', shortEdge: 180, fps: 24, hardware: false, audio: false };
   const path = join(target, 'Recover.mp4');
   const kept = chunkFolder(join(dir, '.openfilm', 'cache', 'render'), path);
   const firstChunk = join(kept, 'chunk-0-24.mp4');
@@ -1767,7 +1770,7 @@ for (const css of [false, true, 'unmarked']) test('Mac FCPXML keeps a slow rever
   let done, clips;
   try {
     const queue = createExports();
-    done = await ended(queue, queue.start(project('Reverse cut', folder), { kind: 'nle', format: 'fcpxml', fps: 60, workers: 1 }));
+    done = await ended(queue, queue.start(project('Reverse cut', folder), { kind: 'nle', format: 'fcpxml', fps: 60 }));
     clips = writes.mock.calls.flatMap(({ arguments: [file, text] }) =>
       typeof file === 'string' && basename(file) === 'film.html' && basename(dirname(file)).startsWith('clip-')
         ? readFilmFile(text).doc.tracks[0].clips : []);
@@ -2458,16 +2461,25 @@ test('剪映: the pages\' browsers, ended partway as a crash would end them, are
   for (const id of ['a', 'b', 'c']) assert.equal(frameCount(join(dirname(done.out), 'media', `${id}.mov`)), 120, `${id}: every frame`);
 });
 
-test('剪映: the process drawing the pages, ended partway, fails the draft with the reason and leaves nothing', { ...ffmpeg, timeout: 240_000, skip: ffmpeg.skip || processes.skip }, async (t) => {
-  const { dir, drafts, exports } = threePages(t, 'Crashing drawer');
+test('剪映: the process drawing the pages, ended partway, is started again and the draft is whole', { ...ffmpeg, timeout: 240_000 }, async (t) => {
+  const renderers = watchRenderers(t);
+  const { dir, exports } = threePages(t, 'Crashing drawer');
   const job = exports.start(project('Crashing drawer', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   await until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status) || (j.framesDone ?? 0) > 20);
-  const [worker] = children(process.pid, 'render-worker');
-  assert.ok(worker);
-  process.kill(worker, 'SIGKILL');
-  const failed = await ended(exports, job);
+  await renderers.crash();
+  const done = await ended(exports, job);
+  assert.equal(done.status, 'done', done.error);
+  for (const id of ['a', 'b', 'c']) assert.equal(frameCount(join(dirname(done.out), 'media', `${id}.mov`)), 120, `${id}: every frame`);
+});
+
+test('剪映: a process drawing the pages that never lasts fails the draft with the reason and leaves nothing', { ...ffmpeg, timeout: 240_000 }, async (t) => {
+  const renderers = watchRenderers(t);
+  renderers.crashing = true;
+  const { dir, drafts, exports } = threePages(t, 'Dying drawer');
+  const failed = await ended(exports, exports.start(project('Dying drawer', dir), { kind: 'nle', format: 'jianying', fps: 30, subtitles: false }));
   assert.equal(failed.status, 'failed');
   assert.match(failed.error, /renderer stopped/);
+  assert.equal(renderers.started.length, 4, 'its pages start each one together');
   assert.deepEqual(readdirSync(drafts), [], 'no draft, and no part of one');
 });
 
@@ -2519,7 +2531,8 @@ test('each export leaves a line in the exports log beside Studio\'s other logs: 
     const routes = { renders: 1, omitted: 0, segments: [{ render: 1, attempt: 1, from: 0, to: 30, route: 'browser', reason: 'alpha', state: 'completed', startMs: 500, durationMs: 760 }] };
     const memory = [{ freeMemoryAtStartBytes: 12 * 2 ** 30, minFreeMemoryBytes: 2 ** 30, commitAvailableAtStartBytes: 9 * 2 ** 30,
       minCommitAvailableBytes: 768 * 2 ** 20, workers: 3 }, { freeMemoryAtStartBytes: 8 * 2 ** 30, minFreeMemoryBytes: 3 * 2 ** 30, workers: 1 }];
-    const drawn = { routes, memory, freeMemoryAtStartBytes: 3145728, workerLimitUsed: 3, gpu: { renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    const retries = [{ failure: 'memory', memory: true, browsers: 3, kept: 60, error: 'ffmpeg: malloc of size 3110400 failed' }];
+    const drawn = { routes, memory, retries, freeMemoryAtStartBytes: 3145728, workerLimitUsed: 3, gpu: { renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)',
       switches: ['--enable-gpu-rasterization', '--use-angle=d3d11', '--force_high_performance_gpu'] }, drawing: { seeks: 900, seekMs: 27_000, captures: 910, captureMs: 41_000, keysMs: 600 } };
     exportLog(job, [{ phase: 'rendering', at: 1_000 }, { phase: 'encoding', at: 51_000 }], file, drawn);
     const line = JSON.parse(readFileSync(file, 'utf8'));
@@ -2527,6 +2540,7 @@ test('each export leaves a line in the exports log beside Studio\'s other logs: 
     assert.deepEqual(line.routes, routes);
     assert.equal(line.machine.osFreeMemoryAtStartBytes, 3145728);
     assert.deepEqual(line.renderMemory, memory);
+    assert.deepEqual(line.renderRetries, retries);
     assert.equal(line.renderWorkerLimitUsed, 3);
     assert.equal(line.seconds, 60);
     assert.deepEqual(line.phases, [{ phase: 'rendering', seconds: 50 }, { phase: 'encoding', seconds: 10 }]);
@@ -3585,7 +3599,7 @@ for (const [format, suffix] of [['fcpxml', 'HEIC'], ['otio', 'heif']]) test(`Mac
       writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
         { id: '甲镜', src: first, time: [0, 0.5] }, { id: '乙镜$&', src: second, time: [0, 0.5], at: 0.5 },
       ] }] }));
-      const submit = () => ended(queue, queue.start(project('Photos', folder), { kind: 'nle', format, media: 'copy', footage: 'source', fps: 30, workers: 1 }));
+      const submit = () => ended(queue, queue.start(project('Photos', folder), { kind: 'nle', format, media: 'copy', footage: 'source', fps: 30 }));
       assert.deepEqual((await submit()).unavailableMedia, { clip: '乙镜$&', source: second, reason: 'missing' });
       writeFileSync(join(folder, second), blue.subarray(0, 12));
       const bad = await submit();
@@ -3766,7 +3780,7 @@ test('Premiere XML keeps the audible sound inside a trimmed compound, as clips a
   ] });
   writeFileSync(join(folder, 'film.html'), outer);
   for (const audio of ['clips', 'stems']) {
-    const done = await exported({ kind: 'nle', format: 'xml', fps: 25, audio, subtitles: false, workers: 1 }, `Interview ${audio}`, folder);
+    const done = await exported({ kind: 'nle', format: 'xml', fps: 25, audio, subtitles: false }, `Interview ${audio}`, folder);
     const [{ error, found }] = await parseXml([readFileSync(done.out, 'utf8')], (doc) => [...doc.querySelectorAll('sequence > media > audio > track > clipitem')].map((clip) => {
       const get = (selector) => clip.querySelector(selector)?.textContent;
       const speed = [...clip.querySelectorAll('parameter')].find((p) => p.querySelector('parameterid')?.textContent === 'speed');

@@ -772,6 +772,8 @@
       "readOnly": "La ubicación de exportación es de solo lectura. Elige un disco o carpeta con acceso de escritura y vuelve a exportar."
     },
     "diskFull": "El disco está lleno. Libera espacio y vuelve a exportar.",
+    "lowMemory": "El equipo se ha quedado sin memoria. Cierra algunas aplicaciones o baja la resolución de exportación y vuelve a exportar.",
+    "resumable": "La parte terminada se conserva: vuelve a exportar con los mismos ajustes para continuar desde ahí.",
     "draftsRefused": "La carpeta de borradores rechazó la escritura (suele hacerlo el software de seguridad), así que el borrador está en la carpeta de exportación: muévelo a {folder}.",
     "capCutDraftsRefused": "No se pudo escribir en {folder}. El borrador está en la carpeta de exportación. Recupera el permiso de escritura y vuelve a exportar. Mover el borrador puede romper los vínculos a los archivos.",
     "elapsed": "{time} transcurrido",
@@ -798,6 +800,7 @@
       "encoding": "Codificando el vídeo",
       "finishing": "Limpiando los temporales",
       "loudness": "Ajustando la sonoridad",
+      "memory": "Poca memoria: esperando a que se libere",
       "muxing": "Multiplexando el archivo",
       "packaging": "Empaquetando archivos",
       "preparing": "Preparando la exportación",
