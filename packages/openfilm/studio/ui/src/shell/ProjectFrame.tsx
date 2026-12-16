@@ -30,7 +30,7 @@ import { FrontContext } from '@/lib/page-front';
 import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
-import { factsOfProbe, mediaListingOf, srcHitsAsset, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
+import { factsOfProbe, mediaListingOf, srcHitsAsset, usesStudioPoster, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
 import type { ImportProgress } from '@/components/MediaPool';
 import { Toast, useToast } from '@/components/Toast';
 import { BrandLoadingScreen } from '@/components/BrandLoadingScreen';
@@ -170,7 +170,7 @@ export function useProjectFrame(projectId: string, front = true) {
     return {
       file: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}?of-original=1&v=${Math.round(f.mtimeMs)}`,
       videoCopy: (f) => `/api/projects/${encodeURIComponent(projectId)}/playback?path=${encodeURIComponent(f.path)}&v=${Math.round(f.mtimeMs)}`,
-      poster: (f) => (f.kind === 'video' ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
+      poster: (f) => (usesStudioPoster(f) ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
       wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
       pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${filesTick}`),
       pageSurface: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}`,
