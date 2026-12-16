@@ -11,7 +11,7 @@
  */
 import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
@@ -31,6 +31,7 @@ import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
+import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
@@ -97,7 +98,11 @@ const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app.getPath('home'), '.openfilm');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
 mkdirSync(LOGS, { recursive: true });
-const log = (line) => { try { appendFileSync(join(LOGS, 'studio.log'), line); } catch { /* no log */ } };
+/* written a moment later, with what is said after it (log-file.mjs, #680); whatever waits goes as the app exits */
+const appLog = logFile(join(LOGS, 'studio.log'));
+process.on('exit', () => appLog.close());
+app.on('will-quit', () => appLog.flush());
+const log = (line) => appLog.write(line);
 /** A line of the log said when, as a page's are: what went on in it is matched with what the person saw then. */
 const timedLog = (line) => log(`${new Date().toISOString()} ${line}`);
 /*
@@ -146,11 +151,13 @@ if (!app.requestSingleInstanceLock()) {
   /* opened while the update quitting started is being installed: running now would stop it, so the new version opens
      when it is done (update-launch.mjs) */
   launched('an update is being installed: the new version opens when it is done');
+  appLog.flush();
   app.exit(0);
 } else {
   app.on('second-instance', (_event, argv) => { focusWindow(); links.came(linkFromArgv(argv, SCHEME)); });
   app.whenReady().then(start).catch((error) => {
     console.error(error);
+    appLog.flush();
     app.exit(1);
   });
 }
