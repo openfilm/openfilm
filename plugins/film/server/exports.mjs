@@ -2941,8 +2941,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           preparing(0.5 + 0.4 * index / motionRows.length);
           const c = byId.get(row.id);
           const kind = kindOf(row);
-          /* its fades are its opacity's keyframes; another tweak of its look over its time is not read here */
-          if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade')) || /\.svg$/i.test(row.src)
+          /* its fades are its opacity's keyframes and its volume line its sound's (written on the sound); another tweak of
+             its look over its time is not read here */
+          if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade' && k !== 'volume')) || /\.svg$/i.test(row.src)
             || pictureLutsOf(row).length || !(c.speed > 0) || !(c.end > c.at)) continue;
           const fade = fittedFade(clipFade(row), c.end - c.at);
           const probed = await factsOf(clipPath(root, row.src));
@@ -3060,7 +3061,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               ...(row.reverse ? { reverse: true, to: c.to } : {}),
               ...(draftLook ? { draftLook } : {}), ...(moved && !('reason' in moved) ? { draftMotion: moved } : {}),
               track: ti, hidden: Boolean(track.hidden || row.disabled), styled: Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect),
-              ...(c.fit ? { fit: c.fit } : {}), ...(c.position ? { position: c.position } : {}), ...(fade ? { faded: true } : {}), facts: f,
+              ...(c.fit ? { fit: c.fit } : {}), ...(c.position ? { position: c.position } : {}), ...(fade ? { faded: true, fade } : {}), facts: f,
               ...(c.animationTiming ? { animationTiming: c.animationTiming } : {}) });
           }
           if (kind === 'sound' || kind === 'video') {
@@ -3224,7 +3225,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             /* Premiere Pro and DaVinci Resolve: footage drawn with its look comes as itself too, under the drawing; the
                sound of a timeline played as a clip is heard on the one playing it (Resolve drops a nested sequence's audio) */
             fcpxmlRetime: process.platform === 'darwin' && Boolean(fcp),
-            originals: xmeml, draftOriginals: Boolean(app && ask.media === 'link'),
+            originals: xmeml, opacityFades: xmeml, draftOriginals: Boolean(app && ask.media === 'link'),
             ...(xmeml ? { nestedSound: /** @type {const} */ ('out') } : {}), shared, ...(several ? { key: keyOf(t.folder) } : {}) });
         if (xmeml && t.markers.length) plan.sequenceMarkers = sequenceMarkers(t.markers, plan);
         // Only rendered media uses the cache. A native draft needs no engine fingerprint.

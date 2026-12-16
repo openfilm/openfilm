@@ -364,6 +364,29 @@ test('a 12 ms tail at a cut exports without a black frame, even in slow motion o
   assert.equal(readFileSync(join(dir, 'film.html'), 'utf8'), text);
 });
 
+test('Premiere Pro and DaVinci Resolve: footage and a photo that fade come as their files with Opacity keyframes, nothing rendered (#601)', ffmpeg, async () => {
+  const folder = join(scratch, 'Faded xml');
+  mkdirSync(folder);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=30:duration=8', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', join(folder, 'shot.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90', '-frames:v', '1', join(folder, 'photo.png')]);
+  writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+    { clips: [
+      { src: 'shot.mp4', id: 'shot', at: 0, time: [2, 6], speed: 2, overrides: [{ fade: [0.5, 1] }] },
+      { src: 'photo.png', id: 'photo', at: 2, time: [0, 2], overrides: [{ fade: [0, 0.4] }] },
+    ] },
+  ] }));
+  const done = await exported({ kind: 'nle', format: 'xml', fps: 25, audio: 'clips', subtitles: false }, 'Faded xml', folder);
+  assert.deepEqual(readdirSync(join(dirname(done.out), 'media')).sort(), ['photo.png', 'shot.mp4'], 'the files themselves, nothing drawn');
+  const xml = readFileSync(done.out, 'utf8');
+  /* the footage: from its file's second 2 (frame 60 of its 30), twice as fast over 2 s, in over 0.5 s and out over its last 1 s on the sequence's 25 */
+  const shot = xml.slice(xml.indexOf('<clipitem id='), xml.indexOf('</clipitem>'));
+  assert.match(shot, /<in>60<\/in>/);
+  assert.deepEqual([...shot.matchAll(/<keyframe>\s*<when>(\d+)<\/when>\s*<value>([\d.]+)<\/value>/g)].map((m) => [Number(m[1]), Number(m[2])]),
+    [[60, 0], [73, 100], [85, 100], [110, 0]]);
+  /* the photo: out over its last 0.4 s (10 frames of its 50) */
+  assert.match(xml, /<name>photo<\/name>[\s\S]*?<effectid>opacity<\/effectid>[\s\S]*?<when>40<\/when>\s*<value>100<\/value>[\s\S]*?<when>50<\/when>\s*<value>0<\/value>/);
+});
+
 test('a 16× clip exports its trimmed picture and pitch-preserved sound at the shortened duration', ffmpeg, async () => {
   const folder = join(scratch, 'Fast');
   mkdirSync(folder);
@@ -1390,6 +1413,37 @@ test('fades in the editor\'s timeline: a picture that fades is rendered; a sound
   assert.match(xmemlDocument(timeline), /<parameterid>level<\/parameterid>[\s\S]*<keyframe>\s*<when>0<\/when>\s*<value>0<\/value>\s*<\/keyframe>\s*<keyframe>\s*<when>13<\/when>/);
 });
 
+test('Premiere Pro and DaVinci Resolve: footage that fades is its own file with Opacity keyframes, not a render (#601)', () => {
+  const facts = { w: 320, h: 180, duration: 10, hasVideo: true, hasAudio: false, channels: 0, sampleRate: 48000 };
+  const timeline = planNleTimeline({
+    stage: { w: 320, h: 180 }, duration: 4,
+    pictures: [{ id: 'shot', kind: 'video', src: 'a.mp4', path: '/p/a.mp4', at: 0, end: 4, from: 2, speed: 1, track: 0, hidden: false, faded: true, fade: [0.5, 1], facts }],
+    sounds: [],
+  }, { title: 'T', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media', footage: 'auto', originals: true, opacityFades: true });
+  const shot = timeline.video[0].clips[0];
+  assert.deepEqual(timeline.files.find((f) => f.id === shot.fileId)?.job, { kind: 'copy', from: '/p/a.mp4' }, 'the file itself');
+  assert.equal(timeline.files.some((f) => f.job.kind === 'render'), false, 'nothing drawn');
+  assert.deepEqual(shot.opacity, [{ when: 0, value: 0 }, { when: 13, value: 100 }, { when: 75, value: 100 }, { when: 100, value: 0 }]);
+  /* on the file's clock: the clip plays from its second 2, frame 50 */
+  const xml = xmemlDocument(timeline);
+  assert.match(xml, /<effectid>opacity<\/effectid>[\s\S]*?<keyframe>\s*<when>50<\/when>\s*<value>0<\/value>[\s\S]*?<when>63<\/when>\s*<value>100<\/value>[\s\S]*?<when>125<\/when>\s*<value>100<\/value>[\s\S]*?<when>150<\/when>\s*<value>0<\/value>/);
+  /* 30 fps footage at twice its speed in a 25 fps sequence: its in point on its file's clock (second 2, frame 60), its
+     keys after it on the sequence's, as DaVinci Resolve reads them */
+  const fast = planNleTimeline({
+    stage: { w: 320, h: 180 }, duration: 4,
+    pictures: [{ id: 'shot', kind: 'video', src: 'a.mp4', path: '/p/a.mp4', at: 0, end: 4, from: 2, speed: 2, track: 0, hidden: false, faded: true, fade: [0.5, 1], facts: { ...facts, fps: 30 } }],
+    sounds: [],
+  }, { title: 'T', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media', footage: 'auto', originals: true, opacityFades: true });
+  assert.match(xmemlDocument(fast), /<in>60<\/in>[\s\S]*?<effectid>opacity<\/effectid>[\s\S]*?<when>60<\/when>[\s\S]*?<when>73<\/when>[\s\S]*?<when>135<\/when>[\s\S]*?<when>160<\/when>/);
+  /* Final Cut Pro and the .otio, which write no opacity, still draw it */
+  const drawn = planNleTimeline({
+    stage: { w: 320, h: 180 }, duration: 4,
+    pictures: [{ id: 'shot', kind: 'video', src: 'a.mp4', path: '/p/a.mp4', at: 0, end: 4, from: 2, speed: 1, track: 0, hidden: false, faded: true, fade: [0.5, 1], facts }],
+    sounds: [],
+  }, { title: 'T', fps: 25, audio: 'clips', media: 'copy', mediaDir: '/out/media', footage: 'auto' });
+  assert.equal(drawn.files.find((f) => f.id === drawn.video[0].clips[0].fileId)?.job.kind, 'render');
+});
+
 test('a sound\'s volume over its time in the editor\'s timeline: level keyframes at its points and between, its fades on top', () => {
   const rate = nleRate(25);
   /* 4 s (100 frames) at 0.8: full to 1 s, down to 1/8 at 2 s, held; a fade out over its last second */
@@ -2159,6 +2213,9 @@ test('剪映: a photo pushed in and faded, footage swaying in a box, at its spee
   mkdirSync(dir, { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180', '-frames:v', '1', join(dir, 'photo.png')]);
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')]);
+  /* someone talking: footage with its sound */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', join(dir, 'voice.mp4')]);
   /* someone before a green screen: a red figure, keyed out by its color */
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x00ff00:size=160x288:rate=25:duration=2', '-vf', 'drawbox=x=40:y=80:w=80:h=160:color=red:t=fill',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'green.mp4')]);
@@ -2169,6 +2226,8 @@ test('剪映: a photo pushed in and faded, footage swaying in a box, at its spee
     { clips: [{ src: 'clip.mp4', id: 'sway', time: [0, 2], style: 'left: 80px; top: 45px; width: 160px; height: 90px; animation: sway 1s ease-in-out infinite alternate' }] },
     { clips: [{ src: 'clip.mp4', id: 'fast', time: [0, 2], speed: 2, style: 'left: 80px; top: 45px; width: 160px; height: 90px; animation: sway 1s ease-in-out infinite alternate' }] },
     { clips: [{ src: 'photo.png', id: 'push', time: [0, 2], style: 'animation: push 2s linear both', overrides: [{ fade: [0.4, 0] }] }] },
+    /* faded, its sound turned down over its time (#601) */
+    { clips: [{ src: 'voice.mp4', id: 'voice', time: [0, 2], style: 'left: 0px; top: 0px; width: 80px; height: 45px', overrides: [{ fade: [0.4, 0.4], volume: [[0, 1], [1, 0.5]] }] }] },
   ] }).replace('</head>', '<style>@keyframes push { from { scale: 1; } to { scale: 1.25; } } @keyframes sway { from { rotate: -6deg; } to { rotate: 6deg; } } html, body { background: rgb(32, 64, 160); }</style></head>'));
   const drafts = join(scratch, 'Moved drafts');
   mkdirSync(drafts, { recursive: true });
@@ -2180,9 +2239,10 @@ test('剪映: a photo pushed in and faded, footage swaying in a box, at its spee
   assert.equal(done.draftPictures?.cut, 'native');
   assert.equal(done.draftPictures?.keyed, 'native');
   assert.equal(done.draftPictures?.fast, 'native');
+  assert.equal(done.draftPictures?.voice, 'native', 'a volume line is its sound\'s, and leaves its picture the file');
   assert.match(done.draftPictures?.blurred ?? '', /filter/);
   const folder = dirname(done.out);
-  assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['blurred.mov', 'clip.mp4', 'cut.mov', 'green.mp4', 'keyed.mov', 'photo.png'],
+  assert.deepEqual(readdirSync(join(folder, 'media')).sort(), ['blurred.mov', 'clip.mp4', 'cut.mov', 'green.mp4', 'keyed.mov', 'photo.png', 'voice.mp4'],
     'the photo and the footage as themselves, the fast footage too; layers of what the cut and the keyed footage show, the green footage kept beside its layer');
   /* the cut: the 120 × 180 middle of the footage, opaque, as large as it shows; the keyed figure with its alpha, cut to the figure */
   assert.equal(probe(join(folder, 'media', 'cut.mov'), 'stream=codec_name,width,height'), 'h264,120,180');
@@ -2201,6 +2261,9 @@ test('剪映: a photo pushed in and faded, footage swaying in a box, at its spee
   assert.ok(Math.abs(pushed.KFTypeScaleX[0][1] - 1) < 0.002 && Math.abs(pushed.KFTypeScaleX[1][1] - (1 + 0.25 * 1.96 / 2)) < 0.002, JSON.stringify(pushed.KFTypeScaleX));
   assert.deepEqual(pushed.KFTypeAlpha.map(([t, a]) => [Math.round(t * 100) / 100, Math.round(a * 100) / 100]), [[0, 0], [0.4, 1]]);
   assert.deepEqual([push.clip.transform.x, push.clip.transform.y, push.clip.rotation], [0, 0, 0]);
+  /* the footage that fades: its file, in from clear over 0.4 s and out over its last 0.4 s (to its last frame's) */
+  const [voice] = of('voice.mp4');
+  assert.deepEqual(keysOf(voice).KFTypeAlpha.map(([t, a]) => [Math.round(t * 100) / 100, Math.round(a * 100) / 100]), [[0, 0], [0.4, 1], [1.6, 1], [1.96, 0.1]]);
   /* sway: its box's middle at the picture's, half its size (the editor fits 320 × 180 to the whole picture first), turning between -6° and 6° */
   const sway = of('clip.mp4').find((s) => s.speed === 1);
   const swayed = keysOf(sway);
