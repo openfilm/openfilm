@@ -2,6 +2,10 @@
 
 <!-- What this changes, and why. Link the issue it fixes (Fixes #123). -->
 
+## How it was checked
+
+<!-- What you ran or did to see that it works. If it changes what people see, before and after screenshots or a recording. -->
+
 ## CI
 
 - [ ] Developed on Windows (check for macOS tests, leave blank for Windows tests)

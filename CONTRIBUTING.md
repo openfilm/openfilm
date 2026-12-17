@@ -196,8 +196,9 @@ summary and the kinds of change it brings, but no highlights.
 
 ## Where to start
 
-Issues labeled `good first issue` are small and say what is needed; `help wanted` ones are bigger. Say on the issue
-that you are taking it, and open one before starting a large change, so nobody does it twice. Questions go to
+Issues labeled `good first issue` are small and say what is needed; `help wanted` ones are bigger. To take one, say so
+on the issue and start once a maintainer assigns it to you: an issue with an assignee is taken, so nobody does it
+twice. For a large change, open an issue first and take it the same way. Questions go to
 [Discussions](https://github.com/openfilm/openfilm/discussions).
 
 ## What we keep small
@@ -261,8 +262,9 @@ showed. When a service changes and its provider breaks, whoever added it is aske
 
 ## Pull requests
 
-Keep each PR to one change, with a test when it fixes a bug. Run `pnpm typecheck`, `pnpm test` and
-`pnpm audit:public` locally. Use `pnpm check:local` for the full set including the package and Git history.
+Keep each PR to one change, with a test when it fixes a bug. Link its issue and say how you checked it; when it
+changes what people see, show it before and after, in screenshots or a recording. Run `pnpm typecheck`, `pnpm test`
+and `pnpm audit:public` locally. Use `pnpm check:local` for the full set including the package and Git history.
 
 After pushing your branch, run `pnpm pr --title "…" --body "…"` with GitHub CLI signed in. Add `--draft` for work
 in progress or `--base <branch>` for a stacked PR. On macOS this selects Windows tests. On Windows (including WSL)
