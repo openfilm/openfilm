@@ -24,6 +24,8 @@ export type FilmExample = Example & {
   contents?: FilmContents; playback?: FilmPlayback; tags?: string[]; language?: string; spoken?: string;
   /** the models it was made with, as its author or a reviewer named them (lib/film-models) */
   models?: string[];
+  /** what it loads from other sites as it plays (three.js from cdn.jsdelivr.net), as OpenFilm found sharing it */
+  network?: import('./web-libraries').WebLibrary[];
   /** its 说明's beginning as the index carries it (studio/server/examples.mjs readmeOf) */
   readme?: import('./film-readme').ReadmePreview;
   /** where Studio keeps its poster (studio/server community-pictures.mjs), and its look once kept: shown at once while it comes;

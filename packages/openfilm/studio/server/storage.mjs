@@ -17,9 +17,13 @@
  * desktop sidebar says so and clears it in one press (storageHint).
  *
  * Media kept elsewhere and linked (src/media-links.mjs) takes no room in the project: a link is not followed.
+ *
+ * The library (Saved) keeps a cache of its own the same way: the pictures, waveforms and copies made of the person's
+ * own media, the pictures of their HEIC photos among them. It is counted, cleared and kept within the budget with the
+ * projects' (cacheHomes).
  */
 import { lstat, readdir, rm, stat, statfs } from 'node:fs/promises';
-import { basename, join, relative, isAbsolute } from 'node:path';
+import { basename, join, relative, isAbsolute, resolve } from 'node:path';
 import { USED } from '../../src/cache-sweep.mjs';
 import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
@@ -30,13 +34,13 @@ import { binDelete, binList } from './recycle-bin.mjs';
 
 /**
  * The cache's folders that hold only what can be made again: among them where a draft's drawn clips went, for the next
- * draft to clone them from there (draft-media), the timeline's strips of footage pictures (strips) and what pages were
- * found to be (pagefacts), which were kept for good before.
+ * draft to clone them from there (draft-media), the timeline's strips of footage pictures (strips), what pages were
+ * found to be (pagefacts) and the pictures made of HEIC photos (heic), which were kept for good before.
  */
 const CLEARABLE = new Set(['audio', 'frames', 'look', 'pageframes', 'posters', 'preview', 'probe', 'render', 'seek', 'waves', 'proxies', 'playable', 'commits', 'export',
-  'draft-media', 'strips', 'pagefacts']);
+  'draft-media', 'strips', 'pagefacts', 'heic']);
 /** The ones a render, an export or an agent at work reads back before it is done: left alone while one may be running. */
-const IN_USE = new Set(['render', 'seek', 'export', 'look', 'draft-media']);
+const IN_USE = new Set(['render', 'seek', 'export', 'look', 'draft-media', 'heic']);
 /** Written this recently, a render's parts are a render under way (one started from a terminal is not Studio's to know of). */
 const RECENT = 15 * 60_000;
 
@@ -45,6 +49,13 @@ const RECENT = 15 * 60_000;
  *   bytes: all of the folder; its assets/; its cache, and the part of it that can be cleared; its versions; its
  *   conversations and logs
  */
+
+/** The folders that keep a cache of what can be made again: every listed project that is there, and the library. */
+async function cacheHomes() {
+  const homes = (await listProjects()).filter((p) => !p.missing).map((p) => p.path);
+  const saved = savedRoot();
+  return homes.some((path) => resolve(path) === resolve(saved)) ? homes : [...homes, saved];
+}
 
 /** What a file takes on disk: its size, or its blocks when they are a whole block or more fewer (a file with a hole in
     it, which the disk keeps unwritten: a copy of some parts of a long video, src/seekable.mjs asBigAs). Windows gives
@@ -118,8 +129,8 @@ export async function clearProjectCache(root, { busy = false, now = Date.now() }
  */
 export async function sweepProjectCopies(options) {
   let bytes = 0;
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
-    bytes += (await sweepSeek(p.path, options)).bytes + (await sweepProxies(p.path, options)).bytes;
+  for (const home of await cacheHomes()) {
+    bytes += (await sweepSeek(home, options)).bytes + (await sweepProxies(home, options)).bytes;
   }
   return bytes;
 }
@@ -136,23 +147,26 @@ const inside = (/** @type {string} */ root, /** @type {string} */ path) => { con
 /**
  * Every listed project that is there, with what it takes, the biggest first (`linked`: a folder elsewhere, opened in
  * place, not in the projects' folder), and the sums; and the room OpenFilm's other folders take: the person's own media
- * and skills, and what the app keeps for itself (models, the library it downloaded, its logs).
+ * (the library, its own cache apart: `savedCache`) and skills, and what the app keeps for itself (models, the library it
+ * downloaded, its logs).
  *
  * Not the exports: a film exported is the person's own file, in a folder of theirs (the Desktop, unless they pick
  * another), among everything else they keep there, and that folder is not OpenFilm's to count (#539).
  * @param {string} root @param {string} savedPath
  * @returns {Promise<{ projects: ({ id: string, name: string, path: string, linked: boolean } & Usage)[], total: number, clearable: number,
- *   places: { saved: number, skills: number, app: number } }>}
+ *   places: { saved: number, skills: number, app: number }, savedCache: { cache: number, clearable: number } }>}
  */
 async function measure(root, savedPath) {
   const projects = [];
   for (const p of (await listProjects()).filter((p) => !p.missing)) projects.push({ id: p.id, name: p.name || basename(p.path), path: p.path, linked: !inside(root, p.path), ...await projectUsage(p.path) });
   projects.sort((a, b) => b.total - a.total);
   const homes = [...new Set([studioHomeDir(), sharedHome()])];
-  const [saved, skills, ...app] = await Promise.all([folderSize(savedPath), folderSize(mySkillsDir()), ...homes.map(folderSize)]);
+  const [saved, skills, ...app] = await Promise.all([projectUsage(savedPath), folderSize(mySkillsDir()), ...homes.map(folderSize)]);
   return {
-    projects, total: projects.reduce((sum, p) => sum + p.total, 0), clearable: projects.reduce((sum, p) => sum + p.clearable, 0),
-    places: { saved, skills, app: app.reduce((a, b) => a + b, 0) },
+    projects, total: projects.reduce((sum, p) => sum + p.total, 0), clearable: projects.reduce((sum, p) => sum + p.clearable, 0) + saved.clearable,
+    /* the library's own cache is the cache's, apart from the person's media */
+    places: { saved: saved.total - saved.cache, skills, app: app.reduce((a, b) => a + b, 0) },
+    savedCache: { cache: saved.cache, clearable: saved.clearable },
   };
 }
 
@@ -300,9 +314,9 @@ async function removeOlder(/** @type {string} */ dir, /** @type {number} */ befo
 export async function autoClean({ now = Date.now(), force = false, busy = () => false } = {}) {
   if (!force && !autoCleanOn()) return 0;
   let freed = 0;
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
-    const cache = join(p.path, TOOL_DIR, 'cache');
-    const working = await busy(p.path);
+  for (const home of await cacheHomes()) {
+    const cache = join(home, TOOL_DIR, 'cache');
+    const working = await busy(home);
     for (const name of await readdir(cache).catch(() => /** @type {string[]} */ ([]))) {
       /* the copies of footage have their own sweep, by when they were last used */
       if (!CLEARABLE.has(name) || name === 'seek' || name === 'proxies' || (working && IN_USE.has(name))) continue;
@@ -384,20 +398,20 @@ async function eachFile(/** @type {string} */ dir, /** @type {(at: string, info:
 async function cacheFiles({ now = Date.now(), busy = () => false } = {}) {
   /** @type {{ path: string, bytes: number, last: number, dev: number, root: string, held: boolean }[]} */
   const files = [];
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
-    const cache = join(p.path, TOOL_DIR, 'cache');
+  for (const home of await cacheHomes()) {
+    const cache = join(home, TOOL_DIR, 'cache');
     const names = (await readdir(cache).catch(() => /** @type {string[]} */ ([]))).filter((name) => CLEARABLE.has(name));
     if (!names.length) continue;
-    const dev = (await stat(p.path).catch(() => null))?.dev;
+    const dev = (await stat(home).catch(() => null))?.dev;
     if (dev === undefined) continue;
-    const working = await busy(p.path);
+    const working = await busy(home);
     for (const name of names) {
       await eachFile(join(cache, name), async (at, info, beside) => {
         const own = basename(at);
         if (own.endsWith(USED) || own === '.swept') return;
         const used = beside.has(`${own}${USED}`) ? (await lstat(`${at}${USED}`).catch(() => null))?.mtimeMs ?? 0 : 0;
         const last = Math.max(info.mtimeMs, used);
-        files.push({ path: at, bytes: taken(info), last, dev, root: p.path, held: now - last < HELD_MS || (working && IN_USE.has(name)) });
+        files.push({ path: at, bytes: taken(info), last, dev, root: home, held: now - last < HELD_MS || (working && IN_USE.has(name)) });
       });
     }
   }
@@ -434,14 +448,14 @@ export async function keepWithin({ now = Date.now(), busy = () => false, budget 
   return freed;
 }
 
-/** Whether a disk with listed projects on it is short of its room (diskRoom): asked often, so a cheap look. */
+/** Whether a disk with listed projects or the library on it is short of its room (diskRoom): asked often, so a cheap look. */
 export async function roomShort({ roomOf = diskRoom } = {}) {
   const seen = new Set();
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
-    const dev = (await stat(p.path).catch(() => null))?.dev;
+  for (const home of await cacheHomes()) {
+    const dev = (await stat(home).catch(() => null))?.dev;
     if (dev === undefined || seen.has(dev)) continue;
     seen.add(dev);
-    const room = await roomOf(p.path);
+    const room = await roomOf(home);
     if (room.free < room.keep) return true;
   }
   return false;

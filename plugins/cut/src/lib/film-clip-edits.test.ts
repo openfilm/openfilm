@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apartOnTracks, plainClipRefusal, stackClipEdit, toggleClipEdits } from './film-clip-edits.ts';
+import { apartOnTracks, labelClipEdits, plainClipRefusal, stackClipEdit, toggleClipEdits } from './film-clip-edits.ts';
 
 test('mixed clip selections disable together, then enable together; caption cues are left alone', () => {
   const blocks = [{ loc: 'film.html#0.0', disabled: true }, { loc: 'film.html#0.1' }, { loc: 'captions.vtt#first' }];
@@ -67,4 +67,15 @@ test('a clip to the front or back: alone, its track moves; with others, it alone
   assert.equal(stackClipEdit(tracks, 'film.html#0.0', 'front'), null);
   assert.equal(stackClipEdit(tracks, 'film.html#2.0', 'back'), null);
   assert.equal(stackClipEdit(tracks, 'film.html#9.0', 'back'), null);
+});
+
+test('picked clips are marked with a label or have it taken off; those that have it already, and caption cues, are left alone', () => {
+  const blocks = [{ loc: 'film.html#0.0', label: 'red' as const }, { loc: 'film.html#0.1' }, { loc: 'captions.vtt#first' }];
+  assert.deepEqual(labelClipEdits(blocks, 'red'), [{ loc: 'film.html#0.1', prop: 'label', value: 'red' }]);
+  assert.deepEqual(labelClipEdits(blocks, 'blue'), [
+    { loc: 'film.html#0.0', prop: 'label', value: 'blue' },
+    { loc: 'film.html#0.1', prop: 'label', value: 'blue' },
+  ]);
+  assert.deepEqual(labelClipEdits(blocks, null), [{ loc: 'film.html#0.0', prop: 'label', value: null }]);
+  assert.deepEqual(labelClipEdits(blocks.slice(1), null), []);
 });

@@ -35,7 +35,7 @@ import { launcherEnvironment, loginShellEnvironment } from '../src/environment.m
 
 export const BENCH = process.env.AGENT_BENCH_DIR || join(homedir(), '.openfilm-agent-bench');
 export const APP_DIR = join(BENCH, 'app');
-export const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash-1017';
+export const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
 /**
  * The chat's option ids for an agent's effort and fast mode (Pi: apps/desktop/src/pi-config.mjs; Codex: its ACP
  * adapter's `reasoning_effort` and `fast-mode`, a choice of on and off).
@@ -55,7 +55,7 @@ export function prefsFor({ agent, model, effort, fast }) {
  * worked out from its tokens, as Pi's own figure for a model it has no price for is 0.
  */
 const PRICES = {
-  'deepseek/deepseek-v4.1-flash-1017': { input: 0.3, cacheRead: 0.006, output: 1.2 },
+  'deepseek/deepseek-v4.1-flash-1214': { input: 0.3, cacheRead: 0.006, output: 1.2 },
 };
 /** the longest a turn may take before the bench gives up on it */
 const TURN_MAX = 10 * 60_000;

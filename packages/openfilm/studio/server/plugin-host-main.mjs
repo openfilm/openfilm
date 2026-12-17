@@ -43,7 +43,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { tellWrites, writingFor } from './atomic.mjs';
 import { mayCarry } from './providers/door.mjs';
-import { HttpError, json, readJson } from './http.mjs';
+import { HttpError, errorText, json, readJson } from './http.mjs';
 import { inside, readable } from './project-paths.mjs';
 import { readPrefs } from './prefs.mjs';
 import { projectById } from './projects.mjs';
@@ -487,7 +487,7 @@ const http = createServer((req, res) => {
     const status = typeof e?.status === 'number' ? e.status : 500;
     if (status === 500) console.error('plugin %s:', who ? nameOf(who) : '?', e);
     if (res.headersSent) { res.end(); return; }
-    json(res, status, { error: e instanceof Error ? e.message : String(e), ...(e?.extra ?? {}), ...(e?.code && typeof e.code === 'string' ? { code: e.code } : {}) });
+    json(res, status, { error: errorText(e), ...(e?.extra ?? {}), ...(e?.code && typeof e.code === 'string' ? { code: e.code } : {}) });
   });
 });
 /* a plugin's route may make a video inside one request: no limit of the host's own on how long it takes */

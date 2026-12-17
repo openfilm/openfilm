@@ -393,6 +393,17 @@ test('a trim moves the same edge of linked clips, and stops at the first neighbo
   assert.deepEqual(after(m, plan), [[['v', 0, 4.5], ['w', 5, 6]], [['s', 0, 4.5], ['t', 4.5, 6]]]);
 });
 
+test('texts on several tracks trimmed together move the same edge by one amount, held back by the nearest neighbor of any (#674)', () => {
+  const m = model([['a', 0, 3, { still: true }], ['x', 4, 6]], [['b', 1, 4, { still: true }]], [['c', 0.5, 2.5, { still: true }], ['d', 3, 4, { still: true }]]);
+  const longer = planEdges(m, [{ id: 'a', kind: 'end' }, { id: 'b', kind: 'end' }, { id: 'c', kind: 'end' }], 2000);
+  assert.equal(longer.deltaMs, 500, 'c meets d half a second later');
+  assert.deepEqual(after(m, longer), [[['a', 0, 3.5], ['x', 4, 6]], [['b', 1, 4.5]], [['c', 0.5, 3], ['d', 3, 4]]]);
+  const shorter = planEdges(m, [{ id: 'a', kind: 'end' }, { id: 'b', kind: 'end' }, { id: 'c', kind: 'end' }], -1000);
+  assert.deepEqual(after(m, shorter), [[['a', 0, 2], ['x', 4, 6]], [['b', 1, 3]], [['c', 0.5, 1.5], ['d', 3, 4]]]);
+  const heads = planEdges(m, [{ id: 'a', kind: 'start' }, { id: 'b', kind: 'start' }], 500);
+  assert.deepEqual(after(m, heads), [[['a', 0.5, 3], ['x', 4, 6]], [['b', 1.5, 4]], [['c', 0.5, 2.5], ['d', 3, 4]]], 'their starts, as much each');
+});
+
 test('a trim stops at the end of its source and at the shortest clip', () => {
   const m = model([['v', 0, 4, { inMs: 1000, sourceMs: 6000 }]]);
   assert.equal(planEdges(m, [{ id: 'v', kind: 'end' }], 5000).deltaMs, 1000);

@@ -9,20 +9,35 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nodeProgram } from 'openfilm/node-program';
+import { ranOutOfMemory } from '../lib/render-retry.mjs';
+import { windowsCommitAvailable } from '../lib/windows-memory.mjs';
 
 const WORKER = fileURLToPath(new URL('./render-worker.mjs', import.meta.url));
 
 /**
- * The worker, started with `args` (`--pool`, or none), its standard streams as `stdio` says (an 'ipc' among them).
- * @param {string[]} args @param {import('node:child_process').StdioOptions} stdio
+ * The worker, started with `args` (`--pool`, or none), its standard streams as `stdio` says (an 'ipc' among them). What
+ * Windows can still allocate, which only this process can read, is told it before anything else and each second.
+ * @param {string[]} args @param {import('node:child_process').StdioOptions} stdio @param {() => number | undefined} [commitAvailable]
  */
-export function startRenderWorker(args, stdio) {
+export function startRenderWorker(args, stdio, commitAvailable = windowsCommitAvailable) {
   const node = nodeProgram();
-  return spawn(node.command, [node.file(WORKER), ...args], { stdio, env: node.env, windowsHide: true });
+  const child = spawn(node.command, [node.file(WORKER), ...args], { stdio, env: node.env, windowsHide: true });
+  const tell = () => {
+    const commit = commitAvailable();
+    if (commit != null && child.connected) child.send({ type: 'memory', commit }, () => {});
+    return commit != null;
+  };
+  if (tell()) {
+    const telling = setInterval(tell, 1000);
+    telling.unref();
+    child.once('exit', () => clearInterval(telling));
+  }
+  return child;
 }
 
 export class RendererStoppedError extends Error {
-  crashed = false;
+  /** @type {import('../lib/render-retry.mjs').Failure} */
+  failure = 'other';
 }
 
 /**
@@ -33,8 +48,12 @@ export class RendererStoppedError extends Error {
 export function rendererStopped(stderr, exitCode, signal) {
   const useful = stderr.split(/\r?\n/).map(line => line.trim()).filter(line =>
     line && !/^(?:at |Node\.js v[\d.]+$|\^+$)/.test(line) && !/drawn again in (?:a new browser|new browsers)$/.test(line));
-  const detail = useful.findLast(line => /^(?:[\w.]*Error(?: \[[A-Z0-9_]+\])?|DOMException|FATAL ERROR):/i.test(line)) ?? useful.at(-1);
+  const own = useful.findLast(line => /^(?:[\w.]*Error(?: \[[A-Z0-9_]+\])?|DOMException|FATAL ERROR):/i.test(line));
+  const detail = own ?? useful.at(-1);
   const error = new RendererStoppedError(`the renderer stopped (${signal ?? `exit ${exitCode}`})${detail ? `: ${detail.slice(0, 300)}` : ''}`);
-  error.crashed = signal === 'SIGKILL' || signal === 'SIGBUS' || signal === 'SIGABRT' || signal === 'SIGSEGV';
+  /* ended by a fault or from outside: a signal, or on Windows an exit code (abort's 134, an NTSTATUS, the 1 of a process
+     ended from Task Manager), 1 with no error of its own said */
+  const ended = /^SIG(?:KILL|BUS|ABRT|SEGV|TRAP|ILL)$/.test(signal ?? '') || exitCode === 134 || (exitCode ?? 0) >= 0xC0000000 || (exitCode === 1 && !own);
+  error.failure = ranOutOfMemory(error.message) ? 'memory' : ended ? 'passing' : 'other';
   return error;
 }

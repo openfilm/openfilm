@@ -76,7 +76,7 @@ async function withPicture(name, run) {
   }
 }
 
-test('a number field at a negative value: arrows and a drag step from it, and a typed change is made once', { timeout: 180_000 }, async () => {
+test('a number field at a negative value: arrows and a drag step from it, a typed change is made once, and -500 typed is -500', { timeout: 180_000 }, async () => {
   await withPicture('Negative X', async ({ page, x, placed, shows }) => {
     assert.equal(await x.inputValue(), '0');
     await x.fill('(-300)');
@@ -104,12 +104,18 @@ test('a number field at a negative value: arrows and a drag step from it, and a 
     /* a change is made once, from the value the edit started at. Typed at a person's pace: the picture follows each
        key, and where it is drawn comes back as the field's value before the next */
     await x.focus();
-    await x.pressSequentially('-50', { delay: 300 });
+    await x.pressSequentially('-=50', { delay: 300 });
     await x.press('Enter');
-    await placed(-343, '-50 typed at -293');
+    await placed(-343, '-=50 typed at -293');
     await x.focus();
     await x.pressSequentially('+20', { delay: 300 });
     await x.press('Enter');
     await placed(-323, '+20 typed at -343');
+
+    /* in a field that goes below zero, -500 is the value it reads as, never a change of the one shown (#683) */
+    await x.focus();
+    await x.pressSequentially('-500', { delay: 300 });
+    await x.press('Enter');
+    await placed(-500, '-500 typed at -323');
   });
 });

@@ -11,7 +11,9 @@
  * stretch, the rate and the size. Any change makes another name, so a stale render is never played; renders asked for
  * under names no longer current are let go.
  */
-import { startRenderWorker } from './render-process.mjs';
+import { memoryBack } from '../lib/render.mjs';
+import { keepRendering } from '../lib/render-retry.mjs';
+import { rendererStopped, startRenderWorker } from './render-process.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { setPriority } from 'node:os';
@@ -222,7 +224,7 @@ const num = (n) => String(Number(n.toFixed(6)));
  * @type {Parameters<typeof ensurePreviews>[4] & {}}
  */
 function renderApart(root, a, b, fps, height, out, signal, progress) {
-  return new Promise((done, fail) => {
+  return keepRendering((start) => new Promise((done, fail) => {
     if (signal.aborted) { fail(new Error('cancelled')); return; }
     const child = startRenderWorker([], ['ignore', 'ignore', 'ignore', 'ipc']);
     try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
@@ -237,14 +239,14 @@ function renderApart(root, a, b, fps, height, out, signal, progress) {
     child.on('message', (/** @type {any} */ m) => {
       if (m?.type === 'progress') progress(m.total > 0 ? Math.min(0.99, m.done / m.total) : 0);
       else if (m?.type === 'done') settle(() => done(undefined));
-      else if (m?.type === 'failed') settle(() => fail(new Error(m.error)));
+      else if (m?.type === 'failed') settle(() => fail(Object.assign(new Error(m.error), { failure: m.failure })));
     });
     child.on('error', (e) => settle(() => fail(e)));
-    child.on('exit', (code) => settle(() => fail(new Error(`the renderer stopped (exit ${code})`))));
+    child.on('exit', (code, by) => settle(() => fail(rendererStopped('', code, by))));
     const stage = filmStage(root);
     const scale = height / Math.max(1, Math.min(stage.w, stage.h));
-    child.send({ args: [root, `${num(a)}-${num(b)}`], opts: { fps, scale: Math.min(1, scale), workers: 1, silent: true, out } });
-  });
+    child.send({ args: [root, `${num(a)}-${num(b)}`], opts: { fps, scale: Math.min(1, scale), workers: 1, silent: true, out, ...start } });
+  }), { signal, room: memoryBack });
 }
 
 /** The film's stage, as film.html says it. @param {string} root */

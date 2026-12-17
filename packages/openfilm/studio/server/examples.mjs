@@ -73,7 +73,7 @@ let savedRaw = /** @type {unknown} */ (null);
  *   `id` as OpenFilm knows the thing: a skill's `owner/name`, an example's id here, a pack's `by/slug`, an asset's
  *   `category/slug`
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, items: FeaturedItem[] }} FeaturedShelf
- * @typedef {Partial<Record<'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>} HomeItems
+ * @typedef {Partial<Record<'hero' | 'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>} HomeItems
  * @typedef {{ shelves: FeaturedShelf[], makers: string[], pins: string[], homeOrder?: string[], homeItems?: HomeItems }} Featured
  *   `pins`: the posts pinned over the others, by their owner and name (`<owner>/<name>`)
  */
@@ -194,6 +194,8 @@ export function readExamples(raw) {
       ...(typeof entry.spoken === 'string' && (entry.spoken === 'none' || LANGUAGE.test(entry.spoken)) ? { spoken: entry.spoken } : {}),
       /* the models it was made with, as its author or a reviewer named them */
       ...(modelsOf(entry.models).length ? { models: modelsOf(entry.models) } : {}),
+      /* what it loads from other sites as it plays, as OpenFilm found sharing it: said to whoever makes it their own */
+      ...(networkOf(entry.network).length ? { network: networkOf(entry.network) } : {}),
       ...(contents ? { contents } : {}),
       ...(playback ? { playback } : {}),
       ...(readme ? { readme } : {}),
@@ -233,6 +235,19 @@ function readmeOf(raw) {
 function tagsOf(raw) {
   return Array.isArray(raw) ? [...new Set(raw.filter((t) => typeof t === 'string' && t.trim() && t.trim().length <= 24).map((t) => t.trim()))].slice(0, 8) : [];
 }
+/**
+ * What a film loads from other sites (the film library's web-libraries.mjs names them): each a site, maybe a library's
+ * name and version; up to 30. @param {unknown} raw @returns {{ host: string, name?: string, version?: string }[]}
+ */
+function networkOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 30).flatMap((one) => {
+    const { host, name, version } = one && typeof one === 'object' ? one : {};
+    if (typeof host !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(host)) return [];
+    return [{ host, ...(typeof name === 'string' && name.trim() && name.length <= 80 ? { name: name.trim() } : {}), ...(typeof version === 'string' && /^[\w.+-]{1,40}$/.test(version) ? { version } : {}) }];
+  });
+}
+
 /** The models a film was made with (Claude Opus 5.5, Seedance 2.0…): up to 8, each a line of at most 40 characters. @param {unknown} raw */
 function modelsOf(raw) {
   return Array.isArray(raw) ? [...new Set(raw.filter((m) => typeof m === 'string' && /^[^\p{Cc}\p{Cf}]{1,40}$/u.test(m.trim())).map((m) => m.trim()))].slice(0, 8) : [];
@@ -282,6 +297,15 @@ function readHomeItems(raw) {
   const source = /** @type {Record<string, unknown>} */ (raw);
   /** @type {HomeItems} */
   const out = {};
+  /* The client resolves these preferences per category. Plugins and skills share the skill: prefix. */
+  if (Array.isArray(source.hero)) {
+    const hero = new Set();
+    for (const id of source.hero) {
+      if (typeof id === 'string' && (FEATURED_ITEM.test(id) || FEATURED_POST.test(id))) hero.add(id);
+      if (hero.size === 6) break;
+    }
+    if (hero.size) out.hero = [...hero];
+  }
   const sections = /** @type {const} */ (['posts', 'films', 'plugins', 'skills', 'assets', 'creators']);
   for (const section of sections) {
     const list = source[section];

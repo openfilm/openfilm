@@ -335,7 +335,7 @@ function MediaPreviewPane({ file, sources, onClose, onPlace, onRefer, withinDial
             onLoadedMetadata={(e) => { shapeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight); mediaEvents.onLoadedMetadata?.(e); }}
           />
         ) : file.kind === 'image' ? (
-          <img data-asset-preview-control="" draggable={false} src={src} alt={file.name} className={FIT} style={fitted(shape)} onError={() => setFailed(true)}
+          <img data-asset-preview-control="" draggable={false} src={sources.still?.(file) ?? src} alt={file.name} className={FIT} style={fitted(shape)} onError={() => setFailed(true)}
             onLoad={(e) => shapeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} />
         ) : file.kind === 'audio' ? (
           <div data-asset-preview-control="" className="relative h-[42%] w-full max-w-[920px] overflow-hidden rounded-md">

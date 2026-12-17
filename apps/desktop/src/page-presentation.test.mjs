@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPagePresentation, createPictureChecks, keepPainted, keepPaintedOnce, paintPage, preparePage, revealPage, syncPagePointer, waitForPageFrame } from './page-presentation.mjs';
+import { createPagePresentation, createPictureChecks, keepPainted, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer, waitForPageFrame } from './page-presentation.mjs';
 import { createTabs } from './tabs.mjs';
 import { runInNewContext } from 'node:vm';
 
@@ -515,4 +515,76 @@ test('persistent capture errors reload only the live page still in front', async
     assert.deepEqual(events, situation === 'front' ? ['invalidate', 'reload'] : situation === 'closed' ? [] : ['invalidate']);
     assert.equal(result, situation === 'front' ? 'reloaded' : 'left');
   }
+});
+
+test('a page that runs nothing it is asked is restarted, not loaded again in the process it hangs in (#676)', async () => {
+  const quick = { firstMs: 5, againMs: 5 };
+  /* `answers`: whether the page runs the check at all; it never gives a frame */
+  const page = (answers) => {
+    const events = [];
+    const contents = {
+      isDestroyed: () => false,
+      executeJavaScript: () => (answers ? Promise.resolve(false) : new Promise(() => {})),
+      capturePage: () => new Promise(() => {}),
+      invalidate: () => events.push('invalidate'),
+      reload: () => events.push('reload'),
+    };
+    return { contents, events };
+  };
+  const hung = page(false);
+  assert.equal(await keepPainted(hung.contents, { ...quick, restart: () => { hung.events.push('restart'); return true; } }), 'restarted');
+  assert.deepEqual(hung.events, ['invalidate', 'restart']);
+  const again = page(false);
+  assert.equal(await keepPainted(again.contents, { ...quick, restart: () => false }), 'reloaded', 'one restarted lately is loaded again');
+  assert.deepEqual(again.events, ['invalidate', 'reload']);
+  const alive = page(true);
+  assert.equal(await keepPainted(alive.contents, { ...quick, restart: () => { alive.events.push('restart'); return true; } }), 'reloaded', 'a page that answers, with no frame, is only loaded again');
+  assert.deepEqual(alive.events, ['invalidate', 'reload']);
+  const plain = page(false);
+  assert.equal(await keepPainted(plain.contents, quick), 'reloaded', 'with no way to restart it, loaded again');
+});
+
+test('a page asked to draw again is so as the app says (Windows: resurfaced), not only invalidated', async () => {
+  const events = [];
+  let asked = 0;
+  const contents = {
+    isDestroyed: () => false,
+    executeJavaScript: async () => true,
+    capturePage: () => (asked++ ? Promise.resolve({ isEmpty: () => false }) : new Promise(() => {})),
+    invalidate: () => events.push('invalidate'),
+    reload: () => events.push('reload'),
+  };
+  assert.equal(await keepPainted(contents, { firstMs: 5, againMs: 5, redraw: () => events.push('redraw') }), 'redrawn');
+  assert.deepEqual(events, ['redraw']);
+});
+
+test('a page runs the check late or never: said apart from one that answers with no frame', async () => {
+  let answered = 0;
+  const late = Promise.withResolvers();
+  assert.equal(await paintPage({ isDestroyed: () => false, executeJavaScript: () => late.promise }, { paintTimeoutMs: 5, answered: () => answered++ }), false);
+  assert.equal(answered, 0);
+  late.resolve(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, 1, 'an answer after the wait still counts');
+  assert.equal(await paintPage({ isDestroyed: () => false, executeJavaScript: () => Promise.reject(new Error('navigated')) }, { paintTimeoutMs: 5, answered: () => answered++ }).catch(() => 'threw'), 'threw');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, 2, 'a page that navigated away answered');
+});
+
+test('a view resurfaced is made a pixel shorter and given its size back, then invalidated; never hidden', () => {
+  const events = [];
+  const view = (bounds, destroyed = false) => ({
+    getBounds: () => bounds,
+    setBounds: (b) => events.push(['bounds', b.height]),
+    setVisible: (shown) => events.push(['visible', shown]),
+    webContents: { isDestroyed: () => destroyed, invalidate: () => events.push(['invalidate']) },
+  });
+  resurface(view({ x: 0, y: 0, width: 1280, height: 800 }));
+  assert.deepEqual(events, [['bounds', 799], ['bounds', 800], ['invalidate']]);
+  events.length = 0;
+  resurface(view({ x: 0, y: 0, width: 0, height: 0 }));
+  assert.deepEqual(events, [['invalidate']], 'a view with no size is only invalidated');
+  events.length = 0;
+  resurface(view({ x: 0, y: 0, width: 1280, height: 800 }, true));
+  assert.deepEqual(events, [], 'a closed page is left');
 });

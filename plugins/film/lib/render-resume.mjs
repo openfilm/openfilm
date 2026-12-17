@@ -19,7 +19,8 @@ export const CHUNK_SECONDS = 10;
 export const STUDIO_SHUTDOWN = 'studio-shutdown';
 /** A film is cut in at least this many chunks (none shorter than a second), so the browsers sharing a short one each
  * have their share to draw. The cut depends on the frames alone, never on how many browsers draw them: a render resumed
- * with fewer browsers (less memory free than before) finds the chunks it left. */
+ * with fewer browsers (less memory free than before) finds the chunks it left. Composing (compose.mjs) does weigh how
+ * many would draw a film, so a render resumed plans for as many as the one that stopped (`plannedFor`). */
 const CHUNKS = 16;
 /** A stopped render's chunks wait this long to be resumed; a later render in the project then removes them. */
 const KEPT_DAYS = 14;
@@ -99,6 +100,17 @@ export const settingsOf = (settings) => JSON.stringify({ openfilm: VERSION, ...s
 
 /** The folder a render of `out` keeps its chunks in, beside the project's other renders. @param {string} renderDir @param {string} out */
 export const chunkFolder = (renderDir, out) => join(renderDir, `.chunks-${hash(Buffer.from(resolve(out)))}`);
+
+/**
+ * How many browsers the render that left chunks of `out` was planned for; null when none did, or one of another film.
+ * @param {string} renderDir @param {string} out @param {string} [film] what the settings of a render of this film say
+ */
+export function plannedFor(renderDir, out, film = '') {
+  try {
+    const { settings, browsers } = JSON.parse(readFileSync(join(chunkFolder(renderDir, out), MANIFEST), 'utf8'));
+    return Number.isInteger(browsers) && browsers > 0 && settings.includes(film) ? browsers : null;
+  } catch { return null; }
+}
 
 /** What a file is now: its content's hash when small, else its size and time; '' when it is gone. @param {string} file */
 export function signature(file) {
@@ -182,8 +194,8 @@ export function sweep(renderDir, now = Date.now()) {
 
 /**
  * The chunks of a render of `out`. `kept`: the settings the chunks there were drawn with, when every file they were
- * drawn from is as it was (else null: nothing there is used). `start(settings)` uses them when the settings are those,
- * and empties the folder when not; `done(chunk)` says whether a chunk is there, whole; `file(chunk)` and
+ * drawn from is as it was (else null: nothing there is used). `start(settings, browsers)` uses them when the settings
+ * are those, and empties the folder when not (`browsers`: `plannedFor`); `done(chunk)` says whether a chunk is there, whole; `file(chunk)` and
  * `drawing(chunk)` name it whole and while it is drawn; `finished(chunk, files)` notes the files its film asked for so
  * far, then renames a chunk drawn whole into place. `close(ok)`: a render that ended (or was cancelled) removes the
  * folder, one that stopped on its own keeps its whole chunks. When another render of the same file is drawing (`private`), this one draws in a
@@ -225,6 +237,8 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
     } catch { /* older or incomplete checkpoint: redraw unrecorded chunks */ }
   }
   let settings = '';
+  /** @type {number | undefined} */
+  let browsers;
   /* the manifest could not be written: what this render draws is not kept for a later one, which could not know
      what it was drawn from */
   let unkept = false;
@@ -239,7 +253,7 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
       if (busy || unkept) return;
       const file = join(folder, MANIFEST);
       try {
-        await whileHeld(() => writeFileSync(`${file}.new`, JSON.stringify({ settings, files })), wait);
+        await whileHeld(() => writeFileSync(`${file}.new`, JSON.stringify({ settings, browsers, files })), wait);
         await whileHeld(() => { if (!unkept) rename(`${file}.new`, file); }, wait);
       } catch {
         unkept = true;
@@ -258,13 +272,14 @@ export function chunkStore(renderDir, out, ext, { ephemeral = false, canReuse = 
     folder,
     private: busy,
     kept: manifest?.settings ?? null,
-    /** @param {string} next */
-    async start(next) {
+    /** @param {string} next @param {number} [planned] */
+    async start(next, planned) {
       if (next !== manifest?.settings || busy) { await empty(); files = {}; stamps?.clear(); }
       /* a chunk cut off as it was drawn (the process ended): drawn again */
       else for (const entry of readdirSync(folder)) if (entry.startsWith('drawing-')) await removeLetGo(join(folder, entry), { force: true }, wait);
       manifest = null;
       settings = next;
+      browsers = planned;
       await save();
     },
     /** @param {{ a: number, b: number }} c */

@@ -29,7 +29,7 @@ test('OpenFilm follows Claude under Your agents, shares account actions and neve
       await page.addInitScript(({ locale, models }) => {
         localStorage.setItem('openfilm.language', locale);
         localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: { openfilm: [{ id: 'model', category: 'model', name: 'Model', currentValue: 'xiaomi/mimo-v2.6-flash', options: [{ value: 'xiaomi/mimo-v2.6-flash', name: 'MiMo V2.6 Flash' }] }] } }));
-        const modelSettings = { order: models.map((m) => m.id), defaultOrder: models.map((m) => m.id), hidden: [], model: 'deepseek/deepseek-v4.1-flash-1017',
+        const modelSettings = { order: models.map((m) => m.id), defaultOrder: models.map((m) => m.id), hidden: [], model: 'deepseek/deepseek-v4.1-flash-1214',
           models: models.map((m) => ({ ...m, shown: true, available: true, levels: ['low', 'high'], effort: 'high' })) };
         let agents = [
           { id: 'codex', name: 'Codex', shown: true, status: 'ready' },

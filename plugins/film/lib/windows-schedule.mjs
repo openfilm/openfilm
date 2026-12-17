@@ -115,6 +115,8 @@ export function drawingGate(workers, signal, budget = watchReadBudget(signal)) {
       });
     },
     release() { active--; pump(); },
+    /** One worker more than it began with. */
+    join() { workers++; pump(); },
     close() { signal.removeEventListener('abort', wake); budget.close(); return waits; },
   };
 }

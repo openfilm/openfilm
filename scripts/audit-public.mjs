@@ -45,8 +45,9 @@ const SKIP_DIR = /(^|\/)(node_modules|dist|\.dev|\.release|\.git)\//;
 const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.md$|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)plugins\/[^/]+\/plugin\.json$|(^|\/)library\/(index|voices|tags|covers\/covers)\.json$|(^|\/)scripts\/library-voice-lines\.json$|\/src\/zh-script\.json$/;
 const TESTISH = /(\.test\.[cm]?[jt]sx?$|(^|\/)(test|tests|bench|fixtures?|__fixtures__)\/)/;
 
-/** A home folder with a real name in it; the placeholders docs and tests use are fine. */
-const HOME = /(?:\/Users\/|\/home\/|[A-Za-z]:\\{1,2}Users\\{1,2})(?!(?:me|you|someone|name|user|username|runner|example|…|\.\.\.)(?:[\\/]|$))[A-Za-z][\w.-]*/;
+/** A home folder with a real name in it; the placeholders docs and tests use are fine, and USER, which macOS writes in
+    its own reports in place of the person's name. */
+const HOME = /(?:\/Users\/|\/home\/|[A-Za-z]:\\{1,2}Users\\{1,2})(?!(?:me|you|someone|name|user|USER|username|runner|example|…|\.\.\.)(?:[\\/]|$))[A-Za-z][\w.-]*/;
 
 /**
  * Known false positives: the file (a path, or a pattern of paths), the check, what the finding's line contains or

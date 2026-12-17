@@ -2,11 +2,12 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createProject } from '../../../packages/openfilm/studio/server/projects.mjs';
 import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
+import { savedRoot } from '../../../packages/openfilm/src/locations.mjs';
 
-const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY'];
+const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED'];
 let before;
 beforeEach(() => {
   before = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -14,6 +15,8 @@ beforeEach(() => {
   process.env.OPENFILM_HOME = join(base, 'home');
   delete process.env.OPENFILM_SHARED_HOME;
   process.env.OPENFILM_LIBRARY = join(base, 'Projects');
+  /* the library where it is by default, beside the projects: the test's own, whatever the shell says */
+  process.env.OPENFILM_SAVED = join(base, 'Saved');
 });
 afterEach(() => {
   for (const k of KEYS) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; }
@@ -79,7 +82,9 @@ test('clearing gives back what can be made again, and leaves the work, the versi
 
 test('while an export or an agent is at work, or a render wrote a moment ago, what a render reads back is left', async () => {
   const { root } = await project('Busy');
+  put(root, '.openfilm/cache/heic/photo.png', 600);
   assert.equal(await clearProjectCache(root, { busy: true }), 300);
+  assert.equal(existsSync(join(root, '.openfilm/cache/heic/photo.png')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/render/r1/part-0.mp4')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/seek/a/copy.mp4')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/look/sheet.jpg')), true);
@@ -282,16 +287,53 @@ test('the sidebar hears how much of the caches can be cleared, the budget, and t
   put(root, '.openfilm/cache/draft-media/k/manifest.json', 40);
   put(root, '.openfilm/cache/strips/s.2.jpg', 200);
   put(root, '.openfilm/cache/pagefacts/p.json', 60);
+  put(root, '.openfilm/cache/heic/photo.png', 700);
   put(root, '.openfilm/cache/turn-files/t/x', 50);
   put(home, 'cache/examples/one/film.html', 900);
   const hint = await storageHint({ fresh: true, roomOf: async () => ({ free: 1000, keep: 5000 }) });
-  assert.deepEqual(hint, { clearable: 3300 + 900, budget: CACHE_BUDGET_GB * 1e9, auto: true, low: { free: 1000, keep: 5000, clearable: 3300 } });
+  assert.deepEqual(hint, { clearable: 4000 + 900, budget: CACHE_BUDGET_GB * 1e9, auto: true, low: { free: 1000, keep: 5000, clearable: 4000 } });
   assert.equal((await storageHint({ fresh: true, roomOf: roomy })).low, null);
   /* the person's own budget, and cleaning by itself turned off */
   writeFileSync(join(home, 'prefs.json'), JSON.stringify({ cacheBudget: 2, autoClean: false }));
   assert.equal(cacheBudget(), 2e9);
-  assert.deepEqual(await storageHint({ fresh: true, roomOf: roomy }), { clearable: 4200, budget: 2e9, auto: false, low: null });
-  assert.equal(await clearProjectCache(root), 3300);
-  for (const gone of ['draft-media', 'strips', 'pagefacts']) assert.equal(existsSync(join(root, '.openfilm/cache', gone)), false, gone);
+  assert.deepEqual(await storageHint({ fresh: true, roomOf: roomy }), { clearable: 4900, budget: 2e9, auto: false, low: null });
+  assert.equal(await clearProjectCache(root), 4000);
+  for (const gone of ['draft-media', 'strips', 'pagefacts', 'heic']) assert.equal(existsSync(join(root, '.openfilm/cache', gone)), false, gone);
   assert.equal(existsSync(join(root, '.openfilm/cache/turn-files/t/x')), true);
+});
+
+test("the library keeps a cache as a project does: counted apart from the person's media, cleared with every project's, cleaned by itself and kept under the budget", async () => {
+  const saved = savedRoot();
+  assert.equal(saved, join(dirname(process.env.OPENFILM_LIBRARY), 'Saved'), 'the test\'s own library, beside its projects');
+  const home = process.env.OPENFILM_HOME;
+  put(saved, 'My files/photo.HEIC', 500);
+  put(saved, '.openfilm/cache/heic/photo.png', 2000);
+  put(saved, '.openfilm/cache/posters/photo.p.png', 100);
+  put(saved, '.openfilm/cache/frames/old.jpg', 40);
+  aged(saved, '.openfilm/cache/frames/old.jpg', AUTO.cacheDays + 1);
+  /* a disk is looked at for room with the library on it, though no project is */
+  assert.equal(await roomShort({ roomOf: async (path) => ({ free: 0, keep: path === saved ? 1 : 0 }) }), true);
+  const { root } = await project('Beside it');
+
+  /* Settings: the library's cache is the cache's, apart from its media */
+  const all = await storage({ fresh: true });
+  assert.deepEqual(all.savedCache, { cache: 2140, clearable: 2140 });
+  assert.equal(all.places.saved, 500);
+  assert.equal(all.clearable, 1550 + 2140);
+  /* the sidebar counts it */
+  assert.equal((await storageHint({ fresh: true, roomOf: roomy })).clearable, 1550 + 2140);
+
+  /* by itself: what was not used for AUTO.cacheDays, then the least lately used past the budget */
+  writeFileSync(join(home, 'prefs.json'), '{}');
+  assert.equal(await autoClean(), 40);
+  assert.equal(existsSync(join(saved, '.openfilm/cache/frames/old.jpg')), false);
+  aged(saved, '.openfilm/cache/heic/photo.png', 1);
+  assert.equal(await keepWithin({ budget: 1550 + 100, roomOf: roomy }), 2000);
+  assert.equal(existsSync(join(saved, '.openfilm/cache/heic/photo.png')), false);
+
+  /* cleared with every project's, never the person's media */
+  put(saved, '.openfilm/cache/heic/photo.png', 2000);
+  assert.equal(await clearProjectCache(saved), 2100);
+  assert.equal(existsSync(join(saved, 'My files/photo.HEIC')), true);
+  assert.equal(existsSync(join(root, 'assets/a.mp4')), true);
 });

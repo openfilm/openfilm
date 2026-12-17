@@ -9,6 +9,7 @@
  *                              its CSS, imports in its scripts (an import map is followed), and any string in its
  *                              scripts and JSON that names a file of the project (`fetch('lib/plan.json')`); a
  *                              template string names every file it can match in one folder (`thumbs/${n}.png`),
+ *                              as does a name joined with `+` (`'art/' + f + '.png'`),
  *                              and one whose file name is made whole at run time (`fonts/${file}`) the small code,
  *                              data and fonts of the folder it names, as beside a page
  *   beside a page              the small code, data and font files in the page's own folder, in case it loads one in
@@ -82,7 +83,48 @@ export function clipFile(/** @type {string} */ src) {
 
 /* ── reading files for what they name ────────────────────────────────────── */
 
-/** The strings of a script or JSON text (comments skipped): quoted ones, and template strings with `${…}` as `\0`. */
+/** A quoted string of a script that starts at `i`: what it says, and where it ends. */
+function quoted(/** @type {string} */ text, /** @type {number} */ i) {
+  const q = text[i];
+  let j = i + 1, s = '';
+  while (j < text.length && text[j] !== q && text[j] !== '\n') { if (text[j] === '\\') j += 1; s += text[j] ?? ''; j += 1; }
+  return { s, end: j + 1 };
+}
+
+/* `+` joining two operands (not `++` or `+=`), and a value made at run time between strings: a name, with what it is
+   read through (`a.b`, `a[i]`, `f(x)`, `f(x).padStart(4, '0')`) */
+const PLUS = /^\s*\+(?![+=])\s*/;
+const OPERAND = /^[A-Za-z_$][\w$]*(?:\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\][\n]{0,80}\]|\((?:[^()\n]|\([^()\n]{0,40}\)){0,80}\)))*/;
+
+/**
+ * A string joined to what follows it by `+`, as a template: `'art/' + f + '.png'` is `art/\0.png`, each value made at
+ * run time a `\0` (as `${…}` is in a template string); null when nothing is joined to it so.
+ */
+function joined(/** @type {string} */ text, /** @type {string} */ first, /** @type {number} */ end) {
+  let out = first, at = end, made = false;
+  for (let parts = 0; parts < 16; parts += 1) {
+    const plus = PLUS.exec(text.slice(at, at + 40));
+    if (!plus) break;
+    const k = at + plus[0].length;
+    if (text[k] === '"' || text[k] === '\'') {
+      const next = quoted(text, k);
+      out += next.s;
+      at = next.end;
+      continue;
+    }
+    const value = OPERAND.exec(text.slice(k, k + 400));
+    if (!value) break;
+    out += '\0';
+    made = true;
+    at = k + value[0].length;
+  }
+  return made ? out : null;
+}
+
+/**
+ * The strings of a script or JSON text (comments skipped): quoted ones, and template strings with `${…}` as `\0`. A
+ * quoted one joined by `+` to what is made at run time is read as a template too (`'art/' + f + '.png'`).
+ */
 function scriptStrings(/** @type {string} */ text) {
   /** @type {string[]} */
   const out = [];
@@ -93,10 +135,11 @@ function scriptStrings(/** @type {string} */ text) {
     if (c === '/' && text[i + 1] === '/') { const e = text.indexOf('\n', i); i = e < 0 ? n : e; continue; }
     if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
     if (c === '"' || c === '\'') {
-      let j = i + 1, s = '';
-      while (j < n && text[j] !== c && text[j] !== '\n') { if (text[j] === '\\') j += 1; s += text[j] ?? ''; j += 1; }
+      const { s, end } = quoted(text, i);
       out.push(s);
-      i = j + 1;
+      const template = joined(text, s, end);
+      if (template) out.push(template);
+      i = end;
       continue;
     }
     if (c === '`') {

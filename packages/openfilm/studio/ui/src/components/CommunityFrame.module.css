@@ -13,9 +13,10 @@
 
 /* the first page's row under its banner: its places at the left, its search and Publish at the right (on a line of
    their own, at the right, when the window is narrow) */
-.lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 32px; }
+.lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 22px; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.leadTools { display: flex; flex: 1 1 260px; justify-content: flex-end; min-width: 0; }
+.leadTools { display: flex; flex: 1 0 max-content; justify-content: flex-end; min-width: 0; max-width: 100%; }
+.leadTools .tools :global(.side-page-search) { flex-shrink: 1; min-width: 0; }
 
 /* a page's search and Publish (StoreTools): a field as tall as the chips beside it, Publish filled as the films' */
 .tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -58,6 +59,16 @@
 .chip[data-open], .chip[data-on] { background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .chip[data-open] .chev { transform: rotate(180deg); }
 .chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+@container community (max-width: 1320px) {
+  .lead { column-gap: 16px; }
+  .chips { gap: 6px; }
+  .chip { gap: 7px; padding-inline: 10px; }
+}
+@container community (max-width: 680px) {
+  .lead { margin-top: 16px; }
+  .chip { gap: 6px; padding-inline: 8px; height: 32px; }
+  .leadTools .tools { flex: 1; justify-content: space-between; }
+}
 
 /* the store's buttons in these pages: quiet, outlined (Get), or a word with a tick (here already) */
 .frame :global(:is([data-get-button], [data-connector-connect])) { height: 30px; min-width: 0; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; }

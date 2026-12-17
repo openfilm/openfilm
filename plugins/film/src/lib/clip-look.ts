@@ -540,6 +540,7 @@ export function ownedDeclaration(prop: string, value: string, all: (p: string) =
   const v = value.trim();
   switch (prop) {
     case 'object-fit': return /^(contain|cover|fill)$/.test(v);
+    case '--of-fill': return v === 'blur';
     case 'object-position': return framingOf(v) != null;
     case 'clip-path': return cropOf(v) != null;
     case 'border-radius': return pxOf(v) != null;

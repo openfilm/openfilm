@@ -4,7 +4,7 @@
  * A whole object is written (or removed), not a dotted path — film.html edits only know a clip's top-level keys.
  * A box goes through stage-clip's compactBox first, so what follows from the picture is not written.
  */
-import type { TimelineBlock } from '@openfilm/film/page';
+import type { ClipLabel, TimelineBlock } from '@openfilm/film/page';
 
 export type ClipEditValue = number | string | boolean | readonly number[] | readonly (readonly (number | string | undefined)[])[] | Record<string, unknown> | null;
 
@@ -20,6 +20,15 @@ export function toggleClipEdits(blocks: readonly Pick<TimelineBlock, 'loc' | 'di
   const clips = blocks.filter((b) => b.loc && /^film\.html#\d+\.\d+$/.test(b.loc));
   const enable = clips.length > 0 && clips.every((b) => b.disabled);
   return clips.map((b) => ({ loc: b.loc!, prop: 'disabled', value: enable ? null : true }));
+}
+
+/**
+ * The picked clips of film.html marked with `label`, or their mark taken off (null): the timeline's Label menu (#574).
+ * A clip that has it already is left out, so marking them again changes nothing and adds no step to undo.
+ */
+export function labelClipEdits(blocks: readonly Pick<TimelineBlock, 'loc' | 'label'>[], label: ClipLabel | null): ClipEdit[] {
+  return blocks.filter((b) => b.loc && /^film\.html#\d+\.\d+$/.test(b.loc) && (b.label ?? null) !== label)
+    .map((b) => ({ loc: b.loc!, prop: 'label', value: label }));
 }
 
 /** film.html's field names that the inspector calls otherwise, at the start of a refusal */

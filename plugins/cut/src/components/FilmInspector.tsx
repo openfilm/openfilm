@@ -60,6 +60,7 @@ import type { StagePictureActions } from './stage-menu';
 import { InspectorCategory, InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './InspectorWorkspace';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { VideoEffectsSection, type VisionStatusReader } from './VideoEffectsSection';
+import { StabilizeSection, type SteadyStatusReader } from './StabilizeSection';
 
 /** A change of a layer's words (kept as its `text` override). `expect` is what it said before: painted back on refusal. */
 export type StageTextEdit = {
@@ -220,9 +221,12 @@ export const FilmInspector = React.memo(function FilmInspector({
   layerProps,
   visionStatus,
   visionPreview,
+  steadyStatus,
 }: {
   visionStatus?: VisionStatusReader;
   visionPreview?: PreviewRenderControl;
+  /** Where a video clip's steadied copy stands (StabilizeSection). */
+  steadyStatus?: SteadyStatusReader;
   element: StageElement | null;
   /** The clips selected on the timeline. A layer picked on the picture wins: one selection at a time. */
   clips?: readonly TimelineBlock[];
@@ -402,7 +406,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
-            visionStatus={visionStatus} visionPreview={visionPreview}
+            visionStatus={visionStatus} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
           />
         ) : many ? (
           <MultiClipPanel
@@ -1445,12 +1449,13 @@ function clipsLook(
  */
 function ClipPanel({
   block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
+  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, steadyStatus, colorHost,
 }: {
   colorHost?: ColorHost;
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   playhead?: PlayheadHost;
   visionStatus?: VisionStatusReader;
+  steadyStatus?: SteadyStatusReader;
   visionPreview?: PreviewRenderControl;
   fades?: ReadonlyMap<string, FadeMs>;
   motion?: ClipMotionHost;
@@ -1591,12 +1596,16 @@ function ClipPanel({
                 look={look}
                 t={t}
                 fit={block.kind === 'video'}
+                blurFill={block.kind === 'video'}
                 framing={block.kind === 'video'}
                 box={geo ? { w: geo.w, h: geo.h } : null}
                 own={own}
                 /* cropping on the picture is a video's or a still's (a page, a sticker, crops by its numbers here) */
                 {...(onStartCrop && block.kind === 'video' ? { onStartCrop } : {})}
               />
+              {/* a video clip's frame steadied (#674): a still has no camera moving */}
+              {block.kind === 'video' && block.clipId && block.src && !/\.(?:png|jpe?g|webp|gif|avif|heic|svg)$/i.test(block.src)
+                ? <StabilizeSection look={look} clipId={block.clipId} {...(steadyStatus ? { readStatus: steadyStatus } : {})} /> : null}
               <MaskSection
                 look={look}
                 t={t}
@@ -1925,12 +1934,12 @@ let speedKeyed: { id: string; at: number } | null = null;
 
 /**
  * A clip's speed, as editors give it: a slider on a log scale (0.1× to 1× takes as much room as 10× to 100×) with its
- * stops marked, and the number beside it for an exact one. Dragged, it says the speed and how long the clip lasts then,
- * and writes nothing; let go, it is written once (one undo step), and shown until the clip has it. A click on the
- * slider alone moves nothing (a stop is a click away); a double-click puts it back to 1×, as the reset does. Its keys
- * (arrows, Page Up / Down, Home, End) write 400 ms after the last. Never slower than `min` (the clip after it, or after
- * a clip linked to it, without the magnet). For several clips, their speed is MIXED where they differ, and what it
- * says is how long they last together (`lengthAt`).
+ * stops marked, and the number beside it for an exact one. Clicked, it takes the speed there. Dragged, it says the
+ * speed and how long the clip lasts then, and writes nothing; let go, it is written once (one undo step), and shown
+ * until the clip has it. Its knob pressed and let go moves nothing; a double-click puts it back to 1×, as the reset
+ * does. Its keys (arrows, Page Up / Down, Home, End) write 400 ms after the last. Never slower than `min` (the clip
+ * after it, or after a clip linked to it, without the magnet). For several clips, their speed is MIXED where they
+ * differ, and what it says is how long they last together (`lengthAt`).
  */
 function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: {
   t: T;
@@ -1953,7 +1962,9 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
   const [slide, setSlide] = React.useState<number | null>(null);
   /* the keys' write, waiting for the last of them */
   const keyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pressX = React.useRef<number | null>(null);
+  /* the press on the slider: where it began, whether the pointer moved since, whether the knob went to it at once (the
+     press was on the slider beside its knob: the browser moves the knob there before the pointer moves) */
+  const press = React.useRef<{ x: number; moved: boolean; jumped: boolean } | null>(null);
   /* the speed being written: shown until the clip has it, or the write is refused */
   const writing = React.useRef<number | null>(null);
   const rangeRef = React.useRef<HTMLInputElement | null>(null);
@@ -2027,17 +2038,22 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, onCommit }: 
               value={Math.round(pos * SPEED_PLACES)}
               aria-label={t('plugin.cut.inspector.speed')}
               aria-valuetext={filled ? speedText(shown) : t('plugin.cut.inspector.mixed')}
-              onChange={(e) => setSlide(fit(speedAtPosition(Number(e.target.value) / SPEED_PLACES)))}
-              onPointerDown={(e) => { pressX.current = e.clientX; }}
-              /* dragged: written. A click alone moves nothing: the first click of a double-click (back to 1×) must not
-                 write a speed of its own, which would be a second undo step */
+              onChange={(e) => {
+                if (press.current && !press.current.moved) press.current.jumped = true;
+                setSlide(fit(speedAtPosition(Number(e.target.value) / SPEED_PLACES)));
+              }}
+              onPointerDown={(e) => { press.current = { x: e.clientX, moved: false, jumped: false }; }}
+              onPointerMove={() => { if (press.current) press.current.moved = true; }}
+              /* clicked beside its knob, or dragged: written. The knob pressed with a hand that shakes a little is
+                 neither: a double-click on it (back to 1×) writes no speed of its own first, which would be a second
+                 undo step */
               onPointerUp={(e) => {
-                const dragged = pressX.current != null && Math.abs(e.clientX - pressX.current) >= 3;
-                pressX.current = null;
-                if (dragged) settle(slide);
+                const from = press.current;
+                press.current = null;
+                if (from && (from.jumped || Math.abs(e.clientX - from.x) >= 3)) settle(slide);
                 else setSlide(null);
               }}
-              onPointerCancel={() => { pressX.current = null; setSlide(null); }}
+              onPointerCancel={() => { press.current = null; setSlide(null); }}
               onKeyDown={(e) => {
                 const to = sliderKeyPosition(e.key, speedPosition(shown), e.shiftKey);
                 if (to == null) return;

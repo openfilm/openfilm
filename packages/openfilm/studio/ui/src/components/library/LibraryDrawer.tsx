@@ -1537,7 +1537,7 @@ function PresetClipCard({ file, picked, onPick, onAdd, onDrop }: { file: Workspa
 function SavedCard({ file, picked, onPick, onAdd }: { file: WorkspaceResource; picked: boolean; onPick: () => void; onAdd?: () => void }) {
   const t = useT();
   const picture = file.kind === 'video' || file.kind === 'mg' ? savedSources.poster?.(file) ?? savedSources.pagePoster?.(file)
-    : file.kind === 'image' ? savedSources.file(file) : undefined;
+    : file.kind === 'image' ? savedSources.still?.(file) ?? savedSources.file(file) : undefined;
   return (
     <div data-saved-card={file.path} className="group relative min-w-0 cursor-default select-none" draggable aria-label={file.name}
       onDragStart={(e) => { setResourceDragData(e.dataTransfer, { ...file, saved: file.path }); carryLocalMedia(e.dataTransfer, [file.path]); dragPicture(e); e.dataTransfer.effectAllowed = 'copyMove'; }}

@@ -1,12 +1,13 @@
 // What every agent in the chat is told of OpenFilm (agent-context.mjs): the guidance, the whole context with a session's
 // first message, a note of what changed after, whole again after a compaction; the same for the app's own and any other.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { bringIn } from 'openfilm/kernel/server/files';
 import { systemPrompt } from 'openfilm/system-prompt';
-import { CONTEXT, NOTE, agentGuidance, catalogueLib, compactedBy, contextFor, contextNote, guidanceText, projectInstructions, replyLanguageNote, toldOf, toldStore, wholeContext } from './agent-context.mjs';
+import { CONTEXT, NOTE, agentGuidance, catalogueLib, compactedBy, contextFor, contextNote, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldOf, toldStore, wholeContext } from './agent-context.mjs';
 
 const lib = await catalogueLib();
 const skill = (name, description = `What ${name} is for.`, after = []) => ({ name, after, description });
@@ -140,6 +141,62 @@ test('the project\'s own instructions as Pi reads them: AGENTS.md, else CLAUDE.m
   assert.deepEqual(projectInstructions(project), [{ path: 'AGENTS.md', content: 'Agents\' rules.' }]);
   writeFileSync(join(project, 'AGENTS.md'), '  \n');
   assert.deepEqual(projectInstructions(project), [], 'an empty one says nothing');
+});
+
+test('a video dragged into the media pane from another disk, where Windows refused a link: the agent is told where it is', async () => {
+  const home = process.env.OPENFILM_HOME;
+  const at = realpathSync(mkdtempSync(join(tmpdir(), 'of-linked-')));
+  process.env.OPENFILM_HOME = join(at, 'home');
+  try {
+    const project = join(at, 'film');
+    mkdirSync(join(project, 'assets'), { recursive: true });
+    writeFileSync(join(project, 'assets', 'voice.mp3'), 'voice');
+    mkdirSync(join(at, 'd'));
+    const video = join(at, 'd', '原片.mp4');
+    writeFileSync(video, Buffer.alloc(5000, 7));
+    /* as the pane brings it in on Windows from another disk with no Developer Mode: no clone, no second name, no link */
+    const refused = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+    assert.deepEqual(await bringIn(project, 'assets', [video], 'auto', { platform: 'win32', big: 1000, clone: refused('ENOTSUP'), sameFile: refused('EXDEV'), makeLink: refused('EPERM') }), ['assets/原片.mp4']);
+    assert.deepEqual(readdirSync(join(project, 'assets')), ['voice.mp3'], 'no file in assets/: what the agent found');
+    assert.deepEqual(linkedMedia(project), [{ name: 'assets/原片.mp4', to: video }]);
+    const { text, told } = wholeContext(now({ cwd: project, linked: linkedMedia(project) }), lib);
+    assert.match(text, /with no file of its own in assets\/[^\n]*\n- `assets\/原片\.mp4`: .*原片\.mp4\n/);
+    assert.deepEqual(told.linked, [{ name: 'assets/原片.mp4', to: video }]);
+    /* a file put back at its name is the project's own again: nothing to tell */
+    writeFileSync(join(project, 'assets', '原片.mp4'), 'here now');
+    assert.deepEqual(linkedMedia(project), []);
+    assert.deepEqual(linkedMedia(join(at, 'nowhere')), [], 'no project there: none');
+  } finally {
+    if (home === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = home;
+    rmSync(at, { recursive: true, force: true });
+  }
+});
+
+test('linked media: said in full when one comes or goes, nothing when none did, kept with what the session was told', () => {
+  const clip = { name: 'assets/原片.mp4', to: 'D:\\素材\\原片.mp4' };
+  const nas = { name: 'assets/Footage', to: '\\\\nas\\share\\footage', folder: true };
+  const first = wholeContext(now(), lib);
+  assert.doesNotMatch(first.text, /kept where it is/, 'none: nothing said');
+  assert.equal(first.told.linked, undefined);
+  assert.equal(contextNote(first.told, now({ linked: [] }), lib).text, '');
+  /* one dragged in between two messages: the next is told */
+  const came = contextNote(first.told, now({ linked: [clip] }), lib);
+  assert.match(came.text, /^<openfilm_context_note>\nSince you were last told:\n\nMedia of the project kept where it is/);
+  assert.match(came.text, /- `assets\/原片\.mp4`: D:\\素材\\原片\.mp4/);
+  assert.equal(contextNote(came.told, now({ linked: [clip] }), lib).text, '', 'the same: nothing');
+  const both = contextNote(came.told, now({ linked: [clip, nas] }), lib);
+  assert.match(both.text, /- `assets\/原片\.mp4`[^\n]*\n- `assets\/Footage\/` \(a folder: what is in it is named under it\): \\\\nas\\share\\footage/);
+  assert.match(contextNote(both.told, now(), lib).text, /None of the project's media is kept elsewhere now/);
+  /* a record from before linked media was said is told them with its next message, once */
+  const kept = toldOf(JSON.parse(JSON.stringify(both.told)));
+  assert.deepEqual(kept?.linked, [clip, nas]);
+  assert.equal(contextNote(/** @type {any} */ (kept), now({ linked: [clip, nas] }), lib).text, '');
+  assert.match(contextNote(/** @type {any} */ (toldOf(JSON.parse(JSON.stringify(first.told)))), now({ linked: [clip] }), lib).text, /assets\/原片\.mp4/);
+  /* many: the first fifty, and where the rest are */
+  const many = Array.from({ length: 60 }, (_, i) => ({ name: `assets/clip-${i}.mp4`, to: `E:\\footage\\clip-${i}.mp4` }));
+  const said = wholeContext(now({ linked: many }), lib).text;
+  assert.ok(said.includes('`assets/clip-49.mp4`') && !said.includes('`assets/clip-50.mp4`'));
+  assert.match(said, /- and 10 more: the project's \.openfilm\/media-links\.json has each/);
 });
 
 test('the language to answer in, said in it, when the person writes in one OpenFilm speaks but English', () => {

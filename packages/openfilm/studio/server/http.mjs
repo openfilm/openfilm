@@ -14,6 +14,13 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * What went wrong, as an answer says it to whoever asked: an Error's message, never its stack (CodeQL
+ * js/stack-trace-exposure). Nothing of Studio's throws anything else; such a value is the server's log's, not an answer's.
+ * @param {unknown} e @returns {string}
+ */
+export const errorText = (e) => e instanceof Error ? e.message : 'something went wrong';
+
 /** @param {Res} res @param {number} status @param {unknown} body */
 export function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });

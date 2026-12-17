@@ -10,7 +10,7 @@ export type FeaturedItem = { kind: 'skill' | 'example' | 'pack' | 'asset'; id: s
 export type FeaturedShelf = { id: string; title: Record<string, string>; text: Record<string, string>; items: FeaturedItem[] };
 /** The shelves, in the order a maintainer put them, and the makers put forward (their names in the Community). */
 /** `pins`: the posts pinned over the others, by their owner and name (`<owner>/<name>`); an older Studio says none. */
-export type HomeItems = Partial<Record<'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>;
+export type HomeItems = Partial<Record<'hero' | 'posts' | 'films' | 'plugins' | 'skills' | 'assets' | 'creators', string[]>>;
 export type Featured = { shelves: FeaturedShelf[]; makers: string[]; pins?: string[]; homeOrder?: string[]; homeItems?: HomeItems };
 
 /** Place the available homepage selections first, then fill from the existing order. */
@@ -32,6 +32,19 @@ export function homeFirst<T>(fallback: readonly T[], key: (item: T) => string, i
     if (available.delete(id)) out.push(item);
   }
   return out;
+}
+
+/** The five content tabs in navigation order. Plugins and skills share an ID format, but have separate catalogs. */
+const HERO_SECTIONS = ['films', 'posts', 'plugins', 'skills', 'assets'] as const;
+type HeroSection = typeof HERO_SECTIONS[number];
+export type HeroSlide<T> = { section: HeroSection; lead: T; preview: T[] };
+
+/** One turn per populated tab. Previews are peers of its lead, never extra turns. */
+export function homeHero<T>(rows: Record<HeroSection, readonly T[]>): HeroSlide<T>[] {
+  return HERO_SECTIONS.flatMap(section => {
+    const [lead, ...preview] = rows[section];
+    return lead ? [{ section, lead, preview: preview.slice(0, 4) }] : [];
+  });
 }
 
 /** Keep the published order for known sections and append new sections in their default order. */

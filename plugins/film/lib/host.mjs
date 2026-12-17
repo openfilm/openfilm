@@ -83,7 +83,7 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
 /* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['video-effects.mjs', 'video-lut.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
@@ -114,7 +114,7 @@ const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(b
 const HOLD_MEDIA = `(()=>{const o=new MutationObserver((list)=>{for(const m of list)for(const n of m.addedNodes)if((n.localName==='video'||n.localName==='audio')&&n.parentNode?.localName==='section')n.preload='none'});o.observe(document,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>o.disconnect(),{once:true})})();`;
 
 
-/** @typedef {(file: string, luts: string[], time: [number, number] | null) => { key: string, from?: number } | { making: true } | null | Promise<{ key: string, from?: number } | { making: true } | null>} Grade */
+/** @typedef {(file: string, luts: string[], time: [number, number] | null, steady?: { strength: number, crop: boolean } | null) => { key: string, from?: number } | { making: true, progress?: number } | null | Promise<{ key: string, from?: number } | { making: true, progress?: number } | null>} Grade */
 
 /** The revision of a film.html not there: an empty text's (plugins/film/server/film.mjs revOf). */
 const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
@@ -131,9 +131,10 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * as its request says (a render's copy of some parts of a video goes to the film that plays them alone).
  * `missed(file)` is told of a file in the folder asked for and not there, or refused (a link out of the folder): a
  * render keys its chunks on those too, as the page would draw otherwise once the file is there.
- * `grade(file, luts, time)` says a video graded by LUT files (SPEC.md `--of-lut`), of which a clip plays `time` ([in,
- * out] source seconds, or null): the key of its graded copy (seekable.mjs gradeKey) and the source second it starts at
- * (`from`) once it is made, `making` while it is, null when it is played as it is. Without it, every video is.
+ * `grade(file, luts, time, steady)` says a video graded by LUT files (SPEC.md `--of-lut`) and steadied as `steady`
+ * says (`--of-stabilize`; null: not), of which a clip plays `time` ([in, out] source seconds, or null): the key of its
+ * graded copy (seekable.mjs gradeKey) and the source second it starts at (`from`) once it is made, `making` while it is
+ * (and how far along, `progress`), null when it is played as it is. Without it, every video is.
  * `noFilm`: what the folder's film.html is served as while it is not there (a project with no film yet: an empty film,
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found. `film`: the film `timeline` and `renderRanges` are of, in the folder
@@ -316,17 +317,21 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
     if (path.endsWith('/__film/graded')) {
       /* a video clip graded by LUTs (SPEC.md --of-lut): where to play it from, its graded copy (`src`, from the film's
          folder, as `of` is, and `from`, the source second its picture starts at), or null (as it is), `making` while
-         its copy is made; `?of=` the video, `&lut=` each LUT, in order, all from the film's folder, `&t=in,out` the
-         part of it the clip plays */
+         its copy is made (`progress`, how far along, once told); `?of=` the video, `&lut=` each LUT, in order, all from
+         the film's folder, `&t=in,out` the part of it the clip plays, `&steady=` how strongly it is steadied (1–100),
+         `&steady-crop=none` not enlarged */
       const base = path.slice(0, -'/__film/graded'.length);
       const of = query?.get('of') ?? '';
       const file = fileInRoot(root, `${base}/${of}`);
       const luts = (query?.getAll('lut') ?? []).map((lut) => fileInRoot(root, `${base}/${lut}`));
       const time = (query?.get('t') ?? '').split(',').map(Number);
-      const answer = (/** @type {{ key: string, from?: number } | { making: true } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify(said && 'key' in said ? { src: `${of}?of-grade=${said.key}`, from: said.from ?? 0 } : { src: null, making: Boolean(said?.making) }));
-      if (!grade || !file || !luts.length || luts.some((lut) => !lut)) answer(null);
-      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null)).then(answer, () => answer(null));
+      const strength = Math.round(Number(query?.get('steady') ?? 0));
+      const steady = strength >= 1 && strength <= 100 ? { strength, crop: query?.get('steady-crop') !== 'none' } : null;
+      const answer = (/** @type {{ key: string, from?: number } | { making: true, progress?: number } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(JSON.stringify(said && 'key' in said ? { src: `${of}?of-grade=${said.key}`, from: said.from ?? 0 }
+          : { src: null, making: Boolean(said?.making), ...(said && 'progress' in said && Number.isFinite(said.progress) ? { progress: said.progress } : {}) }));
+      if (!grade || !file || (!luts.length && !steady) || luts.some((lut) => !lut)) answer(null);
+      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, steady)).then(answer, () => answer(null));
       return true;
     }
     return files(req, res, path, query);

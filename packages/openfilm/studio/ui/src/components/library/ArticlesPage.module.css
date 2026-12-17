@@ -196,27 +196,8 @@
 .rules li[data-open] button svg { transform: rotate(180deg); }
 .rules li p { margin: -2px 0 12px 22px; color: var(--text-muted); font-size: 12.5px; line-height: 1.65; }
 
-/* ---- a cover, whose and how liked: shared by the card and the row */
-.cover { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--bg-field); box-shadow: 0 0 0 1px var(--border); }
-.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
-/* a post of words only, as a card: its words on a quiet panel, where a cover would be */
-.wordsCover { display: flex; align-items: flex-end; padding: 16px 18px; background: linear-gradient(150deg, color-mix(in srgb, var(--text) 9%, var(--bg-field)), var(--bg-field)); }
-.wordsCover span { color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-faint); font-size: 12.5px; }
 .by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
 .byName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.likes { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-.card { display: flex; flex-direction: column; min-width: 0; text-align: left; }
-.card:hover .cover img { transform: scale(1.035); }
-.card:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* its title always two lines high (two at most, as B站's cards), as a film's card (FilmCard .title): one line or two,
-   the cards of a row keep whose and likes on one line (River, 2026-12-02) */
-.cardTitle { margin-top: 6px; min-height: 44px; color: var(--text); font-size: 15px; font-weight: 650; line-height: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.card .meta { margin-top: 8px; }
-/* the home banner's: the cover no taller than the banner leaves (--cover-max), the title on one line in the banner's white */
-.card[data-compact] .cover { max-height: var(--cover-max, none); }
-.card[data-compact] .cardTitle { margin-top: 9px; min-height: 0; color: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.4; -webkit-line-clamp: 1; }
 
 /* ---- a post as one card (ArticleTile: the first page's featured posts, more under a post), the post as X shows it in
    one frame for every post, so a row of them lines up: as tall as the others, in three bands at the same places (who,

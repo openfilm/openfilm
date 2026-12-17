@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -89,12 +89,12 @@ function freeFolder(/** @type {string} */ root, /** @type {string} */ name) {
 /* what the service listed of a film, kept a few minutes (its addresses are good for an hour): its README's pictures
    are fetched one by one as its page shows them, each without asking again */
 const LISTED_FOR = 10 * 60 * 1000;
-/** @type {Map<string, { at: number, read: Promise<{ listed: any, files: { path: string, bytes: number, sha256: string, url: string }[] }> }>} */
+/** @type {Map<string, { at: number, read: Promise<{ listed: any, files: { path: string, bytes: number, sha256: string, url: string }[], render: { path: string, bytes: number, sha256: string, url: string } | null }> }>} */
 const listings = new Map();
 
 /**
  * What the service lists of a film, checked as fetchHostedProject checks it: its files but its render, each with its
- * size, SHA-256 and the address to fetch it from.
+ * size, SHA-256 and the address to fetch it from, and its render apart.
  * @param {{ owner: string, name: string, manifest: string | null }} film
  * @param {{ signal?: AbortSignal, fetch?: typeof fetch }} [options]
  */
@@ -122,10 +122,36 @@ async function listHosted(film, { signal, fetch: get = serviceFetch } = {}) {
   if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm project.', 422, 'not-a-project');
   /* the files the Community's maintainers reviewed, and no others */
   if (film.manifest && manifestOf(files) !== film.manifest) throw new FetchError('This film is not the one the Community lists. It was not opened.', 502, 'failed');
-  /* its render is not fetched: the film plays and renders again in the project, and it is up to a gigabyte more to wait for */
-  const render = typeof listed.render === 'string' && /^[^/]+\.(mp4|webm|mov|m4v)$/i.test(listed.render) ? listed.render : null;
-  if (render) files.splice(files.findIndex((f) => f.path === render) >>> 0, files.some((f) => f.path === render) ? 1 : 0);
-  return { listed, files };
+  /* its render is not fetched: the film plays and renders again in the project, and it is up to a gigabyte more to wait
+     for (unless the film plays that file itself: fetchHostedProject) */
+  const named = typeof listed.render === 'string' && /^[^/]+\.(mp4|webm|mov|m4v)$/i.test(listed.render) ? listed.render : null;
+  const at = named ? files.findIndex((f) => f.path === named) : -1;
+  const render = at >= 0 ? files.splice(at, 1)[0] : null;
+  return { listed, files, render };
+}
+
+/** A `src` as written in a page, the path it names in the folder (`./a b.mp4#t=1` → `a b.mp4`); null for another site. */
+function srcPath(/** @type {string} */ value) {
+  let path = value.trim().replace(/[?#].*$/, '').replace(/^(\.\/)+/, '');
+  if (!path || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(path)) return null;
+  try { path = decodeURIComponent(path); } catch { /* as written */ }
+  return path.normalize('NFC');
+}
+
+/**
+ * Whether one of these files of a film (film.html, its own text) plays `name` as a clip: a film shared with a clip of
+ * the name its render is written to (`<folder>.mp4`) listed that clip as its render (2026-12, before Studio told them
+ * apart), and made one's own without it the film had nothing to play.
+ * @param {string} folder @param {string[]} paths @param {string} name
+ */
+async function playsFile(folder, paths, name) {
+  for (const path of paths) {
+    const text = await readFile(join(folder, ...path.split('/')), 'utf8').catch(() => '');
+    for (const m of text.matchAll(/\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+      if (srcPath(m[1] ?? m[2] ?? m[3] ?? '') === name.normalize('NFC')) return true;
+    }
+  }
+  return false;
 }
 
 /** listHosted, its answer kept a few minutes (only as the service answers it: a `fetch` of one's own asks each time) */
@@ -175,29 +201,43 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
   catch (e) { throw new FetchError(/** @type {Error} */ (e).message, 400); }
   const stopped = () => { if (signal?.aborted) throw new FetchError('Cancelled.', 499, 'cancelled'); };
   onProgress({ phase: 'lookup', percent: null, bytes: 0, total: null });
-  const { listed, files: all } = await listHosted(film, { signal, fetch: get });
+  const { listed, files: all, render } = await listHosted(film, { signal, fetch: get });
   const files = only ? all.filter((f) => only(f)) : all;
-  const total = files.reduce((n, f) => n + f.bytes, 0);
-  if (total > maxBytes) throw new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
+  let total = files.reduce((n, f) => n + f.bytes, 0);
+  const tooBig = () => new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
+  if (total > maxBytes) throw tooBig();
 
   const folder = freeFolder(library, typeof listed.title === 'string' && listed.title.trim() ? listed.title : film.name);
   let got = 0;
   const pending = [...files];
+  /** @param {{ path: string, bytes: number, sha256: string, url: string }} file */
+  const fetchOne = async (file) => {
+    stopped();
+    /* a film shared before Studio's folder in a project was `.openfilm` keeps what it holds there in `.film`: put where Studio reads it now */
+    const to = join(folder, ...file.path.replace(/^\.film\//, `${PROJECT_DIR}/`).split('/'));
+    if (!to.startsWith(folder + sep)) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
+    await mkdir(dirname(to), { recursive: true });
+    await fetchListed(get, file, to, signal, (n) => {
+      got += n;
+      onProgress({ phase: 'download', percent: Math.min(100, Math.round((got / total) * 100)), bytes: got, total });
+    });
+  };
   try {
     await mkdir(folder, { recursive: true });
+    /* its render goes too when the film plays it as a clip: what opens it is fetched first, to read */
+    if (render && !only) {
+      const opens = projectMarks().filter((mark) => !mark.startsWith('.'));
+      const first = pending.filter((f) => opens.includes(f.path));
+      for (const file of first) { pending.splice(pending.indexOf(file), 1); await fetchOne(file); }
+      if (await playsFile(folder, first.map((f) => f.path), render.path)) {
+        total += render.bytes;
+        if (total > maxBytes) throw tooBig();
+        pending.push(render);
+      }
+    }
     /* three at a time; a few small ones (`only`: a page waits for them) all at once */
     await Promise.all(Array.from({ length: Math.min(only ? 8 : 3, pending.length) }, async () => {
-      for (let file = pending.shift(); file; file = pending.shift()) {
-        stopped();
-        /* a film shared before Studio's folder in a project was `.openfilm` keeps what it holds there in `.film`: put where Studio reads it now */
-        const to = join(folder, ...file.path.replace(/^\.film\//, `${PROJECT_DIR}/`).split('/'));
-        if (!to.startsWith(folder + sep)) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
-        await mkdir(dirname(to), { recursive: true });
-        await fetchListed(get, file, to, signal, (n) => {
-          got += n;
-          onProgress({ phase: 'download', percent: Math.min(100, Math.round((got / total) * 100)), bytes: got, total });
-        });
-      }
+      for (let file = pending.shift(); file; file = pending.shift()) await fetchOne(file);
     }));
     return folder;
   } catch (e) {

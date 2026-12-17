@@ -59,7 +59,8 @@ export interface Submission {
  * files only they show), each chosen or not.
  */
 export type FilmPart = string;
-export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big';
+export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big' | 'unreadable' | 'render-name' | 'remix-missing' | 'remix-page';
+export type { WebLibrary } from './web-libraries';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
@@ -86,7 +87,13 @@ export interface FilmShareable {
   chapters?: { title: string; from: number; to: number }[];
   /** what its subtitles say, the first few thousand characters (none: it has none), for Publish to tell their language */
   subtitles?: string;
-  problem?: FilmProblem; file?: string;
+  /**
+   * whether it opens for one who makes it their own (plugins/film/server/remix-check.mjs): looked at as Publish opens,
+   * `checking` until then; then what it loads from other sites (`network`), said to whoever makes it their own
+   */
+  check?: { state: 'checking' } | { state: 'done'; network: import('./web-libraries').WebLibrary[] };
+  /** `detail`: what is wrong, as Studio says it (`unreadable`: the first problem in film.html, with its line; `remix-missing`: the page that asks for `file`) */
+  problem?: FilmProblem; file?: string; detail?: string;
 }
 export interface FilmRequest {
   language: string; agreed: true; name: string; title: string; about: string; category?: string; parts: FilmPart[]; notes?: string;
@@ -111,8 +118,8 @@ export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender'>;
  * person. `kind` and `title`: what is shared; `began`, `ended`: when (ms).
  */
 export interface ShareJob {
-  state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string;
-  kind?: ShareKind; title?: string; doing?: 'rendering' | 'reading' | 'encoding' | 'asking'; rendering?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
+  state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string; detail?: string;
+  kind?: ShareKind; title?: string; doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking'; rendering?: number; shrinking?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
 }
 export type ShareKind = 'pack' | 'code' | 'tutorial' | 'film';
 

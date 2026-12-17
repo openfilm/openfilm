@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, Camera, GripVertical, Loader2, Paintbrush, Plus, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { nameTyped, worksApi, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
-import { WEBSITE, linkOf, platformName, platformOf, platformsFor, typedOf, type SocialPlatform } from '@/lib/social-links';
+import { WEBSITE, linkOf, platformIn, platformName, platformOf, platformsFor, typedOf, type SocialPlatform } from '@/lib/social-links';
 import { MenuSelect } from '../MenuSelect';
 import { backgroundOf, type Background } from '@/lib/profile-backgrounds';
 import { PROFILE_LIMITS, profileProblems, refusedField, type ProfileField } from '@/lib/profile-check';
@@ -256,7 +256,14 @@ export function ProfileSettings({ profile, onSave, onPicture, onClose, choosing 
                         <label className={`${FIELD} flex items-center ${wrong ? 'border-[var(--warn)]' : ''}`}>
                           {prefix ? <span className="shrink-0 select-none whitespace-nowrap text-[var(--text-faint)]">{prefix}</span> : null}
                           <input value={a.typed} ref={(el) => { if (el && newest.current === a.key) { newest.current = null; el.focus(); } }} aria-label={platformName(a.platform, language)}
-                            onChange={(e) => setAccounts((now) => now.map((x) => (x.key === a.key ? { ...x, typed: e.target.value, platform: /^https?:\/\//i.test(e.target.value) && platformOf(e.target.value) !== WEBSITE ? platformOf(e.target.value) : x.platform } : x)))}
+                            onChange={(e) => { const typed = e.target.value; setAccounts((now) => now.map((x) => {
+                              if (x.key !== a.key) return x;
+                              /* an address of another platform pasted (whole, or in a share's words) moves the row to it */
+                              const platform = platformIn(typed) ?? x.platform;
+                              /* what an app's "copy link" gives (抖音's 长按复制此条消息… https://v.douyin.com/…): the link in it */
+                              const shared = /\s/.test(typed.trim()) ? linkOf(platform, typed) : null;
+                              return { ...x, platform, typed: shared ? typedOf(platform, shared) : typed };
+                            })); }}
                             placeholder={placeholder(a.platform)} spellCheck={false} autoCapitalize="off" autoCorrect="off"
                             className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--text-faint)]" />
                         </label>

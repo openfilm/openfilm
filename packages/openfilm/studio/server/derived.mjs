@@ -110,8 +110,9 @@ function cachedProbe(/** @type {string} */ root, /** @type {string} */ name, /**
  */
 // DV and MPEG-2 often store non-square pixels. Their cached dimensions used to be the encoded raster.
 const cameraContainer = (/** @type {string} */ rel) => process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mkv|mov|avi)$/i.test(rel);
-// Refresh opacity facts for containers that commonly store stereoscopic HEVC.
-const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : process.platform === 'darwin' && /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 12 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
+// Refresh opacity facts for containers that commonly store stereoscopic HEVC, and the count of sounds for those an
+// iPhone's spatial sound comes in (it used to be counted).
+const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 13 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
 
 /** A camera card can replace a movie at its old path, with its old size and modification time.
  * @param {string} root @param {string} rel @param {string} key */
@@ -130,10 +131,11 @@ function probeFileName(root, rel, key) {
 
 /**
  * Length and picture size of a media file: `{ duration (s), width, height, fps, audio, sounds, codec, pixfmt, profile,
- * level }`; a still has no duration. `sounds`: how many sounds it holds when that is more than one (a recording with
- * the microphone and the computer's sound apart), each a clip of its own in a film (film.html's #track=). The size is the picture as it is shown: a video turned a quarter (a phone's portrait video)
- * has its sides swapped. `codec`, `pixfmt`, `profile` and `level` are its picture's (proxies.mjs tells heavy footage by
- * them, and asks the editor whether its browser decodes it).
+ * level }`; a still has no duration. `sounds`: how many sounds a clip of it can play (film.html's #track=) when that is
+ * more than one (a recording with the microphone and the computer's sound apart). The size is the picture as it is
+ * shown: a video turned a quarter (a phone's portrait video) has its sides swapped. `codec`, `pixfmt`, `profile` and
+ * `level` are its picture's (proxies.mjs tells heavy footage by them, and asks the editor whether its browser decodes
+ * it).
  * @param {string} root @param {string} rel
  */
 export async function probe(root, rel) {
@@ -153,8 +155,11 @@ export async function probe(root, rel) {
     const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs])).toString());
     const video = out.streams?.find((/** @type {{ codec_type: string, disposition?: { attached_pic?: number } }} */ s) =>
       s.codec_type === 'video' && !s.disposition?.attached_pic);
-    const sounds = out.streams?.filter((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio').length ?? 0;
-    const audio = sounds > 0;
+    const held = out.streams?.filter((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio') ?? [];
+    const audio = held.length > 0;
+    /* up to the last one ffprobe knows the codec of: the spatial sound an iPhone keeps after the stereo one is none a
+       clip could play (nothing here decodes it) */
+    const sounds = held.findLastIndex((/** @type {{ codec_name?: string }} */ s) => s.codec_name) + 1;
     const legacy = cameraContainer(rel) && ['dvvideo', 'mpeg2video'].includes(video?.codec_name);
     // The raw DV demuxer can report its 60 kHz timestamp clock as the average frame rate.
     const rawRate = video?.r_frame_rate;

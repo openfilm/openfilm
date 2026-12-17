@@ -11,7 +11,7 @@
  */
 import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
@@ -23,7 +23,7 @@ import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
-import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, revealPage, syncPagePointer } from './page-presentation.mjs';
+import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
@@ -31,6 +31,7 @@ import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
+import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
@@ -97,7 +98,13 @@ const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app.getPath('home'), '.openfilm');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
 mkdirSync(LOGS, { recursive: true });
-const log = (line) => { try { appendFileSync(join(LOGS, 'studio.log'), line); } catch { /* no log */ } };
+/* written a moment later, with what is said after it (log-file.mjs, #680); whatever waits goes as the app exits */
+const appLog = logFile(join(LOGS, 'studio.log'));
+process.on('exit', () => appLog.close());
+app.on('will-quit', () => appLog.flush());
+const log = (line) => appLog.write(line);
+/** A line of the log said when, as a page's are: what went on in it is matched with what the person saw then. */
+const timedLog = (line) => log(`${new Date().toISOString()} ${line}`);
 /*
  * How far opening had come, and when (ms since the app's process started), one line a step in studio.log, once each:
  * `launch: window shown +1840 ms`. A person's "it takes a minute to open" then says from their log which step held it
@@ -144,11 +151,13 @@ if (!app.requestSingleInstanceLock()) {
   /* opened while the update quitting started is being installed: running now would stop it, so the new version opens
      when it is done (update-launch.mjs) */
   launched('an update is being installed: the new version opens when it is done');
+  appLog.flush();
   app.exit(0);
 } else {
   app.on('second-instance', (_event, argv) => { focusWindow(); links.came(linkFromArgv(argv, SCHEME)); });
   app.whenReady().then(start).catch((error) => {
     console.error(error);
+    appLog.flush();
     app.exit(1);
   });
 }
@@ -164,6 +173,64 @@ const unresponsivePages = new WeakSet();
 let pagePresentation = null;
 /** the page in front */
 const activeView = () => views.get(pagePresentation?.currentId() ?? tabs?.activeId() ?? HOME) ?? null;
+
+/* A page that stops answering is loaded again in a new renderer: one only loaded again stays in the process that hangs,
+   and Windows showed a black window until the app was restarted (#676). The agents' turns go on in this process. */
+/** When each page's renderer was last restarted. @type {WeakMap<WebContentsView, number>} */
+const restartedAt = new WeakMap();
+/** A page in front not responding is restarted after this, and again only once this has gone by. */
+const HUNG_MS = 10_000, RESTART_AGAIN_MS = 5 * 60_000;
+/** The page's renderer ended, and its page loaded anew in another (render-process-gone does). `asked`: by the person,
+ * whenever; else not twice in RESTART_AGAIN_MS, as a page that hangs again as it comes back would go round. Says
+ * whether it was. @param {WebContentsView} v @param {{ why: string, asked?: boolean, say?: (line: string) => void }} options */
+function restartPage(v, { why, asked = false, say = timedLog }) {
+  const contents = v.webContents;
+  if (contents.isDestroyed()) return false;
+  const since = Date.now() - (restartedAt.get(v) ?? -Infinity);
+  if (!asked && since < RESTART_AGAIN_MS) {
+    say(`page: ${why}; left as it is, its renderer restarted ${Math.round(since / 1000)} s ago\n`);
+    return false;
+  }
+  restartedAt.set(v, Date.now());
+  unresponsivePages.delete(v);
+  say(`page: ${why}; its renderer restarted\n`);
+  contents.forcefullyCrashRenderer();
+  return true;
+}
+/** The menu's Reload, or its keys: the page loaded again, in a new renderer if it is not responding. @param {WebContentsView | null | undefined} v */
+function reloadPage(v) {
+  if (!v || v.webContents.isDestroyed()) return;
+  if (unresponsivePages.has(v)) { restartPage(v, { why: 'reloaded by hand while not responding', asked: true }); return; }
+  timedLog('page: reloaded by hand\n');
+  v.webContents.reload();
+}
+/** Ctrl+Shift+R (Cmd on a Mac) is Reload's, taken before the page has it: on Windows a menu has only the keys its page
+ * leaves, and one that hangs leaves none. @param {WebContentsView} v */
+const takeReloadKeys = (v) => v.webContents.on('before-input-event', (event, input) => {
+  if (input.type !== 'keyDown' || input.code !== 'KeyR' || !input.shift || input.alt || input.isAutoRepeat) return;
+  if (mac ? !input.meta || input.control : !input.control || input.meta) return;
+  event.preventDefault();
+  reloadPage(v);
+});
+/** Hung timers, a page's at a time. @type {WeakMap<WebContentsView, ReturnType<typeof setTimeout>>} */
+const hung = new WeakMap();
+/** A page not responding (the person's input unanswered a while): restarted once HUNG_MS more go by so, if it is the one `shown()`. @param {WebContentsView} v @param {() => boolean} shown */
+function watchHang(v, shown) {
+  v.webContents.on('unresponsive', () => {
+    unresponsivePages.add(v);
+    timedLog('page: not responding\n');
+    if (hung.has(v)) return;
+    hung.set(v, setTimeout(() => {
+      hung.delete(v);
+      if (unresponsivePages.has(v) && !v.webContents.isDestroyed() && shown()) restartPage(v, { why: `not responding ${HUNG_MS / 1000} s on` });
+    }, HUNG_MS));
+  });
+  v.webContents.on('responsive', () => {
+    unresponsivePages.delete(v);
+    clearTimeout(hung.get(v));
+    hung.delete(v);
+  });
+}
 /** something every page is told (the theme, an update, the agents…), the editors' own windows' too */
 const broadcast = (channel, value) => {
   for (const v of [...views.values(), ...[...benchPages.values()].map((b) => b.view)]) if (!v.webContents.isDestroyed()) v.webContents.send(channel, value);
@@ -271,12 +338,15 @@ const mainPageInFront = (id) => Boolean(win) && !win.isDestroyed() && win.isVisi
  * log with why it was checked.
  */
 const checkMainPage = (v, id, say) => {
-  // A Windows view can keep its previous surface even when the renderer is answering.
-  if (windows) v.webContents.invalidate?.();
+  // A Windows view can keep its previous surface even when the renderer is answering, its picture checked or not (#676):
+  // it is given a new one each time it is raised or changes its conversation, and again when it shows nothing.
+  if (windows) resurface(v);
   return keepPaintedOnce(v.webContents, {
     readySelector: '#root > *',
     visible: () => mainPageInFront(id) && views.get(id) === v,
     log: say,
+    ...(windows ? { redraw: () => resurface(v) } : {}),
+    restart: () => restartPage(v, { why: 'still no frame, and no answer', say }),
   });
 };
 const pictureChecks = createPictureChecks({
@@ -290,7 +360,12 @@ const pictureChecks = createPictureChecks({
     }
     const bench = [...benchPages.values()].find((b) => b.window === w);
     if (!bench || bench.view.webContents.isDestroyed()) return;
-    void keepPaintedOnce(bench.view.webContents, { visible: () => !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused(), log: said });
+    void keepPaintedOnce(bench.view.webContents, {
+      visible: () => !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused(),
+      log: said,
+      ...(windows ? { redraw: () => resurface(bench.view) } : {}),
+      restart: () => restartPage(bench.view, { why: 'still no frame, and no answer', say: said }),
+    });
   },
 });
 /** Every window of the app's, to be checked for a picture once in front, for `why`. */
@@ -370,9 +445,10 @@ function makeView(tabId) {
     log(`${new Date().toISOString()} ${what}\n`);
     studioProblem('page renderer', what, String(exitCode));
   });
-  v.webContents.on('did-fail-load', (_event, code, description, url, mainFrame) => { if (mainFrame && code !== -3 && pagePresentation?.wantedId() === tabId) log(`page: ${description} (${code}) loading ${url.replace(/key=[^&]+/, 'key=…')}\n`); });
-  v.webContents.on('unresponsive', () => { unresponsivePages.add(v); log('page: not responding\n'); });
-  v.webContents.on('responsive', () => unresponsivePages.delete(v));
+  v.webContents.on('did-fail-load', (_event, code, description, url, mainFrame) => { if (mainFrame && code !== -3 && pagePresentation?.wantedId() === tabId) timedLog(`page: ${description} (${code}) loading ${url.replace(/key=[^&]+/, 'key=…')}\n`); });
+  /* not responding while it is the one shown, restarted (restartPage); Reload's keys work all the same */
+  watchHang(v, () => views.get(pagePresentation?.currentId() ?? '') === v);
+  takeReloadKeys(v);
   /* the page gone (a crash): it comes back where it was; the agents' turns go on in this process meanwhile */
   v.webContents.on('render-process-gone', (_event, details) => { if (details.reason !== 'clean-exit' && !quitting) setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500); });
   return v;
@@ -456,7 +532,7 @@ function presentation() {
       if (!win) return;
       revealPage(win.contentView, v, views.values());
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
-      void checkMainPage(v, id, log);
+      void checkMainPage(v, id, (line) => timedLog(`raised: ${line}`));
       if (mac) v.webContents.setBackgroundThrottling(true);
       tabs?.activate(id === HOME ? null : id);
       tellTabs();
@@ -473,7 +549,7 @@ function presentation() {
 let pageFailureDialog = null;
 function reportPageFailure(error, id, retained) {
   if (quitting || !win) return;
-  log(`page: could not prepare replacement (${String(error.message).replace(/key=[^&\s)]+/g, 'key=…')})\n`);
+  timedLog(`page: could not prepare replacement (${String(error.message).replace(/key=[^&\s)]+/g, 'key=…')})\n`);
   if (retained) {
     tabs?.activate(retained === HOME ? null : retained);
     tellTabs();
@@ -494,7 +570,7 @@ function reportPageFailure(error, id, retained) {
     buttons: retry ? [tryAgain, dismiss] : [dismiss], cancelId: retry ? 1 : 0,
   }).then(({ response }) => {
     if (retry && response === 0 && !quitting && pagePresentation?.wantedId() === HOME && pagePresentation.currentId() !== HOME) void showPage(HOME);
-  }).catch(error => log(`page: could not show recovery dialog (${error.message})\n`)).finally(() => {
+  }).catch(error => timedLog(`page: could not show recovery dialog (${error.message})\n`)).finally(() => {
     if (pageFailureDialog === controller) pageFailureDialog = null;
   });
 }
@@ -668,6 +744,9 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
   w.on('unmaximize', syncFit);
   const bench = { window: w, view: v, projectId, workbench, browserAt: null };
   benchPages.set(benchKey(projectId, workbench), bench);
+  /* not responding in its window in front, restarted (restartPage) */
+  watchHang(v, () => !w.isDestroyed() && w.isVisible() && !w.isMinimized());
+  takeReloadKeys(v);
   guard(v.webContents, (url) => Boolean(studio) && url.startsWith(`${studio.origin}/`));
   v.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || quitting) return;
@@ -1920,6 +1999,8 @@ async function start() {
   });
   agentHandle('desktop:agents:own-model', ({ config }) => roster.saveOwnModel(config));
   agentHandle('desktop:agents:own-model-remove', ({ id }) => { roster.removeOwnModel(String(id)); return { ok: true }; });
+  agentHandle('desktop:agents:own-services', () => roster.localServices());
+  agentHandle('desktop:agents:own-models-at', ({ format, baseUrl }) => roster.modelsAt({ format, baseUrl }));
   ipcMain.handle('desktop:reveal', (event, path) => { if (fromPage(event) && typeof path === 'string' && path) shell.showItemInFolder(path); });
   /* on the window of the page that asks (an editor's own one: its export's "Save to") */
   ipcMain.handle('desktop:pick-folder', (event, options) => (fromPage(event) ? pickFolder(options, pageOf(event.sender)?.window) : null));
@@ -1936,6 +2017,9 @@ async function start() {
     if (!image || image.isEmpty()) return null;
     return (how?.lossless === true ? image.toPNG() : image.toJPEG(88)).toString('base64');
   });
+  /* a page's window blurred: for another part of the app (its Browser, another of its windows), or for another app,
+     which a menu open in the page stays open for (a screenshot tool takes the focus: Studio's lib/focus-left.ts) */
+  ipcMain.handle('desktop:app-focused', (event) => fromPage(event) && BaseWindow.getFocusedWindow() !== null);
 
   ipcMain.handle('desktop:update-restart', (event) => (fromPage(event) ? updates?.restart() : { ok: false }));
   /* Settings → About: the state now, and a check that answers with the state it ends in (no dialog) */
@@ -1955,7 +2039,7 @@ async function start() {
       openProject: () => void openProjectFolder(),
       openSettings: () => { focusWindow(); activeView()?.webContents.send('desktop:open-settings'); },
       /* an editor's own window in front: its page */
-      reload: () => (focusedBench()?.view ?? activeView())?.webContents.reload(),
+      reload: () => reloadPage(focusedBench()?.view ?? activeView()),
       devTools: () => (focusedBench()?.view ?? activeView())?.webContents.toggleDevTools(),
       tabs: {
         /* the projects window, in the page in front, to pick the project a new tab shows */

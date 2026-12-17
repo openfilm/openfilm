@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('openfilmNative', {
   pickFiles: (options) => ipcRenderer.invoke('desktop:pick-files', options ?? null),
   /* part of the window as a JPEG (base64), for a reference's picture: null when it could not be taken */
   capture: (rect, how) => ipcRenderer.invoke('desktop:capture', rect, how),
+  /* one of the app's windows has the focus: the page blurred for the app's Browser or another window, not another app */
+  appFocused: () => ipcRenderer.invoke('desktop:app-focused'),
 
   /* the window's tabs (tabs.mjs), drawn by the page in Studio's top bar */
   conversations: {
@@ -118,6 +120,8 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     copyReport: (options) => ipcRenderer.invoke('desktop:diagnostics:copy', options),
     saveOwnModel: (config) => ipcRenderer.invoke('desktop:agents:own-model', { config }),
     removeOwnModel: (id) => ipcRenderer.invoke('desktop:agents:own-model-remove', { id }),
+    localServices: () => ipcRenderer.invoke('desktop:agents:own-services'),
+    modelsAt: (format, baseUrl) => ipcRenderer.invoke('desktop:agents:own-models-at', { format, baseUrl }),
     /* the MCP servers the person added to it themselves, each let into OpenFilm or not (skills-ipc.mjs) */
     mcp: (id) => ipcRenderer.invoke('desktop:agents:mcp', { id }),
     /* the skills the person installed in it themselves, each let into OpenFilm or not */

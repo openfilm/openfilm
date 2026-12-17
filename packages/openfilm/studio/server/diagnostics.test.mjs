@@ -79,7 +79,7 @@ test('the diagnostic file: the report, the problems, the logs, the failed turns,
     db.close();
   }
 
-  const made = await exportDiagnostics({ report: 'OpenFilm doctor\n✓ Node', folder: join(root, 'out'), home, appLogs, crashes: null, now: new Date('2026-10-18T14:00:00Z') });
+  const made = await exportDiagnostics({ report: 'OpenFilm doctor\n✓ Node', folder: join(root, 'out'), home, appLogs, crashes: null, usage: null, now: new Date('2026-10-18T14:00:00Z') });
   assert.equal(made.path, join(root, 'out', diagnosticsName(new Date('2026-10-18T14:00:00Z'))));
   assert.deepEqual(made.files.filter((f) => f !== 'agents/codex.txt'), ['report.txt', 'problems.jsonl', 'logs/studio/studio.log', 'logs/app/updates.log', 'turns/local-abc.jsonl']);
   const zip = zipText(made.path);
@@ -111,7 +111,7 @@ test("the app's crash reports go in: its own processes', the last two weeks', wi
   put('OpenFilm-2026-12-08-090000.crash', 'Process:  OpenFilm [123]\nIdentifier:  dev.openfilm.desktop\nAnonymous UUID:  1BF44CCF-123B\nSleep/Wake UUID:  35641AFC-5FFF\n\nThread 0 Crashed:: CrBrowserMain\n', new Date('2026-12-08T09:00:00Z'));
   put('OpenFilm-notes.txt', 'dev.openfilm.desktop', new Date('2026-12-11T09:00:00Z'));
 
-  const made = await exportDiagnostics({ report: 'r', folder: join(root, 'out'), home: join(root, 'home'), appLogs: null, crashes, now });
+  const made = await exportDiagnostics({ report: 'r', folder: join(root, 'out'), home: join(root, 'home'), appLogs: null, crashes, usage: null, now });
   assert.deepEqual(made.files.filter((f) => f.startsWith('crashes/')), [
     'crashes/OpenFilm-2026-12-11-192522.ips', 'crashes/Electron Helper-2026-12-10-035431.ips',
     'crashes/OpenFilm Helper (Renderer)-2026-12-09-101010.ips', 'crashes/OpenFilm-2026-12-08-090000.crash',
@@ -124,4 +124,29 @@ test("the app's crash reports go in: its own processes', the last two weeks', wi
   assert.doesNotMatch(zip, /626EA853|0DFBB335|1BF44CCF|35641AFC/);
   assert.doesNotMatch(zip, new RegExp(home.replace(/[\\/]/g, '\\$&')), 'the home folder as the JSON writes it');
   assert.match(zip, /"procPath" : "~\\\/Applications/);
+});
+
+test("the system's reports of the app's processes that wrote a great deal go in: the app's, its helpers', its ffmpeg's (#680)", async () => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-diagnostics-'));
+  const usage = join(root, 'system');
+  mkdirSync(usage, { recursive: true });
+  const now = new Date('2026-12-15T12:00:00Z');
+  /* a report as macOS writes it */
+  const diag = (command, path, identifier) => `Date/Time:        2026-12-15 02:06:00.000 +0800\nEnd time:         2026-12-15 03:32:00.000 +0800\nOS Version:       macOS 27.2.1\nIncident Identifier: D11BDFA5-E995\n\nCommand:          ${command}\nPath:             ${path}\n${identifier ? `Identifier:       ${identifier}\n` : ''}Event:            disk writes\nAction taken:     none\nWrites:           8590.11 MB of file backed memory dirtied over 5160 seconds\n\nHeaviest stack for the target process:\n  94   pwrite + 8 (libsystem_kernel.dylib + 17456)\n`;
+  const put = (name, text, at) => { writeFileSync(join(usage, name), text); utimesSync(join(usage, name), at, at); };
+  put('OpenFilm_2026-12-15-033200_Mac.diag', diag('OpenFilm', '/Applications/OpenFilm.app/Contents/MacOS/OpenFilm', 'dev.openfilm.desktop'), new Date('2026-12-15T03:32:00Z'));
+  put('ffmpeg_2026-12-15-020600_Mac.diag', diag('ffmpeg', '/Applications/OpenFilm.app/Contents/Resources/runtime/ffmpeg/ffmpeg'), new Date('2026-12-15T02:06:00Z'));
+  put('Electron Helper_2026-12-13-052210_Mac.diag', diag('OpenFilm Helper', '/Users/USER/Desktop/*/OpenFilm Dev.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper', 'com.github.Electron.helper'), new Date('2026-12-13T05:22:10Z'));
+  put('ffmpeg_2026-12-14-120000_Mac.diag', diag('ffmpeg', '/opt/homebrew/*/ffmpeg'), new Date('2026-12-14T12:00:00Z'));
+  put('node_2026-12-14-120000_Mac.diag', diag('node', '/opt/homebrew/*/node'), new Date('2026-12-14T12:00:00Z'));
+  put('OpenFilm_2026-11-20-090000_Mac.diag', diag('OpenFilm', '/Applications/OpenFilm.app/Contents/MacOS/OpenFilm', 'dev.openfilm.desktop'), new Date('2026-11-20T09:00:00Z'));
+  put('OpenFilm-2026-12-15-033200.ips', '{"bundleID":"dev.openfilm.desktop"}\n', new Date('2026-12-15T03:32:00Z'));
+
+  const made = await exportDiagnostics({ report: 'r', folder: join(root, 'out'), home: join(root, 'home'), appLogs: null, crashes: null, usage, now });
+  assert.deepEqual(made.files.filter((f) => f.startsWith('usage/')), [
+    'usage/OpenFilm_2026-12-15-033200_Mac.diag', 'usage/ffmpeg_2026-12-15-020600_Mac.diag', 'usage/Electron Helper_2026-12-13-052210_Mac.diag',
+  ], "the app's, its ffmpeg's and OpenFilm Dev's helper's, newest first; not another ffmpeg's or node's, nor one older than two weeks, nor a crash");
+  const zip = zipText(made.path);
+  assert.match(zip, /8590\.11 MB of file backed memory dirtied/);
+  assert.match(zip, /pwrite \+ 8/);
 });

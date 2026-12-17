@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { filmHtml, readFilm } from '../../lib/film-doc.mjs';
 import { applyOps } from '../../server/ops.mjs';
 import type { Clip, Op } from './records.ts';
-import { missingStreams, otherStreams, streamOf, withStreams } from './clip-streams.ts';
+import { missingStreams, otherStreams, streamOf } from './clip-streams.ts';
 import { planAddStreams, planDetachAudio, type EditModel, type EditTrack } from './timeline-edit.ts';
 
 type Spec = [id: string, startS: number, endS: number];
@@ -33,20 +33,18 @@ test('a file\'s other sounds are its second on; one of one sound has none', () =
   assert.deepEqual(otherStreams(undefined), []);
 });
 
-test('a recording put on the timeline brings its other sounds, linked to it, on sound tracks with room over its time', () => {
+test('a recording\'s other sounds, asked for, come in linked to it, on sound tracks with room over its time', () => {
   const m = model(
-    { role: 'video', clips: [['a', 0, 4]] },
+    { role: 'video', clips: [['a', 0, 4], ['rec', 5, 15]] },
     { role: 'audio', clips: [['vo', 6, 8]] },
     { role: 'audio', clips: [['bed', 0, 30]] },
   );
-  const facts = (src: string) => (src === 'assets/rec.mp4' ? { sounds: 3, durationMs: 10_000 } : undefined);
-  /* dropped on the picture track after a, as a whole file (no #t=: its length is the file's) */
-  const drop: Op[] = [{ op: 'insert', clip: { src: 'assets/rec.mp4' }, at: 5, track: 0 }];
-  const made = withStreams(m, drop, facts);
-  assert.equal(made.added, 2);
-  const out = applied(filmOf(m), made.ops);
-  /* the video linked; its second sound on the first sound track free over 5–15 s (vo is in the way: a new one under
-     the sound tracks), its third under that */
+  const value = filmOf(m);
+  const video = value.tracks[0]!.clips[1]!;
+  Object.assign(video, { src: 'assets/rec.mp4', time: [2, 22], speed: 2 });
+  const out = applied(value, planAddStreams(m, [video], () => missingStreams(value.tracks, video, 3)));
+  /* the video linked; vo and bed are in the way over 5–15 s: its second sound on a new track under the sound tracks,
+     its third under that */
   assert.deepEqual(sounds(out), [
     [['a.mp4', 1, 0, null], ['assets/rec.mp4', 1, 5, 'rec']],
     [['vo.wav', 1, 6, null]],
@@ -54,29 +52,10 @@ test('a recording put on the timeline brings its other sounds, linked to it, on 
     [['assets/rec.mp4', 2, 5, 'rec']],
     [['assets/rec.mp4', 3, 5, 'rec']],
   ]);
-  assert.match(filmHtml(out as never), /<audio id="rec-2" src="assets\/rec\.mp4#track=2" at="5" data-link="rec"><\/audio>/);
   /* a part of it at another speed: the sounds play that part at that speed */
-  const part = withStreams(m, [{ op: 'insert', clip: { src: 'assets/rec.mp4', time: [2, 6], speed: 2 }, at: 10, track: 0 }], facts);
-  const parted = applied(filmOf(m), part.ops);
-  const second = parted.tracks.flatMap((t) => t.clips).find((c) => c.stream === 2)!;
-  assert.deepEqual([second.time, second.speed, second.at], [[2, 6], 2, 10]);
-  /* on a track the drop opens (at the top): the others' places counted after it */
-  const top = withStreams(m, [{ op: 'insert', clip: { src: 'assets/rec.mp4' }, at: 0, track: { insert: 0 } }], facts);
-  const opened = applied(filmOf(m), top.ops);
-  assert.deepEqual(opened.tracks.map((t) => t.clips.map((c) => `${c.src}${c.stream ? `#${c.stream}` : ''}`)),
-    [['assets/rec.mp4'], ['a.mp4'], ['vo.wav'], ['bed.wav'], ['assets/rec.mp4#2'], ['assets/rec.mp4#3']]);
-});
-
-test('a one-sound video, a sound file, and a recording whose length is not known yet come in as they always did', () => {
-  const m = model({ role: 'video', clips: [] });
-  const ops: Op[] = [
-    { op: 'insert', clip: { src: 'one.mp4' }, at: 0, track: 0 },
-    { op: 'insert', clip: { src: 'song.m4a' }, at: 0 },
-    { op: 'insert', clip: { src: 'rec.mp4' }, at: 0, track: 0 },
-  ];
-  const made = withStreams(m, ops, (src) => (src === 'one.mp4' ? { durationMs: 5000 } : src === 'song.m4a' ? { sounds: 2, durationMs: 5000 } : { sounds: 3 }));
-  assert.equal(made.added, 0);
-  assert.deepEqual(made.ops, ops);
+  const second = out.tracks.flatMap((t) => t.clips).find((c) => c.stream === 2)!;
+  assert.deepEqual([second.time, second.speed, second.at], [[2, 22], 2, 5]);
+  assert.match(filmHtml(out as never), /<audio id="rec-2" src="assets\/rec\.mp4#t=2,22&amp;track=2" at="5" speed="2" data-link="rec"><\/audio>/);
 });
 
 test('a video already on the timeline gets the sounds it has no clip of; detached, its own comes off with them', () => {

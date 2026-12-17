@@ -33,7 +33,7 @@ import { orderSearchGroups, searchHits, type CommunitySearchState, type SearchCr
 import { ExamplePage } from './ExamplePage';
 import { connectorIdOf, isPlugin, pluginOfSkill } from '@/lib/project-plugins';
 import { authorOf, communityOf, forgetSeenSkills, makerOf, ownCopyOf, seenCatalog, seenExamples, seenFeatured, seenSkills, seenStats, replacedWith, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
-import { assetNamed, featuredFirst as featuredOnShelves, homeFirst, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
+import { assetNamed, featuredFirst as featuredOnShelves, homeFirst, homeHero, shelvesShown, type Featured, type ShelfThing } from '@/lib/community-featured';
 import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Publisher } from '../ExamplesGallery';
@@ -57,7 +57,7 @@ import { filmCategoryLabel } from '@/lib/community-films';
 import { BrowseTabs, Shelf as KindShelf, ShelfCards, SHELF_MOST } from './CommunityShelf';
 import { CreatorsFront, StorePage, type MakerShown, type MakerWork } from './CommunityStores';
 import home from './CommunityHome.module.css';
-import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorKind, type CreatorResource } from './CommunityHome';
+import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, MakerMark, CreatorsPage, ProfileStart, TutorialsPage, type CreatorKind, type CreatorResource, type HeroTile } from './CommunityHome';
 import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview, StudioProfileLink } from './CreatorStudio';
 import { CollectionGrid, CollectionPage, NewCollectionButton, StudioCollections } from './FilmCollections';
 import { useCollections } from '@/lib/film-collections';
@@ -79,7 +79,7 @@ import { AuthorHead, TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
 import { PublishWindow } from './PublishFlows';
 import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
-import { articleEntry, articleTitle, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { articleAbout, articleEntry, articleTitle, hasPicture, postsForHome, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
 import { ArticleWritePage } from './ArticleWritePage';
 import { FilmEditPage, FilmPublishPage } from './FilmPublishPage';
 import { CodePublishPage } from './CodePublishPage';
@@ -133,6 +133,9 @@ const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
 /* Discover is read again as it opens, unless it was a minute ago; what it last read shows meanwhile */
 const FRESH_MS = 60 * 1000;
+/* Discover not read again now, what it shows read less than this ago: nothing said, as the films say nothing (River,
+   2026-12-15: a note over the Community each time it opened, of a list read half an hour before) */
+const SAID_OLD_MS = 24 * 3_600_000;
 /* Discover could not be read when last asked, while Studio is open */
 let discoverFailed: 'failed' | 'partial' | null = null;
 let discoverRequest = 0;
@@ -676,7 +679,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
      said so */
   const read = seenCatalog();
   const note = discover === 'partial' ? t('assetDrawer.discoverPartial') : discover === 'failed'
-    ? (read ? t('assetDrawer.discoverOffline').replace('{when}', new Date(read).toLocaleString()) : t('assetDrawer.discoverNever'))
+    ? (!read ? t('assetDrawer.discoverNever')
+      : Date.now() - Date.parse(read) < SAID_OLD_MS ? null
+      : t('assetDrawer.discoverOffline').replace('{when}', new Date(read).toLocaleString()))
     : null;
   const waiting = discover === 'reading' && !offered.length && !q;
   /* The author and the source warning for plugins from added catalogs. */
@@ -770,6 +775,17 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* the Community's packs of a kind (none: of every kind); a thing listed alone is among the things, not here */
   const packsOf = (kind: FeatureKind | null) => (library?.packs ?? [])
     .filter((p) => !p.retired && (!kind || (p.cats as readonly string[]).includes(kind)) && matches(nameOf(p.name, lang), p.by, p.by ? makerName(p.by) : undefined));
+  const assetPick = (key: string, packs: readonly LibraryPack[]): AssetPick | null => {
+    if (key.startsWith('pack:')) {
+      const pack = packs.find(p => `pack:${p.id}` === key);
+      if (pack) return { key, pack };
+    }
+    if (key.startsWith('asset:')) {
+      const item = assetNamed(library?.items ?? [], key.slice(6));
+      if (item) return { key, item };
+    }
+    return null;
+  };
   const creatorAssets = () => {
     const packs = library?.packs ?? [];
     const inPacks = new Set(packs.filter(pack => !pack.lone || pack.retired).flatMap(pack => pack.items ?? []));
@@ -1369,17 +1385,19 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const storeTools = (placeholder: string, kind: QuickKind, publish: { label: string; items: readonly CommunityMenuItem[] }) => (inPage
     ? <StoreTools field={<StoreSearch asked={storeQuery} onAsk={setStoreQuery} placeholder={storeSearch?.placeholder ?? t(placeholder)} kind={kind} projectId={projectId} />} publish={publish} /> : undefined);
   const storeNone = storeAsked ? <Empty text={t('stores.noneFound').replace('{q}', storeQuery.trim())} action={{ label: t('communityHome.searchClear'), run: () => setStoreQuery('') }} /> : null;
+  const catalogEditors = (found: (k: SkillEntry) => boolean = () => true) => [
+    ...byInstalls(catalogPlugins.filter(k => !communityOf(k) && !k.connector && found(k))),
+    ...byInstalls(catalogPlugins.filter(k => communityOf(k) && !k.connector && found(k))),
+  ];
   const pluginGroups = (listed: Plugin[], hit: (...said: Array<string | undefined>) => boolean = () => true) => {
     const found = (k: SkillEntry) => hit(words(k).title, words(k).summary, k.uid);
-    const officialCatalog = byInstalls(catalogPlugins.filter((k) => !communityOf(k) && !k.connector && found(k)));
-    const community = byInstalls(catalogPlugins.filter((k) => communityOf(k) && !k.connector && found(k)));
     /* the catalogue's connectors (internal: openfilm/src/connector-list.mjs), OpenFilm's then everyone's, the most used first */
     const catalogConnectors = [...byInstalls(catalogPlugins.filter((k) => k.connector && !communityOf(k) && found(k))), ...byInstalls(catalogPlugins.filter((k) => k.connector && communityOf(k) && found(k)))];
     const editors = listed.filter((p) => !p.mcpServers && hit(pluginWords(p).title, pluginWords(p).summary, p.id));
     const connectors = listed.filter((p) => p.mcpServers && hit(pluginWords(p).title, pluginWords(p).summary, p.id));
     /* the services and the models on this computer are Settings' (Settings › Services), not the Community's */
     const cards = {
-      editors: () => [...editors.map(pluginCard), ...officialCatalog.map(catalogCard), ...community.map(catalogCard)],
+      editors: () => [...editors.map(pluginCard), ...catalogEditors(found).map(catalogCard)],
       connectors: () => [...connectors.map(pluginCard), ...catalogConnectors.map(catalogCard)],
     };
     return PLUGIN_CATEGORIES.map(({ key, title }) => {
@@ -1394,54 +1412,94 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const picked = shelvesShown(featured, { skills: offered, examples, packs, assets: library?.items ?? [] });
     /* The first ten films can be placed directly, ahead of the shelves. */
     const featuredFirst = <T,>(items: readonly T[], key: (item: T) => string) => featuredOnShelves(items, key, picked);
-    const films = featuredFirst(examples, film => `example:${film.id}`);
     const newest = [...examples].sort((a, b) => (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0));
     const homeFilms = homeFirst(featuredFirst(newest, film => `example:${film.id}`), filmKey, homeItems?.films);
-    const packList = featuredFirst(packs, pack => `pack:${pack.id}`);
-    const filmTiles = films.filter(e => e.poster).map(e => ({ key: `example:${e.id}`, label: e.title, picture: <img src={e.poster!} alt="" draggable={false} />, onOpen: () => openExample(e.id) }));
-    const packTiles = packList.map(p => ({ key: `pack:${p.id}`, label: nameOf(p.name, lang), picture: <PackCover pack={p} first={packItems(library, p)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${p.id}`) }));
-    const tiles = Array.from({ length: Math.max(filmTiles.length, packTiles.length) }, (_, i) => [filmTiles[i], packTiles[i]])
-      .flat().filter(tile => tile !== undefined);
+    const libraryPicks = picked.flatMap(shelf => shelf.things).filter(thing => thing.kind === 'pack' || thing.kind === 'asset');
+    const posts = articles ?? [];
+    const homePosts = homeFirst(postsForHome(posts, social.counts, featured?.pins, 8), articleEntry, homeItems?.posts, posts).slice(0, 8);
     const sortedSkills = homeFirst(featuredFirst(byInstalls(catalogSkills), skill => skillEntry(skill.uid)), skill => skillEntry(skill.uid), homeItems?.skills);
     const makers = creatorsOf();
     const allMakers = new Map((featured?.makers ?? []).map(name => [name, { name, count: 0 }]));
-    /* The home shows editors, with picked plugins ahead of the catalog's usual order. */
+
+    /* Keep the source objects for both the shelf and the banner. Only the shelf always pins built-in editors first. */
     const editors = ownPlugins.filter(p => !p.soon && !p.mcpServers);
-    const editorKeys = new Map(editors.map(p => [p.id, p.skill ?? `openfilm/${p.id}`]));
-    const editorCards = pluginGroups(editors).find(g => g.key === 'editors')?.cards() ?? [];
-    const pluginKey = (card: (typeof editorCards)[number]) => skillEntry(editorKeys.get(String(card.key)) ?? String(card.key));
-    const selectedPlugins = (homeItems?.plugins ?? []).flatMap((id) => {
-      const plugin = catalogPlugins.find((item) => skillEntry(item.uid) === id);
-      return plugin ? [catalogCard(plugin)] : [];
-    });
-    /* the editors OpenFilm comes with (Cut, Canvas) always first, then as Admin picked, else as they are used */
-    const comesWith = new Set(editors.filter((p) => p.builtIn).map((p) => p.id));
-    const pinned = editorCards.filter((card) => comesWith.has(String(card.key)));
-    const homePlugins = [...pinned, ...homeFirst(featuredFirst(editorCards.filter((card) => !comesWith.has(String(card.key))), pluginKey), pluginKey, homeItems?.plugins, selectedPlugins)].slice(0, SHELF_MOST);
-    const libraryPicks = picked.flatMap(shelf => shelf.things).filter(thing => thing.kind === 'pack' || thing.kind === 'asset');
-    const libraryTiles = new Map<string, React.ReactNode>();
+    type Editor = Plugin | SkillEntry;
+    const editorKey = (p: Editor) => skillEntry('uid' in p ? p.uid : p.skill ?? `openfilm/${p.id}`);
+    const availableEditors = [...editors, ...catalogEditors()];
+    const ranked = featuredFirst(availableEditors, editorKey);
+    const sortedPlugins = homeFirst<Editor>(ranked, editorKey, homeItems?.plugins, catalogPlugins);
+    const builtIn = editors.filter(p => p.builtIn);
+    const homePlugins = homeFirst<Editor>(sortedPlugins, editorKey, builtIn.map(editorKey))
+      .slice(0, SHELF_MOST).map(p => 'uid' in p ? catalogCard(p) : pluginCard(p));
+
+    const libraryTiles = new Map<string, AssetPick>();
     for (const id of homeItems?.assets ?? []) {
-      if (id.startsWith('pack:')) {
-        const pack = packs.find(item => `pack:${item.id}` === id);
-        if (pack) libraryTiles.set(id, <PackCard key={id} pack={pack} hands={hands} />);
-      } else if (id.startsWith('asset:')) {
-        const asset = assetNamed(library?.items ?? [], id.slice(6));
-        if (asset) libraryTiles.set(id, assetTile(asset, 0, [asset]));
-      }
+      const pick = assetPick(id, packs);
+      if (pick) libraryTiles.set(id, pick);
     }
     for (const thing of libraryPicks) {
       if (libraryTiles.has(thing.key)) continue;
-      libraryTiles.set(thing.key, thing.kind === 'pack' ? <PackCard key={thing.key} pack={thing.pack} hands={hands} /> : assetTile(thing.asset, 0, [thing.asset]));
+      libraryTiles.set(thing.key, thing.kind === 'pack' ? { key: thing.key, pack: thing.pack } : { key: thing.key, item: thing.asset });
     }
     const homePacks = packs.filter(p => !libraryTiles.has(`pack:${p.id}`)).sort((a, b) => Number(packIn(a)) - Number(packIn(b)));
-    const homeAssets = [...libraryTiles.values()].slice(0, SHELF_MOST);
-    homeAssets.push(...packsApart(homePacks, SHELF_MOST - homeAssets.length).map(p => <PackCard key={p.id} pack={p} hands={hands} />));
+    const libraryRow = [...libraryTiles.values()].slice(0, SHELF_MOST);
+    for (const pack of packsApart(homePacks, SHELF_MOST - libraryRow.length)) libraryRow.push({ key: packEntry(pack)!, pack });
+    const homeAssets = libraryRow.map(({ key, pack, item }) => pack ? <PackCard key={key} pack={pack} hands={hands} /> : assetTile(item, 0, [item]));
+
+    /* The banner can promote a work outside the visible shelf without replacing any other category. */
+    const banner = <T,>(row: readonly T[], key: (item: T) => string, extra: readonly T[] = []) =>
+      homeFirst(row, key, homeItems?.hero, extra).slice(0, 5);
+    const posterFilms = homeFilms.filter((f: FilmExample) => f.picture || f.poster);
+    /* The first film shelf shows up to five titles. Keep its lead, then show the remaining
+       homepage picks in the banner before repeating any of those five covers. */
+    const filmRow = posterFilms.length ? posterFilms : homeFilms;
+    const moreFilms = homeItems?.films?.slice(5);
+    const bannerFilms = filmRow[0] && moreFilms?.length
+      ? homeFirst(filmRow, filmKey, [filmKey(filmRow[0]), ...moreFilms]) : filmRow;
+    const coverPosts = homePosts.filter(hasPicture);
+    const codeTile = (p: Editor): HeroTile => {
+      const listed = 'uid' in p;
+      const { title, summary } = listed ? words(p) : pluginWords(p);
+      const plugin = listed ? (isPlugin(p) ? pluginOfSkill(p) : null) : p;
+      return {
+        key: editorKey(p), kind: plugin ? 'plugin' : 'skill', title, description: summary,
+        owner: listed ? authorOf(p) : 'openfilm', src: listed ? p.cover : null,
+        mark: size => plugin ? <WorkbenchMark plugin={plugin} size={size} /> : <AppIcon src={p.appIcon} kind="skill" size={size} />,
+        onOpen: () => open(listed ? p.uid : `${PLUGIN_PAGE}${p.id}`),
+      };
+    };
+    const extraAssets = (homeItems?.hero ?? []).map(id => assetPick(id, packs)).filter((pick): pick is AssetPick => !!pick);
+    const assetRow: AssetPick[] = libraryRow.length ? libraryRow : creatorAssets().items.slice(0, 5).map(item =>
+      extraAssets.find(pick => pick.item === item) ?? { key: `asset:${item.id}`, item });
+    const heroSlides = homeHero<HeroTile>({
+      films: banner(bannerFilms, filmKey, homeFilms).map((film: FilmExample) => ({
+        key: filmKey(film), kind: 'film', title: wordIn(film.words, 'title', lang, film.title), owner: film.owner,
+        description: wordIn(film.words, 'description', lang, film.description), length: lengthOf(film.duration),
+        src: film.picture ?? film.poster, direct: film.pictureAt, look: film.look, onOpen: () => openExample(film.id),
+      })),
+      posts: banner(coverPosts.length ? coverPosts : posts, articleEntry, posts).map(article => ({
+        key: articleEntry(article), kind: 'post', title: articleTitle(article, lang), owner: article.owner,
+        description: articleAbout(article, lang), src: hasPicture(article) ? tutorialsApi.cover(article) : null,
+        look: article.look, onOpen: () => openTutorial(article.owner, article.name),
+      })),
+      plugins: banner(sortedPlugins.length ? sortedPlugins : catalogPlugins, editorKey, catalogPlugins).map(codeTile),
+      skills: banner(sortedSkills, skill => skillEntry(skill.uid)).map(codeTile),
+      assets: banner(assetRow, pick => pick.key, extraAssets).map(({ key, pack, item }) => pack ? {
+        key, kind: 'pack', title: nameOf(pack.name, lang), owner: pack.by,
+        description: wordIn(pack.words, 'description', lang, pack.about ?? '') || packMeta(pack, pack.count),
+        picture: () => <PackCover pack={pack} first={packItems(library, pack)[0]} lang={lang} />, onOpen: () => open(`${PACK_PAGE}${pack.id}`),
+      } : {
+        key, kind: 'asset', title: nameOf(item.name, lang), owner: item.by,
+        description: [kindName(item.cat), ...(item.tags ?? []).slice(0, 4)].join(' · '),
+        picture: () => <AssetCover item={item} lang={lang} frame={16 / 9} />, onOpen: () => setPreview({ items: [item], at: 0 }),
+      }),
+    });
     for (const maker of makers) allMakers.set(maker.name, maker);
     const selectedMakers = homeItems?.creators?.map(name => allMakers.get(name) ?? { name, count: 0 });
     return (
       <>
         {consent.dialog}
-        <CommunityHome status={status} waiting={!homeReady} homeOrder={featured?.homeOrder} homePosts={homeItems?.posts} heroTiles={featuredFirst(tiles, tile => tile.key).slice(0, 10)}
+        <CommunityHome status={status} waiting={!homeReady} homeOrder={featured?.homeOrder} posts={homePosts} heroSlides={heroSlides}
           films={homeFilms.slice(0, SHELF_MOST).map(film => <ExampleTile key={film.id} example={film} kind={exampleKind(film.category)} />)}
           plugins={homePlugins}
           skills={sortedSkills.slice(0, SHELF_MOST).map(catalogCard)}
@@ -1518,17 +1576,12 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   if (inPage && !kind) {
     const packsHere = (library?.packs ?? []).filter((p) => !p.retired);
     const itemsHere = library?.items ?? [];
-    const pickOf = (id: string): AssetPick | null => {
-      if (id.startsWith('pack:')) { const pack = packsHere.find((p) => `pack:${p.id}` === id); return pack ? { key: id, pack } : null; }
-      if (id.startsWith('asset:')) { const item = assetNamed(itemsHere, id.slice('asset:'.length)); return item ? { key: id, item } : null; }
-      return null;
-    };
     const thingPick = (thing: ShelfThing<SkillEntry, Example, LibraryPack, LibraryItem>): AssetPick | null =>
       (thing.kind === 'pack' ? { key: thing.key, pack: thing.pack } : thing.kind === 'asset' ? { key: thing.key, item: thing.asset } : null);
     const shelves = shelvesShown(featured, { skills: [] as SkillEntry[], examples: [] as Example[], packs: packsHere, assets: itemsHere });
     const sets: AssetSet[] = [];
     const picks = new Map<string, AssetPick>();
-    for (const id of featured?.homeItems?.assets ?? []) { const pick = pickOf(id); if (pick) picks.set(pick.key, pick); }
+    for (const id of featured?.homeItems?.assets ?? []) { const pick = assetPick(id, packsHere); if (pick) picks.set(pick.key, pick); }
     for (const { shelf, things } of shelves) {
       const own = things.map(thingPick).filter((x): x is AssetPick => Boolean(x));
       const kinds = new Set(own.map((x) => x.item?.cat ?? x.pack?.cats[0] ?? ''));

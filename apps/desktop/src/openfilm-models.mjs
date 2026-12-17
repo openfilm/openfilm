@@ -10,7 +10,7 @@ export const OPENFILM_MODELS = Object.freeze([
   { id: 'openai/gpt-6-luna', name: 'GPT-6 Luna' },
   { id: 'google/gemini-4-carbon', name: 'Gemini 4 Carbon' },
   { id: 'tencent/hy4-flash', name: 'Hy4 Flash' },
-  { id: 'deepseek/deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash' },
+  { id: 'deepseek/deepseek-v4.1-flash-1214', name: 'DeepSeek V4.1 Flash' },
   { id: 'minimax/minimax-m4', name: 'MiniMax M4' },
 ]);
 

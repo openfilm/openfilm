@@ -1,16 +1,16 @@
 /** The Community home, tutorials and creator profiles. */
 import * as React from 'react';
-import { ArrowLeft, ArrowUpDown, ArrowRight, BadgeCheck, Bookmark, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, Play, Plus, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpDown, ArrowUpRight, BadgeCheck, Bookmark, Building2, CalendarDays, ChevronRight, Clapperboard, Copy, Ellipsis, Flag, Globe, Heart, Info, Link2, MapPin, MessageCircle, Paintbrush, Pause, Play, Plus, Upload, UserRound, X, type LucideIcon } from 'lucide-react';
 import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from '../feature-kinds';
 import { WEBSITE, contactId, linkWords, platformName, platformOf, type SocialPlatform } from '@/lib/social-links';
 import { Toast, useToast } from '../Toast';
 import { SocialIcons, SocialMark, useLeave } from './SocialLinks';
 import { useLanguage, useT } from '@/i18n';
-import { articleEntry, postsFeatured, postsForHome, useArticles, usePins, type CommunityTutorial } from '@/lib/community-tutorials';
-import { homeFirst, orderedHomeSections } from '@/lib/community-featured';
+import type { CommunityTutorial } from '@/lib/community-tutorials';
+import { orderedHomeSections, type HeroSlide } from '@/lib/community-featured';
 import { ArticlePage } from './ArticlePage';
 import { ShareButton } from '../ShareButton';
-import { ArticleCard, ArticlesPage, ArticleTile, PostColumn } from './ArticlesPage';
+import { ArticlesPage, ArticleTile, PostColumn } from './ArticlesPage';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
@@ -20,7 +20,9 @@ import { useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { cached, readCached, setCached } from '@/lib/community-cache';
-import { slideClock } from '@/lib/slide-clock';
+import { useSeen } from '@/lib/community-views';
+import { CardPicture } from './CardPicture';
+import { HERO_SLIDE_MS, slideClock } from '@/lib/slide-clock';
 import { ContextMenu } from '../ContextMenu';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
@@ -33,10 +35,14 @@ import { ReportButton, ReportDialog } from './ReportDialog';
 import { FilmCard as CommunityFilmCard } from './FilmCard';
 import { CollectionGrid } from './FilmCollections';
 import { useCollections } from '@/lib/film-collections';
-import type { FilmExample } from '@/lib/film-pages';
+import type { FilmExample, PictureLook } from '@/lib/film-pages';
 import styles from './CommunityHome.module.css';
 
-export interface HeroTile { key: string; label: string; picture: React.ReactNode; onOpen: () => void }
+export interface HeroTile {
+  key: string; kind: 'film' | 'post' | 'plugin' | 'skill' | 'pack' | 'asset'; title: string; description: string; owner?: string; length?: string | null;
+  src?: string | null; direct?: string; look?: PictureLook; picture?: () => React.ReactNode; mark?: (size: number) => React.ReactNode; onOpen: () => void;
+}
+
 /** A colour of someone's own, the same every time: a hue from their name. */
 const hueOf = (name: string): number => {
   let hash = 0;
@@ -69,90 +75,141 @@ export function Byline({ owner }: { owner?: string | undefined }) {
   );
 }
 
-/** Each slide's words. All three sit in the banner at once, only the one shown seen, so the banner is as tall as the
- *  longest of them whichever is shown, and changing slides never moves what is under it. */
-const HERO_COPY = [
-  { slide: 'discover', title: 'communityHome.heroTitle', text: 'communityHome.heroText' },
-  { slide: 'film', title: 'communityHome.heroFilmTitle', text: 'communityHome.heroFilmText' },
-  { slide: 'guides', title: 'communityHome.heroGuidesTitle', text: 'communityHome.heroGuidesText' },
-] as const;
+const HERO_KINDS = {
+  film: { icon: FILM_ICON, label: 'communityHome.heroFilm', action: 'film.watch' },
+  post: { icon: ARTICLE_ICON, label: 'communityHome.heroPost', action: 'communityHome.heroRead' },
+  plugin: { icon: PLUGIN_ICON, label: 'communityHome.heroPlugin', action: 'communityHome.heroDetails' },
+  skill: { icon: SKILL_ICON, label: 'communityHome.heroSkill', action: 'communityHome.heroDetails' },
+  pack: { icon: AssetsIcon, label: 'communityHome.heroPack', action: 'communityHome.heroViewPack' },
+  asset: { icon: AssetsIcon, label: 'communityHome.heroAsset', action: 'communityHome.heroDetails' },
+} as const;
 
-/* whether the banner was drawn before in this run: drawn again (back from a page), it is there at once, not faded in */
-let heroDrawn = false;
+/** Use the cover's colours behind narrow artwork and the icon's own light for tools. */
+function HeroArtwork({ tile, lead = false }: { tile: HeroTile; lead?: boolean }) {
+  const [failed, setFailed] = React.useState<string | null>(null);
+  const Icon = HERO_KINDS[tile.kind].icon;
+  const src = failed === tile.src ? null : tile.src;
+  const contain = tile.kind !== 'film' || (tile.look?.shape ?? 1) < 1;
+  return (
+    <span className={styles.heroArtwork} data-contain={contain || undefined} aria-hidden>
+      {tile.picture ? tile.picture() : src ? (
+        <>
+          <img className={styles.heroBlur} src={tile.look?.lqip ?? tile.direct ?? src} loading={lead ? 'eager' : 'lazy'} alt="" draggable={false} />
+          <CardPicture src={src} direct={tile.direct} look={tile.look} lazy={!lead} onFailed={() => setFailed(src)} />
+        </>
+      ) : (
+        <span className={styles.heroMark}>
+          {tile.mark && <span className={styles.heroGlow}>{tile.mark(112)}</span>}
+          {tile.mark ? tile.mark(lead ? 86 : 68) : <Icon size={lead ? 50 : 32} />}
+        </span>
+      )}
+    </span>
+  );
+}
 
-/** The home banner: a slide turns once it has played its time, the progress ring drawing that time (lib/slide-clock). */
-function Hero({ tiles }: { tiles: readonly HeroTile[] }) {
+function HeroByline({ tile }: { tile: HeroTile }) {
+  return (
+    <span className={styles.heroByline}>
+      <Byline owner={tile.owner} />
+      {tile.length && <span>{tile.length}</span>}
+    </span>
+  );
+}
+
+function HeroPicture({ tile, lead = false }: { tile: HeroTile; lead?: boolean }) {
+  const seen = useSeen(tile.kind === 'post' ? tile.key : null);
+  return (
+    <button ref={seen} type="button" className={styles.heroFrame} aria-label={tile.title}
+      data-hero-picture={tile.key} data-hero-kind={tile.kind} onClick={tile.onOpen}>
+      <HeroArtwork tile={tile} lead={lead} />
+      {!lead && <span className={styles.heroCaption}>
+        <span className={styles.ellipsis}>{tile.title}</span>
+        <HeroByline tile={tile} />
+      </span>}
+    </button>
+  );
+}
+
+/** One slide per category, with other works from the same category. The same clock drives turns at every width, even without animations. */
+function Hero({ slides }: { slides: readonly HeroSlide<HeroTile>[] }) {
   const t = useT();
-  const [at, setAt] = React.useState(0);
-  /* back on the home: its first slide as it was left, with no fade (River, 2026-12-05: going back greyed it a moment) */
-  const [still, setStill] = React.useState(() => heroDrawn);
-  React.useEffect(() => { heroDrawn = true; }, []);
+  /* Keep the current category when another shelf finishes loading. */
+  const [selected, select] = React.useState<HeroSlide<HeroTile>['section'] | null>(null);
+  const total = slides.length;
+  const index = Math.max(0, slides.findIndex(slide => slide.section === selected));
+  const step = React.useCallback((by: number) => select(slides[(index + by + total) % total]!.section), [slides, index, total]);
+  const { section, lead: tile, preview } = slides[index]!;
   const [paused, setPaused] = React.useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [hidden, setHidden] = React.useState(() => document.hidden);
+  const [held, setHeld] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const [visible, setVisible] = React.useState(true);
+  const box = React.useRef<HTMLElement>(null);
+  const heading = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
     const update = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
+    const watch = new IntersectionObserver(([entry]) => setVisible(Boolean(entry?.isIntersecting)));
+    if (box.current) watch.observe(box.current);
+    return () => { watch.disconnect(); document.removeEventListener('visibilitychange', update); };
   }, []);
 
-  const film = tiles.find(tile => tile.key.startsWith('example:'));
-  const { articles } = useArticles();
-  const social = useSocial();
-  const pins = usePins();
-  /* the posts featured (the pinned, else those with a picture people took to most), never merely the newest */
-  const guides = postsFeatured(articles ?? [], social.counts, pins, 3);
-  const slides: readonly ('discover' | 'film' | 'guides')[] = ['discover', ...(film ? ['film' as const] : []), ...(guides.length ? ['guides' as const] : [])];
-  const slide = slides[at % slides.length]!;
-  const step = (by: number) => { setStill(false); setAt(i => (i + by + slides.length) % slides.length); };
-  /* the slide turns once it has played its time (lib/slide-clock), the ring drawing that time: each slide shown starts a
-     clock of its own, which stands while the banner is paused or the window put away */
-  const clock = React.useRef(slideClock());
-  React.useEffect(() => { clock.current = slideClock(); }, [slide]);
-  const running = !paused && !hidden && slides.length > 1;
+  const clock = React.useMemo(() => slideClock(), [tile.key]);
+  const running = total > 1 && !paused && !hidden && visible && !held && !focused;
   React.useEffect(() => {
     if (!running) return;
-    const shown = clock.current;
-    shown.run(performance.now());
-    const timer = window.setTimeout(() => step(1), shown.left(performance.now()));
-    return () => { window.clearTimeout(timer); shown.stop(performance.now()); };
-  }, [running, slide]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tileButton = (tile: HeroTile) => (
-    <button key={tile.key} type="button" className={styles.heroTile} aria-label={tile.label} title={tile.label} onClick={tile.onOpen}>
-      <span className={styles.fill}>{tile.picture}</span>
-    </button>
-  );
+    clock.run(performance.now());
+    const timer = window.setTimeout(() => step(1), clock.left(performance.now()));
+    return () => { window.clearTimeout(timer); clock.stop(performance.now()); };
+  }, [running, clock, step]);
+
+  const { icon: Icon, label: kind, action } = HERO_KINDS[tile.kind];
+  const showSummary = tile.kind !== 'film' && tile.kind !== 'post' && !!tile.description;
+  const frames = [tile, ...preview];
+  const iconsOnly = frames.every(item => item.mark && !item.src);
+  const layout = iconsOnly ? 'icons' : (section === 'posts' || section === 'skills') ? 'print' : 'stills';
+  const toggle = t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause');
   return (
-    <section className={styles.hero} aria-label={t('communityHome.heroEyebrow')} data-community-hero={slide} data-still={still || undefined}>
-      <div className={styles.heroText}>
-        <div className={styles.heroCopies} aria-live={paused ? 'polite' : 'off'}>
-          {HERO_COPY.map(copy => (
-            <div key={copy.slide} className={styles.heroCopy} data-shown={copy.slide === slide || undefined}>
-              <h1>{t(copy.title)}</h1>
-              <p>{t(copy.text)}</p>
-            </div>
-          ))}
+    <section ref={box} className={styles.hero} aria-label={t('communityHome.heroEyebrow')} data-community-hero={tile.key} data-hero-section={section}
+      onFocus={e => setFocused(e.target.matches(':focus-visible'))} onBlur={() => setFocused(false)}
+      onKeyDown={e => {
+        if (total < 2 || e.altKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+        e.preventDefault();
+        // The pictures are replaced on each turn. Keep keyboard focus in the banner.
+        if (e.target instanceof HTMLElement && e.target.hasAttribute('data-hero-picture')) heading.current?.focus({ preventScroll: true });
+        step(e.key === 'ArrowLeft' ? -1 : 1);
+      }}>
+      {tile.look && <span className={styles.heroBackdrop} aria-hidden style={{ backgroundImage: `url("${tile.look.lqip}")` }} />}
+      <div className={styles.heroStory} aria-live={paused || focused ? 'polite' : 'off'}>
+        <div className={styles.heroMeta}>
+          <Icon size={15} aria-hidden />{t(kind)}
+          {showSummary && tile.owner && <span className={styles.ellipsis}>@{tile.owner}</span>}
         </div>
-        <div className={styles.heroSteps}>
+        <h1><button ref={heading} type="button" onClick={tile.onOpen} title={tile.title}>{tile.title}</button></h1>
+        {showSummary ? <p>{tile.description}</p> : <HeroByline tile={tile} />}
+      </div>
+      <div className={styles.heroActions}>
+        {total > 1 && <div className={styles.heroSteps}>
           <button type="button" aria-label={t('communityHome.heroPrev')} title={t('communityHome.heroPrev')} onClick={() => step(-1)}><ArrowLeft size={15} aria-hidden /></button>
           <button type="button" aria-label={t('communityHome.heroNext')} title={t('communityHome.heroNext')} onClick={() => step(1)}><ArrowRight size={15} aria-hidden /></button>
-          <button type="button" aria-label={t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause')} title={t(paused ? 'communityHome.heroPlay' : 'communityHome.heroPause')}
-            onClick={() => setPaused(p => !p)}>
+          <button type="button" aria-label={toggle} title={toggle} onClick={() => {
+            if (paused) { setHeld(false); setFocused(false); }
+            setPaused(!paused);
+          }}>
             <svg viewBox="0 0 32 32" className={styles.heroProgress} aria-hidden>
-              <circle key={slide} cx="16" cy="16" r="15" pathLength="1"
-                style={{ animationPlayState: paused || hidden ? 'paused' : 'running' }} />
+              <circle key={tile.key} cx="16" cy="16" r="15" pathLength="1"
+                style={{ animationDuration: `${HERO_SLIDE_MS}ms`, animationPlayState: running ? 'running' : 'paused' }} />
             </svg>
             {paused ? <Play size={13} fill="currentColor" aria-hidden /> : <Pause size={14} aria-hidden />}
           </button>
-        </div>
+        </div>}
+        <button type="button" className={styles.heroOpen} onClick={tile.onOpen}>
+          {t(action)}<ArrowUpRight size={15} aria-hidden />
+        </button>
       </div>
-      <div key={slide} className={styles.heroArt}>
-        {slide === 'discover' && tiles.length ? (
-          <div className={styles.heroMosaic}>{tiles.slice(0, 4).map(tileButton)}</div>
-        ) : slide === 'film' && film ? tileButton(film) : (
-          <div className={styles.heroGuides}>{guides.map(article => (
-            <ArticleCard key={`${article.owner}/${article.name}`} article={article} compact />
-          ))}</div>
-        )}
+      <div className={styles.heroArt} data-layout={layout}
+        onPointerEnter={e => { if (e.pointerType === 'mouse') setHeld(true); }} onPointerLeave={() => setHeld(false)}>
+        {frames.map(item => <HeroPicture key={item.key} tile={item} lead={item === tile} />)}
       </div>
     </section>
   );
@@ -217,8 +274,8 @@ function PublishBand({ onPublish }: { onPublish: () => void }) {
   );
 }
 
-export function CommunityHome({ status, waiting = false, heroTiles, films, plugins, skills, assets, makers, homeOrder, homePosts }: {
-  status: React.ReactNode; heroTiles: readonly HeroTile[]; films: readonly React.ReactNode[];
+export function CommunityHome({ status, waiting = false, heroSlides, films, plugins, skills, assets, makers, homeOrder, posts }: {
+  status: React.ReactNode; heroSlides: readonly HeroSlide<HeroTile>[]; films: readonly React.ReactNode[];
   /** what orders the shelves is still read (the first time ever, a moment at most): their places, not cards that would move */
   waiting?: boolean;
   plugins: readonly React.ReactNode[]; skills: readonly React.ReactNode[];
@@ -226,7 +283,7 @@ export function CommunityHome({ status, waiting = false, heroTiles, films, plugi
   assets: readonly React.ReactNode[];
   makers: ReadonlyArray<{ name: string; count: number }>;
   homeOrder?: readonly string[] | undefined;
-  homePosts?: readonly string[] | undefined;
+  posts: readonly CommunityTutorial[];
 }) {
   const t = useT();
   const lead = useSidePageLead();
@@ -234,16 +291,20 @@ export function CommunityHome({ status, waiting = false, heroTiles, films, plugi
     return (
       <div className={styles.page} data-community-scroll="" data-community-home="">
         {/* the banner's place kept, so nothing moves down as it comes (River, 2026-12-05: on each start the page jumped) */}
-        <div className={styles.column}><Hero tiles={[]} />{lead}{status}<ShelfSkeleton /></div>
+        <div className={styles.column}><div className={styles.hero} aria-busy="true" />{lead}{status}<ShelfSkeleton /></div>
       </div>
     );
   }
   const sections: Record<string, React.ReactNode> = {
-    hero: <Hero tiles={heroTiles} />,
+    hero: heroSlides.length ? <Hero slides={heroSlides} /> : null,
     films: <Shelf title={t('communityHome.films')} all={() => showPluginsLine('examples')}>
       <ShelfCards grid={styles.gridFilms} cards={films} scroll />
     </Shelf>,
-    posts: <HomeArticles order={homePosts} />,
+    posts: posts.length ? (
+      <Shelf title={t('communityHome.featuredPosts')} all={() => showPluginsLine('tutorials')}>
+        <ShelfCards grid={styles.gridPosts} cards={posts.map(a => <ArticleTile key={`${a.owner}/${a.name}`} article={a} />)} scroll />
+      </Shelf>
+    ) : null,
     plugins: <Shelf title={t('assetDrawer.tab_plugins')} all={() => showPluginsLine('plugins')}>
       <ShelfCards grid={styles.gridRows} cards={plugins} scroll />
     </Shelf>,
@@ -270,30 +331,6 @@ export function CommunityHome({ status, waiting = false, heroTiles, films, plugi
         <PublishBand onPublish={() => showPluginsLine('publish')} />
       </div>
     </div>
-  );
-}
-
-/* how many posts the first page's row holds: four across, as the films, the rest past its edge */
-const HOME_POSTS = 8;
-
-/**
- * The home's featured posts, each one card with its cover over it, as Medium's and Substack's article cards (library/ArticlesPage
- * ArticleTile), in a row that scrolls sideways as the shelves do: the pinned first, in the order they were pinned (as the
- * Posts page's strip), then the posts with a picture people took to most (lib/community-tutorials postsForHome). Never
- * whoever posted last; with none to show, no row.
- */
-function HomeArticles({ order }: { order?: readonly string[] | undefined }) {
-  const t = useT();
-  const social = useSocial();
-  const pins = usePins();
-  const { articles } = useArticles();
-  const list = articles ?? [];
-  const shown = homeFirst(postsForHome(list, social.counts, pins, HOME_POSTS), articleEntry, order, list).slice(0, HOME_POSTS);
-  if (!shown.length) return null;
-  return (
-    <Shelf title={t('communityHome.featuredPosts')} all={() => showPluginsLine('tutorials')}>
-      <ShelfCards grid={styles.gridPosts} cards={shown.map((a) => <ArticleTile key={`${a.owner}/${a.name}`} article={a} />)} scroll />
-    </Shelf>
   );
 }
 

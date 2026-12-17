@@ -44,6 +44,7 @@ import {
   type MentionTriggerChar,
 } from './mention-menu';
 import { chatLayer } from '@/lib/chat-layer';
+import { onFocusLeft } from 'openfilm/studio-ui/lib/focus-left.ts';
 
 export interface MentionMenuConfig {
   /** What `@` can pick, in menu group order. */
@@ -298,7 +299,7 @@ function MentionMenu({
   }, [shell, search]);
 
   /* Capture phase: some elements stop pointerdown before it bubbles to window. A click
-     into an iframe sends no event but blurs the window, which also counts as outside. */
+     into an iframe sends no event but blurs the window, which also counts as outside (lib/focus-left). */
   const dismissRef = React.useRef(onDismiss);
   dismissRef.current = onDismiss;
   React.useEffect(() => {
@@ -307,12 +308,12 @@ function MentionMenu({
       if (ref.current?.contains(target) || editorRoot?.contains(target)) return;
       dismissRef.current();
     };
-    const blur = () => dismissRef.current();
     window.addEventListener('pointerdown', outside, true);
-    window.addEventListener('blur', blur);
+    /* not for another app taking the focus (a screenshot tool) */
+    const stopLeft = onFocusLeft(() => dismissRef.current());
     return () => {
       window.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('blur', blur);
+      stopLeft();
     };
   }, [editorRoot]);
 

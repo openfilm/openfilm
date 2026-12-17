@@ -16,9 +16,10 @@
  * file").
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, join, relative, resolve, sep } from 'node:path';
 
 /** The sizes a film comes in, by height, and the most bits each one's picture takes (kb/s; sound is 128 kb/s in each). */
 export const PLAYBACK_LADDER = [
@@ -285,4 +286,96 @@ async function makePlayback(dir, render, onProgress) {
   await writeFile(madeFile, `${JSON.stringify(made, null, 2)}\n`);
   onProgress(1);
   return { ...made, dir, files };
+}
+
+/* ── a render too large to send, made smaller ───────────────────────────────── */
+
+/** A smaller render is made to this share of what a render may be: the box and the encoder's swing kept in it. */
+const SMALLER_FILL = 0.85;
+/** The most bits a smaller render's picture takes, kb/s, by its height: a film to keep and download, well above what
+ * streaming takes (PLAYBACK_LADDER), well below what an export at its best quality takes. */
+const SMALLER_KBPS = [{ height: 2160, kbps: 40_000 }, { height: 1440, kbps: 24_000 }, { height: 1080, kbps: 14_000 }, { height: 720, kbps: 8_000 }, { height: 0, kbps: 5_000 }];
+/** Its sound, kb/s. */
+const SMALLER_AUDIO_KBPS = 192;
+/** Fewer bits than this for its picture and it is no longer the film: such a render is said to be too long. */
+const SMALLER_LEAST_KBPS = 800;
+/** Where in a project it is kept: Studio's own folder (never shared as one of the project's files). */
+export const SMALLER_DIR = '.openfilm/community/render';
+
+/**
+ * The most bits a smaller render's picture takes (kb/s): what its height takes (SMALLER_KBPS), less where its length
+ * would take it past `maxBytes`. Throws, said so, for a film too long to fit even so.
+ * @param {{ height: number, seconds: number, sound?: boolean }} render @param {number} maxBytes
+ */
+export function smallerRate({ height, seconds, sound = true }, maxBytes) {
+  const most = (SMALLER_KBPS.find((rung) => height >= rung.height) ?? SMALLER_KBPS[SMALLER_KBPS.length - 1]).kbps;
+  const room = Math.floor((maxBytes * SMALLER_FILL * 8) / 1000 / Math.max(1, seconds) - (sound ? SMALLER_AUDIO_KBPS : 0));
+  if (room < SMALLER_LEAST_KBPS) {
+    const hours = Math.floor(((maxBytes * SMALLER_FILL * 8) / 1000 / (SMALLER_LEAST_KBPS + SMALLER_AUDIO_KBPS) / 3600) * 10) / 10;
+    throw Object.assign(new Error(`This film is too long for its render to be made small enough to share (${Math.round(maxBytes / MIB)} MiB, about ${hours} hours of it).`), { code: 'render-long' });
+  }
+  return Math.min(most, room);
+}
+
+/** @type {Map<string, { promise: Promise<{ abs: string, bytes: number }>, progress: number, hear: Set<(p: number) => void> }>} */
+const shrinking = new Map();
+
+/**
+ * A render larger than the Community takes (`maxBytes`), made smaller to send in its place: the same picture, size and
+ * frame rate, and its sound, at fewer bits (smallerRate), as an MP4. #679: a minute's film exported at its best quality
+ * came to more than a gigabyte and could not be shared at all. The person's own render is left as it is; the smaller one
+ * is kept in Studio's folder of the project, by the render's size and time, so sharing it again makes nothing anew.
+ * @param {string} root the project's folder @param {string} render @param {number} maxBytes
+ * @param {{ onProgress?: (p: number) => void }} [o]
+ * @returns {Promise<{ abs: string, bytes: number }>}
+ */
+export async function smallerRender(root, render, maxBytes, { onProgress = () => {} } = {}) {
+  const info = await stat(render);
+  const key = createHash('sha256').update(`1\0${resolve(render)}\0${info.size}\0${Math.round(info.mtimeMs)}\0${maxBytes}`).digest('hex').slice(0, 32);
+  const dir = join(root, ...SMALLER_DIR.split('/'));
+  const out = join(dir, `${key}.mp4`);
+  let run = shrinking.get(out);
+  if (!run) {
+    /** @type {{ promise: Promise<{ abs: string, bytes: number }>, progress: number, hear: Set<(p: number) => void> }} */
+    const begun = { promise: Promise.resolve({ abs: out, bytes: 0 }), progress: 0, hear: new Set() };
+    begun.promise = makeSmaller(dir, out, render, maxBytes, (p) => { begun.progress = p; for (const hear of begun.hear) hear(p); }).finally(() => shrinking.delete(out));
+    shrinking.set(out, begun);
+    run = begun;
+  }
+  onProgress(run.progress);
+  run.hear.add(onProgress);
+  try { return await run.promise; } finally { run.hear.delete(onProgress); }
+}
+
+/** @param {string} dir @param {string} out @param {string} render @param {number} maxBytes @param {(p: number) => void} onProgress */
+async function makeSmaller(dir, out, render, maxBytes, onProgress) {
+  /* made before for this render: used again */
+  const kept = await stat(out).catch(() => null);
+  if (kept?.isFile() && kept.size > 0 && kept.size <= maxBytes) { onProgress(1); return { abs: out, bytes: kept.size }; }
+  /* one render's at a time: another render's smaller one, made before, goes */
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  const info = await probe(render);
+  const seconds = info.seconds || 1;
+  const kbps = smallerRate({ height: info.height, seconds, sound: info.sound }, maxBytes);
+  const partial = join(dir, `.${basename(out)}.making.mp4`);
+  /* at one quality, its bits never past its most (capped CRF): what is still takes few, what moves no more than its share */
+  const args = ['-v', 'error', '-y', '-nostats', '-progress', 'pipe:1', '-i', render, '-map', '0:v:0', '-map', '0:a:0?',
+    '-c:v', 'libx264', '-preset', 'faster', '-crf', '18', '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`, '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', `${SMALLER_AUDIO_KBPS}k`, '-ac', '2', '-movflags', '+faststart', partial];
+  try {
+    await run('ffmpeg', args, {
+      onLine: (line) => {
+        const m = /^out_time_us=(\d+)/.exec(line);
+        if (m) onProgress(Math.min(0.99, Number(m[1]) / 1e6 / seconds));
+      },
+    });
+    const made = await stat(partial);
+    if (made.size > maxBytes) throw new Error(`The render made smaller came to ${Math.round(made.size / MIB)} MiB; the Community takes at most ${Math.round(maxBytes / MIB)} MiB.`);
+    await rename(partial, out);
+    onProgress(1);
+    return { abs: out, bytes: made.size };
+  } finally {
+    await rm(partial, { force: true }).catch(() => {});
+  }
 }

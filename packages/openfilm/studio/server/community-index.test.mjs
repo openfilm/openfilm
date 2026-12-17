@@ -160,3 +160,24 @@ test('a visit catches a missed push, shares the request, and backs off when limi
   assert.deepEqual(await refreshIndex(options), next);
   assert.equal(calls.length, 4);
 });
+
+test('the edge\'s copy past its max-age: a plain read keeps the one read before; a visit\'s check is said as not made', async (t) => {
+  isolated(t);
+  indexIs(null);
+  t.after(() => indexIs(null));
+  const body = { version: 1, skills: [{ name: 'stale-kept' }] };
+  /** @type {'fresh' | 'stale'} */
+  let edge = 'fresh';
+  const get = /** @type {typeof fetch} */ (async (_url, init = {}) => {
+    const asked = new Headers(init.headers ?? {}).get('if-none-match');
+    const headers = { etag: '"stale-kept"', 'x-openfilm-edge': edge === 'fresh' ? 'miss' : 'stale' };
+    if (asked === '"stale-kept"') return new Response(null, { status: 304, headers });
+    return Response.json(body, { headers });
+  });
+  assert.deepEqual((await fetchCommunityIndex(get)).raw, body);
+  /* given at once while the edge reads the service behind: the one read before, not a failure (Discover's note) */
+  edge = 'stale';
+  assert.deepEqual((await fetchCommunityIndex(get)).raw, body);
+  /* a visit waiting for the service: the edge could not ask it, so it is not said read */
+  await assert.rejects(fetchCommunityIndex(get, { refresh: true }), /could not be read.*: 503\)/);
+});

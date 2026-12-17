@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readExamples, readFeatured } from './examples.mjs';
 
-test('the Studio reads all six independent homepage selections and preserves the old pins', () => {
+test('the Studio reads the six homepage shelves without a banner and preserves the old pins', () => {
   const homeItems = {
     posts: ['tutorial:mira/editing', 'tutorial:mira/lighting'], films: ['example:mira/night'],
     plugins: ['skill:mira/editor'], skills: ['skill:mira/cut'], assets: ['asset:sound/rain', 'pack:mira/loops'], creators: ['mira'],
@@ -11,6 +11,21 @@ test('the Studio reads all six independent homepage selections and preserves the
   assert.deepEqual(featured.homeItems, homeItems);
   assert.deepEqual(featured.pins, ['mira/old']);
   assert.equal(readFeatured({ featured: { homeItems: { skills: ['example:mira/night'] } } }).homeItems, undefined);
+});
+
+test('the banner keeps the first six distinct preferences for films, posts, plugins, skills and assets', () => {
+  const hero = [
+    'tutorial:mira/editing', 'pack:mira/loops', 'example:mira/night', 'skill:mira/editor', 'skill:mira/cut', 'asset:sound/rain',
+  ];
+  const films = ['example:mira/dawn'];
+  const picks = [null, hero[0], 'mira', 'creator:mira', hero[1], 'benchmark', hero[0], ...hero.slice(2), 'example:mira/seventh'];
+  assert.deepEqual(readFeatured({ featured: { homeItems: { hero: picks, films } } }).homeItems, { hero, films });
+});
+
+test('an empty or malformed banner leaves homepage selection to the client', () => {
+  for (const hero of [[], 'example:mira/night', [123, {}, 'mira', 'example:mira.night', 'tutorial:mira/bad slug', 'pack:mira/']]) {
+    assert.equal(readFeatured({ featured: { homeItems: { hero } } }).homeItems, undefined);
+  }
 });
 
 test('the entire feed head is available, with the first ten valid placements in the published order', () => {

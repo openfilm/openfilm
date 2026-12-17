@@ -127,6 +127,7 @@ export function stepShare(job: ShareJob): number | null {
   if (job.state === 'uploading') return job.total ? Math.min(1, job.sent / job.total) : 1;
   if (job.state !== 'preparing') return null;
   if (job.doing === 'rendering') return job.rendering ?? 0;
+  if (job.doing === 'shrinking') return job.shrinking ?? 0;
   if (job.doing === 'encoding') return job.encoding ?? 0;
   if (job.doing === 'reading' && job.files) return Math.min(1, (job.read ?? 0) / job.files);
   return null;

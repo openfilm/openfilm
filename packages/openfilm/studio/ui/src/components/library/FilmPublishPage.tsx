@@ -47,6 +47,7 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { makerName } from '@/lib/library';
 import { sizeOf, useFilms, type FilmChapter, type FilmExample } from '@/lib/film-pages';
 import { WORDS_LANGUAGES, filmWordsLanguage } from '@/lib/film-language';
+import { librariesSaid } from '@/lib/web-libraries';
 import { useMyWorks } from './MyWorks';
 import { PickFilm } from './PublishFlows';
 import { FILM_PROBLEM, useSaid, useSharing, useWho } from './CommunityShare';
@@ -231,7 +232,9 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const toast = useToast();
   const filmShare = usePart('community.film');
   const plain = useSaid();
-  const said = (code: string | null | undefined, message: string) => (code && FILM_PROBLEM[code] ? t(`assetDrawer.${FILM_PROBLEM[code]}`).replace('{file}', () => message.split(' ')[0] ?? '') : plain(code, message));
+  /* the file it names whole (a render's name is the project's, often with spaces), and what is wrong as Studio says it */
+  /* a problem in the editor's words, the file it names and more of why put in; else as the service said it (`message`) */
+  const said = (code: string | null | undefined, message: string, item = '', detail = '') => (code && FILM_PROBLEM[code] ? t(`assetDrawer.${FILM_PROBLEM[code]}`).replace('{file}', () => item || message).replace('{detail}', () => detail).trim() : plain(code, message));
   const you = useWho();
   const sharing = useSharing(said, { line: editing ? `film-publish:@${editing.owner}/${editing.name}` : `film-publish:${projectId}` });
   const me = you.who?.profile?.name ?? null;
@@ -266,6 +269,14 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
     window.addEventListener('focus', seen);
     return () => { stop(); window.clearTimeout(soon); document.removeEventListener('visibilitychange', seen); window.removeEventListener('focus', seen); };
   }, [projectId]);
+  /* whether it opens for one who makes it their own is looked at as the page opens (it runs while the person writes):
+     read again until it is done */
+  const checking = film?.check?.state === 'checking';
+  React.useEffect(() => {
+    if (!checking) return undefined;
+    const id = window.setTimeout(() => { if (!quiet.current) setRead((n) => n + 1); }, 1500);
+    return () => window.clearTimeout(id);
+  }, [checking, film]);
 
   /* the draft: what was kept of it, else (a film shared before) its words as the Community has them, else its
      project's name, and the language its subtitles are written in, else English (lib/film-language). A film edited
@@ -447,13 +458,16 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const tags = d.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
   const spoken = d.spoken === 'same' ? words : d.spoken;
 
-  /* the parts chosen, and how much goes besides its render (which has a gigabyte of its own) */
+  /* the parts chosen, and how much goes besides its render (which has a gigabyte of its own, and one larger is sent made
+     smaller: never over for it) */
   const parts: FilmPart[] = chosenIds;
   const chosenTotal = film ? film.parts.filter((p) => parts.includes(p.id)).reduce((n, p) => ({ files: n.files + p.files, bytes: n.bytes + p.bytes }), { files: 0, bytes: 0 }) : { files: 0, bytes: 0 };
   const renderBytes = render?.bytes ?? 0;
   const total = { files: chosenTotal.files, bytes: Math.max(0, chosenTotal.bytes - renderBytes) };
   const limits = film?.limits as (FilmShareable['limits'] & { renderBytes?: number }) | undefined;
-  const over = Boolean(film) && (total.bytes > (limits?.bytes ?? Infinity) || total.files > (limits?.files ?? Infinity) || renderBytes > (limits?.renderBytes ?? Infinity));
+  const over = Boolean(film) && (total.bytes > (limits?.bytes ?? Infinity) || total.files > (limits?.files ?? Infinity));
+  /* a render larger than the Community takes: sent made smaller, said so beside it (#679) */
+  const shrunk = renderBytes > (limits?.renderBytes ?? Infinity);
   /* more going than may go: 更多, where what goes is chosen, opened to say so */
   React.useEffect(() => { if (over) setMoreOpen(true); }, [over]);
   const labelOf = (id: FilmPart) => {
@@ -481,7 +495,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
    * is put right: who publishes it; its title; its 简介; the project (what cannot go, more than may go); its render
    * (made as it is published when there is none, so not in the way, unless one is being made now)
    */
-  type FilmCheck = { id: string; state: 'ok' | 'todo' | 'problem' | 'wait'; text: string; go?: (() => void) | undefined };
+  /* `busy`: being looked at, and not in the way meanwhile (the share waits for it itself) */
+  type FilmCheck = { id: string; state: 'ok' | 'todo' | 'problem' | 'wait' | 'busy'; text: string; go?: (() => void) | undefined };
   const shownMe = profile?.displayName || (me ? makerName(me) : '');
   const checks: FilmCheck[] = [
     !you.who ? { id: 'account', state: 'wait', text: t('filmPublish.checkAccountReading') }
@@ -501,13 +516,19 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       : listing ? { id: 'film', state: 'ok', text: t('filmPublish.checkFilmListed') }
         : { id: 'film', state: 'todo', text: t('filmPublish.checkFilmPick'), go: onPick })
     : !film ? (filmError ? { id: 'film', state: 'problem', text: filmError } : { id: 'film', state: 'wait', text: t('filmPublish.checkFilmReading') })
-      : film.problem ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? ''), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+      : film.problem ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? '', film.file ?? '', film.detail), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
         : over ? { id: 'film', state: 'problem', text: t('filmPublish.checkOver').replace('{size}', sizeOf(total.bytes, language)).replace('{max}', sizeOf(limits?.bytes ?? 0, language)), go: goTo('parts', true) }
           : { id: 'film', state: 'ok', text: t('filmPublish.checkFilmOk') },
+    /* whether it opens for one who makes it their own (a file it needs not there is the film's problem, above): looked
+       at as the page opened, while the person writes; publishing need not wait for it, the share does */
+    ...(projectId && film && !film.problem && film.check ? [film.check.state === 'checking'
+      ? { id: 'remix', state: 'busy' as const, text: t('filmPublish.checkRemixChecking') }
+      : { id: 'remix', state: 'ok' as const, text: t('filmPublish.checkRemixOk') }] : []),
     ...(!projectId ? [] : [putting !== null ? { id: 'render', state: 'wait' as const, text: t('publish.renderPutting').replace('{n}', String(Math.round(putting * 100))) }
       : { id: 'render', state: 'ok' as const, text: t(sameVideo ? 'filmPublish.checkVideoKept' : render && !render.stale ? 'publish.checkRender' : 'publish.checkRenderLater') }]),
   ];
-  const left = checks.filter((c) => c.state !== 'ok').length;
+  const left = checks.filter((c) => c.state !== 'ok' && c.state !== 'busy').length;
+  const network = projectId && film?.check?.state === 'done' ? film.check.network : [];
   const ready = left === 0;
   /* its name in the Community: the film's it edits; a film of its own, one none of the person's films has, so that it
      never goes out as another film's next version (a project named as one shared before) */
@@ -620,7 +641,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
             </div>
           ) : null}
           {filmError ? <p role="alert" className={styles.warn}>{filmError}</p> : null}
-          {film?.problem ? <p role="alert" className={styles.warn} data-film-problem="">{said(film.problem, film.file ?? '')}</p> : null}
+          {film?.problem ? <p role="alert" className={styles.warn} data-film-problem="">{said(film.problem, film.file ?? '', film.file ?? '', film.detail)}</p> : null}
 
           {/* its details: its title and its 简介, what every card of it shows */}
           <section className={styles.card} data-film-publish-basics="">
@@ -816,7 +837,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
                 ) : (
                   <>
                     <p className={styles.statusText}>
-                      {renderState === 'ok' && render ? t('filmPublish.renderReadyShort').replace('{size}', sizeOf(render.bytes, language)).replace('{date}', new Date(renderAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' }))
+                      {renderState === 'ok' && render ? t(shrunk ? 'filmPublish.renderShrink' : 'filmPublish.renderReadyShort').replace('{size}', sizeOf(render.bytes, language)).replace('{date}', new Date(renderAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' }))
                         : exported ? t('publish.renderFound').replace('{date}', new Date(exported.at).toLocaleString(language)).replace('{size}', sizeOf(exported.bytes, language))
                           : t('filmPublish.renderLater')}
                     </p>
@@ -837,7 +858,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
             <h3 className={styles.checksHead}>{t('articleEditor.checks')}<small data-ready={ready || undefined}>{ready ? t('filmPublish.checksReady') : t('filmPublish.checksLeft').replace('{n}', String(left))}</small></h3>
             <ul className={styles.checks} data-film-checks="">
               {checks.map((c) => {
-                const mark = c.state === 'ok' ? <Check size={14} aria-hidden /> : c.state === 'wait' ? <Loader2 size={14} className={styles.spin} aria-hidden />
+                const mark = c.state === 'ok' ? <Check size={14} aria-hidden /> : c.state === 'wait' || c.state === 'busy' ? <Loader2 size={14} className={styles.spin} aria-hidden />
                   : c.state === 'problem' ? <CircleAlert size={14} aria-hidden /> : <Circle size={14} aria-hidden />;
                 return (
                   <li key={c.id} data-state={c.state} data-film-check={c.id}>
@@ -846,6 +867,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
                 );
               })}
             </ul>
+            {/* what it loads from other sites, said as whoever makes it their own will be told it */}
+            {network.length ? <p className={styles.note} data-film-network="">{t('filmPublish.networkNote').replace('{libs}', () => librariesSaid(network, { lib: t('filmPublish.networkLib'), site: t('filmPublish.networkSite') }, language))}</p> : null}
             {you.who && !signedIn ? <button type="button" className={page.signIn} onClick={signIn}>{t('articleEditor.signIn')}</button> : null}
             <label className={styles.agree} {...lockedWhile(sending)}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>{t('publish.rightsFilm')} CC BY 4.0</span></label>
             {sharing.error && !sharing.failed ? <p role="alert" className={page.error}>{sharing.error}</p> : null}

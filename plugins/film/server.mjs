@@ -62,9 +62,9 @@ import {
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, studioWrote, writePartFilm,
 } from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
+  CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
   compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, filmStageOf, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderDefaults, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, healCover, drawCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -76,6 +76,7 @@ import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
+import { checkFilm, remixCheckState } from './server/remix-check.mjs';
 
 export { history } from './history.mjs';
 export { watch } from './watch.mjs';
@@ -147,6 +148,14 @@ export const notes = { for: noteFor, said: noteSaid };
 const drawRefused = (e) => {
   throw new HttpError(e instanceof PageFrameError ? 404 : 422, String(/** @type {Error} */ (e)?.message ?? e));
 };
+/**
+ * A page's facts refused: as a frame of it is, and with the project's files it asked for that are not there
+ * (`missing`), which the editor names on the page's clips. @param {unknown} e @returns {never}
+ */
+const factsRefused = (e) => {
+  if (e instanceof PageFactsError) throw new HttpError(422, e.message, { missing: e.missing });
+  drawRefused(e);
+};
 
 /** The cover selected in the editor, at the revision of its design. @param {string} root */
 export async function projectCover(root) {
@@ -189,7 +198,7 @@ export async function poster(root, folder, width) {
  * @returns {Promise<{ json: unknown } | { picture: Buffer, changing: boolean } | null>}
  */
 export async function derive(root, { what, path: at, folder, folderOf, params, look: given }) {
-  if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(drawRefused) };
+  if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(factsRefused) };
   if (what === 'wave' && nestedFilmSrc(at)) {
     const outerRoot = compoundOuter(root);
     const outer = new URL(folderOf(outerRoot));
@@ -428,6 +437,9 @@ export default (studio) => {
    * @param {{ id: string, path: string }} project
    */
   const communityRender = async (project) => {
+    /* a clip of the film named as its render is written would be moved aside and written over: refused */
+    const clash = await renderClash(project.path);
+    if (clash) throw new studio.HttpError(409, `${clash} is a clip of the film named as its render is written. Rename it first.`, { code: 'render-name', item: clash });
     const name = basename(project.path);
     const kept = new Set([...rendersAside.values()].filter((k) => k.root === project.path).map((k) => k.aside));
     for (const left of await readdir(project.path).catch(() => /** @type {string[]} */ ([]))) {
@@ -465,6 +477,36 @@ export default (studio) => {
       ? { ...ask, samples: blur.samples, shutter: ask.shutter ?? blur.shutter }
       : ask);
   };
+  /** @type {Map<string, Promise<{ export: any }>>} failed exports being asked again, by their id */
+  const askingAgain = new Map();
+  /**
+   * Exports of `project` queued as `body` asks (`{ jobs: [ask…], folder? }` → `{ exports }`; one ask → `{ export }`).
+   * @param {{ id: string, name: string, path: string }} project @param {any} body
+   */
+  const queueExports = async (project, body) => {
+    exportRoots.set(project.id, project.path);
+    /* the film exported: there is none yet (the project itself, its folder, is still exported) */
+    /** @type {unknown[]} */
+    const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
+    if (kinds.some((kind) => kind !== 'project') && !await access(join(project.path, FILM_FILE)).then(() => true, () => false)) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
+    const withSampling = await withBlur(project.path);
+    /* an editing project of several timelines (an nle ask's `timelines`): the project's every one, each with the id
+       it is opened as, named as its tab is (the main one, never named, as the project), and the project's name */
+    const several = Array.isArray(body?.jobs) && body.jobs.some((/** @type {any} */ ask) => ask?.kind === 'nle' && Array.isArray(ask.timelines));
+    const outer = several ? timelineOuter(project.path) : null;
+    const outerName = outer ? (await outerOf(project.path))?.name ?? project.name : undefined;
+    const timelines = outer ? (await timelinesOf(outer, { nests: false })).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
+      name: t.name || /** @type {string} */ (outerName) })) : undefined;
+    return exporting(async () => {
+      /* several at once: `{ jobs: [ask…], folder? }` → `{ exports }`; one: the ask itself → `{ export }` */
+      if (body && typeof body === 'object' && 'jobs' in body) {
+        const request = Array.isArray(body.jobs) ? { ...body, jobs: body.jobs.map(withSampling) } : body;
+        return { exports: await exports.submit(project, request, timelines ? { timelines, name: outerName } : {}) };
+      }
+      const [job] = await exports.submit(project, { jobs: [withSampling(body)] }, {}, { single: true });
+      return { export: job };
+    });
+  };
   return {
     /* exports (what one asks: see exports.mjs). GET also says where they go by default, what this machine encodes and
        how many subtitle cues the film has (the subtitle choices need some), and how big the project and its parts are */
@@ -487,7 +529,7 @@ export default (studio) => {
       }
       if (view === 'captions') return await exports.captionInfo(project.path);
       if (view === 'project') return await projectSizes(project.path);
-      const settings = async () => ({ folder: exportsRoot(), can: await exportCapabilities(), render: renderDefaults(), drafts: draftApps() });
+      const settings = async () => ({ folder: exportsRoot(), can: await exportCapabilities(), drafts: draftApps() });
       if (view === 'settings') return await settings();
       const [config, captions, sizes] = await Promise.all([settings(), exports.captionInfo(project.path), projectSizes(project.path)]);
       return { exports: exports.list(project.id), ...config, ...captions, project: sizes };
@@ -506,31 +548,25 @@ export default (studio) => {
         }));
       } finally { res.off('close', disconnect); }
     },
-    'POST /projects/:project/exports': async ({ req, params }) => {
+    'POST /projects/:project/exports': async ({ req, params }) => queueExports(await studio.project(params.project), /** @type {any} */ (await studio.readJson(req))),
+    /* a failed export asked again as it was, to the same folder under the same name: it goes on from the parts it
+       finished. Asked again while that is being queued, or after, the export it was asked again as */
+    'POST /projects/:project/exports/:id/again': async ({ params }) => {
       const project = await studio.project(params.project);
-      exportRoots.set(project.id, project.path);
-      const body = /** @type {any} */ (await studio.readJson(req));
-      /* the film exported: there is none yet (the project itself, its folder, is still exported) */
-      /** @type {unknown[]} */
-      const kinds = (body && typeof body === 'object' && Array.isArray(body.jobs) ? body.jobs : [body]).map((/** @type {any} */ ask) => ask?.kind);
-      if (kinds.some((kind) => kind !== 'project') && !await access(join(project.path, FILM_FILE)).then(() => true, () => false)) throw new studio.HttpError(409, 'This project has no film yet: start one in the edit.', { code: 'no-film' });
-      const withSampling = await withBlur(project.path);
-      /* an editing project of several timelines (an nle ask's `timelines`): the project's every one, each with the id
-         it is opened as, named as its tab is (the main one, never named, as the project), and the project's name */
-      const several = Array.isArray(body?.jobs) && body.jobs.some((/** @type {any} */ ask) => ask?.kind === 'nle' && Array.isArray(ask.timelines));
-      const outer = several ? timelineOuter(project.path) : null;
-      const outerName = outer ? (await outerOf(project.path))?.name ?? project.name : undefined;
-      const timelines = outer ? (await timelinesOf(outer, { nests: false })).map((t) => ({ id: t.id, path: t.folder ? join(outer, t.folder) : outer, folder: t.folder,
-        name: t.name || /** @type {string} */ (outerName) })) : undefined;
-      return exporting(async () => {
-        /* several at once: `{ jobs: [ask…], folder? }` → `{ exports }`; one: the ask itself → `{ export }` */
-        if (body && typeof body === 'object' && 'jobs' in body) {
-          const request = Array.isArray(body.jobs) ? { ...body, jobs: body.jobs.map(withSampling) } : body;
-          return { exports: await exports.submit(project, request, timelines ? { timelines, name: outerName } : {}) };
-        }
-        const [job] = await exports.submit(project, { jobs: [withSampling(body)] }, {}, { single: true });
-        return { export: job };
-      });
+      const asked = exports.againAsk(project.id, params.id);
+      if (!asked) throw new studio.HttpError(404, 'that export can no longer be asked again');
+      const known = asked.againAs ? exports.list(project.id).find((j) => j.id === asked.againAs) : undefined;
+      if (known) return { export: known };
+      let queuing = askingAgain.get(params.id);
+      if (!queuing) {
+        queuing = queueExports(project, { jobs: [asked.ask], folder: asked.folder }).then((r) => {
+          const job = /** @type {any} */ (r).exports[0];
+          exports.askedAgain(params.id, job.id);
+          return { export: job };
+        }).finally(() => askingAgain.delete(params.id));
+        askingAgain.set(params.id, queuing);
+      }
+      return queuing;
     },
     'DELETE /projects/:project/exports/:id': async ({ params }) => {
       const project = await studio.project(params.project);
@@ -583,10 +619,14 @@ export default (studio) => {
       const parts = (url.searchParams.get('parts') ?? 'edit').split(',').filter(Boolean);
       return { same: film ? await sameAsListed(project.path, film, parts, { timeoutMs: 8000 }).catch(() => false) : false };
     },
+    /* what of the project would go, and whether it opens for one who makes it their own: looked at from here on, as
+       the person writes (remix-check.mjs), and said as it is now (`check`); Publish reads this again until it is done */
     'GET /projects/:project/community': async ({ params }) => {
       const project = await projectById(params.project);
-      await studio.project(params.project);
-      const shareable = await filmShareable(project.path, project.duration);
+      const folder = studio.folderOf(await studio.project(params.project));
+      /* a check kept from before answers at once: said now, not on the next read */
+      await Promise.race([checkFilm(project.path, folder).catch(() => {}), new Promise((done) => setTimeout(done, 400))]);
+      const shareable = await filmShareable(project.path, project.duration, remixCheckState(project.path));
       return { ...shareable, title: project.name, exported: await exportedVideos(project.path, exports.list(project.id)) };
     },
     /* the film's render made for the Community (Publish's Content step): a video export into the project's own folder
@@ -675,7 +715,7 @@ export default (studio) => {
         const drawn = (await projectById(project.id)).duration;
         return drawn != null ? drawn * 1000 : null;
       };
-      return await startFilmShare(project.path, asked, { poster: picture, duration, ...(makeRender === true ? { render } : {}) });
+      return await startFilmShare(project.path, asked, { poster: picture, duration, check: () => checkFilm(project.path, folder), ...(makeRender === true ? { render } : {}) });
     },
     /* the project's own cover made of the film at a moment (`ms`) */
     'POST /projects/:project/cover/frame': async ({ req, params }) => {

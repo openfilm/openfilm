@@ -61,8 +61,8 @@ export declare class FilmPage {
   close(): Promise<void>;
 }
 /** Serves one request for the files of `root` at `path`; false when the path leaves the folder. */
-/** A video graded by LUT files (SPEC.md `--of-lut`): its graded copy's key once made, `making` while it is, null: played as it is. */
-export type Grade = (file: string, luts: string[], time: [number, number] | null) => { key: string, from?: number } | { making: true } | null | Promise<{ key: string, from?: number } | { making: true } | null>;
+/** A video graded by LUT files (SPEC.md `--of-lut`) and steadied (`--of-stabilize`): its graded copy's key once made, `making` while it is (how far along, `progress`), null: played as it is. */
+export type Grade = (file: string, luts: string[], time: [number, number] | null, steady?: { strength: number; crop: boolean } | null) => { key: string, from?: number } | { making: true, progress?: number } | null | Promise<{ key: string, from?: number } | { making: true, progress?: number } | null>;
 export declare function folderFiles(root: string, opts?: { inject?: string; timelineInject?: string; staleRevisionPage?: string; headers?: Record<string, string>; prepare?: PrepareMedia; swap?: (file: string, query?: URLSearchParams) => string | null; grade?: Grade; noFilm?: string }): (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, path: string, query?: URLSearchParams) => boolean;
 /** A video's or sound's length (s), picture size (0 for a sound) and whether it has a sound, as ffprobe reads them; null when it cannot tell. */
 export declare function mediaFacts(file: string): Promise<{ duration: number; w: number; h: number; audio?: boolean } | null>;

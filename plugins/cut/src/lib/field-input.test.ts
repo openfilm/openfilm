@@ -29,6 +29,28 @@ test('a change of the value there: + - * /', () => {
   assert.deepEqual(parseFieldInput('*50%', { percent: 'self' }), { rel: '*', by: 0.5 }, 'a scale in % is a fraction');
 });
 
+test('in a field that takes values below zero, -500 is -500; a change of the value there is -=500 (#683)', () => {
+  const place = { negative: true, percent: 1920 };
+  assert.deepEqual(parseFieldInput('-500', place), { set: -500 });
+  assert.deepEqual(parseFieldInput('−5', place), { set: -5 }, 'a typographic minus');
+  assert.deepEqual(parseFieldInput('-500+20', place), { set: -480 });
+  assert.deepEqual(parseFieldInput('-10%', place), { set: -192 });
+  assert.deepEqual(parseFieldInput('-=500', place), { rel: '-', by: 500 });
+  assert.deepEqual(parseFieldInput('+20', place), { rel: '+', by: 20 }, 'a leading + is still a change');
+  /* each keystroke of -500 typed over -1536 previews a value, never a change of the one before it */
+  assert.deepEqual(['-', '-5', '-50', '-500'].map((typed) => parseFieldInput(typed, place)), [null, { set: -5 }, { set: -50 }, { set: -500 }]);
+  /* where a value below zero could not be (a width, a time), -20 is still 20 less */
+  assert.deepEqual(parseFieldInput('-20'), { rel: '-', by: 20 });
+  assert.deepEqual(parseFieldInput('-2s', { time: true }), { rel: '-', by: 2 });
+  /* -= and its kin, in any field */
+  assert.deepEqual(parseFieldInput('-=20'), { rel: '-', by: 20 });
+  assert.deepEqual(parseFieldInput('+=20'), { rel: '+', by: 20 });
+  assert.deepEqual(parseFieldInput('*=2'), { rel: '*', by: 2 });
+  assert.deepEqual(parseFieldInput('/=4', place), { rel: '/', by: 4 });
+  assert.equal(parseFieldInput('-=', place), null);
+  assert.equal(parseFieldInput('/=0'), null);
+});
+
 test('% is a share of what the field measures against', () => {
   assert.deepEqual(parseFieldInput('50%', { percent: 1920 }), { set: 960 });
   assert.deepEqual(parseFieldInput('+10%', { percent: 1080 }), { rel: '+', by: 108 });

@@ -1801,6 +1801,8 @@
       return (hooks()?.captions?.() ?? []).map(({ el, ...cue }) => ({ ...cue, box: rect(el), text: rect(el.querySelector('.cue-text, [data-subtitle-text]') ?? el) }));
     },
     vision({ id }) { return hooks()?.vision?.(id) ?? { phase: 'idle' }; },
+    /** Where video clip `id`'s processed copy stands (its grade, its steadying): timeline.mjs stage.processed. */
+    processed({ id }) { return hooks()?.processed?.(id) ?? null; },
     visionPreview(args) { hooks()?.visionPreview?.(args); },
     async visionClear() { await hooks()?.visionClear?.(); return true; },
     visionRetry({ id }) { hooks()?.visionRetry?.(id); },

@@ -1805,7 +1805,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     const number = () => String(numberOf(now.current.nodes, n.id));
     const picture = (path: string | undefined) => {
       const file = path ? byPath.get(path) : undefined;
-      const src = !file ? undefined : file.kind === 'image' ? sources.file(file) : file.kind === 'video' ? sources.poster?.(file) : file.kind === 'mg' ? sources.pagePoster?.(file) : undefined;
+      const src = !file ? undefined : file.kind === 'image' ? sources.still?.(file) ?? sources.file(file) : file.kind === 'video' ? sources.poster?.(file) : file.kind === 'mg' ? sources.pagePoster?.(file) : undefined;
       return src ? { image: { src } } : {};
     };
     if (n.type === 'note') return { kind: 'node', id: n.id, nodeKind: 'note', label: short(n.data.title ?? t('plugin.canvas.canvas.titles.note').replace('{n}', number())), text: n.data.text };
@@ -2255,7 +2255,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
           const last = lastModel('video');
           return <ClipToolEditor tool={tool} file={clip} sources={sources} frameAt={frameOf(clipAI.path)} models={models}
             first={models.find((m) => isOwn(tool, m)) ?? models.find((m) => last && m.via === last.via && m.model === last.model)}
-            files={files.filter((f) => !f.path.startsWith(`${WORK}/`))} srcOf={(f) => sources.file(f)} onClose={() => setClipAI(null)}
+            files={files.filter((f) => !f.path.startsWith(`${WORK}/`))} srcOf={(f) => sources.still?.(f) ?? sources.file(f)} onClose={() => setClipAI(null)}
             onMake={(made) => makeFromClip(clipAI.id, clipAI.path, tool, made)} />;
         })() : null}
         {trimming && byPath.get(trimming.path) ? (
@@ -2289,14 +2289,14 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
           <CharacterLibrary projectId={projectId} forNode={modalFor !== null} onClose={() => setModal(null)}
             onUse={(c) => { void useCharacter(c); }} onGenerate={generateCharacter}
             onImport={() => pickFiles('image/*')}
-            assets={files.filter((f) => f.kind === 'image').map((f) => ({ path: f.path, name: f.name, url: sources.file(f) }))} />
+            assets={files.filter((f) => f.kind === 'image').map((f) => ({ path: f.path, name: f.name, url: sources.still?.(f) ?? sources.file(f) }))} />
         ) : null}
         {modal === 'history' ? (
           <HistoryModal projectId={projectId} onClose={() => setModal(null)} onAdd={(path) => addFile(path, { at: middle() })}
             uploads={[...new Set(nodes.flatMap((n) => (n.type === 'file' ? [n.data.path] : [])))].flatMap((path) => {
               const file = byPath.get(path);
               if (!file || (file.kind !== 'image' && file.kind !== 'video' && file.kind !== 'audio')) return [];
-              return [{ path, media: file.kind, url: file.kind === 'image' ? sources.file(file) : sources.poster?.(file) }];
+              return [{ path, media: file.kind, url: file.kind === 'image' ? sources.still?.(file) ?? sources.file(file) : sources.poster?.(file) }];
             })} />
         ) : null}
         <BoardSwitcher boards={boards} current={boardId}

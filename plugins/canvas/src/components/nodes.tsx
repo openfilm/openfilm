@@ -278,7 +278,7 @@ function Making({ since, typical, onStop }: { since: number; typical: number | n
 function Shown({ id, file, selected, words }: { id: string; file: WorkspaceResource; selected: boolean; words?: string }) {
   const board = useBoard();
   const src = board.sources.file(file);
-  if (file.kind === 'image') return <img src={src} alt="" draggable={false} loading="lazy" className="cv-checker block h-full w-full object-cover" />;
+  if (file.kind === 'image') return <img src={board.sources.still?.(file) ?? src} alt="" draggable={false} loading="lazy" className="cv-checker block h-full w-full object-cover" />;
   if (file.kind === 'video') {
     return <CanvasVideo key={src} id={id} file={file} selected={selected} />;
   }
@@ -685,7 +685,7 @@ export function MakeNodeView({ id, data, selected }: NodeProps<MakeNode>) {
                   className="nodrag nowheel cv-bar-bottom absolute right-0 top-full z-30 mt-1.5 grid max-h-[260px] w-max grid-cols-3 gap-1.5 overflow-y-auto rounded-xl border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] p-1.5 shadow-[var(--cv-float-shadow)]">
                   {versions.map((path, i) => {
                     const version = board.fileOf(path);
-                    const thumb = version ? (version.kind === 'image' ? board.sources.file(version) : board.sources.poster?.(version)) : undefined;
+                    const thumb = version ? (version.kind === 'image' ? board.sources.still?.(version) ?? board.sources.file(version) : board.sources.poster?.(version)) : undefined;
                     return (
                       <button key={path} type="button" title={t('plugin.canvas.canvas.make.version').replace('{n}', String(i + 1)).replace('{total}', String(versions.length))}
                         onClick={() => { board.willChange(); board.setData(id, { path }); setVersionsOpen(false); }}
@@ -739,7 +739,7 @@ export function CutNodeView({ id, data, selected }: NodeProps<CutNode>) {
             <div className="nowheel grid h-full grid-cols-2 content-start gap-2 overflow-y-auto p-3">
               {shots.map((shot, i) => {
                 const file = board.fileOf(shot.path!);
-                const thumb = file ? (file.kind === 'image' ? board.sources.file(file) : board.sources.poster?.(file)) : undefined;
+                const thumb = file ? (file.kind === 'image' ? board.sources.still?.(file) ?? board.sources.file(file) : board.sources.poster?.(file)) : undefined;
                 return (
                   <div key={shot.edge} className="relative aspect-video overflow-hidden rounded-lg bg-[var(--cv-card-2)]">
                     {thumb ? <img src={thumb} alt="" draggable={false} className="h-full w-full object-cover" />

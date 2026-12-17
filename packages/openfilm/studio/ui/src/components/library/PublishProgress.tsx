@@ -78,12 +78,17 @@ export function PublishSteps({ sharing, film = false, onAgain }: { sharing: Shar
         const n = Math.floor((job.rendering ?? 0) * 100);
         return <><Bar share={job.rendering ?? 0} /><small>{t('publishProgress.rendering').replace('{n}', String(n))}{speed.left !== null ? ` · ${leftIn(t, speed.left)}` : ''}</small></>;
       }
+      if (job.doing === 'shrinking') {
+        const n = Math.floor((job.shrinking ?? 0) * 100);
+        return <><Bar share={job.shrinking ?? 0} /><small>{t('publishProgress.shrinking').replace('{n}', String(n))}{speed.left !== null ? ` · ${leftIn(t, speed.left)}` : ''}</small></>;
+      }
       if (job.doing === 'encoding') {
         const n = Math.floor((job.encoding ?? 0) * 100);
         return <><Bar share={job.encoding ?? 0} /><small>{t('publishProgress.encoding').replace('{n}', String(n))}{speed.left !== null ? ` · ${leftIn(t, speed.left)}` : ''}</small></>;
       }
       if (job.doing === 'reading' && job.files) return <small>{t('publishProgress.reading').replace('{n}', String(job.read ?? 0)).replace('{total}', String(job.files))}</small>;
       if (job.doing === 'asking') return <small>{t('publishProgress.asking')}</small>;
+      if (job.doing === 'checking') return <small>{t('publishProgress.checking')}</small>;
       return null;
     }
     if (step === 'upload') {
@@ -98,7 +103,7 @@ export function PublishSteps({ sharing, film = false, onAgain }: { sharing: Shar
   const percent = (step: ShareStep) => {
     if (!job || failed || step !== now) return null;
     const share = stepShare(job);
-    return share === null || (step === 'prepare' && job.doing !== 'encoding' && job.doing !== 'rendering') ? null : `${Math.floor(share * 100)}%`;
+    return share === null || (step === 'prepare' && job.doing !== 'encoding' && job.doing !== 'rendering' && job.doing !== 'shrinking') ? null : `${Math.floor(share * 100)}%`;
   };
   return (
     <section className={styles.card} data-publish-steps={failed ? 'failed' : now} aria-live="polite"

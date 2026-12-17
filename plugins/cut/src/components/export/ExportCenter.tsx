@@ -115,7 +115,6 @@ const WHOLE_FILM = '__film__';
 
 interface Settings {
   dest: Dest;
-  workers: number | 'auto';
   softwareEncoding: boolean;
   video: VideoExportSettings;
   gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill };
@@ -143,7 +142,6 @@ interface Settings {
 
 const DEFAULTS: Settings = {
   dest: 'video',
-  workers: 'auto',
   softwareEncoding: false,
   video: { ...DEFAULT_VIDEO_EXPORT },
   gif: { width: 640, fps: 15, frame: 'current', fill: 'contain' },
@@ -198,7 +196,6 @@ function loadSettings(language: string, projectFps: number): Settings {
       audio: { ...DEFAULTS.audio, ...raw.audio, loudness: keptLoudness(raw.audio ? raw.audio.loudness : DELIVERY_LOUDNESS, raw.audio?.loudnessChosen === true) },
       nle,
       softwareEncoding: raw.softwareEncoding === true,
-      workers: Number.isInteger(raw.workers) && Number(raw.workers) >= 1 && Number(raw.workers) <= 8 ? Number(raw.workers) : 'auto',
       subtitles: { ...DEFAULTS.subtitles, ...raw.subtitles },
       images,
       /* the parts besides the work start off each time (history, chat and logs are the person's own): only zip or
@@ -324,7 +321,6 @@ export function ExportCenter(props: ExportCenterProps) {
   /** the platforms offered in this language (a platform picked in another and not offered here is not exported) */
   const presets = React.useMemo(() => exportPresetsFor(language), [language]);
   const [can, setCan] = React.useState<ExportCapabilities | null>(null);
-  const [renderAuto, setRenderAuto] = React.useState<number | null>(null);
   /** 剪映 and CapCut on this computer: an editing project for one goes into its drafts */
   const [draftApps, setDraftApps] = React.useState<{ jianying: boolean; capcut: boolean }>({ jianying: false, capcut: false });
   const [s, setS] = React.useState<Settings>(DEFAULTS);
@@ -453,7 +449,6 @@ export function ExportCenter(props: ExportCenterProps) {
     void exportSettings(props.projectId, life.signal).then((r) => {
       if (life.signal.aborted) return;
       setCan(r.can);
-      setRenderAuto(r.render.auto);
       setDraftApps(r.drafts);
       setDefaultFolder(r.folder);
     }).catch(() => {});
@@ -688,9 +683,7 @@ export function ExportCenter(props: ExportCenterProps) {
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
   const requests = React.useMemo(() => {
-    const ranged = canRange && range && parsedRanges ? applyRangeDelivery(baseRequests, parsedRanges, rangeDelivery) : baseRequests;
-    const requestedWorkers = s.workers;
-    const asked = ranged.map((r) => requestedWorkers !== 'auto' && ['video', 'gif', 'nle'].includes(r.kind) ? { ...r, workers: requestedWorkers } : r);
+    const asked = canRange && range && parsedRanges ? applyRangeDelivery(baseRequests, parsedRanges, rangeDelivery) : baseRequests;
     if (dest !== 'video' || videoTarget !== 'size') return asked;
     /* a size is a bitrate for each file, from its own length, its peaks held to it: the file never comes out over */
     return asked.map((r) => {
@@ -699,7 +692,7 @@ export function ExportCenter(props: ExportCenterProps) {
       return { ...r, bitrate, maxrate: bitrate };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseRequests, canRange, range, parsedRanges, rangeDelivery, dest, videoTarget, s.video.targetMB, s.workers, totalMs, knownSilent]);
+  }, [baseRequests, canRange, range, parsedRanges, rangeDelivery, dest, videoTarget, s.video.targetMB, totalMs, knownSilent]);
 
   /* a range, not a size: what is in the picture decides a video's or a GIF's size (export-spec.ts); sound is exact */
   const sizeEstimate = React.useMemo(() => requests.reduce((total, r) => {
@@ -1046,19 +1039,6 @@ export function ExportCenter(props: ExportCenterProps) {
   );
   const toggleIn = (set: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>, id: string) => (on: boolean) =>
     set((was) => { const next = new Set(was); if (on) next.add(id); else next.delete(id); return next; });
-  const workersField = (
-    <Field key="workers" label={x('workers')}>
-      <Popup
-        label={x('workers')}
-        value={String(s.workers)}
-        choices={[
-          { value: 'auto', label: renderAuto == null ? x('workersAuto') : x('workersAutoCount').replace('{n}', String(renderAuto)) },
-          ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) })),
-        ]}
-        onPick={(v) => setS((current) => ({ ...current, workers: v === 'auto' ? 'auto' : Number(v) }))}
-      />
-    </Field>
-  );
   /** the picture's frame and how the film goes in it; while the frame is the film's own shape there is nothing to fit,
       so the choice is not shown (River, 2026-12-07: no Fit when there is nothing to choose) */
   const frameFields = (value: FrameChoice, fill: FilmFrameFill, onFrame: (f: FrameChoice) => void, onFill: (f: FilmFrameFill) => void) => {
@@ -1324,7 +1304,6 @@ export function ExportCenter(props: ExportCenterProps) {
         </Field>,
       );
     }
-    advanced.push(workersField);
     summary.push(codecName(videoCodec), `${videoFps} fps`);
     if (qualityShown && videoTarget === 'bitrate') summary.push(`${Number(v.targetMbps.toFixed(2))} Mb/s`);
     if (qualityShown && videoTarget === 'size') summary.push(`≤ ${Number(v.targetMB.toFixed(2))} MB`);
@@ -1350,7 +1329,6 @@ export function ExportCenter(props: ExportCenterProps) {
       <Field key="fps" label={x('fps')}>
         <Popup label={x('fps')} value={String(s.gif.fps)} choices={GIF_FPS.map((f) => ({ value: String(f), label: `${f} fps` }))} onPick={(f) => patch('gif', { fps: Number(f) })} />
       </Field>,
-      workersField,
     );
     summary.push(`${s.gif.fps} fps`);
   }
@@ -1427,7 +1405,6 @@ export function ExportCenter(props: ExportCenterProps) {
       <Field key="fps" label={x('fps')}>
         <FpsPopup label={x('fps')} value={a.fps} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }} onPick={(fps) => patch('alpha', { fps })} />
       </Field>,
-      workersField,
     );
     summary.push(`${a.fps} fps`);
   }
@@ -1446,10 +1423,13 @@ export function ExportCenter(props: ExportCenterProps) {
     ];
     const nleFps = s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps;
     stageInfo = `${stageRatioName(stage)} · ${stage.w} × ${stage.h} · ${nleFps} fps`;
-    /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after */
+    /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after.
+       Centred in the stage while it all fits; when it does not, the list of timelines gives up its room and scrolls
+       in itself (#689: past 17 or so, the last ones were cut off below the dialog, out of reach) */
+    stageGrow = true;
     stageBody = (
-      <div className="mx-auto flex w-full max-w-[680px] flex-col items-center">
-        <div role="group" aria-label={x('nleFor')} className="flex flex-wrap justify-center gap-1.5">
+      <div className="mx-auto flex min-h-0 w-full max-w-[680px] flex-1 flex-col items-center justify-center">
+        <div role="group" aria-label={x('nleFor')} className="flex shrink-0 flex-wrap justify-center gap-1.5">
           {apps.map((app) => {
             const on = nleApp === app.value;
             return (
@@ -1464,12 +1444,12 @@ export function ExportCenter(props: ExportCenterProps) {
             );
           })}
         </div>
-        <p className="mt-4 max-w-[540px] text-center text-[12.5px] leading-[1.55] text-[var(--text-muted)]">
+        <p className="mt-4 max-w-[540px] shrink-0 text-center text-[12.5px] leading-[1.55] text-[var(--text-muted)]">
           {tApp(nleApp === 'draft' ? draftHint : NLE_HINTS[nleApp])}
         </p>
         {nleTimelines ? (
-          <div className="mt-6 w-full max-w-[520px] rounded-[12px] bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-3 shadow-[inset_0_0_0_0.5px_var(--border)]">
-            <div className="flex items-center gap-3 pl-1">
+          <div className="mt-6 flex min-h-0 w-full max-w-[520px] flex-col rounded-[12px] bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-3 shadow-[inset_0_0_0_0.5px_var(--border)]">
+            <div className="flex shrink-0 items-center gap-3 pl-1">
               <h4 className="min-w-0 flex-1 text-[13px] text-[var(--text)]">{x('timelines')}</h4>
               <div className="w-[200px]">
                 <Segmented<'all' | 'some'>
@@ -1484,11 +1464,11 @@ export function ExportCenter(props: ExportCenterProps) {
               </div>
             </div>
             {!nleAll ? (
-              <div data-export-nle-timelines="" className="mt-2 flex flex-col">
+              <div data-export-nle-timelines="" className="mt-2 min-h-0 overflow-y-auto overscroll-contain">
                 {props.timelines!.map((tl) => timelineCheck(tl.id, tl.label, nlePicked.has(tl.id), false, toggleIn(setNlePicked, tl.id)))}
               </div>
             ) : null}
-            {nleChosen.length > 1 ? <p className="mt-2 pl-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('timelinesNle')}</p> : null}
+            {nleChosen.length > 1 ? <p className="mt-2 shrink-0 pl-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('timelinesNle')}</p> : null}
           </div>
         ) : null}
       </div>
@@ -1568,7 +1548,6 @@ export function ExportCenter(props: ExportCenterProps) {
           onChange={(audio) => patch('nle', { audio })}
         />
       </Field>,
-      workersField,
     );
     summary.push(`${nleFps} fps`, ...(nleSilent ? [] : [x(s.nle.audio === 'stems' ? 'nleAudioStems' : 'nleAudioClips')]));
   }

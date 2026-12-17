@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, X } from 'lucide-react';
+import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, RotateCw, X } from 'lucide-react';
 import React from 'react';
 
 import { Popover } from 'openfilm/studio/ui';
@@ -6,10 +6,11 @@ import { Popover } from 'openfilm/studio/ui';
 import { usePageInFront, useT } from 'openfilm/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
-  basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
+  basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, openExport,
   revealExport, type ExportJob,
 } from '@openfilm/film/page';
 import { capCutDraftHints } from '../../lib/nle-settings';
+import { destinationAccessKey } from '../../lib/destination-access';
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
    Closed, the tray is gone until the next export, under whose card the earlier ones are listed (kept by the film
@@ -53,6 +54,19 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   /* Cancel was pressed: said at once, before the server's word that it is stopping arrives */
   const [cancelAsked, setCancelAsked] = React.useState<Set<string>>(() => new Set());
   const cancelling = (job: ExportJob) => jobIsActive(job) && (job.cancelling || cancelAsked.has(job.id));
+  /* a failed export asked again: its button gone at once, so a second click queues nothing more; the new export shown
+     in its place, the failed one under it with the earlier ones */
+  const [againAsked, setAgainAsked] = React.useState<Set<string>>(() => new Set());
+  const askAgain = (job: ExportJob) => {
+    setAgainAsked((s) => new Set(s).add(job.id));
+    void exportAgain(job.project || projectId, job.id).then((queued) => {
+      merge([queued], true);
+      setDismissed((was) => { const closed = new Set(was).add(job.id); keepClosed(projectId, closed); return closed; });
+    }).catch(() => {
+      setAgainAsked((s) => { const next = new Set(s); next.delete(job.id); return next; });
+      onError?.(t('plugin.cut.exportTray.againFailed'));
+    });
+  };
   const cancel = (job: ExportJob) => {
     setCancelAsked((s) => new Set(s).add(job.id));
     void cancelExport(job.project || projectId, job.id).catch(() => setCancelAsked((s) => { const next = new Set(s); next.delete(job.id); return next; }));
@@ -221,6 +235,16 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                   >
                     {t('plugin.cut.exportTray.cancel')}
                   </button>
+                ) : job.status === 'failed' && !job.previousSession && !job.againAs && !againAsked.has(job.id) ? (
+                  <button
+                    type="button"
+                    data-export-again=""
+                    onClick={() => askAgain(job)}
+                    className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                  >
+                    <RotateCw size={12} />
+                    {t(job.resumable ? 'plugin.cut.exportTray.continue' : 'plugin.cut.exportTray.again')}
+                  </button>
                 ) : job.status === 'done' && job.outputs[0] ? (
                   <span className="flex shrink-0 items-center gap-0.5">
                     <button
@@ -312,12 +336,13 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
     ? t('plugin.cut.exportTray.openingDestination').replace('{folder}', job.packageFolder)
     : job.packageFile && job.kind === 'project' && job.phase === 'packaging'
     ? t(stalled ? 'plugin.cut.exportTray.waitingForSource' : 'plugin.cut.exportTray.packingSource').replace('{file}', job.packageFile)
+    : job.phase === 'memory' ? phaseLabel(job, t)
     : stalled ? t('plugin.cut.exportTray.stalled').replace('{stage}', phaseLabel(job, t))
     : preparing || job.kind === 'nle' ? phaseLabel(job, t)
       : finishing ? t('plugin.cut.exportTray.almostDone')
         : t('plugin.cut.exportTray.exporting');
   const left = prepared != null && prepared > 0 ? t('plugin.cut.exportTray.preparation.progress').replace('{n}', String(Math.floor(prepared * 100)))
-    : drawing && !stalled ? (job.etaMs != null ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(Math.max(1000, job.etaMs))) : t('plugin.cut.exportTray.estimating')) : '';
+    : drawing && !stalled && job.phase !== 'memory' ? (job.etaMs != null ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(Math.max(1000, job.etaMs))) : t('plugin.cut.exportTray.estimating')) : '';
   const details = [
     job.framesTotal ? `${job.framesDone}/${job.framesTotal}` : '',
     job.rate ? `${job.rate.toFixed(job.rate < 10 ? 1 : 0)} fps` : '',
@@ -391,7 +416,8 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
   const frame = job.pageFrameFailure;
   const interrupted = job.rendererClipFailure;
   const error = job.diskFull ? t('plugin.cut.exportTray.diskFull')
-    : job.destinationAccess ? [t(`plugin.cut.exportTray.destinationAccess.${job.destinationAccess}`), job.error].filter(Boolean).join('\n')
+    : job.lowMemory ? t('plugin.cut.exportTray.lowMemory')
+    : job.destinationAccess ? [t(`plugin.cut.exportTray.destinationAccess.${destinationAccessKey(job.destinationAccess)}`), job.error].filter(Boolean).join('\n')
     : job.missingProjectFiles?.length ? [t('plugin.cut.exportTray.missingProjectFiles'), ...job.missingProjectFiles].join('\n')
     : job.timelineFailure ? t(`plugin.cut.exportTray.timelineFailure.${job.timelineFailure}`)
     : track ? t('plugin.cut.exportTray.missingAudioTrack').replace(/\{(clip|source|requested|available)\}/g,
@@ -412,16 +438,19 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
   const summary = error ?? t('plugin.cut.exportTray.showFailureDetails');
   const details = error ?? summary + '\n' + job.error;
   return (
-    <p
-      role="button"
-      tabIndex={0}
-      aria-expanded={whole}
-      title={whole ? undefined : details}
-      onClick={() => { if (!window.getSelection()?.toString()) setWhole((w) => !w); }}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setWhole((w) => !w); } }}
-      className={`mt-0.5 cursor-pointer whitespace-pre-wrap break-words text-[11.5px] leading-snug text-[var(--err)] ${whole ? 'select-text' : 'line-clamp-3'}`}
-    >
-      {whole ? details : summary}
-    </p>
+    <>
+      <p
+        role="button"
+        tabIndex={0}
+        aria-expanded={whole}
+        title={whole ? undefined : details}
+        onClick={() => { if (!window.getSelection()?.toString()) setWhole((w) => !w); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setWhole((w) => !w); } }}
+        className={`mt-0.5 cursor-pointer whitespace-pre-wrap break-words text-[11.5px] leading-snug text-[var(--err)] ${whole ? 'select-text' : 'line-clamp-3'}`}
+      >
+        {whole ? details : summary}
+      </p>
+      {job.resumable && <p data-export-resumable className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{t('plugin.cut.exportTray.resumable')}</p>}
+    </>
   );
 }

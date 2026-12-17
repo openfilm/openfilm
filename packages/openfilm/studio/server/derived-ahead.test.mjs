@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keyTimes, probe, soundAhead, soundOf, soundsOfVideoFiles, waveform } from './derived.mjs';
@@ -36,6 +36,33 @@ test("the listing carries a video's facts once it was probed, so a clip of it sh
   assert.deepEqual([talk.facts?.width, talk.facts?.height], [320, 180]);
   assert.ok(Math.abs(Number(talk.facts?.duration) - 3) < 0.15);
   assert.equal(mute.facts?.audio, false);
+});
+
+test("a video's sounds are counted up to the last one that can be decoded: an iPhone's spatial sound, after its stereo one, is none", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'derived-sounds-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.openfilm'));
+  /* a video of `count` sounds, the numbered ones (from 1) in a codec ffprobe has no name for, as it finds an iPhone's */
+  const video = (/** @type {string} */ name, /** @type {number} */ count, /** @type {number[]} */ unknown) => {
+    const tones = Array.from({ length: count }, (_, i) => ['-f', 'lavfi', '-i', `sine=frequency=${220 * (i + 1)}:duration=1`]).flat();
+    const maps = Array.from({ length: count }, (_, i) => ['-map', `${i + 1}:a`]).flat();
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:d=1:r=24', ...tones, '-map', '0:v', ...maps,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-f', 'mp4', join(root, name)]);
+    const bytes = readFileSync(join(root, name));
+    for (let n = 1, at = bytes.lastIndexOf('moov'); n <= count; n++) {
+      at = bytes.indexOf('mp4a', at + 4);
+      if (!unknown.includes(n)) continue;
+      bytes.write('apac', at, 'latin1');
+      bytes.write('dapa', bytes.indexOf('esds', at), 'latin1');
+    }
+    writeFileSync(join(root, name), bytes);
+    return name;
+  };
+  const told = async (/** @type {string} */ name) => { const { audio, sounds } = await probe(root, name); return { audio, sounds }; };
+  assert.deepEqual(await told(video('recording.mp4', 2, [])), { audio: true, sounds: 2 });
+  assert.deepEqual(await told(video('phone.mov', 2, [2])), { audio: true, sounds: undefined });
+  /* one before a sound that can be: counted, so that sound keeps its number (film.html's #track=3) */
+  assert.deepEqual(await told(video('between.mp4', 3, [2])), { audio: true, sounds: 3 });
 });
 
 test("a file's waveform and preview copy are made ahead, once, and a waveform asked for meanwhile is the same one", async (t) => {

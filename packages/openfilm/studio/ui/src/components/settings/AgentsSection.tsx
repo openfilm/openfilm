@@ -26,7 +26,7 @@ import { useLanguage, useT } from '@/i18n';
 import { BYOK_EFFORTS, studioHost, type HostAgent, type HostAgentDiagnosis, type HostAgentId, type HostAgentUsage, type HostByokEffort, type HostByokEffortLevel, type HostByokFormat, type HostOwnModel } from '@/lib/host';
 import { parseContextLength } from '@/lib/context-length';
 import { PROVIDER_SITES } from '@/lib/providers';
-import { accountOrg, missingActions, ownModelError, switchOffer } from '@/lib/agent-row';
+import { accountOrg, missingActions, ownModelError, ownNetwork, switchOffer } from '@/lib/agent-row';
 
 /** What is left of the plan: what Codex can say (the app's agent-usage.mjs; Claude Code's own report is wrong for Team accounts). */
 const PLAN_AGENTS: readonly HostAgentId[] = ['codex'];
@@ -562,7 +562,7 @@ function OwnModels({ agent, onDone }: { agent: HostAgent; onDone: () => void }) 
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-[14px] text-[var(--text)]" title={m.name}>{m.name}</span>
               <span className="truncate text-[12.5px] text-[var(--text-muted)]">
-                <span className="font-mono">{m.model}</span>{` · ${hostOf(m.baseUrl)} · •••• ${m.last4}`}
+                <span className="font-mono">{m.model}</span>{` · ${hostOf(m.baseUrl)}${m.last4 ? ` · •••• ${m.last4}` : ''}`}
                 {m.levels.length > 1 ? ` · ${m.levels.map(level).join(' / ')}` : ''}
               </span>
             </div>
@@ -587,11 +587,22 @@ function OwnModels({ agent, onDone }: { agent: HostAgent; onDone: () => void }) 
   );
 }
 
+/** A choice offered under a field of the own-model form: a service found here, or a model at the address. */
+function Offer({ chosen, dim, title, onClick, children }: { chosen: boolean; dim?: boolean; title?: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} title={title} aria-pressed={chosen}
+      className={`rounded-[6px] border px-2 py-0.5 text-[12.5px] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${chosen ? 'border-[var(--accent)] text-[var(--text)]' : 'border-[var(--border)] text-[var(--text-muted)]'} ${dim ? 'opacity-60' : ''}`}>
+      {children}
+    </button>
+  );
+}
+
 /**
  * One own model, set up or changed: its name (the model, when empty), the API format, the service's address, the
- * model asked for there, the key (left empty: its own, or another model's on the same address), the efforts it takes
- * (each a toggle, at least one on) with the one a conversation starts on, and its context length (empty: 128K).
- * Checked before it is kept.
+ * model asked for there, the key (left empty: its own, or another model's on the same address; none for a service on
+ * the person's own machines), the efforts it takes (each a toggle, at least one on) with the one a conversation starts
+ * on, and its context length (empty: 128K). Checked before it is kept. The model services running on this computer
+ * are offered under the address, and the models at an address on the person's own machines under the model.
  */
 function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; models: HostOwnModel[]; onDone: () => void }) {
   const t = useT();
@@ -608,13 +619,38 @@ function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; models:
   const context = parseContextLength(contextText);
   const [state, setState] = React.useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   /* another model on this address, whose key an empty field takes */
-  const sameService = models.find((m) => m.id !== model?.id && addressKey(m.baseUrl) === addressKey(baseUrl));
+  const sameService = models.find((m) => m.id !== model?.id && addressKey(m.baseUrl) === addressKey(baseUrl) && m.last4);
+  /* on the person's own machines: no key needed, and http:// may be used */
+  const here = ownNetwork(baseUrl);
+  /* the model services running on this computer, asked once; the models at the address, asked as it changes */
+  const [services, setServices] = React.useState<Array<{ name: string; baseUrl: string }>>([]);
+  React.useEffect(() => {
+    let on = true;
+    void host?.localServices?.().then((found) => { if (on) setServices(found); }, () => {});
+    return () => { on = false; };
+  }, [host]);
+  const [served, setServed] = React.useState<Array<{ id: string; pictures?: false }>>([]);
+  React.useEffect(() => {
+    setServed([]);
+    if (!here || !host?.modelsAt) return;
+    let on = true;
+    const asking = setTimeout(() => {
+      void host.modelsAt!(format, baseUrl).then((found) => { if (on) setServed(found ?? []); }, () => {});
+    }, 400);
+    return () => { on = false; clearTimeout(asking); };
+  }, [host, here, format, baseUrl]);
+  const pickService = (address: string) => {
+    setFormat('chat');
+    setBaseUrl(address);
+  };
   /* another format: its official address, unless the person typed one of their own */
   const pickFormat = (next: HostByokFormat) => {
     if (FORMATS.some((f) => f.address === baseUrl.trim()) || !baseUrl.trim()) setBaseUrl(FORMATS.find((f) => f.value === next)!.address);
     setFormat(next);
   };
-  const ready = modelId.trim() && baseUrl.trim() && (key.trim() || model || sameService) && context;
+  const ready = modelId.trim() && baseUrl.trim() && (key.trim() || model || sameService || here) && context;
+  /* a key that would go over the person's network in the clear */
+  const inClear = here === 'network' && baseUrl.trim().toLowerCase().startsWith('http:') && Boolean(key.trim() || model?.last4 || sameService);
   const save = () => {
     if (!host || !ready) return;
     setState({ busy: true, error: null });
@@ -622,8 +658,10 @@ function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; models:
       .then((r) => { if (r.ok) onDone(); else setState({ busy: false, error: ownModelError(r, t) || t('settings.agents.failed') }); })
       .catch((e: unknown) => setState({ busy: false, error: e instanceof Error ? e.message : String(e) }));
   };
-  const keyHint = model ? t('settings.agents.keyKept').replace('{last4}', model.last4)
-    : sameService ? t('settings.agents.keySame').replace('{name}', sameService.name) : t('settings.agents.keyPlaceholder');
+  const keyHint = model?.last4 ? t('settings.agents.keyKept').replace('{last4}', model.last4)
+    : sameService ? t('settings.agents.keySame').replace('{name}', sameService.name)
+      : here ? t('settings.agents.keyNotNeeded') : t('settings.agents.keyPlaceholder');
+  const offers = 'flex flex-wrap items-center gap-1.5 pl-[100px]';
   const label = (text: string) => <span className="w-[92px] shrink-0 text-[13px] text-[var(--text-muted)]">{text}</span>;
   return (
     <form className="flex flex-col gap-2.5 rounded-[8px] border border-[var(--border-strong)] p-3" onSubmit={(e) => { e.preventDefault(); if (!state.busy) save(); }}>
@@ -640,16 +678,36 @@ function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; models:
         {label(t('settings.agents.address'))}
         <SettingsField value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={official.address} aria-label={t('settings.agents.address')} spellCheck={false} />
       </div>
+      {services.length ? (
+        <div className={offers} data-own-services="">
+          <span className="text-[12.5px] text-[var(--text-faint)]">{t('settings.agents.foundHere')}</span>
+          {services.map((s) => (
+            <Offer key={s.baseUrl} chosen={addressKey(baseUrl) === s.baseUrl} title={s.baseUrl} onClick={() => pickService(s.baseUrl)}>{s.name}</Offer>
+          ))}
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
         {label(t('settings.agents.model'))}
         <SettingsField value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder={t('settings.agents.modelPlaceholder')} aria-label={t('settings.agents.model')}
           className="font-mono placeholder:font-sans" spellCheck={false} />
       </div>
+      {served.length ? (
+        <div className={offers} data-own-models="">
+          {served.slice(0, 24).map((m) => (
+            <Offer key={m.id} chosen={modelId.trim() === m.id} dim={m.pictures === false} onClick={() => setModelId(m.id)}
+              title={m.pictures === false ? `${m.id} · ${t('settings.agents.noPictures')}` : m.id}>
+              <span className="font-mono">{m.id}</span>
+              {m.pictures === false ? <span className="ml-1 text-[var(--text-faint)]">· {t('settings.agents.noPictures')}</span> : null}
+            </Offer>
+          ))}
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
         {label(t('settings.agents.key'))}
         <SettingsField type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" className="font-mono placeholder:font-sans"
           placeholder={keyHint} aria-label={t('settings.agents.key')} />
       </div>
+      {inClear ? <p className="pl-[100px] text-[12.5px] leading-relaxed text-[var(--warn)]">{t('settings.agents.keyInClear')}</p> : null}
       <div className="flex items-start gap-2">
         <span className="flex h-8 items-center">{label(t('settings.agents.efforts'))}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-2">

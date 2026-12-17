@@ -729,11 +729,12 @@ export async function sha256OfFile(/** @type {string} */ abs) {
 /**
  * How far a share is, as its editor and the sidebar show it. `state`: preparing, uploading (`sent` of `total` bytes),
  * handing over, done, failed, or cancelled by the person (cancelShare). While preparing, `doing` says what: making a
- * film's render (`rendering`, 0 to 1), reading its files (`read` of `files`), cutting a film's render for streaming
- * (`encoding`, 0 to 1), asking the service which files it lacks. `kind` and `title`: what is shared; `began`, `ended`:
- * when (ms).
- * @typedef {{ state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled', sent: number, total: number, submission?: Submission, error?: string, code?: string, item?: string,
- *   kind?: ShareKind, title?: string, doing?: 'rendering' | 'reading' | 'encoding' | 'asking', rendering?: number, read?: number, files?: number, encoding?: number, began?: number, ended?: number }} ShareJob
+ * film's render (`rendering`, 0 to 1), looking whether a film opens for one who makes it their own (`checking`), reading
+ * its files (`read` of `files`), cutting a film's render for streaming (`encoding`, 0 to 1), asking the service which
+ * files it lacks. Failed: why (`error`), its code, the file it names (`item`) and more of why (`detail`). `kind` and
+ * `title`: what is shared; `began`, `ended`: when (ms).
+ * @typedef {{ state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled', sent: number, total: number, submission?: Submission, error?: string, code?: string, item?: string, detail?: string,
+ *   kind?: ShareKind, title?: string, doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking', rendering?: number, shrinking?: number, read?: number, files?: number, encoding?: number, began?: number, ended?: number }} ShareJob
  * @typedef {'pack' | 'code' | 'tutorial' | 'film'} ShareKind
  */
 /** @type {Map<string, ShareJob & { at: number, away?: boolean }>} */
@@ -1315,6 +1316,7 @@ export function failed(job, e) {
   const extra = e instanceof HttpError ? /** @type {Record<string, unknown> | undefined} */ (e.extra) : undefined;
   if (typeof extra?.code === 'string') job.code = extra.code;
   if (typeof extra?.item === 'string') job.item = extra.item;
+  if (typeof extra?.detail === 'string') job.detail = extra.detail;
   if (extra?.submission && typeof extra.submission === 'object') job.submission = /** @type {Submission} */ (extra.submission);
 }
 

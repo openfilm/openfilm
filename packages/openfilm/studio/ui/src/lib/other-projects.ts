@@ -5,10 +5,11 @@
  */
 import * as React from 'react';
 import { api, type Listing, type Project } from '@/api';
+import { macHeic } from '../../../../src/media-kind.mjs';
 import { batchMap } from './batch-map';
 import { mediaProbeTargets } from './media-probes';
 import { mediaFetch } from './media-queue';
-import { factsOfProbe, mediaListingOf, type MediaListing, type MediaSources } from './workspace-resources';
+import { factsOfProbe, mediaListingOf, usesStudioPoster, type MediaListing, type MediaSources } from './workspace-resources';
 
 /** How a project's files are reached: from its folder on the film's origin, its posters and waves by its id. */
 export function projectMediaSources(projectId: string, folder: string, tick: number | string = 0): MediaSources {
@@ -18,7 +19,8 @@ export function projectMediaSources(projectId: string, folder: string, tick: num
   return {
     file: (f) => `${onOrigin(f.path)}?of-original=1&v=${Math.round(f.mtimeMs)}`,
     videoCopy: (f) => `/api/projects/${id}/playback?path=${encodeURIComponent(f.path)}&v=${Math.round(f.mtimeMs)}`,
-    poster: (f) => (f.kind === 'video' ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
+    poster: (f) => (usesStudioPoster(f) ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
+    still: (f) => (macHeic(f.path) ? `${onOrigin(f.path)}?v=${Math.round(f.mtimeMs)}` : undefined),
     wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
     pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${tick}`),
     pageSurface: (f) => onOrigin(f.path),

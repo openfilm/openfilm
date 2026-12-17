@@ -66,6 +66,9 @@ export function metalChunks(clips, first, last, fps) {
   at(first); at(last);
   for (const c of clips) {
     if (c.kind === 'sound' || c.b <= first || c.a >= last) continue;
+    // A caption change adds a cut but does not by itself restart the encoder. The 40-cut limit
+    // below bounds the number of unique overlays, including a dense run of highlighted words.
+    for (const change of c.changes ?? []) if (first < change && change < last) at(change);
     at(Math.max(first, c.a)).add.push(c);
     at(Math.min(last, c.b)).remove.push(c);
   }
@@ -81,7 +84,7 @@ export function metalChunks(clips, first, last, fps) {
     const event = at(start);
     for (const c of event.remove) active.delete(c);
     for (const c of event.add) active.add(c);
-    const layers = [...active], video = layers.filter(c => c.kind === 'video'), pages = layers.filter(c => c.kind === 'page');
+    const layers = [...active], video = layers.filter(c => c.kind === 'video'), pages = layers.filter(c => c.kind === 'page' || c.kind === 'captions');
     const behind = pages.some(p => video.some(v => p.track >= v.track));
     const moving = pages.some(p => p.moving);
     const browser = !layers.length || video.length > 3 || behind || layers.some(c => c.blocked) || (!video.length && moving);
@@ -111,7 +114,8 @@ export function metalChunks(clips, first, last, fps) {
 export async function planMetal(context, whole = false) {
   const { probe, plain, first, last, fps, end, signal } = context;
   const { film, site, root, entry } = probe;
-  const windows = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end));
+  const captions = !whole && process.platform === 'darwin' && process.arch === 'arm64';
+  const windows = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end, captions));
   signal?.throwIfAborted();
   if (!windows || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
   /** @type {Clip[]} */
@@ -124,7 +128,7 @@ export async function planMetal(context, whole = false) {
   /** @type {Map<string, string>} */
   const resolved = new Map();
   for (const c of clips) {
-    if (c.kind === 'sound') continue;
+    if (c.kind === 'sound' || c.kind === 'captions') continue;
     if (c.kind !== 'video' && c.kind !== 'page') { c.blocked = true; continue; }
     const href = srcHref(c.src);
     const file = resolved.get(href) ?? fileOf(root, entry, href);
@@ -138,16 +142,21 @@ export async function planMetal(context, whole = false) {
     sources.set(file, list);
   }
   const iterator = sources.entries();
+  const hasCaptions = windows.some(c => c.kind === 'captions');
+  /** @type {Set<string>} Only prime pages whose entire source has a single empty frame script. */
+  const cssPaths = new Set();
   const check = async () => {
     for (const [file, list] of iterator) {
       signal?.throwIfAborted();
       if (list[0].kind === 'video') {
         if (!await metalSource(file, signal)) for (const c of list) c.blocked = true;
       } else {
-        const behavior = await pageBehavior(file, signal);
+        const behavior = await pageBehavior(file, signal, !whole);
         for (const c of list) {
-          if (behavior === 'browser') c.blocked = true;
-          if (behavior === 'moving') c.moving = true;
+          // Authored scripts can edit a sibling caption layer. Keep those intervals on the stage.
+          if (behavior === 'browser' || (hasCaptions && behavior === 'moving')) c.blocked = true;
+          if (behavior === 'moving' || behavior === 'css') c.moving = true;
+          if (behavior === 'css') cssPaths.add(new URL(srcHref(c.src), site.url + '/' + entry).pathname);
         }
       }
     }
@@ -158,7 +167,7 @@ export async function planMetal(context, whole = false) {
   // Avoid paying for many tiny native jobs sandwiched between browser frames.
   if (!native.length || (native.length < chunks.length &&
     native.reduce((n,c) => n + c.b - c.a, 0) < Math.max(fps / 2, native.length * fps / 5))) return null;
-  return { chunks, context, expected: { first, last, windows } };
+  return { chunks, context, expected: { first, last, windows, cssPaths: [...cssPaths] } };
 }
 
 /** @param {Context} context @param {Window} c @param {AbortSignal} signal */
@@ -166,7 +175,7 @@ export async function sampleMetal(context, c, signal) {
   const { probe, fps, end, plain, size, scale } = context;
   const { film, root, entry } = probe;
   signal.throwIfAborted();
-  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a));
+  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a, c.pages));
   signal.throwIfAborted();
   if (!layers || layers.frames.length !== c.b - c.a || layers.overlay !== c.pages) return null;
   const plan = metalPlan(layers.frames, root, entry, plain, fps, scale);

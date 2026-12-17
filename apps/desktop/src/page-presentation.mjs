@@ -99,12 +99,15 @@ export async function preparePage(contents, url, { loadTimeoutMs = 15_000, waitF
  * Wait for the editor's DOM and a refreshed compositor frame, for new documents and resumed native views alike. True
  * when the compositor gave its frame in time (or cannot be asked), false when it did not.
  */
-export async function paintPage(contents, { paintTimeoutMs = 500, readySelector = null, readyTimeoutMs = 15_000 } = {}) {
+export async function paintPage(contents, { paintTimeoutMs = 500, readySelector = null, readyTimeoutMs = 15_000, answered = () => {} } = {}) {
   let timer;
   const timeout = readySelector ? readyTimeoutMs : paintTimeoutMs;
   try {
+    const asked = contents.executeJavaScript(`(${waitForPageFrame.toString()})(${timeout}, ${JSON.stringify(readySelector)})`);
+    /* `answered`: the page ran the check, however late, and whatever it found (keepPainted: one that runs nothing hangs) */
+    void Promise.resolve(asked).then(() => answered(), () => answered());
     const painted = await Promise.race([
-      contents.executeJavaScript(`(${waitForPageFrame.toString()})(${timeout}, ${JSON.stringify(readySelector)})`),
+      asked,
       // Also bound the host-side wait if the renderer stops responding before it can run its timer.
       new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeout); }),
     ]);
@@ -134,13 +137,18 @@ export async function paintPage(contents, { paintTimeoutMs = 500, readySelector 
  * computer was short of memory (Windows raises a loaded tab at once: PIC, 2026-12-02, a black window that answered
  * nothing until the app was restarted), is asked to draw again, then loaded anew; each said in the log. `visible`:
  * whether the page is still the one shown in a window in front (a window covered or minimized draws nothing, rightly).
- * Says what was done: 'painted', 'redrawn', 'reloaded', or 'left' (no longer shown, nothing done).
+ * Says what was done: 'painted', 'redrawn', 'reloaded', 'restarted', or 'left' (no longer shown, nothing done).
+ * `redraw`: how it is asked to draw again (Windows: resurface). `restart`: for a page that ran nothing it was asked, in
+ * either check, which hangs: loaded again it would hang the same, in the process it hangs in, so that ends and another
+ * loads it (the app's restartPage; false: it was not, and it is loaded again).
  */
-export async function keepPainted(contents, { visible = () => true, firstMs = 2_000, againMs = 4_000, readySelector = null, log = () => {} } = {}) {
+export async function keepPainted(contents, { visible = () => true, firstMs = 2_000, againMs = 4_000, readySelector = null, log = () => {}, redraw = () => contents.invalidate?.(), restart = null } = {}) {
+  let answers = 0;
+  const answered = () => { answers++; };
   const frame = async (ms) => {
     if (contents.isDestroyed()) return false;
     try {
-      return await paintPage(contents, { paintTimeoutMs: ms, readySelector, readyTimeoutMs: ms });
+      return await paintPage(contents, { paintTimeoutMs: ms, readySelector, readyTimeoutMs: ms, answered });
     } catch {
       // A live view can reject a capture when it has lost its surface. Treat it like a missing frame.
       return false;
@@ -149,9 +157,10 @@ export async function keepPainted(contents, { visible = () => true, firstMs = 2_
   if (await frame(firstMs)) return 'painted';
   if (!visible() || contents.isDestroyed()) return 'left';
   log('page: raised without a frame; asked to draw again\n');
-  contents.invalidate?.();
+  redraw();
   if (await frame(againMs)) return 'redrawn';
   if (!visible() || contents.isDestroyed() || contents.isLoadingMainFrame?.()) return 'left';
+  if (!answers && restart?.()) return 'restarted';
   log('page: still no frame; loaded again\n');
   contents.reload();
   return 'reloaded';
@@ -215,6 +224,23 @@ export function waitForPageFrame(timeoutMs, readySelector = null) {
     };
     frame = requestAnimationFrame(tick);
   });
+}
+
+/**
+ * A view given a new surface to draw into, whatever it showed. Windows can go on showing a view's background, dark,
+ * in place of the page it holds (#676: a black window, left so until the app was restarted). Its height made a pixel
+ * less and given back makes its compositor take a new surface, which the page draws into anew; the page is not hidden
+ * for it (what plays in a page hidden pauses).
+ * @param {{ getBounds: () => { x: number, y: number, width: number, height: number }, setBounds: (b: { x: number, y: number, width: number, height: number }) => void, webContents: { invalidate?: () => void, isDestroyed: () => boolean } }} view
+ */
+export function resurface(view) {
+  if (view.webContents.isDestroyed()) return;
+  const bounds = view.getBounds();
+  if (bounds.width > 0 && bounds.height > 1) {
+    view.setBounds({ ...bounds, height: bounds.height - 1 });
+    view.setBounds(bounds);
+  }
+  view.webContents.invalidate?.();
 }
 
 /** Show and raise the replacement before hiding any previously visible page. */

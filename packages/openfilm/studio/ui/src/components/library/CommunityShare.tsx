@@ -148,7 +148,7 @@ export const PublishBusy = React.createContext<(busy: boolean) => void>(() => {}
  * usually left by then); `then` as soon as it is on its way: the page goes, and the person goes on with other things
  * (River, 2026-12-06: upload in the background, so nobody waits on it unable to do anything else). `cancel` stops it.
  */
-export function useSharing(said: (code: string | null | undefined, message: string) => string, place?: SharePlace) {
+export function useSharing(said: (code: string | null | undefined, message: string, item?: string, detail?: string) => string, place?: SharePlace) {
   const [job, setJob] = React.useState<ShareJob | null>(null);
   const [id, setId] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
@@ -159,7 +159,7 @@ export function useSharing(said: (code: string | null | undefined, message: stri
     void shareApi.job(at).then((next) => {
       setJob(next);
       sawShare(at, next.state);
-      if (next.state === 'failed') { setError(said(next.code, next.error ?? '')); tellShares(); }
+      if (next.state === 'failed') { setError(said(next.code, next.error ?? '', next.item, next.detail)); tellShares(); }
       else if (next.state === 'cancelled') { shareDropped(at); setId(null); setJob(null); tellShares(); }
       else if (next.state === 'done') {
         shareDone(at);
@@ -205,7 +205,7 @@ export function useSharing(said: (code: string | null | undefined, message: stri
       if (!mine) return;
       setId(mine.id);
       setJob(mine);
-      if (mine.state === 'failed') setError(said(mine.code, mine.error ?? ''));
+      if (mine.state === 'failed') setError(said(mine.code, mine.error ?? '', mine.item, mine.detail));
       else follow(mine.id);
     }, () => {});
     return () => { live = false; };
@@ -294,8 +294,9 @@ export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) =
 /** The kinds of film the Community's examples are sorted by (lib/film-kinds). */
 export { FILM_KINDS } from '@/lib/film-kinds';
 export const FILM_PROBLEM: Record<string, string> = {
-  'no-film': 'shareFilmProblem_no_film', 'no-length': 'shareFilmProblem_no_length', 'too-big': 'shareFilmProblem_too_big', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
+  'no-film': 'shareFilmProblem_no_film', 'no-length': 'shareFilmProblem_no_length', 'too-big': 'shareFilmProblem_too_big', 'render-long': 'shareFilmProblem_render_long', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
   'left-empty': 'shareFilmProblem_left_empty', 'left-name': 'shareFilmProblem_left_name', 'left-too-big': 'shareFilmProblem_left_too_big',
+  unreadable: 'shareFilmProblem_unreadable', 'render-name': 'shareFilmProblem_render_name', 'remix-missing': 'shareFilmProblem_remix_missing', 'remix-page': 'shareFilmProblem_remix_page',
 };
 
 const STATE_TONE: Record<SubmissionState, string> = {

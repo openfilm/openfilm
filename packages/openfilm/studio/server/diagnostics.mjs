@@ -38,6 +38,11 @@ const CRASHES_MAX = 5;
 const CRASH_MAX = 1 << 20;
 /** Where macOS keeps the person's crash reports (null elsewhere). */
 const CRASH_DIR = process.platform === 'darwin' ? join(homedir(), 'Library', 'Logs', 'DiagnosticReports') : null;
+/* the system's own reports of a process that used too much (disk writes, CPU, wakeups): `.diag`, kept for every user of
+   the Mac, with where the process wrote from; they say what it did, the system having done nothing about it (#680) */
+const USAGE_DIR = process.platform === 'darwin' ? '/Library/Logs/DiagnosticReports' : null;
+/* such a report names a process of the app's by where it is: the ffmpeg the app brings has nothing else of the app's */
+const APP_PATH = /^Path:[ \t]*\S[^\n]*\/OpenFilm[^/\n]*\.app\//m;
 /* a report of one of the desktop app's processes: the app named, or the group of processes it belongs to (`coalition`,
    the app's for each process it started): the app's (dev.openfilm.desktop), OpenFilm Dev's and the bench's (.dev, .bench
    after it) */
@@ -54,6 +59,26 @@ const MACHINE_LINES = /^((?:Anonymous UUID|Sleep\/Wake UUID|CrashReporter Key):[
  * @returns {{ name: string, text: string }[]}
  */
 export function appCrashReports({ dir = CRASH_DIR, days = KEEP_DAYS, now = new Date() } = {}) {
+  return appReports({ dir, kinds: /\.(ips|crash)$/i, whose: (head) => APP_CRASH.test(head), days, now });
+}
+
+/**
+ * The system's reports of the app's processes that used too much in the last `days` (`.diag`: disk writes, CPU,
+ * wakeups), as appCrashReports gives crashes: the app's, its helpers', and the ffmpeg it brings.
+ * @param {{ dir?: string | null, days?: number, now?: Date }} [options]
+ * @returns {{ name: string, text: string }[]}
+ */
+export function appUsageReports({ dir = USAGE_DIR, days = KEEP_DAYS, now = new Date() } = {}) {
+  return appReports({ dir, kinds: /\.diag$/i, whose: (head) => APP_CRASH.test(head) || APP_PATH.test(head), days, now });
+}
+
+/**
+ * The reports in `dir` of the kinds `kinds` names, of the last `days`, that `whose` says are the app's by their first
+ * lines: the newest first, at most CRASHES_MAX, the machine's identifiers taken out.
+ * @param {{ dir: string | null, kinds: RegExp, whose: (head: string) => boolean, days: number, now: Date }} options
+ * @returns {{ name: string, text: string }[]}
+ */
+function appReports({ dir, kinds, whose, days, now }) {
   if (!dir || !existsSync(dir)) return [];
   const since = now.getTime() - days * 86_400_000;
   /** @type {{ name: string, file: string, at: number }[]} */
@@ -61,7 +86,7 @@ export function appCrashReports({ dir = CRASH_DIR, days = KEEP_DAYS, now = new D
   let names = [];
   try { names = readdirSync(dir); } catch { return []; }
   for (const name of names) {
-    if (!/\.(ips|crash)$/i.test(name)) continue;
+    if (!kinds.test(name)) continue;
     const file = join(dir, name);
     try {
       const info = statSync(file);
@@ -71,7 +96,7 @@ export function appCrashReports({ dir = CRASH_DIR, days = KEEP_DAYS, now = new D
       const head = Buffer.alloc(16384);
       let read = 0;
       try { read = readSync(fd, head, 0, head.length, 0); } finally { closeSync(fd); }
-      if (APP_CRASH.test(head.subarray(0, read).toString('utf8'))) found.push({ name, file, at: info.mtimeMs });
+      if (whose(head.subarray(0, read).toString('utf8'))) found.push({ name, file, at: info.mtimeMs });
     } catch { /* unreadable */ }
   }
   return found.sort((a, b) => b.at - a.at).slice(0, CRASHES_MAX).flatMap(({ name, file }) => {
@@ -166,10 +191,11 @@ export function diagnosticsName(now) {
 }
 
 /**
- * Write the diagnostic file; → where it is. `crashes`: where the system keeps crash reports (appCrashReports).
- * @param {{ report: string, conversations?: boolean, folder?: string, home?: string, appLogs?: string | null, crashes?: string | null, now?: Date }} options
+ * Write the diagnostic file; → where it is. `crashes`: where the system keeps crash reports (appCrashReports);
+ * `usage`: where it keeps its reports of what used too much (appUsageReports).
+ * @param {{ report: string, conversations?: boolean, folder?: string, home?: string, appLogs?: string | null, crashes?: string | null, usage?: string | null, now?: Date }} options
  */
-export async function exportDiagnostics({ report, conversations = false, folder = exportsDefault(), home = studioHomeDir(), appLogs = process.env.OPENFILM_APP_LOGS ?? null, crashes = CRASH_DIR, now = new Date() }) {
+export async function exportDiagnostics({ report, conversations = false, folder = exportsDefault(), home = studioHomeDir(), appLogs = process.env.OPENFILM_APP_LOGS ?? null, crashes = CRASH_DIR, usage = USAGE_DIR, now = new Date() }) {
   /** @type {{ name: string, data: Buffer }[]} */
   const entries = [];
   const add = (/** @type {string} */ name, /** @type {string} */ text) => entries.push({ name, data: Buffer.from(text) });
@@ -203,6 +229,8 @@ export async function exportDiagnostics({ report, conversations = false, folder 
   /* the app's crashes: a crash of its own process leaves no problem and no line in a log (2026-12-11, a person's Mac
      quit with only the system's dialog to show for it) */
   for (const { name, text } of appCrashReports({ dir: crashes, days: KEEP_DAYS, now })) add(`crashes/${name}`, text);
+  /* and what the system said of its processes that wrote a great deal, and from where (#680) */
+  for (const { name, text } of appUsageReports({ dir: usage, days: KEEP_DAYS, now })) add(`usage/${name}`, text);
 
   await mkdir(folder, { recursive: true });
   const out = join(folder, diagnosticsName(now));

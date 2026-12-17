@@ -279,3 +279,15 @@ test("a clip's name given in Studio is its data-name, kept with its other attrib
   assert.deepEqual(back.tracks[1].clips[0].attrs, { 'data-link': 'v' });
   assert.equal('name' in back.tracks[1].clips[0], false, 'never a field of the clip itself');
 });
+
+test("a clip's color label is its data-label, one of the timeline's colors, kept with its other attributes; none, it goes", () => {
+  const f = applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'name', value: '开场' }, { clip: 'v', prop: 'label', value: 'orange' }] }]);
+  assert.deepEqual(f.tracks[1].clips[0].attrs, { 'data-name': '开场', 'data-label': 'orange' });
+  const recolored = applyOps(structuredClone(f), [{ op: 'props', edits: [{ clip: 'v', prop: 'label', value: 'teal' }] }]);
+  assert.equal(recolored.tracks[1].clips[0].attrs['data-label'], 'teal');
+  const back = applyOps(structuredClone(f), [{ op: 'props', edits: [{ clip: 'v', prop: 'label', value: null }] }]);
+  assert.deepEqual(back.tracks[1].clips[0].attrs, { 'data-name': '开场' });
+  for (const value of ['Orange', 'magenta', '', 3, true]) {
+    assert.throws(() => applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'label', value }] }]), EditError, String(value));
+  }
+});

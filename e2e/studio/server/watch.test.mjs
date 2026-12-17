@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { revOf } from '../../../plugins/film/server/film.mjs';
 import { createWatchers, fileStamps, watchFolder, watchTree } from '../../../packages/openfilm/studio/server/watch.mjs';
+import { addLinkedPlaces, changeMediaReferences } from '../../../packages/openfilm/src/media-links.mjs';
 /* the film library follows film.html (plugins/film/watch.mjs), as Studio's watch of a project is given it */
 import { watch as filmFollow } from '../../../plugins/film/watch.mjs';
 
@@ -195,6 +196,47 @@ test('the read of the files stops at its limit and skips what the watch does not
     assert.equal((await fileStamps(root, 3)).size, 3);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a video put in a linked folder is told, by a link or a reference; a link to a place never linked is not read (#674)', async (t) => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'of-watch-linked-')));
+  const home = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = join(dir, 'home');
+  t.after(() => {
+    if (home === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = home;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const root = join(dir, 'project'), shoot = join(dir, 'nas', 'shoot'), drive = join(dir, 'drive'), elsewhere = join(dir, 'elsewhere');
+  for (const folder of [join(root, 'assets'), shoot, drive, elsewhere]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(root, 'film.html'), 'film');
+  writeFileSync(join(shoot, 'a.mp4'), 'a');
+  writeFileSync(join(drive, 'b.mp4'), 'b');
+  writeFileSync(join(elsewhere, 'secret.txt'), 's');
+  const kind = process.platform === 'win32' ? 'junction' : 'dir';
+  symlinkSync(shoot, join(root, 'assets', 'shoot'), kind);
+  symlinkSync(elsewhere, join(root, 'assets', 'elsewhere'), kind);
+  addLinkedPlaces([shoot, drive]);
+  changeMediaReferences(root, () => [{ name: 'assets/drive', to: drive, directory: true, added: Date.now() }]);
+  assert.deepEqual([...(await fileStamps(root)).keys()].sort(), ['assets/drive/b.mp4', 'assets/shoot/a.mp4', 'film.html']);
+  /* the project's own files first: a linked shoot does not crowd them out of the limit */
+  assert.deepEqual([...(await fileStamps(root, 1)).keys()], ['film.html']);
+  const seen = [];
+  const stop = watchFolder(root, (event) => seen.push(event), { watch: () => () => {}, scanMs: 150 });
+  const told = () => seen.filter((e) => e.type === 'files').flatMap((e) => e.paths ?? ['(all)']);
+  try {
+    await settle(400);
+    seen.length = 0;
+    mkdirSync(join(shoot, 'day2'));
+    writeFileSync(join(shoot, 'day2', 'c.mp4'), 'c');
+    await until(() => told().includes('assets/shoot/day2/c.mp4'), 'a video in a linked folder is told');
+    writeFileSync(join(drive, 'd.mp4'), 'd');
+    await until(() => told().includes('assets/drive/d.mp4'), 'a video in a referenced folder is told');
+    writeFileSync(join(elsewhere, 'more.txt'), 'm');
+    await settle(500);
+    assert.ok(!told().some((p) => p.startsWith('assets/elsewhere')), 'a place never linked is not read');
+  } finally {
+    stop();
   }
 });
 

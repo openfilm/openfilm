@@ -81,8 +81,10 @@ where, and CSS that says how each looks. A page draws a shot.
     default to the picture's own size (a page's `width × height` (§2), a video's or still's pixels); with one of them,
     the other follows the picture's proportions. A video or still is its box, the picture in it as its CSS says
     (`object-fit: contain` unless the film says otherwise: `cover` crops it to the box); without a box it is the
-    stage. A page is fitted whole inside its box, centered; without one it is its own size, centered, so a page
-    without a size covers the stage.
+    stage. With `--of-fill: blur`, a video or still shown whole (`contain`) fills the rest of its box, its bars, with
+    itself scaled to cover the box and blurred (as far as 5% of the box's long side), drawn under it with its look.
+    A page is fitted whole inside its box, centered; without one it is its own size, centered, so a page without a
+    size covers the stage.
   - How a picture looks is CSS: its `class` and the rest of its `style` (`border-radius`, `clip-path`, `mask`,
     `filter`, `opacity`, `mix-blend-mode`…), and the film's `<style>`.
   - How a picture moves is CSS animation: its `animation` (in its `style` or by its `class`), by `@keyframes` in the
@@ -114,6 +116,12 @@ where, and CSS that says how each looks. A page draws a shot.
     is not applied, the files between work on it in ACEScct (reached by the sRGB curve and ACEScct's, the primaries
     as they are) and back, and a file after the output on the picture as shown. What changes each channel by itself,
     a saturation and a mix of the channels are applied; any other operation (hue curves, a 3D LUT) is left out.
+  - A video clip is steadied by `--of-stabilize`, a strength from 1 to 100: how its camera moves (across, down and
+    turning) is measured, that path smoothed over about 0.1 s at 1 to 1.7 s at 100, and each frame moved and turned back
+    onto it, before its LUTs and any other CSS. The picture is enlarged just enough that no edge moved in shows, by
+    1.25 at most (a frame that would need more is steadied less); with `--of-stabilize-crop: none` it keeps its size
+    and an edge moved in shows black. `style="--of-stabilize: 50"`. A host steadies the part of the file the clip plays
+    once, in the copy it grades; a browser alone shows it as it is.
   - Video clips use local person effects through ordinary CSS custom properties. `--of-cutout: 1` enables
     background removal. `--of-cutout-mode` chooses fast portrait (0), bundled portrait detail (1, default), optional
     detailed subject extraction (2), chroma key (3), or optional person edge refinement (4). `--of-cutout-edge` is spatial, image-guided edge softness

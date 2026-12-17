@@ -917,7 +917,7 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
   const groups = new Map<string, WorkspaceResource[]>();
   for (const file of listing.files) { const key = listing.dupes[file.path]; if (key) groups.set(key, [...(groups.get(key) ?? []), file]); }
   if (!groups.size) return <div className="library-dupes"><p className="library-dupes-none">{t('desktopNavigation.libDupesNone')}</p></div>;
-  const picture = (file: WorkspaceResource) => (file.kind === 'image' ? savedSources.file(file) : savedSources.poster?.(file) ?? savedSources.pagePoster?.(file));
+  const picture = (file: WorkspaceResource) => (file.kind === 'image' ? savedSources.still?.(file) ?? savedSources.file(file) : savedSources.poster?.(file) ?? savedSources.pagePoster?.(file));
   return (
     <div className="library-dupes" data-library-duplicates="">
       {[...groups].map(([key, list]) => (

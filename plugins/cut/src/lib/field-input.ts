@@ -1,11 +1,12 @@
 /**
  * What a person types into a number field of the inspector, and how it is read: arithmetic
- * (`1440/2`), a change of the value there (`+20`, `-20`, `*2`, `/2`), and units — `px` is dropped, `50%` is half of
+ * (`1440/2`), a change of the value there (`+20`, `-=20`, `*2`, `/2`), and units — `px` is dropped, `50%` is half of
  * what the field measures against (the stage, for a place or a size), and a time takes seconds (`2.5s`), frames
  * (`12f`, at the timecode's rate), milliseconds and timecodes (`00:00:02:15`, read as the timecode shows them).
  *
- * A leading `-` is a change, like `+`: "20 to the left". A negative value itself is typed in brackets, `(-20)`, or
- * worked out, `0-20`.
+ * `-500` in a field that takes values below zero (a place, an angle) is that value, as anyone typing it means (#683);
+ * in one that does not (a size, a time), it could not be, so it is a change, "500 less". `-=500` is that change in any
+ * field, and so are `+=`, `*=` and `/=`.
  */
 
 import { exactRate, timecodeSeconds } from '@openfilm/film/page';
@@ -25,6 +26,8 @@ export interface FieldContext {
   fps?: number;
   /** The field's own unit marks, dropped when typed (`°`, `deg`, `×`, `x`). */
   units?: readonly string[];
+  /** The field takes values below zero: a leading `-` is part of the value typed, not a change of the one there. */
+  negative?: boolean;
 }
 
 type Token =
@@ -131,9 +134,11 @@ function evaluate(tokens: Token[]): number | null {
 export function parseFieldInput(raw: string, ctx: FieldContext = {}): FieldInput | null {
   const text = raw.trim().replace(/^[−–]/, '-');
   if (!text) return null;
-  const lead = /^[+\-*/]/.exec(text)?.[0] as '+' | '-' | '*' | '/' | undefined;
+  /* `-=20` and its kin are a change in any field; a bare `-20` only where -20 could not be the value */
+  const changed = /^[+\-*/]=/.test(text);
+  const lead = (changed ? text[0] : /^[+*/]/.exec(text)?.[0] ?? (text.startsWith('-') && !ctx.negative ? '-' : undefined)) as '+' | '-' | '*' | '/' | undefined;
   if (lead) {
-    const tokens = tokenize(text.slice(1), ctx, lead === '*' || lead === '/');
+    const tokens = tokenize(text.slice(changed ? 2 : 1), ctx, lead === '*' || lead === '/');
     const by = tokens && tokens.length ? evaluate(tokens) : null;
     if (by == null || (lead === '/' && by === 0)) return null;
     return { rel: lead, by };

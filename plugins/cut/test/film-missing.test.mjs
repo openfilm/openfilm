@@ -417,6 +417,27 @@ test('the export tray shows the whole export on one bar while muxing, the step o
   assert.equal(await tray.getByRole('progressbar').getAttribute('aria-valuenow'), '99');
 });
 
+test('the export tray says when an export waits for memory, and what is kept of one that failed', { timeout: 30_000 }, async (t) => {
+  let job = { status: 'running', phase: 'memory', phaseProgress: null, framesDone: 900, framesTotal: 3000, rate: 0, etaMs: null, progress: 0.31 };
+  const { page } = await open(t, 'Export memory', async ({ page, address }) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'history', (route) => route.fulfill({
+      json: { exports: [{ id: 'movie', project: address.split('/').at(-1), kind: 'video', label: 'H.264', phaseAt: Date.now(), at: Date.now(), ...job }] } }));
+  });
+  const trigger = page.locator('[data-export-queue-trigger]');
+  const tray = page.locator('[data-export-queue]');
+  await trigger.getByText('31%', { exact: true }).waitFor();
+  await trigger.click();
+  await tray.getByRole('progressbar', { name: 'Low on memory, waiting for some to free up', exact: true }).waitFor();
+  assert.doesNotMatch(await tray.innerText(), /Working out the time left/);
+
+  job = { ...job, status: 'failed', error: 'this computer is out of memory', lowMemory: true, resumable: true, finishedAt: Date.now() };
+  await page.reload();
+  await trigger.click();
+  await tray.getByText('This computer ran out of memory. Close some apps or lower the export resolution, then export again.', { exact: true }).waitFor();
+  await tray.getByText('The finished part is kept: Continue export picks up where it stopped.', { exact: true }).waitFor();
+  await tray.getByRole('button', { name: 'Continue export', exact: true }).waitFor();
+});
+
 test('a failed edit and a failed recovery read cannot stall later disk changes or edits', { timeout: 30_000 }, async (t) => {
   const { root, page, address } = await open(t, 'Recover a failed edit');
   await shown(page).getByRole('heading', { name: 'Before' }).waitFor();

@@ -5,10 +5,8 @@ import { resolve, join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [projectArg, outputArg, moduleArg, resultArg, workersArg] = process.argv.slice(2);
-if (!projectArg || !outputArg) throw new Error('bench-draft-export.mjs PROJECT_COPY OUTPUT_FOLDER [EXPORTS_MODULE] [RESULT_JSON] [WORKERS|auto]');
-const workers = workersArg == null || workersArg === 'auto' ? undefined : Number(workersArg);
-if (workers != null && (!Number.isInteger(workers) || workers < 1 || workers > 8)) throw new Error('WORKERS: auto or 1–8');
+const [projectArg, outputArg, moduleArg, resultArg] = process.argv.slice(2);
+if (!projectArg || !outputArg) throw new Error('bench-draft-export.mjs PROJECT_COPY OUTPUT_FOLDER [EXPORTS_MODULE] [RESULT_JSON]');
 const root = resolve(projectArg), output = resolve(outputArg);
 const resultFile = resolve(resultArg ?? join(output, 'benchmark.json'));
 process.env.OPENFILM_HOME = join(dirname(output), 'benchmark-home');
@@ -30,7 +28,7 @@ const exports = createExports({ drafts: () => null, onChange(job) {
   }
 } });
 const started = performance.now();
-exports.start({ id: 'benchmark', name: 'T12 benchmark', path: root }, { kind: 'nle', format: 'jianying', fps: 30, ...(workers != null ? { workers } : {}) }, { folder: output });
+exports.start({ id: 'benchmark', name: 'T12 benchmark', path: root }, { kind: 'nle', format: 'jianying', fps: 30 }, { folder: output });
 const samples = [];
 while (!latest || !['done', 'failed', 'cancelled'].includes(latest.status)) {
   const [out, cache] = await Promise.all([bytes(output), bytes(join(root, '.openfilm', 'cache'))]);

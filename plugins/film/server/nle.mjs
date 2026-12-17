@@ -20,7 +20,9 @@
  *   · Sound comes as clips (each its own, with its level, footage's sound linked to its picture) on footage, voice,
  *     sound-effect and music tracks, or as those four mixed stems. FCPXML clips instead retain their source rows.
  *   · A hidden track's clips and a muted track's sounds are not dropped: they come disabled, one click from back on.
- *   · Fades (film.html `overrides`' `fade`): a picture that fades is rendered, its fades in its alpha; a sound that
+ *   · Fades (film.html `overrides`' `fade`): a picture that fades is, for Premiere Pro and DaVinci Resolve, its file with
+ *     Opacity keyframes (#601), and for 剪映 and CapCut its file with the app's alpha keyframes; Final Cut Pro and the
+ *     .otio get it rendered, its fades in its alpha. A sound that
  *     fades comes as a WAV of its own part, from its first frame, with Audio Levels keyframes for its ramps (counted
  *     from the file's start, which is the clip's, so editors that count keyframes from either agree). A sound's volume
  *     over its time (the `overrides`' `volume`) is keyframes too, on the same Audio Levels, its fades on top: at each of
@@ -51,7 +53,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
- *   from: number, writtenFrom?: number, timedAudio?: string, to?: number, speed: number, reverse?: boolean, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean,
+ *   from: number, writtenFrom?: number, timedAudio?: string, to?: number, speed: number, reverse?: boolean, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean, fade?: [number, number],
  *   facts: SourceFacts | null, draftLook?: DraftClipLook, draftMotion?: DraftMotion, animationTiming?: { durations: number[], delays: number[] },
  *   fit?: string, position?: string, nested?: NestedTimeline }} NlePicture
  *   A picture clip: its film seconds [at, end), its source from `from` at `speed`; `facts` its file's (w × h as the
@@ -90,7 +92,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ stage: { w: number, h: number }, duration: number, pictures: NlePicture[], sounds: NleSound[] }} NleFilm
  * @typedef {{ title: string, fps: number, audio: 'clips' | 'stems', media: 'copy' | 'link', mediaDir: string,
  *   stems?: SoundRole[], audioTracks?: 'roles' | 'source', alpha?: NleAlpha, editable?: boolean, embeddedAudio?: boolean, draftAudioSlices?: boolean, footage?: 'auto' | 'source' | 'render',
- *   fcpxmlRetime?: boolean, originals?: boolean, draftOriginals?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
+ *   fcpxmlRetime?: boolean, originals?: boolean, draftOriginals?: boolean, opacityFades?: boolean, shared?: NleShared, key?: string, nestedSound?: 'sequence' | 'out' }} NlePlanOptions
  *   `originals`: footage drawn with its look also comes as itself, on a track switched off under it (with complete sources kept);
  *   `shared`: what this plan shares with the other timelines of its export; `key`: the timeline's own, which a clip of
  *   it in another one names; `nestedSound`: where the sound of a clip of another timeline's sequence is heard: as an
@@ -118,6 +120,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ id: string, name: string, fileId: string, start: number, end: number, in: number, out: number, enabled: boolean,
  *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, draftMotion?: DraftMotion, gain?: number, speed?: number,
  *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
+ *   opacity?: { when: number, value: number }[],
  *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number}, sequence?: string,
  *   draftSourceRange?: { start: number, duration: number }, fcpxmlSourceFrames?: number, nativeRange?: { start: number, end: number } }} NleClip
  *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
@@ -448,6 +451,8 @@ export function planNleTimeline(film, opts) {
   const originalFootage = opts.footage === 'source';
   const keepSources = originalFootage || opts.footage === 'auto';
   const editable = keepSources || opts.editable;
+  /* a picture's fades as the editor's own Opacity keyframes on its file (Premiere Pro, DaVinci Resolve), not drawn (#601) */
+  const opacityFades = Boolean(opts.opacityFades) && editable;
   const sourceTracks = opts.audioTracks === 'source';
   const embeddedAudio = opts.embeddedAudio && opts.audio === 'clips';
   const soundOut = opts.nestedSound === 'out';
@@ -624,7 +629,7 @@ export function planNleTimeline(film, opts) {
   /* a clip with a look of its own (the film's CSS: a crop, round corners) is drawn as the film draws it; one a draft's
      editor moves as the film does (its motion read from the browser) is the editor's own clip there */
   const placementOf = (/** @type {NlePicture} */ p) => {
-    const drawn = p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || p.faded || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6);
+    const drawn = p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || (p.faded && !(opacityFades && p.fade)) || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6);
     const placement = drawn ? /** @type {const} */ ({ kind: 'bake' }) : containMotion(/** @type {SourceFacts} */ (p.facts), stage, p.draftLook && p.box ? { ...p.box, r: 0 } : p.box, { fit: p.fit, position: p.position });
     const moved = placement.kind === 'bake' && p.draftMotion && p.facts && p.kind !== 'page' && !p.reverse && editable ? p.draftMotion : null;
     return { placement, moved };
@@ -777,6 +782,7 @@ export function planNleTimeline(film, opts) {
       ...(moved ? { draftMotion: moved } : {}),
     };
     if (trim) clip.fcpxmlSourceFrames = trim.limit;
+    if (opacityFades && p.fade && (p.fade[0] > 0 || p.fade[1] > 0)) clip.opacity = fadeKeyframes(p.fade, clip.end - clip.start, 100, rate);
     if (p.kind === 'video') {
       if (!trim) sourceTrim(clip, file, p);
       footage.set(p.id, { clip, file, picture: p });
@@ -1091,6 +1097,16 @@ const motionXml = (m, pad) => [
   `${pad}    </parameter>`, `${pad}  </effect>`, `${pad}</filter>`,
 ].join('\n');
 
+/** Opacity, 0–100, with its keyframes: a picture's fades. @param {{ when: number, value: number }[]} keys @param {string} pad */
+const opacityXml = (keys, pad) => [
+  `${pad}<filter>`, `${pad}  <effect>`, `${pad}    <name>Opacity</name>`, `${pad}    <effectid>opacity</effectid>`,
+  `${pad}    <effectcategory>motion</effectcategory>`, `${pad}    <effecttype>motion</effecttype>`, `${pad}    <mediatype>video</mediatype>`,
+  `${pad}    <parameter>`, `${pad}      <parameterid>opacity</parameterid>`, `${pad}      <name>Opacity</name>`,
+  `${pad}      <valuemin>0</valuemin>`, `${pad}      <valuemax>100</valuemax>`, `${pad}      <value>100</value>`,
+  ...keys.flatMap((k) => [`${pad}      <keyframe>`, `${pad}        <when>${k.when}</when>`, `${pad}        <value>${num(k.value)}</value>`, `${pad}      </keyframe>`]),
+  `${pad}    </parameter>`, `${pad}  </effect>`, `${pad}</filter>`,
+].join('\n');
+
 /** Native constant-speed effect: cuts still address the complete original media. */
 const speedXml = (/** @type {number} */ speed, /** @type {'video' | 'audio'} */ media, /** @type {string} */ pad) => [
   `${pad}<filter>`, `${pad}  <effect>`, `${pad}    <name>Time Remap</name>`, `${pad}    <effectid>timeremap</effectid>`,
@@ -1211,7 +1227,12 @@ export function xmemlDocument(timelines, opts = {}) {
             const delta = key.when * (clip.speed ?? 1);
             return { ...key, when: clip.nativeRange ? clip.nativeRange.start + sourceFrame(delta) : sourceFrame(clip.in + delta) };
           })));
-      } else if (clip.motion) lines.push(motionXml(clip.motion, `${pad}  `));
+      } else {
+        if (clip.motion) lines.push(motionXml(clip.motion, `${pad}  `));
+        /* DaVinci Resolve reads a picture's keys as its in point and then its frames on the sequence's clock, whatever its
+           speed or its file's rate (checked in Resolve Studio 21 against 30 fps footage at 2x in a 25 fps sequence) */
+        if (clip.opacity) lines.push(opacityXml(clip.opacity.map((key) => ({ ...key, when: first + key.when })), `${pad}  `));
+      }
       if (clip.speed !== undefined && Math.abs(clip.speed - 1) > 1e-6) lines.push(speedXml(clip.speed, media, `${pad}  `));
       const group = clip.linkGroup ? groups.get(clip.linkGroup) : undefined;
       if (group && group.length > 1) {

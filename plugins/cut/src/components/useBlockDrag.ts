@@ -17,7 +17,7 @@
  */
 import * as React from 'react';
 
-import { applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
+import { applyDrag, dragCompanions, dragLifted, textTrimCompanions, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
 import { type Op } from '@openfilm/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
@@ -155,12 +155,14 @@ function opensOf(
   return out;
 }
 
-/** The history label of a gesture, naming the clip (see OperationHistory's stepText). */
-function stepOf(mode: GestureMode, ripple: boolean, clipId: string): string {
+/** The history label of a gesture, naming the clip (see OperationHistory's stepText); several trimmed together, up to
+ * two named, more said as a move or trim (as ProjectView's editStepLabel does). */
+function stepOf(mode: GestureMode, ripple: boolean, clipId: string, along: readonly string[] = []): string {
+  if (along.length > 1) return 'plugin.cut.history.stepMove';
   const key = mode === 'move' ? 'plugin.cut.history.stepMoved'
     : mode === 'speed-start' || mode === 'speed-end' ? 'plugin.cut.history.stepSpeed'
       : ripple ? 'plugin.cut.history.stepRippleTrimmed' : 'plugin.cut.history.stepTrimmed';
-  return `${key}|${clipId}`;
+  return `${key}|${[clipId, ...along].join(', ')}`;
 }
 
 export function useBlockDrag(opts: {
@@ -284,7 +286,14 @@ export function useBlockDrag(opts: {
       ])].filter((id) => id !== block.id).map((id) => allBlocks.find((b) => b.id === id)).filter(writable)
       : [];
     const inHand = new Set([block.id, ...crowd.map((b) => b.id)]);
-    const partners = mode === 'move' ? [] : partnersOf(block);
+    /* a text clip's edge takes the other selected text clips with it, the same edge by the same amount, unless ⌥ says
+       alone (#674); each held back by what its own track allows (planEdges) */
+    const textAlong = (edgeMode === 'trim-start' || edgeMode === 'trim-end') && !speedEdge && !alone
+      ? textTrimCompanions(block.id, selected ?? latest.current.selectedIds ?? [], allBlocks).filter((b) => Boolean(
+        (b.loc || b.cue) && b.clipId && b.anchor?.resize && (edgeMode === 'trim-end' || b.anchor?.move) && !locked.has(b.id)))
+      : [];
+    const partners = mode === 'move' ? [] : [...new Map([...partnersOf(block), ...textAlong]
+      .filter((b) => b.id !== block.id).map((b) => [b.id, b] as const)).values()];
     const ids = [block.clipId!, ...(mode === 'move' ? crowd : partners).map((b) => b.clipId!)];
     const movedClips = new Set(ids);
     const main = mainTrackOf(model);
@@ -307,7 +316,7 @@ export function useBlockDrag(opts: {
     /* a trim stops at the neighbors on the clip's own track (every row of it) */
     const fence = edgeMode === 'trim-start' || edgeMode === 'trim-end' ? trimFence(geom, singleLanes[homeLaneIndex]?.occupied ?? []) : undefined;
     /* on the main track with the magnet a trim ripples: what follows moves with the edge */
-    const ripple = magnetOn(model, homeLane?.docIndex, prefs.magnet) && (edgeMode === 'trim-start' || edgeMode === 'trim-end');
+    const ripple = !textAlong.length && magnetOn(model, homeLane?.docIndex, prefs.magnet) && (edgeMode === 'trim-start' || edgeMode === 'trim-end');
 
     let dragging = false;
     let last: DragPreview | null = null;
@@ -696,7 +705,7 @@ export function useBlockDrag(opts: {
       pendingSaves.current += 1;
       setSaving(true);
       setPreview(held);
-      const label = copy ? `history.stepDuplicated|${block.clipId}` : stepOf(mode, ripple, block.clipId!);
+      const label = copy ? `history.stepDuplicated|${block.clipId}` : stepOf(mode, ripple, block.clipId!, textAlong.map((b) => b.clipId!));
       void Promise.resolve().then(() => commit(ops, label)).catch((err: unknown) => (
         err instanceof Error ? err.message : String(err)
       )).then((err) => {

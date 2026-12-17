@@ -304,7 +304,7 @@ function nodeRow(n: BoardNode, fileOf: (path: string) => WorkspaceResource | nul
   if (n.type === 'cut') return { label: t('plugin.canvas.canvas.kinds.cut'), kind: t('plugin.canvas.canvas.kinds.cut'), icon: <Scissors size={15} /> };
   const path = (n.data as { path?: string }).path;
   const file = path ? fileOf(path) : null;
-  const src = file ? (file.kind === 'image' ? sources.file(file) : sources.poster?.(file)) : undefined;
+  const src = file ? (file.kind === 'image' ? sources.still?.(file) ?? sources.file(file) : sources.poster?.(file)) : undefined;
   const kind = n.type === 'make' ? t(`plugin.canvas.canvas.make.${(n.data as MakeData).make}`) : file ? t(`plugin.canvas.canvas.outline.kind.${file.kind}`) : '';
   const Icon = n.type === 'make' ? MAKE_ICON[(n.data as MakeData).make] : KIND_ICON[file?.kind ?? 'other'];
   return {
@@ -395,7 +395,7 @@ export function Viewer({ file, sources, onClose }: { file: WorkspaceResource; so
       <button type="button" aria-label={t('plugin.canvas.canvas.outline.close')} onClick={onClose}
         className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"><X size={18} /></button>
       <div className="absolute left-5 top-5 max-w-[60%] truncate text-[13px] text-white/80">{file.name}</div>
-      {file.kind === 'image' ? <img src={src} alt="" className="cv-checker cv-checker-night max-h-full max-w-full object-contain" />
+      {file.kind === 'image' ? <img src={sources.still?.(file) ?? src} alt="" className="cv-checker cv-checker-night max-h-full max-w-full object-contain" />
         : file.kind === 'video' ? (status
           ? <p role="status" className="text-sm text-white/80">{status}</p>
           : <video src={video.src} onError={video.onError} controls autoPlay playsInline className="max-h-full max-w-full" />)

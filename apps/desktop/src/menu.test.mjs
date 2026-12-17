@@ -144,3 +144,15 @@ test('Windows and Linux quit from File with Ctrl+Q, as a Mac does from the app m
   }
   assert.ok(!build('en', 'darwin')[1].submenu.some((item) => item.role === 'quit'), 'a Mac quits from the app menu');
 });
+
+test('Reload is in every build\'s View menu with its keys, Developer Tools only in development (#676)', () => {
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    for (const packaged of [true, false]) {
+      const items = build('zh-CN', platform, { packaged }).flatMap((menu) => /** @type {any[]} */ (menu.submenu ?? []));
+      const reload = items.find((item) => item.label === '重新载入');
+      assert.ok(reload, `Reload on ${platform}, packaged=${packaged}`);
+      assert.equal(reload.accelerator, 'CmdOrCtrl+Shift+R');
+      assert.equal(items.some((item) => item.label === '开发者工具'), !packaged);
+    }
+  }
+});

@@ -1,8 +1,8 @@
 name: desktop
 # The official desktop app is built and uploaded on a maintainer's Mac (CONTRIBUTING.md, Releases), and its tag
 # v<version> only records the release. This workflow is the fallback, run by hand on an existing tag
-# (`gh workflow run desktop.yml --ref v<version> -f tag=v<version>`). Each target is built (the Macs signed and
-# notarized; Windows on a Mac too, Linux on Ubuntu, neither signed), and the release goes whole into
+# (`gh workflow run desktop.yml --ref v<version> -f tag=v<version>`). Each target is built (the Mac, Apple silicon, signed
+# and notarized; Windows on a Mac too, Linux on Ubuntu, neither signed), and the release goes whole into
 # OpenFilm's downloads bucket (apps/desktop/scripts/upload-release.mjs: desktop/<version>/, each file checked against
 # its feed, never overwritten with other bytes). Nobody is offered it yet: a maintainer publishes it to a channel (beta,
 # or stable with a rollout), and openfilm.dev/download/ serves what each channel names.
@@ -75,8 +75,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
+          # Apple silicon only: no Intel Mac since 0.5.7 (openfilm.dev keeps Intel Macs on 0.5.6)
           - { target: mac-arm64, runner: macos-15, args: --arch=arm64, out: arm64, sign: true }
-          - { target: mac-x64, runner: macos-15, args: --arch=x64, out: x64, sign: true }
           # NSIS, built on macOS as scripts/release.mjs expects; not code-signed yet
           - { target: win-x64, runner: macos-15, args: --platform=win --arch=x64, out: win-x64, sign: false }
           # .deb and AppImage (the AppImage is what the app updates itself from), built on Linux; not signed
@@ -91,12 +91,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-
-      # the Intel app is built on an Apple chip: release.mjs runs its signed Node under Rosetta to check that it starts
-      # (openfilm/openfilm#549)
-      - name: Rosetta, to run the Intel build's Node
-        if: matrix.target == 'mac-x64'
-        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
 
       - name: Signing and notarization credentials, in a keychain of this run
         if: matrix.sign

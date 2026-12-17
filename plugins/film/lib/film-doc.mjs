@@ -1093,6 +1093,20 @@ export function lutsOf(clip) {
 }
 
 /**
+ * How a video clip is steadied (SPEC.md `--of-stabilize`): `strength`, 1–100, and `crop`, whether it is enlarged so no
+ * edge moved in shows (its `--of-stabilize-crop`, `auto` unless `none`). Null when it is not, or for another kind of clip.
+ * The host steadies its picture in the copy it grades (seekable.mjs); a browser alone shows it as it is.
+ * @param {{ src?: unknown, sound?: unknown, style?: unknown } | null | undefined} clip @returns {{ strength: number, crop: boolean } | null}
+ */
+export function steadyOf(clip) {
+  if (kindOf(clip) !== 'video' || typeof clip?.style !== 'string' || !clip.style.includes('--of-stabilize')) return null;
+  const all = declarations(clip.style);
+  const strength = Math.round(Number(all.findLast(([prop]) => prop === '--of-stabilize')?.[1]));
+  if (!(strength >= 1)) return null;
+  return { strength: Math.min(100, strength), crop: all.findLast(([prop]) => prop === '--of-stabilize-crop')?.[1]?.trim() !== 'none' };
+}
+
+/**
  * The files a page or a still clip is graded by (SPEC.md `--of-lut`), in order as written; none for any other clip.
  * The browser draws its grade (color/page-grade.mjs). @param {{ src?: unknown, sound?: unknown, style?: unknown } | null | undefined} clip
  */

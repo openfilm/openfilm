@@ -10,6 +10,7 @@
 import { readdirSync, statSync, watch } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { mediaReferences, readableLink, referenceSource } from '../../src/media-links.mjs';
 
 /* a dot folder is a tool's (Studio's own .openfilm, .git…, a compound clip's film's own too, in parts/), and what builds
    and packages make is not the project's work */
@@ -72,26 +73,42 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
 
 /**
  * The project's files as they are, each its size and time, by folder-relative path: what the watch watches (not dot
- * folders, dependencies or builds), eight folders deep, `max` files at most.
+ * folders, dependencies or builds), eight folders deep, `max` files at most. Media linked from elsewhere (a NAS, another
+ * disk: src/media-links.mjs) is read too, where the person linked it, after the project's own files: no system watches
+ * through a link, so a video put in a linked folder was seen only once Studio started again (#674).
  * @param {string} root @param {number} [max] @returns {Promise<Map<string, string>>}
  */
 export async function fileStamps(root, max = SCAN_MAX) {
   /** @type {Map<string, string>} */
   const stamps = new Map();
-  const walk = async (/** @type {string} */ rel, /** @type {number} */ depth) => {
+  /** @type {[string, string, number][]} linked folders, to read after the rest: by their project path, where they are, how deep */
+  const linked = [];
+  const walk = async (/** @type {string} */ rel, /** @type {number} */ depth, dir = rel ? join(root, rel) : root) => {
     let entries;
-    try { entries = await readdir(rel ? join(root, rel) : root, { withFileTypes: true }); } catch { return; }
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
       if (stamps.size >= max) return;
       const path = rel ? `${rel}/${entry.name}` : entry.name;
       if (IGNORED.test(path) || WRITING.test(path)) continue;
-      if (entry.isDirectory()) { if (depth < 8) await walk(path, depth + 1); continue; }
-      if (!entry.isFile()) continue;
-      const info = await stat(join(root, path)).catch(() => null);
-      if (info) stamps.set(path, `${info.size}:${info.mtimeMs}`);
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) { if (depth < 8) await walk(path, depth + 1, abs); continue; }
+      const link = entry.isSymbolicLink() && readableLink(root, abs);
+      if (!entry.isFile() && !link) continue;
+      const info = await stat(abs).catch(() => null);
+      if (link && info?.isDirectory()) { if (depth < 8) linked.push([path, abs, depth + 1]); continue; }
+      if (info?.isFile()) stamps.set(path, `${info.size}:${info.mtimeMs}`);
     }
   };
   await walk('', 0);
+  /* and what is linked where no link could be made on the disk (a reference, kept in Studio's folder) */
+  for (const ref of mediaReferences(root)) {
+    const source = referenceSource(root, join(root, ...ref.name.split('/')));
+    const info = source ? await stat(source).catch(() => null) : null;
+    if (!source || !info) continue;
+    if (info.isDirectory()) linked.push([ref.name, source, ref.name.split('/').length]);
+    else if (info.isFile() && stamps.size < max) stamps.set(ref.name, `${info.size}:${info.mtimeMs}`);
+  }
+  for (const [path, dir, depth] of linked) if (depth <= 8) await walk(path, depth, dir);
   return stamps;
 }
 

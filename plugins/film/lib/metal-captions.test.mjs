@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { holdsQuality } from 'openfilm/kernel/encoders';
+import { filmHtml } from './film-doc.mjs';
+import { open } from './shared.mjs';
+import { FilmPage } from './host.mjs';
+import { pagesAlone } from './compose.mjs';
+import { metalWindows } from './metal-layers.mjs';
+import { metalPages } from './metal-pages.mjs';
+import { metalChunks } from './metal-timeline.mjs';
+import { render } from './render.mjs';
+
+const media = spawnSync('ffmpeg', ['-version']).status === 0;
+const mac = process.platform === 'darwin' && process.arch === 'arm64' && media && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
+const caption = { clips: [], captions: { src: 'text.vtt', kind: 'captions' } };
+const video = { clips: [{ id: 'video', src: 'clip.mp4', time: [0, 1] }] };
+const timed = `WEBVTT
+
+STYLE
+::cue { font: 28px sans-serif; color: white; background: #000; }
+::cue(:past) { color: lime; }
+::cue(:future) { color: red; }
+
+00:00:00.125 --> 00:00:00.875
+A <00:00:00.500><b>word</b>
+`;
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'of-metal-captions-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=320x180:r=24:d=1',
+    '-vf', 'setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')]);
+  const put = (file, text) => writeFileSync(join(dir, file), text);
+  const edit = (tracks, text = timed) => {
+    const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks });
+    put('text.vtt', text);
+    put('film.html', timeline);
+    return timeline;
+  };
+  return { dir, put, edit };
+}
+
+test('caption states use the sampled clock, including equality, overlapping cues, empty frames and multiple tracks', { skip: !media }, async t => {
+  const { dir, put, edit } = fixture(t);
+  put('other.vtt', 'WEBVTT\n\n00:00:00.250 --> 00:00:00.750 line:10%\nA second track\n');
+  const timeline = edit([caption, { clips: [], captions: { src: 'other.vtt' } }, video],
+    timed + '\n00:00:00.250 --> 00:00:00.375\nAn overlap\n');
+  const source = await open(dir, { timeline });
+  t.after(() => source.close());
+  const { browser, site, entry } = source;
+  const windows = await metalWindows(source.film.page, 0, 16, 16, 1, true);
+  assert.deepEqual(windows[0].changes, [2, 4, 6, 8, 9, 14]);
+  assert.deepEqual(windows[1].changes, [4, 12]);
+  let captured = 0;
+  const options = { browser, site, entry, scale: 1, fps: 16, end: 1, expected: { first: 0, last: 16, windows }, onCapture() { captured++; } };
+  const tab = await metalPages(options);
+  t.after(() => tab.close());
+  const actual = await tab.draw(0, 16, true);
+  assert.deepEqual(actual.overlayIndices, [-1, -1, 0, 0, 1, 1, 2, 2, 3, 4, 4, 4, 5, 5, -1, -1]);
+  assert.equal(captured, 6);
+  const reference = await FilmPage.open(browser, site.url, entry, { transparent: true });
+  t.after(() => reference.close());
+  await pagesAlone(reference);
+  for (let f = 0; f < 16; f++) {
+    await reference.seek(f / 16);
+    const index = actual.overlayIndices[f];
+    if (index < 0) assert.equal(await reference.page.locator('.cue').count(), 0);
+    else assert.equal(actual.overlays[index], (await reference.capture()).toString('base64'), 'frame ' + f);
+  }
+  const middle = await tab.draw(7, 11, true);
+  assert.deepEqual(middle.overlayIndices, [0, 1, 2, 2]);
+  assert.deepEqual(middle.overlays, actual.overlays.slice(2, 5));
+  put('text.vtt', timed.replace('00:00:00.500', '00:00:00.600'));
+  assert.equal(await metalPages(options), null, 'another tab read a different caption clock');
+});
+
+test('a caption word between ticks changes once on the fractional frame grid', { skip: !media }, async t => {
+  const { dir, edit } = fixture(t);
+  const timeline = edit([caption, video], timed.replace('00:00:00.500', '00:00:00.501'));
+  const source = await open(dir, { timeline });
+  t.after(() => source.close());
+  const windows = await metalWindows(source.film.page, 2, 28, 30000 / 1001, 1, true);
+  assert.deepEqual(windows[0].changes, [4, 16, 27], 'between frames the past and future states change together');
+});
+
+test('title motion, page cuts and timed words each invalidate the combined picture', { skip: !media }, async t => {
+  const { dir, put, edit } = fixture(t);
+  const title = '<style>body{margin:0}div{width:50px;height:20px;background:#08f;animation:enter .25s linear both}'
+    + '@keyframes enter{from{opacity:0}to{opacity:1}}</style><div></div>'
+    + '<script>window.film={width:320,height:180,duration:1,frame(){}}</script>';
+  put('title.html', title);
+  put('badge.html', '<style>body{margin:0}div{width:12px;height:12px;background:red}</style><div></div>'
+    + '<script>window.film={width:320,height:180,duration:1,frame(){}}</script>');
+  const pages = { clips: [
+    { id: 'title', src: 'title.html', time: [0, .75] },
+    { id: 'badge', src: 'badge.html', at: .8, time: [0, .125] },
+  ] };
+  // Looking ahead to the end of the title removes the shorter cue, which must
+  // return to its original place in the stack when drawing the next frame.
+  const timeline = edit([caption, pages, video],
+    timed.replace('00:00:00.125 -->', '00:00:00.000 --> 00:00:00.375\nFirst\n\n00:00:00.000 -->'));
+  const source = await open(dir, { timeline });
+  t.after(() => source.close());
+  const { browser, site, entry } = source;
+  const windows = await metalWindows(source.film.page, 0, 16, 16, 1, true);
+  assert.deepEqual(windows[0].changes, [0, 6, 8, 9, 14]);
+  let captures = 0;
+  const options = { browser, site, entry, fps: 16, end: 1, scale: 1, expected: { first: 0, last: 16, windows } };
+  const tab = await metalPages({ ...options, onCapture() { captures++; } });
+  t.after(() => tab.close());
+  const motion = await tab.draw(0, 12);
+  assert.equal(captures, 8); // Frames 0–4, 6, 8 and 9.
+  const still = await tab.draw(12, 16, true);
+  assert.equal(captures, 11); // No page, then badge with and without its caption.
+  const reference = await metalPages(options);
+  t.after(() => reference.close());
+  for (let f = 0; f < 16; f++) {
+    const group = f < 12 ? motion : still;
+    const picture = group.overlays[group.overlayIndices[f < 12 ? f : f - 12]];
+    assert.equal(picture, (await reference.draw(f, f + 1)).overlay, 'frame ' + f);
+  }
+});
+
+test('a styled caption without word effects only needs one PNG, even when the transcript contains timestamps', { skip: !media }, async t => {
+  const { dir, edit } = fixture(t);
+  const timeline = edit([caption, video], `WEBVTT
+
+STYLE
+::cue { --in: none; --out: none; --loop: none; --color: white; --size: 7cqmin; }
+::cue(#c1) { --color: yellow; }
+
+c1
+00:00:00.000 --> 00:00:01.000
+<00:00:00.000>Just <00:00:00.250>one <00:00:00.500>caption
+`);
+  const source = await open(dir, { timeline });
+  t.after(() => source.close());
+  const { browser, site, entry } = source;
+  const windows = await metalWindows(source.film.page, 0, 120, 120, 1, true);
+  assert.deepEqual(windows[0].changes, [0, 120]);
+  assert.equal(await metalWindows(source.film.page, 0, 120, 120, 1), null, 'other compositors must opt in');
+  let captured = 0;
+  const tab = await metalPages({ browser, site, entry, scale: 1, fps: 120, end: 1,
+    expected: { first: 0, last: 120, windows }, onCapture() { captured++; } });
+  t.after(() => tab.close());
+  const first = await tab.draw(0, 80, true);
+  assert.ok(first.overlay);
+  assert.deepEqual(await tab.draw(80, 120), first);
+  assert.equal(captured, 1);
+});
+
+test('the native plan requires foreground captions with only discrete changes', { skip: !media }, async t => {
+  const { dir, edit } = fixture(t);
+  for (const [tracks, text] of [
+    [[video, caption], timed],
+    [[{ ...caption, hidden: true }, video], timed],
+    [[caption, video], timed.replace('color: lime', 'mix-blend-mode: multiply')],
+    [[caption, video], timed.replace('color: lime', 'animation: pulse 0.1s both')],
+    [[caption, video], timed.replace('color: lime', 'transition: opacity 0.2s')],
+    [[caption, video], timed.replace('color: lime', '--in: of-in-fade')],
+  ]) {
+    const session = await open(dir, { timeline: edit(tracks, text) });
+    try {
+      assert.equal(await metalWindows(session.film.page, 0, 8, 8, 1, true), null, text);
+    } finally { await session.close(); }
+  }
+});
+
+test('dense highlights are split before reaching the overlay limit', () => {
+  const changes = Array.from({ length: 240 }, (_, i) => i);
+  const chunks = metalChunks([{ kind: 'captions', track: 0, changes, a: 0, b: 240 },
+    { kind: 'video', track: 1, a: 0, b: 240, file: 'clip.mp4' }], 0, 240, 24);
+  assert.ok(chunks.every(c => c.pages && c.mode === 'metal' && c.b - c.a <= 40));
+  assert.deepEqual(chunks.flatMap(c => changes.slice(c.a, c.b)), changes);
+});
+
+test('a scripted title between captioned cuts sends only its own frames to the browser', { skip: !mac }, async t => {
+  if (!await holdsQuality('h264_videotoolbox')) return t.skip('no hardware H.264 quality mode');
+  const { dir, put, edit } = fixture(t);
+  put('mark.html', '<div style="background:blue;width:40px;height:40px"></div>'
+    + '<script>window.film={width:320,height:180,duration:1,frame(t){document.querySelector("div").style.opacity=t<.1?1:.5}}</script>');
+  const timeline = edit([caption, { clips: [{ id: 'mark', src: 'mark.html', at: .375, time: [0, .25] }] }, video]);
+  const routes = [];
+  const result = await render([dir], { timeline, out: join(dir, 'mixed.mp4'), fps: 8, silent: true, workers: 1,
+    verifyDolbyPicture: { burn: false }, onProgress() {},
+    onChunkRoute(e) { if (e?.state === 'completed') routes.push([e.from, e.to, e.route]); } });
+  assert.deepEqual(routes, [[0, 3, 'composition'], [3, 5, 'browser'], [5, 8, 'composition']]);
+  assert.equal(result.composed, 6);
+  const patch = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-vf', 'crop=4:4:16:16',
+    '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  const blue = Array.from({ length: 8 }, (_, f) => patch[f * 48 + 2]);
+  assert.ok(blue[3] > 230 && blue[4] > 160 && blue[4] < 215, String(blue));
+  assert.ok(blue.filter((_, f) => f < 3 || f >= 5).every(n => Math.abs(n - 128) < 12), String(blue));
+});
+
+test('H.264 over Metal captures a timed caption only at changes and keeps the browser word colors', { skip: !mac }, async t => {
+  if (!await holdsQuality('h264_videotoolbox')) return t.skip('no hardware H.264 quality mode');
+  const { dir, edit } = fixture(t);
+  const timeline = edit([caption, video]);
+  const options = { timeline, verifyDolbyPicture: { burn: false }, fps: 8, silent: true, workers: 1, onProgress() {} };
+  const result = await render([dir], { ...options, out: join(dir, 'gpu.mp4') });
+  assert.equal(result.composed, 8);
+  assert.equal(result.drawing?.overlayCaptures, 3, result.lines.join('\n'));
+  const reference = await render([dir], { ...options, straight: false, out: join(dir, 'browser.mp4') });
+  const colors = path => {
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', 'crop=120:42:100:135', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    const stride = 120 * 42 * 3;
+    assert.equal(rgb.length, 8 * stride);
+    return Array.from({ length: 8 }, (_, f) => {
+      let red = 0, green = 0, black = 0;
+      for (let i = f * stride; i < (f + 1) * stride; i += 3) {
+        if (rgb[i] - rgb[i + 1] > 100) red++;
+        if (rgb[i + 1] - rgb[i] > 100) green++;
+        if (rgb[i] + rgb[i + 1] + rgb[i + 2] < 90) black++;
+      }
+      return green > 80 ? 'past' : red > 80 ? 'future' : black > 80 ? 'now' : 'empty';
+    });
+  };
+  assert.deepEqual(colors(result.out), ['empty', 'future', 'future', 'future', 'now', 'past', 'past', 'empty']);
+  assert.deepEqual(colors(result.out), colors(reference.out));
+});

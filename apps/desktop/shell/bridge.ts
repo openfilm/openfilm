@@ -32,6 +32,7 @@ interface Native {
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
   /* base64: a JPEG, or a PNG with `lossless` */
   capture(rect: { x: number; y: number; width: number; height: number }, how?: { lossless?: boolean }): Promise<string | null>;
+  appFocused(): Promise<boolean>;
   agents: NonNullable<StudioHost['agents']>;
   /* the connectors (src/connectors.mjs) */
   connectors: NonNullable<StudioHost['connectors']>;
@@ -576,6 +577,7 @@ export const host: StudioHost = {
       document.documentElement.toggleAttribute('data-capturing', false);
     }
   },
+  appFocused: () => native.appFocused(),
   onSelection: (next) => selection.set(selectionToChat(next)),
   onHover: (reference) => hover.set(reference ? toChat(reference) : null),
   serve: (answers) => { studio = answers; },

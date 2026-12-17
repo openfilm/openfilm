@@ -393,7 +393,7 @@ function Listing<T>({ rows, picked, onPick, empty }: {
 function useThumb() {
   const board = useBoard();
   return (file: WorkspaceResource | null | undefined) => (!file ? undefined
-    : file.kind === 'image' ? board.sources.file(file) : file.kind === 'video' ? board.sources.poster?.(file) : file.kind === 'mg' ? board.sources.pagePoster?.(file) : undefined);
+    : file.kind === 'image' ? board.sources.still?.(file) ?? board.sources.file(file) : file.kind === 'video' ? board.sources.poster?.(file) : file.kind === 'mg' ? board.sources.pagePoster?.(file) : undefined);
 }
 
 /** A titled slider of a node's settings (a clip's length, a GIF's frames), what it is set to at its right. */

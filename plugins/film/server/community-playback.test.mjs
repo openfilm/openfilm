@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmPlayback, PLAYBACK_LADDER, PLAYBACK_MAX_BYTES, playbackMade, playbackMaking, playbackRates, playbackWhole } from './community-playback.mjs';
+import { filmPlayback, PLAYBACK_LADDER, PLAYBACK_MAX_BYTES, playbackMade, playbackMaking, playbackRates, playbackWhole, probe, SMALLER_DIR, smallerRate, smallerRender } from './community-playback.mjs';
 import { prepareFilmPlayback } from './community-film.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -150,4 +150,39 @@ test('a still render is cut small: its sizes take what it needs, not their most'
   /* at the ladder's set 5 Mb/s it was 12.5 MB of picture; at one quality a still picture is a small part of that */
   assert.ok(v0 < 2_000_000, `${v0} bytes in 1080p`);
   assert.match(readFileSync(join(made.dir, 'master.m3u8'), 'utf8'), /BANDWIDTH=\d+/);
+});
+
+test('a render too large to send is made smaller at bits its height takes, fewer for a long film; one too long even so is said (#679)', () => {
+  const GIB = 1024 ** 3;
+  assert.equal(smallerRate({ height: 2160, seconds: 60 }, GIB), 40_000, 'a minute of 4K at its most');
+  assert.equal(smallerRate({ height: 1080, seconds: 60 }, GIB), 14_000);
+  assert.equal(smallerRate({ height: 360, seconds: 60, sound: false }, GIB), 5_000);
+  const half = smallerRate({ height: 1080, seconds: 1800 }, GIB);
+  assert.ok(half < 14_000 && half > 3_000, 'half an hour of 1080p fits in fewer');
+  assert.ok((half + 192) * 1000 / 8 * 1800 < GIB, 'and in a gigabyte');
+  assert.throws(() => smallerRate({ height: 1080, seconds: 3 * 3600 }, GIB), (e) => e.code === 'render-long' && /too long/.test(e.message));
+});
+
+test('a render larger than may be sent is made smaller once, the same picture and sound, its own left as it is (#679)', { skip: !haveFfmpeg && 'no ffmpeg here' }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-smaller-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const render = join(root, 'Film.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
+    '-c:v', 'libx264', '-x264-params', 'nal-hrd=cbr:force-cfr=1', '-b:v', '20M', '-minrate', '20M', '-maxrate', '20M', '-bufsize', '10M', '-c:a', 'aac', '-shortest', render]);
+  const own = readFileSync(render);
+  const most = 3 * 1024 * 1024;
+  assert.ok(own.length > most, `made larger than it may be (${own.length})`);
+  const heard = [];
+  const smaller = await smallerRender(root, render, most, { onProgress: (p) => heard.push(p) });
+  assert.ok(smaller.bytes > 0 && smaller.bytes <= most, `${smaller.bytes} of at most ${most}`);
+  assert.equal(heard.at(-1), 1);
+  assert.ok(smaller.abs.startsWith(join(root, ...SMALLER_DIR.split('/'))), 'kept in Studio\'s folder of the project');
+  const was = await probe(render), now = await probe(smaller.abs);
+  assert.deepEqual([now.width, now.height, now.sound, Math.round(now.fps)], [was.width, was.height, true, 30]);
+  assert.ok(Math.abs(now.seconds - was.seconds) < 0.2);
+  assert.ok(readFileSync(render).equals(own), 'the person\'s own render is left as it is');
+  /* asked again for the same render: the one made is used, not made anew */
+  const again = await smallerRender(root, render, most);
+  assert.deepEqual(again, smaller);
+  assert.equal(readdirSync(join(root, ...SMALLER_DIR.split('/'))).filter((f) => f.endsWith('.mp4')).length, 1);
 });

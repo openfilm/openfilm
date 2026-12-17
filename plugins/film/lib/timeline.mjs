@@ -2,12 +2,13 @@
 // in host.mjs); the file's own elements are the clips: an <iframe> a web page, a <video>, an <img> a still, an
 // <audio> a sound for the mix. Where each plays and sits is what film-doc.mjs reads in the file, the same reading
 // Studio plays and exports by; how each looks is the file's own CSS. Track 0, the first <section>, is on top.
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, steadyOf } from './film-doc.mjs';
 import { macHeic } from './media-kind.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, readVtt, regionBox, subtitleLayout } from './captions.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
+import { clearFill, drawFill, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -83,6 +84,7 @@ const captionLayers = [];
 let captionBase = null;
 /** The text component's fonts and motions loading (see syncCaptions). */
 let captionText = null;
+let captionFonts = null;
 
 /** A gate that runs what is given to it when fewer than `most` of its runs are going. */
 function gate(most) {
@@ -1489,6 +1491,7 @@ function rest(c) {
   c.wakeAbort = null;
   clearVideoEffects(c);
   clearVideoLut(c);
+  clearFill(c);
   const v = c.el;
   if (!v.paused) v.pause();
   v.preload = 'none';
@@ -1976,8 +1979,8 @@ function fromFilm(src) {
  * does not grade (a plain web server) answers nothing, and the video plays as it is.
  */
 const GRADE_POLL_MS = 1000;
-/** A clip's grade as the host is asked it (its video and its LUTs, from the film's folder); null without LUTs, or for
-    a video or a LUT from another site. */
+/** A clip's grade as the host is asked it (its video and its LUTs, from the film's folder, and how it is steadied); null
+    without LUTs or a steadying, or for a video or a LUT from another site. */
 /** Whether the picture shows every video as its file is, its grade left off (an editor's before and after). */
 let ungraded = false;
 /** Where the picture is split between each video as its file is (left) and graded (right), 0–1 across; null: not. */
@@ -1985,10 +1988,13 @@ let splitAt = null;
 function gradeAsk(row) {
   if (ungraded) return null;
   const luts = lutsOf(row);
-  if (!luts.length) return null;
+  const steady = steadyOf(row);
+  if (!luts.length && !steady) return null;
   const src = url(row.src);
   if (src.origin !== location.origin) return null;
   const ask = new URLSearchParams({ of: fromFilm(src) });
+  /* steadied (SPEC.md --of-stabilize): in the same copy as its grade */
+  if (steady) { ask.set('steady', String(steady.strength)); if (!steady.crop) ask.set('steady-crop', 'none'); }
   for (const lut of luts) {
     const at = url(lut);
     if (at.origin !== location.origin) return null;
@@ -2003,11 +2009,18 @@ function gradeAsk(row) {
 const askGrade = (ask) => fetch(new URL(`__film/graded?${ask}`, location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 /** @type {Map<string, Promise<string | null>>} the grades being asked now */
 const asking = new Map();
+/** @type {Map<string, { phase: 'making' | 'ready' | 'failed', progress?: number | null }>} what the host last said of each grade's copy */
+const gradeState = new Map();
+/** What the host said of a grade's copy, kept (see stage.processed). */
+function heard(ask, said) {
+  gradeState.set(ask, said?.src ? { phase: 'ready' } : said?.making ? { phase: 'making', progress: Number.isFinite(said.progress) ? said.progress : null } : { phase: 'failed' });
+}
 /** Where a graded video plays from: its graded copy (`href`, and `from`, the source second it starts at), or null (its
     own file) while there is none. */
 function gradeOf(ask) {
   if (!asking.has(ask)) {
     asking.set(ask, askGrade(ask).then((said) => {
+      heard(ask, said);
       if (said?.making) { pollGrade(ask); void liveGrade(ask); }
       return said?.src ? { href: new URL(said.src, location.href).href, from: Number(said.from) || 0 } : null;
     }).finally(() => asking.delete(ask)));
@@ -2056,6 +2069,8 @@ function liveBake(files, texts = {}, key = '') {
 /** The files a grade's ask names, as urls. */
 const askFiles = (ask) => new URLSearchParams(ask).getAll('lut').map((lut) => new URL(lut, location.href).href);
 function liveGrade(ask) {
+  /* steadied alone: nothing to draw live, the video as it is until its copy is made */
+  if (!askFiles(ask).length) return Promise.resolve(null);
   if (!liveGrades.has(ask)) {
     liveGrades.set(ask, liveBake(askFiles(ask), {}, ask).then((lut) => {
       /* the clips playing this grade's video as it is get it at the next frame drawn */
@@ -2096,6 +2111,7 @@ function pollGrade(ask) {
   polling.add(ask);
   const again = async () => {
     const said = await askGrade(ask);
+    heard(ask, said);
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
     polling.delete(ask);
     if (!said?.src) return;
@@ -2680,6 +2696,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   if (on && !live && c.gradePending) await c.gradePending;
   if (!on) {
     hideVideoEffects(c);
+    hideFill(c);
     if (c.kind !== 'video') return;
     hideVideoLut(c);
     if (play && c.awake && c.at > t && c.at - play.now < CUE_AHEAD * play.rate) getReady(c, c.at - play.now, play.rate);
@@ -2688,6 +2705,11 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   }
   if (c.kind === 'still') {
     if (c.anim) { if (live) animate(c, t, false); else await animate(c, t, true); }
+    /* its bars filled with it blurred (video-fill.mjs): an exact frame waits for the picture */
+    if (fillsBlurred(c)) {
+      if (!live && !(c.el.complete && c.el.naturalWidth)) await c.el.decode().catch(() => {});
+      drawFill(c);
+    }
     return;
   }
   if (c.kind === 'video') {
@@ -2696,6 +2718,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       follow(c);
       void drawVideoEffects(c, c.el.currentTime, false, { playing: true });
       gradeLive(c);
+      drawFill(c);
       return;
     }
     const want = sourceAt(c.span, t - c.at, c.row);
@@ -2705,6 +2728,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       await drawVideoEffects(c, want);
       if (turn !== watched || c.lastWant !== want) return false;
       gradeLive(c);
+      drawFill(c);
       return true;
     }
     if (!c.el.paused) c.el.pause();
@@ -2713,6 +2737,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (videoEffectsOn(c)) {
       await glance(c, want);
       await drawVideoEffects(c, want, true);
+      drawFill(c);
       videoSeen.shown++;
       return;
     }
@@ -2725,6 +2750,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (await showVideoAt(c, want, clock === undefined ? await frameOf(c) : clock, packetClocks.get(url(c.row.src).pathname), c.span)) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
     gradeLive(c);
+    drawFill(c);
     return;
   }
   /* a page closed while the playhead was far (see near): opened again, then drawn; one that will not open is the
@@ -2812,6 +2838,7 @@ async function syncCaptions(value) {
     document.head.append(captionBase);
     /* the library text's fonts and motions: a caption's look can be any of its looks */
     const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '__film/caption-text.css' });
+    captionFonts = link;
     captionText = new Promise((done) => { link.onload = done; link.onerror = done; });
     document.head.append(link);
   }
@@ -2927,6 +2954,61 @@ function cueElement(layer, cue) {
 
 /** @type {WeakMap<Element, { words: { el: Element, at: number, past: boolean | null, future: boolean | null }[], anims: Map<Animation, number>, read: boolean }>} */
 const cuesKept = new WeakMap();
+
+// A native compositor can hold a caption until the cue or a styled word changes. Read the same parsed
+// cues as drawCaptions, including those not on screen yet. A legacy subtitle uses its own clock and paint.
+function captionPlan(boundary) {
+  if (!captionLayers.length || !captionBase?.sheet || !captionFonts?.sheet) return null;
+  const sheets = new Set([captionBase.sheet, captionFonts.sheet]);
+  const tracks = [];
+  for (const { ti, src, el, css, cues, hidden, legacy } of captionLayers) {
+    if (legacy || hidden || !css.sheet) return null;
+    sheets.add(css.sheet);
+    let past = false, future = false;
+    for (const rule of css.sheet.cssRules) {
+      // Only rules confined to the cue and independent of the underlying picture. In particular a
+      // transition, CSS animation or animated image can change between two word timestamps.
+      if (!(rule instanceof CSSStyleRule) || rule.cssRules.length
+        || /(?:url|image-set|paint|random)\(/i.test(rule.style.cssText)) return null;
+      for (const property of rule.style) {
+        if (/^(?:animation-|transition-|backdrop-filter|mix-blend-mode)/.test(property)) return null;
+        if (['--in', '--out', '--loop'].includes(property) && rule.style.getPropertyValue(property).trim() !== 'none') return null;
+      }
+      const scope = `[data-film-captions="${ti}"] .cue-text`;
+      for (const selector of rule.selectorText.split(',')) {
+        const s = selector.trim();
+        if (!s.startsWith(scope) || !/^(?: ?:is\((?:[.\w-]+|\[data-cue-id="[\w-]+"\])\))?$/.test(s.slice(scope.length))) return null;
+        past ||= s.includes('.past');
+        future ||= s.includes('.future');
+      }
+    }
+    const changes = new Set();
+    if (boundary) {
+      const words = nodes => {
+        for (const n of nodes) {
+          // Exactly at a timestamp the word is neither past nor future.
+          if (n.t != null) {
+            if (future) changes.add(boundary(n.t));
+            if (past) changes.add(boundary(n.t, true));
+          }
+          if (n.type === 'tag') words(n.children);
+        }
+      };
+      let previous = -Infinity;
+      for (const cue of cues) {
+        // A backwards seek into out-of-order overlapping cues could stack the text differently.
+        if (cue.start < previous) return null;
+        previous = cue.start;
+        changes.add(boundary(cue.start));
+        changes.add(boundary(cue.end));
+        if (past || future) words(cueNodes(cue.text));
+      }
+    }
+    tracks.push({ track: ti, src, el, changes: [...changes].sort((a, b) => a - b) });
+  }
+  return { tracks, sheets };
+}
+
 /** The caption tracks at film second t: the cues on now shown, their words past and future, their animations at their own time. */
 function drawCaptions(t) {
   for (const layer of captionLayers) {
@@ -2955,6 +3037,19 @@ function drawCaptions(t) {
       layer.changedAtDraw = draws;
       el.remove();
       layer.on.delete(cue);
+    }
+    // After a backward seek an earlier cue may reappear before a surviving cue.
+    // Appending it at the end would invert their stack relative to a fresh draw.
+    if (layer.on.size && now.size > 1) {
+      let inserting = false;
+      for (const cue of now) {
+        if (!layer.on.has(cue)) inserting = true;
+        else if (inserting) {
+          layer.on.clear();
+          layer.el.replaceChildren();
+          break;
+        }
+      }
     }
     for (const cue of now) {
       let el = layer.on.get(cue);
@@ -3008,7 +3103,7 @@ window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false) => {
   for (const c of clips) {
     if (c.visibilityDraw === draws) settled = false;
     if (!c.seen || c.kind === 'sound') continue;
-    if (c.moves || !plainLayer(c.el, c.kind === 'video')) return false;
+    if (c.moves || !plainLayer(c.el, c.kind === 'video') || fillShown(c)) return false;
     const previous = paintedClips.get(c.el);
     const style = c.el.style.cssText, src = c.el.currentSrc, classes = c.el.className;
     if (previous?.draw !== draws - 1 || previous.style !== style || previous.src !== src || previous.classes !== classes) same = false;
@@ -3224,6 +3319,7 @@ async function change(value, look) {
   for (const c of clips) {
     if (now.has(c)) continue;
     if (c.kind === 'video' || c.kind === 'page') rest(c);
+    else clearFill(c);
     c.node.remove();
   }
   clips.splice(0, clips.length, ...records);
@@ -3370,6 +3466,7 @@ window.__filmEditor = {
       if (c.kind === 'page' && !c.own) { const s = size ?? c.row.size ?? stage; c.nw = s.w; c.nh = s.h; }
       place(c, box ?? c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
+      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c);
     },
     /** Show a clip in CSS of its own not kept yet (null: its own again), as an inspector's value is dragged. */
     look(id, css) {
@@ -3380,13 +3477,30 @@ window.__filmEditor = {
       moving(c);
       place(c, c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
+      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c);
     },
     updated: null,
     woke: null,
+    captionPlan,
     /** The caption cues on the picture now, each with its element (`.cue`, its text in `.cue-text`), top track first. */
     captions: () => captionLayers.filter((l) => !l.hidden).sort((a, b) => a.ti - b.ti)
       .flatMap((l) => [...l.on].map(([cue, el]) => ({ track: l.ti, src: l.src, id: cue.id, locked: l.locked, el }))),
     vision: (id) => { const c = clips.find((c) => c.id === id); return c ? { ...videoEffectsState(c), ...(renderOn ? { preview: 'cached', phase: 'ready' } : {}) } : { phase: 'idle' }; },
+    /**
+     * Where a video clip's processed copy stands (its grade, its steadying: SPEC.md --of-lut, --of-stabilize): `making`
+     * (how far along, 0–1, once the host can tell), `ready`, or `failed` (it plays as it is); null when it has none.
+     * Asked of one not asked for yet (a clip far from the playhead), its copy is begun.
+     */
+    processed(id) {
+      const c = clips.find((x) => x.id === id);
+      if (!c || c.kind !== 'video') return null;
+      const ask = gradeAsk(c.row);
+      if (!ask) return null;
+      const state = gradeState.get(ask);
+      if (state) return state;
+      void gradeOf(ask);
+      return { phase: 'making', progress: null };
+    },
     visionPreview: setVideoPreview,
     visionClear: clearVideoAnalysisCache,
     visionRetry: (id) => { const c = clips.find((c) => c.id === id); if (c) { retryVideoEffects(c); if (c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime); } },

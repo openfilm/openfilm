@@ -83,12 +83,14 @@ const RATIOS: { id: string; ratio?: number }[] = [
  * (`object-position`). A `clip-path` of another shape is the raw CSS's, and the crop is not shown over it.
  */
 export function CropSection({
-  look, t, fit, framing, box, own, onStartCrop,
+  look, t, fit, blurFill = false, framing, box, own, onStartCrop,
 }: {
   look: Look;
   t: T;
   /** Whether the picture can be fitted or framed in its box (a video, a still, an image): a page always shows whole. */
   fit: boolean;
+  /** Whether its bars can be filled with it blurred (`--of-fill: blur`): a clip's video or still, which the film draws so. */
+  blurFill?: boolean;
   framing: boolean;
   /** The box on the stage (unturned): what a crop to a shape is worked out on. Unknown: no shapes. */
   box?: { w: number; h: number } | null;
@@ -99,12 +101,13 @@ export function CropSection({
   const crop = look.common((read) => cropOf(read('clip-path')));
   const fitValue = look.common((read) => {
     const v = read('object-fit') ?? 'contain';
+    if (blurFill && read('--of-fill')?.trim() === 'blur' && v === 'contain') return 'blur';
     return v === 'cover' || v === 'fill' ? v : 'contain';
   });
   const frame = look.common((read) => framingOf(read('object-position')));
   const cropUnreadable = look.common((read) => cropOf(read('clip-path')) == null);
   const touched = look.common((read) => !isNeutral('clip-path', read('clip-path')) || !isNeutral('object-position', read('object-position'))
-    || (read('object-fit') ?? 'contain') !== 'contain');
+    || (read('object-fit') ?? 'contain') !== 'contain' || Boolean(read('--of-fill')));
 
   const cropEdit = (side: number, apply: FieldApply): LookEdit => (read): LookSet => {
     const now = cropOf(read('clip-path'));
@@ -156,7 +159,7 @@ export function CropSection({
           {touched === true || touched === MIXED ? (
             <SectionAction
               label={t('plugin.cut.inspector.resetSection')}
-              onClick={() => look.commit(() => ({ 'object-fit': null, 'object-position': null, 'clip-path': null, 'border-radius': null }))}
+              onClick={() => look.commit(() => ({ 'object-fit': null, 'object-position': null, 'clip-path': null, 'border-radius': null, '--of-fill': null }))}
             >
               <RotateCcw size={11} />
             </SectionAction>
@@ -172,10 +175,12 @@ export function CropSection({
             { value: 'contain', label: t('plugin.cut.inspector.fitContain') },
             { value: 'cover', label: t('plugin.cut.inspector.fitCover') },
             { value: 'fill', label: t('plugin.cut.inspector.fitFill') },
+            /* the whole picture, its bars filled with it blurred (#674, as CapCut's 背景模糊; video-fill.mjs) */
+            ...(blurFill ? [{ value: 'blur', label: t('plugin.cut.inspector.fitBlur') }] : []),
           ]}
           /* said outright: "none of mine" on a picture in a page brings back the page's own, which for an <img> is
              stretched (CSS's fill) */
-          onChange={(v) => look.commit(() => ({ 'object-fit': v }))}
+          onChange={(v) => look.commit(() => (v === 'blur' ? { 'object-fit': 'contain', '--of-fill': 'blur' } : { 'object-fit': v, '--of-fill': null }))}
         />
       ) : null}
       {cropUnreadable === false ? (

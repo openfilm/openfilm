@@ -43,7 +43,7 @@ import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram,
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
 import { mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
-import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, projectInstructions, replyLanguageNote, toldStore } from './agent-context.mjs';
+import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
 import { outOfBalance } from './pi-config.mjs';
@@ -1770,11 +1770,13 @@ export class AgentSession {
   /**
    * What the agent is to know of OpenFilm now (agent-context.mjs): the project's folder, the skills given (asked again
    * for each message) and the person's skills folder, where one they ask for goes, the connectors in its environment,
+   * the media linked in with no file in assets/ (looked at again for each message: one dragged in between is told),
    * and for the app's own agent, which reads no file of the project by itself, the project's own instructions.
    */
   async contextNow() {
     const { skills, mine } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
-    return { cwd: this.opts.cwd, skills, mine, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [] };
+    return { cwd: this.opts.cwd, skills, mine, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [],
+      linked: linkedMedia(this.opts.cwd) };
   }
 
   /** What the agent has been told, kept for the session (null: nothing it can be counted on to have). */

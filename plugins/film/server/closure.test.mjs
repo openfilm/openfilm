@@ -155,6 +155,30 @@ test('a nested film resolves clip and caption names literally and overrides from
   assert.ok(!held.has('parts/assets/logo.png'));
 });
 
+test('a name joined with + from strings and what is made at run time names every file it matches in its folder', async () => {
+  /* as the scenes of a film shared to the Community (2026-12) load their art: its pictures were left out, and the
+     film made one's own could not draw a frame */
+  const root = folder({
+    'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'c', src: 'dawn.html', at: 0, time: [0, 1] }] }] }),
+    'dawn.html': '<script type="module">import { setup } from "./atelier.js"; setup(5, "cape east");</script>',
+    'atelier.js': [
+      'export function setup(d, files) {',
+      '  for (const f of ["paper", ...files.split(" ")]) { const img = new Image(); img.src=\'assets/art/\'+f+\'.png\'; }',
+      '  const n = 3; fetch("frames/" + String(n).padStart(4, "0") + ".jpg");',
+      '  const take = (k) => "takes/" + names[k] + ".mp4";',
+      '  const width = \'calc(\' + w + \'px)\'; const tag = "#" + id; let i = 0; i += 1; const s = "a" + i++;',
+      '}',
+    ].join('\n'),
+    'assets/art/paper.png': 'p', 'assets/art/cape.png': 'c', 'assets/art/east.png': 'e', 'assets/art/notes.txt': 'n',
+    'frames/0003.jpg': 'f', 'frames/0004.jpg': 'f', 'frames/list.txt': 'l',
+    'takes/one.mp4': 't', 'takes/one.mov': 't',
+    'other/x.png': 'x',
+  });
+  const closure = await filmClosure(folderView(root));
+  assert.deepEqual([...closure.keys()].filter((k) => /^(assets|frames|takes|other)\//.test(k)).sort(),
+    ['assets/art/cape.png', 'assets/art/east.png', 'assets/art/paper.png', 'frames/0003.jpg', 'frames/0004.jpg', 'takes/one.mp4']);
+});
+
 test('a file name made whole at run time takes the small code, data and fonts of the folder it names, not its pictures or what is not named', async () => {
   const root = folder({
     'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'c', src: 'page.html', at: 0, time: [0, 1] }] }] }),
