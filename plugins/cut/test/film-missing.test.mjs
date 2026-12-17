@@ -434,7 +434,8 @@ test('the export tray says when an export waits for memory, and what is kept of 
   await page.reload();
   await trigger.click();
   await tray.getByText('This computer ran out of memory. Close some apps or lower the export resolution, then export again.', { exact: true }).waitFor();
-  await tray.getByText('The finished part is kept: export again with the same settings to continue from there.', { exact: true }).waitFor();
+  await tray.getByText('The finished part is kept: Continue export picks up where it stopped.', { exact: true }).waitFor();
+  await tray.getByRole('button', { name: 'Continue export', exact: true }).waitFor();
 });
 
 test('a failed edit and a failed recovery read cannot stall later disk changes or edits', { timeout: 30_000 }, async (t) => {
