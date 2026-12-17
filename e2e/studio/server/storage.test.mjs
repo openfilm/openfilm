@@ -7,7 +7,7 @@ import { createProject } from '../../../packages/openfilm/studio/server/projects
 import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
 import { savedRoot } from '../../../packages/openfilm/src/locations.mjs';
 
-const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY'];
+const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED'];
 let before;
 beforeEach(() => {
   before = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -15,6 +15,8 @@ beforeEach(() => {
   process.env.OPENFILM_HOME = join(base, 'home');
   delete process.env.OPENFILM_SHARED_HOME;
   process.env.OPENFILM_LIBRARY = join(base, 'Projects');
+  /* the library where it is by default, beside the projects: the test's own, whatever the shell says */
+  process.env.OPENFILM_SAVED = join(base, 'Saved');
 });
 afterEach(() => {
   for (const k of KEYS) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; }
@@ -302,7 +304,7 @@ test('the sidebar hears how much of the caches can be cleared, the budget, and t
 
 test("the library keeps a cache as a project does: counted apart from the person's media, cleared with every project's, cleaned by itself and kept under the budget", async () => {
   const saved = savedRoot();
-  assert.ok(saved.startsWith(dirname(process.env.OPENFILM_LIBRARY)), 'the test\'s own library, beside its projects');
+  assert.equal(saved, join(dirname(process.env.OPENFILM_LIBRARY), 'Saved'), 'the test\'s own library, beside its projects');
   const home = process.env.OPENFILM_HOME;
   put(saved, 'My files/photo.HEIC', 500);
   put(saved, '.openfilm/cache/heic/photo.png', 2000);
