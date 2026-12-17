@@ -183,7 +183,8 @@ function stepFocus(from: HTMLInputElement, back: boolean): void {
 /**
  * A number: drag the mark on its left sideways (Shift ten times coarser, Alt ten times finer), click into it to
  * type; ↑↓ a step (Shift ×10, Alt ×0.1); Tab and Shift+Tab to the next and the one before; Enter keeps, Esc gives up.
- * Typed: `1440/2`, `+20`, `-20`, `*2`, `50%` (of `ctx.percent`), `12f`, `2.5s` (a time field), `px` dropped.
+ * Typed: `1440/2`, `+20`, `-=20`, `*2`, `50%` (of `ctx.percent`), `12f`, `2.5s` (a time field), `px` dropped; `-20`
+ * is -20 where the field goes below zero (`min` under 0, or none), and 20 less where it does not (field-input.ts).
  */
 export function NumField({
   label, prefix, word, value, onCommit, onPreview, onRevert, step = 1, min, max, unit, placeholder, ctx, format, bare, disabled, trailing,
@@ -233,7 +234,7 @@ export function NumField({
      while dragging the mark neither: the outside value is this preview measured back, and following it jitters */
   React.useEffect(() => { if (!focused && !dragging) { typed.current = false; setRaw(shown(num)); } }, [num, mixed, focused, dragging, shown]);
   const clamp = (n: number) => round3(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)));
-  const context: FieldContext = { ...(unit === '%' ? { percent: 'self' as const } : {}), ...ctx, units: unitMarks(unit) };
+  const context: FieldContext = { negative: (min ?? -Infinity) < 0, ...(unit === '%' ? { percent: 'self' as const } : {}), ...ctx, units: unitMarks(unit) };
   /** What `text` does to a value, or null when it does not read. */
   const applyOf = (text: string): FieldApply | null => {
     const input = parseFieldInput(text, context);
@@ -290,8 +291,9 @@ export function NumField({
     if (!apply) { revert(); return; }
     finish(apply);
   };
-  /* a drag or an arrow on several things: a change of each, shown as typed (`+12`) and read as typed */
-  const relText = (d: number) => (d >= 0 ? `+${round3(d)}` : `-${round3(-d)}`);
+  /* a drag or an arrow on several things: a change of each, shown as typed (`+12`, `-=12`: `-12` may be a value) and
+     read as typed */
+  const relText = (d: number) => (d >= 0 ? `+${round3(d)}` : `-=${round3(-d)}`);
   const scrubTo = (d: { start: number }, dx: number, mods: { shift: boolean; alt: boolean }): FieldApply => {
     if (mixed) {
       const delta = scrubFromDrag(0, dx, step, mods);
@@ -391,8 +393,9 @@ export function NumField({
               e.preventDefault();
               const by = (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
               if (mixed) {
-                const sofar = /^[+-]/.test(raw) ? Number(raw) : 0;
-                const delta = round3((Number.isFinite(sofar) ? sofar : 0) + by);
+                const sofarInput = parseFieldInput(raw, context);
+                const sofar = sofarInput && 'rel' in sofarInput && (sofarInput.rel === '+' || sofarInput.rel === '-') ? (sofarInput.rel === '+' ? sofarInput.by : -sofarInput.by) : 0;
+                const delta = round3(sofar + by);
                 typed.current = true;
                 setRaw(relText(delta));
                 preview((base) => clamp(base + delta));
