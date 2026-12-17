@@ -46,7 +46,7 @@
     "resedit": "3.1.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
-    "vite": "^7.3.6",
+    "vite": "^7.3.8",
     "zustand": "^5.0.14"
   }
 }
