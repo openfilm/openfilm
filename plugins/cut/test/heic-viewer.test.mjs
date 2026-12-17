@@ -11,8 +11,8 @@ import { startStudio } from 'openfilm/server';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-/* a browser draws no HEIC: the viewers draw the picture the film's server makes of one */
-test('a HEIC photo opens large from the project, another project and the library; what is downloaded is the photo itself', {
+/* a browser draws no HEIC: the tiles and the viewers draw the pictures the film's server makes of one */
+test('a HEIC photo is drawn small and opens large in the project, another project and the library; what is downloaded is the photo itself', {
   timeout: 120_000, skip: process.platform !== 'darwin' ? 'HEIC is read with macOS' : !hasFfmpeg && 'no ffmpeg',
 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-heic-viewer-'));
@@ -46,9 +46,11 @@ test('a HEIC photo opens large from the project, another project and the library
     await page.goto(`${studio.origin}/projects/${open.id}?key=${studio.key}`);
     const drawer = page.locator('[data-studio-library]');
     const line = (key) => drawer.locator(`[data-rail-line="${key}"]`);
-    /* the photo opened, and the size it is drawn at in the viewer (none: the viewer could not draw it) */
+    /* the photo's tile drawn, then the photo opened, and the size it is drawn at in the viewer (none: the viewer could not draw it) */
     const opens = async (name, viewer) => {
-      await drawer.locator(`[data-media-path$="${name}.HEIC"]`).dblclick();
+      const tile = `[data-studio-library] [data-media-path$="${name}.HEIC"]`;
+      await page.waitForFunction((at) => [...document.querySelectorAll(`${at} img`)].some((img) => img.naturalWidth > 0), tile);
+      await page.locator(tile).dblclick();
       await page.waitForFunction((at) => document.querySelector(at)?.naturalWidth > 0, viewer);
       assert.deepEqual(await page.locator(viewer).evaluate((img) => [img.naturalWidth, img.naturalHeight]), [320, 240], name);
     };

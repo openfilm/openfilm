@@ -10,7 +10,7 @@ import { macHeic } from '../../../../src/media-kind.mjs';
 import { studioHost } from './host';
 import { mediaFetch } from './media-queue';
 import {
-  factsOfProbe, mediaListingOf, type FilesListing, type MediaFacts, type MediaListing, type MediaResult, type MediaSources,
+  factsOfProbe, mediaListingOf, usesStudioPoster, type FilesListing, type MediaFacts, type MediaListing, type MediaResult, type MediaSources,
 } from './workspace-resources';
 import { recycleRefusalOf } from './recycle.ts';
 import { takeFavorites } from './library';
@@ -54,7 +54,7 @@ const fragmentOf = (f: { bundle?: { file?: string } }) => {
 export const savedSources: MediaSources = {
   file: (f) => (f.bundle && !f.bundle.file ? `/api/saved/poster?path=${enc(f.path)}&v=${Math.round(f.mtimeMs)}` : `/api/saved/file?path=${enc(own(f))}&v=${Math.round(f.mtimeMs)}${fragmentOf(f)}`),
   videoCopy: (f) => `/api/saved/playback?path=${enc(own(f))}&v=${Math.round(f.mtimeMs)}${fragmentOf(f)}`,
-  poster: (f) => (f.bundle && (!f.bundle.file || f.kind !== 'video') ? `/api/saved/poster?path=${enc(f.path)}&v=${Math.round(f.mtimeMs)}` : f.kind === 'video' ? media('poster', own(f), Math.round(f.mtimeMs)) : undefined),
+  poster: (f) => (f.bundle && (!f.bundle.file || f.kind !== 'video') ? `/api/saved/poster?path=${enc(f.path)}&v=${Math.round(f.mtimeMs)}` : usesStudioPoster(f) ? media('poster', own(f), Math.round(f.mtimeMs)) : undefined),
   still: (f) => (folder && macHeic(own(f)) ? `${pageAt(own(f).slice(SAVED.length + 1))}?v=${Math.round(f.mtimeMs)}` : undefined),
   wave: (f) => media('wave', own(f), Math.round(f.mtimeMs)),
   pagePoster: (f) => (f.bundle ? `/api/saved/poster?path=${enc(f.path)}&v=${Math.round(f.mtimeMs)}` : undefined),

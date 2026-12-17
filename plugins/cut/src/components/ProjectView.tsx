@@ -6120,7 +6120,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
           slots={templateAsk.slots}
           media={(listing?.files ?? []).filter((f) => (f.kind === 'video' || f.kind === 'image') && !fromLibrary(f.path)).map((f) => ({
             path: f.path, name: f.name, kind: f.kind as 'video' | 'image', ...(f.durationMs ? { durationMs: f.durationMs } : {}),
-            thumb: (f.kind === 'video' ? mediaSources.poster?.(f) : undefined) ?? mediaSources.file(f),
+            thumb: (f.kind === 'video' ? mediaSources.poster?.(f) : mediaSources.still?.(f)) ?? mediaSources.file(f),
           }))}
           used={new Set(blocksRef.current.flatMap((b) => (b.src ? [b.src.split('#')[0]!] : [])))}
           onImport={importOwn}
