@@ -162,3 +162,33 @@ test('edits outside a rendered interval preserve it, while captions invalidate c
   writeFileSync(join(dir, 'captions.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nnew caption\n');
   assert.notEqual(previewKey(dir, 0, 1, 30, 540), withCaption, 'caption file changes must invalidate rendered pictures');
 });
+
+test('a track added or removed outside a rendered interval leaves its render valid; a track covering it does not', () => {
+  const dir = project();
+  const doc = { stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { id: 'first', src: 'a.html', time: [0, 2] }, { id: 'later', src: 'a.html', at: 5, time: [0, 2] },
+  ] }] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(doc));
+  const early = previewKey(dir, 0, 1, 30, 540);
+  const late = previewKey(dir, 5, 6, 30, 540);
+  const layerAt = (at) => ({ ...doc, tracks: [{ clips: [{ id: 'layer', src: 'a.html', at, time: [0, 3] }] }, ...doc.tracks] });
+
+  /* a filter layer on a track of its own at 5–8 s: the 0–1 s picture is the same, the 5–6 s stretch is painted anew */
+  writeFileSync(join(dir, 'film.html'), filmHtml(layerAt(5)));
+  assert.equal(previewKey(dir, 0, 1, 30, 540), early, 'a track with nothing in the stretch does not invalidate it');
+  assert.notEqual(previewKey(dir, 5, 6, 30, 540), late, 'the stretch under the new track is rendered again');
+
+  /* the filter moved over 0–3 s: that stretch changes, the later one is the film it was before the layer existed */
+  writeFileSync(join(dir, 'film.html'), filmHtml(layerAt(0)));
+  assert.notEqual(previewKey(dir, 0, 1, 30, 540), early, 'a filter covering the stretch invalidates its render');
+  assert.equal(previewKey(dir, 5, 6, 30, 540), late, 'a track outside the stretch leaves its cached render valid');
+
+  /* taking the layer track out again leaves the later stretch's render as it was */
+  writeFileSync(join(dir, 'film.html'), filmHtml(doc));
+  assert.equal(previewKey(dir, 5, 6, 30, 540), late);
+
+  /* a caption track is empty of clips but draws its cues: its presence is part of the picture */
+  const captioned = { ...doc, tracks: [...doc.tracks, { clips: [], captions: { src: 'captions.vtt', kind: 'captions' } }] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(captioned));
+  assert.notEqual(previewKey(dir, 5, 6, 30, 540), late, 'a caption track still counts in the stretch');
+});
