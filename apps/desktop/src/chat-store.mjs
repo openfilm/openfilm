@@ -47,6 +47,7 @@
  */
 import { createHash } from 'node:crypto';
 import { closeSync, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { open as openAsync, rename as renameAsync, rm as rmAsync } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { PROJECT_DIR, settleEarlierDir } from 'openfilm/kernel/project-folder';
 
@@ -106,6 +107,29 @@ function writeAtomic(file, text, { sync = false } = {}) {
   try {
     const fd = openSync(dirname(file), 'r');
     try { fsyncSync(fd); } finally { closeSync(fd); }
+  } catch { /* the file is whole; only its name may wait */ }
+}
+
+/** The same as writeAtomic with `sync`, off the window's thread (the file I/O and fsync run in libuv's pool). */
+let writeNo = 0;
+async function writeAtomicAsync(file, text) {
+  const tmp = `${file}.${process.pid}.${++writeNo}.tmp`;
+  try {
+    const handle = await openAsync(tmp, 'w');
+    try {
+      await handle.writeFile(text);
+      await handle.sync();
+    } finally { await handle.close(); }
+    await renameAsync(tmp, file);
+  } catch (e) {
+    await rmAsync(tmp, { force: true }).catch(() => {});
+    throw e;
+  }
+  /* the new name too (a folder cannot be opened to sync on Windows, where the rename is kept as it is made) */
+  if (process.platform === 'win32') return;
+  try {
+    const handle = await openAsync(dirname(file), 'r');
+    try { await handle.sync(); } finally { await handle.close(); }
   } catch { /* the file is whole; only its name may wait */ }
 }
 
@@ -235,12 +259,63 @@ export function keepSessions(project, { sessions, last }) {
   saveSessions(project, { sessions: kept, last: shown });
 }
 
-export function saveTurn(project, entry) {
+/** Where a turn's record is kept, checked; throws 'not a turn' for an id or items it cannot keep. */
+function turnFile(project, entry) {
   const id = entry?.turn?.id;
   if (typeof id !== 'string' || !ID.test(id) || !Array.isArray(entry.items)) throw new Error('not a turn');
   const dir = join(chatDir(project), 'turns');
   mkdirSync(dir, { recursive: true });
-  writeAtomic(join(dir, `${fileOf(id)}.json`), JSON.stringify({ turn: entry.turn, items: entry.items }), { sync: true });
+  return join(dir, `${fileOf(id)}.json`);
+}
+
+/** A finished turn's record, on the disk before it takes the place of what was there. */
+export function saveTurn(project, entry) {
+  writeAtomic(turnFile(project, entry), JSON.stringify({ turn: entry.turn, items: entry.items }), { sync: true });
+}
+
+/** the running turns' snapshots being written, by their file: one write at a time, the newest waiting one next */
+const runningWrites = new Map();
+
+/**
+ * Keep a turn that is still running: its whole transcript, written off the window's thread (writeAtomicAsync) so
+ * a long turn's snapshots, saved every few seconds, do not hold the window; only the newest snapshot waits while a
+ * write is under way. Resolves once this snapshot (or a newer one received meanwhile) is on the disk.
+ */
+export function saveRunningTurn(project, entry) {
+  const file = turnFile(project, entry);
+  const text = JSON.stringify({ turn: entry.turn, items: entry.items });
+  let state = runningWrites.get(file);
+  if (!state) { state = { waiting: null, writing: null }; runningWrites.set(file, state); }
+  state.waiting = text;
+  if (!state.writing) {
+    state.writing = (async () => {
+      try {
+        while (state.waiting !== null) {
+          const next = state.waiting;
+          state.waiting = null;
+          await writeAtomicAsync(file, next);
+        }
+      } finally {
+        /* a write the disk refused leaves no waiting snapshot behind: the next keep asks again, afresh */
+        state.writing = null;
+        state.waiting = null;
+        runningWrites.delete(file);
+      }
+    })();
+  }
+  return state.writing;
+}
+
+/**
+ * A finished record waits for the running turn's last snapshot, so the one written before it never takes its place.
+ * A snapshot that could not be written does not hold the finished record: that is written anyway.
+ */
+export async function flushRunningTurn(project, turnId) {
+  if (typeof turnId !== 'string' || !ID.test(turnId)) return;
+  const file = join(chatDir(project), 'turns', `${fileOf(turnId)}.json`);
+  while (runningWrites.get(file)?.writing) {
+    try { await runningWrites.get(file).writing; } catch { /* the finished record is written anyway */ }
+  }
 }
 
 /**

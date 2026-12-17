@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { agentSessionsDir, attachmentsDir, chatDir, conversationFiles, deleteConversation, describePaths, dropSession, keepSessions, loadChat, logsDir, openLog, readLog, readSessions, refsDir, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, writeModelLog } from './chat-store.mjs';
+import { agentSessionsDir, attachmentsDir, chatDir, conversationFiles, deleteConversation, describePaths, dropSession, flushRunningTurn, keepSessions, loadChat, logsDir, openLog, readLog, readSessions, refsDir, saveAttachment, saveRefImage, saveRunningTurn, saveSessions, saveTurn, unsavedTurns, writeModelLog } from './chat-store.mjs';
 
 const project = () => mkdtempSync(join(tmpdir(), 'of-chat-'));
 const turn = (id, createdAt) => ({ turn: { id, createdAt, sessionId: 's1', prompt: id }, items: [{ kind: 'text', text: id }] });
@@ -477,4 +477,67 @@ test('the page\'s list joins the one on disk: one it does not have stays, only a
   keepSessions(dir, { last: 'new', sessions: Array.from({ length: 250 }, (_, i) => ({ id: `s${i}`, createdAt: 'x', turns: 1 })) });
   assert.equal(readSessions(dir).sessions.length, 252);
   assert.deepEqual(readdirSync(chatDir(dir)).filter((n) => n.endsWith('.tmp')), [], 'no file is left half way');
+});
+
+/* a running turn's transcript changes with every word and is kept every few seconds (App.tsx): its write must not hold
+   the window's thread, nor leave a snapshot taken before the turn finished in place of its finished record */
+const live = (dir, status, text) => ({ turn: { id: 'local:live', sessionId: 's1', status }, items: [{ id: 'text:1', kind: 'text', text, pending: status === 'generating' }] });
+const liveFile = (dir) => join(chatDir(dir), 'turns', 'local-live.json');
+
+test('a running turn is written off the window\'s thread: a timer runs while its snapshot is written, whole', async () => {
+  const dir = project();
+  try {
+    const text = 'x'.repeat(4 * 1024 * 1024);
+    let ticked = false;
+    const timer = setTimeout(() => { ticked = true; }, 0);
+    try { await saveRunningTurn(dir, live(dir, 'generating', text)); } finally { clearTimeout(timer); }
+    assert.equal(ticked, true, 'the event loop ran while the snapshot was written');
+    const kept = JSON.parse(readFileSync(liveFile(dir), 'utf8'));
+    assert.equal(kept.turn.id, 'local:live');
+    assert.equal(kept.items[0].text.length, text.length);
+    assert.deepEqual(readdirSync(join(chatDir(dir), 'turns')), ['local-live.json'], 'no temporary file left');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a running turn keeps its newest waiting snapshot, and its finished record waits for it before taking its place', async () => {
+  const dir = project();
+  try {
+    const one = 'one'.repeat(400_000);
+    const two = 'two'.repeat(400_000);
+    const three = 'three'.repeat(400_000);
+    const first = saveRunningTurn(dir, live(dir, 'generating', one));
+    const second = saveRunningTurn(dir, live(dir, 'generating', two));
+    const third = saveRunningTurn(dir, live(dir, 'generating', three));
+    await Promise.all([first, second, third]);
+    assert.equal(JSON.parse(readFileSync(liveFile(dir), 'utf8')).items[0].text, three, 'the newest snapshot written');
+    /* what is written while the turn settles is waited for: the finished record is what stays */
+    const stale = saveRunningTurn(dir, live(dir, 'generating', 'stale'.repeat(200_000)));
+    await flushRunningTurn(dir, 'local:live');
+    await stale;
+    saveTurn(dir, live(dir, 'ready', 'finished'));
+    const kept = JSON.parse(readFileSync(liveFile(dir), 'utf8'));
+    assert.deepEqual([kept.turn.status, kept.items[0].text], ['ready', 'finished']);
+    assert.deepEqual(readdirSync(join(chatDir(dir), 'turns')), ['local-live.json'], 'no temporary file left');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a running snapshot the disk refuses does not hold the finished record, and the next one is kept afresh', { skip: cannotRead }, async () => {
+  const dir = project();
+  const turns = join(chatDir(dir), 'turns');
+  mkdirSync(turns, { recursive: true });
+  try {
+    chmodSync(turns, 0o555);
+    const first = saveRunningTurn(dir, live(dir, 'generating', 'one'));
+    const flushing = flushRunningTurn(dir, 'local:live');
+    const queued = saveRunningTurn(dir, live(dir, 'generating', 'two'));
+    const [w, f, q] = await Promise.allSettled([first, flushing, queued]);
+    assert.deepEqual([w.status, f.status, q.status], ['rejected', 'fulfilled', 'rejected'], 'the refused snapshot is not waited on by the finished record');
+    chmodSync(turns, 0o755);
+    await saveRunningTurn(dir, live(dir, 'generating', 'three'));
+    assert.equal(JSON.parse(readFileSync(liveFile(dir), 'utf8')).items[0].text, 'three', 'a later snapshot is written afresh');
+    assert.deepEqual(readdirSync(turns), ['local-live.json'], 'no temporary file left');
+  } finally {
+    try { chmodSync(turns, 0o755); } catch { /* already gone */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

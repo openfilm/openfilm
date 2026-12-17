@@ -120,8 +120,8 @@ type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnection
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
 
-/** how often a running turn is kept, at most (it changes with every word) */
-const KEEP_RUNNING_MS = 1500;
+/** how often a running turn is kept, at most (it changes with every word); each keep writes the whole transcript */
+const KEEP_RUNNING_MS = 5000;
 
 /** how full the agent's context gets before the chat says a new conversation would work better */
 const CONTEXT_NOTICE_SHARE = 0.85;
