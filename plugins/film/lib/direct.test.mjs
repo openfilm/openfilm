@@ -149,7 +149,8 @@ test('Windows reads the active NTSC packet across an integer-rate delivery, a sp
   const footage = footageOf({ ...stream, container: info.format.format_name, containerStart: info.format.start_time });
   const [num, den] = stream.time_base.split('/').map(Number);
   const pts = info.frames.map(f => f.pts * num / den);
-  const sourceFps = Number.parseFloat(stream.avg_frame_rate);
+  const [rateNum, rateDen] = stream.avg_frame_rate.split('/').map(Number);
+  const sourceFps = rateDen ? rateNum / rateDen : rateNum;
   const source = film([video('a', 0, 0, 2, { file, footage })]);
   for (const [fps, first, count, speed, blended = false] of [[30, 0, 60, 1], [30, 30, 30, 1], [29.97, 0, 60, 1], [30, 0, 60, 0.5, true]]) {
     source.layers[0].speed = speed;
