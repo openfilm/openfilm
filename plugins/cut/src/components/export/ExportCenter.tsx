@@ -1423,10 +1423,13 @@ export function ExportCenter(props: ExportCenterProps) {
     ];
     const nleFps = s.nle.fps === 'source' ? (nleSourceFps ?? 30) : s.nle.fps;
     stageInfo = `${stageRatioName(stage)} · ${stage.w} × ${stage.h} · ${nleFps} fps`;
-    /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after */
+    /* the editors as their own icons, the one picked lit; what that one gets said under them; the timelines after.
+       Centred in the stage while it all fits; when it does not, the list of timelines gives up its room and scrolls
+       in itself (#689: past 17 or so, the last ones were cut off below the dialog, out of reach) */
+    stageGrow = true;
     stageBody = (
-      <div className="mx-auto flex w-full max-w-[680px] flex-col items-center">
-        <div role="group" aria-label={x('nleFor')} className="flex flex-wrap justify-center gap-1.5">
+      <div className="mx-auto flex min-h-0 w-full max-w-[680px] flex-1 flex-col items-center justify-center">
+        <div role="group" aria-label={x('nleFor')} className="flex shrink-0 flex-wrap justify-center gap-1.5">
           {apps.map((app) => {
             const on = nleApp === app.value;
             return (
@@ -1441,12 +1444,12 @@ export function ExportCenter(props: ExportCenterProps) {
             );
           })}
         </div>
-        <p className="mt-4 max-w-[540px] text-center text-[12.5px] leading-[1.55] text-[var(--text-muted)]">
+        <p className="mt-4 max-w-[540px] shrink-0 text-center text-[12.5px] leading-[1.55] text-[var(--text-muted)]">
           {tApp(nleApp === 'draft' ? draftHint : NLE_HINTS[nleApp])}
         </p>
         {nleTimelines ? (
-          <div className="mt-6 w-full max-w-[520px] rounded-[12px] bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-3 shadow-[inset_0_0_0_0.5px_var(--border)]">
-            <div className="flex items-center gap-3 pl-1">
+          <div className="mt-6 flex min-h-0 w-full max-w-[520px] flex-col rounded-[12px] bg-[color-mix(in_srgb,var(--text)_4%,transparent)] p-3 shadow-[inset_0_0_0_0.5px_var(--border)]">
+            <div className="flex shrink-0 items-center gap-3 pl-1">
               <h4 className="min-w-0 flex-1 text-[13px] text-[var(--text)]">{x('timelines')}</h4>
               <div className="w-[200px]">
                 <Segmented<'all' | 'some'>
@@ -1461,11 +1464,11 @@ export function ExportCenter(props: ExportCenterProps) {
               </div>
             </div>
             {!nleAll ? (
-              <div data-export-nle-timelines="" className="mt-2 flex flex-col">
+              <div data-export-nle-timelines="" className="mt-2 min-h-0 overflow-y-auto overscroll-contain">
                 {props.timelines!.map((tl) => timelineCheck(tl.id, tl.label, nlePicked.has(tl.id), false, toggleIn(setNlePicked, tl.id)))}
               </div>
             ) : null}
-            {nleChosen.length > 1 ? <p className="mt-2 pl-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('timelinesNle')}</p> : null}
+            {nleChosen.length > 1 ? <p className="mt-2 shrink-0 pl-1 text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{x('timelinesNle')}</p> : null}
           </div>
         ) : null}
       </div>
