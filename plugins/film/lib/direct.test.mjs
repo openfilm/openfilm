@@ -149,14 +149,20 @@ test('Windows reads the active NTSC packet across an integer-rate delivery, a sp
   const footage = footageOf({ ...stream, container: info.format.format_name, containerStart: info.format.start_time });
   const [num, den] = stream.time_base.split('/').map(Number);
   const pts = info.frames.map(f => f.pts * num / den);
+  const sourceFps = Number.parseFloat(stream.avg_frame_rate);
   const source = film([video('a', 0, 0, 2, { file, footage })]);
-  for (const [fps, first, count, speed] of [[30, 0, 60, 1], [30, 30, 30, 1], [29.97, 0, 60, 1], [30, 0, 60, 0.5]]) {
+  for (const [fps, first, count, speed, blended = false] of [[30, 0, 60, 1], [30, 30, 30, 1], [29.97, 0, 60, 1], [30, 0, 60, 0.5, true]]) {
     source.layers[0].speed = speed;
     const rate = exactRate(fps);
     const plan = straightPlan(source, first, first + count, rate.fps, 2);
     const out = join(dir, `out-${fps}-${first}-${speed}.mp4`);
     await straight(plan, out, { size: { w: 160, h: 90 }, rate, ground: '0x000000', format: LOSSLESS });
-    assert.deepEqual(numbers(out), Array.from({ length: count }, (_, n) =>
+    if (blended) {
+      const got = levels(out);
+      assert.equal(got.length, count, `${fps} fps at ${speed}x keeps its frame count`);
+      got.forEach((v, n) => assert.ok(Math.abs(v - (n + first) * speed / rate.fps * sourceFps) <= 0.25,
+        `${fps} fps at ${speed}x frame ${n}: ${v} near ${(n + first) * speed / rate.fps * sourceFps}`));
+    } else assert.deepEqual(numbers(out), Array.from({ length: count }, (_, n) =>
       pts.findLastIndex(t => t <= (n + first) * speed / rate.fps + 1e-9)), `${fps} fps at ${speed}x from frame ${first}`);
   }
 });

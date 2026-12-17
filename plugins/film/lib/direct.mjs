@@ -440,7 +440,9 @@ export function footageFrames(file, s, rate, decoding = []) {
      makes the distance between output frames alternate; framerate blends the two pictures around that moment. */
   const fractional = Math.abs(s.speed - Math.round(s.speed)) > 1e-6;
   const resample = fractional ? `framerate=fps=${R}:interp_start=0:interp_end=255` : `fps=${R}:round=up:start_time=0`;
-  const open = Math.max(0, moment - LEAD);
+  /* Windows seeks 1 ms past the named moment; at a fractional speed framerate would then start at the next
+     source picture. Open at the wanted moment itself so the first decoded picture is the one the seek names. */
+  const open = Math.max(0, (fractional ? s.want : moment) - LEAD);
   /* a lead that is whole microseconds too (every third frame at 29.97), so nothing is rounded on the way */
   const period = (1e6 * rate.den) / rate.num;
   let lead = Math.ceil(((moment - open) / s.speed) * fps) + 2;
