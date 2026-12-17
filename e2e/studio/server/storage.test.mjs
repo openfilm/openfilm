@@ -2,9 +2,10 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createProject } from '../../../packages/openfilm/studio/server/projects.mjs';
 import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
+import { savedRoot } from '../../../packages/openfilm/src/locations.mjs';
 
 const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY'];
 let before;
@@ -297,4 +298,40 @@ test('the sidebar hears how much of the caches can be cleared, the budget, and t
   assert.equal(await clearProjectCache(root), 4000);
   for (const gone of ['draft-media', 'strips', 'pagefacts', 'heic']) assert.equal(existsSync(join(root, '.openfilm/cache', gone)), false, gone);
   assert.equal(existsSync(join(root, '.openfilm/cache/turn-files/t/x')), true);
+});
+
+test("the library keeps a cache as a project does: counted apart from the person's media, cleared with every project's, cleaned by itself and kept under the budget", async () => {
+  const saved = savedRoot();
+  assert.ok(saved.startsWith(dirname(process.env.OPENFILM_LIBRARY)), 'the test\'s own library, beside its projects');
+  const home = process.env.OPENFILM_HOME;
+  put(saved, 'My files/photo.HEIC', 500);
+  put(saved, '.openfilm/cache/heic/photo.png', 2000);
+  put(saved, '.openfilm/cache/posters/photo.p.png', 100);
+  put(saved, '.openfilm/cache/frames/old.jpg', 40);
+  aged(saved, '.openfilm/cache/frames/old.jpg', AUTO.cacheDays + 1);
+  /* a disk is looked at for room with the library on it, though no project is */
+  assert.equal(await roomShort({ roomOf: async (path) => ({ free: 0, keep: path === saved ? 1 : 0 }) }), true);
+  const { root } = await project('Beside it');
+
+  /* Settings: the library's cache is the cache's, apart from its media */
+  const all = await storage({ fresh: true });
+  assert.deepEqual(all.savedCache, { cache: 2140, clearable: 2140 });
+  assert.equal(all.places.saved, 500);
+  assert.equal(all.clearable, 1550 + 2140);
+  /* the sidebar counts it */
+  assert.equal((await storageHint({ fresh: true, roomOf: roomy })).clearable, 1550 + 2140);
+
+  /* by itself: what was not used for AUTO.cacheDays, then the least lately used past the budget */
+  writeFileSync(join(home, 'prefs.json'), '{}');
+  assert.equal(await autoClean(), 40);
+  assert.equal(existsSync(join(saved, '.openfilm/cache/frames/old.jpg')), false);
+  aged(saved, '.openfilm/cache/heic/photo.png', 1);
+  assert.equal(await keepWithin({ budget: 1550 + 100, roomOf: roomy }), 2000);
+  assert.equal(existsSync(join(saved, '.openfilm/cache/heic/photo.png')), false);
+
+  /* cleared with every project's, never the person's media */
+  put(saved, '.openfilm/cache/heic/photo.png', 2000);
+  assert.equal(await clearProjectCache(saved), 2100);
+  assert.equal(existsSync(join(saved, 'My files/photo.HEIC')), true);
+  assert.equal(existsSync(join(root, 'assets/a.mp4')), true);
 });

@@ -76,7 +76,7 @@ function byKind(u: StorageUsage): Record<Kind, number> {
     linked: sum(u.projects.filter((p) => p.linked)),
     saved: u.places?.saved ?? 0,
     skills: u.places?.skills ?? 0,
-    cache: u.projects.reduce((n, p) => n + (p.cache ?? 0), 0),
+    cache: u.projects.reduce((n, p) => n + (p.cache ?? 0), 0) + (u.savedCache?.cache ?? 0),
     app: u.places?.app ?? 0,
   };
 }
@@ -209,7 +209,12 @@ export function StorageAreaPage({ area }: { area: StorageArea }) {
   if (!usage) return <div className="flex justify-center py-10 text-[var(--text-faint)]"><Loader2 size={18} className="animate-spin" aria-hidden /></div>;
 
   if (area === 'cache') {
-    const list = usage.projects.filter((p) => p.cache >= SHOWN).sort((a, b) => b.cache - a.cache);
+    /* each project's cache, and the library's (what is made of its files) */
+    const saved = usage.savedCache;
+    const list = [
+      ...usage.projects.map((p) => ({ key: p.id, name: p.name, title: p.path as string | undefined, cache: p.cache, clearable: p.clearable, clear: () => api.clearProjectCache(p.id) })),
+      ...(saved ? [{ key: ':saved', name: t('settings.storage.area.saved'), title: undefined, cache: saved.cache, clearable: saved.clearable, clear: () => api.clearSavedCache() }] : []),
+    ].filter((p) => p.cache >= SHOWN).sort((a, b) => b.cache - a.cache);
     const total = list.reduce((n, p) => n + p.cache, 0);
     return (
       <div data-storage-page="cache">
@@ -222,12 +227,12 @@ export function StorageAreaPage({ area }: { area: StorageArea }) {
         {list.length ? (
           <ul className="divide-y divide-[var(--border)]">
             {list.map((p) => (
-              <EntryRow key={p.id} name={p.name} title={p.path} bytes={p.cache} most={list[0].cache} color={colorOf('cache')}
+              <EntryRow key={p.key} name={p.name} title={p.title} bytes={p.cache} most={list[0].cache} color={colorOf('cache')}
                 note={t('settings.storage.clearable').replace('{size}', amount(p.clearable))}
                 actions={(
                   <IconAction label={t('settings.storage.clearOne')} disabled={busy !== null || p.clearable < 1e6}
-                    onClick={() => void run(p.id, () => api.clearProjectCache(p.id))}>
-                    {busy === p.id ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Eraser size={15} aria-hidden />}
+                    onClick={() => void run(p.key, p.clear)}>
+                    {busy === p.key ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Eraser size={15} aria-hidden />}
                   </IconAction>
                 )} />
             ))}

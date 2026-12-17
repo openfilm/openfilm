@@ -1012,11 +1012,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { on: autoCleanOn(), ...AUTO, budget: cacheBudget(), last: lastAutoClean() });
     }
     /* what the desktop sidebar says of the room OpenFilm takes (storage.mjs storageHint); a POST clears every listed
-       project's cache and OpenFilm's own, as Settings does, and says how much came back */
+       project's cache, the library's and OpenFilm's own, as Settings does, and says how much came back */
     if (parts[0] === 'storage' && parts[1] === 'hint' && parts.length === 2 && req.method === 'GET') return json(res, 200, await storageHint());
     if (parts[0] === 'storage' && parts[1] === 'hint' && parts[2] === 'clear' && parts.length === 3 && req.method === 'POST') {
       let freed = 0;
       for (const p of (await listProjects()).filter((p) => !p.missing)) freed += await clearProjectCache(p.path, { busy: await busy(p.path) });
+      freed += await clearProjectCache(savedRoot());
       freed += await clearAppCache();
       return json(res, 200, { freed, hint: await storageHint({ fresh: true }) });
     }
@@ -1034,14 +1035,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       openFile(found.paths[0]);
       return json(res, 200, { ok: true });
     }
+    /* a project's cache cleared ({ id }), the library's ({ saved: true }), or every one's ({}) */
     if (parts[0] === 'storage' && parts[1] === 'clear' && parts.length === 2 && req.method === 'POST') {
-      const { id } = /** @type {{ id?: unknown }} */ (await readJson(req));
-      const listed = (await listProjects()).filter((p) => !p.missing && (id == null || p.id === id));
+      const { id, saved } = /** @type {{ id?: unknown, saved?: unknown }} */ (await readJson(req));
+      const listed = saved === true ? [] : (await listProjects()).filter((p) => !p.missing && (id == null || p.id === id));
       let freed = 0;
       for (const p of listed) {
         const busy = agentIn(p.path) || Boolean(await busyInPlugins(p.id));
         freed += await clearProjectCache(p.path, { busy });
       }
+      if (saved === true || id == null) freed += await clearProjectCache(savedRoot());
       return json(res, 200, { freed, ...await storage({ fresh: true }) });
     }
     /* OpenFilm's plugins (src/plugins.mjs): each with whether it is on; one turned on or off (PUT plugins/:id { on }),
