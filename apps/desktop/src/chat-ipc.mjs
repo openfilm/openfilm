@@ -35,7 +35,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { PROJECT_DIR } from 'openfilm/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
-import { chatDir, deleteConversation, describePaths, keepSessions, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
+import { chatDir, deleteConversation, describePaths, flushRunningTurn, keepSessions, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveRunningTurn, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { changes, dropHold, holdDir, ownChanges, snapshot, turnBefore } from './file-changes.mjs';
 
@@ -132,7 +132,18 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     return chat;
   });
   handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => { keepSessions(await project(path), { sessions, last }); return { ok: true }; });
-  handle('desktop:chat:turn', async ({ project: path, turn, items }) => { saveTurn(await project(path), { turn, items }); return { ok: true }; });
+  handle('desktop:chat:turn', async ({ project: path, turn, items }) => {
+    const dir = await project(path);
+    /* a turn still running is kept as it goes (App.tsx isActive): its whole transcript every few seconds, written
+       off the window's thread; a finished turn waits for that snapshot and is written sync, whole on the disk */
+    if (turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling') {
+      await saveRunningTurn(dir, { turn, items });
+    } else {
+      await flushRunningTurn(dir, turn?.id);
+      saveTurn(dir, { turn, items });
+    }
+    return { ok: true };
+  });
   handle('desktop:chat:delete', async ({ project: path, sessionId }) => {
     const dir = await project(path);
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('which conversation?');
