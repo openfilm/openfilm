@@ -436,16 +436,22 @@ export function footageFrames(file, s, rate, decoding = []) {
     const eligible = `${onGrid}*gt(PTS,${nominal})*eq(PTS,${tickAt(frame)})*eq(PREV_INPTS,${tickAt('('+frame+'-1)')})`;
     align = `setpts='if(${eligible},${nominal},PTS)',`;
   }
+  /* A fractional speed lands between source pictures. Sampling with fps alone repeats the nearest one and
+     makes the distance between output frames alternate; framerate blends the two pictures around that moment. */
+  const fractional = Math.abs(s.speed - Math.round(s.speed)) > 1e-6;
+  const resample = fractional ? `framerate=fps=${R}:interp_start=0:interp_end=255` : `fps=${R}:round=up:start_time=0`;
   const open = Math.max(0, moment - LEAD);
   /* a lead that is whole microseconds too (every third frame at 29.97), so nothing is rounded on the way */
   const period = (1e6 * rate.den) / rate.num;
   let lead = Math.ceil(((moment - open) / s.speed) * fps) + 2;
   for (let more = 0; more < 2000; more++) if (Math.abs((lead + more) * period - Math.round((lead + more) * period)) < 1e-6) { lead += more; break; }
+  /* framerate keeps the seek lead in its output, so skip to the frame grid at the wanted moment. */
+  const start = fractional ? Math.max(0, Math.round((s.want - open) * fps / s.speed)) : lead;
   return {
     input: [...decoding, '-ss', num(open), '-t', num(moment - open + (s.frames / fps) * s.speed + 1), '-copyts', '-i', file],
     chain: (n, beforeRepeat = '') => `[${n}:v:0]settb=AVTB,${align}setpts=(PTS-${asked})/${num(s.speed)}+${Math.round(lead * period)},`
-      + `${beforeRepeat ? beforeRepeat + ',' : ''}fps=${R}:round=up:start_time=0,`
-      + `tpad=stop_mode=clone:stop_duration=${num(s.frames / fps + 1)},trim=start_frame=${lead}:end_frame=${lead + s.frames},setpts=PTS-STARTPTS`,
+      + `${beforeRepeat ? beforeRepeat + ',' : ''}${resample},`
+      + `tpad=stop_mode=clone:stop_duration=${num(s.frames / fps + 1)},trim=start_frame=${start}:end_frame=${start + s.frames},setpts=PTS-STARTPTS`,
   };
 }
 

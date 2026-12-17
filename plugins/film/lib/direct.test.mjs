@@ -128,9 +128,12 @@ function numbered(file, fps, frames, size = '1280x720') {
     '-frames:v', String(frames), '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-g', '12', '-bf', '2', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', file]);
 }
 /** The number each frame of a file says (see numbered). */
-function numbers(file) {
+function levels(file) {
   const out = execFileSync('ffmpeg', ['-hide_banner', '-i', file, '-vf', 'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return [...out.matchAll(/YAVG=([\d.]+)/g)].map((m) => Math.round((Number(m[1]) - 16) / 2));
+  return [...out.matchAll(/YAVG=([\d.]+)/g)].map((m) => (Number(m[1]) - 16) / 2);
+}
+function numbers(file) {
+  return levels(file).map(Math.round);
 }
 const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' };
 
@@ -170,13 +173,14 @@ test('read straight, each of the film\'s frames is the footage\'s frame on scree
     const segment = (file, want, speed, frames) => ({ file, range: 'tv', matrix: 'bt709', tone: 'none', fit: 'contain', bars: false, want, speed, frames });
     /* the frame on screen immediately inside the moment asked (host.mjs SEEK_INSIDE_FRAME), as a browser shows it */
     const shown = (want, speed, n, fps, of) => Math.floor((want + (n / fps) * speed + (process.platform === 'darwin' ? 0.000001 : 0.001)) * of);
-    for (const [name, rate, plan, expected] of [
+    for (const [name, rate, plan, expected, blended = false] of [
       ['24 fps footage in a 30 fps film, from its start', 30, [segment(at24, 0, 1, 40)], (n) => shown(0, 1, n, 30, 24)],
       ['a trim just before the next source frame', 30, [segment(at30, 0.466, 1, 8)],
         (n) => n + (process.platform === 'darwin' ? 13 : 14)],
       ['from the middle of a group of pictures', 30, [segment(at24, 1.3, 1, 30)], (n) => shown(1.3, 1, n, 30, 24)],
       ['60 fps footage at double speed', 30, [segment(at60, 0.25, 2, 20)], (n) => shown(0.25, 2, n, 30, 60)],
-      ['at half speed, in a 29.97 fps film', 29.97, [segment(at24, 0.5, 0.5, 45)], (n) => shown(0.5, 0.5, n, 30000 / 1001, 24)],
+      ['at half speed, in a 29.97 fps film', 29.97, [segment(at24, 0.5, 0.5, 45)],
+        (n) => (0.5 + (n / 29.97) * 0.5) * 24, true],
       ['a cut from one file to another', 30, [segment(at24, 2, 1, 15), segment(at60, 1, 1, 15)], (n) => (n < 15 ? shown(2, 1, n, 30, 24) : shown(1, 1, n - 15, 30, 60))],
       ['held on its last frame past its end', 30, [segment(at24, 3.8, 1, 12)], (n) => Math.min(95, shown(3.8, 1, n, 30, 24))],
       /* 30 fps footage in a 29.97 fps film: its 56th frame begins at the very moment the film's 10th asks for, and a
@@ -186,7 +190,12 @@ test('read straight, each of the film\'s frames is the footage\'s frame on scree
       const frames = plan.reduce((n, s) => n + s.frames, 0);
       const out = join(dir, 'out.mp4');
       await straight({ segments: plan, frames, files: [...new Set(plan.map((s) => s.file))], overlays: [] }, out, { size: { w: 1280, h: 720 }, rate: exactRate(rate), ground: '0x000000', format: LOSSLESS });
-      assert.deepEqual(numbers(out), Array.from({ length: frames }, (_, n) => expected(n)), name);
+      const want = Array.from({ length: frames }, (_, n) => expected(n));
+      if (blended) {
+        const got = levels(out);
+        assert.equal(got.length, frames, name);
+        got.forEach((v, n) => assert.ok(Math.abs(v - want[n]) <= 0.25, `${name} frame ${n}: ${v} near ${want[n]}`));
+      } else assert.deepEqual(numbers(out), want, name);
     }
     /* the bare stage, in the stage's color, between two clips */
     const gap = join(dir, 'gap.mp4');
@@ -196,6 +205,38 @@ test('read straight, each of the film\'s frames is the footage\'s frame on scree
     /* a file that is not there is an error, for the part to be drawn in a browser */
     await assert.rejects(straight({ segments: [segment(join(dir, 'none.mp4'), 0, 1, 3)], frames: 3, files: [], overlays: [] }, join(dir, 'no.mp4'),
       { size: { w: 1280, h: 720 }, rate: exactRate(30), ground: '0x000000', format: LOSSLESS }), /ffmpeg/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fractional speeds blend between source frames without changing 1x or integer-speed delivery', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-fractional-step-'));
+  try {
+    for (const [fps, file] of [[30, '30.mp4'], [60, '60.mp4']]) {
+      const path = join(dir, file);
+      numbered(path, fps, 120, '160x90');
+      assert.deepEqual(numbers(path), Array.from({ length: 120 }, (_, n) => n), `${fps} fps fixture`);
+    }
+    const how = { size: { w: 160, h: 90 }, rate: exactRate(30), ground: '0x000000', format: LOSSLESS };
+    const segment = (file, speed, want) => ({ file, range: 'tv', matrix: 'bt709', tone: 'none', fit: 'cover', bars: false, want, speed, frames: 30 });
+    for (const [file, sourceFps, speed, want, step] of [['30.mp4', 30, 1.5, 0, 1.5], ['60.mp4', 60, 0.75, 0, 1.5], ['30.mp4', 30, 1.5, 0.5, 1.5]]) {
+      const out = join(dir, `out-${speed}-${want}.mp4`);
+      const plan = { segments: [segment(join(dir, file), speed, want)], frames: 30, files: [join(dir, file)], overlays: [] };
+      await straight(plan, out, how);
+      const got = levels(out);
+      assert.equal(got.length, 30, `${speed}x from ${want} keeps its frame count`);
+      for (let n = 0; n < got.length; n++) {
+        const expected = want * sourceFps + n * step;
+        assert.ok(Math.abs(got[n] - expected) <= 0.25, `${speed}x from ${want} frame ${n}: ${got[n]} near ${expected}`);
+      }
+    }
+    for (const [speed, step] of [[1, 1], [2, 2]]) {
+      const out = join(dir, `out-${speed}.mp4`);
+      const plan = { segments: [segment(join(dir, '30.mp4'), speed, 0)], frames: 30, files: [join(dir, '30.mp4')], overlays: [] };
+      await straight(plan, out, how);
+      assert.deepEqual(numbers(out), Array.from({ length: 30 }, (_, n) => n * step), `${speed}x is unchanged`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
