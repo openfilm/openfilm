@@ -18,497 +18,497 @@ export interface ReleaseNote { kind: NoteKind; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.5.7",
-  "date": "2026-12-14",
+  "version": "0.5.8",
+  "date": "2026-12-18",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Export the selected clips of a timeline as separate files with Export source clips: MP4 for video and WAV for audio, each cut at its source in and out points."
+        "text": "Stabilize a shaky video clip: turn on Stabilize in the inspector's Properties, with a strength and Auto crop."
       },
       {
         "kind": "new",
-        "text": "Close the timelines to the left or right of a tab, or all the others, and reopen a closed timeline from the + menu."
+        "text": "Fill the bars around a video or picture shown whole with a blurred copy of itself: Blur fill, beside Fit, Fill and Stretch."
       },
       {
         "kind": "new",
-        "text": "A skill you ask the agent to make goes in your own skills, so every project has it. A project’s skill can join them with Move to your skills on its page."
+        "text": "Mark clips with a color to tell them apart: right-click them and choose Label."
+      },
+      {
+        "kind": "new",
+        "text": "Save your face retouching as a preset with a portrait thumbnail, and apply it to other clips in one click from Beauty presets."
+      },
+      {
+        "kind": "new",
+        "text": "When you publish a film, pick its cover from a frame of the film with Pick a frame."
+      },
+      {
+        "kind": "new",
+        "text": "Pick up a failed export from the export list: Continue export goes on from where it stopped, or choose Export again."
+      },
+      {
+        "kind": "new",
+        "text": "New video models through OpenRouter: Meta's Muse Video 2, and Alibaba's HappyWan in place of Wan 3.0 Prime."
+      },
+      {
+        "kind": "new",
+        "text": "Your own models running on this computer or your local network (Ollama, LM Studio, vLLM, llama.cpp) no longer need a key."
       },
       {
         "kind": "improved",
-        "text": "Hold Alt (Option on a Mac) and turn the mouse wheel to zoom the timeline, or hold Shift to scroll it sideways. This replaces the Scroll timeline horizontally setting."
+        "text": "With snapping on, the split blade snaps to the playhead, clip edges and markers, and cuts exactly there."
       },
       {
         "kind": "improved",
-        "text": "Splitting a caption with Enter keeps its word art on both parts, and Backspace at the start of a caption joins it to the one before."
+        "text": "An export that hits a crash or runs out of memory carries on from the parts it finished instead of failing."
       },
       {
         "kind": "improved",
-        "text": "On Windows and Linux, closing OpenFilm during an export keeps its finished parts, and the next export with the same settings continues from them."
+        "text": "4K exports with captions over footage are lighter: about 15% less processor time and 30% less memory in our test."
       },
       {
         "kind": "improved",
-        "text": "On Windows, exports use NVIDIA, Intel or AMD hardware encoding when they can, and move on to another encoder when one is busy."
+        "text": "Exports do more on the graphics card: on Apple silicon, titles and captions are drawn over footage with Metal, and on Windows with an NVIDIA card, H.264 exports with color looks or HDR footage can be graded on the GPU."
       },
       {
         "kind": "improved",
-        "text": "On Windows, exports stay within your computer’s memory. They don’t start when memory is critically low, and stop with a message if it runs out."
+        "text": "A video added to a linked folder (a NAS or another disk) shows in the project’s media within seconds."
       },
       {
         "kind": "improved",
-        "text": "Video exports encoded on the processor finish sooner. Their files are slightly larger."
+        "text": "Films with markers can be published, and their markers go with them. A render larger than 1 GB is shared as a smaller copy made as it publishes."
       },
       {
         "kind": "improved",
-        "text": "On Mac and Windows, exports of films longer than a minute reuse repeated shots."
+        "text": "Editing projects for Premiere Pro and DaVinci Resolve keep more of your footage as the original files, with fades as Opacity keyframes."
       },
       {
         "kind": "improved",
-        "text": "In the Mac app, High quality MP4 exports have 256 kb/s audio instead of 192 kb/s."
+        "text": "On a Mac, HEIC photos show their picture everywhere in OpenFilm and open large from the media pane."
       },
       {
         "kind": "improved",
-        "text": "HEIC photos keep their orientation in exports, including mirrored ones, and become PNG files in editing projects."
+        "text": "Menus and popovers stay open when a screenshot tool takes the focus, such as WeChat’s, so they can be captured."
       },
       {
         "kind": "improved",
-        "text": "An export you start while OpenFilm is still getting ready waits for it instead of failing."
-      },
-      {
-        "kind": "improved",
-        "text": "Community opens on Featured, and its home page shows up to 10 featured films followed by the newest."
-      },
-      {
-        "kind": "improved",
-        "text": "A Community film’s new cover appears on its card and page right away. Publishing waits for a cover that is still rendering."
-      },
-      {
-        "kind": "improved",
-        "text": "In the Mac app, CapCut draft exports tell you which drafts folder they use and how to change it."
-      },
-      {
-        "kind": "improved",
-        "text": "Manage skills in the chat’s / list, and Review and allow on a project’s skills notice, open your own skills in the Library."
+        "text": "A video with several sounds, such as a screen recording, comes onto the timeline as one clip; add its other sounds from the clip’s menu."
       },
       {
         "kind": "fixed",
-        "text": "The viewer no longer gets stuck on its loading screen for clips with a LUT."
+        "text": "Exports no longer wait for ever while the render is planned when the graphics stop answering."
       },
       {
         "kind": "fixed",
-        "text": "If a conversation stays blank after you switch to it, OpenFilm draws it again or reloads it."
+        "text": "Exporting a project into its own folder no longer packs the exports already there, which made each zip twice the last."
       },
       {
         "kind": "fixed",
-        "text": "If a clip runs past the end of its file, the export names the clip and the file to fix."
+        "text": "Typing -500 into a number field such as X, Y or an angle gives -500, and dragging or ↑ ↓ from a negative value steps from it."
       },
       {
         "kind": "fixed",
-        "text": "Editing project and draft exports no longer overwrite files whose names differ only in capitalization."
+        "text": "A window that shows nothing comes back by itself."
       },
       {
         "kind": "fixed",
-        "text": "Fractional and slowed clips are timed correctly in Final Cut Pro projects, and Blender and Kdenlive projects link their audio more reliably."
+        "text": "The Community no longer says its plugins and skills could not be read."
       },
       {
         "kind": "fixed",
-        "text": "On Windows, a damaged video file stops the export with an error instead of leaving a frozen frame in it."
-      },
-      {
-        "kind": "fixed",
-        "text": "Finding an ElevenLabs voice from a long description no longer fails with too many search terms."
+        "text": "On a Mac, an export to an exFAT or FAT drive is saved once, not again and again under new numbers."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "选中时间线上的片段，用「导出素材片段」把它们分别导出为文件：视频是 MP4，音频是 WAV，每段按源素材的入点和出点截取。"
+        "text": "视频片段可以做画面稳定：在检查器的「属性」里打开「画面稳定」，可调强度，也可开「自动裁切」。"
       },
       {
         "kind": "new",
-        "text": "可以一次关闭左侧、右侧或其它时间线，关掉的时间线可以在「+」菜单里重新打开。"
+        "text": "完整显示的视频或图片，可以用它自己的模糊画面填满两边的空白：在「适应」「填充」「拉伸」旁边选「模糊填充」。"
       },
       {
         "kind": "new",
-        "text": "让智能体做的技能会存进你自己的技能，每个项目都能用。项目里的技能也可以在它的页面上用「移到我的技能」移过去。"
+        "text": "可以给片段加颜色标签来区分：右键选中的片段，选「颜色标签」。"
+      },
+      {
+        "kind": "new",
+        "text": "美颜设置可以存成带人像缩略图的预设，在「美颜预设」里一键用到其它片段上。"
+      },
+      {
+        "kind": "new",
+        "text": "发布影片时，可以用「从视频选一帧」从影片里挑一帧做封面。"
+      },
+      {
+        "kind": "new",
+        "text": "导出失败后，可以在导出列表里接着做：「继续导出」从停下的地方接着导出，或者选「重新导出」。"
+      },
+      {
+        "kind": "new",
+        "text": "通过 OpenRouter 新增视频模型：Meta 的 Muse Video 2，以及替换 Wan 3.0 Prime 的阿里 HappyWan。"
+      },
+      {
+        "kind": "new",
+        "text": "在本机或局域网里运行的自有模型（Ollama、LM Studio、vLLM、llama.cpp）不再需要填 key。"
       },
       {
         "kind": "improved",
-        "text": "按住 Alt（Mac 上是 Option）滚动鼠标滚轮可以缩放时间轴，按住 Shift 则横向滚动。原来的「横向滚动时间轴」设置已移除。"
+        "text": "开着吸附时，分割刀会吸附到播放头、片段边缘和标记上，切点正好落在吸附的位置。"
       },
       {
         "kind": "improved",
-        "text": "用 Enter 拆分字幕时两段都保留花字，在字幕开头按 Backspace 会和上一条合并。"
+        "text": "导出中途遇到崩溃或内存不足时，会从已完成的部分接着导出，不再直接失败。"
       },
       {
         "kind": "improved",
-        "text": "在 Windows 和 Linux 上，导出途中关闭 OpenFilm 也会保留已完成的部分，下次用同样的设置导出时接着用。"
+        "text": "素材上叠字幕的 4K 导出更省资源：实测处理器时间少约 15%，内存少约 30%。"
       },
       {
         "kind": "improved",
-        "text": "在 Windows 上，导出会尽量使用 NVIDIA、Intel 或 AMD 的硬件编码，一个编码器忙时自动换另一个。"
+        "text": "更多导出工作交给显卡：在 Apple 芯片上用 Metal 把标题和字幕合成到画面上；在有 NVIDIA 显卡的 Windows 上，带调色或 HDR 素材的 H.264 导出也能在显卡上调色。"
       },
       {
         "kind": "improved",
-        "text": "在 Windows 上，导出会控制内存占用：内存严重不足时不会开始，中途内存耗尽会停下并提示。"
+        "text": "链接文件夹（NAS 或其它磁盘）里新加的视频，几秒内就会出现在项目素材里。"
       },
       {
         "kind": "improved",
-        "text": "用处理器编码的视频导出更快了，文件会稍大一些。"
+        "text": "带标记的影片可以发布了，标记会跟着影片一起；超过 1 GB 的成片会在发布时自动压成较小的一份再上传。"
       },
       {
         "kind": "improved",
-        "text": "在 Mac 和 Windows 上，导出一分钟以上的影片时会复用重复的镜头。"
+        "text": "导出给 Premiere Pro 和 DaVinci Resolve 的剪辑工程会保留更多原始素材文件，淡入淡出变成不透明度关键帧。"
       },
       {
         "kind": "improved",
-        "text": "在 Mac 应用里，「高」画质 MP4 导出的音频从 192 kb/s 提高到 256 kb/s。"
+        "text": "在 Mac 上，HEIC 照片在 OpenFilm 里处处都能显示画面，从素材面板打开时显示大图。"
       },
       {
         "kind": "improved",
-        "text": "导出时 HEIC 照片保留拍摄方向，镜像的也一样；导出剪辑工程时会转成 PNG。"
+        "text": "截图工具抢走焦点时（比如微信截图），菜单和弹出框不会关闭，可以截进去。"
       },
       {
         "kind": "improved",
-        "text": "OpenFilm 还在准备时就开始的导出，会等它准备好，不会直接失败。"
-      },
-      {
-        "kind": "improved",
-        "text": "社区默认显示「精选」，首页最多展示 10 部精选影片，后面接着最新影片。"
-      },
-      {
-        "kind": "improved",
-        "text": "社区影片换了封面后，卡片和影片页马上显示新封面。封面还在生成时，发布会等它完成。"
-      },
-      {
-        "kind": "improved",
-        "text": "在 Mac 应用里导出 CapCut 草稿时，会提示草稿存到哪个文件夹，以及怎么更改。"
-      },
-      {
-        "kind": "improved",
-        "text": "聊天 / 列表里的「管理技能」和项目技能提示里的「查看并允许」，都会打开资源库里你自己的技能。"
+        "text": "带多条声音的视频（比如录屏）拖到时间线上是一个片段，其余声音可以从片段菜单里「添加其余声音」。"
       },
       {
         "kind": "fixed",
-        "text": "带 LUT 的片段不会再让播放器卡在加载画面。"
+        "text": "图形不响应时，导出不会再一直停在准备渲染那一步。"
       },
       {
         "kind": "fixed",
-        "text": "切换对话后画面一直空白时，OpenFilm 会重新绘制，必要时重新加载。"
+        "text": "把项目导出到它自己的文件夹时，不会再把里面已有的导出打包进去，压缩包不再越导越大。"
       },
       {
         "kind": "fixed",
-        "text": "片段超出源文件末尾时，导出会指出需要调整的片段和文件。"
+        "text": "在 X、Y、角度等数字框里输入 -500 就是 -500；从负值拖动或按 ↑ ↓ 也会从这个值正确增减。"
       },
       {
         "kind": "fixed",
-        "text": "导出剪辑工程和草稿时，不会再覆盖只有大小写不同的文件。"
+        "text": "窗口画面空白时会自己恢复。"
       },
       {
         "kind": "fixed",
-        "text": "Final Cut Pro 工程里帧数带小数和变速的片段计时正确，Blender 和 Kdenlive 工程的声音链接更可靠。"
+        "text": "社区不会再提示插件和技能读取失败。"
       },
       {
         "kind": "fixed",
-        "text": "在 Windows 上，视频文件损坏时，导出会停下并报错，不会留下卡住的画面。"
-      },
-      {
-        "kind": "fixed",
-        "text": "用较长的描述找 ElevenLabs 声音时，不会再因为搜索词太多而失败。"
+        "text": "在 Mac 上导出到 exFAT 或 FAT 磁盘只保存一次，不会再反复存成新编号的文件。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "タイムラインで選んだクリップを「素材クリップを書き出す」で個別のファイルにできます。映像は MP4、音声は WAV で、素材のイン点とアウト点で切り出します。"
+        "text": "揺れた動画クリップを補正できます。インスペクタの「プロパティ」で「手ぶれ補正」をオンにし、強さと「自動トリミング」を選べます。"
       },
       {
         "kind": "new",
-        "text": "左側・右側・他のタイムラインをまとめて閉じられます。閉じたタイムラインは「+」メニューから開き直せます。"
+        "text": "全体を表示した動画や画像の余白を、その映像自体をぼかして埋められます。「収める」「埋める」「引き伸ばす」の隣の「ぼかし背景」です。"
       },
       {
         "kind": "new",
-        "text": "エージェントに頼んで作ったスキルは自分のスキルに入り、すべてのプロジェクトで使えます。プロジェクトのスキルも、そのページの「自分のスキルに移動」で移せます。"
+        "text": "クリップに色を付けて見分けられます。選んだクリップを右クリックして「ラベルカラー」を選びます。"
+      },
+      {
+        "kind": "new",
+        "text": "美顔補正の設定を顔のサムネイル付きのプリセットとして保存し、「美顔プリセット」からほかのクリップにワンクリックで適用できます。"
+      },
+      {
+        "kind": "new",
+        "text": "映像を公開するとき、「動画からフレームを選ぶ」で映像の一コマをカバーにできます。"
+      },
+      {
+        "kind": "new",
+        "text": "失敗した書き出しは書き出しリストから続けられます。「書き出しを再開」で止まったところから再開するか、「もう一度書き出す」を選びます。"
+      },
+      {
+        "kind": "new",
+        "text": "OpenRouter に新しい動画モデルが入りました。Meta の Muse Video 2 と、Wan 3.0 Prime に代わる Alibaba の HappyWan です。"
+      },
+      {
+        "kind": "new",
+        "text": "このコンピューターやローカルネットワークで動かす自分のモデル（Ollama、LM Studio、vLLM、llama.cpp）は、キーが不要になりました。"
       },
       {
         "kind": "improved",
-        "text": "Alt（Mac では Option）を押しながらマウスホイールを回すとタイムラインを拡大・縮小し、Shift を押しながらだと横にスクロールします。「タイムラインを横にスクロール」の設定はなくなりました。"
+        "text": "スナップがオンのとき、分割ブレードが再生ヘッド、クリップの端、マーカーに吸着し、その位置で正確に分割します。"
       },
       {
         "kind": "improved",
-        "text": "Enter で字幕を分割しても両方にワードアートが残り、字幕の先頭で Backspace を押すと前の字幕とつながります。"
+        "text": "書き出し中にクラッシュやメモリ不足が起きても、失敗せずに書き出し済みの部分から続けます。"
       },
       {
         "kind": "improved",
-        "text": "Windows と Linux でも、書き出し中に OpenFilm を閉じると完成した部分が残り、同じ設定での次の書き出しはそこから続きます。"
+        "text": "映像に字幕を重ねた 4K の書き出しが軽くなりました。テストでは CPU 時間が約 15%、メモリが約 30% 減りました。"
       },
       {
         "kind": "improved",
-        "text": "Windows では、書き出しにできるだけ NVIDIA、Intel、AMD のハードウェアエンコードを使い、使用中のときは別のエンコーダーに切り替えます。"
+        "text": "グラフィックスでの処理が増えました。Apple シリコンではタイトルと字幕を Metal で映像に合成し、NVIDIA のグラフィックスを積んだ Windows では、カラールックや HDR 素材を含む H.264 の書き出しを GPU でグレーディングできます。"
       },
       {
         "kind": "improved",
-        "text": "Windows では、書き出しがパソコンのメモリの範囲内で進みます。メモリが極端に少ないときは始まらず、途中で足りなくなるとメッセージを表示して止まります。"
+        "text": "リンクしたフォルダ（NAS や別のディスク）に追加した動画が、数秒でプロジェクトのメディアに表示されます。"
       },
       {
         "kind": "improved",
-        "text": "CPU でエンコードする動画の書き出しが速くなりました。ファイルは少し大きくなります。"
+        "text": "マーカーのある映像を公開でき、マーカーも一緒に共有されます。1 GB を超えるレンダーは、公開時に小さいコピーを作って送ります。"
       },
       {
         "kind": "improved",
-        "text": "Mac と Windows では、1 分を超える映像の書き出しで、繰り返し使われるショットを再利用します。"
+        "text": "Premiere Pro と DaVinci Resolve 用の編集プロジェクトは元の素材ファイルをより多く保ち、フェードは不透明度のキーフレームになります。"
       },
       {
         "kind": "improved",
-        "text": "Mac アプリでは、「高画質」の MP4 書き出しの音声が 192 kb/s から 256 kb/s になりました。"
+        "text": "Mac では、HEIC 写真が OpenFilm のどこでも表示され、メディアパネルから大きく開けます。"
       },
       {
         "kind": "improved",
-        "text": "HEIC 写真は書き出しでも向きが保たれ、反転した写真も同様です。編集用プロジェクトでは PNG になります。"
+        "text": "スクリーンショットツールがフォーカスを取っても（WeChat など）、メニューやポップオーバーが閉じずに撮影できます。"
       },
       {
         "kind": "improved",
-        "text": "OpenFilm の準備中に始めた書き出しは、失敗せずに準備が整うのを待ちます。"
-      },
-      {
-        "kind": "improved",
-        "text": "コミュニティは「おすすめ」から表示され、ホームにはおすすめの映像を最大 10 本、その後に新着を並べます。"
-      },
-      {
-        "kind": "improved",
-        "text": "コミュニティの映像のカバーを変えると、カードと映像のページにすぐ反映されます。カバーの生成中は、公開がその完了を待ちます。"
-      },
-      {
-        "kind": "improved",
-        "text": "Mac アプリで CapCut の下書きを書き出すと、保存先の下書きフォルダーと変更方法が表示されます。"
-      },
-      {
-        "kind": "improved",
-        "text": "チャットの / リストの「スキルを管理」と、プロジェクトのスキルの通知にある「確認して許可」は、ライブラリの自分のスキルを開きます。"
+        "text": "複数のサウンドを持つ動画（画面録画など）はタイムラインに 1 つのクリップとして入り、ほかのサウンドはクリップのメニューの「ほかのサウンドを追加」で加えられます。"
       },
       {
         "kind": "fixed",
-        "text": "LUT を使ったクリップで、ビューアが読み込み画面のまま止まらなくなりました。"
+        "text": "グラフィックスが応答しなくなったとき、書き出しがレンダーの準備で止まったままになりません。"
       },
       {
         "kind": "fixed",
-        "text": "チャットを切り替えた後に画面が空白のままなら、OpenFilm が再描画し、必要なら再読み込みします。"
+        "text": "プロジェクトを自身のフォルダに書き出しても、既にある書き出しを含めなくなり、zip が毎回倍になることはありません。"
       },
       {
         "kind": "fixed",
-        "text": "クリップが素材の終わりを超えている場合、書き出しで直すべきクリップとファイルが示されます。"
+        "text": "X、Y、角度などの数値欄に -500 と入力すると -500 になり、負の値からドラッグしたり ↑ ↓ を押したりしても正しく増減します。"
       },
       {
         "kind": "fixed",
-        "text": "編集用プロジェクトと下書きの書き出しで、大文字と小文字だけが違う名前のファイルを上書きしなくなりました。"
+        "text": "何も表示されなくなったウィンドウが自動で戻ります。"
       },
       {
         "kind": "fixed",
-        "text": "Final Cut Pro のプロジェクトで、端数のあるクリップや速度を変えたクリップのタイミングが正しくなり、Blender と Kdenlive のプロジェクトでは音声のリンクがより確実になりました。"
+        "text": "コミュニティで、プラグインやスキルを読み込めなかったと表示されなくなりました。"
       },
       {
         "kind": "fixed",
-        "text": "Windows では、壊れた動画ファイルがあると、止まったフレームを残さずにエラーで書き出しを止めます。"
-      },
-      {
-        "kind": "fixed",
-        "text": "長い説明から ElevenLabs の声を探しても、検索語が多すぎて失敗することはなくなりました。"
+        "text": "Mac で exFAT や FAT のドライブに書き出すと 1 回だけ保存され、番号を変えて何度も保存されることはなくなりました。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "타임라인에서 선택한 클립을 ‘소스 클립 내보내기’로 각각의 파일로 만들 수 있습니다. 영상은 MP4, 오디오는 WAV이며 소스의 시작점과 끝점에 맞춰 잘립니다."
+        "text": "흔들린 영상 클립을 보정할 수 있습니다. 인스펙터의 ‘속성’에서 ‘흔들림 보정’을 켜고 강도와 ‘자동 자르기’를 고르세요."
       },
       {
         "kind": "new",
-        "text": "왼쪽이나 오른쪽 또는 다른 타임라인을 한 번에 닫을 수 있고, 닫은 타임라인은 + 메뉴에서 다시 열 수 있습니다."
+        "text": "전체가 보이게 맞춘 영상이나 사진의 여백을 그 화면을 흐리게 해서 채울 수 있습니다. ‘맞추기’, ‘채우기’, ‘늘이기’ 옆의 ‘블러 배경’입니다."
       },
       {
         "kind": "new",
-        "text": "에이전트에게 만들어 달라고 한 스킬은 내 스킬에 들어가 모든 프로젝트에서 쓸 수 있습니다. 프로젝트의 스킬도 해당 페이지의 ‘내 스킬로 이동’으로 옮길 수 있습니다."
+        "text": "클립에 색을 달아 구분할 수 있습니다. 선택한 클립을 오른쪽 클릭하고 ‘색상 레이블’을 고르세요."
+      },
+      {
+        "kind": "new",
+        "text": "얼굴 보정 설정을 인물 썸네일이 있는 프리셋으로 저장하고, ‘뷰티 프리셋’에서 다른 클립에 한 번에 적용할 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "영상을 게시할 때 ‘영상에서 프레임 고르기’로 영상의 한 장면을 표지로 고를 수 있습니다."
+      },
+      {
+        "kind": "new",
+        "text": "실패한 내보내기는 내보내기 목록에서 이어서 할 수 있습니다. ‘내보내기 계속’은 멈춘 곳부터 이어 가고, 아니면 ‘다시 내보내기’를 고르세요."
+      },
+      {
+        "kind": "new",
+        "text": "OpenRouter에 새 영상 모델이 들어왔습니다. Meta의 Muse Video 2, 그리고 Wan 3.0 Prime을 대신하는 Alibaba의 HappyWan입니다."
+      },
+      {
+        "kind": "new",
+        "text": "이 컴퓨터나 로컬 네트워크에서 돌리는 내 모델(Ollama, LM Studio, vLLM, llama.cpp)은 이제 키가 필요 없습니다."
       },
       {
         "kind": "improved",
-        "text": "Alt(Mac에서는 Option)를 누른 채 마우스 휠을 돌리면 타임라인이 확대·축소되고, Shift를 누르면 가로로 스크롤됩니다. ‘타임라인 가로 스크롤’ 설정은 없어졌습니다."
+        "text": "스냅이 켜져 있으면 자르기 도구가 재생 헤드, 클립 가장자리, 마커에 붙어 정확히 그 위치에서 자릅니다."
       },
       {
         "kind": "improved",
-        "text": "Enter로 자막을 나눠도 두 부분 모두 워드아트가 유지되고, 자막 맨 앞에서 Backspace를 누르면 앞 자막과 합쳐집니다."
+        "text": "내보내는 중에 충돌이나 메모리 부족이 생겨도 실패하지 않고 이미 끝낸 부분부터 이어서 내보냅니다."
       },
       {
         "kind": "improved",
-        "text": "Windows와 Linux에서도 내보내는 중에 OpenFilm을 닫으면 완료된 부분이 남고, 같은 설정으로 다시 내보낼 때 이어서 사용합니다."
+        "text": "영상 위에 자막을 얹은 4K 내보내기가 가벼워졌습니다. 테스트에서 CPU 시간은 약 15%, 메모리는 약 30% 줄었습니다."
       },
       {
         "kind": "improved",
-        "text": "Windows에서는 가능하면 NVIDIA, Intel 또는 AMD 하드웨어 인코딩으로 내보내고, 사용 중인 인코더가 있으면 다른 인코더로 바꿉니다."
+        "text": "그래픽 카드가 더 많은 일을 합니다. Apple 실리콘에서는 제목과 자막을 Metal로 영상에 합성하고, NVIDIA 그래픽 카드가 있는 Windows에서는 색 보정 룩이나 HDR 소스가 있는 H.264 내보내기를 GPU에서 색 보정할 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "Windows에서는 컴퓨터 메모리 한도 안에서 내보냅니다. 메모리가 크게 부족하면 시작하지 않고, 도중에 부족해지면 안내와 함께 멈춥니다."
+        "text": "연결한 폴더(NAS나 다른 디스크)에 넣은 영상이 몇 초 안에 프로젝트 미디어에 나타납니다."
       },
       {
         "kind": "improved",
-        "text": "CPU로 인코딩하는 동영상 내보내기가 더 빨라졌습니다. 파일은 조금 더 커집니다."
+        "text": "마커가 있는 영상을 게시할 수 있고 마커도 함께 공유됩니다. 1GB가 넘는 렌더는 게시하면서 더 작은 사본을 만들어 보냅니다."
       },
       {
         "kind": "improved",
-        "text": "Mac과 Windows에서는 1분이 넘는 영상을 내보낼 때 반복되는 장면을 다시 사용합니다."
+        "text": "Premiere Pro와 DaVinci Resolve용 편집 프로젝트가 원본 소스 파일을 더 많이 유지하고, 페이드는 불투명도 키프레임이 됩니다."
       },
       {
         "kind": "improved",
-        "text": "Mac 앱에서 ‘높음’ 화질의 MP4로 내보내면 오디오가 192kb/s 대신 256kb/s로 저장됩니다."
+        "text": "Mac에서 HEIC 사진이 OpenFilm 어디서나 보이고, 미디어 패널에서 크게 열립니다."
       },
       {
         "kind": "improved",
-        "text": "HEIC 사진은 내보낼 때도 방향이 유지되며 좌우 반전된 사진도 마찬가지입니다. 편집 프로젝트에서는 PNG로 바뀝니다."
+        "text": "스크린숏 도구가 포커스를 가져가도(위챗 등) 메뉴와 팝오버가 닫히지 않아 캡처할 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "OpenFilm이 아직 준비 중일 때 시작한 내보내기는 실패하지 않고 준비가 끝날 때까지 기다립니다."
-      },
-      {
-        "kind": "improved",
-        "text": "커뮤니티가 ‘추천’으로 열리고, 홈에는 추천 영상을 최대 10개까지 보여 준 뒤 최신 영상을 보여 줍니다."
-      },
-      {
-        "kind": "improved",
-        "text": "커뮤니티 영상의 표지를 바꾸면 카드와 영상 페이지에 바로 반영됩니다. 표지를 아직 만드는 중이면 게시가 완료될 때까지 기다립니다."
-      },
-      {
-        "kind": "improved",
-        "text": "Mac 앱에서 CapCut 초안을 내보낼 때 어느 초안 폴더에 저장되는지와 바꾸는 방법을 알려 줍니다."
-      },
-      {
-        "kind": "improved",
-        "text": "채팅 / 목록의 ‘스킬 관리’와 프로젝트 스킬 알림의 ‘확인하고 허용’은 라이브러리의 내 스킬을 엽니다."
+        "text": "소리가 여러 개인 영상(화면 녹화 등)은 타임라인에 클립 하나로 들어가고, 나머지 소리는 클립 메뉴의 ‘나머지 소리 추가’로 넣을 수 있습니다."
       },
       {
         "kind": "fixed",
-        "text": "LUT를 적용한 클립 때문에 뷰어가 로딩 화면에서 멈추지 않습니다."
+        "text": "그래픽이 응답하지 않을 때 내보내기가 렌더 준비 단계에서 계속 기다리지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "대화를 전환한 뒤 화면이 계속 비어 있으면 OpenFilm이 다시 그리거나 다시 불러옵니다."
+        "text": "프로젝트를 자기 폴더로 내보낼 때 이미 있는 내보내기를 함께 묶지 않아, zip이 매번 두 배로 커지지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "클립이 원본 파일 끝을 넘으면 내보내기에서 고쳐야 할 클립과 파일을 알려 줍니다."
+        "text": "X, Y, 각도 같은 숫자 칸에 -500을 입력하면 -500이 되고, 음수 값에서 드래그하거나 ↑ ↓를 눌러도 그 값에서 올바르게 바뀝니다."
       },
       {
         "kind": "fixed",
-        "text": "편집 프로젝트와 초안을 내보낼 때 대소문자만 다른 이름의 파일을 덮어쓰지 않습니다."
+        "text": "아무것도 보이지 않던 창이 스스로 돌아옵니다."
       },
       {
         "kind": "fixed",
-        "text": "Final Cut Pro 프로젝트에서 소수 프레임이나 속도를 바꾼 클립의 타이밍이 정확해졌고, Blender와 Kdenlive 프로젝트의 오디오 연결이 더 안정적입니다."
+        "text": "커뮤니티에서 플러그인과 스킬을 읽지 못했다는 메시지가 더 이상 나오지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "Windows에서 손상된 동영상 파일이 있으면 멈춘 프레임을 남기지 않고 오류와 함께 내보내기를 중단합니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "긴 설명으로 ElevenLabs 음성을 찾을 때 검색어가 너무 많아 실패하는 일이 없어졌습니다."
+        "text": "Mac에서 exFAT이나 FAT 드라이브로 내보낸 파일이 한 번만 저장되고, 번호를 바꿔 가며 계속 다시 저장되지 않습니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Exporta los clips seleccionados de una línea de tiempo como archivos independientes con Exportar clips de origen: MP4 para el vídeo y WAV para el audio, cada uno según sus puntos de entrada y salida."
+        "text": "Estabiliza un clip de vídeo movido: activa Estabilizar en Propiedades del inspector, con una intensidad y Recorte automático."
       },
       {
         "kind": "new",
-        "text": "Cierra las líneas de tiempo de la izquierda, de la derecha o todas las demás, y reabre una línea de tiempo cerrada desde el menú +."
+        "text": "Rellena las bandas de un vídeo o una imagen mostrados enteros con una copia desenfocada de sí mismos: Desenfoque, junto a Ajustar, Rellenar y Estirar."
       },
       {
         "kind": "new",
-        "text": "Una habilidad que le pides al agente va a tus habilidades, así que la tienes en todos los proyectos. Una habilidad de un proyecto puede unirse a ellas con Mover a tus habilidades en su página."
+        "text": "Marca los clips con un color para distinguirlos: haz clic derecho en ellos y elige Etiqueta de color."
+      },
+      {
+        "kind": "new",
+        "text": "Guarda tu retoque facial como un preajuste con una miniatura del rostro y aplícalo a otros clips con un clic desde Preajustes de belleza."
+      },
+      {
+        "kind": "new",
+        "text": "Al publicar una película, elige su portada entre sus fotogramas con Elegir un fotograma."
+      },
+      {
+        "kind": "new",
+        "text": "Retoma una exportación fallida desde la lista de exportaciones: Continuar exportación sigue donde se detuvo, o elige Exportar de nuevo."
+      },
+      {
+        "kind": "new",
+        "text": "Nuevos modelos de vídeo en OpenRouter: Muse Video 2 de Meta y HappyWan de Alibaba, que sustituye a Wan 3.0 Prime."
+      },
+      {
+        "kind": "new",
+        "text": "Tus propios modelos en este ordenador o en tu red local (Ollama, LM Studio, vLLM, llama.cpp) ya no necesitan clave."
       },
       {
         "kind": "improved",
-        "text": "Mantén Alt (Opción en Mac) y gira la rueda del ratón para hacer zoom en la línea de tiempo, o mantén Mayús para desplazarla en horizontal. Sustituye al ajuste Desplazar la línea de tiempo horizontalmente."
+        "text": "Con el ajuste magnético activado, la cuchilla de corte se ajusta al cabezal, a los bordes de los clips y a los marcadores, y corta justo ahí."
       },
       {
         "kind": "improved",
-        "text": "Al dividir un subtítulo con Intro, ambas partes conservan su texto artístico, y Retroceso al principio de un subtítulo lo une al anterior."
+        "text": "Una exportación que sufre un fallo o se queda sin memoria continúa desde las partes ya terminadas en lugar de fallar."
       },
       {
         "kind": "improved",
-        "text": "En Windows y Linux, si cierras OpenFilm durante una exportación, se conservan las partes terminadas y la siguiente exportación con los mismos ajustes continúa desde ellas."
+        "text": "Las exportaciones 4K con subtítulos sobre el metraje son más ligeras: en nuestra prueba, alrededor de un 15 % menos de procesador y un 30 % menos de memoria."
       },
       {
         "kind": "improved",
-        "text": "En Windows, las exportaciones usan la codificación por hardware de NVIDIA, Intel o AMD cuando pueden y cambian a otro codificador si uno está ocupado."
+        "text": "La tarjeta gráfica hace más: en Apple silicon, los títulos y subtítulos se componen sobre el metraje con Metal, y en Windows con una tarjeta NVIDIA las exportaciones H.264 con looks de color o metraje HDR pueden etalonarse en la GPU."
       },
       {
         "kind": "improved",
-        "text": "En Windows, las exportaciones se ajustan a la memoria del equipo: no empiezan si queda muy poca y se detienen con un aviso si se agota."
+        "text": "Un vídeo que añades a una carpeta vinculada (un NAS u otro disco) aparece en los medios del proyecto en segundos."
       },
       {
         "kind": "improved",
-        "text": "Las exportaciones de vídeo codificadas con el procesador terminan antes. Los archivos son algo más grandes."
+        "text": "Las películas con marcadores se pueden publicar y sus marcadores van con ellas. Un render de más de 1 GB se comparte como una copia más pequeña creada al publicar."
       },
       {
         "kind": "improved",
-        "text": "En Mac y Windows, al exportar películas de más de un minuto se reutilizan los planos repetidos."
+        "text": "Los proyectos de edición para Premiere Pro y DaVinci Resolve conservan más metraje como archivos originales, con los fundidos como fotogramas clave de opacidad."
       },
       {
         "kind": "improved",
-        "text": "En la app para Mac, las exportaciones MP4 en calidad Alta llevan audio a 256 kb/s en lugar de 192 kb/s."
+        "text": "En Mac, las fotos HEIC se ven en todo OpenFilm y se abren en grande desde el panel de medios."
       },
       {
         "kind": "improved",
-        "text": "Las fotos HEIC conservan su orientación al exportar, también las reflejadas, y se convierten en PNG en los proyectos de edición."
+        "text": "Los menús y las ventanas emergentes siguen abiertos cuando una herramienta de captura toma el foco, como la de WeChat, así que se pueden capturar."
       },
       {
         "kind": "improved",
-        "text": "Si empiezas una exportación mientras OpenFilm aún se está preparando, espera a que esté listo en lugar de fallar."
-      },
-      {
-        "kind": "improved",
-        "text": "La Comunidad se abre en Destacados y su página principal muestra hasta 10 películas destacadas, seguidas de las más recientes."
-      },
-      {
-        "kind": "improved",
-        "text": "La nueva portada de una película de la Comunidad aparece al momento en su tarjeta y en su página. La publicación espera si la portada aún se está generando."
-      },
-      {
-        "kind": "improved",
-        "text": "En la app para Mac, al exportar un borrador de CapCut se indica en qué carpeta de borradores se guarda y cómo cambiarla."
-      },
-      {
-        "kind": "improved",
-        "text": "Gestionar habilidades en la lista / del chat y Revisar y permitir en el aviso de habilidades de un proyecto abren tus habilidades en la biblioteca."
+        "text": "Un vídeo con varios sonidos, como una grabación de pantalla, entra en la línea de tiempo como un solo clip; añade sus otros sonidos desde el menú del clip."
       },
       {
         "kind": "fixed",
-        "text": "El visor ya no se queda en la pantalla de carga con los clips que tienen una LUT."
+        "text": "Las exportaciones ya no se quedan esperando para siempre al preparar el render cuando los gráficos dejan de responder."
       },
       {
         "kind": "fixed",
-        "text": "Si una conversación se queda en blanco al cambiar a ella, OpenFilm la vuelve a dibujar o la recarga."
+        "text": "Exportar un proyecto a su propia carpeta ya no incluye las exportaciones que ya estaban, que duplicaban cada zip."
       },
       {
         "kind": "fixed",
-        "text": "Si un clip se extiende más allá del final de su archivo, la exportación indica qué clip y qué archivo corregir."
+        "text": "Escribir -500 en un campo numérico como X, Y o un ángulo da -500, y arrastrar o pulsar ↑ ↓ desde un valor negativo cambia ese valor."
       },
       {
         "kind": "fixed",
-        "text": "Las exportaciones a proyectos de edición y borradores ya no sobrescriben archivos cuyos nombres solo se diferencian en mayúsculas y minúsculas."
+        "text": "Una ventana que no muestra nada se recupera sola."
       },
       {
         "kind": "fixed",
-        "text": "Los clips con fotogramas fraccionarios o velocidad cambiada se sincronizan correctamente en los proyectos de Final Cut Pro, y los proyectos de Blender y Kdenlive enlazan el audio de forma más fiable."
+        "text": "La Comunidad ya no dice que no pudo leer sus plugins y habilidades."
       },
       {
         "kind": "fixed",
-        "text": "En Windows, un archivo de vídeo dañado detiene la exportación con un error en lugar de dejar un fotograma congelado."
-      },
-      {
-        "kind": "fixed",
-        "text": "Buscar una voz de ElevenLabs con una descripción larga ya no falla por tener demasiados términos de búsqueda."
+        "text": "En Mac, una exportación a una unidad exFAT o FAT se guarda una sola vez, no una y otra vez con números nuevos."
       }
     ]
   }

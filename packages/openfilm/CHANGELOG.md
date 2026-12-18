@@ -1,5 +1,122 @@
 # openfilm
 
+## 0.5.8
+
+### Patch Changes
+
+- The app's log (logs/studio.log) is written about once a second, what was said together, through a file held open, and starts again past 8 MB with the one before kept as studio.1.log. Each line used to be written alone on the window's own thread, the file opened and closed for it: macOS counts each such write as at least 16 KB, so a Studio saying a great deal (an error for each request that failed) showed as gigabytes written, and the window could answer late. The diagnostic file now also carries the system's reports of the app's processes that wrote a great deal (the app, its helpers and its ffmpeg), with where they wrote from (#680).
+
+- [#715](https://github.com/openfilm/openfilm/pull/715) Thanks [@yian-ana](https://github.com/yian-ana)! - Cut: save custom face retouching presets with portrait thumbnails and apply them to other video clips in one click (#706). Click Save preset at the bottom of Face retouching to store the full beauty settings (sliders, makeup colors, quality, skin texture and glass protection) in Studio's local `beauty-presets.json` with a cropped face portrait thumbnail from the current frame (or a default icon with a notice when no face is detected). Saved presets appear in the new Beauty presets section right below Face retouching, with one-click apply, active highlight, inline rename, delete and None reset.
+
+- [#714](https://github.com/openfilm/openfilm/pull/714) Thanks [@YUYU-Fish2](https://github.com/YUYU-Fish2)! - Cut: the timeline split blade now snaps to the playhead, other clips' edges and markers when snapping is enabled, showing the snap guide and cutting at the exact snapped time instead of drifting by a few frames at lower zoom levels.
+
+- A video or still shown whole can fill its bars with itself blurred: Blur fill in the inspector's fit control, beside Fit, Fill and Stretch (`--of-fill: blur` in its style). The preview and every export draw it the same; a CapCut or JianYing draft takes it as a drawn picture. Several texts selected on several tracks now lengthen or shorten together when one edge is dragged, keeping where they are to each other, in one undo (#674).
+
+- [#667](https://github.com/openfilm/openfilm/pull/667) Thanks [@Dsk-Milk](https://github.com/Dsk-Milk)! - Cut: trimming a caption cue at its head moves that cue's start, not its end, and leaves the cues after it with their words. Ripple trimming a cue no longer moves the cues that follow it off their speech.
+
+- Cut: mark clips with a color to tell them apart on the timeline (#574). Right-click the selected clips and choose Label: red, orange, yellow, green, teal, blue, purple or pink, or No label to take it off. The clip's bar is drawn in its color, which goes with the clip when it is moved, cut, copied or shared. A label changes nothing in the film. film.html keeps it as the clip's `data-label`, and an agent asked for "the red clips" knows which they are.
+
+- The Community banner cycles through films, posts, plugins, skills and assets once each. Each slide shows one featured work alongside more picks from the same category. The banner follows homepage recommendations and supports separate picks for each category.
+
+- The Community no longer says most times it opens that its plugins and skills could not be read. Since 0.5.6 a read of the Community's index failed whenever openfilm.dev gave the copy it keeps while it reads the index again, which it does once that copy is 15 seconds old; such a read now keeps the index read before. The service is waited for 12 seconds, not 6, and a list read less than a day ago that could not be read again says nothing, as the films say nothing.
+
+- 4K exports with captions over footage are lighter on your computer (#646). Measured on a 2160×2880 film with eight captions over graded footage: about 15% less processor time and about 30% less memory, with every frame exactly the same. Footage that fills the frame is now the base layer at every size, and each caption is laid over only where it draws. Fewer parts are composed at once when there isn't enough free memory, so a 4K export no longer runs the computer out of memory.
+
+- On a Mac, an export to an exFAT or FAT drive is saved once. On macOS 27 a finished file could be taken for someone else's, so the same movie or sound was saved again under the next number until the drive was full, each with an "incomplete export" note. An export to a folder (a project folder, Final Cut Pro and the other editors) never finished on such a drive since 0.5.6, on any macOS, and now does. On Windows, an export to such a drive no longer stops with an EISDIR error. If a saved export does change under its name while it is being written, one more name is tried, and then the export stops and says so. The Mac's own `._` files are left out of exported projects and of an export's list of files.
+
+- A failed export now has a button in the export list: Continue export when part of it was finished, picking up where it stopped, else Export again. It is asked with the same settings into the same folder, and clicking twice starts it once (#674).
+
+- Export: a render whose graphics stop answering as it gets ready no longer waits for ever at "Planning the render"
+  (#705, seen with beauty on a clip). The browser drawing the film is given 30 s to say which graphics chip draws it;
+  past that it is closed and the film drawn again in new browsers, on Windows and Linux another way each time (its
+  videos decoded on the CPU, then the next backend, then the CPU). When none answers, the export stops and says what to
+  do in the app's language, in the export tray and on the publish page: update the graphics driver, then export again.
+
+- A film whose pages fail to load no longer opens to an empty timeline. Each clip stays where film.html puts it, and a page that failed is marked on its clip with the reason, such as the picture it loads that isn't in the project. The viewer names that page while the playhead is on it, and the stage keeps the film's own size. A page is checked again as soon as the missing file is back.
+
+- A film whose render is larger than the Community takes (1 GB) is shared all the same: Publish makes a smaller copy of it as it goes (the same picture, size, frame rate and sound, at fewer bits: up to 40 Mb/s for 4K, fewer for a long film) and sends that by the render's name, saying how far it is; the project's own render is left as it is, and Publish says so beside it. An export over 1 GB can be put in as the render. A film too long to fit even so is said to be. When the rest of a film is more than 1 GB, Publish names its largest file (#679).
+
+- Publish and its guide now give a shared film's real limits: its video up to 1 GB, and besides it up to 1,500 files, 1 GB in all and 1 GB each. They still said 500 MB in all and 200 MB a file, the limits from before 0.5.0, so a film over 500 MB looked as if it could not be shared (#679).
+
+- A film with markers on its timeline can be published again, and its markers now go with it: whoever makes it their own gets them too. Publish's checks named the project's markers file (.openfilm/markers.json) as a file whose name the Community does not take, and the Publish button stayed off. A file of Studio's that nothing shares now stays in the project instead of stopping the film. Making a film your own also no longer fails when the film holds a file of Studio's that this OpenFilm does not know; that file is left out and the rest opens.
+
+- macOS: a HEIC photo opened from the media pane is shown large, whether it is in the project, another project or your library. The viewer used to say it cannot be previewed. Download still gives you the HEIC photo itself.
+
+- [#685](https://github.com/openfilm/openfilm/pull/685) Thanks [@darrenhdc](https://github.com/darrenhdc)! - macOS: a HEIC photo in a project shows its picture in the media pane when Studio runs in the desktop app: the conversion script is read from the copy unpacked beside app.asar, and a HEIC photo's tile is drawn from its Studio poster.
+
+- macOS: clearing a project's cache also removes the full-size pictures OpenFilm makes of its HEIC photos, about 15 MB for a 12-megapixel photo, and automatic cleaning counts them too. They are made again when a photo is next shown, and are left alone while an export is running.
+
+- macOS: a HEIC photo now shows its picture everywhere OpenFilm shows media: its tile in another project and in your library, the canvas card, the library's details and duplicates, and the template picker. These used to show an icon or an empty card.
+
+- Cut: `-500` typed into a number field that goes below zero (X, Y, an angle) is -500, as it reads (#683). It used to mean 500 less. Taking 500 away is written `-=500`, in any field, and so are `+=`, `*=` and `/=`. `+20`, `*2` and `/2` still change the value there, and in a field that does not go below zero (a size, a time), `-20` is still 20 less.
+
+- Your library's cache is now cleared with the projects' cache. It holds what OpenFilm makes of your library's media, such as the pictures of HEIC photos and waveforms. Clearing all from the sidebar or from Settings clears it too, and Settings → Storage → Cache lists it as Library, with its own clear button. Automatic cleaning and the cache budget count it as well. Your media in the library is never touched.
+
+- A video you add to a linked folder (a NAS, another disk) now shows in the project's media within seconds, without restarting OpenFilm (#674). Only folders you linked are read this way.
+
+- Own models: a model on this computer or your local network (Ollama, LM Studio, vLLM, llama.cpp) needs no key, and one on your local network can be reached over http://. The form offers the model services running on this computer and the models at such an address, saying which cannot read pictures (#674).
+
+- Menus, popovers, the chat's @ list and the project sidebar's preview stay open when another app takes the focus, so a screenshot tool that does (WeChat's) can picture them. A click into the stage, the Browser or another OpenFilm window still closes them.
+
+- On Apple silicon, supported H.264 and HEVC exports now use Metal to combine footage, CSS titles and WebVTT captions, including word highlights. The renderer reuses a title while it stands still and starts its animation on the film clock so parallel exports agree on the first frame.
+
+  Overlapping captions keep their stacking order when seeking backward. Exports also preserve caption fades and keep captions behind footage that covers them.
+
+- The Community's model leaderboard reads Arena as of December 15. On Editing (Arena's WebDev), GPT-6.3 Astra has its votes now and is no longer an estimate: first by far, at 1,949, 131 above Claude Opus 5.5, and the strongest pick at $9.42 a task. DeepSeek V4.1 Flash's December 14 snapshot is new at 1,710, 54 above the October one, and at $0.18 a task it is the cheapest worth having. MiniMax-M4 and MAI-Code-2.1 have their votes too, and Seed-2.2-turbo, Muse Ember 1.1 and Hy4 Flash are new. The first 27's costs are Arena's of December 16; the rest are still those of December 3, so Muse Ember 1.1 and Hy4 Flash have none yet. Writing (Arena's Text) is of December 15 too, overall and for creative writing alone; GPT-6.3 Astra is first overall.
+
+- The desktop app and command line can export compatible H.264 movies directly on the GPU, including HDR footage converted to SDR, color looks, hard cuts and a static overlay. Animated pages can reuse a continuous video decoder for longer backgrounds. If the device, timing or color checks fail, the export retries with the existing renderer.
+
+- Cut: an editing project of a project with many timelines lists them in a box that scrolls, so each one can be picked (#689). Past 17 or so, the last ones were cut off below the export dialog, out of reach.
+
+- Exports to other editors keep more of your footage as the original files (#601). In an editing project for Premiere Pro or DaVinci Resolve, footage and stills that fade in or out come as their own files, with the fades as the editor's Opacity keyframes, instead of as a rendered copy. You can still trim them, grade them and change the fades there. In 剪映 and CapCut drafts, a faded clip whose volume changes over its time also stays its own file.
+
+- [#688](https://github.com/openfilm/openfilm/pull/688) Thanks [@rick-mingyu-liu](https://github.com/rick-mingyu-liu)! - Cut: a number field that shows a negative value (an X of -300) steps from that value when its mark is dragged or ↑ ↓ is pressed, where it jumped to twice the value. A change typed into a clip's position, size or rotation (`+20`) is made once, where every key typed made it again.
+
+- OpenRouter: HappyWan, Alibaba's newest video model, in place of Wan 3.0 Prime. It makes clips of 2 to 45 seconds at 480p, 720p or 1080p, 21:9 among its shapes, from a prompt, a first frame, a last frame or both, or from up to 50 reference pictures, 10 clips and 10 recordings.
+
+- OpenRouter: Muse Video 2, Meta's video model, in Studio, the canvas and the CLI. It makes clips with sound of 4 to 30 seconds at 720p, 21:9 among its shapes, from a prompt and up to 20 reference pictures. It takes no first or last frame: a first frame goes to it as a reference picture. Through OpenFilm's service it also takes up to 5 clips to edit, restyle or follow (each at least 4 seconds, 30 in all) and up to 5 recordings, so the canvas's clip tools offer it too.
+
+- The app and its agents use a patched semver, which a crafted version range can no longer stall.
+
+- [#704](https://github.com/openfilm/openfilm/pull/704) Thanks [@Dsk-Milk](https://github.com/Dsk-Milk)! - Adding, moving or removing a track, a filter's among them, keeps the previews already drawn of the stretches it does not cover: only the stretch under it is drawn again, where before the whole film was, in the background.
+
+- A project exported into its own folder no longer packs the exports already there (#707). Each project zip took the one made before it, so every export came to twice the size of the last, and a video, picture or editing project exported into the project's folder went in too. What OpenFilm exports into a project's folder is now noted in the project, and a project export leaves it out unless a timeline uses it; the film's own render, which Publish makes there for the Community, stays. A project zip exported before this update is known by what it holds and left out as well.
+
+- Publish: a film's cover can be picked from the film itself (#701). Beside Upload an image, Pick a frame opens a window
+  with the film large and a strip of its frames under it: drag along the strip, or step with ← and → (a second with
+  Shift), and Set as cover puts that frame in as an uploaded picture is, drawn in the film's own shape (1920 × 1080 for
+  a 16:9 film, 1080 × 1920 for a vertical one). The film is drawn as an export draws it, so a frame can be picked before
+  the film has a render, as on a first publish. The project's cover changes with it; a listed film edited keeps its
+  project's cover and changes its own.
+
+- A publish that stops because the disk is full now says so in the app's language, on the publish page and on the card of a publish going on in the background: free up some space, then go on publishing. It showed the program's own English words instead, whichever step ran out of room: making the film's render, cutting it for streaming, or making it smaller.
+
+- Publishing a film whose render runs out of memory now says so in the app's language, on the publish page and on the card of a publish going on in the background: close some apps, then Go on publishing, and the render picks up where it stopped. It showed the export's own message in English, which also suggested lowering a resolution that Publish does not have.
+
+- Before a film is shared to the Community, OpenFilm now opens its pages the way someone who remixes it would. It plays them through and notes every file they load. Files a page names only while it runs now go with the film. If a page asks for a file that isn't in the project, or a page won't open, Publish says which and the film isn't shared. The check starts when Publish opens and runs while you write, so sharing seldom waits for it. When a film loads code from other sites, Publish and the film's Community page name what it loads, such as "three.js 0.184.0 from cdn.jsdelivr.net", so people know what a remix needs the internet for.
+
+- A film shared to the Community now opens whole when someone makes it their own. Pictures a page loads by a name it builds with `+` (`'art/' + name + '.png'`) are shared with the film. A clip named like the film's render is no longer taken for the render: Publish asks you to rename it, and making the film your own fetches it for films already listed that way. Publish also stops a film whose film.html Studio can't read, and says what is wrong in it.
+
+- [#666](https://github.com/openfilm/openfilm/pull/666) Thanks [@abarto666](https://github.com/abarto666)! - Cut: Exports no longer inherit titles or chapters from source videos, so a chapter that ends after the cut no longer extends the movie.
+
+- A profile's social accounts take what people actually paste and type. What an app's "Copy link" gives (Douyin's 长按复制此条消息… text, Xiaohongshu's, Bilibili's, TikTok's) is read for the link in it, and moves the row to that link's platform; `UID:`, `u/`, `微信号：` and a Chinese keyboard's ＠ before a name are left out; Bilibili's phone pages and Douyin's app share pages become the profile page. A page of the site's own (GitHub's /settings, X's /home, Douyin's /user/self, LinkedIn's /in/me) is refused instead of saved as someone's page, and a post or a short link (Instagram's /p/…, pin.it/…) is kept as it is instead of being read as a name. YouTube handles and 视频号 names in any language's letters are taken, and a long 视频号 name now fits. A link's tooltip shows an @name only for a name one chose, not a UID or a short link's code. The hint under a refused link says where to copy the right one.
+
+- A click on the inspector's Speed slider now sets the speed, for one clip or several. Only a drag did: a click showed the new speed while the button was down, then went back to the old one. A double-click on the slider still puts the speed back to 1×.
+
+- A video clip can be stabilized: Stabilize in the inspector's Properties, with a strength and Auto crop (`--of-stabilize` and `--of-stabilize-crop` in its style). The camera's motion is measured (across, down and turning), its path smoothed by the strength, and each frame moved back onto it, enlarged just enough that no edge shows (by 1.25 at most), or kept its size with black edges when Auto crop is off. It is made once as a copy of the part the clip plays, with any grade, and the preview and every export play that copy; the inspector says how far along it is. It runs on any ffmpeg (#674).
+
+- When Studio can't do what it was asked, its answer gives only the error's message. A value thrown that isn't an error now gets "something went wrong" instead of being sent as it is, so no answer can carry a stack trace or Studio's file paths.
+
+- A video comes onto the timeline as one clip, whatever sounds its file holds. Since 0.5.0, a file with more than one sound (a screen recording that keeps the microphone and the computer's sound apart) came in with each of its other sounds on a track of its own. Now it plays its first sound, and a note says when the file has more: add them from the clip's menu, with Add its other sounds. Clips already on a timeline stay as they are. A sound OpenFilm can't decode, such as the spatial sound recent iPhones record beside the stereo one, no longer counts as one of a video's sounds. It used to come in as a silent clip that made the export fail.
+
+- On Windows, a full-quality export makes its copies of videos one at a time also when little memory can still be committed (RAM and page file), not only when little RAM is free: with plenty of RAM free and the allowance nearly used up, two copies at once could take what the export's browsers then needed (#675). Graded and steadied copies follow the same rule.
+
+- On Windows, OpenFilm now checks that it can write in the export folder before an export starts. A folder you can't write in, such as C:\Users, used to fail only once the movie was being saved, with ffmpeg's "Permission denied". Now the export stops at once. It says Windows won't allow writing there and suggests the Desktop, Videos or a folder of your own.
+
+- [#677](https://github.com/openfilm/openfilm/pull/677) Thanks [@Dsk-Milk](https://github.com/Dsk-Milk)! - On Windows, master exports with less than 4 GiB of free memory now prepare one source copy at a time, avoiding overlapping full-source transcodes that could stop an export for low memory.
+
+- [#668](https://github.com/openfilm/openfilm/pull/668) Thanks [@Dsk-Milk](https://github.com/Dsk-Milk)! - Windows: an on-demand exact frame shows a video coming on for two frames before it is sought, so the frame it keeps as it turns visible is not taken for the one asked for.
+
 ## 0.5.7
 
 ### Patch Changes
