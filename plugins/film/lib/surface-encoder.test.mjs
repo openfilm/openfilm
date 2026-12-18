@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
+import { surfaceConfig, surfaceKeys } from './surface-encoder.mjs';
+import { backgroundTimes, preferSurface } from './surface-video.mjs';
+import { render } from './render.mjs';
+
+test('surface AVC uses only compatible hardware MP4 presets and bounded frame clocks', () => {
+  const preset = (encoder, quality = 'high') => mp4ChipDelivery(encoder, 10e6, { quality, gop: 60 });
+  const ask = { platform: 'win32', enabled: true, encoder: 'h264_nvenc', format: preset('h264_nvenc'),
+    rate: { num: 30000, den: 1001 }, size: { w: 1920, h: 1080 } };
+  for (const encoder of ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_videotoolbox']) {
+    const config = surfaceConfig({ ...ask, encoder, format: preset(encoder),
+      ...(encoder.endsWith('videotoolbox') ? { platform: 'darwin', arch: 'arm64' } : {}) });
+    assert.equal(config.bitrate, 10e6);
+    assert.equal(config.framerate, 30000 / 1001);
+    assert.equal(config.hardwareAcceleration, 'prefer-hardware');
+  }
+  for (const opts of [{ enabled: false }, { platform: 'linux' }, { platform: 'darwin', arch: 'x64' },
+    { encoder: 'hevc_nvenc' }, { encoder: 'libx264' }, { format: preset(ask.encoder, 'master') },
+    { format: { ...ask.format, video: [...ask.format.video, '-force_key_frames', '0,1'] } },
+    { format: { ...ask.format, copy: true } }, { format: { ...ask.format, ceiling: undefined } },
+    { rate: { num: 0, den: 1 } }, { rate: { num: 100, den: 1 } }, { size: { w: 1919, h: 1080 } },
+    { size: { w: 8192, h: 4320 } }]) assert.equal(surfaceConfig({ ...ask, ...opts }), null);
+  assert.deepEqual(surfaceKeys(1, 24), [0]);
+  assert.deepEqual(surfaceKeys(120, 30000 / 1001), [0, 60, 119]);
+});
+
+test('sequential video uses the timeline cut boundaries and waits for the precise NTSC clock', async () => {
+  const clip = { row: { src: 'film.mp4' }, span: { from: 0, to: 1, speed: 1 }, precise: true,
+    at: 1, end: 2 };
+  const { first, times } = backgroundTimes(clip, 24, 66, 30, 3);
+  assert.equal(first, 6);
+  assert.equal(times.length, 30);
+  assert.ok(times[1] < 33367 && times[1] > 33333);
+  assert.equal(backgroundTimes({ ...clip, span: { from: 0, to: .4, speed: .5, lastSeek: .399 } }, 24, 66, 30, 3)
+    .times.at(-1), 399001);
+  let requests = 0;
+  const options = { film: { page: { evaluate: () => { requests++; return []; } } }, root: '.', entry: 'film.html',
+    a: 0, b: 30, fps: 30, plain: new Set(['camera.mov']) };
+  assert.equal(await preferSurface(options), false);
+  assert.equal(requests, 0);
+  assert.equal(await preferSurface({ ...options, b: 300 }), false);
+  assert.equal(requests, 1);
+});
+
+const media = ['win32', 'darwin'].includes(process.platform)
+  && ['ffmpeg', 'ffprobe'].every(tool => spawnSync(tool, ['-version'], { windowsHide: true }).status === 0);
+
+test('each painted page carries its own frame number through AVC seams and an unsupported surface retries cleanly', {
+  skip: !media, timeout: 90000,
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-surface-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const timeline = '<meta name="viewport" content="width=640,height=360"><section><iframe src="card.html#t=0,2.002"></iframe></section>';
+  writeFileSync(join(root, 'film.html'), timeline);
+  // Each of the six stripes encodes one bit. A single late paint, duplicate or
+  // dropped frame changes the expected number, including at the second IDR.
+  const source = (extra = '') => writeFileSync(join(root, 'card.html'), `<!doctype html>
+    <style>body{margin:0;display:flex}div{flex:1;height:360px}</style><body>
+    <script>${extra}
+      const stripes = Array.from({length:6}, () => document.body.appendChild(document.createElement('div')));
+      window.film = { width:640,height:360,duration:2.002,frame(t){
+        const frame = Math.round(t*30000/1001);
+        stripes.forEach((el,i) => el.style.background = frame & (1<<i) ? '#eee' : '#111');
+      }};
+    </script>`);
+  const movie = name => render([root], { out: join(root, name + '.mp4'), fps: 29.97, workers: 2, timeline,
+    silent: true, gpuFrames: true, onProgress() {} });
+  const check = file => {
+    const bytes = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=6:1:flags=area,format=gray',
+      '-f', 'rawvideo', '-'], { windowsHide: true });
+    assert.equal(bytes.length, 60 * 6);
+    for (let i = 0; i < bytes.length; i++) assert.equal(bytes[i] >= 128, !!(Math.floor(i / 6) & (1 << (i % 6))), 'sample ' + i);
+    const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=avg_frame_rate:packet=pts,duration',
+      '-of', 'json', file], { encoding: 'utf8', windowsHide: true }));
+    assert.equal(probe.streams[0].avg_frame_rate, '30000/1001');
+    assert.equal(probe.packets.length, 60);
+    assert.deepEqual(probe.packets.map(p => p.pts).sort((a,b) => a-b),
+      Array.from({ length: 60 }, (_,i) => i * probe.packets[0].duration));
+  };
+  source();
+  const first = await movie('numbered');
+  check(first.out);
+  if (first.encoder !== 'h264_webcodecs') {
+    if (process.env.OPENFILM_REQUIRE_SURFACE === '1') assert.fail('expected real hardware surface encoding');
+    return t.skip('No validated hardware encoder for this Chromium and adapter');
+  }
+  assert.equal(first.drawing.surfaceFrames, 60);
+  assert.equal(first.drawing.surfaceChecks, 6);
+  assert.equal(first.drawing.captures, 6);
+  const stop = new AbortController();
+  const attempts = [];
+  const cancelled = join(root, 'cancelled.mp4');
+  await assert.rejects(render([root], { out: cancelled, fps: 29.97, workers: 1, timeline, silent: true,
+    gpuFrames: true, signal: stop.signal, onEncoder(name) { attempts.push(name); },
+    onProgress(frame) { if (frame === 5) stop.abort(); } }));
+  assert.equal(stop.signal.aborted, true);
+  assert.deepEqual(attempts, ['h264_webcodecs']);
+  assert.equal(existsSync(cancelled), false);
+
+  source('parent.HTMLCanvasElement.prototype.requestPaint = undefined;');
+  const retry = await movie('ordinary');
+  assert.equal(retry.drawing.surfaceFallbacks, 1);
+  assert.notEqual(retry.encoder, 'h264_webcodecs');
+  check(retry.out);
+});
+
+test('automatic surface decoding retains every B-frame, repeats and cuts and recovers a refused background locally', {
+  skip: !media, timeout: 90000,
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-auto-video-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // Each luma stripe is a bit of the source PTS. The second cut repeats
+  // pictures from an earlier GOP at an offset, below a moving HTML title.
+  const w = 640, h = 360, frame = w * h * 3 / 2;
+  const input = Buffer.alloc(frame * 90, 128);
+  for (let n = 0; n < 90; n++) {
+    for (let y = 0; y < h; y++) for (let k = 0; k < 8; k++) {
+      const p = frame * n + y * w + k * 80;
+      input.fill(n & (1 << k) ? 225 : 28, p, p + 80);
+    }
+  }
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-video_size', '640x360',
+    '-framerate', '30', '-i', '-', '-c:v', 'libx264', '-bf', '2', '-g', '30', '-x264-params', 'b-adapt=0:scenecut=0',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', join(root, 'bits.mp4')],
+  { input, windowsHide: true });
+  const edit = '<meta name="viewport" content="width=640,height=360"><section><iframe src="top.html#t=0,4"></iframe></section>'
+    + '<section><video src="bits.mp4#t=0,2"></video><video at="2" src="bits.mp4#t=0.5,2.5"></video></section>';
+  const invert = Array.from({ length: 8 }, (_, i) => [1, 2, 4].map(bit => +!(i & bit)).join(' '));
+  writeFileSync(join(root, 'invert.cube'), ['LUT_3D_SIZE 2', ...invert, ''].join('\n'));
+  for (const scenario of ['auto', 'retry', 'graded']) {
+    const fault = scenario === 'retry', graded = scenario === 'graded';
+    const timeline = graded ? edit.replaceAll('<video ', '<video style="--of-lut:url(invert.cube)" ') : edit;
+    writeFileSync(join(root, 'film.html'), timeline);
+    writeFileSync(join(root, 'top.html'), '<!doctype html><body><div style="position:absolute;width:10px;height:8px;background:#888"></div>'
+      + '<script>' + (fault ? 'parent.VideoDecoder=undefined;' : '')
+      + 'window.film={width:640,height:360,duration:4,frame(t){document.querySelector("div").style.left=(t*90)+"px"}}</script>');
+    const out = join(root, scenario + '.mp4');
+    const result = await render([root], { out, timeline, fps: 30, workers: 1, silent: true, onProgress() {} });
+    if (scenario === 'auto' && result.encoder !== 'h264_webcodecs' && process.env.OPENFILM_REQUIRE_SURFACE !== '1')
+      return t.skip('No validated hardware surface encoder');
+    assert.equal(result.encoder, 'h264_webcodecs');
+    assert.equal(result.drawing.surfaceVideoFrames, fault ? 0 : 120);
+    assert.equal(result.drawing.surfaceVideoFallbacks, fault ? 1 : 0);
+    assert.equal(result.drawing.surfaceGradedFrames, graded ? 120 : 0);
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'crop=640:100:0:120,scale=8:1:flags=area,format=gray',
+      '-f', 'rawvideo', '-'], { windowsHide: true });
+    assert.equal(pixels.length, 120 * 8);
+    for (let i = 0; i < pixels.length; i++) {
+      const n = Math.floor(i / 8);
+      assert.equal(pixels[i] > 127, graded !== !!((n < 60 ? n : n - 45) & (1 << (i % 8))), scenario + ' frame ' + n);
+    }
+  }
+});

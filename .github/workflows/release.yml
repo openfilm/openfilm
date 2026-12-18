@@ -17,7 +17,34 @@ concurrency:
   group: release
   cancel-in-progress: false
 jobs:
+  # Keep the cross-compiler and SDK outside the privileged publish job.
+  grade:
+    if: github.repository == 'openfilm/openfilm' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.compile.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: compile
+        run: |
+          python3 packages/openfilm/scripts/build-grade.py --sdk "$RUNNER_TEMP/openfilm-grade" --bootstrap
+          echo "sha256=$(sha256sum packages/openfilm/src/native-grade/openfilm-grade.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openfilm-grade-win-x64
+          path: packages/openfilm/src/native-grade/openfilm-grade.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
   release:
+    needs: grade
     if: github.repository == 'openfilm/openfilm' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -36,8 +63,25 @@ jobs:
       # trusted publishing needs npm 11.5.1 or later; pnpm publish hands its tarball to this npm
       - run: npm install -g npm@^11.5.1
       - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: openfilm-grade-win-x64
+          path: ${{ runner.temp }}/openfilm-grade-download
+      - name: Include the checked Windows helper in the CLI package
+        env:
+          EXPECTED: ${{ needs.grade.outputs.sha256 }}
+        shell: bash
+        run: |
+          src="$RUNNER_TEMP/openfilm-grade-download/openfilm-grade.exe"
+          dst=packages/openfilm/src/native-grade/openfilm-grade.exe
+          test -n "$EXPECTED" && test -s "$src" && test ! -e "$dst" || exit 1
+          test "$(sha256sum "$src" | cut -d' ' -f1)" = "$EXPECTED"
+          cp "$src" "$dst"
       - name: What the package holds (the official product.json)
-        run: pnpm check:pack
+        shell: bash
+        run: |
+          pnpm check:pack | tee "$RUNNER_TEMP/pack.log"
+          grep -Fx '  src/native-grade/openfilm-grade.exe' "$RUNNER_TEMP/pack.log"
       - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           version: pnpm changeset version

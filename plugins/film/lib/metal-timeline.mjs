@@ -14,7 +14,8 @@ import { watchPagePlanning } from './host.mjs';
 /** @typedef {import('./metal-layers.mjs').MetalWindow & { file?:string }} Clip
  * @typedef {{a:number,b:number,mode:'browser'|'metal'|'motion', files:Set<string>, pages:boolean}} Window
  * @typedef {{probe: import('./shared.mjs').OpenFilm, size: {w:number,h:number}, scale:number,
- * first:number, last:number, fps:number, end:number, plain:Set<string>, signal?:AbortSignal}} Context */
+ * first:number, last:number, fps:number, end:number, plain:Set<string>, signal?:AbortSignal,
+ * windowsIndex?:ReturnType<typeof import('./windows-pictures.mjs').createWindowsIndex>}} Context */
 
 /** A page-only film has no footage to calibrate or compare. Its markup can
  * include captions. Keep authored scripts and canvases on the real stage.
@@ -29,15 +30,16 @@ export function pageFilm(text) {
 
 /** A hint for batching, never permission to hold a frame. The transparent
  * tab decides from the actual DOM and the script it ran.
- * @param {string} path @param {AbortSignal} [signal] @param {boolean} [cssClock] */
-export async function pageBehavior(path, signal, cssClock = false) {
+ * @param {string} path @param {AbortSignal} [signal] @param {boolean} [cssClock] @param {boolean} [surface] */
+export async function pageBehavior(path, signal, cssClock = false, surface = false) {
   try {
     const info = await stat(path);
     if (!info.isFile() || info.size > 128 * 1024) return 'moving';
     const text = await readFile(path, { encoding: 'utf8', signal });
     // The isolated tab cannot draw these. Avoid opening it and then paying
     // for a second seek on the regular stage for every second of a long page.
-    if (/<(?:video|audio|iframe|object|embed)\b|<script\b[^>]*\bsrc\s*=/i.test(text)) return 'browser';
+    if (/<(?:video|audio|iframe|object|embed)\b/i.test(text)) return 'browser';
+    if (/<script\b[^>]*\bsrc\s*=/i.test(text)) return surface ? 'moving' : 'browser';
     // Only a single, unambiguous script pair qualifies for the static hint.
     // Count tags separately so a nonstandard closing tag cannot hide another script.
     const tags = [...text.matchAll(/<\/?script\b[^>]*>/gi)];
@@ -54,8 +56,9 @@ export async function pageBehavior(path, signal, cssClock = false) {
 
 /** Sweep exact active intervals once. Coalesce cuts that use the same renderer.
  * Keep a short overlay between long video stretches local to that effect.
- * @param {Clip[]} clips @param {number} first @param {number} last @param {number} fps */
-export function metalChunks(clips, first, last, fps) {
+ * @param {Clip[]} clips @param {number} first @param {number} last @param {number} fps
+ * @param {number} [gpuLimit] Frame budget of one Windows compositor page. */
+export function metalChunks(clips, first, last, fps, gpuLimit = 0) {
   /** @type {Map<number, {add:Clip[],remove:Clip[]}>} */
   const events = new Map();
   const at = (/** @type {number} */ f) => {
@@ -91,7 +94,11 @@ export function metalChunks(clips, first, last, fps) {
     const mode = browser ? 'browser' : moving ? 'motion' : 'metal';
     // Dynamic pages need a PNG per changed frame. A fixed drawing costs the
     // same whether it covers one or hundreds of frames.
-    const max = browser ? Math.min(2 * second, 120) : moving ? Math.min(second, 32) : Math.min(600, CHUNK_SECONDS * second);
+    // A WebGPU job pays for a decoder and an encoder at each cut. Batch
+    // two seconds of verified CSS, bounded by the transparent PNG budget.
+    const motionLimit = gpuLimit ? Math.min(2 * second, 64) : Math.min(second, 32);
+    const max = Math.min(gpuLimit || Infinity, browser ? Math.min(2 * second, 120)
+      : moving ? motionLimit : Math.min(600, CHUNK_SECONDS * second));
     for (let a = start; a < end;) {
       let c = chunks.at(-1);
       if (!c || c.mode !== mode || a - c.a >= max || cuts >= 40) {
@@ -114,7 +121,7 @@ export function metalChunks(clips, first, last, fps) {
 export async function planMetal(context, whole = false) {
   const { probe, plain, first, last, fps, end, signal } = context;
   const { film, site, root, entry } = probe;
-  const captions = !whole && process.platform === 'darwin' && process.arch === 'arm64';
+  const captions = whole || (process.platform === 'darwin' && process.arch === 'arm64');
   const windows = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end, captions));
   signal?.throwIfAborted();
   if (!windows || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
@@ -122,7 +129,7 @@ export async function planMetal(context, whole = false) {
   const clips = windows.map(c => ({ ...c }));
   // Windows cannot mix native and browser windows yet. A blocked layer (e.g.
   // a held JPEG) already rules it out before we reopen any network footage.
-  if (whole && clips.some(c => c.kind !== 'sound' && (c.blocked || c.moving || !['video', 'page'].includes(c.kind)))) return null;
+  if (whole && clips.some(c => c.kind !== 'sound' && (c.blocked || c.moving || !['video', 'page', 'captions'].includes(c.kind)))) return null;
   /** @type {Map<string,Clip[]>} */
   const sources = new Map();
   /** @type {Map<string, string>} */
@@ -150,11 +157,17 @@ export async function planMetal(context, whole = false) {
       signal?.throwIfAborted();
       if (list[0].kind === 'video') {
         if (!await metalSource(file, signal)) for (const c of list) c.blocked = true;
+        else if (whole && context.windowsIndex) {
+          // ffprobe metadata alone cannot guarantee seekable AVC packets.
+          // Reject unsupported indexes while FFmpeg can still take the edit.
+          try { await context.windowsIndex.get(file, signal); }
+          catch { signal?.throwIfAborted(); for (const c of list) c.blocked = true; }
+        }
       } else {
-        const behavior = await pageBehavior(file, signal, !whole);
+        const behavior = await pageBehavior(file, signal, true);
         for (const c of list) {
           // Authored scripts can edit a sibling caption layer. Keep those intervals on the stage.
-          if (behavior === 'browser' || (hasCaptions && behavior === 'moving')) c.blocked = true;
+          if (behavior === 'browser' || ((whole || hasCaptions) && behavior === 'moving')) c.blocked = true;
           if (behavior === 'moving' || behavior === 'css') c.moving = true;
           if (behavior === 'css') cssPaths.add(new URL(srcHref(c.src), site.url + '/' + entry).pathname);
         }
@@ -162,12 +175,16 @@ export async function planMetal(context, whole = false) {
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, sources.size) }, check));
-  const chunks = metalChunks(clips, first, last, fps);
+  // Chromium can retain Blob references after the HTTP write has drained.
+  // Bound cumulative NV12 traffic per page, including across short cuts.
+  const gpuLimit = whole ? Math.max(1, Math.floor(1024 ** 3 / (context.size.w * context.size.h * 1.5))) : 0;
+  const chunks = metalChunks(clips, first, last, fps, gpuLimit);
+  if (whole && chunks.some(c => c.mode === 'browser')) return null;
   const native = chunks.filter(c => c.mode !== 'browser');
   // Avoid paying for many tiny native jobs sandwiched between browser frames.
   if (!native.length || (native.length < chunks.length &&
     native.reduce((n,c) => n + c.b - c.a, 0) < Math.max(fps / 2, native.length * fps / 5))) return null;
-  return { chunks, context, expected: { first, last, windows, cssPaths: [...cssPaths] } };
+  return { chunks, context, gpuLimit, expected: { first, last, windows, cssPaths: [...cssPaths] } };
 }
 
 /** @param {Context} context @param {Window} c @param {AbortSignal} signal */

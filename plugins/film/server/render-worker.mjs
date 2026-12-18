@@ -14,12 +14,14 @@
  * and `failed` with the render's id. Its renders share one BrowserPool, so a browser is started once for many pages.
  */
 import { observeMediaCopies } from 'openfilm/kernel/seekable';
+import { inheritWindowsBrowser } from 'openfilm/browser';
 import { BrowserPool } from '../lib/browser-pool.mjs';
 import { FrameError, PageFrameError, VideoNotShown } from '../lib/host.mjs';
 import { render } from '../lib/render.mjs';
 import { STUDIO_SHUTDOWN } from '../lib/render-resume.mjs';
 import { failureOf } from '../lib/render-retry.mjs';
 import { tellCommitAvailable } from '../lib/windows-memory.mjs';
+import { sampleRenderProgress } from './render-process.mjs';
 
 /** @param {string[]} args @param {Record<string, any>} options @param {string} [id] */
 function renderForJob(args, options, id) {
@@ -87,12 +89,13 @@ if (process.argv.includes('--pool')) {
   /** @param {string[]} args @param {Record<string, unknown>} opts */
   const draw = async (args, opts) => {
     try {
+      const progress = (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', done, total }); };
       const result = await renderForJob(args, {
         ...opts, signal: abort.signal,
         ...(opts.traceRoutes ? { onChunkRoute: (/** @type {unknown} */ segment) => process.send?.({ type: 'chunkRoute', segment }) } : {}),
         onWorkerLimit: (/** @type {number} */ limit) => process.send?.({ type: 'workerLimit', limit }),
         onKept: (/** @type {number} */ frames, /** @type {string} */ folder) => { process.send?.({ type: 'kept', frames, folder }); },
-        onProgress: (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', done, total }); },
+        onProgress: process.platform === 'win32' ? sampleRenderProgress(progress) : progress,
         onPrepare: (/** @type {number} */ k) => { process.send?.({ type: 'prepare', k }); },
         onSoftware: () => { process.send?.({ type: 'software' }); },
         onEncoder: (/** @type {string} */ encoder) => { process.send?.({ type: 'encoder', encoder }); },
@@ -106,10 +109,13 @@ if (process.argv.includes('--pool')) {
       process.exit(1);
     }
   };
-  process.on('message', (/** @type {{ type?: string, args?: string[], opts: Record<string, unknown>, commit?: number }} */ m) => {
+  process.on('message', (/** @type {{ type?: string, args?: string[], opts: Record<string, unknown>, commit?: number, browserCheck?: Parameters<typeof inheritWindowsBrowser>[0] }} */ m) => {
     if (m?.type === 'memory') tellCommitAvailable(m.commit);
     else if (m?.type === 'cancel') abort.abort();
     else if (m?.type === STUDIO_SHUTDOWN) abort.abort(STUDIO_SHUTDOWN);
-    else if (m?.args) void draw(m.args, m.opts);
+    else if (m?.args) {
+      inheritWindowsBrowser(m.browserCheck);
+      void draw(m.args, m.opts);
+    }
   });
 }

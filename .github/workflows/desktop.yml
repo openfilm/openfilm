@@ -35,6 +35,7 @@ jobs:
     environment: desktop-release
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
+      revision: ${{ steps.plan.outputs.revision }}
       version: ${{ steps.plan.outputs.version }}
       signing: ${{ steps.plan.outputs.signing }}
     steps:
@@ -60,10 +61,42 @@ jobs:
             SIGNING=true
           fi
           { echo "tag=$TAG"; echo "version=$VERSION"; echo "signing=$SIGNING"; } >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  build:
+  # NSIS runs on macOS. Build the Windows helper on an isolated Linux
+  # runner, using exactly the revision checked by the release plan.
+  grade:
     needs: plan
     if: needs.plan.outputs.signing == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.compile.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: compile
+        run: |
+          python3 packages/openfilm/scripts/build-grade.py --sdk "$RUNNER_TEMP/openfilm-grade" --bootstrap
+          echo "sha256=$(sha256sum packages/openfilm/src/native-grade/openfilm-grade.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openfilm-grade-win-x64
+          path: packages/openfilm/src/native-grade/openfilm-grade.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  build:
+    needs: [plan, grade]
+    # A helper failure must only fail Windows. The complete downloads
+    # bundle still requires all three installers.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.signing == 'true' }}
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     environment: desktop-release
@@ -72,7 +105,7 @@ jobs:
       # Node's default is a quarter of the memory, about 1.75 GB on this 7 GB runner, where it ran out
       NODE_OPTIONS: --max-old-space-size=4096
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           # Apple silicon only: no Intel Mac since 0.5.7 (openfilm.dev keeps Intel Macs on 0.5.6)
@@ -84,13 +117,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.plan.outputs.tag }}
+          ref: ${{ needs.plan.outputs.revision }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        if: matrix.target == 'win-x64'
+        with:
+          name: openfilm-grade-win-x64
+          path: ${{ runner.temp }}/openfilm-grade-download
+      - name: Include the checked Windows helper in the desktop package
+        if: matrix.target == 'win-x64'
+        working-directory: packages/openfilm
+        env:
+          EXPECTED: ${{ needs.grade.outputs.sha256 }}
+        shell: bash
+        run: |
+          src="$RUNNER_TEMP/openfilm-grade-download/openfilm-grade.exe"
+          dst=src/native-grade/openfilm-grade.exe
+          test -n "$EXPECTED" && test -s "$src" && test ! -e "$dst" || exit 1
+          test "$(shasum -a 256 "$src" | cut -d' ' -f1)" = "$EXPECTED"
+          cp "$src" "$dst"
+          npm pack --ignore-scripts --dry-run --json | node -e '
+            const [pkg] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (!pkg.files.some(f => f.path === "src/native-grade/openfilm-grade.exe")) process.exit(1);'
 
       - name: Signing and notarization credentials, in a keychain of this run
         if: matrix.sign
@@ -162,7 +216,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.plan.outputs.tag }}
+          ref: ${{ needs.plan.outputs.revision }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22

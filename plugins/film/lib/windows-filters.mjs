@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 
 /** @typedef {'clock' | 'cclock' | 'reversal' | 'upright'} Turn */
-/** @typedef {'scale' | 'turn' | null} WindowsFilterMode */
+/** @typedef {'scale444' | 'scale' | 'turn' | null} WindowsFilterMode */
 
 const download = 'hwdownload,format=p010le,format=yuv420p10le';
 
@@ -10,12 +10,20 @@ const download = 'hwdownload,format=p010le,format=yuv420p10le';
 const rotateCPU = turn => turn === 'upright' ? '' : turn === 'reversal' ? 'hflip,vflip,' : `transpose=${turn},`;
 
 /** A selected P010 picture before crop and color conversion. The caller
- * requests 'scale' only for a validated 2:1 reduction along both axes.
+ * requests scaling only for a validated 2:1 reduction along both axes.
  * @param {Turn} turn @param {number} w @param {number} h @param {WindowsFilterMode} [mode] */
 export function windowsTurnFilter(turn, w, h, mode = null) {
   const fit = `scale=${w}:${h}:flags=bilinear`;
   if (!mode) return `${download},${rotateCPU(turn)}${fit}`;
   const rotate = turn === 'upright' ? '' : `transpose_cuda=${turn},`;
+  // A UHD 4:2:0 frame already has one U and V per HD output pixel. Keep
+  // those samples intact through the browser's color transform. Reduce Y
+  // first so the transpose moves a smaller frame, even at 16-bit 4:4:4.
+  if (mode === 'scale444' && w % 2 === 0 && h % 2 === 0) {
+    const quarter = turn === 'clock' || turn === 'cclock';
+    const size = quarter ? `${h}:${w}` : `${w}:${h}`;
+    return `scale_cuda=${size}:interp_algo=bilinear:use_filters=1:format=yuv444p16le,${rotate}hwdownload,format=yuv444p16le`;
+  }
   // Force the generic downsampling filter. Keep the fractional results
   // in P016 until the CPU rounds to planar ten-bit, at the same transfer
   // size as P010. Rounding to P010 in the device kernel truncates them.
@@ -25,21 +33,25 @@ export function windowsTurnFilter(turn, w, h, mode = null) {
   return `${rotate}${download},${fit}`;
 }
 
-/** Compare the requested orientations with CPU output in planar ten-bit YUV.
- * One process and one upload for the full test. If scale_cuda or its
- * downsampling kernel is absent, try just the transposes.
- * @param {boolean} scale @param {Turn[]} turns */
-function calibration(scale, turns) {
-  const modes = /** @type {('turn' | 'scale')[]} */ (scale ? ['turn', 'scale'] : ['turn']);
-  const ids = modes.flatMap(mode => turns.filter(turn => mode === 'scale' || turn !== 'upright').map(turn => ({ mode, turn, id: mode + turn })));
+/** Compare each orientation with its CPU reference at the same YUV depth.
+ * One process and one upload for the full test. Older drivers and FFmpeg
+ * can still prove the P016 fit or just the transposes.
+ * @param {boolean} scale @param {Turn[]} turns @param {boolean} full */
+function calibration(scale, turns, full) {
+  /** @type {NonNullable<WindowsFilterMode>[]} */
+  const modes = ['turn'];
+  if (scale) modes.push('scale');
+  if (full) modes.push('scale444');
+  const ids = modes.flatMap(mode => turns.filter(turn => mode !== 'turn' || turn !== 'upright').map(turn => ({ mode, turn, id: mode + turn })));
   const split = (/** @type {string} */ prefix) => `split=${ids.length}${ids.map(({ id }) => `[${prefix}${id}]`).join('')}`;
   const graph = ['[0:v]split=2[host][upload]', `[host]format=yuv420p10le,${split('a')}`, `[upload]hwupload_cuda,${split('b')}`];
   const maps = [];
   for (const { mode, turn, id } of ids) {
     const quarter = turn === 'clock' || turn === 'cclock';
-    const divisor = mode === 'scale' ? 2 : 1;
+    const divisor = mode === 'turn' ? 1 : 2;
     const w = (quarter ? 408 : 736) / divisor, h = (quarter ? 736 : 408) / divisor;
-    graph.push(`[a${id}]${rotateCPU(turn)}scale=${w}:${h}:flags=bilinear[ref${id}]`,
+    const format = mode === 'scale444' ? ',format=yuv444p16le' : '';
+    graph.push(`[a${id}]${rotateCPU(turn)}scale=${w}:${h}:flags=bilinear${format}[ref${id}]`,
       `[b${id}]${windowsTurnFilter(turn, w, h, mode)}[gpu${id}]`,
       `[ref${id}][gpu${id}]psnr@${id}[${id}]`);
     maps.push('-map', `[${id}]`);
@@ -56,23 +68,30 @@ function calibration(scale, turns) {
 function verdict(stderr, scale, turns) {
   const passed = new Set();
   const score = (/** @type {string} */ n) => n === 'inf' ? Infinity : Number(n);
-  const rows = /\[psnr@(turn|scale)(c?clock|reversal|upright) [^\]]+\] PSNR y:(\S+) u:(\S+) v:(\S+) average:\S+ min:(\S+) max:/g;
+  const rows = /\[psnr@(turn|scale|scale444)(c?clock|reversal|upright) [^\]]+\] PSNR y:(\S+) u:(\S+) v:(\S+) average:\S+ min:(\S+) max:/g;
   for (const [, kind, dir, y, u, v, min] of stderr.matchAll(rows)) {
     const exact = [y, u, v, min].every(n => n === 'inf');
+    // 4:4:4 does not resample chroma here. Both channels must match exactly.
+    if (kind === 'scale444' && u === 'inf' && v === 'inf' && score(y) >= 75 && score(min) >= 75) passed.add(kind + dir);
     if (exact || (kind === 'scale' && score(min) >= 60 && score(y) >= 75 && Math.min(score(u), score(v)) >= 56)) passed.add(kind + dir);
   }
   if (turns.some(turn => turn !== 'upright' && !passed.has('turn' + turn))) return null;
+  if (scale && turns.every(turn => passed.has('scale444' + turn))) return 'scale444';
   if (scale && turns.every(turn => passed.has('scale' + turn))) return 'scale';
   return turns.some(turn => turn !== 'upright') ? 'turn' : null;
 }
 
-/** @param {boolean} scale @param {Turn[]} turns @param {AbortSignal} signal @returns {Promise<WindowsFilterMode>} */
-function check(scale, turns, signal) {
+/** @param {boolean} scale @param {Turn[]} turns @param {AbortSignal} signal @param {boolean} [full] @returns {Promise<WindowsFilterMode>} */
+function check(scale, turns, signal, full = scale) {
   return new Promise(resolve => {
     // A clean Windows profile may have to compile the scale kernel once.
     // Overlap this bounded first launch with the film's color charts.
-    const proc = execFile('ffmpeg', calibration(scale, turns), { signal, windowsHide: true, timeout: scale ? 8000 : 2500, killSignal: 'SIGKILL', maxBuffer: 128 * 1024 },
-      (error, _, log) => resolve(error ? null : verdict(log, scale, turns)));
+    const proc = execFile('ffmpeg', calibration(scale, turns, full), { signal, windowsHide: true, timeout: scale ? 8000 : 2500, killSignal: 'SIGKILL', maxBuffer: 128 * 1024 },
+      (error, _, log) => {
+        if (error && full && !error.killed && !signal.aborted && /444|unsupported.*format/i.test(log)) {
+          resolve(check(scale, turns, signal, false));
+        } else resolve(error ? null : verdict(log, scale, turns));
+      });
     if (proc?.pid) {
       const stop = () => { if (proc.exitCode == null && proc.signalCode == null) proc.kill('SIGKILL'); };
       process.once('exit', stop);
@@ -81,7 +100,7 @@ function check(scale, turns, signal) {
   });
 }
 
-// One bit per requested orientation and a separate bit for the P016 fit.
+// One bit per requested orientation and a separate bit for the half-size fit.
 // A movie preheated before probing its metadata can cover a later subset.
 const directionsMask = { clock: 1, cclock: 2, reversal: 4, upright: 8 };
 const SCALE = 16;
@@ -96,7 +115,7 @@ let noTurns = false, noScaling = false;
  * @param {WindowsFilterMode} mode */
 export function rejectWindowsFilter(mode) {
   if (mode === 'turn') noTurns = true;
-  if (mode === 'scale') noScaling = true;
+  if (mode === 'scale' || mode === 'scale444') noScaling = true;
 }
 
 /** Share a single calibration across chunks. Stop the child if all callers
@@ -109,10 +128,14 @@ export async function prepareWindowsFilters(signal, directions = ['clock', 'cclo
   if (!turns.length || (!rotates && (!scale || noScaling)) || (rotates && noTurns)) return null;
   const key = turns.reduce((mask, turn) => mask | directionsMask[turn], scale ? SCALE : 0);
   /** @param {WindowsFilterMode} mode @returns {WindowsFilterMode} */
-  const enabled = mode => noTurns && rotates ? null : mode === 'scale' && (!scale || noScaling) ? (rotates ? 'turn' : null) : mode;
+  const enabled = mode => {
+    if (!mode || (noTurns && rotates)) return null;
+    if (mode !== 'turn' && (!scale || noScaling)) return rotates ? 'turn' : null;
+    return mode;
+  };
   if (verified.has(key)) return enabled(verified.get(key) ?? null);
   for (const [tested, mode] of verified) {
-    if ((tested & key) === key && (mode === 'scale' || (mode === 'turn' && !scale))) return enabled(mode);
+    if ((tested & key) === key && mode && (mode !== 'turn' || !scale)) return enabled(mode);
   }
   const shared = pending.has(key) ? key : [...pending.keys()].find(test => (test & key) === key) ?? key;
   let probe = pending.get(shared);
@@ -147,7 +170,7 @@ export async function prepareWindowsFilters(signal, directions = ['clock', 'cclo
   if (signal?.aborted) return null;
   // A failed check for a wider set does not say which direction failed.
   // Re-test exactly this subset before making any narrower decision.
-  if (shared !== key && (!result || (scale && result !== 'scale' && !noScaling))) {
+  if (shared !== key && (!result || (scale && result === 'turn' && !noScaling))) {
     return prepareWindowsFilters(signal, turns, scale);
   }
   return enabled(result);

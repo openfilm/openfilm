@@ -7,10 +7,24 @@ import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireNvencSlot, chipDelivery, colorTagsOf, cudaScale, decoderCandidates, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, onTheChip, proresOptions, unheld, withNvencSlot } from './encoders.mjs';
+import { acquireNvencSlot, chipDelivery, mp4ChipDelivery, HEVC_709, colorTagsOf, cudaScale, decoderCandidates, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, onTheChip, proresOptions, unheld, withNvencSlot } from './encoders.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 };
+
+test('MP4 metadata follows the selected hardware codec in quality and bitrate modes', () => {
+  for (const maker of ['nvenc', 'qsv', 'amf']) {
+    for (const quality of ['high', undefined]) {
+      const hevc = mp4ChipDelivery('hevc_' + maker, 8e6, { gop: 48, quality });
+      assert.deepEqual(hevc.tag, ['-tag:v', 'hvc1', ...HEVC_709]);
+      assert.match(hevc.tag.at(-1), /^hevc_metadata=/);
+      if (quality) assert.ok(hevc.ceiling.video.includes('hvc1'));
+      const h264 = mp4ChipDelivery('h264_' + maker, 8e6, { gop: 48, quality });
+      assert.equal(h264.tag, undefined);
+      assert.ok(!h264.video.includes('hvc1'));
+    }
+  }
+});
 
 test('each graphics chip\'s encoder gets a bitrate it keeps to, a key frame interval when asked, and HEVC tagged for Apple players', () => {
   for (const encoder of ['h264_videotoolbox', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf', 'hevc_videotoolbox', 'hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_mf']) {

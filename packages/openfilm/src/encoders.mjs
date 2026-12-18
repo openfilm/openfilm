@@ -161,6 +161,18 @@ export function proresOptions(encoder, alpha) {
 /* BT.709 said on the frames: an encoder that takes no notice of the color options (the Mac's VideoToolbox writes no
    primaries or transfer from them, and nothing at all for HEVC with alpha) takes it from the frames */
 export const FRAMES_709 = 'setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709';
+export const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
+// Metadata filters must match the encoded bitstream. Never apply to HEVC alpha.
+const color709 = 'colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0';
+export const H264_709 = ['-bsf:v', 'h264_metadata=' + color709];
+export const HEVC_709 = ['-bsf:v', 'hevc_metadata=' + color709];
+
+/** Opaque MP4 hardware output shared by Studio and film render.
+ * @param {string} encoder @param {number} bits @param {{gop:number,quality?:ChipQuality}} options */
+export function mp4ChipDelivery(encoder, bits, options) {
+  const delivery = chipDelivery(encoder, bits, options, BT709);
+  return encoder.startsWith('hevc_') ? { ...delivery, tag: ['-tag:v', 'hvc1', ...HEVC_709] } : delivery;
+}
 
 /**
  * Mix or resize transparent frames in associated color, then restore straight alpha for the encoder. Averaging RGB
@@ -289,6 +301,25 @@ function qualityMode(encoder, size, platform = process.platform) {
 
 /** @param {string} encoder @param {{ w: number, h: number }} [size] */
 export const holdsQuality = async (encoder, size) => await qualityMode(encoder, size) === 'ok';
+
+/** NVENC may only be occupied for this job. Probe a different maker at the
+ * requested size and quality. Media Foundation could select the busy device.
+ * @param {'h264' | 'hevc'} codec @param {Set<string>} have @param {{ w: number, h: number }} size
+ * @param {AbortSignal} [signal] */
+export async function alternateWindowsEncoder(codec, have, size, signal) {
+  for (const maker of ['qsv', 'amf']) {
+    signal?.throwIfAborted();
+    const name = `${codec}_${maker}`;
+    if (!have.has(name)) continue;
+    const found = await hardwareEncoder(codec, new Set([name]), 'win32', size);
+    signal?.throwIfAborted();
+    if (found && await holdsQuality(found, size)) {
+      signal?.throwIfAborted();
+      return found;
+    }
+  }
+  return null;
+}
 
 /** Remember the failed quality trial for the rest of this launch. @param {string} encoder @param {{ w: number, h: number }} [size] */
 export const unheld = (encoder, size) => { holding.set(trialSize(encoder, size, process.platform, true).key, Promise.resolve('failed')); };

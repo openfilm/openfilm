@@ -53,6 +53,24 @@ test('long runs, dense cuts and moving overlays have bounded windows with no hol
   assert.equal(chunks.filter(c => c.mode === 'motion').length, 5);
 });
 
+test('Windows bounds both footage and CSS windows by the NV12 transfer budget', () => {
+  const clips = [{ ...video, b: 500 }, { ...page, a: 100, b: 239, moving: true }];
+  const chunks = metalChunks(clips, 0, 500, 60, 86);
+  assert.deepEqual(spans(chunks).slice(0, 5), [
+    [0, 86, 'metal'], [86, 100, 'metal'], [100, 164, 'motion'], [164, 228, 'motion'], [228, 239, 'motion'],
+  ]);
+  for (const limit of [32, 86, 345]) {
+    const parts = metalChunks(clips, 0, 500, 60, limit);
+    let next = 0;
+    for (const c of parts) {
+      assert.equal(c.a, next);
+      assert.ok(c.b > c.a && c.b - c.a <= limit);
+      next = c.b;
+    }
+    assert.equal(next, 500);
+  }
+});
+
 const mac = process.platform === 'darwin' && process.arch === 'arm64'
   && spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('xcrun', ['-f', 'swiftc']).status === 0;
 test('a long movie routes one unsupported effect through the browser and resumes Metal on the very next frame',
