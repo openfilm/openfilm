@@ -104,11 +104,18 @@ function filmOf(root) {
 export function previewKey(root, a, b, fps, height, print = projectPrint(root), film = filmOf(root)) {
   let named = film.text;
   if (film.doc) {
-    const relevant = { ...film.doc, tracks: film.doc.tracks.map((/** @type {any} */ track) => ({ ...track, clips: track.clips.filter((/** @type {any} */ clip) => {
-      const start = clip.at ?? 0;
-      const duration = clip.time?.length === 2 ? (clip.time[1] - clip.time[0]) / (clip.speed ?? 1) : Infinity;
-      return start < b && start + duration > a;
-    }) })) };
+    const tracks = [];
+    for (const track of /** @type {any[]} */ (film.doc.tracks)) {
+      const clips = track.clips.filter((/** @type {any} */ clip) => {
+        const start = clip.at ?? 0;
+        const duration = clip.time?.length === 2 ? (clip.time[1] - clip.time[0]) / (clip.speed ?? 1) : Infinity;
+        return start < b && start + duration > a;
+      });
+      /* an empty clip track does not paint anything in this stretch (and its place in the track order changes nothing);
+         a caption track holds its own picture and stays */
+      if (clips.length || track.captions) tracks.push({ ...track, clips });
+    }
+    const relevant = { ...film.doc, tracks };
     named = film.head + JSON.stringify(relevant);
   }
   return createHash('sha1').update(`${VERSION}\0${named}\0${print}\0${a}\0${b}\0${fps}\0${height}`).digest('hex').slice(0, 20);
