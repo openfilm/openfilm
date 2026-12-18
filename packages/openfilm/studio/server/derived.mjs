@@ -111,8 +111,21 @@ function cachedProbe(/** @type {string} */ root, /** @type {string} */ name, /**
 // DV and MPEG-2 often store non-square pixels. Their cached dimensions used to be the encoded raster.
 const cameraContainer = (/** @type {string} */ rel) => process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mkv|mov|avi)$/i.test(rel);
 // Refresh opacity facts for containers that commonly store stereoscopic HEVC, and the count of sounds for those an
-// iPhone's spatial sound comes in (it used to be counted).
-const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 13 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
+// iPhone's spatial sound comes in (it used to be counted, and was again by an FFmpeg 9 that names it).
+const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 14 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
+
+/** @type {Promise<Set<string> | null> | undefined} */
+let decoded;
+/**
+ * The codecs this ffmpeg decodes, by the names ffprobe gives them (`ffmpeg -codecs`, those marked D); null when it does
+ * not say. FFmpeg 9 names an iPhone's spatial sound (apple_apac) and has no decoder for it.
+ */
+const decodedCodecs = () => decoded ??= tool('ffmpeg', ['-hide_banner', '-codecs'])
+  .then((out) => {
+    const names = new Set(String(out).split('\n').flatMap((line) => /^ D[.E][VASDT][.I][.L][.S] (\S+)/.exec(line)?.[1] ?? []));
+    return names.size ? names : null;
+  })
+  .catch(() => null);
 
 /** A camera card can replace a movie at its old path, with its old size and modification time.
  * @param {string} root @param {string} rel @param {string} key */
@@ -157,9 +170,10 @@ export async function probe(root, rel) {
       s.codec_type === 'video' && !s.disposition?.attached_pic);
     const held = out.streams?.filter((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio') ?? [];
     const audio = held.length > 0;
-    /* up to the last one ffprobe knows the codec of: the spatial sound an iPhone keeps after the stereo one is none a
-       clip could play (nothing here decodes it) */
-    const sounds = held.findLastIndex((/** @type {{ codec_name?: string }} */ s) => s.codec_name) + 1;
+    /* up to the last one this ffmpeg decodes: the spatial sound an iPhone keeps after the stereo one is none a clip
+       could play (FFmpeg before 9 has no name for it; 9 names it and has no decoder for it) */
+    const decodes = held.length > 1 ? await decodedCodecs() : null;
+    const sounds = held.findLastIndex((/** @type {{ codec_name?: string }} */ s) => s.codec_name && (!decodes || decodes.has(s.codec_name))) + 1;
     const legacy = cameraContainer(rel) && ['dvvideo', 'mpeg2video'].includes(video?.codec_name);
     // The raw DV demuxer can report its 60 kHz timestamp clock as the average frame rate.
     const rawRate = video?.r_frame_rate;

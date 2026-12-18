@@ -149,7 +149,9 @@ test('a drive that refuses hard links as Windows does on exFAT gets a copy', asy
   } finally { linkStub.mock.restore(); syncBuiltinESMExports(); }
 });
 
-test('a file that took the name of one still numbered with a placeholder is kept', async (t) => {
+/* a Mac's: only macOS numbers a file late. Windows gives a file made under a name left a moment before that one's
+   creation time (tunneling), so the file put there here would pass for the export */
+test('a file that took the name of one still numbered with a placeholder is kept', { skip: process.platform === 'win32' && 'only a Mac numbers a file late, and Windows gives a file made under a name just left that one\'s creation time' }, async (t) => {
   const dir = await fs.mkdtemp(join(tmpdir(), 'openfilm-late-replaced-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const src = join(dir, 'staged'), dest = join(dir, 'Film.mov');
