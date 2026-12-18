@@ -1249,7 +1249,7 @@ export const es: Words = {
     shareDone: "Compartido. Los revisores de la Comunidad responden en 48 horas; cómo va se ve en Tus envíos.",
     shareSeeSubmissions: "Ver tus envíos",
     shareError_sign_in: "Primero inicia sesión en tu cuenta de OpenFilm.",
-    shareError_network: "No se pudo conectar con el servicio de OpenFilm. Revisa tu conexión e inténtalo de nuevo.",
+    shareError_network: "No se pudo conectar con el servicio de OpenFilm. Revisa tu conexión e inténtalo de nuevo.", shareError_disk_full: "El disco está lleno. Libera espacio y sigue publicando.",
     shareError_name_taken: "Ese nombre ya está en uso. Elige otro.",
     shareError_profile_required: "Primero elige el nombre con el que compartes.",
     shareError_not_yours: "En la Comunidad ya hay algo con ese título que es de otra persona. Ponle otro título al tuyo.",

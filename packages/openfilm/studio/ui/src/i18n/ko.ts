@@ -1244,7 +1244,7 @@ export const ko: Words = {
     shareDone: "공유했습니다. 커뮤니티 검토자가 48시간 안에 답합니다. 진행 상황은 '내 투고'에서 볼 수 있어요.",
     shareSeeSubmissions: "내 투고 보기",
     shareError_sign_in: "먼저 OpenFilm 계정에 로그인하세요.",
-    shareError_network: "OpenFilm 서비스에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
+    shareError_network: "OpenFilm 서비스에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요.", shareError_disk_full: "디스크 공간이 부족합니다. 공간을 확보한 뒤 계속 게시하세요.",
     shareError_name_taken: "이미 쓰이는 이름입니다. 다른 이름을 고르세요.",
     shareError_profile_required: "먼저 공유할 때 쓸 이름을 정하세요.",
     shareError_not_yours: "커뮤니티에 같은 이름의 다른 사람 작품이 있습니다. 제목을 바꿔 주세요.",

@@ -1252,7 +1252,7 @@ export const zhCN: Words = {
     shareDone: "已分享。社区审核会在 48 小时内答复，进展在「我的投稿」里看。",
     shareSeeSubmissions: "看你的投稿",
     shareError_sign_in: "请先登录 OpenFilm 账号。",
-    shareError_network: "连不上 OpenFilm 的服务。检查网络后再试。",
+    shareError_network: "连不上 OpenFilm 的服务。检查网络后再试。", shareError_disk_full: "磁盘空间不足。请清理出一些空间，再继续发布。",
     shareError_name_taken: "这个名字已经有人用了，换一个吧。",
     shareError_profile_required: "请先取一个分享时用的名字。",
     shareError_not_yours: "社区里已经有别人的同名作品，请换一个标题。",

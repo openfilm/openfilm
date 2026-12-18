@@ -1253,7 +1253,7 @@ export const en = {
     shareDone: "Shared. The Community's reviewers answer within 48 hours; how that goes shows under Your submissions.",
     shareSeeSubmissions: "See your submissions",
     shareError_sign_in: "Sign in to your OpenFilm account first.",
-    shareError_network: "OpenFilm's service could not be reached. Check your connection and try again.",
+    shareError_network: "OpenFilm's service could not be reached. Check your connection and try again.", shareError_disk_full: "The disk is full. Free up some space, then go on publishing.",
     shareError_name_taken: "That name is taken. Pick another.",
     shareError_profile_required: "Pick the name you share under first.",
     shareError_not_yours: "Something of that title in the Community is someone else's. Give yours another title.",

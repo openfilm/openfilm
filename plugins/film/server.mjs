@@ -672,9 +672,11 @@ export default (studio) => {
           for (;;) {
             const now = exports.list(project.id).find((j) => j.id === job.id);
             if (!now || now.status === 'cancelled') throw new studio.HttpError(409, 'The film\'s render was stopped.', { code: signal.aborted ? 'cancelled' : 'render' });
-            /* short memory is the person's to mend, said in their language (FILM_PROBLEM's render-memory) and not as an
-               export says it: Publish has no resolution to lower. Gone on with, the render goes on from what it finished */
+            /* short memory and a full disk are the person's to mend, said in their language (FILM_PROBLEM's render-memory,
+               any share's disk-full) and not as an export says them: Publish has no resolution to lower, nor exports
+               again. Gone on with, the render goes on from what it finished */
             if (now.status === 'failed' && now.lowMemory) throw new studio.HttpError(422, 'This computer ran out of memory making the film\'s render: close some apps, then go on publishing; it goes on from what it finished.', { code: 'render-memory' });
+            if (now.status === 'failed' && now.diskFull) throw new studio.HttpError(422, 'The disk is full: free up some space, then go on publishing.', { code: 'disk-full' });
             if (now.status === 'failed') throw new studio.HttpError(422, `The film's render failed: ${now.error ?? 'unknown'}`, { code: 'render' });
             if (now.status === 'done' && now.outputs[0]) return;
             progress(Math.max(0, Math.min(1, now.progress ?? 0)));

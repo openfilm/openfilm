@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RESUME_WITHIN_MS, cancelShare, holdShares, myWorks, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
-import { asking } from './http.mjs';
+import { RESUME_WITHIN_MS, cancelShare, failed, holdShares, myWorks, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
+import { HttpError, asking } from './http.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -285,4 +285,19 @@ test('my works: a version whose files no share here is sending any more is inter
   assert.deepEqual(await states(), [['films/mika/wind', 'uploading', null], ['films/mika/rain', 'listed', 'interrupted']]);
   hand();
   await ended(job);
+});
+
+test('a share that fails for a full disk says so by its code, however the system or ffmpeg said it', () => {
+  const as = (/** @type {unknown} */ e) => {
+    const job = /** @type {import('./community-share.mjs').ShareJob} */ ({ state: 'preparing', sent: 0, total: 0 });
+    failed(job, e);
+    return job;
+  };
+  assert.equal(as(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })).code, 'disk-full');
+  /* ffmpeg cutting a film for streaming (a Mac, Linux and Windows say it alike), and Windows' own words */
+  assert.equal(as(new Error('[hls @ 0x7f8] av_interleaved_write_frame(): No space left on device Error writing trailer of v0/index.m3u8: No space left on device')).code, 'disk-full');
+  assert.equal(as(new Error('There is not enough space on the disk.')).code, 'disk-full');
+  /* a code given is kept; any other failure has none */
+  assert.equal(as(new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' })).code, 'too-big');
+  assert.equal(as(new Error('Conversion failed!')).code, undefined);
 });

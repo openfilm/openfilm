@@ -1249,7 +1249,7 @@ export const ja: Words = {
     shareDone: "共有しました。コミュニティのレビュー担当が 48 時間以内にお答えします。経過は「あなたの投稿」に表示されます。",
     shareSeeSubmissions: "あなたの投稿を見る",
     shareError_sign_in: "まず OpenFilm アカウントにサインインしてください。",
-    shareError_network: "OpenFilm のサービスに接続できません。接続を確認して、もう一度お試しください。",
+    shareError_network: "OpenFilm のサービスに接続できません。接続を確認して、もう一度お試しください。", shareError_disk_full: "ディスクの空き容量が足りません。空き容量を増やしてから、公開を続けてください。",
     shareError_name_taken: "その名前はすでに使われています。別の名前にしてください。",
     shareError_profile_required: "まず共有に使う名前を決めてください。",
     shareError_not_yours: "同じ名前の作品がコミュニティにすでにあり、ほかの人のものです。タイトルを変えてください。",

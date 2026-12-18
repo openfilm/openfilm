@@ -1303,6 +1303,11 @@ export async function startCodeShare(raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
+/** Whether an error is the disk being full, in the system's words or a program's (ffmpeg's), on a Mac, Linux or Windows,
+ *  as the film library's render-retry.mjs reads it. @param {unknown} e */
+const diskFull = (e) => /** @type {{ code?: unknown }} */ (e)?.code === 'ENOSPC'
+  || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(e instanceof Error ? e.message : String(e));
+
 /** A job that failed, saying why. @param {ShareJob} job @param {unknown} e */
 export function failed(job, e) {
   /* cancelled by the person: its work stopping is not a failure */
@@ -1315,6 +1320,9 @@ export function failed(job, e) {
   job.error = e instanceof Error ? e.message : String(e);
   const extra = e instanceof HttpError ? /** @type {Record<string, unknown> | undefined} */ (e.extra) : undefined;
   if (typeof extra?.code === 'string') job.code = extra.code;
+  /* a full disk as anything on its way said it (ffmpeg cutting a film for streaming, a file written to be sent): the
+     person's to mend, said in their language by its code */
+  else if (diskFull(e)) job.code = 'disk-full';
   if (typeof extra?.item === 'string') job.item = extra.item;
   if (typeof extra?.detail === 'string') job.detail = extra.detail;
   if (extra?.submission && typeof extra.submission === 'object') job.submission = /** @type {Submission} */ (extra.submission);

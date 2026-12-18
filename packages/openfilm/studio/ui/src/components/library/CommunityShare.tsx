@@ -41,7 +41,7 @@ export const PROBLEM: Record<ShareProblem, string> = {
   'not-media': 'shareProblemNotMedia', nested: 'shareProblemNested', format: 'shareProblemFormat', 'too-big': 'shareProblemTooBig', 'too-long': 'shareProblemTooLong', codec: 'shareProblemCodec', 'too-large': 'shareProblemTooLarge',
 };
 /** The refusals the editor says in its own words; any other is said as the service said it. */
-const REFUSALS = new Set(['sign-in', 'network', 'name_taken', 'profile_required', 'not_yours', 'in_progress', 'rate_limited', 'not_configured', 'too-long', 'too-big', 'format', 'codec', 'too-large', 'not-media']);
+const REFUSALS = new Set(['sign-in', 'network', 'disk-full', 'name_taken', 'profile_required', 'not_yours', 'in_progress', 'rate_limited', 'not_configured', 'too-long', 'too-big', 'format', 'codec', 'too-large', 'not-media']);
 
 /** What went wrong, in the editor's words when it knows the code, else as it was said. */
 export function useSaid() {
