@@ -19,7 +19,8 @@
  *   community.film      a project made a film of the Community (its kind `film`): what of it would go (`read`), the
  *                       project here a film was shared from (`bound`), its
  *                       render made (`render`, told how far, stopped by its signal), what is played of it cut ahead
- *                       (`prepare`), and it shared (`share`), or a listed film's words changed with no project
+ *                       (`prepare`), a moment of it drawn (`frame`: a frame picked for its cover), and it shared
+ *                       (`share`), or a listed film's words changed with no project
  *                       (`edit`); the words of the parts it calls its own (`label`: its
  *                       edit, its other media; a plugin's part is called by the plugin's name);
  *                       none, the Community offers no film
@@ -59,6 +60,9 @@ export interface Parts {
     edit?: (request: import('@/lib/community-share').FilmWordsRequest) => Promise<{ job: string }>;
     /** what the Community plays cut from its render ahead, while Publish is open (sharing it then has nothing to cut) */
     prepare?: (projectId: string) => Promise<unknown>;
+    /** the film drawn at `ms`, `w` pixels wide, as an export draws it, with or without a render: a picture's address
+     *  (a frame picked for its cover) */
+    frame?: (projectId: string, ms: number, w: number) => string;
     /** whether the film it went out as is listed with these parts and every file of them as it is here: shared again,
      *  its words alone go, its video kept as listed */
     same?: (projectId: string, parts: string[]) => Promise<boolean>;

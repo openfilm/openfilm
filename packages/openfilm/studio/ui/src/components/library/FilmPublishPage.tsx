@@ -3,7 +3,8 @@
  * upload's details (River, 2026-12-06, picking design A of two: "用A"). At the left, what is written of it, in cards:
  *   - its details: its title and its 简介 (each with how much is written; the 简介 no longer than a card holds, the
  *     rest said in the 说明), as a video site's title and description;
- *   - its cover: the project's, which its card shows, or a picture put in its place (library/FilmCoverPicker);
+ *   - its cover: the project's, which its card shows, or a frame of the film or a picture put in its place
+ *     (library/FilmCoverPicker);
  *   - More, folded until opened, holding all that need not be filled (River, 2026-12-06: to make publishing simpler,
  *     what is optional goes in More, folded at first): first its description (its README.md: library/FilmReadmeEditor; first in More),
  *     its chapters (library/FilmChapters, set with or without its render), the article it goes with, its tags, its
@@ -56,7 +57,7 @@ import { MakerMark } from './CommunityHome';
 import { FilmPage } from './FilmPage';
 import { AddToCollection, putInCollection } from './FilmCollections';
 import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
-import { FilmCoverPicker, useFilmCover } from './FilmCoverPicker';
+import { FilmCoverPicker, useFilmCover, type CoverFrames } from './FilmCoverPicker';
 import { FilmModelField } from './FilmModelField';
 import { ChaptersDialog, ChaptersLine } from './FilmChapters';
 import { ArticleLink, ReadmeText, ReadmeWindow, useFilmReadme } from './FilmReadmeEditor';
@@ -431,13 +432,26 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const { poster } = cover;
   /* the project's cover opened large: drawn at its own size, not the card's (a picture put in comes as it is) */
   const posterLarge = editing && d.poster ? poster : projectId ? `${poster}&w=${COVER_LARGE_W}` : poster;
+  /* whether it was put in (one that could not be is said) */
   const setCover = async (file: Blob) => {
     setCovering(true);
     try {
       if (editing) edit({ poster: await posterOf(file) });
       else if (projectId) { await api.setCover(projectId, { file }); setCoverAt(Date.now()); }
-    } catch { toast.showError(t('filmPublish.coverFailed')); } finally { setCovering(false); }
+      return true;
+    } catch { toast.showError(t('filmPublish.coverFailed')); return false; } finally { setCovering(false); }
   };
+  /* a frame of the film picked as its cover (FilmCoverPicker), put in as a picture of one's own is: of a project here,
+     its film drawn at a moment, with or without its render, from where its player is (River, 2026-12-18, #701); none
+     for a film edited with no project here, whose video is kept as listed */
+  const drawFrame = filmShare?.frame;
+  const frames: CoverFrames | null = projectId && drawFrame && duration ? {
+    duration,
+    start: () => player.current?.time() ?? 0,
+    frame: (ms, w) => drawFrame(projectId, ms, w),
+    put: setCover,
+    note: t(editing ? 'filmPublish.coverFrameFilm' : 'filmPublish.coverFrameProject'),
+  } : null;
   const pickPicture = () => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -674,7 +688,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
           {/* its cover: what its card shows */}
           <section className={styles.card} data-film-publish-cover="">
             <h2>{t('filmPublish.cover')}<small>{t(keeps && !d.poster ? 'filmPublish.coverHintListed' : 'filmPublish.coverHint')}</small></h2>
-            <FilmCoverPicker cover={cover} large={posterLarge} busy={covering} onPicture={pickPicture} hint={editing ? t('filmPublish.coverUploadHintEdit') : undefined} />
+            <FilmCoverPicker cover={cover} large={posterLarge} busy={covering} onPicture={pickPicture} frames={frames} hint={editing ? t('filmPublish.coverUploadHintEdit') : undefined} />
           </section>
 
           {/* 更多: all that need not be filled, folded until opened */}
