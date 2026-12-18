@@ -330,20 +330,33 @@ test('what stands in the way of sharing a film: none to share, or a key left in 
   assert.deepEqual(cloud.calls, []);
 });
 
-test('a film with markers is shared: a file of Studio\'s that the film reads and no plugin shares stays in the project, never a name the Community does not take', async (t) => {
-  /* its markers are read with the film (closure.mjs STUDIO_STATE): they go with its edit when the film library shares
-     them, and stay here when it does not, as before it did (0.5.7) */
-  const { root } = project(t, { more: { '.openfilm/markers.json': JSON.stringify([{ id: 'm1', t: 0.5, name: 'Rain', color: 'blue' }]) } });
-  const shares = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8')).extensions['dev.openfilm'].shares;
+test('a film with markers is shared with them, in its edit; a file of Studio\'s that the film reads and no plugin shares stays in the project, never a name the Community does not take', async (t) => {
+  const markers = JSON.stringify([{ id: 'm1', t: 0.5, name: 'Rain', color: 'blue' }]);
+  const { root } = project(t, { more: { '.openfilm/markers.json': markers } });
   const said = await filmShareable(root);
   assert.equal(said.problem, undefined);
   assert.deepEqual(said.left.map((f) => f.path), ['assets/empty.txt'], 'only the empty file this project always has');
-  const parts = await filmParts(root);
-  assert.equal(parts.parts.edit.some((f) => f.name === '.openfilm/markers.json'), shares.includes('.openfilm/markers.json'));
+  assert.ok((await filmParts(root)).parts.edit.some((f) => f.name === '.openfilm/markers.json'));
   const seen = {};
   const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: sharing(seen).get })).job);
   assert.equal(ended.state, 'done');
-  assert.equal(seen.asked.files.some((f) => f.path === '.openfilm/markers.json'), shares.includes('.openfilm/markers.json'));
+  assert.deepEqual(seen.asked.files.find((f) => f.path === '.openfilm/markers.json'), { path: '.openfilm/markers.json', bytes: Buffer.byteLength(markers), sha256: sha(markers) });
+  /* a film library that does not share them (0.5.7's) reads them with the film all the same (closure.mjs
+     STUDIO_STATE): they stay here, Studio's own, as its history does */
+  const plugins = mkdtempSync(join(tmpdir(), 'of-plugins-'));
+  const manifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8'));
+  manifest.extensions['dev.openfilm'].shares = ['.openfilm/settings.json', '.openfilm/subtitles.json'];
+  mkdirSync(join(plugins, 'film'));
+  writeFileSync(join(plugins, 'film', 'plugin.json'), JSON.stringify(manifest));
+  const before = process.env.OPENFILM_PLUGINS;
+  process.env.OPENFILM_PLUGINS = plugins;
+  t.after(() => {
+    if (before === undefined) delete process.env.OPENFILM_PLUGINS; else process.env.OPENFILM_PLUGINS = before;
+    rmSync(plugins, { recursive: true, force: true });
+  });
+  const older = await filmParts(root);
+  assert.deepEqual(older.left.map((f) => f.path), ['assets/empty.txt']);
+  assert.ok(!older.parts.edit.some((f) => f.name === '.openfilm/markers.json'));
 });
 
 test('sharing a film: only the parts chosen go, each file by its path, size and SHA-256, with the poster; then it is handed over', async (t) => {

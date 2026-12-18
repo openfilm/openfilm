@@ -19,6 +19,7 @@
       ],
       "shares": [
         ".openfilm/settings.json",
+        ".openfilm/markers.json",
         ".openfilm/subtitles.json"
       ],
       "order": 0,
