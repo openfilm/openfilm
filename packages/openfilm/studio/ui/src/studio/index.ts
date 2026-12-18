@@ -498,6 +498,7 @@ export * from '@/lib/key-press';
 export { fileRef, frameUrl, stillUrl } from '@/lib/file-refs';
 export { referenceOf } from '@/lib/own-references';
 export { useSavedLooks, type SavedLook } from '@/lib/saved-looks';
+export { useBeautyPresets, type BeautyPreset, type BeautyPresetsStore } from '@/lib/beauty-presets';
 export { PLAIN } from '@/lib/plain-picture';
 export { formatDuration } from '@/lib/duration';
 export type { VersionPreview } from '@/lib/project-history';

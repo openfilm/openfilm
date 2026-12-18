@@ -15,6 +15,7 @@ const categories: Readonly<Record<string, InspectorTab>> = {
   mask: 'effects',
   cutout: 'effects',
   beauty: 'effects',
+  'beauty-presets': 'effects',
   'vision-status': 'effects',
   sound: 'sound',
   advanced: 'advanced',
