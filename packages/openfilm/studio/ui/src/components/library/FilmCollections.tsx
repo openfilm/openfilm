@@ -473,17 +473,22 @@ export function AddToCollection({ value, onChange }: { value: string; onChange: 
   const { read } = useMyCollections();
   const list = read && read !== 'failed' ? read.collections : [];
   const making = value.startsWith('new:');
+  /* one kept in a draft (#712) and not among theirs: deleted since, so none once theirs are read (putInCollection then
+     puts it nowhere); while they are read, or could not be, "…" rather than its id */
+  const unknown = Boolean(value) && !making && !list.some((c) => c.id === value);
+  const reading = unknown && (read === null || read === 'failed');
   /* the app's own menu (MenuSelect), as every choice in the app is made; a new one named in a field beside it */
   return (
     <div className={styles.addTo} data-publish-collection="" data-making={making || undefined}>
-      <MenuSelect label={t('collection.addTo')} size="md" value={making ? 'new' : value} onPick={(v) => onChange(v === 'new' ? 'new:' : v)}
+      <MenuSelect label={t('collection.addTo')} size="md" value={making ? 'new' : unknown && !reading ? '' : value} onPick={(v) => onChange(v === 'new' ? 'new:' : v)}
         groups={[
           { choices: [{ value: '', label: t('collection.addNone') }] },
           ...(list.length ? [{ choices: list.map((c) => ({ value: c.id, label: c.title })) }] : []),
+          ...(reading ? [{ choices: [{ value, label: '…', disabled: true }] }] : []),
           { choices: [{ value: 'new', label: `${t('collection.new')}…` }] },
         ]} />
       {making ? (
-        <input value={value.slice(4)} onChange={(e) => onChange(`new:${e.target.value.slice(0, COLLECTION_LIMITS.title)}`)} placeholder={t('collection.titleHint')} aria-label={t('collection.title')} autoFocus />
+        <input value={value.slice(4)} onChange={(e) => onChange(`new:${e.target.value.slice(0, COLLECTION_LIMITS.title)}`)} placeholder={t('collection.titleHint')} aria-label={t('collection.title')} autoFocus={!value.slice(4)} />
       ) : null}
     </div>
   );

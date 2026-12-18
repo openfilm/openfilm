@@ -18,8 +18,8 @@
  * in the background. Preview shows its page as it will
  * read; published, the page is its own page, under review.
  *
- * The draft (its words, tags, languages, chapters) is kept on this computer, by project, until it is published, once
- * the person has written in it.
+ * The draft (its words, tags, languages, chapters, the collection it goes in) is kept on this computer, by project,
+ * until it is published, once the person has written in it.
  *
  * A film shared before is edited here too (作品管理's 编辑, FilmEditPage), with no project to begin with: what is written
  * of it, its cover and its chapters are changed, and its video stays as the Community plays it (sent as its words alone:
@@ -85,6 +85,9 @@ interface FilmDraft {
   poster?: string;
   /** a film edited: the project picked to replace its video (none: kept as the Community plays it) */
   project?: string;
+  /** the collection of theirs it goes in once published (library/FilmCollections AddToCollection): a collection's id,
+   *  `new:<title>` a new one; none: none. Kept with the rest, so a draft opened again has it (#712) */
+  collection?: string;
 }
 const BLANK: FilmDraft = { title: '', about: '', tags: '', words: '', spoken: 'same', chapters: null, notes: '', chosen: {}, models: [] };
 /* kept by project for a film published, by the film for one edited (`@<owner>/<name>`: a project's id never begins with @) */
@@ -127,7 +130,7 @@ const sentAt = (owner: string, name: string) => `openfilm.film-sent:${owner}/${n
 function readSent(owner: string, name: string): Partial<FilmDraft> | null {
   try { const raw = JSON.parse(localStorage.getItem(sentAt(owner, name)) ?? 'null') as unknown; return raw && typeof raw === 'object' ? raw as Partial<FilmDraft> : null; } catch { return null; }
 }
-function keepSent(owner: string, name: string, draft: FilmDraft) { try { localStorage.setItem(sentAt(owner, name), JSON.stringify({ ...draft, notes: '', poster: undefined, project: undefined })); } catch { /* not kept */ } }
+function keepSent(owner: string, name: string, draft: FilmDraft) { try { localStorage.setItem(sentAt(owner, name), JSON.stringify({ ...draft, notes: '', poster: undefined, project: undefined, collection: undefined })); } catch { /* not kept */ } }
 /** A film's words as the Community lists it, as a draft: its chapters only when they are not its timeline's as it is now. */
 function listedDraft(f: FilmExample, timeline: readonly FilmChapter[]): Partial<FilmDraft> {
   const words = f.language ?? '';
@@ -349,8 +352,6 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const [moreOpen, setMoreOpen] = React.useState(false);
   const [preview, setPreview] = React.useState(false);
   const [agreed, setAgreed] = React.useState(false);
-  /* the collection of theirs it goes in once published (library/FilmCollections AddToCollection): '' none */
-  const [collection, setCollection] = React.useState('');
   const [readme, setReadme] = React.useState('');
   /* its description as it is sent: its lines as written, tidied (aboutAsSent) */
   const about = aboutAsSent(d.about);
@@ -569,7 +570,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
     sharing.start(asked, () => {
       clearDraft(draftKey);
       if (owner) keepSent(owner, name, sent);
-      const into = collection;
+      const into = d.collection ?? '';
       if (me && into) void putInCollection(into, `example:${me}/${name}`.toLowerCase()).catch(() => {});
     }, () => showPluginsLine('publish'));
   };
@@ -739,7 +740,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
                 {me ? (
                   <div className={styles.row}>
                     <span className={styles.rowName}>{t('collection.addTo')}<em>{t('filmPublish.collectionHint')}</em></span>
-                    <AddToCollection value={collection} onChange={setCollection} />
+                    <AddToCollection value={d.collection ?? ''} onChange={(collection) => edit({ collection: collection || undefined })} />
                   </div>
                 ) : null}
                 <div className={styles.row}>
