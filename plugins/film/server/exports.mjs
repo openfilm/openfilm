@@ -146,6 +146,7 @@ import { deferOptionalProxies } from 'openfilm/kernel/server/proxies';
 import { draftCaches, openWithStills, writeNleMedia } from './nle-io.mjs';
 import { inProject } from 'openfilm/kernel/server/files';
 import { clipFile, filmClosure, folderView } from './closure.mjs';
+import { exportedIn, isFilmRender, isProjectZip, noteExported } from './exported.mjs';
 import { compoundFolder, nestedFilmSrc, srcOutOf } from './compound.mjs';
 import { linkAllowed, mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
@@ -196,7 +197,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -812,7 +813,8 @@ function projectLocation(selected) {
  * with what the plugins share of `.openfilm/` (the subtitles' style, a board), and the parts of `.openfilm/` asked. A link to a folder (a whole footage library, often) is
  * not taken whole: only the files in it the film uses (closure.mjs: a clip's file, its subtitles and transcripts, what
  * a page loads), as files at the same places, so the copy plays. Never the project's id (a copy gets its own) nor its
- * cache. `skip`: a folder not to take (where the export is being written, when it is inside).
+ * cache, nor what was exported into its folder (withoutExports). `skip`: a folder not to take (where the export is being
+ * written, when it is inside).
  * @param {string} root @param {readonly ProjectPart[]} parts @param {string} [skip] @param {string} [active]
  * @returns {Promise<{ name: string, file: string, size: number }[]>}
  */
@@ -895,7 +897,36 @@ export async function projectFiles(root, parts, skip, active = FILM_FILE) {
     for (const item of filesOf(join(root, folder), shared)) files.push({ ...item, name: `${folder}/${item.name}` });
   }
   for (const part of parts) await walk(join(root, TOOL_DIR, part), `${TOOL_DIR}/${part}`);
-  return files;
+  return withoutExports(root, files, timelines);
+}
+
+/**
+ * `files` without what OpenFilm exported into the project's folder (#707): each export noted there as it was written
+ * (exported.mjs), and a project zip made before there was a note. An export put back on a timeline is the film's and
+ * stays, and so does a film's render (exported.mjs isFilmRender), which Publish exports there for the Community to
+ * play. Exported into the project, each project zip held the one before it, twice its size.
+ * @param {string} root @param {{ name: string, file: string, size: number }[]} files @param {Iterable<string>} timelines
+ */
+async function withoutExports(root, files, timelines) {
+  const noted = await exportedIn(root);
+  const folders = noted.flatMap((e) => 'folder' in e ? [`${projectKey(e.path)}/`] : []);
+  const sizes = new Map(noted.flatMap((e) => 'size' in e ? [[projectKey(e.path), e.size]] : []));
+  const names = new Set(files.map((item) => item.name));
+  /** @type {Set<{ name: string, file: string, size: number }>} */
+  const exported = new Set();
+  for (const item of files) {
+    const key = projectKey(item.name);
+    if (sizes.get(key) === item.size || folders.some((folder) => key.startsWith(folder))) {
+      if (!isFilmRender(root, item.name, names)) exported.add(item);
+    } else if (key.endsWith('.zip') && await isProjectZip(item.file)) exported.add(item);
+  }
+  if (!exported.size) return files;
+  /* what the film uses not known: nothing left out, rather than a file it plays */
+  const film = await filmClosure(folderView(root), timelines).catch(() => null);
+  if (!film) return files;
+  const used = new Set([...film.keys()].map(projectKey));
+  for (const item of exported) if (used.has(projectKey(item.name))) exported.delete(item);
+  return exported.size ? files.filter((item) => !exported.has(item)) : files;
 }
 
 /** Direct script loads on a page a clip uses. Ignore inert markup, inline code and pages with a different URL base.
@@ -4190,6 +4221,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       else await exportStills(job, root, folder, abort.signal, timeline);
       if (abort.signal.aborted) throw new Error('cancelled');
       const bytes = job.bytes ?? job.outputs.reduce((n, f) => n + (existsSync(f) ? statSync(f).size : 0), 0);
+      /* written into the project's folder, it is no part of the project's next export (exported.mjs, #707) */
+      if (!previews.has(job)) await noteExported(root, job.outputs);
       update(job, { status: 'done', progress: 1, phase: null, etaMs: null, bytes, finishedAt: Date.now() });
     } catch (e) {
       const failedPhase = job.phase ?? 'preparing';
@@ -4213,14 +4246,18 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         : process.platform === 'darwin' && job.ask.kind === 'video' && !job.ask.clip && !abort.signal.aborted
           ? await missingLinkedVideo(e, root, timeline).catch(() => undefined) : undefined;
       const said = e instanceof Error ? e.message : String(e);
-      /* a full disk and short memory are the person's to fix, said plainly (in ffmpeg's words it is lines of its own) */
+      /* a full disk, short memory and graphics that stopped answering are the person's to fix, said plainly (in
+         ffmpeg's words it is lines of its own; graphics stuck in every way a browser draws: host.mjs GraphicsStuck) */
       const full = diskFull(e);
       const lowMemory = /** @type {{ code?: string }} */ (e)?.code === 'EXPORT_MEMORY_LOW';
+      const graphicsStuck = /** @type {{ code?: string }} */ (e)?.code === 'EXPORT_GRAPHICS_STUCK';
       const error = full ? 'the disk is full: free up some space, then export again'
-        : lowMemory ? 'this computer is out of memory: close some apps, or lower the resolution, then export again' : said;
+        : lowMemory ? 'this computer is out of memory: close some apps, or lower the resolution, then export again'
+        : graphicsStuck ? 'the graphics stopped answering as the export got ready: update the graphics driver, then export again' : said;
       update(job, abort.signal.aborted ? { ...ended, status: 'cancelled' } : { ...ended, status: 'failed', error,
         ...(e instanceof OutputFolderError ? { destinationAccess: e.reason } : {}),
-        ...(full ? { diskFull: true } : {}), ...(lowMemory ? { lowMemory } : {}), ...(e instanceof MissingAudioTrackError ? { missingAudioTrack: e.detail } : {}),
+        ...(full ? { diskFull: true } : {}), ...(lowMemory ? { lowMemory } : {}), ...(graphicsStuck ? { graphicsStuck } : {}),
+        ...(e instanceof MissingAudioTrackError ? { missingAudioTrack: e.detail } : {}),
         ...(unavailable ? { unavailableMedia: unavailable } : {}),
         ...(e instanceof CaptionSourceError ? { captionSourceFailure: e.detail } : {}),
         ...(e instanceof MissingProjectFilesError ? { missingProjectFiles: e.files } : {}),

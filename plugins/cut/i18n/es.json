@@ -773,6 +773,7 @@
     },
     "diskFull": "El disco está lleno. Libera espacio y vuelve a exportar.",
     "lowMemory": "El equipo se ha quedado sin memoria. Cierra algunas aplicaciones o baja la resolución de exportación y vuelve a exportar.",
+    "graphicsStuck": "La tarjeta gráfica dejó de responder y la exportación no pudo terminar. Actualiza su controlador y vuelve a exportar.",
     "resumable": "La parte terminada se conserva: Continuar exportación sigue desde donde se detuvo.",
     "continue": "Continuar exportación",
     "again": "Exportar de nuevo",

@@ -72,6 +72,7 @@ import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { recentExports, rememberExport } from './server/export-history.mjs';
+import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
@@ -671,6 +672,13 @@ export default (studio) => {
           for (;;) {
             const now = exports.list(project.id).find((j) => j.id === job.id);
             if (!now || now.status === 'cancelled') throw new studio.HttpError(409, 'The film\'s render was stopped.', { code: signal.aborted ? 'cancelled' : 'render' });
+            /* short memory, graphics that stopped answering and a full disk are the person's to mend, said in their
+               language (FILM_PROBLEM's render-memory and render-graphics, any share's disk-full) and not as an export
+               says them: Publish has no resolution to lower, nor exports again. Gone on with, the render goes on from
+               what it finished */
+            if (now.status === 'failed' && now.lowMemory) throw new studio.HttpError(422, 'This computer ran out of memory making the film\'s render: close some apps, then go on publishing; it goes on from what it finished.', { code: 'render-memory' });
+            if (now.status === 'failed' && now.graphicsStuck) throw new studio.HttpError(422, 'The graphics stopped answering making the film\'s render: update the graphics driver, then go on publishing.', { code: 'render-graphics' });
+            if (now.status === 'failed' && now.diskFull) throw new studio.HttpError(422, 'The disk is full: free up some space, then go on publishing.', { code: 'disk-full' });
             if (now.status === 'failed') throw new studio.HttpError(422, `The film's render failed: ${now.error ?? 'unknown'}`, { code: 'render' });
             if (now.status === 'done' && now.outputs[0]) return;
             progress(Math.max(0, Math.min(1, now.progress ?? 0)));
@@ -949,6 +957,8 @@ export default (studio) => {
       /* into the folder a video was exported to with them (`~` the home folder), else the exports folder */
       const wanted = typeof ask.folder === 'string' ? ask.folder.replace(/^~(?=$|[\\/])/, homedir()) : '';
       const files = await drawCovers(at, folders, wanted && isAbsolute(wanted) ? wanted : exportsRoot(), ask.format === 'png' ? 'png' : 'jpg');
+      /* drawn into the project's folder, they are no part of its next export, as no export is (server/exported.mjs) */
+      await noteExported(at, files);
       /* shown where they were put, as an export is, unless they went with a video (its tray shows that) */
       if (files[0] && ask.reveal !== false) reveal(files[0]);
       return { files };

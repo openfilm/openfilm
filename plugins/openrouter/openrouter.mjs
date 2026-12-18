@@ -35,13 +35,14 @@ const MODELS = {
     m('bytedance/seedance-2.0', 'Seedance 2.0'),
     m('bytedance/seedance-2.5', 'Seedance 2.5'),
     m('alibaba/wan-3.0', 'Wan 3.0'),
-    m('alibaba/wan-3.0-prime', 'Wan 3.0 Prime'),
+    m('alibaba/happywan', 'HappyWan'),
     m('minimax/hailuo-3', 'MiniMax Hailuo 3'),
     m('minimax/hailuo-3-max', 'MiniMax Hailuo 3 Max'),
     m('heygen/heygen-video-1', 'HeyGen Video'),
     m('kwaivgi/kling-v3.0-std', 'Kling 3.0 Standard'),
     m('kwaivgi/kling-v3.0-pro', 'Kling 3.0 Pro'),
     m('google/gemini-omni-1.2-flash', 'Gemini Omni 1.2 Flash'),
+    m('meta/muse-video-2', 'Muse Video 2'),
     m('tbc/mischief-1', 'TBC mischief 1'),
     m('x-ai/grok-imagine-video-1.5-lite', 'Grok Imagine Video 1.5 Lite'),
   ],
@@ -69,12 +70,13 @@ const WAN_30_REFERENCES = /** @type {const} */ ({ refs: 10, voice: 5, clip: 'ref
 
 /**
  * Each video model's lengths (`seconds`, a range in whole seconds, or `only` some; `framed`, the longest between a
- * first and a last frame), shapes, the most reference pictures it takes (`refs`, 0 for none), whether it takes a voice
+ * first and a last frame), whether it starts from frames (`frames`: just a first, or none, its first frame then a
+ * reference picture), shapes, the most reference pictures it takes (`refs`, 0 for none), whether it takes a voice
  * (`voice`) or a clip (`clip`: to edit or continue, or as a reference beside its pictures), whether it takes a recording or a clip inline (`inline`; else only
  * from a web address), and its sizes (`sizes`, as OpenRouter lists them): --resolution, else 720p, else the nearest it
  * makes (`resolution`, its own default when it makes no 720p). `audio: false` lets the model use its own sound default,
  * while `silent` marks a model that returns no audio track.
- * @type {Record<string, { name: string, seconds?: [number, number], only?: number[], framed?: number, frames?: 'first' | 'first-required', ratios: string[], refs: number, referenceMaxSeconds?: number, referenceInputSeconds?: number, voice?: number, voiceNeedsVisual?: true, clip?: 'edit' | 'reference', clips?: number, clipMinSeconds?: number, clipMaxSeconds?: number, maxClipSeconds?: number, inline?: true, sizes?: string[], resolution?: string, audio?: false, silent?: true }>}
+ * @type {Record<string, { name: string, seconds?: [number, number], only?: number[], framed?: number, frames?: false | 'first' | 'first-required', ratios: string[], refs: number, referenceMaxSeconds?: number, referenceInputSeconds?: number, voice?: number, voiceNeedsVisual?: true, clip?: 'edit' | 'reference', clips?: number, clipMinSeconds?: number, clipMaxSeconds?: number, maxClipSeconds?: number, inline?: true, sizes?: string[], resolution?: string, audio?: false, silent?: true }>}
  */
 const VIDEO = {
   'bytedance/seedance-2.0-mini': { name: 'Seedance', seconds: [4, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], ...SEEDANCE_20_REFERENCES, sizes: ['480p', '720p'] },
@@ -82,7 +84,9 @@ const VIDEO = {
   'bytedance/seedance-2.0': { name: 'Seedance', seconds: [4, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], ...SEEDANCE_20_REFERENCES, sizes: ['480p', '720p', '1080p', '4K'] },
   'bytedance/seedance-2.5': { name: 'Seedance', seconds: [4, 30], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 30, voice: 10, clip: 'reference', clips: 10, sizes: ['480p', '720p'] },
   'alibaba/wan-3.0': { name: 'Wan', seconds: [2, 30], ratios: ['16:9', '4:3', '1:1', '3:4', '9:16'], ...WAN_30_REFERENCES, sizes: ['480p', '720p', '1080p'] },
-  'alibaba/wan-3.0-prime': { name: 'Wan', seconds: [2, 30], ratios: ['16:9', '4:3', '1:1', '3:4', '9:16'], ...WAN_30_REFERENCES, sizes: ['480p', '720p', '1080p'] },
+  /* text, a first frame, a last frame or both, or up to 50 pictures, 10 clips and 10 recordings to follow: each clip
+     2 to 45 s, 45 s of them in all (Alibaba's HappyWan API reference) */
+  'alibaba/happywan': { name: 'HappyWan', seconds: [2, 45], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 50, voice: 10, clip: 'reference', clips: 10, maxClipSeconds: 45, sizes: ['480p', '720p', '1080p'] },
   'minimax/hailuo-3': { name: 'Hailuo', seconds: [5, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 9, clip: 'reference', clips: 3, voice: 3, voiceNeedsVisual: true, maxClipSeconds: 15, sizes: ['2K'], resolution: '2K' },
   'minimax/hailuo-3-max': { name: 'Hailuo', seconds: [5, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 0, sizes: ['480p', '768p'], resolution: '768p', audio: false },
   [HEYGEN]: {
@@ -94,6 +98,12 @@ const VIDEO = {
   'kwaivgi/kling-v3.0-std': { name: 'Kling', seconds: [3, 15], ratios: ['16:9', '9:16', '1:1'], refs: 0, sizes: ['720p'] },
   'kwaivgi/kling-v3.0-pro': { name: 'Kling', seconds: [3, 15], ratios: ['16:9', '9:16', '1:1'], refs: 0, sizes: ['720p'] },
   'google/gemini-omni-1.2-flash': { name: 'Gemini Omni', seconds: [3, 15], framed: 10, ratios: ['16:9', '9:16'], refs: 6, clip: 'edit', inline: true, sizes: ['360p', '720p', '1080p', '4K'] },
+  /* with sound, always: from a prompt and up to 20 pictures (a first frame among them: it takes no frames), 5 clips to
+     edit, restyle or follow the camera of (each 4 s at least, 30 s in all) and 5 recordings (Meta's Muse Video docs) */
+  'meta/muse-video-2': {
+    name: 'Muse Video 2', seconds: [4, 30], frames: false, ratios: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'],
+    refs: 20, clip: 'reference', clips: 5, clipMinSeconds: 4, clipMaxSeconds: 30, maxClipSeconds: 30, voice: 5, sizes: ['720p'], audio: false,
+  },
   'tbc/mischief-1': { name: 'TBC mischief 1', only: [3, 5], frames: 'first-required', ratios: ['16:9'], refs: 0, sizes: ['480p', '720p'], audio: false, silent: true },
   'x-ai/grok-imagine-video-1.5-lite': { name: 'Grok Imagine Video 1.5 Lite', seconds: [1, 15], frames: 'first', ratios: ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3'], refs: 0, sizes: ['480p', '720p', '1080p'], audio: false },
 };
@@ -225,8 +235,9 @@ async function picture(args, ctx) {
 
 /**
  * A clip with sound, of the lengths and shapes the chosen model makes: from the prompt, from a first (and last) frame,
- * or from reference pictures (Seedance up to 9, Gemini Omni up to 6); Gemini Omni also edits or continues a clip
- * (`--video`), as the prompt says, and Seedance takes one as a reference, beside its pictures and voice.
+ * or from reference pictures (Seedance up to 9, Gemini Omni up to 6, Muse Video 2 up to 20); Gemini Omni also edits or
+ * continues a clip (`--video`), as the prompt says, and Seedance and Muse Video 2 take one as a reference, beside their
+ * pictures and voice.
  * @param {Record<string, unknown>} args @param {RunContext} ctx
  */
 async function video(args, ctx) {
@@ -245,23 +256,27 @@ async function video(args, ctx) {
   if (voices.length > (spec.voice ?? 0)) throw new Error(`--voice: ${spec.name} accepts up to ${spec.voice ?? 0} audio references.`);
   /* a clip edited is the clip's own start and end; a reference clip goes with pictures, a first frame among them */
   const editing = Boolean(clip) && spec.clip === 'edit';
+  /* one that takes no frames is given a first frame as a reference picture, as its maker says to, and no last frame */
+  const unframed = spec.frames === false;
   const first = editing ? '' : text(args['first-frame']);
-  const last = clip ? '' : text(args['last-frame']);
+  const last = clip || unframed ? '' : text(args['last-frame']);
   if (spec.frames === 'first-required' && !first) throw new Error(`--first-frame: ${spec.name} requires a starting picture.`);
   if (spec.frames && text(args['last-frame'])) throw new Error(`--last-frame: ${spec.name} takes only a first frame.`);
   if (editing) for (const name of ['first-frame', 'last-frame']) if (text(args[name])) said.push(`--${name}: ${spec.name} makes it from the clip: it was left out`);
   if (clip && !editing && text(args['last-frame'])) said.push(`--last-frame: ${spec.name} made from a reference clip takes no last frame: it was left out`);
+  else if (unframed && text(args['last-frame'])) said.push(`--last-frame: ${spec.name} takes no frames: it was left out`);
   let refs = list(args['input-reference']);
   if (refs.length && !spec.refs) { said.push(`${spec.name} takes no reference pictures: they were left out`); refs = []; }
   if (refs.length > spec.refs) { said.push(`${spec.name} takes ${spec.refs} reference pictures: the rest were left out`); refs = refs.slice(0, spec.refs); }
   if (voice && spec.voiceNeedsVisual && !first && !clip && !refs.length) {
     throw new Error(`--voice: ${spec.name} needs a reference image or video alongside the audio.`);
   }
-  /* A first frame joins the references when a clip or recording is supplied. */
-  const fromRefs = Boolean(voice) || (Boolean(clip) && !editing);
+  /* A first frame joins the references when a clip or recording is supplied, or the model takes no frames. */
+  const fromRefs = Boolean(voice) || (Boolean(clip) && !editing) || unframed;
   if (fromRefs && first) {
     refs = [first, ...refs].slice(0, spec.refs);
-    said.push(`--first-frame: with ${voice ? '--voice' : 'a reference clip'} it was given as a reference picture, the clip made from references`);
+    said.push(unframed ? `--first-frame: ${spec.name} takes no frames: it was given as a reference picture`
+      : `--first-frame: with ${voice ? '--voice' : 'a reference clip'} it was given as a reference picture, the clip made from references`);
   }
   const durations = await Promise.all(clips.map(async (src) => ctx.root ? mediaSeconds(ctx.root, src)
     : mp4Facts(await ctx.read(src))?.seconds ?? null));

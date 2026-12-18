@@ -30,6 +30,22 @@ test('a pool lends its idle browsers again and starts only what it lacks', async
   await assert.rejects(pool.take(1), /cancelled/);
 });
 
+test('idle browsers closed (their way stopped answering): those lent kept, new ones started when next asked for (#705)', async () => {
+  const { start, started } = fakes();
+  const pool = new BrowserPool({ start });
+  const [a, b, c] = await pool.take(3);
+  await pool.give([a, b]);
+  await pool.closeIdle();
+  assert.deepEqual(started.map((x) => x.closed), [true, true, false]);
+  assert.equal(pool.size, 1, 'the one lent kept');
+  const [d] = await pool.take(1);
+  assert.equal(started.length, 4, 'a new one started, none of the closed lent');
+  assert.ok(d !== a && d !== b);
+  await pool.give([c, d]);
+  assert.equal(pool.size, 2);
+  await pool.close();
+});
+
 test('a browser that crashed, one that failed a render, and one that drew many pages are not lent again', async () => {
   const { start, started } = fakes();
   const pool = new BrowserPool({ start });

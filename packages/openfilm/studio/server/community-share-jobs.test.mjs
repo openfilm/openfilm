@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RESUME_WITHIN_MS, cancelShare, holdShares, myWorks, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
-import { asking } from './http.mjs';
+import { RESUME_WITHIN_MS, cancelShare, failed, holdShares, myWorks, newJob, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
+import { HttpError, asking } from './http.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -204,6 +204,9 @@ test('a share on its way is kept as the request that began it until it ends; Stu
   /* whose account it was, not the key */
   assert.equal(record.account, sha('ofk_test_key').slice(0, 16));
   assert.equal(readFileSync(at(job), 'utf8').includes('ofk_test_key'), false);
+  /* its request is kept as it begins, before it reads its files: answered once it has asked the service (an answer
+     before that went nowhere, and on a busy computer the share then waited for good) */
+  await until('the service asked', () => shareJob(job)?.doing === 'asking');
   answer(Response.json({ submission: { id: 'k1', state: 'uploading' }, uploads: [] }));
   assert.equal((await ended(job)).state, 'done');
   await until('its request let go', () => !existsSync(at(job)));
@@ -222,6 +225,7 @@ test('a share on its way is kept as the request that began it until it ends; Stu
   const { job: again } = await shareAgain(broke);
   await until('begun again, kept as first asked', () => existsSync(at(again)));
   assert.deepEqual(JSON.parse(readFileSync(at(again), 'utf8')).body, body);
+  await until('the service asked again', () => shareJob(again)?.doing === 'asking');
   answerAgain(Response.json({ submission: { id: 'k2', state: 'uploading' }, uploads: [] }));
   assert.equal((await ended(again)).state, 'done');
   await until('done, let go', () => !existsSync(at(again)));
@@ -285,4 +289,36 @@ test('my works: a version whose files no share here is sending any more is inter
   assert.deepEqual(await states(), [['films/mika/wind', 'uploading', null], ['films/mika/rain', 'listed', 'interrupted']]);
   hand();
   await ended(job);
+});
+
+test('a share that fails for a full disk says so by its code, however the system or ffmpeg said it', () => {
+  const as = (/** @type {unknown} */ e) => {
+    const job = /** @type {import('./community-share.mjs').ShareJob} */ ({ state: 'preparing', sent: 0, total: 0 });
+    failed(job, e);
+    return job;
+  };
+  assert.equal(as(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })).code, 'disk-full');
+  /* ffmpeg cutting a film for streaming (a Mac, Linux and Windows say it alike), and Windows' own words */
+  assert.equal(as(new Error('[hls @ 0x7f8] av_interleaved_write_frame(): No space left on device Error writing trailer of v0/index.m3u8: No space left on device')).code, 'disk-full');
+  assert.equal(as(new Error('There is not enough space on the disk.')).code, 'disk-full');
+  /* a code given is kept; any other failure has none */
+  assert.equal(as(new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' })).code, 'too-big');
+  assert.equal(as(new Error('Conversion failed!')).code, undefined);
+});
+
+test('a share that failed stops what else of it was on its way, so the same share begun again does not share the connection with it', async (t) => {
+  fixture(t);
+  let stopped = false;
+  const get = (/** @type {string} */ _url, /** @type {RequestInit} */ init = {}) => new Promise((_, reject) => {
+    init.signal?.addEventListener('abort', () => { stopped = true; reject(new DOMException('stopped', 'AbortError')); }, { once: true });
+  });
+  const { job, get: send } = newJob('code', 'Beat Cut', async () => ({ job: 'again' }), /** @type {typeof fetch} */ (get));
+  /* a file sent beside the one that failed */
+  const beside = send('https://storage.test/other', { method: 'PUT' }).catch((e) => e);
+  failed(job, new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' }));
+  await beside;
+  assert.ok(stopped, 'the file beside it stopped');
+  await assert.rejects(send('https://storage.test/next', { method: 'PUT' }), (e) => e instanceof HttpError && e.extra?.code === 'cancelled');
+  assert.equal(job.state, 'failed');
+  assert.equal(job.code, 'network');
 });

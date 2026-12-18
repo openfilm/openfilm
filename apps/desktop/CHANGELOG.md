@@ -1,5 +1,29 @@
 # @openfilm/desktop
 
+## 0.5.8
+
+### Patch Changes
+
+- The chat's agent now finds a large video dragged into the media pane from another drive on Windows. Where Windows doesn't allow a link in the project folder (no Developer Mode), OpenFilm leaves such a file where it is and lists it in the project with no copy in assets/, so the agent looked in assets/, found no video and asked for it to be added. The agent is now told which of the project's media is kept elsewhere and where each file is: with a conversation's first message, and again with the next message whenever one is added or removed.
+
+- The app's log (logs/studio.log) is written about once a second, what was said together, through a file held open, and starts again past 8 MB with the one before kept as studio.1.log. Each line used to be written alone on the window's own thread, the file opened and closed for it: macOS counts each such write as at least 16 KB, so a Studio saying a great deal (an error for each request that failed) showed as gigabytes written, and the window could answer late. The diagnostic file now also carries the system's reports of the app's processes that wrote a great deal (the app, its helpers and its ffmpeg), with where they wrote from (#680).
+
+- The OpenFilm agent's DeepSeek V4.1 Flash is now its December 14 snapshot, the one Volcengine runs, in place of the October 17 one. It keeps its place in the model menu, and conversations begun on the October snapshot go on with the new one.
+
+- An export goes on after a failure instead of losing what it had finished. When a browser or the render process crashes, an encoder stops partway or memory runs out, Studio starts again from the parts already finished, with fewer browsers when memory was short or it fails a second time, and gives memory time to come back first. Adding the cover, and the last encode of a GIF or a transparent HEVC, wait for memory the same way instead of losing the film just drawn. It fails only once several tries in a row have finished nothing more, and keeps the finished parts then: the same export asked again continues from them, and the export list says so. Exports on Windows are no longer stopped for being low on memory while there is still memory to use (#675); the number of browsers follows the free memory as a video renders. The export window no longer asks for a render concurrency: Studio always picks it. `openfilm film render --workers` stays.
+
+- Own models: a model on this computer or your local network (Ollama, LM Studio, vLLM, llama.cpp) needs no key, and one on your local network can be reached over http://. The form offers the model services running on this computer and the models at such an address, saying which cannot read pictures (#674).
+
+- Menus, popovers, the chat's @ list and the project sidebar's preview stay open when another app takes the focus, so a screenshot tool that does (WeChat's) can picture them. A click into the stage, the Browser or another OpenFilm window still closes them.
+
+- On Apple silicon, supported H.264 and HEVC exports now use Metal to combine footage, CSS titles and WebVTT captions, including word highlights. The renderer reuses a title while it stands still and starts its animation on the film clock so parallel exports agree on the first frame.
+
+  Overlapping captions keep their stacking order when seeking backward. Exports also preserve caption fades and keep captions behind footage that covers them.
+
+- A window that shows nothing comes back by itself (#676). On Windows a page raised, or changing its conversation, is given a new surface to draw into each time, as it was not when its picture seemed fine and the window stayed black. A page that stops answering while it is shown has its renderer restarted after 10 more seconds (once in five minutes), and one that shows nothing and runs nothing it is asked is restarted rather than only loaded again in the process it hangs in. View › Reload (Ctrl+Shift+R, Cmd on a Mac) is in every build now and works on a page that hangs. The log's page lines say when.
+
+- The app and its agents use a patched semver, which a crafted version range can no longer stall.
+
 ## 0.5.7
 
 ### Patch Changes

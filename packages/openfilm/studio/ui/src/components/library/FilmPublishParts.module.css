@@ -1,5 +1,6 @@
-/* The parts of the publish page that have a life of their own: its cover (FilmCoverPicker), its chapters in 更多 and
-   in their window (FilmChapters), its 说明 and the article it goes with (FilmReadmeEditor, PostLinkCard).
+/* The parts of the publish page that have a life of their own: its cover (FilmCoverPicker, and a frame of the film picked
+   for it in a window), its chapters in 更多 and in their window (FilmChapters), its 说明 and the article it goes with
+   (FilmReadmeEditor, PostLinkCard).
    Fields are drawn as the page's own (--bg-app, a faint line, the accent when written in); choices as the app's menus. */
 
 .spin { animation: spin 1s linear infinite; }
@@ -40,6 +41,22 @@
 .coverUpload { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; font-weight: 500; transition: border-color .12s ease; }
 .coverUpload:hover:not(:disabled) { border-color: var(--text-faint); }
 .coverUpload:disabled { opacity: .5; }
+.coverButtons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- a frame of the film picked as its cover, in its window (FilmCoverPicker CoverFrameDialog): the film at the
+   moment, whole in a 16:9 place, and under it a strip of its frames with a white line at the moment, dragged along */
+.frameShow { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #000; }
+.frameShow img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.frameNone { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 24px; color: rgb(255 255 255 / .72); font-size: 12.5px; line-height: 1.5; text-align: center; }
+.frameTrack { position: relative; margin-top: 14px; padding: 5px 0; cursor: pointer; touch-action: none; outline: none; }
+.frameTrack[data-dragging] { cursor: grabbing; }
+.frameStrip { display: flex; gap: 1px; height: 48px; overflow: hidden; border-radius: 8px; background: var(--bg-field); transition: box-shadow .12s ease; }
+.frameTrack:focus-visible .frameStrip { box-shadow: 0 0 0 2px var(--accent); }
+.frameStrip > span { flex: 1; min-width: 0; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.frameStrip img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.frameHead { position: absolute; top: 0; bottom: 0; z-index: 1; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .45), 0 2px 6px rgb(0 0 0 / .4); pointer-events: none; }
+.frameTime { margin: 8px 0 0; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.frameWarn { color: var(--warn, #ff8a4c); font-size: 12.5px; line-height: 1.5; }
 
 /* ---- its chapters in the row of 更多 named 章节: how many and 编辑, the film's length in them, the first few */
 .chaptersLine { display: flex; flex-direction: column; gap: 8px; padding-top: 7px; }

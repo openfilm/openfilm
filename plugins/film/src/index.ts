@@ -25,6 +25,7 @@ import { FilmDeveloperSettings, FilmSettings } from './player/settings-rows.tsx'
 import { gradeFilter, type Grade } from './lib/grade.ts';
 import { FILM } from './lib/film-links.ts';
 import { readLastSubtitleStyle } from './lib/subtitles.ts';
+import { filmThumb } from './lib/covers.ts';
 
 /* the film library's own words (i18n/), said as `plugin.film.…` */
 addPluginWords('film', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
@@ -167,7 +168,7 @@ export function filmOf(projectId: string): {
  * A project made a film of the Community (studio/parts `community.film`), by the film library's routes: what of it
  * would go, its render made (the export queue asked until it is done; a render stopped, by the queue or by its signal,
  * rejects with code `stopped`),
- * what the Community plays cut from it ahead, and it shared.
+ * what the Community plays cut from it ahead, a moment of it drawn, and it shared.
  */
 const communityFilm: Parts['community.film'] = {
   read: (projectId) => film().get(`${p(projectId)}/community`),
@@ -201,6 +202,9 @@ const communityFilm: Parts['community.film'] = {
      OpenFilm exported of the project) */
   use: async (projectId, from) => { await film().post(`${p(projectId)}/community/render/use`, { export: from.export }); },
   prepare: (projectId) => film().post(`${p(projectId)}/community/playback`),
+  /* a moment of it drawn as the strip a cover's moment is picked from in the editor draws it: a frame picked for its
+     cover on the publish page, with or without its render */
+  frame: (projectId, ms, w) => filmThumb(projectId, ms, Math.round(w)),
   same: (projectId, parts) => film().get<{ same: boolean }>(`${p(projectId)}/community/same?parts=${encodeURIComponent(parts.join(','))}`).then((r) => r.same),
   share: (projectId, request) => film().post(`${p(projectId)}/community/share`, request),
   edit: (request) => film().post('community/edit', request),

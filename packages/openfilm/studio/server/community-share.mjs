@@ -1036,21 +1036,43 @@ function readRequest(/** @type {unknown} */ raw) {
    waking) costs a pause, not the share */
 const PUT_WAITS = [1000, 2000, 4000, 8000, 16000];
 
+/**
+ * What one try of an upload sends, each piece told to `sent` as it goes (and to `touch`: still moving). `drop()`, the try
+ * having failed: what it told is taken back, and nothing more of it is read or told. Node's fetch goes on reading a body
+ * it gave up on (its connection cut, or answered before it was sent) to its end: told, a file cut off half way counted
+ * as sent whole, and again as its next try sent it (River, 2026-12-18: "335 MB / 190 MB" at 100% publishing a film).
+ * @param {ReadableStream<Uint8Array>} source @param {(n: number) => void} sent @param {() => void} [touch]
+ */
+export function countedBody(source, sent, touch = () => {}) {
+  let told = 0;
+  let live = true;
+  const body = source.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      /* a try given up: its file is read no further, so nothing more of it goes out either */
+      if (!live) { controller.error(new Error('This try of the upload was given up.')); return; }
+      touch();
+      told += chunk.byteLength;
+      sent(chunk.byteLength);
+      controller.enqueue(chunk);
+    },
+  }));
+  return { body, drop() { if (!live) return; live = false; sent(-told); told = 0; } };
+}
+
 /** One file to the address the service gave for it: streamed, cut when it stops moving, tried again after each of PUT_WAITS. */
 export async function put(/** @type {{ url: string, headers: Record<string, string> }} */ to, /** @type {{ abs?: string, bytes?: Uint8Array }} */ file, /** @type {typeof fetch} */ get, /** @type {(n: number) => void} */ sent) {
   for (let attempt = 0; ; attempt += 1) {
     const idle = idleSignal(new AbortController().signal);
-    let moved = 0;
+    const source = file.abs ? /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(file.abs))) : new Blob([new Uint8Array(/** @type {Uint8Array} */ (file.bytes))]).stream();
+    const counted = countedBody(source, sent, idle.touch);
     try {
-      const source = file.abs ? /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(file.abs))) : new Blob([new Uint8Array(/** @type {Uint8Array} */ (file.bytes))]).stream();
-      const body = source.pipeThrough(new TransformStream({ transform(chunk, controller) { idle.touch(); moved += chunk.byteLength; sent(chunk.byteLength); controller.enqueue(chunk); } }));
-      const res = await get(to.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: to.headers, body, signal: idle.signal, duplex: 'half' }));
+      const res = await get(to.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: to.headers, body: counted.body, signal: idle.signal, duplex: 'half' }));
       await res.body?.cancel();
       if (!res.ok) throw new Error(`The upload answered ${res.status}.`);
       return;
     } catch (e) {
       /* what this try counted as sent was not: the next try counts it again */
-      sent(-moved);
+      counted.drop();
       if (isCancelled(e)) throw e;
       if (attempt >= PUT_WAITS.length) throw new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' });
       await new Promise((r) => setTimeout(r, PUT_WAITS[attempt]));
@@ -1303,6 +1325,11 @@ export async function startCodeShare(raw, { fetch: get = fetch } = {}) {
   return { job: id };
 }
 
+/** Whether an error is the disk being full, in the system's words or a program's (ffmpeg's), on a Mac, Linux or Windows,
+ *  as the film library's render-retry.mjs reads it. @param {unknown} e */
+const diskFull = (e) => /** @type {{ code?: unknown }} */ (e)?.code === 'ENOSPC'
+  || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(e instanceof Error ? e.message : String(e));
+
 /** A job that failed, saying why. @param {ShareJob} job @param {unknown} e */
 export function failed(job, e) {
   /* cancelled by the person: its work stopping is not a failure */
@@ -1312,9 +1339,15 @@ export function failed(job, e) {
   /* begun again by the person (shareAgain), not by itself when Studio starts; one Studio cut off as it stopped is */
   const id = idOf(job);
   if (id && !holding) forgetShare(id, { asked: true });
+  /* what else of it was on its way stops (the files sent beside the one that failed): left going, it would share the
+     connection with the same share begun again (继续发布) */
+  if (id) stops.get(id)?.abort();
   job.error = e instanceof Error ? e.message : String(e);
   const extra = e instanceof HttpError ? /** @type {Record<string, unknown> | undefined} */ (e.extra) : undefined;
   if (typeof extra?.code === 'string') job.code = extra.code;
+  /* a full disk as anything on its way said it (ffmpeg cutting a film for streaming, a file written to be sent): the
+     person's to mend, said in their language by its code */
+  else if (diskFull(e)) job.code = 'disk-full';
   if (typeof extra?.item === 'string') job.item = extra.item;
   if (typeof extra?.detail === 'string') job.detail = extra.detail;
   if (extra?.submission && typeof extra.submission === 'object') job.submission = /** @type {Submission} */ (extra.submission);

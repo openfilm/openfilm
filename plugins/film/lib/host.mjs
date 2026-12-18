@@ -17,7 +17,7 @@ import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
 import { serveVision } from 'openfilm/kernel/vision-assets';
 
-export { closeBrowsers, drawingOf, drawsTiles, firstWay, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, WINDOWS_WAYS } from 'openfilm/browser';
+export { closeBrowsers, drawingOf, drawsTiles, firstWay, graphicsStuck, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, WINDOWS_WAYS } from 'openfilm/browser';
 export { listenLocal } from 'openfilm/kernel/listen-local';
 
 // Media seeks that land inside the frame they name. A plain `video.currentTime = t` at a frame boundary otherwise
@@ -592,19 +592,32 @@ export class PageFrameError extends FrameError {
 }
 /** A film whose video frames this browser never showed, drawn again in browsers that show video another way. */
 export class VideoNotShown extends FrameError {}
+/**
+ * A page that never said which chip draws it (FilmPage.gpu): its browser's graphics stopped answering, the GPU process
+ * or its driver (#705: an export with face retouching sat at 20% of its preparation for ever). Its browser is no use:
+ * the film is drawn again in new ones, another way where there is one (`another`: browser.mjs graphicsStuck).
+ */
+export class GraphicsStuck extends FrameError {
+  code = 'EXPORT_GRAPHICS_STUCK';
+  /** whether the browsers opened from now on draw another way */
+  another = false;
+}
+/** How long a page has to say which chip draws it: as long as `firstWay` gives a new browser (browser.mjs). */
+const GPU_ANSWER_MS = 30_000;
 /** How many exact frames of video may go unseen, none seen yet, before the browser counts as showing no video. */
 const UNSEEN_VIDEO = 3;
 /** And with no other way to show video: how many before the film fails, rather than be drawn black. */
 const NEVER_SHOWN = 12;
 
 /**
- * `work`, or a FrameError saying `why` once `ms` pass. The limit is kept here, not in the page: a page whose code
- * never yields (a loop that never ends) never runs its own timers either.
- * @template T @param {Promise<T>} work @param {number} ms @param {string} why @returns {Promise<T>}
+ * `work`, or a FrameError (a `Kind` of one) saying `why` once `ms` pass. The limit is kept here, not in the page: a
+ * page whose code never yields (a loop that never ends) never runs its own timers either.
+ * @template T @param {Promise<T>} work @param {number} ms @param {string} why @param {typeof FrameError} [Kind]
+ * @returns {Promise<T>}
  */
-function inTime(work, ms, why) {
+function inTime(work, ms, why, Kind = FrameError) {
   let timer;
-  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new FrameError(why)), ms); });
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Kind(why)), ms); });
   /* given up on, it may still fail later: heard, so it cannot end the process */
   work.catch(() => {});
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
@@ -1200,8 +1213,14 @@ export class FilmPage {
     await this.cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: clear ? 0 : 1 } });
   }
 
-  async gpu() {
-    return this.page.evaluate(readRenderer);
+  /**
+   * The chip that draws the page, as its driver names it. A page that cannot say in `ms` has graphics that stopped
+   * answering, its main thread waiting on them: a GraphicsStuck, not an answer waited for for ever.
+   * @param {{ ms?: number }} [opts]
+   */
+  async gpu({ ms = GPU_ANSWER_MS } = {}) {
+    return inTime(this.page.evaluate(readRenderer), ms,
+      `the browser drawing the film did not say which graphics chip draws it in ${ms / 1000} s: its graphics stopped answering`, GraphicsStuck);
   }
 
   async close() { await this.context.close(); }

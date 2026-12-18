@@ -32,10 +32,14 @@ export interface PageFrameFailure { clip: string; source: string; time: number }
 export declare class PageFrameError extends FrameError { localVideoTimedOut: boolean; pageFrameFailure?: PageFrameFailure }
 /** A film whose video frames this browser never showed, drawn again in browsers that show video another way. */
 export declare class VideoNotShown extends FrameError {}
+/** A page that never said which chip draws it: its browser's graphics stopped answering. `another`: browsers opened from now on draw another way. */
+export declare class GraphicsStuck extends FrameError { code: 'EXPORT_GRAPHICS_STUCK'; another: boolean }
 export declare class PagePlanningTimeout extends FrameError {}
 export declare function watchPagePlanning<T>(page: Page, work: Promise<T>, ms?: number): Promise<T>;
 /** A film's video frames were never seen: on Windows, browsers opened from now on show video another way. Whether they will. */
 export declare function videoNotShown(): Promise<boolean>;
+/** A page's graphics stopped answering: on Windows and Linux, browsers opened from now on draw another way. Whether they will. */
+export declare function graphicsStuck(drawing?: string[]): Promise<boolean>;
 /** A page's facts once ready: its length (null: it has no end), and its viewport (its own size, or 1920 × 1080 when it says none). */
 /** `sized`: the page sets its own width and height (without, it is laid out at its clip's size or the stage's). */
 export interface FilmMeta { duration: number | null; width: number; height: number; sized: boolean; sounds: FilmSound[] }
@@ -62,6 +66,8 @@ export declare class FilmPage {
   capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number }): Promise<Buffer>;
   /** What the page leaves unpainted from now on: clear (a capture keeps it transparent), else black. */
   ground(clear: boolean): Promise<void>;
+  /** The chip that draws the page, as its driver names it; GraphicsStuck when the page cannot say in `ms` (30 s). */
+  gpu(opts?: { ms?: number }): Promise<string>;
   close(): Promise<void>;
 }
 /** Serves one request for the files of `root` at `path`; false when the path leaves the folder. */

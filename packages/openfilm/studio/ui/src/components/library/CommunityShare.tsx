@@ -41,7 +41,7 @@ export const PROBLEM: Record<ShareProblem, string> = {
   'not-media': 'shareProblemNotMedia', nested: 'shareProblemNested', format: 'shareProblemFormat', 'too-big': 'shareProblemTooBig', 'too-long': 'shareProblemTooLong', codec: 'shareProblemCodec', 'too-large': 'shareProblemTooLarge',
 };
 /** The refusals the editor says in its own words; any other is said as the service said it. */
-const REFUSALS = new Set(['sign-in', 'network', 'name_taken', 'profile_required', 'not_yours', 'in_progress', 'rate_limited', 'not_configured', 'too-long', 'too-big', 'format', 'codec', 'too-large', 'not-media']);
+const REFUSALS = new Set(['sign-in', 'network', 'disk-full', 'name_taken', 'profile_required', 'not_yours', 'in_progress', 'rate_limited', 'not_configured', 'too-long', 'too-big', 'format', 'codec', 'too-large', 'not-media']);
 
 /** What went wrong, in the editor's words when it knows the code, else as it was said. */
 export function useSaid() {
@@ -296,8 +296,21 @@ export { FILM_KINDS } from '@/lib/film-kinds';
 export const FILM_PROBLEM: Record<string, string> = {
   'no-film': 'shareFilmProblem_no_film', 'no-length': 'shareFilmProblem_no_length', 'too-big': 'shareFilmProblem_too_big', 'render-long': 'shareFilmProblem_render_long', 'too-many': 'shareFilmProblem_too_many', secret: 'shareFilmProblem_secret', poster: 'shareFilmProblem_poster',
   'left-empty': 'shareFilmProblem_left_empty', 'left-name': 'shareFilmProblem_left_name', 'left-too-big': 'shareFilmProblem_left_too_big',
-  unreadable: 'shareFilmProblem_unreadable', 'render-name': 'shareFilmProblem_render_name', 'remix-missing': 'shareFilmProblem_remix_missing', 'remix-page': 'shareFilmProblem_remix_page',
+  unreadable: 'shareFilmProblem_unreadable', 'render-name': 'shareFilmProblem_render_name', 'render-memory': 'shareFilmProblem_render_memory', 'render-graphics': 'shareFilmProblem_render_graphics', 'remix-missing': 'shareFilmProblem_remix_missing', 'remix-page': 'shareFilmProblem_remix_page',
 };
+
+/**
+ * What went wrong sharing a film, wherever it is said (its publish page, the card of a share going on behind): a problem
+ * in the editor's words, the file it names whole (a render's name is the project's, often with spaces) and more of why
+ * put in; else as useSaid says it.
+ */
+export function useFilmSaid() {
+  const t = useT();
+  const plain = useSaid();
+  return (code: string | null | undefined, message: string, item = '', detail = '') => (code && FILM_PROBLEM[code]
+    ? t(`assetDrawer.${FILM_PROBLEM[code]}`).replace('{file}', () => item || message).replace('{detail}', () => detail).trim()
+    : plain(code, message));
+}
 
 const STATE_TONE: Record<SubmissionState, string> = {
   uploading: 'bg-[var(--bg-field)] text-[var(--text-muted)]',

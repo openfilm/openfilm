@@ -499,10 +499,11 @@
               }
             },
             {
-              "id": "alibaba/wan-3.0-prime",
-              "name": "Wan 3.0 Prime",
+              "id": "alibaba/happywan",
+              "name": "HappyWan",
               "spec": {
                 "ratios": [
+                  "21:9",
                   "16:9",
                   "4:3",
                   "1:1",
@@ -511,9 +512,9 @@
                 ],
                 "seconds": [
                   2,
-                  30
+                  45
                 ],
-                "refs": 10,
+                "refs": 50,
                 "frames": true,
                 "sizes": [
                   "480p",
@@ -524,6 +525,7 @@
               },
               "linkedSpec": {
                 "ratios": [
+                  "21:9",
                   "16:9",
                   "4:3",
                   "1:1",
@@ -532,12 +534,12 @@
                 ],
                 "seconds": [
                   2,
-                  30
+                  45
                 ],
-                "refs": 10,
+                "refs": 50,
                 "frames": true,
-                "voice": 5,
-                "clip": 5,
+                "voice": 10,
+                "clip": 10,
                 "sizes": [
                   "480p",
                   "720p",
@@ -734,6 +736,52 @@
                   "720p",
                   "1080p",
                   "4K"
+                ],
+                "defaultResolution": "720p"
+              }
+            },
+            {
+              "id": "meta/muse-video-2",
+              "name": "Muse Video 2",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "4:3",
+                  "3:4",
+                  "1:1",
+                  "21:9"
+                ],
+                "seconds": [
+                  4,
+                  30
+                ],
+                "refs": 20,
+                "frames": false,
+                "sizes": [
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "4:3",
+                  "3:4",
+                  "1:1",
+                  "21:9"
+                ],
+                "seconds": [
+                  4,
+                  30
+                ],
+                "refs": 20,
+                "frames": false,
+                "voice": 5,
+                "clip": 5,
+                "sizes": [
+                  "720p"
                 ],
                 "defaultResolution": "720p"
               }

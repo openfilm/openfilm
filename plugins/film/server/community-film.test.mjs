@@ -330,6 +330,35 @@ test('what stands in the way of sharing a film: none to share, or a key left in 
   assert.deepEqual(cloud.calls, []);
 });
 
+test('a film with markers is shared with them, in its edit; a file of Studio\'s that the film reads and no plugin shares stays in the project, never a name the Community does not take', async (t) => {
+  const markers = JSON.stringify([{ id: 'm1', t: 0.5, name: 'Rain', color: 'blue' }]);
+  const { root } = project(t, { more: { '.openfilm/markers.json': markers } });
+  const said = await filmShareable(root);
+  assert.equal(said.problem, undefined);
+  assert.deepEqual(said.left.map((f) => f.path), ['assets/empty.txt'], 'only the empty file this project always has');
+  assert.ok((await filmParts(root)).parts.edit.some((f) => f.name === '.openfilm/markers.json'));
+  const seen = {};
+  const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: sharing(seen).get })).job);
+  assert.equal(ended.state, 'done');
+  assert.deepEqual(seen.asked.files.find((f) => f.path === '.openfilm/markers.json'), { path: '.openfilm/markers.json', bytes: Buffer.byteLength(markers), sha256: sha(markers) });
+  /* a film library that does not share them (0.5.7's) reads them with the film all the same (closure.mjs
+     STUDIO_STATE): they stay here, Studio's own, as its history does */
+  const plugins = mkdtempSync(join(tmpdir(), 'of-plugins-'));
+  const manifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8'));
+  manifest.extensions['dev.openfilm'].shares = ['.openfilm/settings.json', '.openfilm/subtitles.json'];
+  mkdirSync(join(plugins, 'film'));
+  writeFileSync(join(plugins, 'film', 'plugin.json'), JSON.stringify(manifest));
+  const before = process.env.OPENFILM_PLUGINS;
+  process.env.OPENFILM_PLUGINS = plugins;
+  t.after(() => {
+    if (before === undefined) delete process.env.OPENFILM_PLUGINS; else process.env.OPENFILM_PLUGINS = before;
+    rmSync(plugins, { recursive: true, force: true });
+  });
+  const older = await filmParts(root);
+  assert.deepEqual(older.left.map((f) => f.path), ['assets/empty.txt']);
+  assert.ok(!older.parts.edit.some((f) => f.name === '.openfilm/markers.json'));
+});
+
 test('sharing a film: only the parts chosen go, each file by its path, size and SHA-256, with the poster; then it is handed over', async (t) => {
   const { root, files } = project(t);
   const seen = {};
@@ -629,6 +658,16 @@ test('a listed film is fetched into a folder named after it, every file checked 
   assert.equal(await fetchHostedProject({ owner: 'mika', name: 'rain-night', manifest: null }, { library: lib, fetch: hosting({ title: '雨夜', files }) }), join(lib, '雨夜 2'));
 });
 
+test('a file of Studio\'s that no plugin here shares is left out of a listed film, not the film: a later OpenFilm may share more of that folder', async (t) => {
+  const lib = library(t);
+  const more = { ...FILM, '.openfilm/later.json': Buffer.from('{"a":1}'), '.openfilm/history/1.json': Buffer.from('{"b":2}'), '.film/later.json': Buffer.from('{"c":3}') };
+  const files = listed(more);
+  /* the digest is the whole list's, as the Community lists it */
+  const folder = await fetchHostedProject({ owner: 'mika', name: 'rain-night', manifest: manifestOf(files) }, { library: lib, fetch: hosting({ title: '雨夜', files }, more) });
+  for (const path of Object.keys(FILM)) assert.ok(existsSync(join(folder, ...path.split('/'))), path);
+  for (const path of ['.openfilm/later.json', '.openfilm/history/1.json']) assert.ok(!existsSync(join(folder, ...path.split('/'))), path);
+});
+
 test('a film that is not the one listed, or not whole, is not kept: nothing is left behind', async (t) => {
   const lib = library(t);
   const files = listed();
@@ -642,9 +681,9 @@ test('a film that is not the one listed, or not whole, is not kept: nothing is l
   /* a file's bytes are not the ones listed: longer, or other */
   await failing({ title: 'x', files }, { ...FILM, 'film.html': Buffer.from('<film>changed and longer</film>') }, /not what the Community lists/);
   await failing({ title: 'x', files }, { ...FILM, 'film.html': Buffer.from('<film>x</film>') }, /not what the Community lists/);
-  /* paths that leave the folder, or name what is Studio's own */
+  /* paths that leave the folder, or name a tool's own */
   const escaping = (path) => [...files.slice(0, 2), { ...files[2], path }];
-  for (const path of ['../outside.txt', '.openfilm/history/1.json', '.git/config', 'a/../../b']) {
+  for (const path of ['../outside.txt', '.git/config', 'a/../../b', 'node_modules/x.js']) {
     await assert.rejects(fetchHostedProject({ ...film, manifest: null }, { library: lib, fetch: hosting({ title: 'x', files: escaping(path) }) }), /not a film/, path);
   }
   await failing({ title: 'x', files: files.slice(1) }, FILM, (e) => e.code === 'not-a-project');

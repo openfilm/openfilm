@@ -8,7 +8,7 @@ import { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drawingOf, drawsTiles, FilmPage, firstWay, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
+import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
 import { locate, open } from './shared.mjs';
 
 test('a render worker revalidates the D3D11 adapter and only shares a fresh successful Studio check', async () => {
@@ -519,6 +519,73 @@ test('Windows: a film whose video was never seen, though its check passed, moves
   const none = firstWay(WINDOWS_WAYS, { renderer: async () => 'none', presents: async () => true, tiles: async () => true });
   assert.deepEqual((await none(open)).angle, []);
   assert.equal(await none.videoNotShown(), false);
+});
+
+test('Windows: a page whose graphics stopped answering moves every later browser past its way, each one in turn, to the CPU at last (#705)', async () => {
+  const d3d11 = ['--use-angle=d3d11', '--force_high_performance_gpu'];
+  const d3d11Decoded = [...d3d11, '--disable-accelerated-video-decode'];
+  const vulkan = ['--use-angle=vulkan'];
+  const vulkanDecoded = [...vulkan, '--disable-accelerated-video-decode'];
+  const opened = /** @type {string[][]} */ ([]);
+  const open = async (/** @type {string[]} */ angle) => { opened.push(angle); return /** @type {any} */ ({ angle, close: async () => {} }); };
+  const renderer = async (/** @type {any} */ b) => (b.angle[0] === '--use-angle=d3d11'
+    ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1) Direct3D11 vs_5_0 ps_5_0, D3D11)'
+    : 'ANGLE (NVIDIA, Vulkan 1.3.277 (NVIDIA GeForce RTX 4050 Laptop GPU (0x000028A1)), NVIDIA)');
+  const pick = firstWay(WINDOWS_WAYS, { renderer, presents: async () => true, tiles: async () => true });
+  assert.equal(await pick.graphicsStuck(), false, 'nothing chosen yet');
+  assert.deepEqual((await pick(open)).angle, d3d11);
+  /* first the same backend with its videos decoded on the CPU, and stuck there too (unlike a video never shown), the
+     next backend, the same way */
+  for (const next of [d3d11Decoded, vulkan, vulkanDecoded]) {
+    assert.equal(await pick.graphicsStuck(), true);
+    assert.deepEqual((await pick(open)).angle, next);
+    assert.deepEqual((await pick(open)).angle, next, 'every later browser');
+  }
+  /* then the default, drawn without a GPU, which has nowhere further to go */
+  assert.equal(await pick.graphicsStuck(), true);
+  assert.deepEqual((await pick(open)).angle, []);
+  assert.equal(await pick.graphicsStuck(), false);
+  assert.deepEqual(opened, [d3d11, d3d11Decoded, d3d11Decoded, vulkan, vulkan, vulkanDecoded, vulkanDecoded, []]);
+
+  /* a page of a browser opened a way already left (another render's, stuck at the same time) moves them no further,
+     before the next way is opened or after; one of the way taken (its browser's switches, more than the way's) does */
+  const shared = firstWay(WINDOWS_WAYS, { renderer, presents: async () => true, tiles: async () => true });
+  assert.deepEqual((await shared(open)).angle, d3d11);
+  assert.equal(await shared.graphicsStuck(d3d11), true);
+  assert.equal(await shared.graphicsStuck(d3d11), true, 'moved already');
+  assert.deepEqual((await shared(open)).angle, d3d11Decoded);
+  assert.equal(await shared.graphicsStuck(d3d11), true, 'moved already');
+  assert.deepEqual((await shared(open)).angle, d3d11Decoded);
+  assert.equal(await shared.graphicsStuck(['--enable-gpu-rasterization', '--disable-skia-graphite', ...d3d11Decoded]), true);
+  assert.deepEqual((await shared(open)).angle, vulkan);
+});
+
+test('a page that cannot say which chip draws it in time has its graphics stuck, and is not waited on for ever (#705)', { timeout: 60_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-graphics-stuck-'));
+  writeFileSync(join(root, 'index.html'), '<script>window.film={duration:2,frame(){}}</script>');
+  const site = await serve(root);
+  let browser;
+  try {
+    browser = await launch();
+    const film = await FilmPage.open(browser, site.url, 'index.html');
+    assert.match(await film.gpu(), /\S/, 'a page that answers says its chip');
+    /* its main thread held (as a graphics process that no longer answers holds it, every WebGL context it asks for
+       waiting on it), for longer than it is given */
+    await film.page.evaluate(() => { setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end); }, 0); });
+    const asked = Date.now();
+    await assert.rejects(film.gpu({ ms: 500 }), (error) => {
+      assert.ok(error instanceof GraphicsStuck, String(error));
+      assert.equal(error.code, 'EXPORT_GRAPHICS_STUCK');
+      assert.match(error.message, /did not say which graphics chip draws it in 0\.5 s/);
+      return true;
+    });
+    assert.ok(Date.now() - asked < 2500, 'given up on in its time, not when the page answers again');
+    await film.close();
+  } finally {
+    await browser?.close();
+    await site.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('Linux: Vulkan when its renderer is a GPU and shows videos, read once; else Vulkan decoding on the CPU; else the default, never Direct3D (#458)', async () => {

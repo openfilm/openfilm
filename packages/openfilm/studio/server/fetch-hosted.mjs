@@ -66,10 +66,19 @@ function filmPath(/** @type {unknown} */ path) {
   if (typeof path !== 'string' || !path || path.length > 400) return false;
   const parts = path.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || /[\\:*?"<>|\u0000-\u001f]/.test(part) || /[. ]$/.test(part))) return false;
-  if (parts[0] === '.git' || parts.includes('node_modules')) return false;
-  /* Studio's folder: only what a plugin shares of it (projectShares; a film shared before it was `.openfilm` has it in `.film`) */
+  return parts[0] !== '.git' && !parts.includes('node_modules');
+}
+
+/**
+ * Whether a file of a film is one this OpenFilm takes: of Studio's folder, only what an installed plugin shares
+ * (projectShares; a film shared before it was `.openfilm` has it in `.film`). One it does not take is left out, not the
+ * film: a later OpenFilm may share more of that folder (the film's markers), and a film shared from it still opens here.
+ */
+function takes(/** @type {string} */ path) {
+  const top = path.slice(0, path.indexOf('/') + 1);
+  if (top !== `${PROJECT_DIR}/` && top !== '.film/') return true;
   const kept = path.replace(/^\.film\//, `${PROJECT_DIR}/`);
-  return parts[0] === PROJECT_DIR || parts[0] === '.film' ? projectShares().some((pattern) => namesPath(pattern, kept)) : true;
+  return projectShares().some((pattern) => namesPath(pattern, kept));
 }
 
 /** The digest of a film's files as the Community's index carries it: of `[path, size, sha256]`, in the order of the paths. */
@@ -112,7 +121,7 @@ async function listHosted(film, { signal, fetch: get = serviceFetch } = {}) {
     throw new FetchError('OpenFilm\'s service could not be reached. Check your connection and try again.', 502, 'network');
   }
   /** @type {{ path: string, bytes: number, sha256: string, url: string }[]} */
-  const files = Array.isArray(listed?.files) ? listed.files : [];
+  let files = Array.isArray(listed?.files) ? listed.files : [];
   const well = files.length > 0 && files.length <= MAX_FILES && files.every((f) => filmPath(f?.path) && Number.isSafeInteger(f.bytes) && f.bytes > 0 && SHA256.test(String(f.sha256)) && /^https?:\/\//.test(String(f.url)))
     && new Set(files.map((f) => f.path.normalize('NFC').toLowerCase())).size === files.length;
   if (!well) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
@@ -122,6 +131,8 @@ async function listHosted(film, { signal, fetch: get = serviceFetch } = {}) {
   if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm project.', 422, 'not-a-project');
   /* the files the Community's maintainers reviewed, and no others */
   if (film.manifest && manifestOf(files) !== film.manifest) throw new FetchError('This film is not the one the Community lists. It was not opened.', 502, 'failed');
+  /* what the digest covers is the whole list; what is fetched, the files this OpenFilm takes */
+  files = files.filter((f) => takes(f.path));
   /* its render is not fetched: the film plays and renders again in the project, and it is up to a gigabyte more to wait
      for (unless the film plays that file itself: fetchHostedProject) */
   const named = typeof listed.render === 'string' && /^[^/]+\.(mp4|webm|mov|m4v)$/i.test(listed.render) ? listed.render : null;

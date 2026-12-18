@@ -22,7 +22,7 @@ import { HttpError } from 'openfilm/kernel/server/http';
 import { inside } from 'openfilm/kernel/server/files';
 import { forgetIndex } from 'openfilm/kernel/server/examples';
 import {
-  LANGUAGES, MIB, README, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, isCancelled, jobDone, newJob, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, unlessCancelled, wrong,
+  LANGUAGES, MIB, README, PICTURE_MAX_BYTES, SLUG, accountKey, ask, countedBody, failed, goOn, isCancelled, jobDone, newJob, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, unlessCancelled, wrong,
 } from 'openfilm/kernel/server/community-share';
 
 /** @typedef {import('openfilm/kernel/server/community-share').Submission} Submission @typedef {import('openfilm/kernel/server/community-share').ShareJob} ShareJob @typedef {import('openfilm/kernel/server/community-share').Options} Options */
@@ -319,9 +319,11 @@ export function readmePictures(text) {
  * Community plays, and what the film library shares of Studio's folder; so are the licences, credits and notices at its
  * top and in each folder that holds a file of its edit or above one, and those folders' READMEs (the fonts' OFL.txt
  * beside them, the LICENSE of code it plays), which go wherever what they speak for goes; what another plugin shares of that folder and
- * the files that names (project-folder.mjs sharedParts) are that plugin's part; the rest is other media. `left`: what
- * cannot go and why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one
- * file may be), with the part it would have gone in (one the film plays stops it being shared: filmShareable).
+ * the files that names (project-folder.mjs sharedParts) are that plugin's part; the rest is other media. A file of
+ * Studio's folder that no plugin shares stays here, as its history does, even one the film reads (its markers, before
+ * the film library shared them): it is Studio's own, not a file with a bad name. `left`: what cannot go and why
+ * (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one file may be), with
+ * the part it would have gone in (one the film plays stops it being shared: filmShareable).
  * @param {string} root @returns {Promise<FilmParts>}
  */
 export async function filmParts(root) {
@@ -361,7 +363,8 @@ export async function filmParts(root) {
   /** @type {Map<string, string | null>} path → its part, or null when it is not shared */
   const partOf = new Map(files.map((file) => {
     const plugin = theirs.get(file.name);
-    return [file.name, file.name === 'film.html' || played.has(file.name) || described.has(file.name) || ownState.has(file.name) || isRender(file.name) ? 'edit'
+    return [file.name, file.name.startsWith('.openfilm/') && !shared.has(file.name) ? null
+      : file.name === 'film.html' || played.has(file.name) || described.has(file.name) || ownState.has(file.name) || isRender(file.name) ? 'edit'
       : plugin && out.parts[plugin] ? plugin
         : file.name.startsWith('.openfilm/') ? null : 'media'];
   }));
@@ -679,17 +682,16 @@ async function sendWords(job, { key, name, words, picture, send, signal }) {
 async function putPart(part, abs, start, get, sent) {
   const length = Number(part.headers['content-length']);
   for (let attempt = 0; ; attempt += 1) {
-    let moved = 0;
+    const counted = countedBody(/** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(abs, { start, end: start + length - 1 }))), sent);
     try {
-      const source = /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(abs, { start, end: start + length - 1 })));
-      const body = source.pipeThrough(new TransformStream({ transform(chunk, controller) { moved += chunk.byteLength; sent(chunk.byteLength); controller.enqueue(chunk); } }));
-      const res = await get(part.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: part.headers, body, duplex: 'half', signal: AbortSignal.timeout(20 * 60_000) }));
+      const res = await get(part.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: part.headers, body: counted.body, duplex: 'half', signal: AbortSignal.timeout(20 * 60_000) }));
       await res.body?.cancel();
       const etag = res.headers.get('etag');
       if (!res.ok || !etag) throw new Error(`The upload answered ${res.status}.`);
       return etag.replace(/"/g, '');
     } catch (e) {
-      sent(-moved);
+      /* what this try counted is taken back, and what fetch still reads of it is not counted (countedBody) */
+      counted.drop();
       if (isCancelled(e)) throw e;
       if (attempt >= PART_TRIES.length) throw new HttpError(502, 'A part of a file could not be uploaded. Check your connection and share it again.', { code: 'network' });
       await new Promise((r) => setTimeout(r, PART_TRIES[attempt]));
