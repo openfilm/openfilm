@@ -122,7 +122,7 @@ let decoded;
  */
 const decodedCodecs = () => decoded ??= tool('ffmpeg', ['-hide_banner', '-codecs'])
   .then((out) => {
-    const names = new Set(out.toString().split('\n').flatMap((line) => /^ D[.E][VASDT][.I][.L][.S] (\S+)/.exec(line)?.[1] ?? []));
+    const names = new Set(String(out).split('\n').flatMap((line) => /^ D[.E][VASDT][.I][.L][.S] (\S+)/.exec(line)?.[1] ?? []));
     return names.size ? names : null;
   })
   .catch(() => null);
