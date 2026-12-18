@@ -163,7 +163,7 @@ export const COMPOSITE_WGSL = common + composite + pack;
 export const SCALE_WGSL = common + scale + pack;
 
 // Serialized into an isolated page. The caller owns the VideoFrames, in back-to-front layer order.
-export async function createCompositor(width, height, overlays, shader, scaleShader = '', expectMasks = false) {
+export async function createCompositor(width, height, overlays, shader, scaleShader = '', expectMasks = false, batchSize = 1) {
   if (!Number.isInteger(width) || width < 4 || width % 4 || !Number.isInteger(height) || height < 2 || height % 2) {
     throw new Error('NV12 requires a multiple of four pixels per row and even height');
   }
@@ -200,18 +200,21 @@ export async function createCompositor(width, height, overlays, shader, scaleSha
   const uniform = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const bytes = width * height * 3 / 2;
   const output = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  // Submit and release external textures one frame at a time, but map
+  // adjacent NV12 frames together. No padding between frames or planes.
   const buffers = Array.from({ length: 2 }, () =>
-    device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
-  let turn = 0;
+    device.createBuffer({ size: batchSize * bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
+  let turn = 0, used = 0;
   const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
   const blank = new VideoFrame(new Uint8Array(16), { codedWidth: 2, codedHeight: 2, format: 'RGBA', timestamp: 0 });
   // Keep just the current overlay on the GPU. A page without overlays binds a one-pixel placeholder.
   const texture = device.createTexture({ size: overlays.length ? [width, height] : [1, 1], format: 'rgba8unorm',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
   const overlay = texture.createView();
-  let previous = -1;
+  // The same index in the next window can name an entirely different PNG.
+  let previous;
   await check();
-  return async function draw(layers, videoFrames, overlayIndex, pipelineRead = false, asBlob = false) {
+  return async function draw(layers, videoFrames, overlayIndex, pipelineRead = false, asBlob = false, flush = true) {
     if (failure) throw failure;
     if (layers.length > 3 || layers.length !== videoFrames.length || layers.some(l => l.params.length !== 56)
       || !Number.isInteger(overlayIndex) || overlayIndex < -1 || overlayIndex >= overlays.length) throw new Error('Invalid GPU layer plan');
@@ -224,14 +227,14 @@ export async function createCompositor(width, height, overlays, shader, scaleSha
       p[8] === 1 && p[9] === 1 && p[10] === 0 && p[26] === 0 && p[30] === 0;
     if (!simple && !full) full = await compile(shader);
     const { pipeline, layout } = simple ? scaled : full;
-    device.pushErrorScope('validation');
-    if (overlayIndex >= 0 && previous !== overlayIndex) {
+    if (!used) device.pushErrorScope('validation');
+    if (overlayIndex >= 0 && previous !== overlays[overlayIndex]) {
       const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(overlays[overlayIndex])], { type: 'image/png' }),
         { premultiplyAlpha: 'premultiply' });
       try {
         if (image.width !== width || image.height !== height) throw new Error('Unexpected GPU overlay size');
         device.queue.copyExternalImageToTexture({ source: image }, { texture, premultipliedAlpha: true }, [width, height]);
-        previous = overlayIndex;
+        previous = overlays[overlayIndex];
       } finally { image.close(); }
     }
     info.set([width, height, layers.length, Number(overlayIndex >= 0)]);
@@ -248,12 +251,17 @@ export async function createCompositor(width, height, overlays, shader, scaleSha
     pass.setBindGroup(0, group);
     pass.dispatchWorkgroups(Math.ceil(width / 32), Math.ceil(height / 16));
     pass.end();
-    const readback = buffers[turn++ % buffers.length];
-    encoder.copyBufferToBuffer(output, 0, readback, 0, bytes);
+    const readback = buffers[turn % buffers.length];
+    encoder.copyBufferToBuffer(output, 0, readback, used, bytes);
     device.queue.submit([encoder.finish()]);
-    const pixels = Promise.all([readback.mapAsync(GPUMapMode.READ), check()]).then(() => {
+    used += bytes;
+    if (!flush && used < batchSize * bytes) return { pixels: null, scaled: !!simple };
+    const length = used;
+    used = 0;
+    turn++;
+    const pixels = Promise.all([readback.mapAsync(GPUMapMode.READ, 0, length), check()]).then(() => {
       try {
-        const range = readback.getMappedRange();
+        const range = readback.getMappedRange(0, length);
         // Blob snapshots the bytes before unmap detaches the range. Skip the intermediate copy for POSTs.
         return pipelineRead && asBlob ? new Blob([range]) : new Uint8Array(range.slice(0));
       } finally { readback.unmap(); }

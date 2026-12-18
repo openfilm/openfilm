@@ -262,6 +262,39 @@ test('moving pages over footage stop planning only after the grid is too expensi
   await assert.rejects(read(plan, 89), /page failed at 89/);
 });
 
+test('new DOM poses can rule out a grid but reuse across planning batches still counts', async () => {
+  const fps = 30, frames = 301;
+  const title = layer({ id: 'title', kind: 'page', track: 0, look: null, end: 11 });
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [title] };
+  const how = { grid: fps, least: fps, pixels: 640 * 360, workers: 3 };
+  const read = async (plan) => {
+    const calls = [];
+    const doc = { querySelector: () => null, documentElement: { outerHTML: '' } };
+    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '' }, win: { document: doc } };
+    const window = {
+      __filmEditor: { stage: { clips: () => [clip] } },
+      film: { frame(t) {
+        const f = Math.round(t * fps);
+        calls.push(f);
+        // The first five poses were already paid for in the first grid. The next
+        // batch can combine those with five more, but not six additional poses.
+        const pose = f < 240 ? f % 5 : f < 270 ? f % 10 : f;
+        doc.documentElement.outerHTML = '<b>' + pose + '</b>';
+      } },
+    };
+    const document = { querySelectorAll: () => [] };
+    const page = { evaluate: (fn, groups) => runInNewContext(`(${fn})(groups)`, { window, document, groups: structuredClone(groups) }) };
+    const states = await pageStates({ page }, 0, frames, fps, 11, plan);
+    return { states, calls, runs: composeRuns(film, states, 0, frames, fps, 11, how) };
+  };
+  const full = await read(), fast = await read({ ...how, film });
+  assert.deepEqual(fast.runs, full.runs);
+  assert.deepEqual(fast.runs[0], { a: 0, b: 270, composed: true });
+  assert.deepEqual(fast.states.slice(0, 270), full.states.slice(0, 270));
+  assert.deepEqual(fast.calls.slice(-2), [299, 300]);
+  assert.ok(fast.calls.length < full.calls.length - 15);
+});
+
 test('caption motion changes the FFmpeg overlay even while the cue markup stays the same', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-caption-motion-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -412,6 +445,16 @@ test('Main10 device surfaces are downloaded only after frame selection and befor
   const scaled = composeGraph(selectedHalf, half, { ...accelerated, size: half.stage });
   assert.deepEqual([scaled.cudaTurns, scaled.cudaScales], [30, 30]);
   assert.match(scaled.graph, /trim=start_frame=.*transpose_cuda=clock,scale_cuda=1080:1920:.*format=p016le,hwdownload,format=p016le,format=yuv420p10le,crop=1080:960:0:480,.*lut3d/);
+  const full = { ...half, fullChroma: true };
+  const reduced = composeGraph(selectedHalf, full, { ...accelerated, cudaFit: 'scale444', size: half.stage });
+  assert.deepEqual([reduced.cudaTurns, reduced.cudaScales], [30, 30]);
+  assert.match(reduced.graph, /trim=start_frame=.*scale_cuda=1920:1080:.*format=yuv444p16le,transpose_cuda=clock,hwdownload,format=yuv444p16le,crop=1080:960:0:480,.*lut3d/);
+  assert.doesNotMatch(reduced.graph, /format=yuv420p10le/);
+  for (const fallback of [{ ...options, surfaces: true }, { ...cuda, surfaces: true }, { ...options, decoding: [] }]) {
+    const graph = composeGraph(selectedHalf, full, { ...fallback, size: half.stage }).graph;
+    assert.match(graph, /scale=1080:1920:flags=bilinear,format=yuv444p16le,crop=1080:960:0:480,.*lut3d/);
+    assert.doesNotMatch(graph, /scale_cuda/);
+  }
   assert.doesNotMatch(composeGraph(selectedHalf, half, { ...accelerated, cudaFit: 'turn' }).graph, /scale_cuda/);
   for (const fallback of [options, cuda, { ...options, decoding: [], surfaces: true }, { ...options, decoding: ['-hwaccel', 'qsv'], surfaces: true }]) {
     const graph = composeGraph(plan, film, fallback);
@@ -454,6 +497,10 @@ test('Upright and inverted Main10 use display axes, exact 2:1 scaling and a post
     const scaled = draw({});
     assert.deepEqual([scaled.surfaceFrames, scaled.cudaTurns, scaled.cudaScales], [30, orientation === 'upright' ? 0 : 30, 30]);
     assert.match(scaled.graph, /trim=start_frame=.*scale_cuda=1920:1080:.*format=p016le,hwdownload,format=p016le,format=yuv420p10le,crop=1456:1080:116:0,.*in_color_matrix=bt2020.*lut3d=file=test.cube/);
+    const full = draw({ cudaFit: 'scale444' });
+    assert.match(full.graph, /scale_cuda=1920:1080:.*format=yuv444p16le,.*hwdownload,format=yuv444p16le,crop=1456:1080:116:0,.*in_color_matrix=bt2020/);
+    if (orientation === 'reversal') assert.match(full.graph, /scale_cuda=.*transpose_cuda=reversal,hwdownload/);
+    assert.doesNotMatch(draw({ cudaFit: 'scale444', scale: 0.5 }).graph, /scale_cuda|yuv444p16le/);
     assert.ok(scaled.inputs.includes('-noautorotate'));
     const ordinary = draw({ decoding: ['-hwaccel', 'd3d11va'] });
     assert.doesNotMatch(ordinary.graph, /_cuda/);

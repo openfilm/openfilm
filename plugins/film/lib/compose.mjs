@@ -24,18 +24,19 @@
 import { pageRead } from './page-read.mjs';
 import { macHeic } from 'openfilm/kernel/media-kind';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { extname, join } from 'node:path';
 import { clipFade, clipSpan, fadeGain, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { prepareWindowsFilters, rejectWindowsFilter, windowsTurnFilter } from './windows-filters.mjs';
+import { neutralDisplay, nv12Fit, residentDelivery } from './windows-resident.mjs';
 /** @typedef {import('./windows-filters.mjs').WindowsFilterMode} WindowsFilterMode */
 /** @typedef {import('./windows-filters.mjs').Turn} Turn */
 import { watchPagePlanning } from './host.mjs';
 import { footageFrames, footageTick, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
-import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
+import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
 import { ffmpegRate, footageClock } from './rate.mjs';
 import { encoderWait, encodeGraph, graphFailure, decodeFailure } from './encoder-wait.mjs';
@@ -48,9 +49,14 @@ import { COMMAND_ROOM, ffmpeg, fileOf, filterScriptOption, hash, kill, outDir } 
 export async function warmMain10(file, signal) {
   const deadline = AbortSignal.timeout(1200);
   const stream = await probed(file, false, signal ? AbortSignal.any([signal, deadline]) : deadline);
-  if (!stream || signal?.aborted || !p010Turn(stream, { w: stream.width, h: stream.height })) return;
+  if (!stream || signal?.aborted) return;
+  // An MP4 can store a portrait clip in landscape order. Check both
+  // display rasters here. The actual layer still has to match the browser.
+  const turn = p010Turn(stream, { w: stream.width, h: stream.height })
+    ?? p010Turn(stream, { w: stream.height, h: stream.width });
+  if (!turn) return;
   if ((await hardwareDecoding())[1] === 'cuda' && !signal?.aborted) {
-    await prepareWindowsFilters(signal, ['upright', 'reversal']);
+    await prepareWindowsFilters(signal, turn === 'clock' || turn === 'cclock' ? ['clock', 'cclock'] : ['upright', 'reversal']);
   }
 }
 
@@ -61,6 +67,7 @@ export async function warmMain10(file, signal) {
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
  *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
+ *   cudaSource?: boolean, cudaResident?: boolean,
  *   packetClock?: import('./rate.mjs').PacketClock, regularAVC?: boolean, p010Turn?: Turn, nv12?: boolean, pixelSizeVerified?: boolean, repeatsCaptureFrames?: boolean, shown?: { kind: Kind, cube: string } | null, played?: { kind: Kind, cube: string } | null, motion?: Motion | null }} Layer
  *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`). Footage a render's browser is
  *   given as a copy it shows as it is (seekable.mjs asIsCopies) has that copy's look too (`shown`): checked in the look
@@ -69,7 +76,7 @@ export async function warmMain10(file, signal) {
  *   how a picture that moves is drawn (pageMotion): `runs`, each `[from, to, x, y, w, h, o]`, the film's frames
  *   [from, to) it is drawn in that box (CSS px; the layer's `box` is the one with no transform of its own) with that
  *   opacity; its fades (`fade`, SPEC §1) over its `length` on the film, whose `duration` its frames' seconds keep inside
- * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[], cudaFit?: WindowsFilterMode, hasOverlays?: boolean }} Film
+ * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[], cudaFit?: WindowsFilterMode, fullChroma?: boolean, hasOverlays?: boolean, residentNVENC?: boolean }} Film
  * @typedef {{ layer: Layer, first: number, frames: number, want: number, frame: number }} Piece frames [first, first + frames) of a plan of one clip, the film's frame `frame` its first
  * @typedef {{ state: number, runs: [number, number][], at: number }} Picture the pages' picture over frames [from, to) of a plan, drawn at the film's frame `at`
  * @typedef {{ frames: number, pieces: Piece[], pictures: Picture[] }} Plan
@@ -325,7 +332,7 @@ function probed(file, still, signal) {
  * drawn in the browser whole (a camera in 3D, a picture behind the stage, a page that is not a film's).
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready
  * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string, timeline?: string,
- *   scale?: number, allowCudaScale?: boolean, onFilters?: (turns: Turn[], scaling: boolean) => void,
+ *   scale?: number, allowCudaScale?: boolean, residentNVENC?: boolean, onFilters?: (turns: Turn[], scaling: boolean) => void,
  *   graded?: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
  *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number,
  *   f0?: number, f1?: number, grid?: number, signal?: AbortSignal, onLayer?: (index: number, total: number) => void,
@@ -336,7 +343,7 @@ function probed(file, still, signal) {
  *   frames a picture that moves is read (without them it is drawn in the browser). If given, [f0, f1) is the export.
  * @returns {Promise<(Film & { hasOverlays: boolean }) | null>}
  */
-export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer, scale = 1, allowCudaScale = false, onFilters, onFallback }) {
+export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer, scale = 1, allowCudaScale = false, residentNVENC = false, onFilters, onFallback }) {
   signal?.throwIfAborted();
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
   const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin' }).catch(() => null);
@@ -482,11 +489,17 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       if (process.platform === 'win32') {
         const turn = p010Turn(stream, layer.own);
         if (turn) {
-          const half = allowCudaScale && !layer.motion && halfSize(layer, placed(layer, scale));
-          // An upright picture has no transform to accelerate outside an
-          // exact half-size fit. Keep its ordinary path for other sizes.
-          if (turn !== 'upright' || half) {
+          const box = allowCudaScale && !layer.motion ? placed(layer, scale) : null;
+          const half = !!box && halfSize(layer, box);
+          const native = box && layer.own.w === box.w && layer.own.h === box.h;
+          const source = residentNVENC && (half || native) && layer.own.w * layer.own.h <= 4096 * 2160 && !cameraCopy && !luts.length &&
+            stream?.field_order === 'progressive' && stream.color_range === 'tv' &&
+            stream.color_space === 'bt709' && stream.color_primaries === 'bt709' && stream.color_transfer === 'bt709';
+          if (turn !== 'upright' || half || source) {
             layer.p010Turn = turn;
+            // Require declared SDR color, not a guess from the resolution.
+            // A preview, grade or camera copy needs its own color path.
+            if (source) layer.cudaSource = true;
             orientations.add(turn);
             scaling ||= half || (allowCudaScale && !!layer.motion);
           }
@@ -713,7 +726,7 @@ function paintReason(reasons) {
 }
 
 /** In the pages' page: each moment's pages and captions, as a number that is the same when their pictures are; null when something in them moves by itself. */
-const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ groups) => {
+const pagesAt = async (/** @type {{ times: number[], limit: number, prior?: number[] }[]} */ groups) => {
   const W = /** @type {any} */ (window);
   /* cyrb53: a string as a 53-bit number */
   const digest = (/** @type {string} */ s) => {
@@ -725,13 +738,17 @@ const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ group
   };
   /** @type {(number | null)[]} */
   const out = [];
+  // A clear bit proves a picture has never occurred, so it cannot already be
+  // paid for by a previous run. Collisions only keep us looking for longer.
+  // Playwright passes a fresh copy per batch. Keep the full digest for actual reuse.
+  const prior = groups[0]?.prior;
   for (const { times, limit } of groups) {
-    let movingFrames = 0;
+    let required = 0;
     for (let i = 0; i < times.length; i++) {
-      // Each moving frame needs its own picture, even if all the static pictures were drawn before.
+      // Count moving frames and provably new pictures, never a repeated title.
       // Once this grid must be drawn whole, its remaining picture identities cannot affect a plan.
       // Still visit the last time so the next grid starts from the same requested clock.
-      if (limit && movingFrames >= limit && i + 1 < times.length) { out.push(null); continue; }
+      if (limit && required >= limit && i + 1 < times.length) { out.push(null); continue; }
       const t = times[i];
       W.__filmPlanningTime = t;
       W.filmHost?.time?.(t, 0);
@@ -761,10 +778,15 @@ const pagesAt = async (/** @type {{ times: number[], limit: number }[]} */ group
       }
       if (moving) {
         out.push(null);
-        movingFrames++;
+        required++;
         continue;
       }
-      out.push(parts.length ? digest(parts.join('\u0001')) : 0);
+      const key = parts.length ? digest(parts.join('\u0001')) : 0;
+      out.push(key);
+      if (prior && key) {
+        const word = (key >>> 5) % prior.length, bit = 1 << (key & 31);
+        if (!(prior[word] & bit)) { prior[word] |= bit; required++; }
+      }
     }
   }
   return out;
@@ -873,6 +895,8 @@ export async function pageStates(pages, f0, f1, fps, duration, plan) {
   const footage = optimize && !plan.overFootage ? plan.film.layers.filter((l) => l.kind !== 'page').sort((a, b) => a.at - b.at) : [];
   let clip = 0, lastEnd = -Infinity;
   const grid = optimize ? plan.grid : 240;
+  // A bounded summary across batches, independent of the film's duration.
+  const prior = optimize ? new Array(512).fill(0) : undefined;
   /** @type {Map<number, number>} */ const limits = new Map();
   for (let a = f0; a < f1;) {
     const groups = [];
@@ -893,14 +917,17 @@ export async function pageStates(pages, f0, f1, fps, duration, plan) {
           limit = limits.get(times.length) ?? 0;
         }
       }
-      groups.push({ times, limit });
+      groups.push({ times, limit, prior: b === a ? prior : undefined });
       b = end;
     } while (b < f1 && b - a + grid <= 240);
     const reading = pages.page.evaluate(pagesAt, groups);
     const got = process.platform === 'darwin' ? await watchPagePlanning(pages.page, reading) : await reading;
     got.forEach((d, i) => {
       if (d == null) { states[a - f0 + i] = next++; return; }
-      if (!seen.has(d)) seen.set(d, next++);
+      if (!seen.has(d)) {
+        seen.set(d, next++);
+        if (prior) prior[(d >>> 5) % prior.length] |= 1 << (d & 31);
+      }
       states[a - f0 + i] = /** @type {number} */ (seen.get(d));
     });
     a = b;
@@ -985,7 +1012,7 @@ export function composeRuns(film, states, f0, f1, fps, duration, { grid, least, 
   const cuts = [];
   const firstSecond = secondOf(f0, fps, duration);
   const lastSecond = secondOf(f1 - 1, fps, duration);
-  const reuseBetweenCuts = process.platform === 'darwin';
+  const reuseBetweenCuts = process.platform === 'darwin' || process.platform === 'win32';
   if (reuseBetweenCuts) {
     for (const layer of film.layers) {
       if (layer.at > firstSecond && layer.at <= lastSecond) cuts.push(layer.at);
@@ -1068,10 +1095,27 @@ export function composePlan(film, states, f0, a, b, fps, duration) {
  * @returns {{ a: number, b: number, plan: Plan }[]}
  */
 export function composeParts(film, states, f0, a, b, fps, duration, delivery) {
-  return inputBoundedParts(a, b, (from, to) => {
+  const parts = inputBoundedParts(a, b, (from, to) => {
     const plan = composePlan(film, states, f0, from, to, fps, duration);
     return delivery ? continuousFootage(plan, delivery.rate, delivery.scale) : plan;
   }, composeInputs);
+  if (!film.residentNVENC) return parts;
+  // A straight cut can separate a graded span from a calibrated device
+  // span. Keep short montages, gaps, transitions and overlays together.
+  return parts.flatMap(part => {
+    const { pieces, pictures } = part.plan;
+    if (pictures.length || pieces.length < 2 || pieces.length > 4 || !pieces.some(p => p.layer.cudaResident)) return [part];
+    let end = 0;
+    for (const p of pieces) {
+      // The first second can already be a separate progress chunk. Keep
+      // a one-second lead-in when the device span itself is long enough.
+      if (p.first !== end || p.frames < (p.layer.cudaResident ? 2 : 1) * fps) return [part];
+      end += p.frames;
+    }
+    if (end !== part.plan.frames) return [part];
+    return pieces.map(p => ({ a: part.a + p.first, b: part.a + p.first + p.frames,
+      plan: { frames: p.frames, pieces: [{ ...p, first: 0 }], pictures: [] } }));
+  });
 }
 
 /**
@@ -1368,21 +1412,27 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
     if (l.kind === 'video') {
       const frames = footageFrames(/** @type {string} */ (l.file), { want: p.want, speed: l.speed, frames: p.frames, packetClock: l.packetClock }, rate, decoding);
       // Keep the seek lead and frames skipped by a speed-up on the device. Only the selected
-      // pictures leave CUDA or D3D11. Convert P010 to planar 10-bit and apply the original display
-      // matrix before the same bilinear fit, crop, color conversion and browser LUT.
+      // pictures leave CUDA or D3D11. Keep the same crop, color conversion and
+      // browser LUT for every adapter, including the CPU retry.
       const turn = surfaces && device && l.p010Turn;
       const selected = nv12 && l.nv12;
       if (turn || selected) surfaceFrames += p.frames;
       inputs.push(...decoder, ...(turn ? ['-noautorotate', '-hwaccel_output_format', device]
         : selected ? ['-hwaccel_output_format', device] : []), ...frames.input);
-      let fitted = selected ? `hwdownload,format=nv12,${fit}` : fit;
+      const half = l.p010Turn && halfSize(l, at0);
+      const full = half && (cudaFit === 'scale444' || film.fullChroma);
+      // If a CUDA fit fails after its browser comparison, the CPU and
+      // D3D11 retries must preserve the same chroma samples before crop.
+      const chroma = full ? ',format=yuv444p16le' : '';
+      let fitted = selected ? `hwdownload,format=nv12,${fit}`
+        : full ? `scale=${at0.w}:${at0.h}:flags=bilinear${chroma},${crop}` : fit;
       if (turn) {
         // Only the tested 2:1 reduction, in display coordinates. Other ratios
         // still benefit from an exact on-device rotation before the CPU fit.
-        const mode = device !== 'cuda' || !cudaFit ? null : cudaFit === 'scale' && halfSize(l, at0) ? 'scale' : 'turn';
-        fitted = `${windowsTurnFilter(turn, at0.w, at0.h, mode)},${crop}`;
+        const mode = device !== 'cuda' || !cudaFit ? null : half ? cudaFit : 'turn';
+        fitted = `${windowsTurnFilter(turn, at0.w, at0.h, mode)}${mode === 'scale444' ? '' : chroma},${crop}`;
         if (mode && turn !== 'upright') cudaTurns += p.frames;
-        if (mode === 'scale') cudaScales += p.frames;
+        if (mode === 'scale' || mode === 'scale444') cudaScales += p.frames;
       }
       const spatial = `${fitted},${lookChain(look.kind, look.cube)},${once}`;
       // A long low-rate camera layer pays for the same UHD fit and LUT on each held frame.
@@ -1471,6 +1521,41 @@ export function continuousFootage(plan, rate, scale) {
   return pieces.length === plan.pieces.length ? plan : { ...plan, pieces };
 }
 
+/** No crop, letterbox, effects, playback copy or unvalidated color conversion.
+ * @param {Layer} l @param {{w:number,h:number}} size @param {number} scale */
+function residentFit(l, size, scale) {
+  if (!l.file || !l.cudaSource || !l.p010Turn || l.motion || l.filter !== '' || l.shown || l.played ||
+      l.why.length || l.kind !== 'video' || !l.look) return false;
+  if (l.own.w * l.own.h < 3840 * 2160 || l.own.w * l.own.h > 4096 * 2160) return false;
+  const k = l.look.kind;
+  if (k.codec !== 'hevc' || k.depth !== 10 || k.matrix !== 'bt709' || k.primaries !== 'bt709' ||
+      k.transfer !== 'bt709' || k.range !== 'tv') return false;
+  const box = placed(l, scale);
+  const native = l.own.w === box.w && l.own.h === box.h;
+  return (native || halfSize(l, box)) && box.x === 0 && box.y === 0 && box.cx === 0 && box.cy === 0 &&
+    box.cw === size.w && box.ch === size.h && box.w === size.w && box.h === size.h;
+}
+
+/** Keep selected frames in CUDA through NVENC. Only the single comparison
+ * picture is downloaded. The ordinary graph remains available for retries.
+ * @param {Plan} plan @param {{w:number,h:number}} size @param {number} scale
+ * @param {Rate} rate @param {string[]} decoding @param {boolean} [compare] */
+export function residentGraph(plan, size, scale, rate, decoding, compare = false) {
+  if (decoding[1] !== 'cuda' || plan.pictures.length || plan.pieces.length !== 1) return null;
+  const p = plan.pieces[0], l = p.layer;
+  if (p.first || p.frames !== plan.frames || !l.file || !l.p010Turn || !residentFit(l, size, scale) ||
+      !(compare ? plan.frames === 1 : l.cudaResident)) return null;
+  const frames = footageFrames(l.file, { want: p.want, speed: l.speed, frames: p.frames, packetClock: l.packetClock }, rate, decoding);
+  // The device turn consumes the source display matrix. With a single
+  // input FFmpeg can propagate that matrix through -map_metadata -1 and
+  // make players rotate the upright output a second time.
+  const clear = l.p010Turn === 'upright' ? [] : ['-display_rotation:v:0', '0'];
+  const inputs = ['-filter_complex_threads', '2', '-threads:v', '1', '-noautorotate', ...clear, '-hwaccel_output_format', 'cuda', ...frames.input];
+  const native = l.own.w === size.w && l.own.h === size.h;
+  const graph = frames.chain(0) + ',' + nv12Fit(l.p010Turn, size, native) + (compare ? ',hwdownload,format=nv12' : '') + '[film]';
+  return { inputs, graph, count: 1, surfaceFrames: p.frames, cudaScales: native ? 0 : p.frames, cudaTurns: l.p010Turn === 'upright' ? 0 : p.frames };
+}
+
 /**
  * A plan's frames encoded into `file` with `format` (render's: the same options as the parts a browser draws), its
  * footage decoded on the graphics chip where it decodes here, and again on the processor when that fails. A file
@@ -1478,13 +1563,13 @@ export function continuousFootage(plan, rate, scale) {
  * @param {Plan} plan @param {Film} film @param {string} file
  * `onFrames`: told how many of the plan's frames are written, as they are (a try on the processor after the chip's
  * failed counts from 0 again).
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void, onSurfaces?: (n: number, device: string, turns: number, scales: number) => void, alternate?: string[], onAlternateFailure?: () => void }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, format: { video: string[], pix: string }, pictures: Map<number, string>, repeat?: import('./repeat-media.mjs').RepeatMedia | null, signal?: AbortSignal, encoderTimeoutMs?: number, onFrames?: (n: number) => void, onSurfaces?: (n: number, device: string, turns: number, scales: number, resident: number) => void, alternate?: string[], onAlternateFailure?: () => void }} how
  */
 export async function compose(plan, film, file, { size, scale, rate, format, pictures, repeat, signal, onFrames, onSurfaces, encoderTimeoutMs, alternate, onAlternateFailure }) {
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
-  /** @type {{ decoding: string[], surfaces: boolean, cudaFit?: WindowsFilterMode }[]} */
+  /** @type {{ decoding: string[], surfaces: boolean, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
   const attempts = chip.length ? [{ decoding: chip, surfaces: false }, { decoding: [], surfaces: false }] : [{ decoding: [], surfaces: false }];
   if (deviceSurfaces(plan, chip)) {
     attempts.unshift({ decoding: chip, surfaces: true });
@@ -1497,10 +1582,16 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
       attempts.unshift({ decoding: alternate, surfaces: true });
     }
   }
+  if (process.platform === 'win32' && film.residentNVENC && residentDelivery(format, size)) {
+    const resident = residentGraph(plan, size, scale, rate, chip);
+    if (resident) attempts.unshift({ decoding: chip, surfaces: true, resident });
+  }
   let stalledFit = false;
-  for (const { decoding, surfaces, cudaFit } of attempts) {
+  for (const { decoding, surfaces, cudaFit, resident } of attempts) {
     if (stalledFit && surfaces && !cudaFit) continue;
-    const { inputs, graph, surfaceFrames, cudaTurns, cudaScales } = composeGraph(plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
+    const { inputs, graph, surfaceFrames, cudaTurns, cudaScales } = resident ??
+      composeGraph(plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
+    const pix = resident ? 'setsar=1,' + FRAMES_709 : format.pix;
     if (cudaFit && !cudaTurns && !cudaScales) continue; // The ordinary surface graph follows.
     let cached = null;
     if (repeat) {
@@ -1515,10 +1606,10 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
       });
       const cubes = [...new Set(plan.pieces.map(p => p.layer.look?.cube).filter(Boolean))];
       for (const cube of cubes) if (cube) generated.push(join(looksDir(), cube));
-      cached = await repeat.entry(['picture', args, graph, format.pix, format.video, ffmpegRate(rate), plan.frames, extname(file)], media, generated);
+      cached = await repeat.entry(['picture', args, graph, pix, format.video, ffmpegRate(rate), plan.frames, extname(file)], media, generated);
       if (await cached?.restore(file)) { signal?.throwIfAborted(); onFrames?.(plan.frames); return true; }
     }
-    const filter = await graphOption(`${graph};[film]${format.pix}[out]`, inputs);
+    const filter = await graphOption(`${graph};[film]${pix}[out]`, inputs);
     /* an NVENC encoder waits for one of the process's sessions (acquireNvencSlot), held while its ffmpeg runs */
     const release = await acquireNvencSlot(format.video, signal).catch((e) => { filter.done(); throw e; });
     try {
@@ -1528,14 +1619,18 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
       const frames = await framesIn(file, signal);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames composed, ${plan.frames} wanted`);
       await cached?.save(file);
-      // Only hwdownload proves frames actually arrived from device surfaces.
-      // Ordinary -hwaccel may have fallen back internally. Never count a cache hit.
-      if (surfaceFrames) onSurfaces?.(surfaceFrames, decoding[1], cudaTurns ?? 0, cudaScales ?? 0);
+      // Explicit surfaces or a device-only fit, never an implicit decoder or cache hit.
+      if (surfaceFrames) onSurfaces?.(surfaceFrames, decoding[1], cudaTurns ?? 0, cudaScales ?? 0, resident ? surfaceFrames : 0);
       return false;
     } catch (e) {
       if (signal?.aborted) throw new Error('cancelled');
       if (decoding === alternate) onAlternateFailure?.();
       failure = graphFailure(failure, e, format.video);
+      if (resident) {
+        // An NV12 conversion failure need not disable the tested 4:4:4 path.
+        film.residentNVENC = false;
+        continue;
+      }
       if ((cudaTurns || cudaScales) && /** @type {NodeJS.ErrnoException} */ (e)?.code === 'ENCODER_STALLED') stalledFit = true;
       if ((cudaTurns || cudaScales) && /(?:scale_cuda|transpose_cuda|Parsed_hwdownload)/i.test(String(e))) {
         rejectWindowsFilter(cudaScales ? 'scale' : 'turn');
@@ -1566,12 +1661,12 @@ function deviceSurfaces(plan, decoding) {
  * pixels (`most`, the furthest block apart; `mean`, all of it) and in color over all of it, in levels of 255. Null
  * when it could not be told.
  * @param {Plan} plan @param {Film} film @param {Buffer} drawn
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding?: string[], surfaces?: boolean, cudaFit?: WindowsFilterMode }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding?: string[], surfaces?: boolean, cudaFit?: WindowsFilterMode, comparison?: ReturnType<typeof residentGraph>, signal?: AbortSignal }} how
  * @param {{ x: number, y: number, w: number, h: number }} [region]
  * @returns {Promise<{ most: number, mean: number, color: number } | null>}
  */
 export async function composedApart(plan, film, drawn, how, region) {
-  const { inputs, graph, count } = composeGraph(plan, film, how);
+  const { inputs, graph, count } = how.comparison ?? composeGraph(plan, film, how);
   /* even, inside the frame: 4:2:0's color is a pixel of two by two */
   const even = (/** @type {number} */ n) => Math.max(0, Math.floor(n / 2) * 2);
   const x = even(region?.x ?? 0), y = even(region?.y ?? 0);
@@ -1585,7 +1680,8 @@ export async function composedApart(plan, film, drawn, how, region) {
   return new Promise((/** @type {(far: { most: number, mean: number, color: number } | null) => void} */ resolve) => {
     const done = (/** @type {{ most: number, mean: number, color: number } | null} */ far) => { filter.done(); resolve(far); };
     const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...reading, ...filter.args,
-      '-map', '[out]', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', 'pipe:1'], { cwd: looksDir(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      '-map', '[out]', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', 'pipe:1'], { cwd: looksDir(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
+        ...(how.comparison ? { signal: how.signal, timeout: 10_000, killSignal: /** @type {const} */ ('SIGKILL') } : {}) });
     /** @type {Buffer[]} */
     const out = [];
     proc.stdout.on('data', (d) => out.push(d));
@@ -1614,21 +1710,42 @@ export const alikeComposed = (far) => !!far && far.most < BLOCK_APART && far.mea
  * @param {{ seek: (t: number) => Promise<unknown>, capture: (how: { format: 'png' }) => Promise<Buffer> }} drawn
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} f1
  * A way found alike is remembered (`known`, by the browser it was found with): it is not checked again.
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string, read?: <T>(p: Promise<T>) => Promise<T> }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string, read?: <T>(p: Promise<T>) => Promise<T>, signal?: AbortSignal }} how
  * @returns {Promise<{ checked: number, known: number, refused: string[] }>}
  */
-export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known, read = p => p }) {
+export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known, read = p => p, signal }) {
   const fps = rate.fps;
   const decoding = film.layers.some(l => (l.p010Turn || l.nv12) && l.look) ? await hardwareDecoding() : [];
   /** @type {Map<string, Layer[]>} */
   const ways = new Map();
+  const direct = new Set(), neutral = new Map();
   for (const l of film.layers) {
+    delete l.cudaResident;
     if (!l.look) continue;
     /* files of one kind through one look, fitted alike, compose alike: one is checked for all (a film of fifteen
        phone clips in two places checks two, not fifteen); pictures that move, alike if they move alike */
     const p = placed(l, scale);
+    // A prior generic check of this codec cannot authorize a different
+    // file or edit to skip color conversion. Keep the revision out of the
+    // persisted record itself: keyOf below hashes this entire tuple.
+    let revision;
+    const native = l.own.w === size.w && l.own.h === size.h;
+    if (film.residentNVENC && decoding[1] === 'cuda' && l.file && l.p010Turn &&
+        (native ? l.p010Turn === 'upright' || film.cudaFit : film.cudaFit === 'scale444') &&
+        residentFit(l, size, scale)) {
+      try {
+        const cube = l.look.cube;
+        if (!neutral.has(cube)) neutral.set(cube, neutralDisplay(readFileSync(join(looksDir(), cube), 'utf8')));
+        if (neutral.get(cube)) {
+          const s = statSync(l.file);
+          revision = [nv12Fit(l.p010Turn, size, native), l.file, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, l.at, l.end, l.from, l.speed, fps, f0, f1];
+        }
+      } catch { /* the normal 4:4:4 path still checks the actual film */ }
+    }
     const way = JSON.stringify([l.kind, l.look.kind, l.look.cube, l.fit, l.own, p.w, p.h, p.cx, p.cy, p.cw, p.ch, motionKey(l),
-      ...(l.p010Turn ? ['p010', l.p010Turn, decoding, film.cudaFit ?? null] : l.nv12 ? ['nv12', decoding] : [])]);
+      ...(l.p010Turn ? ['p010', l.p010Turn, decoding, film.cudaFit ?? null, !!film.fullChroma] : l.nv12 ? ['nv12', decoding] : []),
+      ...(revision ?? [])]);
+    if (revision) direct.add(way);
     ways.set(way, [...(ways.get(way) ?? []), l]);
   }
   /** @type {string[]} */
@@ -1641,7 +1758,12 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
   try { alike = known ? JSON.parse(readFileSync(book, 'utf8')) : {}; } catch { alike = {}; }
   const keyOf = (/** @type {string} */ way) => hash(Buffer.from(`${known}\0${scale}\0${way}`));
   for (const [way, layers] of ways.entries()) {
-    if (known && alike[keyOf(way)]) { skipped++; continue; }
+    const deviceKey = direct.has(way) ? keyOf('resident:' + way) : null;
+    if (known && alike[keyOf(way)]) {
+      if (deviceKey && alike[deviceKey] === alike[keyOf(way)]) for (const l of layers) l.cudaResident = true;
+      skipped++;
+      continue;
+    }
     /* a frame a quarter into one of its clips, where everything on is composed; for a picture that moves, the frames
        it is furthest from its box and most see-through, and its middle (motionMoments) */
     /** @type {{ f: number, l: Layer }[]} */
@@ -1677,20 +1799,36 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
          clip's to answer for */
       const region = landed(l, f, scale, size, fps);
       const device = deviceSurfaces(plan, decoding);
-      far = device ? await composedApart(plan, film, shot, { size, scale, rate, pictures, decoding, surfaces: true, cudaFit: film.cudaFit }, region) : null;
-      if (film.cudaFit && plan.pieces.some(p => p.layer.p010Turn) && !alikeComposed(far)) {
+      far = device ? await composedApart(plan, film, shot, { size, scale, rate, pictures, decoding, surfaces: true, cudaFit: film.cudaFit }, region)
+        : await composedApart(plan, film, shot, { size, scale, rate, pictures }, region);
+      if ((film.cudaFit || film.fullChroma) && plan.pieces.some(p => p.layer.p010Turn) && !alikeComposed(far)) {
         // Recheck the original graph under its own cache key. A failed
         // comparison must never authorize the GPU transform for another film.
         film.cudaFit = null;
-        return composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known });
+        film.fullChroma = false;
+        return composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known, read, signal });
       }
-      if (!far) far = await composedApart(plan, film, shot, { size, scale, rate, pictures }, region);
+      if (device && !far) far = await composedApart(plan, film, shot, { size, scale, rate, pictures }, region);
       if (!alikeComposed(far)) break;
+      // Both graphs must pass against the very same browser picture. Keep
+      // the ordinary graph when the device path diverges appreciably, even
+      // when the candidate alone would fit inside the absolute thresholds.
+      if (deviceKey && far && plan.pieces[0]?.layer === l) {
+        const comparison = residentGraph(plan, size, scale, rate, decoding, true);
+        if (comparison) {
+          signal?.throwIfAborted();
+          const other = await composedApart(plan, film, shot, { size, scale, rate, pictures, comparison, signal }, region);
+          signal?.throwIfAborted();
+          if (other && alikeComposed(other) && other.mean <= far.mean + 0.35 && other.color <= far.color + 0.5 &&
+              other.most <= far.most + 2) for (const layer of layers) layer.cudaResident = true;
+        }
+      }
     }
     checked++;
     if (alikeComposed(far)) {
       if (known) {
         alike[keyOf(way)] = Date.now();
+        if (deviceKey && layers[0].cudaResident) alike[deviceKey] = alike[keyOf(way)];
         try { writeFileSync(`${book}.${process.pid}`, JSON.stringify(alike)); renameSync(`${book}.${process.pid}`, book); } catch { /* checked again next time */ }
       }
       continue;
@@ -1762,18 +1900,18 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
  * Footage a render's browser is given as a copy it shows as it is (`asIs`, composeLayers) is checked as the page plays
  * its file, and composed in its copy's colors, which the frames the browser draws show.
  * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
- *   calibration?: import('./host.mjs').FilmPage, allowCudaScale?: boolean,
+ *   calibration?: import('./host.mjs').FilmPage, pageFacts?: import('./host.mjs').MeasuredPages | null, allowCudaScale?: boolean, residentNVENC?: boolean,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
  *   signal?: AbortSignal, progress?: (share: number) => void,
  *   onFallback?: (from: number, to: number, reason: string) => void, cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress, calibration, allowCudaScale = false }) {
+export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress, calibration, pageFacts, allowCudaScale = false, residentNVENC = false }) {
   /** @template T @param {Promise<T>} pending */
   const read = pending => pageRead(pending, signal, browser);
   const { FilmPage } = await import('./host.mjs');
   /** @type {import('./host.mjs').FilmPage | null} */
-  let drawn = calibration ?? await FilmPage.open(browser, site.url, entry, { scale });
+  let drawn = calibration ?? await FilmPage.open(browser, site.url, entry, { scale, pageFacts });
   /** @type {import('./host.mjs').FilmPage | null} */
   let pages = null;
   /** @type {string | null} */
@@ -1799,8 +1937,10 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
   try {
     /** @type {Promise<WindowsFilterMode>} */
     let filters = Promise.resolve(null);
+    let halfFit = false;
     const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end, f0, f1, grid: second, signal, onFallback,
-      scale, allowCudaScale, onFilters: (turns, scaling) => {
+      scale, allowCudaScale, residentNVENC, onFilters: (turns, scaling) => {
+        halfFit = scaling;
         filters = hardwareDecoding().then(chip => chip[1] === 'cuda' ? prepareWindowsFilters(signal, turns, scaling) : null).catch(() => null);
       },
       onLayer: (i, total) => progress?.(0.3 * i / total) });
@@ -1824,7 +1964,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     /* With only footage and stills, every overlay state is zero. No second browser tab needs to
        load the footage or advance the film once per frame to discover that. */
     const alone = pages = film.hasOverlays ? await FilmPage.open(browser, site.url, entry, {
-      scale, transparent: true, overlayFrom: timeline != null ? drawn.page : null,
+      scale, transparent: true, pageFacts, overlayFrom: timeline != null ? drawn.page : null,
     }) : null;
     if (alone) await pagesAlone(alone);
     const pagePlan = process.platform === 'darwin' || process.platform === 'win32'
@@ -1863,17 +2003,21 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     progress?.(0.75);
     signal?.throwIfAborted();
     if (process.platform === 'win32' && film.layers.some(l => l.look && l.p010Turn)) {
-      // Loading a new CUDA kernel can cost more than a short edit saves.
-      // Keep calibration running for later jobs without blocking this one.
-      const brief = f1 - f0 <= 12 * rate.fps;
-      film.cudaFit = brief ? await Promise.race([filters, null]) : await filters;
+      // The probe has its own timeout and runs alongside the color charts.
+      // Racing it against chart completion selects different rounding on
+      // a warm machine and a cold one, even for the exact same short edit.
+      film.cudaFit = await filters;
       signal?.throwIfAborted();
+      // A non-CUDA adapter or a late probe can still retain all chroma
+      // with the CPU reference graph. Subject it to the same picture check.
+      film.fullChroma = halfFit && film.cudaFit !== 'scale';
+      if (residentNVENC && allowCudaScale && film.layers.some(l => l.cudaSource)) film.residentNVENC = true;
       for (const layer of film.layers) {
-        if ((layer.p010Turn === 'upright' && film.cudaFit !== 'scale') ||
-            (layer.p010Turn === 'reversal' && !film.cudaFit)) delete layer.p010Turn;
+        if (!layer.cudaSource && !film.fullChroma && ((layer.p010Turn === 'upright' && film.cudaFit !== 'scale') ||
+            (layer.p010Turn === 'reversal' && !film.cudaFit))) delete layer.p010Turn;
       }
     }
-    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known, read });
+    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known, read, signal });
     await drawn.close().catch(() => {});
     drawn = null;
     /* checked as the page plays each file; composed as the frames the render's browser draws show it */

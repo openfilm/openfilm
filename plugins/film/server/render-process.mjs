@@ -15,6 +15,29 @@ import { windowsCommitAvailable } from '../lib/windows-memory.mjs';
 const WORKER = fileURLToPath(new URL('./render-worker.mjs', import.meta.url));
 
 /**
+ * Studio refreshes its ETA every 200 ms. Sample the counter four times
+ * per refresh before crossing the process boundary. Keep both readings
+ * that start the rate clock, plus every rollback, restart and final count.
+ * @param {(done:number, total:number) => void} send
+ * @param {() => number} [clock]
+ */
+export function sampleRenderProgress(send, clock = () => performance.now()) {
+  let previous = -1, length = -1, sent = -Infinity, starting = true;
+  return (/** @type {number} */ done, /** @type {number} */ total) => {
+    const now = clock();
+    const restart = length !== total || done < previous;
+    const advanced = done > previous;
+    previous = done;
+    length = total;
+    if (restart) starting = true;
+    else if (starting && advanced) starting = false;
+    else if (done < total && now - sent < 50) return;
+    sent = now;
+    send(done, total);
+  };
+}
+
+/**
  * The worker, started with `args` (`--pool`, or none), its standard streams as `stdio` says (an 'ipc' among them). What
  * Windows can still allocate, which only this process can read, is told it before anything else and each second.
  * @param {string[]} args @param {import('node:child_process').StdioOptions} stdio @param {() => number | undefined} [commitAvailable]
@@ -30,9 +53,49 @@ export function startRenderWorker(args, stdio, commitAvailable = windowsCommitAv
   if (tell()) {
     const telling = setInterval(tell, 1000);
     telling.unref();
-    child.once('exit', () => clearInterval(telling));
+    const stop = () => clearInterval(telling);
+    child.once('exit', stop);
+    child.once('close', stop); // A failed spawn can close without an exit event.
   }
   return child;
+}
+
+/**
+ * Load the one-shot renderer while Studio probes the encoder. Until take(),
+ * no project has been sent and the process owns no browsers or output files.
+ * An unavailable worker simply leaves the regular launch path in place.
+ * @param {AbortSignal} signal @param {() => import('node:child_process').ChildProcess} start
+ */
+export function prepareRenderWorker(signal, start) {
+  if (signal.aborted) return;
+  /** @type {import('node:child_process').ChildProcess} */
+  let child;
+  try { child = start(); } catch { return; }
+  let idle = true;
+  const release = () => {
+    idle = false;
+    signal.removeEventListener('abort', discard);
+  };
+  const discard = () => {
+    if (!idle) return;
+    release();
+    // 'cancel' alone would leave a worker waiting for its first task.
+    if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL');
+  };
+  child.on('error', discard);
+  child.once('close', release);
+  signal.addEventListener('abort', discard, { once: true });
+  return {
+    discard,
+    take() {
+      if (!idle) return;
+      if (!child.connected || child.exitCode != null || child.signalCode != null) { discard(); return; }
+      release();
+      child.off('error', discard);
+      child.off('close', release);
+      return child;
+    },
+  };
 }
 
 export class RendererStoppedError extends Error {

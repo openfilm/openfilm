@@ -4,6 +4,8 @@ import Foundation
 import Metal
 import CoreVideo
 import ImageIO
+import AVFoundation
+import VideoToolbox
 
 private struct Layer: Decodable {
     enum Fit: String, Decodable { case cover, contain, fill }
@@ -19,6 +21,15 @@ private struct Job: Decodable {
     let overlayIndices: [Int]?
     let movies: [MovieRequest]
     let frames: [[Layer]]
+    let delivery: Delivery?
+}
+
+private struct Delivery: Decodable {
+    let num, den, gop, quality, bits, trackScale: Int
+
+    func time(_ frame: Int) -> CMTime {
+        CMTime(value: Int64(frame * den), timescale: Int32(num))
+    }
 }
 
 private enum Failure: Error { case plan, device, texture, overlay, render, output }
@@ -207,10 +218,220 @@ private final class Input {
     }
 }
 
+// The regular BGRA compositor and the delivery shader are compiled separately.
+// The latter consumes exactly the rounded SDR pixels produced by compose, in
+// private GPU memory. One thread owns a whole 2x2 block and its chroma sample.
+private let deliveryShader = """
+#include <metal_stdlib>
+using namespace metal;
+kernel void to709(device const uchar4* bgra [[buffer(0)]],
+                  texture2d<float, access::write> luma [[texture(0)]],
+                  texture2d<float, access::write> chroma [[texture(1)]],
+                  uint2 block [[thread_position_in_grid]]) {
+    uint2 origin = block * 2u;
+    float2 sum = float2(0.0);
+    for (uint y = 0; y < 2; ++y) {
+        for (uint x = 0; x < 2; ++x) {
+            uint2 p = origin + uint2(x, y);
+            float3 c = float3(bgra[p.y * luma.get_width() + p.x].zyx) / 255.0;
+            float v = dot(c, float3(0.2126, 0.7152, 0.0722));
+            luma.write(float4(round(16.0 + 219.0 * v) / 255.0, 0, 0, 1), p);
+            sum += (c.br - v) / float2(1.8556, 1.5748);
+        }
+    }
+    chroma.write(float4(round(128.0 + 56.0 * sum) / 255.0, 0, 1), block);
+}
+"""
+
+// The maximum job is a single ten-second window. Collect only compressed
+// samples, in a bounded store, and mux them after the hardware has drained.
+// No file IO or writer backpressure occurs inside a compression callback.
+private final class Packets {
+    private let lock = NSLock()
+    private var bytes = 0
+    private var failed = false
+    private var samples = [CMSampleBuffer]()
+
+    func receive(_ status: OSStatus, _ flags: VTEncodeInfoFlags, _ sample: CMSampleBuffer?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !failed, status == noErr, !flags.contains(.frameDropped), let sample,
+              CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
+              samples.count < 600 else { failed = true; return }
+        bytes += CMSampleBufferGetTotalSampleSize(sample)
+        guard bytes <= 96 * 1024 * 1024 else { failed = true; return }
+        samples.append(sample)
+    }
+
+    func drain(_ count: Int) throws -> [CMSampleBuffer] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !failed, samples.count == count else { throw Failure.output }
+        let result = samples
+        samples.removeAll()
+        return result
+    }
+}
+
+private final class MovieOutput {
+    private let session: VTCompressionSession
+    private let packets = Packets()
+    private let settings: Delivery
+    private let file: String
+
+    init(_ job: Job, _ settings: Delivery, _ attributes: CFDictionary, quality: Bool) throws {
+        self.settings = settings
+        file = quality ? "quality.mp4" : "rate.mp4"
+        let spec = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
+        var created: VTCompressionSession?
+        guard VTCompressionSessionCreate(allocator: nil, width: Int32(job.width), height: Int32(job.height),
+            codecType: kCMVideoCodecType_H264, encoderSpecification: spec as CFDictionary,
+            imageBufferAttributes: attributes, compressedDataAllocator: nil, outputCallback: nil,
+            refcon: nil, compressionSessionOut: &created) == noErr, let created else { throw Failure.device }
+        session = created
+        func set(_ key: CFString, _ value: CFTypeRef) throws {
+            guard VTSessionSetProperty(created, key: key, value: value) == noErr else { throw Failure.device }
+        }
+        try set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
+        try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: settings.gop))
+        try set(kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: Double(settings.num) / Double(settings.den)))
+        try set(kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2)
+        try set(kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2)
+        try set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        if quality {
+            try set(kVTCompressionPropertyKey_Quality, NSNumber(value: Double(settings.quality) / 100))
+        } else {
+            try set(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: settings.bits))
+        }
+        guard VTCompressionSessionPrepareToEncodeFrames(created) == noErr else { throw Failure.device }
+    }
+
+    deinit { VTCompressionSessionInvalidate(session) }
+
+    func submit(_ pixel: CVPixelBuffer, frame: Int) throws {
+        let status = VTCompressionSessionEncodeFrame(session, imageBuffer: pixel,
+            presentationTimeStamp: settings.time(frame), duration: settings.time(1), frameProperties: nil,
+            infoFlagsOut: nil) { [packets] status, flags, sample in
+                packets.receive(status, flags, sample)
+            }
+        guard status == noErr else { throw Failure.output }
+    }
+
+    func flush(_ time: CMTime) throws {
+        guard VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: time) == noErr else {
+            throw Failure.output
+        }
+    }
+
+    func finish(_ count: Int) throws {
+        try flush(.invalid)
+        let samples = try packets.drain(count)
+        guard let first = samples.first, let hint = CMSampleBufferGetFormatDescription(first) else { throw Failure.output }
+        let path = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(file)
+        let writer = try AVAssetWriter(outputURL: path, fileType: .mp4)
+        writer.movieTimeScale = Int32(settings.trackScale)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: hint)
+        input.mediaTimeScale = Int32(settings.trackScale)
+        guard writer.canAdd(input) else { throw Failure.output }
+        writer.add(input)
+        guard writer.startWriting() else { throw Failure.output }
+        writer.startSession(atSourceTime: .zero)
+        // VideoToolbox delivers compression callbacks in decode order. Keep the
+        // original PTS/DTS, including reordered B frames and the last duration.
+        for sample in samples {
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw Failure.output }
+                Thread.sleep(forTimeInterval: 0.001)
+            }
+            guard input.append(sample) else { throw Failure.output }
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: settings.time(count))
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        done.wait()
+        guard writer.status == .completed else { throw Failure.output }
+    }
+}
+
+private final class NativeDelivery {
+    let outputs: [MovieOutput]
+    let pipeline: MTLComputePipelineState
+    let pool: CVPixelBufferPool
+    let settings: Delivery
+
+    init(_ job: Job, _ settings: Delivery, _ device: MTLDevice) throws {
+        guard job.draftLayer != true, (2...600).contains(job.frames.count),
+              job.width.isMultiple(of: 2), job.height.isMultiple(of: 2),
+              [1, 1001].contains(settings.den), (1...120120).contains(settings.num),
+              (1...Int(Int32.max)).contains(settings.trackScale),
+              (settings.trackScale * settings.den).isMultiple(of: settings.num),
+              (1...240).contains(settings.gop), [64, 72].contains(settings.quality),
+              (1...180_000_000).contains(settings.bits) else { throw Failure.plan }
+        self.settings = settings
+        guard let fn = try device.makeLibrary(source: deliveryShader, options: nil).makeFunction(name: "to709")
+            else { throw Failure.device }
+        pipeline = try device.makeComputePipelineState(function: fn)
+        let attributes: [String: Any] = [
+            kCVPixelBufferWidthKey as String: job.width,
+            kCVPixelBufferHeightKey as String: job.height,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            kCVPixelBufferMetalCompatibilityKey as String: true
+        ]
+        var created: CVPixelBufferPool?
+        guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &created) == kCVReturnSuccess,
+              let created else { throw Failure.device }
+        pool = created
+        outputs = try [true, false].map { try MovieOutput(job, settings, attributes as CFDictionary, quality: $0) }
+    }
+
+    func convert(_ cmd: MTLCommandBuffer, _ buffer: MTLBuffer, _ cache: CVMetalTextureCache,
+                 frame: Int) throws -> (CVPixelBuffer, [CVMetalTexture]) {
+        // Never reuse a surface while either compression session retains it.
+        // Bound pool growth and drain older frames under decoder/encoder pressure.
+        let limit = [kCVPixelBufferPoolAllocationThresholdKey as String: 12] as CFDictionary
+        var destination: CVPixelBuffer?
+        var status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &destination)
+        if status == kCVReturnWouldExceedAllocationThreshold && frame >= 6 {
+            for output in outputs { try output.flush(settings.time(frame - 6)) }
+            CVMetalTextureCacheFlush(cache, 0)
+            status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &destination)
+        }
+        guard status == kCVReturnSuccess, let destination else { throw Failure.device }
+        CVBufferSetAttachment(destination, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(destination, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(destination, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        var textures = [CVMetalTexture]()
+        guard let encoder = cmd.makeComputeCommandEncoder() else { throw Failure.render }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(buffer, offset: 0, index: 0)
+        let writable = [kCVMetalTextureUsage as String: MTLTextureUsage.shaderWrite.rawValue] as CFDictionary
+        for plane in 0...1 {
+            var ref: CVMetalTexture?
+            let result = CVMetalTextureCacheCreateTextureFromImage(nil, cache, destination, writable,
+                plane == 0 ? .r8Unorm : .rg8Unorm, CVPixelBufferGetWidthOfPlane(destination, plane),
+                CVPixelBufferGetHeightOfPlane(destination, plane), plane, &ref)
+            guard result == kCVReturnSuccess, let ref, let texture = CVMetalTextureGetTexture(ref) else {
+                encoder.endEncoding()
+                throw Failure.texture
+            }
+            textures.append(ref)
+            encoder.setTexture(texture, index: plane)
+        }
+        encoder.dispatchThreads(MTLSize(width: CVPixelBufferGetWidthOfPlane(destination, 1),
+                                         height: CVPixelBufferGetHeightOfPlane(destination, 1), depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        encoder.endEncoding()
+        return (destination, textures)
+    }
+}
+
 private final class Renderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let pipeline: MTLComputePipelineState
+    let delivery: NativeDelivery?
     let cache: CVMetalTextureCache
     let blank: MTLTexture
     private var recent = [(index: Int, texture: MTLTexture)]()
@@ -230,6 +451,7 @@ private final class Renderer {
         self.device = device
         self.queue = queue
         self.pipeline = try device.makeComputePipelineState(function: fn)
+        self.delivery = try job.delivery.map { try NativeDelivery(job, $0, device) }
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess, let cache else {
             throw Failure.texture
@@ -343,10 +565,17 @@ private final class Renderer {
         encoder.dispatchThreads(MTLSize(width: job.width, height: job.height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
         encoder.endEncoding()
+        let surface = try delivery?.convert(cmd, buffer, cache, frame: frame)
         cmd.commit()
         return {
-            withExtendedLifetime((pixels, textures, page)) { cmd.waitUntilCompleted() }
+            withExtendedLifetime((pixels, textures, page, surface)) { cmd.waitUntilCompleted() }
             guard cmd.status == .completed else { throw Failure.render }
+            if let delivery = self.delivery {
+                guard let surface else { throw Failure.output }
+                for output in delivery.outputs { try output.submit(surface.0, frame: frame) }
+                fputs("vt-frame\n", stderr)
+                return
+            }
             var offset = 0
             while offset < buffer.length {
                 let n = Darwin.write(STDOUT_FILENO, buffer.contents() + offset, buffer.length - offset)
@@ -364,7 +593,8 @@ private final class Renderer {
         let inputs = try job.movies.map { request in try autoreleasepool { try Input(request) } }
         var started = 0
         let buffers = try (0..<3).map { _ -> MTLBuffer in
-            guard let buffer = device.makeBuffer(length: job.width * job.height * 4, options: .storageModeShared)
+            guard let buffer = device.makeBuffer(length: job.width * job.height * 4,
+                options: delivery == nil ? .storageModeShared : .storageModePrivate)
                 else { throw Failure.device }
             return buffer
         }
@@ -378,6 +608,10 @@ private final class Renderer {
             }
         }
         for finish in pending { try finish() }
+        if let delivery {
+            for output in delivery.outputs { try output.finish(job.frames.count) }
+            fputs("vt-complete\n", stderr)
+        }
     }
 }
 
@@ -387,6 +621,8 @@ private struct MetalRender {
         do {
             let job = try JSONDecoder().decode(Job.self, from: FileHandle.standardInput.readDataToEndOfFile())
             guard (1...4096).contains(job.width), (1...4096).contains(job.height) else { throw Failure.plan }
+            let native = CommandLine.arguments.dropFirst().elementsEqual(["--metal-vt-2"])
+            guard native == (job.delivery != nil) else { throw Failure.plan }
             try Renderer(job).run()
         } catch {
             fputs("openfilm-metal: \(error)\n", stderr)

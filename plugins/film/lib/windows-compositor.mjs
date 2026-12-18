@@ -1,5 +1,5 @@
 // A dedicated, script-free page receives only the AVC windows selected by the
-// planner. A one-use loopback server streams binary frames with backpressure,
+// planner. A worker-local loopback server streams binary frames with backpressure,
 // keeping uncompressed pixels off Playwright's JSON channel and off disk.
 import { createServer } from 'node:http';
 import { open } from 'node:fs/promises';
@@ -14,8 +14,14 @@ import { framesIn } from './direct.mjs';
 import { deliveryOutputs } from './metal.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { ffmpegRate } from './rate.mjs';
-import { pictureInputs, drawPictures } from './windows-pictures.mjs';
+import { pictureInputs, drawPictures, createPacketReader } from './windows-pictures.mjs';
 import { COMPOSITE_WGSL, SCALE_WGSL, createCompositor } from './gpu-shader.mjs';
+
+// The staging ring and each HTTP body use the same bound. Four HD pictures
+// fit in 12 MiB. A larger delivery needs only one frame per readback.
+export function readbackFrames(width, height) {
+  return Math.max(1, Math.min(4, Math.floor(12 * 1024 ** 2 / (width * height * 3 / 2))));
+}
 
 // Compile while Chromium resolves the edit and paints the static page. This
 // tab has a new context and an unguessable origin path, separate from the film.
@@ -54,33 +60,34 @@ export function prepareWindows(browser, width, height, expectMasks = false) {
     if (stopped) { await page.close(); throw new Error('closed compositor'); }
     await page.goto(origin + token);
     await page.evaluate('globalThis.compositor = (' + createCompositor.toString() + ');void 0');
-    await page.evaluate(async ({ width, height, shader, scaleShader, expectMasks }) => {
+    await page.evaluate(async ({ width, height, shader, scaleShader, expectMasks, batchSize }) => {
       // Reserve a delivery-sized overlay texture. The PNGs arrive only after
       // the page and animation clocks have been checked.
       globalThis.ink = [null];
-      globalThis.draw = await globalThis.compositor(width, height, globalThis.ink, shader, scaleShader, expectMasks);
-    }, { width, height, shader: COMPOSITE_WGSL, scaleShader: SCALE_WGSL, expectMasks });
+      globalThis.draw = await globalThis.compositor(width, height, globalThis.ink, shader, scaleShader, expectMasks, batchSize);
+    }, { width, height, shader: COMPOSITE_WGSL, scaleShader: SCALE_WGSL, expectMasks, batchSize: readbackFrames(width, height) });
     return page;
   })();
   ready.catch(close);
   return { ready, attach(handler) { serve = handler; }, close };
 }
 
-export async function encodeWindows(plan, file, { browser, stage, rate, format, signal: external, onFrame, timeoutMs, rateFile }) {
+export async function encodeWindows(plan, file, { browser, stage, reuse = false, windowsIndex, rate, format, signal: external, onFrame, timeoutMs, rateFile }) {
   const { width, height } = plan;
   const stop = new AbortController();
   const signal = external ? AbortSignal.any([external, stop.signal]) : stop.signal;
   const session = stage ?? prepareWindows(browser, width, height);
   const alive = { at: Date.now() };
-  let written = 0, child, exit, release, stopped = false;
+  let written = 0, child, exit, release, stopped = false, complete = false;
   try {
-    const [{ ranges, frames }, page] = await encoderWait(Promise.all([pictureInputs(plan, signal), session.ready]), { signal, timeoutMs: timeoutMs ?? 20000 });
+    const [{ ranges, frames }, page] = await encoderWait(Promise.all([pictureInputs(plan, signal, windowsIndex), session.ready]), { signal, timeoutMs: timeoutMs ?? 20000 });
     signal.throwIfAborted();
     const count = frames.length, bytes = width * height * 3 / 2;
-    // Amortize loopback requests at HD and below. Never join UHD frames
-    // or depend on network packet boundaries to find a frame boundary.
-    const batchSize = Math.max(1, Math.min(4, Math.floor(12 * 1024 ** 2 / bytes)));
+    const batchSize = readbackFrames(width, height);
     let receiving = false, drain;
+    // Alternate two frame buffers. The write callback releases the previous
+    // buffer even when the pipe accepted a small frame without backpressure.
+    const buffers = [];
     session.attach(async (request, response, path, origin) => {
       const match = /^source\/(\d+)$/.exec(path);
       if (request.method === 'GET' && match && request.headers['sec-fetch-site'] === 'same-origin') {
@@ -107,7 +114,7 @@ export async function encodeWindows(plan, file, { browser, stage, rate, format, 
         if (length + buffer.length > expected || stopped) throw new Error('unexpected GPU data');
         for (let i = 0; i < buffer.length;) {
           const offset = length % bytes;
-          if (!offset) frame = Buffer.allocUnsafe(bytes);
+          if (!offset) frame = buffers[written % 2] ??= Buffer.allocUnsafe(bytes);
           const n = buffer.copy(frame, offset, i, i + bytes - offset);
           i += n;
           length += n;
@@ -117,8 +124,8 @@ export async function encodeWindows(plan, file, { browser, stage, rate, format, 
           if (drain) await drain;
           if (stopped) return;
           signal.throwIfAborted();
-          drain = child.stdin.write(frame) ? null : once(child.stdin, 'drain', { signal });
-          drain?.catch(() => {});
+          drain = new Promise((resolve, reject) => child.stdin.write(frame, error => error ? reject(error) : resolve()));
+          drain.catch(() => {});
           written++;
           alive.at = Date.now();
           onFrame();
@@ -135,6 +142,10 @@ export async function encodeWindows(plan, file, { browser, stage, rate, format, 
     // The shader has already converted to limited-range BT.709. Retain the
     // user's encoder and both rate-control outputs, without a second conversion.
     const direct = { ...format, pix: 'setsar=1,' + FRAMES_709 };
+    // Obtain the callable before spawn. A fast FFmpeg failure must already
+    // have a waiting rejection handler while any browser operation is pending.
+    const reader = inputs.length ? await encoderWait(page.evaluateHandle(createPacketReader),
+      { signal, timeoutMs: timeoutMs ?? 15000 }) : undefined;
     const outputs = deliveryOutputs(direct, file, rateFile);
     release = await acquireNvencSlot(outputs, signal);
     signal.throwIfAborted();
@@ -154,18 +165,23 @@ export async function encodeWindows(plan, file, { browser, stage, rate, format, 
       child.on('error', reject);
       child.on('close', code => code === 0 ? resolve() : reject(new Error(first + last || 'encoder closed')));
     }).finally(release);
-    const draw = page.evaluate(drawPictures, { inputs, frames, overlays, indices, batchSize })
+    const draw = page.evaluate(drawPictures, { inputs, frames, overlays, indices, reader })
+      .finally(() => reader?.dispose().catch(() => {}))
       .then(scaled => { child.stdin.end(); return scaled; });
     const [scaled] = await encoderWait(Promise.all([draw, exit]), { signal, timeoutMs: timeoutMs ?? 15000, alive });
     const counts = await encoderWait(Promise.all((rateFile ? [file, rateFile] : [file]).map(p => framesIn(p, signal))),
       { signal, timeoutMs });
     if (written !== count || counts.some(n => n !== count)) throw new Error('incomplete GPU output');
+    complete = true;
     return scaled;
   } finally {
     stopped = true;
     stop.abort();
     if (!exit) release?.();
     if (child) kill(child);
-    await Promise.allSettled([session.close(), exit]);
+    // Only a fully drained and verified job may lend its device to the next
+    // window. Unhook the old file ranges and frame buffers between jobs.
+    session.attach(undefined);
+    await Promise.allSettled([stage && reuse && complete ? undefined : session.close(), exit]);
   }
 }

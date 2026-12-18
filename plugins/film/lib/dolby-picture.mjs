@@ -4,6 +4,24 @@ import { fileOf } from 'openfilm/kernel/media-links';
 import { dolbyProfile5 } from 'openfilm/kernel/seekable';
 import { srcHref } from './film-doc.mjs';
 
+// A normal command has neither Studio's frozen edit nor its export framing.
+// Ask open() to freeze only the disk-backed MP4s that can use the same checks.
+export function defaultAppleMP4(opts, samples, platform = process.platform, arch = process.arch) {
+  return platform === 'darwin' && arch === 'arm64' && samples === 1
+    && (opts.out == null || /\.mp4$/i.test(opts.out)) && opts.verifyDolbyPicture === undefined
+    && opts.timeline === undefined && opts.root === undefined && !opts.clipView && !opts.dependencies
+    && !opts.format && !opts.alpha && !opts.browsers && !opts.ranges && !opts.keepsChange
+    && !opts.fine && !opts.partSeconds && !opts.holdStill && !opts.draftLayer
+    && opts.hardware !== false && opts.metal !== false && opts.straight !== false && opts.compose !== false;
+}
+
+// A request for Metal is never proof of colour safety. The caller must run
+// checkDolbyPicture on this exact view before allowing the native planner.
+export function deliveryView(explicit, { defaultMP4, frozen, canCompose, qualityEncoder, graded }) {
+  if (explicit !== undefined) return explicit;
+  return defaultMP4 && frozen && canCompose && qualityEncoder && !graded ? { burn: false } : undefined;
+}
+
 /** A known Profile 5 clip actually changes a selected film frame. The cheap stream facts are shared with the normal
  * seek/colour preparation. Only a matching file needs the two picture comparisons, and only at its selected times.
  * @param {import('./host.mjs').FilmPage} film @param {string} root @param {string} entry

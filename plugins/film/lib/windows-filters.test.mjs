@@ -11,7 +11,9 @@ test('Windows quarter turns retain planar ten-bit data and use the requested fit
     assert.equal(windowsTurnFilter(direction, 1080, 1920), `${download},transpose=${direction},${fit}`);
     assert.equal(windowsTurnFilter(direction, 1080, 1920, 'turn'), `transpose_cuda=${direction},${download},${fit}`);
     assert.equal(windowsTurnFilter(direction, 1080, 1920, 'scale'), `transpose_cuda=${direction},scale_cuda=1080:1920:interp_algo=bilinear:use_filters=1:format=p016le,hwdownload,format=p016le,format=yuv420p10le`);
+    assert.equal(windowsTurnFilter(direction, 1080, 1920, 'scale444'), `scale_cuda=1920:1080:interp_algo=bilinear:use_filters=1:format=yuv444p16le,transpose_cuda=${direction},hwdownload,format=yuv444p16le`);
     assert.equal(windowsTurnFilter(direction, 1079, 1920, 'scale'), windowsTurnFilter(direction, 1079, 1920, 'turn'));
+    assert.equal(windowsTurnFilter(direction, 1079, 1920, 'scale444'), windowsTurnFilter(direction, 1079, 1920, 'turn'));
   }
 });
 
@@ -27,7 +29,8 @@ function probes(t) {
     const scale = graph.includes('scale_cuda');
     if (scale) assert.ok(graph.includes('use_filters=1:format=p016le'));
     opts.signal.addEventListener('abort', () => done(new Error('cancelled')), { once: true });
-    calls.push({ graph, scale, signal: opts.signal, done: log => done(log ? null : new Error('no such filter'), '', log) });
+    calls.push({ graph, scale, signal: opts.signal, done: log => done(log ? null : new Error('no such filter'), '', log),
+      unsupported: () => done(new Error('unsupported'), '', 'Unsupported output format: yuv444p16le') });
   });
   Object.defineProperty(process, 'platform', { value: 'win32' });
   syncBuiltinESMExports();
@@ -42,6 +45,41 @@ function probes(t) {
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const log = ['clock', 'cclock'].map(dir => `[psnr@turn${dir} @ 1234] PSNR y:inf u:inf v:inf average:inf min:inf max:inf
 [psnr@scale${dir} @ 1234] PSNR y:80.38 u:67.6 v:59.16 average:66.24 min:65.46 max:67.19`).join('\n');
+
+test('a full-chroma CUDA fit requires both unchanged chroma planes for every orientation', async t => {
+  const calls = probes(t);
+  const full = ['clock', 'cclock'].map(dir => `[psnr@scale444${dir} @ 1234] PSNR y:79.43 u:inf v:inf average:84.2 min:83.91 max:84.51`).join('\n');
+  for (const [variant, sample, expected] of [
+    ['full', full, 'scale444'], ['u', full.replace('u:inf', 'u:98'), 'scale'],
+    ['v', full.replace('v:inf', 'v:98'), 'scale'], ['y', full.replace('y:79.43', 'y:70'), 'scale'],
+    ['missing', full.replace('scale444clock', 'other'), 'scale'],
+  ]) {
+    const { prepareWindowsFilters: prepare, rejectWindowsFilter: reject } = await import('./windows-filters.mjs?full-' + variant);
+    const result = prepare();
+    const call = calls.shift();
+    assert.match(call.graph, /scale_cuda=368:204:.*?format=yuv444p16le,transpose_cuda=clock,hwdownload,format=yuv444p16le/);
+    call.done(log + '\n' + sample);
+    assert.equal(await result, expected);
+    assert.equal(await prepare(undefined, ['cclock']), expected);
+    assert.equal(await prepare(undefined, ['clock'], false), 'turn');
+    reject(expected);
+    assert.equal(await prepare(), 'turn');
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('older CUDA builds can verify the P016 graph independently of 4:4:4', async t => {
+  const calls = probes(t);
+  const { prepareWindowsFilters: prepare } = await import('./windows-filters.mjs?no-full');
+  const trial = prepare();
+  calls.shift().unsupported();
+  await tick();
+  const plain = calls.shift();
+  assert.doesNotMatch(plain.graph, /yuv444/);
+  assert.match(plain.graph, /scale_cuda=.*format=p016le/);
+  plain.done(log);
+  assert.equal(await trial, 'scale');
+});
 
 test('Windows calibration is shared, a cancelled caller detaches, and runtime failures only demote', async t => {
   const calls = probes(t);
@@ -173,6 +211,6 @@ test('Windows refuses a changed turn, missing measurements, and a bad plane or f
 test('Windows optional CUDA filter calibration on the installed FFmpeg', { skip: process.platform !== 'win32' }, async t => {
   const mode = await prepareWindowsFilters();
   if (!mode) return t.skip('no verified P010 CUDA filter chain');
-  assert.ok(mode === 'turn' || mode === 'scale');
+  assert.ok(mode === 'turn' || mode === 'scale' || mode === 'scale444');
   t.diagnostic('Verified CUDA P010 mode ' + mode);
 });

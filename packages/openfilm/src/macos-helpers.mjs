@@ -12,6 +12,7 @@ const run = promisify(execFile);
 const sourceDir = fileURLToPath(new URL('.', import.meta.url));
 const sources = {
   'openfilm-camera': ['macos-camera.swift'],
+  'openfilm-grade': ['metal-grade.swift', 'metal-grade-shader.swift'],
   'openfilm-metal': ['metal-render.swift', 'metal-reader.swift'],
 };
 /** @typedef {keyof typeof sources} Helper */
@@ -23,7 +24,8 @@ const building = new Map();
 export function swiftHelpers(arch) {
   const target = arch === 'arm64' ? 'arm64' : 'x86_64';
   const flags = ['swiftc', '-O', '-parse-as-library', '-target', target + '-apple-macos13.0'];
-  return Object.entries(sources).map(([name, files]) => ({
+  const entries = Object.entries(sources).filter(([name]) => name !== 'openfilm-grade' || arch === 'arm64');
+  return entries.map(([name, files]) => ({
     name, files, flags,
     /** @param {string} destination @param {string} [dir] */
     args: (destination, dir = sourceDir) => [...flags, ...files.map(file => join(dir, file)), '-o', destination],

@@ -48,6 +48,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @typedef {{
  *   headers?: Record<string, string>,
  *   parallelMedia?: boolean,
+ *   pageIdentity?: boolean,
  *   own?: (asked: OwnAsked) => boolean,
  *   prepare?: (asked: string, query: URLSearchParams | undefined, source: string, response: Res) => Promise<void> | undefined,
  *   swap?: (asked: string, query: URLSearchParams | undefined, source: string, referer: string | undefined) => string | null | undefined,
@@ -61,7 +62,7 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
  * @param {string} root @param {FolderServing} [options]
  * @returns {(req: Req, res: Res, path: string, query?: URLSearchParams) => boolean}
  */
-export function folderServer(root, { headers: extraHeaders = {}, parallelMedia = false, own, prepare, swap, page, missed } = {}) {
+export function folderServer(root, { headers: extraHeaders = {}, parallelMedia = false, pageIdentity = false, own, prepare, swap, page, missed } = {}) {
   root = resolve(root);
   const prefix = root.endsWith(sep) ? root : root + sep;
   /** @param {Req} req @param {Res} res @param {string} path @param {URLSearchParams} [query] @param {boolean} [prepared] */
@@ -135,8 +136,10 @@ export function folderServer(root, { headers: extraHeaders = {}, parallelMedia =
       return true;
     }
     const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
+    // A frozen timeline checks a page on HEAD before opening it. Both answers already have the file's stat.
+    const identify = type.startsWith('video/') || (pageIdentity && type.startsWith('text/html'));
     const headers = { ...extraHeaders, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes',
-      ...(type.startsWith('video/') ? { 'x-openfilm-media-id': createHash('sha256').update(`${file}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`).digest('hex') } : {}),
+      ...(identify ? { 'x-openfilm-media-id': createHash('sha256').update(`${file}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`).digest('hex') } : {}),
     };
     /* a HEAD has no body (the browser cancels one that brings it) */
     if (req.method === 'HEAD') { res.writeHead(200, headers).end(); return true; }
