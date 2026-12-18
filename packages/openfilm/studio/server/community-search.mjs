@@ -8,6 +8,7 @@ import { catalogSkills } from './skill-catalog.mjs';
 /** @typedef {{ name: string, displayName: string, avatar: string | null }} Creator */
 /** @typedef {{ films: string[], skills: string[], plugins: string[], packs: string[], assets: string[], creators: Creator[] }} Matches */
 /** @typedef {{ id: string, name: unknown, by?: string, words?: { title?: unknown } }} Listing */
+/** @typedef {{ id: string, title: string, description?: string, owner?: string, shared?: boolean, tags?: string[], models?: string[], words?: { title?: unknown, description?: unknown } }} Film */
 /** @typedef {{ items: { by?: string }[], packs: (Listing & { lone?: boolean, retired?: boolean })[] }} Library */
 const normalize = (/** @type {string} */ value) => value.normalize('NFKC').toLowerCase();
 const titleWords = (/** @type {string} */ value) => normalize(value).replace(/[\s_-]+/g, ' ').trim();
@@ -25,6 +26,29 @@ function score(term, names) {
   if (names.some(name => name.startsWith(term))) return 1;
   if (names.some(name => name.includes(term))) return 2;
   return -1;
+}
+
+/** A tag or a model's name as one word, however it is spaced: "MiniMax-M4", "minimax m4" and "#MiniMaxM4" are the same. */
+const label = (/** @type {string} */ value) => normalize(value).replace(/^\s*#/, '').replace(/[\s_\p{Pd}]+/gu, '');
+
+/**
+ * Where a film says the words searched: its title first (0 to 2, as any title), then a tag or a model it was made
+ * with (3 the whole of one, 4 part of one), then its description (5), in any language it is written in. -1: nowhere.
+ * Past the title, the words searched hold a letter or a digit, and two characters or more to be part of a name or
+ * in a description: a comma or one letter typed is in nearly every film's.
+ * @param {string} query @param {Film} film
+ */
+export function filmScore(query, film) {
+  const term = titleWords(query);
+  const title = score(term, [film.title, film.words?.title].flatMap(words).map(titleWords));
+  if (title >= 0) return title;
+  const named = label(query);
+  if (!/[\p{L}\p{N}]/u.test(named)) return -1;
+  const labels = [...(film.tags ?? []), ...(film.models ?? [])].map(label);
+  if (labels.includes(named)) return 3;
+  if ([...named].length < 2) return -1;
+  if (labels.some(name => name.includes(named))) return 4;
+  return score(term, [film.description, film.words?.description].flatMap(words).map(titleWords)) >= 0 ? 5 : -1;
 }
 
 /** @template T @param {readonly T[]} items @param {(item: T) => number} rank @param {(item: T) => string} id */
@@ -87,7 +111,7 @@ export async function searchCommunity(/** @type {string} */ query, /** @type {Re
   }
   if (handleOnly) return { ...empty, creators };
   return {
-    films: merge(matching(films, e => byTitle([e.title, e.words?.title]),
+    films: merge(matching(films, e => filmScore(term, e),
       e => `example:${e.owner ?? ''}/${e.shared ? e.id.slice((e.owner?.length ?? 0) + 1) : e.id}`), remote?.films),
     skills: merge(matching(code.filter(p => !isPlugin(p)), skillScore, p => `skill:${p.uid}`), remote?.skills),
     plugins: merge([
