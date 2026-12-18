@@ -12,7 +12,7 @@ import { warmWindowsStorage } from 'openfilm/kernel/media-tools';
 import { pageRead } from './page-read.mjs';
 import { repeatMedia } from './repeat-media.mjs';
 import { encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
-import { drawingOf, FilmPage, launch, PagePlanningTimeout, SOFTWARE_GL, watchPagePlanning } from './host.mjs';
+import { drawingOf, FilmPage, GraphicsStuck, graphicsStuck, launch, PagePlanningTimeout, SOFTWARE_GL, watchPagePlanning } from './host.mjs';
 import { windowsCommitAvailable } from './windows-memory.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
 import { asIsCopies, browserCopies, canPrepareAhead, cameraCaptureFrames, cameraCompositionCopies, RawPlaybackError, gradedCopies, gradeKey, gradeRange, lateMatrixCopy, partialCopy, playedAsIs, sweepSeek } from 'openfilm/kernel/seekable';
@@ -300,8 +300,19 @@ export async function render(args, opts = {}) {
   const name = opts.nameAs?.name ?? probe.name;
   const meta = probe.film.meta;
   /* drawn without a graphics chip (no driver that reaches it, a virtual machine): every frame is slow, and a host is
-     told at once (`onSoftware`), to say so while it waits */
-  const renderer = await probe.film.gpu().catch(() => '');
+     told at once (`onSoftware`), to say so while it waits. A page that cannot say which chip draws it has graphics
+     that stopped answering (#705): its browser is closed and the render ends here, drawn again in new browsers,
+     another way where there is one (render-worker.mjs), rather than waiting on it for ever */
+  const renderer = await probe.film.gpu().catch(async (/** @type {unknown} */ e) => {
+    if (!(e instanceof GraphicsStuck)) return '';
+    const drawing = drawingOf(browser);
+    await probe.close().catch(() => {});
+    await pool?.give(lent, { retire: true });
+    e.another = await graphicsStuck(drawing);
+    /* the pool's idle browsers were opened as this one was: none is lent again */
+    if (e.another) await pool?.closeIdle();
+    throw e;
+  });
   const software = SOFTWARE_GL.test(renderer);
   if (software) opts.onSoftware?.();
   /** @type {Map<number, Promise<FilmPage>>} pages of the film that draw its captions alone, by their scale (direct.mjs) */

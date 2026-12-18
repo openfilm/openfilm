@@ -112,6 +112,17 @@ test('memory that never comes back: the export says what to do, and keeps what i
   assert.deepEqual(readdirSync(run.folder), [], 'nothing half made');
 });
 
+/* not memory, but played the same way: graphics that stopped answering in every browser the film was drawn in */
+test('graphics that never answer as the export gets ready: drawn again in new browsers, then the export says what to do (#705)', { timeout: 20_000 }, async (t) => {
+  const stuck = { type: 'failed', error: 'the browser drawing the film did not say which graphics chip draws it in 30 s: its graphics stopped answering', code: 'EXPORT_GRAPHICS_STUCK', failure: 'passing' };
+  const run = exporting(t, () => [stuck]);
+  const failed = await run.ended();
+  assert.equal(failed.status, 'failed');
+  assert.equal(run.asked.length, 4, 'a render process for each try');
+  assert.deepEqual([failed.graphicsStuck, failed.lowMemory, failed.diskFull], [true, undefined, undefined]);
+  assert.match(failed.error, /^the graphics stopped answering as the export got ready: update the graphics driver, then export again$/);
+});
+
 test('a failed export asked again goes on into the same file, from the parts it finished (#674)', { timeout: 20_000 }, async (t) => {
   const run = exporting(t, (n, opts, parts) => {
     if (n <= 9) return [...drawing(2, 24, 30, parts), SHORT];

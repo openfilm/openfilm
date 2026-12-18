@@ -1,7 +1,7 @@
 // Browsers kept for many renders: Studio's editing-project export draws page after page with the same ones, instead
 // of starting a browser for each page. A render borrows some (take) and gives them back (give); each page opens its
 // own tab in them and closes it after.
-import { launch, PageFrameError } from './host.mjs';
+import { GraphicsStuck, launch, PageFrameError } from './host.mjs';
 
 /**
  * Pages a browser draws before it is closed and a new one started. A browser's memory measured flat over 20 pages
@@ -64,6 +64,13 @@ export class BrowserPool {
     }));
   }
 
+  /** The idle browsers closed: those lent now are kept, and new ones start when next asked for. */
+  async closeIdle() {
+    const idle = this.#idle;
+    this.#idle = [];
+    await Promise.allSettled(idle.map(async (b) => { this.#drawn.delete(b); await b.close(); }));
+  }
+
   /** Every browser closed, lent or not; take fails from now on. */
   async close() {
     this.#closed = true;
@@ -83,9 +90,11 @@ a frame whose picture its browser never gave (host.mjs FilmPage.capture).
 const BROWSER_FAILED = /browser drawing the page closed|target (page, context or browser has been )?closed|target crashed|page crashed|browser has been closed|browser (has )?disconnected|did not finish within|did not come within|net::ERR_NO_BUFFER_SPACE|video is shown another way from now on|unable to capture screenshot/i;
 
 /**
- * Whether a render that failed is worth drawing again in new browsers: its browser crashed or stopped answering. A
- * page's own error (a frame that throws, a file that is missing) or a loop in its code would fail again.
+ * Whether a render that failed is worth drawing again in new browsers: its browser crashed or stopped answering (its
+ * graphics too: host.mjs GraphicsStuck). A page's own error (a frame that throws, a file that is missing) or a loop in
+ * its code would fail again.
  * @param {unknown} e
  */
-export const browserFailed = (e) => e instanceof Error && BROWSER_FAILED.test(e.message) && !/still running code/.test(e.message)
+export const browserFailed = (e) => e instanceof GraphicsStuck
+  || e instanceof Error && BROWSER_FAILED.test(e.message) && !/still running code/.test(e.message)
   && !(process.platform === 'darwin' && e instanceof PageFrameError && /target (page, context or browser has been )?closed|unable to capture screenshot/i.test(e.message));

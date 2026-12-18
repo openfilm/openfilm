@@ -97,6 +97,8 @@ export interface ExportJob {
   diskFull?: boolean;
   /** The export stopped because the computer ran out of memory, and waiting for it did not help. */
   lowMemory?: boolean;
+  /** The export stopped because the graphics stopped answering as it got ready, whichever way the browser drew. */
+  graphicsStuck?: boolean;
   /** What a failed export finished is kept: the same export asked again goes on from there. */
   resumable?: boolean;
   /** A failed export asked again (exportAgain): the export it was asked again as. */

@@ -774,6 +774,7 @@
     },
     "diskFull": "The disk is full. Free up some space, then export again.",
     "lowMemory": "This computer ran out of memory. Close some apps or lower the export resolution, then export again.",
+    "graphicsStuck": "The graphics card stopped responding, so the export could not finish. Update its driver, then export again.",
     "resumable": "The finished part is kept: Continue export picks up where it stopped.",
     "continue": "Continue export",
     "again": "Export again",

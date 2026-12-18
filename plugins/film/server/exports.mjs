@@ -197,7 +197,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -4218,14 +4218,18 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         : process.platform === 'darwin' && job.ask.kind === 'video' && !job.ask.clip && !abort.signal.aborted
           ? await missingLinkedVideo(e, root, timeline).catch(() => undefined) : undefined;
       const said = e instanceof Error ? e.message : String(e);
-      /* a full disk and short memory are the person's to fix, said plainly (in ffmpeg's words it is lines of its own) */
+      /* a full disk, short memory and graphics that stopped answering are the person's to fix, said plainly (in
+         ffmpeg's words it is lines of its own; graphics stuck in every way a browser draws: host.mjs GraphicsStuck) */
       const full = diskFull(e);
       const lowMemory = /** @type {{ code?: string }} */ (e)?.code === 'EXPORT_MEMORY_LOW';
+      const graphicsStuck = /** @type {{ code?: string }} */ (e)?.code === 'EXPORT_GRAPHICS_STUCK';
       const error = full ? 'the disk is full: free up some space, then export again'
-        : lowMemory ? 'this computer is out of memory: close some apps, or lower the resolution, then export again' : said;
+        : lowMemory ? 'this computer is out of memory: close some apps, or lower the resolution, then export again'
+        : graphicsStuck ? 'the graphics stopped answering as the export got ready: update the graphics driver, then export again' : said;
       update(job, abort.signal.aborted ? { ...ended, status: 'cancelled' } : { ...ended, status: 'failed', error,
         ...(e instanceof OutputFolderError ? { destinationAccess: e.reason } : {}),
-        ...(full ? { diskFull: true } : {}), ...(lowMemory ? { lowMemory } : {}), ...(e instanceof MissingAudioTrackError ? { missingAudioTrack: e.detail } : {}),
+        ...(full ? { diskFull: true } : {}), ...(lowMemory ? { lowMemory } : {}), ...(graphicsStuck ? { graphicsStuck } : {}),
+        ...(e instanceof MissingAudioTrackError ? { missingAudioTrack: e.detail } : {}),
         ...(unavailable ? { unavailableMedia: unavailable } : {}),
         ...(e instanceof CaptionSourceError ? { captionSourceFailure: e.detail } : {}),
         ...(e instanceof MissingProjectFilesError ? { missingProjectFiles: e.files } : {}),

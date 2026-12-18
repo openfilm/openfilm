@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserMemoryError } from 'openfilm/kernel/browser-memory';
 import { FootageDecodeError } from './encoder-wait.mjs';
-import { FrameError, PageFrameError } from './host.mjs';
+import { FrameError, GraphicsStuck, PageFrameError } from './host.mjs';
 import { failureOf, keepRendering } from './render-retry.mjs';
 
 const CRASHED = new Error('the browser drawing the page closed (it crashed, or the system ended it)');
@@ -37,7 +37,9 @@ async function drawn(steps, { browsers = 4, again = false, ...how } = {}) {
 test('what a render failed for: what another try can mend, and what it cannot', () => {
   for (const error of [CRASHED, new Error('frame(1.2) did not finish within 60 s'), new BrowserMemoryError(9000),
     new Error('browserType.launch: Target page, context or browser has been closed'), new Error('browserType.launch: spawn UNKNOWN'),
-    coded("EBUSY: resource busy or locked, unlink 'drawing-0-30.mp4'", 'EBUSY'), coded('spawn UNKNOWN', 'UNKNOWN')]) {
+    coded("EBUSY: resource busy or locked, unlink 'drawing-0-30.mp4'", 'EBUSY'), coded('spawn UNKNOWN', 'UNKNOWN'),
+    /* graphics that stopped answering (#705): new browsers, another way where there is one */
+    new GraphicsStuck('the browser drawing the film did not say which graphics chip draws it in 30 s: its graphics stopped answering')]) {
     assert.equal(failureOf(error), 'passing', error.message);
   }
   for (const message of ['ffmpeg: x264 [error]: malloc of size 4406208 failed', 'ffmpeg: exit 3221225773', 'spawn ENOMEM', 'ffmpeg: Cannot allocate memory']) {

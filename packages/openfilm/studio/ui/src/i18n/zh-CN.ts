@@ -1290,7 +1290,7 @@ export const zhCN: Words = {
     shareFilmAgree: "这是我有权分享的片子。任何人都可以打开它、修改它、再分享自己做的，只要注明出处：",
     shareFilmDone: "已分享。社区审核会在 48 小时内答复；通过后，任何人都能从社区的示例里打开它。",
     shareFilmProblem_no_film: "这里还没有片子：先在时间线上放点东西，播放一次，再来分享。", shareFilmProblem_no_length: "还不知道片子有多长：先导出成片，或在编辑里播放一次，再来发布。",
-    shareFilmProblem_too_big: "这部片子超过了分享的上限：成片以外的文件合计 1 GB 以内。最大的是 {file}，压缩一下或者不放进来。", shareFilmProblem_render_long: "片子太长，成片压缩后也超过 1 GB，社区放不下。", shareFilmProblem_render_memory: "电脑内存不足，成片没能导出完。请关闭一些应用，再点「继续发布」，已经导出的部分不用重导。",
+    shareFilmProblem_too_big: "这部片子超过了分享的上限：成片以外的文件合计 1 GB 以内。最大的是 {file}，压缩一下或者不放进来。", shareFilmProblem_render_long: "片子太长，成片压缩后也超过 1 GB，社区放不下。", shareFilmProblem_render_memory: "电脑内存不足，成片没能导出完。请关闭一些应用，再点「继续发布」，已经导出的部分不用重导。",shareFilmProblem_render_graphics: "显卡没有响应，成片没能导出。请更新显卡驱动，再点「继续发布」。",
     shareFilmProblem_too_many: "这部片子的文件数超过了分享的上限。",
     shareFilmProblem_secret: "{file} 里有看起来像密钥的内容。把它拿掉，再分享这部片子。",
     shareFilmProblem_poster: "片子的封面画不出来。打开片子之后再分享一次。",

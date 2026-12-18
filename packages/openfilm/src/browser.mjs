@@ -299,7 +299,8 @@ export const LINUX_WAYS = [
 export function firstWay(ways, { renderer = rendererOf, presents = presentsVideo, tiles = drawsTiles } = {}) {
   /** @type {Promise<Way> | null} what every browser after the first is opened with */
   let chosen = null;
-  /* the first of the ways still tried: past those whose videos a film never saw (videoNotShown) */
+  /* the first of the ways still tried: past those whose videos a film never saw (videoNotShown), or whose graphics
+     stopped answering (graphicsStuck) */
   let from = 0;
   /** @param {(angle: string[]) => Promise<import('playwright-core').Browser>} open */
   const pick = async (open) => {
@@ -354,6 +355,24 @@ export function firstWay(ways, { renderer = rendererOf, presents = presentsVideo
     chosen = null;
     return true;
   };
+  /**
+   * A page in a browser of the way taken never said which chip draws it (FilmPage.gpu): its graphics stopped answering,
+   * the GPU process or its driver. The browsers opened from now on take the ways after it: the same backend with videos
+   * decoded on the CPU first, then the next backend, then the CPU. Whether they draw another way. `drawing`: the
+   * switches of the browser whose page it was (drawingOf); one opened a way they are past already (another render's
+   * page, stuck at the same time) moves them no further.
+   * @param {string[]} [drawing]
+   */
+  pick.graphicsStuck = async (drawing = []) => {
+    const was = chosen && await chosen;
+    const its = drawing.length ? ways.findIndex((w) => w.args.every((a) => drawing.includes(a))
+      && drawing.includes(DECODED) === w.args.includes(DECODED)) : -1;
+    if (its >= 0 && its < (was ? ways.indexOf(was) : from)) return true;
+    if (!was || !was.gpu) return false;
+    from = ways.indexOf(was) + 1;
+    chosen = null;
+    return true;
+  };
   return pick;
 }
 const onWindows = firstWay(WINDOWS_WAYS);
@@ -362,6 +381,14 @@ const onLinux = firstWay(LINUX_WAYS);
 /** A film's video frames were never seen (FilmPage.seek): on Windows and Linux, browsers opened from now on show video another way. */
 export const videoNotShown = () => (process.platform === 'win32' ? onWindows.videoNotShown()
   : process.platform === 'linux' ? onLinux.videoNotShown() : Promise.resolve(false));
+
+/**
+ * A page's graphics stopped answering (FilmPage.gpu): on Windows and Linux, browsers opened from now on draw another
+ * way. `drawing`: its browser's switches (drawingOf).
+ * @param {string[]} [drawing]
+ */
+export const graphicsStuck = (drawing) => (process.platform === 'win32' ? onWindows.graphicsStuck(drawing)
+  : process.platform === 'linux' ? onLinux.graphicsStuck(drawing) : Promise.resolve(false));
 
 /** Every browser launch() opened and that is still open. */
 const LIVE = new Set();

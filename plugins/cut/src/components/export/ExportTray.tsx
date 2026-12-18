@@ -417,6 +417,7 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
   const interrupted = job.rendererClipFailure;
   const error = job.diskFull ? t('plugin.cut.exportTray.diskFull')
     : job.lowMemory ? t('plugin.cut.exportTray.lowMemory')
+    : job.graphicsStuck ? t('plugin.cut.exportTray.graphicsStuck')
     : job.destinationAccess ? [t(`plugin.cut.exportTray.destinationAccess.${destinationAccessKey(job.destinationAccess)}`), job.error].filter(Boolean).join('\n')
     : job.missingProjectFiles?.length ? [t('plugin.cut.exportTray.missingProjectFiles'), ...job.missingProjectFiles].join('\n')
     : job.timelineFailure ? t(`plugin.cut.exportTray.timelineFailure.${job.timelineFailure}`)
