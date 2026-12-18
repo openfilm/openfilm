@@ -3227,6 +3227,29 @@ test('a project ZIP cannot replace a file created at its requested name while pa
   assert.equal(readdirSync(destination).some((name) => name.includes('.partial-')), false);
 });
 
+test('a project exported into its own folder leaves the exports before it out (#707)', async () => {
+  const dir = fullProject();
+  const sizes = await projectSizes(dir);
+  const queue = createExports();
+  const into = async (/** @type {import('./exports.mjs').ExportAsk} */ ask) => {
+    const job = await ended(queue, queue.start(project('My Film', dir), ask, { folder: dir }));
+    assert.equal(job.status, 'done', job.error);
+    return job.out;
+  };
+  const first = await into({ kind: 'project' });
+  assert.equal(first, join(dir, 'My Film.zip'));
+  /* each zip held the one before it: 63 MB, then 126 */
+  assert.deepEqual(await projectSizes(dir), sizes);
+  const second = await into({ kind: 'project' });
+  assert.equal(second, join(dir, 'My Film 2.zip'));
+  assert.deepEqual([...zipEntries(second).keys()].sort(), [...zipEntries(first).keys()].sort());
+  /* the folder export is the project again, with its own copy of everything: none of it goes either */
+  const copy = await into({ kind: 'project', as: 'folder' });
+  assert.equal(copy, join(dir, 'My Film'));
+  assert.deepEqual(await projectSizes(dir), sizes);
+  assert.deepEqual([...zipEntries(await into({ kind: 'project' })).keys()].sort(), [...zipEntries(first).keys()].sort());
+});
+
 test('a project export named where it is asked for: the zip and the folder in it take that name', async () => {
   const dir = fullProject();
   const zipped = await exported({ kind: 'project', name: 'Hand-off' }, 'My Film', dir);

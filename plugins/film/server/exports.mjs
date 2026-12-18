@@ -146,6 +146,7 @@ import { deferOptionalProxies } from 'openfilm/kernel/server/proxies';
 import { draftCaches, openWithStills, writeNleMedia } from './nle-io.mjs';
 import { inProject } from 'openfilm/kernel/server/files';
 import { clipFile, filmClosure, folderView } from './closure.mjs';
+import { exportedIn, isFilmRender, isProjectZip, noteExported } from './exported.mjs';
 import { compoundFolder, nestedFilmSrc, srcOutOf } from './compound.mjs';
 import { linkAllowed, mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
@@ -812,7 +813,8 @@ function projectLocation(selected) {
  * with what the plugins share of `.openfilm/` (the subtitles' style, a board), and the parts of `.openfilm/` asked. A link to a folder (a whole footage library, often) is
  * not taken whole: only the files in it the film uses (closure.mjs: a clip's file, its subtitles and transcripts, what
  * a page loads), as files at the same places, so the copy plays. Never the project's id (a copy gets its own) nor its
- * cache. `skip`: a folder not to take (where the export is being written, when it is inside).
+ * cache, nor what was exported into its folder (withoutExports). `skip`: a folder not to take (where the export is being
+ * written, when it is inside).
  * @param {string} root @param {readonly ProjectPart[]} parts @param {string} [skip] @param {string} [active]
  * @returns {Promise<{ name: string, file: string, size: number }[]>}
  */
@@ -895,7 +897,36 @@ export async function projectFiles(root, parts, skip, active = FILM_FILE) {
     for (const item of filesOf(join(root, folder), shared)) files.push({ ...item, name: `${folder}/${item.name}` });
   }
   for (const part of parts) await walk(join(root, TOOL_DIR, part), `${TOOL_DIR}/${part}`);
-  return files;
+  return withoutExports(root, files, timelines);
+}
+
+/**
+ * `files` without what OpenFilm exported into the project's folder (#707): each export noted there as it was written
+ * (exported.mjs), and a project zip made before there was a note. An export put back on a timeline is the film's and
+ * stays, and so does a film's render (exported.mjs isFilmRender), which Publish exports there for the Community to
+ * play. Exported into the project, each project zip held the one before it, twice its size.
+ * @param {string} root @param {{ name: string, file: string, size: number }[]} files @param {Iterable<string>} timelines
+ */
+async function withoutExports(root, files, timelines) {
+  const noted = await exportedIn(root);
+  const folders = noted.flatMap((e) => 'folder' in e ? [`${projectKey(e.path)}/`] : []);
+  const sizes = new Map(noted.flatMap((e) => 'size' in e ? [[projectKey(e.path), e.size]] : []));
+  const names = new Set(files.map((item) => item.name));
+  /** @type {Set<{ name: string, file: string, size: number }>} */
+  const exported = new Set();
+  for (const item of files) {
+    const key = projectKey(item.name);
+    if (sizes.get(key) === item.size || folders.some((folder) => key.startsWith(folder))) {
+      if (!isFilmRender(root, item.name, names)) exported.add(item);
+    } else if (key.endsWith('.zip') && await isProjectZip(item.file)) exported.add(item);
+  }
+  if (!exported.size) return files;
+  /* what the film uses not known: nothing left out, rather than a file it plays */
+  const film = await filmClosure(folderView(root), timelines).catch(() => null);
+  if (!film) return files;
+  const used = new Set([...film.keys()].map(projectKey));
+  for (const item of exported) if (used.has(projectKey(item.name))) exported.delete(item);
+  return exported.size ? files.filter((item) => !exported.has(item)) : files;
 }
 
 /** Direct script loads on a page a clip uses. Ignore inert markup, inline code and pages with a different URL base.
@@ -4162,6 +4193,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       else await exportStills(job, root, folder, abort.signal, timeline);
       if (abort.signal.aborted) throw new Error('cancelled');
       const bytes = job.bytes ?? job.outputs.reduce((n, f) => n + (existsSync(f) ? statSync(f).size : 0), 0);
+      /* written into the project's folder, it is no part of the project's next export (exported.mjs, #707) */
+      if (!previews.has(job)) await noteExported(root, job.outputs);
       update(job, { status: 'done', progress: 1, phase: null, etaMs: null, bytes, finishedAt: Date.now() });
     } catch (e) {
       const failedPhase = job.phase ?? 'preparing';

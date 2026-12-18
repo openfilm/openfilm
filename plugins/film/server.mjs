@@ -72,6 +72,7 @@ import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { recentExports, rememberExport } from './server/export-history.mjs';
+import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
@@ -949,6 +950,8 @@ export default (studio) => {
       /* into the folder a video was exported to with them (`~` the home folder), else the exports folder */
       const wanted = typeof ask.folder === 'string' ? ask.folder.replace(/^~(?=$|[\\/])/, homedir()) : '';
       const files = await drawCovers(at, folders, wanted && isAbsolute(wanted) ? wanted : exportsRoot(), ask.format === 'png' ? 'png' : 'jpg');
+      /* drawn into the project's folder, they are no part of its next export, as no export is (server/exported.mjs) */
+      await noteExported(at, files);
       /* shown where they were put, as an export is, unless they went with a video (its tray shows that) */
       if (files[0] && ask.reveal !== false) reveal(files[0]);
       return { files };
