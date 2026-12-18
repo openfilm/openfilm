@@ -145,7 +145,8 @@ test('the project\'s own instructions as Pi reads them: AGENTS.md, else CLAUDE.m
 
 test('a video dragged into the media pane from another disk, where Windows refused a link: the agent is told where it is', async () => {
   const home = process.env.OPENFILM_HOME;
-  const at = realpathSync(mkdtempSync(join(tmpdir(), 'of-linked-')));
+  /* by its whole name, as a linked file is kept: Windows can name its temporary folder by its short 8.3 name */
+  const at = realpathSync.native(mkdtempSync(join(tmpdir(), 'of-linked-')));
   process.env.OPENFILM_HOME = join(at, 'home');
   try {
     const project = join(at, 'film');
