@@ -166,6 +166,13 @@ test('what is wired into a node comes in its edges\' order; words and pictures, 
   assert.equal(makeRequest({ ...v, opts: { mode: 'text' } }, inputs, 'push').unused, 2, 'from the words alone, the pictures are left');
   assert.deepEqual(modesFor(heygen), ['text', 'first', 'firstLast']);
   assert.deepEqual(modesFor({ refs: 9, frames: true, voice: true }), ['text', 'omni', 'first', 'firstLast', 'refs']);
+  /* Muse Video 2 takes no frames: words, its pictures as references, and clips and recordings through OpenFilm's service */
+  const muse = { ratios: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'], seconds: [4, 30] as [number, number], refs: 20, frames: false, voice: 5, clip: 5, sizes: ['720p'] };
+  assert.deepEqual(modesFor(muse), ['text', 'omni', 'refs']);
+  assert.deepEqual(modesFor({ ...muse, voice: undefined, clip: undefined }), ['text', 'refs'], 'with your own key, no clip or recording');
+  assert.deepEqual(makeRequest({ ...v, opts: { mode: 'firstLast', sec: 45, ratio: '21:9' } }, inputs, 'push', muse).args,
+    { out: 'push', prompt: 'cold blue dawn\n\na slow push in', duration: '30', 'aspect-ratio': '21:9', 'input-reference': ['assets/a.png', 'assets/image/b.png'] },
+    'a board that asked for two frames gives them as references');
   assert.deepEqual(makeRequest({ ...v, opts: { frames: true } }, inputs, 'push', { refs: 1, frames: false }).args['input-reference'], ['assets/a.png'], 'one that takes no frames, references, as many as it takes');
   assert.equal(makeRequest({ ...v, opts: { sec: 7 } }, inputs, 'push', { only: [5, 10] }).args.duration, '5');
   assert.deepEqual(makeRequest({ ...v, make: 'image', opts: { quality: 'high' } }, inputs, 'still', { refs: 1, qualities: ['low', 'high'] }).args,

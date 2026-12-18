@@ -335,6 +335,49 @@ test('HappyWan makes 2 to 45 s, 21:9 too, between a first and a last frame, from
   assert.equal(seen.length, 0);
 });
 
+test('Muse Video 2 makes 4 to 30 s at 720p with its own sound, from up to 20 pictures, 5 clips and 5 recordings; a first frame is one of its pictures', async () => {
+  const model = 'meta/muse-video-2';
+  assert.deepEqual(videoModelSpec(model, true), {
+    ratios: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'], seconds: [4, 30], refs: 20, frames: false, voice: 5, clip: 5,
+    sizes: ['720p'], defaultResolution: '720p',
+  });
+  /* with your own key, no clip or recording: OpenRouter takes them from a web address only */
+  assert.deepEqual([videoModelSpec(model).clip, videoModelSpec(model).voice], [undefined, undefined]);
+  const picture = new Uint8Array([1, 2, 3]);
+  reply = clip(1);
+  seen.length = 0;
+  const made = await openrouter.run('video', { prompt: 'a lighthouse at dusk', 'first-frame': 'assets/a.png', 'last-frame': 'assets/b.png', 'input-reference': ['assets/c.png'],
+    duration: 60, 'aspect-ratio': '21:9', resolution: '1080p', out: 'dusk' }, ctx({ 'assets/a.png': picture, 'assets/b.png': picture, 'assets/c.png': picture }, model));
+  const body = JSON.parse(seen[0].body);
+  assert.deepEqual([body.model, body.duration, body.aspect_ratio, body.resolution], [model, 30, '21:9', '720p']);
+  assert.equal(body.frame_images, undefined, 'it takes no frames');
+  assert.equal(body.generate_audio, undefined, 'it always makes sound, and takes no switch for it');
+  assert.equal(body.input_references.length, 2, 'the first frame, then the reference picture');
+  assert.match(made.receipt.notes.join(' '), /--first-frame: Muse Video 2 takes no frames: it was given as a reference picture/);
+  assert.match(made.receipt.notes.join(' '), /--last-frame: Muse Video 2 takes no frames: it was left out/);
+  assert.equal(made.index[0].hasAudio, true);
+  /* reference clips: each 4 s at least, 30 s in all, sent with its pictures and recordings */
+  const movie = (/** @type {number} */ seconds) => {
+    const bytes = Buffer.alloc(36);
+    bytes.writeUInt32BE(36, 0);
+    bytes.write('moov', 4);
+    bytes.writeUInt32BE(28, 8);
+    bytes.write('mvhd', 12);
+    bytes.writeUInt32BE(1000, 28);
+    bytes.writeUInt32BE(seconds * 1000, 32);
+    return bytes;
+  };
+  const files = { 'assets/a.mp4': movie(20), 'assets/b.mp4': movie(10), 'assets/c.mp4': movie(3), 'assets/d.mp4': movie(11), 'assets/c.png': picture, 'assets/voice.wav': picture };
+  const runCtx = { ...ctx(files, model), root: '', link: async (/** @type {string} */ path) => `https://relay.example/${path}` };
+  seen.length = 0;
+  await openrouter.run('video', { prompt: 'restyle @Video1 as @Image1, in the voice of @Audio1', video: ['assets/a.mp4', 'assets/b.mp4'], 'input-reference': ['assets/c.png'], voice: 'assets/voice.wav', out: 'restyled' }, runCtx);
+  assert.deepEqual(JSON.parse(seen[0].body).input_references.map((/** @type {any} */ r) => r.type), ['video_url', 'video_url', 'image_url', 'audio_url']);
+  seen.length = 0;
+  await assert.rejects(openrouter.run('video', { prompt: 'p', video: ['assets/c.mp4'], out: 'x' }, runCtx), /reference clips of 4 to 30 s, and assets\/c\.mp4 is 3 s/);
+  await assert.rejects(openrouter.run('video', { prompt: 'p', video: ['assets/a.mp4', 'assets/d.mp4'], out: 'x' }, runCtx), /up to 30 s of reference video in total/);
+  assert.equal(seen.length, 0);
+});
+
 test('HeyGen relays oversized JPEGs in mixed references and in the first-frame mode', async () => {
   const video = 'assets/source video.mp4';
   const photo = 'assets/large reference.jpg';

@@ -741,6 +741,52 @@
               }
             },
             {
+              "id": "meta/muse-video-2",
+              "name": "Muse Video 2",
+              "spec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "4:3",
+                  "3:4",
+                  "1:1",
+                  "21:9"
+                ],
+                "seconds": [
+                  4,
+                  30
+                ],
+                "refs": 20,
+                "frames": false,
+                "sizes": [
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              },
+              "linkedSpec": {
+                "ratios": [
+                  "16:9",
+                  "9:16",
+                  "4:3",
+                  "3:4",
+                  "1:1",
+                  "21:9"
+                ],
+                "seconds": [
+                  4,
+                  30
+                ],
+                "refs": 20,
+                "frames": false,
+                "voice": 5,
+                "clip": 5,
+                "sizes": [
+                  "720p"
+                ],
+                "defaultResolution": "720p"
+              }
+            },
+            {
               "id": "tbc/mischief-1",
               "name": "TBC mischief 1",
               "spec": {
