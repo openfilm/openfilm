@@ -4,8 +4,8 @@
  * these, the edits are written by the editor (components/ProjectView).
  */
 import {
-  mainTrackOf, MIN_BLOCK_MS, NO_SWITCHES, planMove, stepFrames, TOUCH_MS, type EditModel, type EditPlan, type Switches,
-  type TimelineBlock, type TimelineTrack,
+  mainTrackOf, MIN_BLOCK_MS, NO_SWITCHES, planMove, snapMs, snapToFrame, stepFrames, TOUCH_MS, type EditModel,
+  type EditPlan, type SnapTarget, type Switches, type TimelineBlock, type TimelineTrack,
 } from '@openfilm/film/page';
 import { canChangeSpeed } from './clip-speed.ts';
 
@@ -37,6 +37,56 @@ export function nextCut(points: readonly number[], nowMs: number, dir: 1 | -1): 
 /** Whether a cut at `atMs` falls inside a clip, far enough from both its ends (the split button's own rule). */
 export function splitsAt(b: Pick<TimelineBlock, 'startMs' | 'endMs'>, atMs: number): boolean {
   return atMs > b.startMs + MIN_BLOCK_MS && atMs < b.endMs - MIN_BLOCK_MS;
+}
+
+export interface BladeTarget {
+  ms: number;
+  target: SnapTarget | null;
+}
+
+/**
+ * Where the split blade cuts a clip: snapped to the nearest legal target within reach when snapping is on, else on the
+ * nearest project frame. Illegal targets (too close to the clip's own ends) are dropped before snapping so they never
+ * hide a nearby legal target or a valid free frame cut.
+ */
+export function bladeAt(
+  block: Pick<TimelineBlock, 'startMs' | 'endMs'>,
+  rawMs: number,
+  targets: readonly SnapTarget[],
+  pxPerMs: number,
+  fps: number,
+  extentMs: number,
+): BladeTarget | null {
+  if (!Number.isFinite(pxPerMs) || !(pxPerMs > 0) || !Number.isFinite(rawMs)) return null;
+  if (targets.length) {
+    const legal = targets.filter((t) => splitsAt(block, t.ms));
+    const snapped = snapMs(rawMs, legal, pxPerMs);
+    if (snapped.target) return snapped;
+  }
+  const ms = Math.min(extentMs, snapToFrame(rawMs, fps));
+  return splitsAt(block, ms) ? { ms, target: null } : null;
+}
+
+/**
+ * Where a Shift+click cuts across unlocked tracks when the hovered clip itself cannot be split there (a short clip or
+ * near its own ends): snapped to the nearest target that splits at least one unlocked clip, else on the nearest frame.
+ */
+export function bladeAllAt(
+  tracks: readonly TimelineTrack[],
+  rawMs: number,
+  targets: readonly SnapTarget[],
+  pxPerMs: number,
+  fps: number,
+  extentMs: number,
+): BladeTarget | null {
+  if (!Number.isFinite(pxPerMs) || !(pxPerMs > 0) || !Number.isFinite(rawMs)) return null;
+  if (targets.length) {
+    const legal = targets.filter((t) => splitAllTargets(tracks, t.ms).length > 0);
+    const snapped = snapMs(rawMs, legal, pxPerMs);
+    if (snapped.target) return snapped;
+  }
+  const ms = Math.min(extentMs, snapToFrame(rawMs, fps));
+  return splitAllTargets(tracks, ms).length > 0 ? { ms, target: null } : null;
 }
 
 const lockedRows = (tracks: readonly TimelineTrack[]) => new Set(tracks.filter((tr) => tr.locked).flatMap((tr) => tr.blocks.map((b) => b.id)));
