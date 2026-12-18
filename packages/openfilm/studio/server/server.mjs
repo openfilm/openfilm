@@ -53,6 +53,7 @@ import { startCommunityLive } from './community-live.mjs';
 import { indexCurrent, indexIs } from './community-index.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
+import { deleteBeautyPreset, readBeautyPresets, renameBeautyPreset, saveBeautyPreset } from './beauty-presets.mjs';
 import { ensurePlayback, previewPlaying, proxyScan, readyProxy } from './proxies.mjs';
 import { stopVisionDownloads } from '../../src/vision-assets.mjs';
 import { npmOpenfilm, olderThanThis } from '../client.mjs';
@@ -994,6 +995,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         }
         return json(res, 200, prefs);
       }
+    }
+    /* Custom face retouching presets, shared across every project (beauty-presets.mjs) */
+    if (parts[0] === 'beauty-presets') {
+      if (parts.length === 1 && req.method === 'GET') return json(res, 200, { presets: readBeautyPresets() });
+      if (parts.length === 1 && req.method === 'POST') return json(res, 200, saveBeautyPreset(await readJson(req)));
+      if (parts.length === 2 && req.method === 'PATCH') {
+        const { name } = /** @type {{ name?: unknown }} */ (await readJson(req) ?? {});
+        return json(res, 200, renameBeautyPreset(parts[1], name));
+      }
+      if (parts.length === 2 && req.method === 'DELETE') return json(res, 200, deleteBeautyPreset(parts[1]));
     }
     /* where new projects go (src/locations.mjs): the folder, its default, and its disk's free space; a POST opens it
        in the system's file manager */

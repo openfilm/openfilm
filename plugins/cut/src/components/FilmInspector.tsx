@@ -59,7 +59,7 @@ import { layerTarget } from '../lib/stage-layers';
 import type { StagePictureActions } from './stage-menu';
 import { InspectorCategory, InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './InspectorWorkspace';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
-import { VideoEffectsSection, type VisionStatusReader } from './VideoEffectsSection';
+import { VideoEffectsSection, type BeautyPortraitCapturer, type VisionStatusReader } from './VideoEffectsSection';
 import { StabilizeSection, type SteadyStatusReader } from './StabilizeSection';
 
 /** A change of a layer's words (kept as its `text` override). `expect` is what it said before: painted back on refusal. */
@@ -220,10 +220,12 @@ export const FilmInspector = React.memo(function FilmInspector({
   pictures,
   layerProps,
   visionStatus,
+  visionPortrait,
   visionPreview,
   steadyStatus,
 }: {
   visionStatus?: VisionStatusReader;
+  visionPortrait?: BeautyPortraitCapturer;
   visionPreview?: PreviewRenderControl;
   /** Where a video clip's steadied copy stands (StabilizeSection). */
   steadyStatus?: SteadyStatusReader;
@@ -406,7 +408,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
-            visionStatus={visionStatus} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
+            visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
           />
         ) : many ? (
           <MultiClipPanel
@@ -1449,12 +1451,13 @@ function clipsLook(
  */
 function ClipPanel({
   block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPreview, steadyStatus, colorHost,
+  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPortrait, visionPreview, steadyStatus, colorHost,
 }: {
   colorHost?: ColorHost;
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   playhead?: PlayheadHost;
   visionStatus?: VisionStatusReader;
+  visionPortrait?: BeautyPortraitCapturer;
   steadyStatus?: SteadyStatusReader;
   visionPreview?: PreviewRenderControl;
   fades?: ReadonlyMap<string, FadeMs>;
@@ -1621,7 +1624,7 @@ function ClipPanel({
                 set: (n: number) => keys.k.commit(keys.k.model.set('opacity', n)),
                 nav: <PropKeyNav t={t} keys={keys.k} prop="opacity" />,
               } } : {})} />
-              {block.kind === 'video' && block.clipId ? <VideoEffectsSection look={look} clipId={block.clipId} readStatus={visionStatus} previewControl={visionPreview} /> : null}
+              {block.kind === 'video' && block.clipId ? <VideoEffectsSection look={look} clipId={block.clipId} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview} /> : null}
               <StrokeSection look={look} t={t} />
               <EffectsSection look={look} t={t} />
               {/* a video's color is files of the project, graded at its own depth (inspector-color); what it had in
