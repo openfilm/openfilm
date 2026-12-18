@@ -150,6 +150,13 @@ export function linkWords(href: string): string {
 const linksIn = (text: string) => text.match(/https?:\/\/[^\s，。！？、；：“”‘’"'<>()（）【】「」]+/gi) ?? [];
 /** the platform's own address in words a share copied around it, if they hold one */
 const sharedIn = (platform: SocialPlatform, text: string) => linksIn(text).find((found) => platform.host.test(hostOf(found))) ?? null;
+/** a name as it was typed, without the ＠ before it or what people write before one on the platform, if it has such
+    words (its `lead`: u/, UID:, 邮箱：) */
+const nameIn = (platform: SocialPlatform, text: string) => {
+  const name = text.replace(/^[@＠]/, '');
+  const lead = platform.input?.lead;
+  return lead ? name.replace(lead, '') : name;
+};
 /** the platform of the first address in what was typed or pasted (whole, or in a share's words), when it is one of
     these; an email address pasted whole is one's email */
 export function platformIn(text: string): SocialPlatform | null {
@@ -174,7 +181,7 @@ export function linkOf(platform: SocialPlatform, typed: string): string | null {
   /* an id people add (WeChat, 视频号): kept as it is, under OpenFilm's address */
   if (platform.contact) {
     if (contactOf(text)?.platform === platform) return text;
-    const id = text.replace(/^[@＠]/, '').replace(platform.input?.lead ?? /$^/, '');
+    const id = nameIn(platform, text);
     return (platform.input?.name ?? /^[\w.\-一-鿿]{1,60}$/).test(id) ? platform.page(id) : null;
   }
   /* a site of one's own, or a reel anywhere: any address (a reel said to be one, a Vimeo page is one already) */
@@ -200,7 +207,7 @@ export function linkOf(platform: SocialPlatform, typed: string): string | null {
     const kept = url.toString().replace(/\/$/, '');
     return url.pathname.length > 1 ? kept : null;
   }
-  const name = text.replace(/^[@＠]/, '').replace(platform.input?.lead ?? /$^/, '');
+  const name = nameIn(platform, text);
   if (platform.input) return platform.input.name.test(name) ? platform.page(name) : null;
   return /^[\w.\-一-鿿]{1,80}$/.test(name) ? platform.page(encodeURIComponent(name)) : null;
 }
