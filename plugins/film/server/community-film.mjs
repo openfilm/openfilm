@@ -319,9 +319,11 @@ export function readmePictures(text) {
  * Community plays, and what the film library shares of Studio's folder; so are the licences, credits and notices at its
  * top and in each folder that holds a file of its edit or above one, and those folders' READMEs (the fonts' OFL.txt
  * beside them, the LICENSE of code it plays), which go wherever what they speak for goes; what another plugin shares of that folder and
- * the files that names (project-folder.mjs sharedParts) are that plugin's part; the rest is other media. `left`: what
- * cannot go and why (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one
- * file may be), with the part it would have gone in (one the film plays stops it being shared: filmShareable).
+ * the files that names (project-folder.mjs sharedParts) are that plugin's part; the rest is other media. A file of
+ * Studio's folder that no plugin shares stays here, as its history does, even one the film reads (its markers, before
+ * the film library shared them): it is Studio's own, not a file with a bad name. `left`: what cannot go and why
+ * (`empty`: nothing in it; `name`: a name the Community does not take; `too-big`: larger than one file may be), with
+ * the part it would have gone in (one the film plays stops it being shared: filmShareable).
  * @param {string} root @returns {Promise<FilmParts>}
  */
 export async function filmParts(root) {
@@ -361,7 +363,8 @@ export async function filmParts(root) {
   /** @type {Map<string, string | null>} path → its part, or null when it is not shared */
   const partOf = new Map(files.map((file) => {
     const plugin = theirs.get(file.name);
-    return [file.name, file.name === 'film.html' || played.has(file.name) || described.has(file.name) || ownState.has(file.name) || isRender(file.name) ? 'edit'
+    return [file.name, file.name.startsWith('.openfilm/') && !shared.has(file.name) ? null
+      : file.name === 'film.html' || played.has(file.name) || described.has(file.name) || ownState.has(file.name) || isRender(file.name) ? 'edit'
       : plugin && out.parts[plugin] ? plugin
         : file.name.startsWith('.openfilm/') ? null : 'media'];
   }));
