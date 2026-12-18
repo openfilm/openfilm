@@ -6,7 +6,7 @@ import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, clipEn
 import { macHeic } from './media-kind.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, readVtt, regionBox, subtitleLayout } from './captions.mjs';
-import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
+import { captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 import { clearFill, drawFill, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
 
@@ -3504,6 +3504,7 @@ window.__filmEditor = {
     visionPreview: setVideoPreview,
     visionClear: clearVideoAnalysisCache,
     visionRetry: (id) => { const c = clips.find((c) => c.id === id); if (c) { retryVideoEffects(c); if (c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime); } },
+    visionPortrait: (id) => { const c = clips.find((c) => c.id === id); return c ? captureBeautyPortrait(c) : { faceDetected: false, thumbnail: null }; },
     /**
      * Show video clip `id` graded as an editor has it but has not written yet: `lut` ({ size, data, key }, a 3D LUT of
      * its whole grade from the file's own picture), drawn in the page at once (video-lut.mjs); null, as written again.

@@ -47,9 +47,14 @@ self.onmessage = ({ data }) => {
       }
       compositor ??= new VisionComposite();
       const bitmap = profile === 'original' ? await createImageBitmap(frame) : compositor.render(frame, analysis ?? {}, settings, plan.side);
+      const faceCount = analysis?.faceCount ?? 0;
+      const faceBox = faceCount > 0 && analysis?.anchors?.length >= 4
+        ? { cx: analysis.anchors[0], cy: analysis.anchors[1], w: analysis.anchors[2], h: analysis.anchors[3] }
+        : null;
       self.postMessage({ id, phase: 'ready', bitmap, meta: {
         profile, cache: hit, processingMs: performance.now() - started, analysisMs,
         backend: hit ? 'Cache / WebGL' : analysis?.backend ?? 'WebGL', analysisSide: plan.settings.analysisSize ?? null,
+        faceCount, faceBox,
       } }, [bitmap]);
     } catch (error) { self.postMessage({ id, phase: 'error', error: error?.message ?? String(error) }); }
     finally { frame?.close(); }

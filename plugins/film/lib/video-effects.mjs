@@ -93,9 +93,32 @@ export function videoEffectsState(c) {
   return {
     phase: s?.phase ?? 'idle', sourceTime: s?.profile === 'original' ? c.el.currentTime : s?.time ?? null, frames: s?.frames ?? 0,
     preview: s?.profile ?? null, needsDetail: s?.needsDetail ?? false, backend: s?.backend ?? null, processingMs: s?.ms ?? null, fps: s?.fps ?? null,
-    cache: s?.cache ?? null, refining: Boolean(s?.refining), policy: previewMode,
+    cache: s?.cache ?? null, refining: Boolean(s?.refining), policy: previewMode, faceCount: s?.faceCount ?? 0,
     ...(s?.error ? { error: s.error } : {}), ...(s?.download ? { download: s.download } : {}),
   };
+}
+/** Crop a 128x128 square portrait thumbnail around the primary detected face on the current frame. */
+export function captureBeautyPortrait(c) {
+  const s = states.get(c);
+  if (!s || !s.faceCount || !s.faceBox) return { faceDetected: false, thumbnail: null };
+  const source = s.canvas ?? (c.el?.readyState >= 2 ? c.el : null);
+  if (!source) return { faceDetected: false, thumbnail: null };
+  const sw = source instanceof HTMLCanvasElement ? source.width : source.videoWidth;
+  const sh = source instanceof HTMLCanvasElement ? source.height : source.videoHeight;
+  if (!sw || !sh) return { faceDetected: false, thumbnail: null };
+  const { cx, cy, w, h } = s.faceBox;
+  const side = Math.min(sw, sh, Math.max(32, Math.max(w * sw, h * sh) * 1.75));
+  const sx = Math.max(0, Math.min(sw - side, cx * sw - side / 2));
+  const sy = Math.max(0, Math.min(sh - side, cy * sh - h * sh * 0.08 - side / 2));
+  const out = document.createElement('canvas');
+  out.width = 128;
+  out.height = 128;
+  const ctx = out.getContext('2d');
+  if (!ctx) return { faceDetected: false, thumbnail: null };
+  ctx.drawImage(source, sx, sy, side, side, 0, 0, 128, 128);
+  let thumbnail = out.toDataURL('image/webp', 0.82);
+  if (!thumbnail.startsWith('data:image/webp')) thumbnail = out.toDataURL('image/jpeg', 0.82);
+  return { faceDetected: true, thumbnail };
 }
 function restoreVideo(c) { c.el?.removeAttribute('data-film-vision-source'); }
 export function hideVideoEffects(c) { const s = states.get(c); if (s?.canvas) s.canvas.style.visibility = 'hidden'; }
@@ -174,6 +197,7 @@ async function run(c, s, request) {
     if (s.completed && s.playing) { const fps = 1000 / Math.max(1, completed - s.completed); s.fps = s.fps == null ? fps : s.fps * .8 + fps * .2; }
     s.completed = completed; s.frames++; s.time = pts; s.phase = 'ready'; s.error = null; s.download = null;
     s.profile = result.meta?.profile ?? (exact ? 'export' : draft ? 'draft' : 'quality'); s.backend = result.meta?.backend; s.cache = result.meta?.cache; s.ms = Math.round(elapsed);
+    s.faceCount = result.meta?.faceCount ?? 0; s.faceBox = result.meta?.faceBox ?? null;
     sync(c, s);
   } catch (error) {
     if (error?.name === 'AbortError' || !s.active || s.generation !== generation) return;

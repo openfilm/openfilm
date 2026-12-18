@@ -1,12 +1,13 @@
 import * as React from 'react';
-import { Eye, RotateCcw } from 'lucide-react';
+import { Ban, BookmarkPlus, Eye, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
 import {
-  BEAUTY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_PROPERTIES, writeEffectPreviewMode,
+  BEAUTY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_DEFAULTS, VISION_PROPERTIES, writeEffectPreviewMode,
   type BeautyKey, type EffectPreviewMode, type VideoEffects,
 } from '@openfilm/film/page';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { PreviewRenderControls } from './PreviewRenderControls';
 import { useT } from 'openfilm/studio/react';
+import { useBeautyPresets, type BeautyPreset } from 'openfilm/studio';
 import type { Look } from '../lib/look';
 import { MIXED, Section, SectionAction, ColorField, SelectField, SliderField } from './inspector-fields';
 import { ColorSwatch } from 'openfilm/studio/ui';
@@ -14,10 +15,13 @@ export type VisionStatus = {
   phase: 'idle' | 'loading' | 'processing' | 'ready' | 'error';
   preview?: 'draft' | 'quality' | 'original' | 'cached' | 'export' | null;
   refining?: boolean; backend?: string | null; processingMs?: number | null; fps?: number | null; cache?: string | null;
+  faceCount?: number;
   error?: string;
   download?: { received: number; bytes: number };
 };
 export type VisionStatusReader = (id: string, retry?: boolean) => Promise<VisionStatus | null | undefined>;
+export type BeautyPortraitCapture = { faceDetected: boolean; thumbnail: string | null };
+export type BeautyPortraitCapturer = (id: string) => Promise<BeautyPortraitCapture | null | undefined>;
 type SliderKey = BeautyKey | 'texture' | 'edge' | 'shrink' | 'despill' | 'keyTolerance' | 'keySoftness';
 const groups: { name: string; keys: BeautyKey[] }[] = [
   { name: 'skin', keys: ['smooth', 'blemish', 'even', 'highlights', 'light', 'warm', 'rosy', 'detail'] },
@@ -39,22 +43,81 @@ const presets: Record<string, Partial<Record<BeautyKey, number>>> = {
   },
   makeup: { smooth: 0.25, light: 0.1, lip: 0.45, blush: 0.3, shadow: 0.25 },
 };
+const BEAUTY_EXTRA_KEYS = ['quality', 'texture', 'protectGlasses'] as const;
+const BEAUTY_COLOR_DEFAULTS = {
+  '--of-beauty-lip-color': '#a62138',
+  '--of-beauty-blush-color': '#c45970',
+  '--of-beauty-shadow-color': '#72505b',
+} as const;
+
+export function serializeBeautyVars(settings: VideoEffects): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const key of BEAUTY_KEYS) {
+    if (Math.abs(settings[key]) > 0) vars[VISION_PROPERTIES[key]] = String(settings[key]);
+  }
+  for (const key of BEAUTY_EXTRA_KEYS) {
+    vars[VISION_PROPERTIES[key]] = String(settings[key]);
+  }
+  vars['--of-beauty-lip-color'] = settings.lipColor;
+  vars['--of-beauty-blush-color'] = settings.blushColor;
+  vars['--of-beauty-shadow-color'] = settings.shadowColor;
+  return vars;
+}
+
+export function beautyPresetMatches(settings: VideoEffects, vars: Readonly<Record<string, string>>): boolean {
+  if (!hasBeauty(settings)) return false;
+  for (const key of BEAUTY_KEYS) {
+    const expected = Number.parseFloat(vars[VISION_PROPERTIES[key]] ?? '0');
+    if (Math.abs(settings[key] - (Number.isFinite(expected) ? expected : 0)) > 0.005) return false;
+  }
+  for (const key of BEAUTY_EXTRA_KEYS) {
+    const fallback = VISION_DEFAULTS[key];
+    const raw = vars[VISION_PROPERTIES[key]];
+    const expected = raw != null ? Number.parseFloat(raw) : fallback;
+    if (Math.abs(settings[key] - (Number.isFinite(expected) ? expected : fallback)) > 0.005) return false;
+  }
+  const colorPairs: [string, string, string][] = [
+    [settings.lipColor, vars['--of-beauty-lip-color'] ?? '', BEAUTY_COLOR_DEFAULTS['--of-beauty-lip-color']],
+    [settings.blushColor, vars['--of-beauty-blush-color'] ?? '', BEAUTY_COLOR_DEFAULTS['--of-beauty-blush-color']],
+    [settings.shadowColor, vars['--of-beauty-shadow-color'] ?? '', BEAUTY_COLOR_DEFAULTS['--of-beauty-shadow-color']],
+  ];
+  for (const [actual, expected, fallback] of colorPairs) {
+    if (actual.toLowerCase() !== (expected || fallback).toLowerCase()) return false;
+  }
+  return true;
+}
+
+function nextPresetName(base: string, presets: readonly BeautyPreset[]): string {
+  const used = new Set(presets.map((p) => p.name));
+  for (let n = 1; ; n += 1) {
+    const candidate = `${base} ${n}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
 export function VideoEffectsSection({
   look,
   clipId,
   readStatus,
+  capturePortrait,
   previewControl,
 }: {
   look: Look;
   clipId: string;
   readStatus?: VisionStatusReader;
+  capturePortrait?: BeautyPortraitCapturer;
   previewControl?: PreviewRenderControl;
 }) {
   const t = useT();
   const previewPrefs = usePreviewPrefs();
+  const beautyPresets = useBeautyPresets();
   const value = look.common(videoEffects);
   const settings: VideoEffects = value === MIXED ? videoEffects(() => undefined) : value;
   const [status, setStatus] = React.useState<VisionStatus>({ phase: 'idle' });
+  const [savingPreset, setSavingPreset] = React.useState(false);
+  const [saveNotice, setSaveNotice] = React.useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
+  const [renamingId, setRenamingId] = React.useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = React.useState('');
   const latest = React.useRef({ readStatus, look });
   latest.current = { readStatus, look };
   const comparing = React.useRef(false),
@@ -134,6 +197,53 @@ export function VideoEffectsSection({
       '--of-beauty-blush-color': null,
       '--of-beauty-shadow-color': null,
     }));
+  React.useEffect(() => {
+    if (!saveNotice) return;
+    const timer = window.setTimeout(() => setSaveNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [saveNotice]);
+  const applyBeautyPreset = (vars: Readonly<Record<string, string>>) =>
+    look.commit(() => ({
+      ...Object.fromEntries(BEAUTY_KEYS.map((key) => [VISION_PROPERTIES[key], vars[VISION_PROPERTIES[key]] ?? null])),
+      ...Object.fromEntries(BEAUTY_EXTRA_KEYS.map((key) => [VISION_PROPERTIES[key], vars[VISION_PROPERTIES[key]] ?? null])),
+      '--of-beauty-lip-color': vars['--of-beauty-lip-color'] ?? null,
+      '--of-beauty-blush-color': vars['--of-beauty-blush-color'] ?? null,
+      '--of-beauty-shadow-color': vars['--of-beauty-shadow-color'] ?? null,
+    }));
+  const handleSavePreset = async () => {
+    if (!hasBeauty(settings) || savingPreset) return;
+    setSavingPreset(true);
+    setSaveNotice(null);
+    try {
+      const captured = await capturePortrait?.(clipId);
+      const faceDetected = Boolean(captured?.faceDetected && captured.thumbnail);
+      const name = nextPresetName(t('plugin.cut.videoEffects.myPreset'), beautyPresets.presets);
+      await beautyPresets.save({
+        name,
+        vars: serializeBeautyVars(settings),
+        thumbnail: faceDetected ? captured!.thumbnail : null,
+      });
+      setSaveNotice(
+        faceDetected
+          ? { tone: 'info', text: t('plugin.cut.videoEffects.presetSaved') }
+          : { tone: 'warn', text: t('plugin.cut.videoEffects.savedNoFace') },
+      );
+    } catch {
+      setSaveNotice({ tone: 'error', text: t('plugin.cut.videoEffects.savePresetFailed') });
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+  const commitRename = async (preset: BeautyPreset) => {
+    const next = renameDraft.trim();
+    setRenamingId(null);
+    if (!next || next === preset.name) return;
+    try {
+      await beautyPresets.rename(preset.id, next);
+    } catch {
+      /* keep previous name if saving fails */
+    }
+  };
   const compare = (on: boolean) => {
     if (comparing.current === on) return;
     comparing.current = on;
@@ -315,6 +425,126 @@ export function VideoEffectsSection({
             ))
           : null}
         <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">{t('plugin.cut.videoEffects.beautyHint')}</p>
+        <button
+          type="button"
+          data-beauty-save-preset=""
+          disabled={!hasBeauty(settings) || savingPreset}
+          onClick={() => void handleSavePreset()}
+          className="flex h-7 items-center justify-center gap-1.5 rounded bg-[var(--bg-field)] text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <BookmarkPlus size={12} />
+          {t('plugin.cut.videoEffects.savePreset')}
+        </button>
+        {saveNotice ? (
+          <p
+            role="status"
+            data-beauty-save-notice={saveNotice.tone}
+            className={`text-[10.5px] leading-relaxed ${
+              saveNotice.tone === 'error'
+                ? 'text-[var(--danger)]'
+                : saveNotice.tone === 'warn'
+                  ? 'text-[var(--warning,var(--text-muted))]'
+                  : 'text-[var(--text-muted)]'
+            }`}
+          >
+            {saveNotice.text}
+          </p>
+        ) : null}
+      </Section>
+      <Section id="beauty-presets" title={t('plugin.cut.videoEffects.beautyPresets')}>
+        <div data-beauty-presets="" className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            data-beauty-preset="none"
+            onClick={() => applyBeauty({}, true)}
+            className="flex min-w-0 flex-col items-center gap-1 text-center"
+          >
+            <span
+              className={`grid aspect-square w-full place-items-center rounded-[6px] bg-[var(--bg-field)] text-[var(--text-faint)] ${
+                !hasBeauty(settings) ? 'ring-2 ring-[var(--accent)]' : 'hover:ring-1 hover:ring-[var(--text-faint)]'
+              }`}
+            >
+              <Ban size={18} />
+            </span>
+            <span className="w-full truncate text-[10.5px] text-[var(--text-muted)]">
+              {t('plugin.cut.videoEffects.presetNone')}
+            </span>
+          </button>
+          {beautyPresets.presets.map((preset) => {
+            const active = beautyPresetMatches(settings, preset.vars);
+            const editing = renamingId === preset.id;
+            return (
+              <div key={preset.id} data-beauty-preset={preset.id} className="group relative flex min-w-0 flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => applyBeautyPreset(preset.vars)}
+                  title={preset.name}
+                  className={`relative grid aspect-square w-full place-items-center overflow-hidden rounded-[6px] bg-[var(--bg-field)] ${
+                    active ? 'ring-2 ring-[var(--accent)]' : 'hover:ring-1 hover:ring-[var(--text-faint)]'
+                  }`}
+                >
+                  {preset.thumbnail ? (
+                    <img src={preset.thumbnail} alt={preset.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <UserRound size={20} className="text-[var(--text-faint)]" />
+                  )}
+                </button>
+                <div className="absolute right-0.5 top-0.5 hidden gap-0.5 group-hover:flex group-focus-within:flex">
+                  <button
+                    type="button"
+                    aria-label={t('plugin.cut.videoEffects.renamePreset')}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setRenamingId(preset.id);
+                      setRenameDraft(preset.name);
+                    }}
+                    className="grid h-4 w-4 place-items-center rounded-full bg-[var(--bg-raised)] text-[var(--text-muted)] shadow-[0_0_0_1px_var(--border)] hover:text-[var(--text)]"
+                  >
+                    <Pencil size={9} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t('plugin.cut.videoEffects.deletePreset')}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void beautyPresets.remove(preset.id);
+                    }}
+                    className="grid h-4 w-4 place-items-center rounded-full bg-[var(--bg-raised)] text-[var(--text-muted)] shadow-[0_0_0_1px_var(--border)] hover:text-[var(--text)]"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+                {editing ? (
+                  <input
+                    type="text"
+                    value={renameDraft}
+                    maxLength={40}
+                    autoFocus
+                    onChange={(event) => setRenameDraft(event.target.value)}
+                    onBlur={() => void commitRename(preset)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void commitRename(preset);
+                      else if (event.key === 'Escape') setRenamingId(null);
+                    }}
+                    className="w-full rounded bg-[var(--bg-field)] px-1 py-0.5 text-center text-[10.5px] text-[var(--text)] ring-1 ring-[var(--accent)] focus:outline-none"
+                  />
+                ) : (
+                  <span
+                    title={preset.name}
+                    className="w-full truncate text-center text-[10.5px] text-[var(--text-muted)]"
+                  >
+                    {preset.name}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {beautyPresets.presets.length === 0 ? (
+          <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">
+            {t('plugin.cut.videoEffects.beautyPresetsEmpty')}
+          </p>
+        ) : null}
       </Section>
 
     </>
