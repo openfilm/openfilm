@@ -42,8 +42,9 @@ test("a video's sounds are counted up to the last one that can be decoded: an iP
   const root = mkdtempSync(join(tmpdir(), 'derived-sounds-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, '.openfilm'));
-  /* a video of `count` sounds, the numbered ones (from 1) in a codec ffprobe has no name for, as it finds an iPhone's */
-  const video = (/** @type {string} */ name, /** @type {number} */ count, /** @type {number[]} */ unknown) => {
+  /* a video of `count` sounds, the numbered ones (from 1) in another codec: an iPhone's spatial sound's (apac), which
+     FFmpeg before 9 has no name for and 9 names and does not decode, or `codec` */
+  const video = (/** @type {string} */ name, /** @type {number} */ count, /** @type {number[]} */ unknown, codec = 'apac') => {
     const tones = Array.from({ length: count }, (_, i) => ['-f', 'lavfi', '-i', `sine=frequency=${220 * (i + 1)}:duration=1`]).flat();
     const maps = Array.from({ length: count }, (_, i) => ['-map', `${i + 1}:a`]).flat();
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:d=1:r=24', ...tones, '-map', '0:v', ...maps,
@@ -52,7 +53,7 @@ test("a video's sounds are counted up to the last one that can be decoded: an iP
     for (let n = 1, at = bytes.lastIndexOf('moov'); n <= count; n++) {
       at = bytes.indexOf('mp4a', at + 4);
       if (!unknown.includes(n)) continue;
-      bytes.write('apac', at, 'latin1');
+      bytes.write(codec, at, 'latin1');
       bytes.write('dapa', bytes.indexOf('esds', at), 'latin1');
     }
     writeFileSync(join(root, name), bytes);
@@ -61,6 +62,10 @@ test("a video's sounds are counted up to the last one that can be decoded: an iP
   const told = async (/** @type {string} */ name) => { const { audio, sounds } = await probe(root, name); return { audio, sounds }; };
   assert.deepEqual(await told(video('recording.mp4', 2, [])), { audio: true, sounds: 2 });
   assert.deepEqual(await told(video('phone.mov', 2, [2])), { audio: true, sounds: undefined });
+  /* a sound ffprobe names and this ffmpeg does not decode is none either, as FFmpeg 9 names an iPhone's spatial sound:
+     Dolby's AC-4, which FFmpeg names and has no decoder for */
+  const ac4 = /^ D\S* ac4 /m.test(execFileSync('ffmpeg', ['-hide_banner', '-codecs']).toString());
+  if (!ac4) assert.deepEqual(await told(video('named.mov', 2, [2], 'ac-4')), { audio: true, sounds: undefined });
   /* one before a sound that can be: counted, so that sound keeps its number (film.html's #track=3) */
   assert.deepEqual(await told(video('between.mp4', 3, [2])), { audio: true, sounds: 3 });
 });
