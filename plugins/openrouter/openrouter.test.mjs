@@ -276,14 +276,14 @@ test('HeyGen sends video, picture and audio references together and keeps the te
   assert.equal(seen.length, 0);
 });
 
-test('Wan 3.0, Wan 3.0 Prime and H3 submit each connected video, image and audio reference', async () => {
+test('Wan 3.0, HappyWan and H3 submit each connected video, image and audio reference', async () => {
   const videos = ['assets/a.mp4', 'assets/b.mp4'];
   const picture = 'assets/character.jpg';
   const audio = 'assets/voice.wav';
   const files = Object.fromEntries([...videos, picture, audio].map((path) => [path, Uint8Array.of(1, 2, 3)]));
   const args = { out: 'scene', prompt: 'Use the character and match the two clips', video: videos, 'input-reference': [picture], voice: audio };
   reply = clip(1);
-  for (const model of ['alibaba/wan-3.0', 'alibaba/wan-3.0-prime', 'minimax/hailuo-3']) {
+  for (const model of ['alibaba/wan-3.0', 'alibaba/happywan', 'minimax/hailuo-3']) {
     seen.length = 0;
     const runCtx = { ...ctx(files, model), root: '', link: async (path) => `https://relay.example/${path}` };
     assert.ok(videoModelSpec(model, true).clip >= videos.length);
@@ -297,6 +297,23 @@ test('Wan 3.0, Wan 3.0 Prime and H3 submit each connected video, image and audio
       { type: 'audio_url', audio_url: { url: `https://relay.example/${audio}` } },
     ]);
   }
+});
+
+test('HappyWan makes 2 to 45 s, 21:9 too, between a first and a last frame, from up to 50 pictures, 10 clips and 10 recordings', async () => {
+  const model = 'alibaba/happywan';
+  assert.deepEqual(videoModelSpec(model, true), {
+    ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [2, 45], refs: 50, frames: true, voice: 10, clip: 10,
+    sizes: ['480p', '720p', '1080p'], defaultResolution: '720p',
+  });
+  const frame = new Uint8Array([1, 2, 3]);
+  reply = clip(1);
+  seen.length = 0;
+  await openrouter.run('video', { prompt: 'a long walk', 'first-frame': 'assets/a.png', 'last-frame': 'assets/b.png', duration: 60, 'aspect-ratio': '21:9', out: 'walk' },
+    ctx({ 'assets/a.png': frame, 'assets/b.png': frame }, model));
+  const body = JSON.parse(seen[0].body);
+  assert.deepEqual([body.model, body.duration, body.aspect_ratio, body.resolution], [model, 45, '21:9', '720p']);
+  assert.deepEqual(body.frame_images.map((f) => f.frame_type), ['first_frame', 'last_frame']);
+  assert.equal(openrouter.models.video.some((m) => m.id === 'alibaba/wan-3.0-prime'), false);
 });
 
 test('HeyGen relays oversized JPEGs in mixed references and in the first-frame mode', async () => {
