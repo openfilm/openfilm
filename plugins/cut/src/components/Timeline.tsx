@@ -75,7 +75,7 @@ import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-fram
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
 import { draftNumbersOf, sameClip, type ChatPoint, type DraftMarks } from '../lib/chat-marks';
-import { planNudge, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitTargets } from '../lib/timeline-nav';
+import { bladeAllAt, bladeAt, planNudge, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitsAt, splitTargets, type BladeTarget } from '../lib/timeline-nav';
 import {
   rebaseZoomPreview,
   rowBand,
@@ -2416,46 +2416,113 @@ export const Timeline = React.memo(function Timeline({
    */
   const splitSpots = React.useMemo(() => {
     if (mode !== 'split') return null;
-    const out = new Map<string, { fromMs: number; toMs: number }>();
+    const out = new Map<string, Pick<TimelineBlock, 'startMs' | 'endMs'>>();
     for (const tr of tracks) {
       if (tr.locked) continue;
       for (const b of tr.blocks) {
-        const fromMs = b.startMs + MIN_BLOCK_MS;
-        const toMs = b.endMs - MIN_BLOCK_MS;
         /* too short to split anywhere: no line */
-        if (toMs > fromMs) out.set(b.id, { fromMs, toMs });
+        if (b.endMs - MIN_BLOCK_MS > b.startMs + MIN_BLOCK_MS) out.set(b.id, { startMs: b.startMs, endMs: b.endMs });
       }
     }
     return out;
   }, [mode, tracks]);
 
   const bladeRef = React.useRef<HTMLDivElement | null>(null);
+  const bladeGuideRef = React.useRef<HTMLDivElement | null>(null);
   const contentRef = React.useRef<HTMLDivElement | null>(null);
+  const bladeAimRef = React.useRef<{ blockId: string; clientX: number; playheadMs: number; result: BladeTarget } | null>(null);
+  const bladeTargetsRef = React.useRef<{ blockId: string; targets: readonly SnapTarget[] } | null>(null);
   const hideBlade = React.useCallback(() => {
     const line = bladeRef.current;
-    if (line) line.style.display = 'none';
+    if (line) {
+      line.style.display = 'none';
+      delete line.dataset.ms;
+    }
+    const guide = bladeGuideRef.current;
+    if (guide) {
+      guide.style.display = 'none';
+      delete guide.dataset.ms;
+      delete guide.dataset.snapKind;
+    }
+    bladeAimRef.current = null;
   }, []);
+  const bladeAtClientX = React.useCallback((blockId: string, clientX: number, playheadMs = timeMsRef.current): BladeTarget | null => {
+    const spot = splitSpots?.get(blockId);
+    if (!spot || !(pxPerMs > 0)) return null;
+    const rawMs = timeAtPx(canvasXAt(clientX), pxPerMs, extentMs);
+    let targets: readonly SnapTarget[] = [];
+    if (snap) {
+      let cached = bladeTargetsRef.current;
+      if (!cached || cached.blockId !== blockId) {
+        /* Cache static legal snap targets for the hovered clip; the playhead is read live so playback stays accurate. */
+        const staticTargets = snapTargetsFor(allBlocks, blockId, 0, undefined, snapPointsMs)
+          .filter((t) => t.kind !== 'playhead' && splitsAt(spot, t.ms));
+        cached = { blockId, targets: staticTargets };
+        bladeTargetsRef.current = cached;
+      }
+      targets = splitsAt(spot, playheadMs)
+        ? [{ ms: playheadMs, kind: 'playhead' }, ...cached.targets]
+        : cached.targets;
+    }
+    return bladeAt(spot, rawMs, targets, pxPerMs, fps, extentMs);
+  }, [splitSpots, pxPerMs, canvasXAt, extentMs, snap, allBlocks, snapPointsMs, fps]);
+  const bladeAllAtClientX = React.useCallback((clientX: number, playheadMs = timeMsRef.current): BladeTarget | null => {
+    if (mode !== 'split' || !(pxPerMs > 0)) return null;
+    const rawMs = timeAtPx(canvasXAt(clientX), pxPerMs, extentMs);
+    const targets = snap ? snapTargetsFor(allBlocks, null, playheadMs, undefined, snapPointsMs) : [];
+    return bladeAllAt(tracks, rawMs, targets, pxPerMs, fps, extentMs);
+  }, [mode, pxPerMs, canvasXAt, extentMs, snap, allBlocks, snapPointsMs, tracks, fps]);
+  React.useLayoutEffect(() => {
+    bladeTargetsRef.current = null;
+    hideBlade();
+  }, [hideBlade, mode, snap, splitSpots, allBlocks, snapPointsMs, pxPerMs, fps, extentMs, zooming]);
+  React.useEffect(() => {
+    window.addEventListener('blur', hideBlade);
+    return () => { window.removeEventListener('blur', hideBlade); hideBlade(); };
+  }, [hideBlade]);
   /* written to the DOM directly, not state: a re-render per pointer move would make split mode stutter */
   const aimBlade = React.useCallback((e: React.PointerEvent) => {
     const line = bladeRef.current;
     const box = contentRef.current;
     if (!line || !box || !splitSpots) return;
+    if (zoomingRef.current) {
+      hideBlade();
+      return;
+    }
     const hit = (e.target as Element | null)?.closest('[data-block-id]');
     const el = hit instanceof HTMLElement ? hit : null;
-    const spot = el ? splitSpots.get(el.dataset.blockId ?? '') : undefined;
-    const at = spot ? msAtClientX(e.clientX) : 0;
-    if (!el || !spot || !(at > spot.fromMs && at < spot.toMs)) {
-      line.style.display = 'none';
+    const blockId = el?.dataset.blockId ?? '';
+    const playheadMs = timeMsRef.current;
+    const result = el && blockId ? bladeAtClientX(blockId, e.clientX, playheadMs) : null;
+    if (!el || !result) {
+      hideBlade();
       return;
     }
     /* only as tall as the clip under the pointer: a full-height line would suggest cutting every track. Rects are
        subtracted (not offsetTop: the clip's offsetParent is its row), which is immune to scrolling. */
     const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const height = el.offsetHeight;
+    const viewScrollLeft = scrollRef.current?.scrollLeft ?? 0;
+    bladeAimRef.current = { blockId, clientX: e.clientX, playheadMs, result };
     line.style.display = 'block';
-    line.style.transform = `translateX(${at * pxPerMs}px)`;
+    line.style.transform = `translateX(${result.ms * pxPerMs}px)`;
     line.style.top = `${top}px`;
-    line.style.height = `${el.offsetHeight}px`;
-  }, [msAtClientX, pxPerMs, splitSpots]);
+    line.style.height = `${height}px`;
+    line.dataset.ms = String(result.ms);
+    const guide = bladeGuideRef.current;
+    if (guide) {
+      if (result.target) {
+        guide.style.display = 'block';
+        guide.style.transform = `translate3d(${result.ms * pxPerMs - viewScrollLeft + coverInset + PLAYHEAD_BLEED}px,0,0)`;
+        guide.dataset.ms = String(result.ms);
+        guide.dataset.snapKind = result.target.kind;
+      } else {
+        guide.style.display = 'none';
+        delete guide.dataset.ms;
+        delete guide.dataset.snapKind;
+      }
+    }
+  }, [bladeAtClientX, coverInset, hideBlade, pxPerMs, splitSpots]);
 
   /**
    * Delete clips: locked rows untouched. Planned (lib/timeline-edit) as one edit; without `ripple` they leave a gap,
@@ -3801,7 +3868,7 @@ export const Timeline = React.memo(function Timeline({
     return assetHint.ghosts.get(id) ?? { startMs: 0, endMs: 0, gone: true };
   }, [drag.placedOf, assetHint]);
   const clipElements = React.useMemo(() => new Map<string, { pose: string; node: React.ReactElement<React.HTMLAttributes<HTMLDivElement>> }>(), [
-    tracks, pxPerMs, waveUrl, mode, msAtClientX, onSplit,
+    tracks, pxPerMs, waveUrl, mode, msAtClientX, bladeAtClientX, bladeAllAtClientX, hideBlade, onSplit,
     clipThumbs, posters, mediaTrouble, failedPages, t, openBlockMenu, onEditBlocks, collapseIfClick, selectOne, setSelected,
     drag.start, drag.can, withLinked, runSplit, pickForTrim, startFade, startVolume, startKey, startKeyLine, onEditOps,
   ]);
@@ -4086,9 +4153,22 @@ export const Timeline = React.memo(function Timeline({
                   if (mode === 'split') {
                     if (!inGroup) setSelected(own);
                     if (track.locked) return;
-                    const at = msAtClientX(e.clientX);
-                    /* ⇧: every track is cut there */
-                    if (e.shiftKey) { void runSplit(splitAllTargets(tracks, at), at); return; }
+                    const aimed = bladeAimRef.current;
+                    const playheadMs = timeMsRef.current;
+                    const result = aimed && aimed.blockId === block.id && aimed.clientX === e.clientX && aimed.playheadMs === playheadMs
+                      ? aimed.result
+                      : bladeAtClientX(block.id, e.clientX, playheadMs);
+                    /* ⇧: every track is cut there, even when the hovered clip itself is too short or near its end */
+                    if (e.shiftKey) {
+                      const at = result?.ms ?? bladeAllAtClientX(e.clientX, playheadMs)?.ms;
+                      if (at == null) return;
+                      hideBlade();
+                      void runSplit(splitAllTargets(tracks, at), at);
+                      return;
+                    }
+                    if (!result) return;
+                    const at = result.ms;
+                    hideBlade();
                     const cut = new Set(own);
                     void runSplit(tracks.flatMap((tr) => tr.blocks).filter((b) => cut.has(b.id)), at);
                     return;
@@ -4547,7 +4627,7 @@ export const Timeline = React.memo(function Timeline({
     });
     return { rows, floatingClips };
   }, [
-    tracks, trackPx, pxPerMs, ringed, selected, drag, waveUrl, mode, msAtClientX, onSplit, clipThumbs, posters, mediaTrouble, failedPages, t, libraryTitle,
+    tracks, trackPx, pxPerMs, ringed, selected, drag, waveUrl, mode, msAtClientX, bladeAtClientX, bladeAllAtClientX, hideBlade, onSplit, clipThumbs, posters, mediaTrouble, failedPages, t, libraryTitle,
     openBlockMenu, openLaneMenu, onEditBlocks, collapseIfClick, selectOne, setSelected, clipElements, thumbWindow, thumbZoom, view.width,
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, keysOfBlock, keysDrag, pickedKey, startKey, startKeyLine, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
@@ -5546,10 +5626,11 @@ export const Timeline = React.memo(function Timeline({
             ) : null}
           <div
             ref={scrollRef}
-            onScroll={onScroll}
+            onScroll={() => { hideBlade(); onScroll(); }}
             style={{ top: trackInset }}
             onPointerMove={aimBlade}
             onPointerLeave={hideBlade}
+            onPointerCancel={hideBlade}
             /* no rubber-band: a ruler that bounces makes people think they dragged wrong */
             className={`tl-scroll absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-none bg-transparent${
               mode === 'split' ? ' tl-blade' : ''
@@ -5622,6 +5703,7 @@ export const Timeline = React.memo(function Timeline({
                 {mode === 'split' ? (
                   <div
                     ref={bladeRef}
+                    data-timeline-blade=""
                     aria-hidden
                     className="pointer-events-none absolute left-0 z-30 w-px"
                     style={{
@@ -5714,6 +5796,20 @@ export const Timeline = React.memo(function Timeline({
       ) : null}
 
       {/* the snap guide: only when snapped to an edge; a thin accent line, nothing more */}
+      {mode === 'split' ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 z-[25] overflow-hidden"
+          style={{ left: headW - PLAYHEAD_BLEED, right: 0, top: TOOLBAR_H, bottom: H_SCROLL_H }}
+        >
+          <div
+            ref={bladeGuideRef}
+            data-blade-snap-guide=""
+            className="absolute inset-y-0 left-0 w-px bg-[var(--accent)]"
+            style={{ display: 'none' }}
+          />
+        </div>
+      ) : null}
       {snapGuideMs != null ? (
         <div
           className="pointer-events-none absolute inset-y-0 z-[25] overflow-hidden"

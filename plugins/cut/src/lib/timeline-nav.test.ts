@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyOps } from '@openfilm/film';
 import type { Film, Op } from '@openfilm/film/page';
 import { inverse } from '../editor/undo.ts';
-import { cutPoints, nextCut, planNudge, planOverwriteDown, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitTargets } from './timeline-nav.ts';
+import { bladeAllAt, bladeAt, cutPoints, nextCut, planNudge, planOverwriteDown, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitTargets } from './timeline-nav.ts';
 import type { EditTrack } from '@openfilm/film/page';
 import type { TimelineBlock, TimelineTrack } from '@openfilm/film/page';
 
@@ -83,6 +83,75 @@ test('[ and ] select every clip with a part before or after the playhead, on tra
   assert.deepEqual(ids(sideTargets(tracks, 3000, 1)), ['b', 'c'], 'b plays on past 3 s; t ends right there');
   assert.deepEqual(ids(sideTargets(tracks, 3000, -1)), ['t', 'a', 'b']);
   assert.deepEqual(ids(sideTargets(tracks, 0, -1)), [], 'nothing before the start');
+});
+
+const bladeBlock = { startMs: 1000, endMs: 9000 };
+const edge = { ms: 5010, kind: 'edge' } as const;
+
+test('a free blade cut lands on the nearest project frame', () => {
+  for (const [fps, ms] of [[25, 5040], [30, 151000 / 30], [29.97, 5005]] as const) {
+    const cut = bladeAt(bladeBlock, 5021, [], 1, fps, 9000);
+    assert.ok(cut && Math.abs(cut.ms - ms) < 1e-9, `nearest frame at ${fps} fps`);
+    assert.equal(cut.target, null);
+  }
+});
+
+test('the blade keeps the exact time of an edge, playhead or marker between frames', () => {
+  for (const kind of ['edge', 'playhead', 'marker'] as const) {
+    const target = { ms: 5010, kind };
+    assert.deepEqual(bladeAt(bladeBlock, 5060, [target], 0.1, 25, 9000), { ms: 5010, target });
+  }
+});
+
+test('the blade measures eight pixels from the raw pointer before rounding to a frame', () => {
+  const aim = (ms: number, scale: number) => bladeAt(bladeBlock, ms, [edge], scale, 25, 9000);
+  // At this zoom 5018 is in reach but its nearest frame (5000) is outside.
+  assert.deepEqual(aim(5018, 1), { ms: 5010, target: edge });
+  assert.deepEqual(aim(5019, 1), { ms: 5000, target: null });
+  assert.deepEqual(aim(5090, 0.1), { ms: 5010, target: edge });
+  // The pointer is outside even though its nearest frame (5080) is in reach.
+  assert.deepEqual(aim(5091, 0.1), { ms: 5080, target: null });
+});
+
+test('illegal targets at either end cannot hide a legal snap or a free frame cut', () => {
+  for (const [ms, sign] of [[1100, 1], [8900, -1]] as const) {
+    const limit = { ms, kind: 'edge' } as const;
+    const legal = { ms: ms + sign * 40, kind: 'marker' } as const;
+    const raw = ms + sign * 5;
+    assert.deepEqual(bladeAt(bladeBlock, raw, [limit, legal], 0.1, 25, 9000), { ms: legal.ms, target: legal });
+    assert.deepEqual(bladeAt(bladeBlock, raw, [limit], 0.1, 25, 9000), { ms: ms + sign * 20, target: null });
+    const outside = ms - sign * 5;
+    assert.deepEqual(bladeAt(bladeBlock, outside, [legal], 0.1, 25, 9000), { ms: legal.ms, target: legal });
+    assert.equal(bladeAt(bladeBlock, outside, [limit], 0.1, 25, 9000), null);
+  }
+});
+
+test('the blade rejects short clips, invalid zoom and non-finite pointer times', () => {
+  for (const endMs of [5100, 5110]) {
+    assert.equal(bladeAt({ startMs: 4910, endMs }, 5010, [edge], 1, 25, 9000), null);
+  }
+  for (const scale of [0, -1, NaN, Infinity]) assert.equal(bladeAt(bladeBlock, 5010, [edge], scale, 25, 9000), null);
+  for (const raw of [NaN, Infinity, -Infinity]) assert.equal(bladeAt(bladeBlock, raw, [edge], 1, 25, 9000), null);
+});
+
+test('Shift-blade fallback snaps to targets that split any unlocked track and ignores locked tracks', () => {
+  const tracks = [
+    row(0, [['short', 6.9, 7.05]]),
+    row(1, [['long', 0, 12]]),
+    row(2, [['locked', 0, 12]], { locked: true }),
+  ];
+  const playhead = { ms: 7000, kind: 'playhead' } as const;
+  assert.deepEqual(bladeAllAt(tracks, 7040, [playhead], 0.1, 25, 12000), { ms: 7000, target: playhead });
+  assert.deepEqual(bladeAllAt(tracks, 7025, [], 0.1, 25, 12000), { ms: 7040, target: null });
+  const lockedOnly = [row(0, [['locked', 0, 12]], { locked: true })];
+  assert.equal(bladeAllAt(lockedOnly, 7000, [playhead], 0.1, 25, 12000), null);
+});
+
+test('the first target wins when two blade targets are equally close', () => {
+  const playhead = { ms: 4990, kind: 'playhead' } as const;
+  for (const [first, second] of [[edge, playhead], [playhead, edge]] as const) {
+    assert.deepEqual(bladeAt(bladeBlock, 5000, [first, second], 0.5, 25, 9000), { ms: first.ms, target: first });
+  }
 });
 
 const clip = (id: string, s: number, e: number) => ({ id, startMs: s * 1000, endMs: e * 1000, inMs: 0, speed: 1, sourceMs: 60_000 });
