@@ -314,6 +314,25 @@ test('HappyWan makes 2 to 45 s, 21:9 too, between a first and a last frame, from
   assert.deepEqual([body.model, body.duration, body.aspect_ratio, body.resolution], [model, 45, '21:9', '720p']);
   assert.deepEqual(body.frame_images.map((f) => f.frame_type), ['first_frame', 'last_frame']);
   assert.equal(openrouter.models.video.some((m) => m.id === 'alibaba/wan-3.0-prime'), false);
+  /* reference clips: 45 s of them in all */
+  const movie = (/** @type {number} */ seconds) => {
+    const bytes = Buffer.alloc(36);
+    bytes.writeUInt32BE(36, 0);
+    bytes.write('moov', 4);
+    bytes.writeUInt32BE(28, 8);
+    bytes.write('mvhd', 12);
+    bytes.writeUInt32BE(1000, 28);
+    bytes.writeUInt32BE(seconds * 1000, 32);
+    return bytes;
+  };
+  const clips = { 'assets/a.mp4': movie(30), 'assets/b.mp4': movie(15), 'assets/c.mp4': movie(16) };
+  const runCtx = { ...ctx(clips, model), root: '', link: async (/** @type {string} */ path) => `https://relay.example/${path}` };
+  seen.length = 0;
+  await openrouter.run('video', { prompt: 'follow them', video: ['assets/a.mp4', 'assets/b.mp4'], out: 'walk' }, runCtx);
+  assert.equal(JSON.parse(seen[0].body).input_references.length, 2);
+  seen.length = 0;
+  await assert.rejects(openrouter.run('video', { prompt: 'follow them', video: ['assets/a.mp4', 'assets/c.mp4'], out: 'walk' }, runCtx), /up to 45 s of reference video in total/);
+  assert.equal(seen.length, 0);
 });
 
 test('HeyGen relays oversized JPEGs in mixed references and in the first-frame mode', async () => {

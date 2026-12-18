@@ -82,8 +82,9 @@ const VIDEO = {
   'bytedance/seedance-2.0': { name: 'Seedance', seconds: [4, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '9:21'], ...SEEDANCE_20_REFERENCES, sizes: ['480p', '720p', '1080p', '4K'] },
   'bytedance/seedance-2.5': { name: 'Seedance', seconds: [4, 30], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 30, voice: 10, clip: 'reference', clips: 10, sizes: ['480p', '720p'] },
   'alibaba/wan-3.0': { name: 'Wan', seconds: [2, 30], ratios: ['16:9', '4:3', '1:1', '3:4', '9:16'], ...WAN_30_REFERENCES, sizes: ['480p', '720p', '1080p'] },
-  /* text, a first frame, a last frame or both, or up to 50 pictures, 10 clips and 10 recordings to follow */
-  'alibaba/happywan': { name: 'HappyWan', seconds: [2, 45], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 50, voice: 10, clip: 'reference', clips: 10, sizes: ['480p', '720p', '1080p'] },
+  /* text, a first frame, a last frame or both, or up to 50 pictures, 10 clips and 10 recordings to follow: each clip
+     2 to 45 s, 45 s of them in all (Alibaba's HappyWan API reference) */
+  'alibaba/happywan': { name: 'HappyWan', seconds: [2, 45], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 50, voice: 10, clip: 'reference', clips: 10, maxClipSeconds: 45, sizes: ['480p', '720p', '1080p'] },
   'minimax/hailuo-3': { name: 'Hailuo', seconds: [5, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 9, clip: 'reference', clips: 3, voice: 3, voiceNeedsVisual: true, maxClipSeconds: 15, sizes: ['2K'], resolution: '2K' },
   'minimax/hailuo-3-max': { name: 'Hailuo', seconds: [5, 15], ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], refs: 0, sizes: ['480p', '768p'], resolution: '768p', audio: false },
   [HEYGEN]: {
