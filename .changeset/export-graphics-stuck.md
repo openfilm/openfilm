@@ -1,7 +1,5 @@
 ---
 "openfilm": patch
-"@openfilm/film": patch
-"@openfilm/cut": patch
 ---
 
 Export: a render whose graphics stop answering as it gets ready no longer waits for ever at "Planning the render"

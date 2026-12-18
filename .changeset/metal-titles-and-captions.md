@@ -1,6 +1,5 @@
 ---
 "openfilm": patch
-"@openfilm/film": patch
 "@openfilm/desktop": patch
 ---
 
