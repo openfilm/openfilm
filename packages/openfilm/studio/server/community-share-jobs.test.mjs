@@ -204,6 +204,9 @@ test('a share on its way is kept as the request that began it until it ends; Stu
   /* whose account it was, not the key */
   assert.equal(record.account, sha('ofk_test_key').slice(0, 16));
   assert.equal(readFileSync(at(job), 'utf8').includes('ofk_test_key'), false);
+  /* its request is kept as it begins, before it reads its files: answered once it has asked the service (an answer
+     before that went nowhere, and on a busy computer the share then waited for good) */
+  await until('the service asked', () => shareJob(job)?.doing === 'asking');
   answer(Response.json({ submission: { id: 'k1', state: 'uploading' }, uploads: [] }));
   assert.equal((await ended(job)).state, 'done');
   await until('its request let go', () => !existsSync(at(job)));
@@ -222,6 +225,7 @@ test('a share on its way is kept as the request that began it until it ends; Stu
   const { job: again } = await shareAgain(broke);
   await until('begun again, kept as first asked', () => existsSync(at(again)));
   assert.deepEqual(JSON.parse(readFileSync(at(again), 'utf8')).body, body);
+  await until('the service asked again', () => shareJob(again)?.doing === 'asking');
   answerAgain(Response.json({ submission: { id: 'k2', state: 'uploading' }, uploads: [] }));
   assert.equal((await ended(again)).state, 'done');
   await until('done, let go', () => !existsSync(at(again)));
