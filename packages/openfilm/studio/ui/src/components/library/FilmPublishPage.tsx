@@ -50,7 +50,7 @@ import { WORDS_LANGUAGES, filmWordsLanguage } from '@/lib/film-language';
 import { librariesSaid } from '@/lib/web-libraries';
 import { useMyWorks } from './MyWorks';
 import { PickFilm } from './PublishFlows';
-import { FILM_PROBLEM, useSaid, useSharing, useWho } from './CommunityShare';
+import { useFilmSaid, useSharing, useWho } from './CommunityShare';
 import { PublishGo, PublishSteps, lockedWhile } from './PublishProgress';
 import { MakerMark } from './CommunityHome';
 import { FilmPage } from './FilmPage';
@@ -231,10 +231,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const language = useLanguage();
   const toast = useToast();
   const filmShare = usePart('community.film');
-  const plain = useSaid();
-  /* the file it names whole (a render's name is the project's, often with spaces), and what is wrong as Studio says it */
-  /* a problem in the editor's words, the file it names and more of why put in; else as the service said it (`message`) */
-  const said = (code: string | null | undefined, message: string, item = '', detail = '') => (code && FILM_PROBLEM[code] ? t(`assetDrawer.${FILM_PROBLEM[code]}`).replace('{file}', () => item || message).replace('{detail}', () => detail).trim() : plain(code, message));
+  const said = useFilmSaid();
   const you = useWho();
   const sharing = useSharing(said, { line: editing ? `film-publish:@${editing.owner}/${editing.name}` : `film-publish:${projectId}` });
   const me = you.who?.profile?.name ?? null;

@@ -1291,7 +1291,7 @@ export const en = {
     shareFilmAgree: "This film is mine to share. Anyone may open it, change it and share what they made, as long as they say where it came from:",
     shareFilmDone: "Shared. The Community's reviewers answer within 48 hours; once it is approved, anyone opens it from the Community's examples.",
     shareFilmProblem_no_film: "There is no film here yet: put something on the timeline, play it once, then share it.", shareFilmProblem_no_length: "How long the film is is not known yet: make its render, or play it once in the edit, then publish it.",
-    shareFilmProblem_too_big: "The film is more than a shared film may be: besides its video, up to 1 GB of files. The largest is {file}: make it smaller or leave it out.", shareFilmProblem_render_long: "The film is too long for its video to be made small enough to share (1 GB).",
+    shareFilmProblem_too_big: "The film is more than a shared film may be: besides its video, up to 1 GB of files. The largest is {file}: make it smaller or leave it out.", shareFilmProblem_render_long: "The film is too long for its video to be made small enough to share (1 GB).", shareFilmProblem_render_memory: "This computer ran out of memory while making the film’s render. Close some apps, then choose Go on publishing: the render picks up where it stopped.",
     shareFilmProblem_too_many: "The film has more files than a shared film may have.",
     shareFilmProblem_secret: "{file} holds what looks like a key. Take it out, then share the film.",
     shareFilmProblem_poster: "The film's poster could not be drawn. Open the film, then share it again.",

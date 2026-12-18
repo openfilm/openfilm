@@ -1287,7 +1287,7 @@ export const ja: Words = {
     shareFilmAgree: "これは私が共有できるフィルムです。出どころを示せば、誰でも開き、変更し、作ったものを共有できます：",
     shareFilmDone: "共有しました。コミュニティのレビュー担当が 48 時間以内にお答えします。承認されると、誰でもコミュニティのサンプルから開けます。",
     shareFilmProblem_no_film: "まだフィルムがありません。タイムラインに何か置き、一度再生してから共有してください。", shareFilmProblem_no_length: "映像の長さがまだわかりません。書き出すか、編集で一度再生してから公開してください。",
-    shareFilmProblem_too_big: "共有できるフィルムの上限を超えています（完成版の動画以外のファイルは合計 1 GB まで）。いちばん大きいのは {file} です。小さくするか、外してください。", shareFilmProblem_render_long: "フィルムが長すぎて、完成版の動画を共有できる大きさ（1 GB）まで小さくできません。",
+    shareFilmProblem_too_big: "共有できるフィルムの上限を超えています（完成版の動画以外のファイルは合計 1 GB まで）。いちばん大きいのは {file} です。小さくするか、外してください。", shareFilmProblem_render_long: "フィルムが長すぎて、完成版の動画を共有できる大きさ（1 GB）まで小さくできません。", shareFilmProblem_render_memory: "メモリが不足して、映像を最後まで書き出せませんでした。ほかのアプリを終了してから「公開を続ける」を押してください。書き出し済みのところから続けます。",
     shareFilmProblem_too_many: "共有できるフィルムのファイル数の上限を超えています。",
     shareFilmProblem_secret: "{file} にキーのようなものが含まれています。取り除いてから共有してください。",
     shareFilmProblem_poster: "フィルムのポスターを描けませんでした。フィルムを開いてから、もう一度共有してください。",

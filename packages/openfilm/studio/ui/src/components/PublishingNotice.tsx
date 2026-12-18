@@ -21,7 +21,7 @@ import { useT } from '@/i18n';
 import { shareApi, type ShareJob } from '@/lib/community-share';
 import { openPlugins } from '@/lib/plugins-window';
 import { keepSharePlace, onShares, sawShare, shareDone, shareDropped, shareEnded, sharePlaces, shareStoppable, stepShare, tellShares, useFollowedShares, useShareSpeed } from '@/lib/share-progress';
-import { useSaid } from './library/CommunityShare';
+import { useFilmSaid, useSaid } from './library/CommunityShare';
 import { Bar, leftIn, shortState } from './library/PublishProgress';
 import { Toast, useToast } from './Toast';
 import styles from './PublishingNotice.module.css';
@@ -122,6 +122,8 @@ export function PublishingNotice() {
 function ShareCard({ job, onChange }: { job: Listed; onChange: () => void }) {
   const t = useT();
   const said = useSaid();
+  /* a film's problem as its publish page says it (its render out of memory, a clip named as its render…) */
+  const filmSaid = useFilmSaid();
   const speed = useShareSpeed(job.state === 'failed' ? null : job);
   const [going, setGoing] = React.useState(false);
   const [asking, setAsking] = React.useState(false);
@@ -137,7 +139,7 @@ function ShareCard({ job, onChange }: { job: Listed; onChange: () => void }) {
   const putAway = () => { void shareApi.putAway(job.id).catch(() => {}).finally(onChange); };
   const cancel = () => { void shareApi.cancel(job.id).then(() => shareDropped(job.id), () => {}).finally(() => { setAsking(false); tellShares(); onChange(); }); };
   const share = failed ? null : stepShare(job);
-  const state = failed ? said(job.code, job.error ?? '') : `${shortState(t, job)}${speed.left !== null && job.state === 'uploading' ? ` · ${leftIn(t, speed.left)}` : ''}`;
+  const state = failed ? (job.kind === 'film' ? filmSaid(job.code, job.error ?? '', job.item, job.detail) : said(job.code, job.error ?? '')) : `${shortState(t, job)}${speed.left !== null && job.state === 'uploading' ? ` · ${leftIn(t, speed.left)}` : ''}`;
   const head = (
     <>
       <span className={styles.mark} data-failed={failed || undefined}>{failed ? <AlertCircle size={14} aria-hidden /> : <Upload size={14} aria-hidden />}</span>

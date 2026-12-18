@@ -1282,7 +1282,7 @@ export const ko: Words = {
     shareFilmAgree: "제가 공유할 권리가 있는 필름입니다. 출처를 밝히면 누구나 열고, 바꾸고, 만든 것을 공유할 수 있습니다:",
     shareFilmDone: "공유했습니다. 커뮤니티 검토자가 48시간 안에 답합니다. 승인되면 누구나 커뮤니티 예제에서 열 수 있어요.",
     shareFilmProblem_no_film: "아직 필름이 없습니다. 타임라인에 무언가 놓고 한 번 재생한 뒤 공유하세요.", shareFilmProblem_no_length: "영상 길이를 아직 몰라요. 완성 영상을 내보내거나 편집에서 한 번 재생한 뒤 게시하세요.",
-    shareFilmProblem_too_big: "공유할 수 있는 필름의 한도를 넘었습니다(완성 영상 외의 파일 합계 1GB까지). 가장 큰 파일은 {file}입니다. 줄이거나 빼 주세요.", shareFilmProblem_render_long: "필름이 너무 길어서 완성 영상을 공유할 수 있는 크기(1GB)로 줄일 수 없습니다.",
+    shareFilmProblem_too_big: "공유할 수 있는 필름의 한도를 넘었습니다(완성 영상 외의 파일 합계 1GB까지). 가장 큰 파일은 {file}입니다. 줄이거나 빼 주세요.", shareFilmProblem_render_long: "필름이 너무 길어서 완성 영상을 공유할 수 있는 크기(1GB)로 줄일 수 없습니다.", shareFilmProblem_render_memory: "메모리가 부족해 완성 영상을 끝까지 내보내지 못했습니다. 다른 앱을 종료한 뒤 ‘계속 게시하기’를 누르세요. 이미 내보낸 부분부터 이어서 내보냅니다.",
     shareFilmProblem_too_many: "공유할 수 있는 필름의 파일 수 한도를 넘었습니다.",
     shareFilmProblem_secret: "{file}에 키처럼 보이는 내용이 있습니다. 빼낸 뒤 필름을 공유하세요.",
     shareFilmProblem_poster: "필름의 포스터를 그릴 수 없습니다. 필름을 연 뒤 다시 공유하세요.",
