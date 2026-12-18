@@ -22,7 +22,7 @@ import { HttpError } from 'openfilm/kernel/server/http';
 import { inside } from 'openfilm/kernel/server/files';
 import { forgetIndex } from 'openfilm/kernel/server/examples';
 import {
-  LANGUAGES, MIB, README, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, isCancelled, jobDone, newJob, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, unlessCancelled, wrong,
+  LANGUAGES, MIB, README, PICTURE_MAX_BYTES, SLUG, accountKey, ask, countedBody, failed, goOn, isCancelled, jobDone, newJob, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, unlessCancelled, wrong,
 } from 'openfilm/kernel/server/community-share';
 
 /** @typedef {import('openfilm/kernel/server/community-share').Submission} Submission @typedef {import('openfilm/kernel/server/community-share').ShareJob} ShareJob @typedef {import('openfilm/kernel/server/community-share').Options} Options */
@@ -682,17 +682,16 @@ async function sendWords(job, { key, name, words, picture, send, signal }) {
 async function putPart(part, abs, start, get, sent) {
   const length = Number(part.headers['content-length']);
   for (let attempt = 0; ; attempt += 1) {
-    let moved = 0;
+    const counted = countedBody(/** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(abs, { start, end: start + length - 1 }))), sent);
     try {
-      const source = /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(abs, { start, end: start + length - 1 })));
-      const body = source.pipeThrough(new TransformStream({ transform(chunk, controller) { moved += chunk.byteLength; sent(chunk.byteLength); controller.enqueue(chunk); } }));
-      const res = await get(part.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: part.headers, body, duplex: 'half', signal: AbortSignal.timeout(20 * 60_000) }));
+      const res = await get(part.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: part.headers, body: counted.body, duplex: 'half', signal: AbortSignal.timeout(20 * 60_000) }));
       await res.body?.cancel();
       const etag = res.headers.get('etag');
       if (!res.ok || !etag) throw new Error(`The upload answered ${res.status}.`);
       return etag.replace(/"/g, '');
     } catch (e) {
-      sent(-moved);
+      /* what this try counted is taken back, and what fetch still reads of it is not counted (countedBody) */
+      counted.drop();
       if (isCancelled(e)) throw e;
       if (attempt >= PART_TRIES.length) throw new HttpError(502, 'A part of a file could not be uploaded. Check your connection and share it again.', { code: 'network' });
       await new Promise((r) => setTimeout(r, PART_TRIES[attempt]));

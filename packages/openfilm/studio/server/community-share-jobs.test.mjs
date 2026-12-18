@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RESUME_WITHIN_MS, cancelShare, failed, holdShares, myWorks, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
+import { RESUME_WITHIN_MS, cancelShare, failed, holdShares, myWorks, newJob, putShareAway, resumeShares, sha256OfFile, shareAgain, shareJob, shareJobs, startCodeShare } from './community-share.mjs';
 import { HttpError, asking } from './http.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -304,4 +304,21 @@ test('a share that fails for a full disk says so by its code, however the system
   /* a code given is kept; any other failure has none */
   assert.equal(as(new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big' })).code, 'too-big');
   assert.equal(as(new Error('Conversion failed!')).code, undefined);
+});
+
+test('a share that failed stops what else of it was on its way, so the same share begun again does not share the connection with it', async (t) => {
+  fixture(t);
+  let stopped = false;
+  const get = (/** @type {string} */ _url, /** @type {RequestInit} */ init = {}) => new Promise((_, reject) => {
+    init.signal?.addEventListener('abort', () => { stopped = true; reject(new DOMException('stopped', 'AbortError')); }, { once: true });
+  });
+  const { job, get: send } = newJob('code', 'Beat Cut', async () => ({ job: 'again' }), /** @type {typeof fetch} */ (get));
+  /* a file sent beside the one that failed */
+  const beside = send('https://storage.test/other', { method: 'PUT' }).catch((e) => e);
+  failed(job, new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' }));
+  await beside;
+  assert.ok(stopped, 'the file beside it stopped');
+  await assert.rejects(send('https://storage.test/next', { method: 'PUT' }), (e) => e instanceof HttpError && e.extra?.code === 'cancelled');
+  assert.equal(job.state, 'failed');
+  assert.equal(job.code, 'network');
 });

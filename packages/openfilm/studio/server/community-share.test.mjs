@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addComment, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, setSave, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -627,4 +628,49 @@ test('several people\'s pages are read in one ask from the page, each once howev
   /* one the service does not answer now: said so, with what was read before */
   const off = await readPublicProfiles(['lin', 'tao'], { fetch: /** @type {any} */ (() => Promise.reject(new Error('offline'))), now: Date.now() + 3_600_000 });
   assert.deepEqual(off, { profiles: { lin, tao: null }, unreached: ['lin', 'tao'] });
+});
+
+test('what a try of an upload counted is taken back once it fails, and nothing read of it later is counted', async () => {
+  let sent = 0;
+  const chunks = [new Uint8Array(4), new Uint8Array(6), new Uint8Array(10)];
+  const counted = countedBody(new ReadableStream({ pull(c) { const next = chunks.shift(); if (next) c.enqueue(next); else c.close(); } }), (n) => { sent += n; });
+  const reader = counted.body.getReader();
+  await reader.read();
+  assert.equal(sent, 4);
+  counted.drop();
+  assert.equal(sent, 0);
+  /* what fetch reads of a body it gave up on: not counted, and the file read no further */
+  await assert.rejects(reader.read());
+  assert.equal(sent, 0);
+  counted.drop();
+  assert.equal(sent, 0);
+});
+
+test('a file whose upload is cut off half way, then answered at once with an error, is counted as sent once (335 MB / 190 MB)', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-put-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const size = 4 * 1024 * 1024;
+  const file = join(dir, 'film.mp4');
+  writeFileSync(file, Buffer.alloc(size, 7));
+  let tries = 0;
+  let whole = 0;
+  const server = createServer((req, res) => {
+    const at = tries++;
+    /* the second try answered before its body is read, as a storage that refuses it does, the body still going */
+    if (at === 1) { res.statusCode = 500; res.end(); req.resume(); return; }
+    let got = 0;
+    req.on('data', (chunk) => { got += chunk.length; if (at === 0 && got > size / 2) req.socket.destroy(); });
+    req.on('end', () => { whole = got; res.end(); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+  let sent = 0;
+  await put({ url: `http://127.0.0.1:${address.port}/x`, headers: { 'content-length': String(size) } }, { abs: file }, fetch, (n) => { sent += n; });
+  assert.equal(tries, 3);
+  assert.equal(whole, size);
+  assert.equal(sent, size);
+  /* what fetch still read of the tries it gave up on, after: not counted either */
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(sent, size);
 });
