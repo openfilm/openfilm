@@ -4,14 +4,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { holdsQuality } from 'openfilm/kernel/encoders';
+import { holdsQuality, mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
 import { open } from './shared.mjs';
 import { FilmPage } from './host.mjs';
 import { pagesAlone } from './compose.mjs';
 import { metalWindows } from './metal-layers.mjs';
 import { metalPages } from './metal-pages.mjs';
-import { metalChunks } from './metal-timeline.mjs';
+import { metalChunks, planMetal } from './metal-timeline.mjs';
 import { render } from './render.mjs';
 
 const media = spawnSync('ffmpeg', ['-version']).status === 0;
@@ -222,4 +222,112 @@ test('H.264 over Metal captures a timed caption only at changes and keeps the br
   };
   assert.deepEqual(colors(result.out), ['empty', 'future', 'future', 'future', 'now', 'past', 'past', 'empty']);
   assert.deepEqual(colors(result.out), colors(reference.out));
+});
+
+// The whole-film planner checks stream metadata on Windows and macOS. No GPU encoder is needed.
+const canPlan = media && ['win32', 'darwin'].includes(process.platform)
+  && spawnSync('ffprobe', ['-version'], { windowsHide: true }).status === 0;
+
+test('Windows overlaps the next transparent title with encoding without dropping the cut or changing output',
+  { skip: !canPlan || process.platform !== 'win32', timeout: 60_000 }, async t => {
+    if (!await holdsQuality('h264_nvenc', { w: 320, h: 180 })) return t.skip('no NVENC quality mode');
+    const { dir, put, edit } = fixture(t);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=320x180:r=24:d=4',
+      '-vf', 'setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'long.mp4')]);
+    put('title.html', '<style>div{animation:fade 4s both;color:red}@keyframes fade{from{opacity:0}to{opacity:1}}</style>'
+      + '<div>hello</div><script>window.film={width:320,height:180,duration:4,frame(){}}</script>');
+    const timeline = edit([{ clips: [{ id: 'title', src: 'title.html', time: [0, 4] }] },
+      { clips: [{ id: 'base', src: 'long.mp4', time: [0, 4] }] }]);
+    const format = mp4ChipDelivery('h264_nvenc', 2e6, { gop: 32, quality: 'high' });
+    const run = (name, available) => render([dir], { timeline, fps: 16, silent: true, workers: 1, out: join(dir, name),
+      format, machine: () => ({ cores: 4, available }), onProgress() {} });
+    const a = await run('ahead.mp4', 8 * 1024 ** 3);
+    if (!a.drawing?.webgpuFrames) return t.skip('no hardware WebGPU adapter');
+    assert.equal(a.drawing.overlayPrefetches, 1);
+    assert.equal(a.drawing.webgpuFrames, 64);
+    const b = await run('serial.mp4', 2 * 1024 ** 3);
+    assert.equal(b.drawing.overlayPrefetches, undefined);
+    const decoded = file => execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:v', '-f', 'hash', '-'], { windowsHide: true, encoding: 'utf8' });
+    assert.equal(decoded(a.out), decoded(b.out));
+  });
+
+test('Windows NVENC rerenders original WebGPU layers only if the finished quality pass exceeds its ceiling',
+  { skip: !canPlan || process.platform !== 'win32', timeout: 60_000 }, async t => {
+    if (!await holdsQuality('h264_nvenc', { w: 320, h: 180 })) return t.skip('no NVENC quality mode');
+    const { dir, put, edit } = fixture(t);
+    put('title.html', '<style>div{animation:fade .25s both;color:red}@keyframes fade{from{opacity:0}to{opacity:1}}</style>'
+      + '<div>hello</div><script>window.film={width:320,height:180,duration:1,frame(){}}</script>');
+    const timeline = edit([caption, { clips: [{ id: 'title', src: 'title.html', time: [0, 1] }] }, video]);
+    const format = mp4ChipDelivery('h264_nvenc', 2e6, { gop: 32, quality: 'high' });
+    const run = async (bits, name) => {
+      const routes = [];
+      const result = await render([dir], { timeline, fps: 16, silent: true, workers: 1, out: join(dir, name),
+        format: { ...format, ceiling: { ...format.ceiling, bits } }, onProgress() {},
+        onChunkRoute(e) { if (e?.state === 'completed') routes.push(e.reason); } });
+      return { routes, result };
+    };
+    const normal = await run(format.ceiling.bits, 'normal.mp4');
+    if (!normal.result.drawing?.webgpuFrames) return t.skip('no hardware WebGPU adapter');
+    assert.deepEqual(normal.routes, ['webgpu']);
+    const limited = await run(1, 'limited.mp4');
+    assert.deepEqual(limited.routes, ['webgpu', 'webgpu']);
+    const frames = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=nb_frames',
+      '-of', 'csv=p=0', limited.result.out], { windowsHide: true, encoding: 'utf8' });
+    assert.equal(Number(frames), 16);
+  });
+
+test('whole-film CSS overlays keep the title delay, animation and caption ticks on the same clock', { skip: !canPlan }, async t => {
+  const { dir, put, edit } = fixture(t);
+  put('title.html', '<style>body{margin:0}div{width:50px;height:20px;background:#08f;animation:enter .25s linear .125s both}'
+    + '@keyframes enter{from{opacity:.25}to{opacity:1}}</style><div></div>'
+    + '<script>window.film={width:320,height:180,duration:1,frame(){}}</script>');
+  edit([caption, { clips: [{ id: 'title', src: 'title.html', time: [0, 1] }] }, video]);
+  const probe = await open(dir, { launch: { args: ['--disable-threaded-animation'] } });
+  t.after(() => probe.close());
+  const { browser, site, entry } = probe;
+  const plan = await planMetal({ probe, first: 0, last: 16, fps: 16, end: 1, scale: 1,
+    size: { w: 320, h: 180 }, plain: new Set([join(dir, 'clip.mp4')]) }, true);
+  assert.ok(plan);
+  assert.deepEqual(plan.expected.cssPaths, ['/title.html']);
+  assert.deepEqual(plan.chunks.map(c => [c.a, c.b, c.mode, c.pages]), [[0, 16, 'motion', true]]);
+  let captures = 0;
+  const tab = await metalPages({ browser, site, entry, scale: 1, fps: 16, end: 1, measured: probe.film.page,
+    expected: plan.expected, onCapture() { captures++; } });
+  assert.ok(tab);
+  t.after(() => tab.close());
+  const actual = await tab.draw(0, 16);
+  // The cue starts as the delay ends. Its word changes twice after the title has stopped.
+  assert.deepEqual(actual.overlayIndices, [0, 0, 1, 2, 3, 4, 5, 5, 6, 7, 7, 7, 7, 7, 8, 8]);
+  assert.equal(captures, 9);
+  const reference = await FilmPage.open(browser, site.url, entry, { transparent: true });
+  t.after(() => reference.close());
+  await pagesAlone(reference);
+  for (let f = 0; f < 16; f++) {
+    await reference.seek(f / 16);
+    assert.equal(actual.overlays[actual.overlayIndices[f]], (await reference.capture()).toString('base64'), 'frame ' + f);
+  }
+});
+
+test('whole-film planning rejects an unsafe title even between two eligible video spans', { skip: !canPlan }, async t => {
+  const { dir, put, edit } = fixture(t);
+  const title = '<style>div{animation:enter .25s linear both}@keyframes enter{from{opacity:0}to{opacity:1}}</style>'
+    + '<div>Title</div><script>window.film={width:320,height:180,duration:1,frame(){}}</script>';
+  put('title.html', title);
+  const timeline = edit([{ clips: [{ id: 'title', src: 'title.html', at: .25, time: [0, .5] }] }, video]);
+  const probe = await open(dir, { timeline });
+  t.after(() => probe.close());
+  const context = { probe, first: 0, last: 16, fps: 16, end: 1, scale: 1,
+    size: { w: 320, h: 180 }, plain: new Set([join(dir, 'clip.mp4')]) };
+  assert.ok(await planMetal(context, true));
+  const unavailable = { async get() { throw new Error('unsupported AVC sample index'); } };
+  assert.equal(await planMetal({ ...context, windowsIndex: unavailable }, true), null);
+  // A frozen edit can still reference a page that changed on disk after the metadata pass.
+  for (const unsafe of [
+    title.replace('frame(){}', 'frame(t){document.body.style.opacity=String(t)}'),
+    title.replace('<div>', '<canvas></canvas><div>'),
+    title.replace('div{animation:', 'div{transition:opacity .1s;animation:'),
+  ]) {
+    put('title.html', unsafe);
+    assert.equal(await planMetal(context, true), null, unsafe);
+  }
 });

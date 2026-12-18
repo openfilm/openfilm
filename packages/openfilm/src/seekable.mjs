@@ -42,15 +42,18 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
-import { open, rename, rm, statfs } from 'node:fs/promises';
-import { freemem, tmpdir } from 'node:os';
+import { lstat, open, rename, rm, statfs, unlink } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { eachLimited } from '../studio/server/clone.mjs';
-import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { colorCodes, colorTagsOf, legacyMpegColor, legacyMpegTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
+import { gradeDevice, nativeGrade } from './native-grade.mjs';
+import { gradeDecoder, gradeSource } from './seekable-grade.mjs';
 import { STEADY_VERSION, motionOf, steadyFilter, steadyName, steadyPlan } from './stabilize.mjs';
 
 /** @typedef {{ id: number, kind: string, scope: string, state: string, at: number, durationMs?: number, bytes?: number }} MediaCopyEvent */
@@ -485,8 +488,7 @@ export const firstFrame = (url) => new Promise((done) => {
  */
 export async function browserCopies(browser, origin, root, files, { signal, slow = false, fine = false, requirePlayable = false, normalizeCameraFields = false, failed, played, onFile, commit } = {}) {
   if (!files.length) return new Map();
-  /** @type {Promise<import('playwright-core').Page> | null} */
-  let tester = null;
+  let tester = /** @type {Promise<import('playwright-core').Page> | null} */ (null);
   const plays = async (/** @type {string} */ file) => {
     tester ??= browser.newPage();
     const url = `${origin.replace(/\/$/, '')}/${relative(root, file).split(sep).map(encodeURIComponent).join('/')}`;
@@ -627,7 +629,7 @@ const copiesAtOnce = (fine, commit) => fine && process.platform === 'win32' && M
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
  * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, cameraOrigin?: number, before?: number, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number, steady?: string }} CopyNeed
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, cameraOrigin?: number, before?: number, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number, steady?: string, displayHdr?: boolean, gradeSource?: import('./seekable-grade.mjs').GradeSource, decoder?: import('./seekable-grade.mjs').GradeDecoder | null }} CopyNeed
  * `hdr`: the footage is HDR of that kind, turned into SDR (HDR_TABLES) before its LUTs
  * `steady`: the filter that steadies it (stabilize.mjs steadyFilter), its commands' file in the copy's folder
  */
@@ -713,6 +715,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     /* cancelled while the source's color tags were read, a moment before the encoder started: an abort that has
        happened is never heard, and the copy would be made to its end for a render that is gone */
     if (signal?.aborted) stop();
+    /** @type {NodeJS.Timeout | undefined} */
     let watch;
     const hung = new Promise((_, fail) => {
       if (!chip) return;
@@ -732,7 +735,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     });
     try { await Promise.race([run.done, hung]); } finally { clearInterval(watch); signal?.removeEventListener('abort', stop); }
   }, signal);
-  const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding) => {
+  const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding, download = '') => {
     const chip = Boolean(encoder) || decoding.length > 0;
     /* a chip that hung is not tried again for this copy: straight to the processor */
     if (chip && stalled) throw new Error('the graphics chip hung');
@@ -747,7 +750,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     const conversion = !graded && !need.alpha ? legacyMpegColor(file, tags) : null;
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     /* steadied at its own size, then graded or made smaller */
-    const filter = [carry, conversion?.filter, need.steady, pictureFilter].filter(Boolean).join(',');
+    const filter = [download, carry, conversion?.filter, need.steady, pictureFilter].filter(Boolean).join(',');
     const coding = [
       ...(filter ? ['-vf', filter] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
@@ -771,8 +774,51 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     if (need.parts) write = await prepareParts(file, need.parts, need.seconds, signal);
     /* one with an alpha all on the processor: VideoToolbox drops an HEVC's alpha layer. For a clean aperture, apply FFmpeg's
        software decoder geometry before any resize */
-    if (need.alpha || need.aperture || fine) await make(null, []);
-    else await onTheChip(await hardwareEncoder('h264', await encoders()), make, signal);
+    if (fine && need.decoder) {
+      // Keep the master encoder. A format change or decoder failure retries the whole temporary file.
+      try { await make(null, ['-xerror', '-abort_on', 'empty_output', ...need.decoder.input], need.decoder.download); }
+      catch (error) {
+        if (signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
+        if (need.gradeSource) need.gradeSource.trial = Promise.resolve(null);
+        await make(null, []);
+      }
+    } else if (need.alpha || need.aperture || fine) await make(null, []);
+    else {
+      // The H.264 output trial and the decoder's checksum trial are independent.
+      // onTheChip still selects the verified decoder and owns all retries.
+      const [encoder] = await Promise.all([
+        encoders().then(have => hardwareEncoder('h264', have)),
+        process.platform === 'win32' ? hardwareDecoding() : undefined,
+      ]);
+      // Master, alpha and clean-aperture copies have already selected their
+      // high-precision paths. For ordinary SDR playback try the entire grade
+      // in one native session before the FFmpeg implementation.
+      // On a wide Windows CPU the extra cold start and three reference
+      // decodes cost more than a short UHD cache fill. Keep the hardware
+      // encoder for these small jobs. Direct delivery avoids the copy
+      // entirely and never uses this cutoff.
+      const seconds = need.range ? need.range.to - need.range.from : need.gradeSource?.seconds;
+      const shortCopy = process.platform === 'win32' && seconds && seconds * need.fps < 144
+        && availableParallelism() >= 16;
+      const device = need.luts?.length && !shortCopy && !need.steady && need.w * need.h >= 1280 * 720
+        && freemem() >= 2 * 1024 ** 3 && gradeDevice(encoder);
+      let ready = false;
+      if (device) {
+        const finish = startMediaCopy('grade-' + device, !!need.range);
+        try {
+          ready = await nativeGrade(file, part, need, dirname(out), gradeFilter(need, 'yuv420p'),
+            { device, bits, gop, signal, stallMs: STALL_MS, onFrames });
+        } catch (error) {
+          if (signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
+          // A refused surface, failed clock or off-color comparison cannot
+          // change how the reference pipeline decodes this source.
+        } finally {
+          finish?.(ready ? 'made' : signal?.aborted ? 'cancelled' : 'fallback', ready ? part : null);
+          if (!ready) drop();
+        }
+      }
+      if (!ready) await onTheChip(encoder, make, signal);
+    }
   } catch (error) {
     drop();
     if (signal?.aborted) return 'cancelled';
@@ -911,6 +957,12 @@ async function writeSegments(file, target, kept, { coding, decoding = [], togeth
 const GRADED_TAGS = { color_primaries: 'bt709', color_transfer: 'iec61966-2-1', color_space: 'bt709', color_range: 'tv' };
 const GRADED_VP9_TAGS = ['-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-colorspace', 'bt709', '-color_range', 'tv'];
 
+/** The exact input to the first LUT, also used to compare hardware and software decoding.
+ * @param {CopyNeed} need */
+function gradeRgb(need) {
+  return `scale=${need.scaled ? `w=${need.w}:h=${need.h}:` : ''}in_color_matrix=${need.matrix ?? 'auto'},format=${need.alpha ? 'gbrap16le' : 'gbrp16le'}`;
+}
+
 /**
  * The filter that grades a copy's picture: read into 16-bit RGB at the source's own depth (`need.matrix`: how its YUV
  * is read, auto from its tags), through each LUT in turn (tetrahedral, as graders' tools do), then into `pix`
@@ -919,8 +971,7 @@ const GRADED_VP9_TAGS = ['-color_primaries', 'bt709', '-color_trc', 'iec61966-2-
  */
 export function gradeFilter(need, pix) {
   return [
-    `scale=${need.scaled ? `w=${need.w}:h=${need.h}:` : ''}in_color_matrix=${need.matrix ?? 'auto'}`,
-    `format=${need.alpha ? 'gbrap16le' : 'gbrp16le'}`,
+    gradeRgb(need),
     ...(need.luts ?? []).map((lut) => (lut.oneD ? `lut1d=file=${lut.name}` : `lut3d=file=${lut.name}:interp=tetrahedral`)),
     'scale=out_color_matrix=bt709:out_range=tv',
     `format=${pix}`,
@@ -928,22 +979,49 @@ export function gradeFilter(need, pix) {
   ].join(',');
 }
 
-/** @type {Map<string, { content: string, oneD: boolean }>} each LUT file's contents, by its path and version */
+/** Replacements can retain the byte count and modification time, even for LUTs.
+ * @param {string} file */
+function gradeRevision(file) {
+  try {
+    const stat = statSync(file, { bigint: true });
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
+  } catch { return null; }
+}
+
+/** @param {Buffer} body */
+const lutHash = body => createHash('sha1').update(body).digest('hex').slice(0, 16);
+/** The two bundled display transforms are immutable for the life of this worker.
+ * @type {Map<'hlg' | 'pq', { name: string, body: Buffer }>} */
+const displayTables = new Map();
+
+/** @param {'hlg' | 'pq'} kind */
+function displayTable(kind) {
+  let table = displayTables.get(kind);
+  if (!table) {
+    const body = readFileSync(new URL(`./color/transforms/${HDR_TABLES[kind]}`, import.meta.url));
+    table = { name: `hdr-${kind}-${lutHash(body)}.cube`, body };
+    displayTables.set(kind, table);
+  }
+  return table;
+}
+
+/** @typedef {{ file: string, revision: string, content: string, oneD: boolean }} GradeTable */
+/** @type {Map<string, GradeTable>} each LUT file's latest version */
 const lutFacts = new Map();
 /**
  * A LUT file's contents, as a hash (`content`), and whether it is a 1D one (`.cube`'s LUT_1D_SIZE); null when it can't
  * be read. Read once a version: a 65-point LUT is several MB.
- * @param {string} file @param {Buffer} [body] its bytes, read already
+ * @param {string} file
  */
-function lutOf(file, body) {
-  let stat;
-  try { stat = statSync(file); } catch { return null; }
-  const key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
-  let facts = body ? undefined : lutFacts.get(key);
-  if (!facts) {
-    try { body ??= readFileSync(file); } catch { return null; }
-    facts = { content: createHash('sha1').update(body).digest('hex').slice(0, 16), oneD: /^[ \t]*LUT_1D_SIZE\b/m.test(body.toString('latin1')) };
-    lutFacts.set(key, facts);
+function lutOf(file) {
+  const revision = gradeRevision(file);
+  if (!revision) return null;
+  let facts = lutFacts.get(file);
+  if (facts?.revision !== revision) {
+    let body;
+    try { body = readFileSync(file); } catch { return null; }
+    facts = { file, revision, content: lutHash(body), oneD: /^[ \t]*LUT_1D_SIZE\b/m.test(body.toString('latin1')) };
+    lutFacts.set(file, facts);
   }
   return facts;
 }
@@ -969,18 +1047,22 @@ export function gradeRange(time) {
  * @param {import('./stabilize.mjs').Steady | null} [steady]
  */
 export function gradeKey(file, luts, fine = false, range = null, steady = null) {
-  let stat;
-  try { stat = statSync(file, { bigint: true }); } catch { return null; }
-  // Media may be replaced or rewritten while retaining its path, byte count and modification time.
-  const revision = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
-  const contents = [];
+  return gradeIdentity({ file, luts, range, steady }, fine)?.key ?? null;
+}
+
+/** @param {Grade} grade @param {boolean} fine */
+function gradeIdentity({ file, luts, range, steady }, fine) {
+  const revision = gradeRevision(file);
+  if (!revision) return null;
+  const tables = [];
   for (const lut of luts) {
     const facts = lutOf(lut);
     if (!facts) return null;
-    contents.push(facts.content);
+    tables.push(facts);
   }
-  return hash(Buffer.from(`${VERSION}\0${file}\0${revision}\0graded${GRADED_VERSION}${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}`
+  const key = hash(Buffer.from(`${VERSION}\0${file}\0${revision}\0graded${GRADED_VERSION}${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${tables.map(t => t.content).join('\0')}`
     + (steady ? `\0steady${STEADY_VERSION} ${steadyName(steady)}` : '')));
+  return { key, revision, tables };
 }
 
 /** The graded copy named `key` (gradeKey) in `root`'s cache, or null; nothing is said of its use. @param {string} root @param {string} key */
@@ -1017,12 +1099,12 @@ function gradeNote({ file, luts }) {
  * What `file`'s graded copy is made as (CopyNeed, without its LUTs): every graded clip gets one, whatever its codec, so
  * only a side past H.264's scales it down. A picture whose tags say nothing of its matrix is read as BT.709, as a
  * browser shows it. Null when ffprobe finds no picture in it.
- * @param {string} file @returns {Promise<CopyNeed | null>}
+ * @param {string} file @param {AbortSignal} [signal] @returns {Promise<CopyNeed | null>}
  */
-async function gradeNeed(file) {
+async function gradeNeed(file, signal) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,${ALPHA_ENTRIES}`, '-of', 'json']));
+    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,color_range,color_primaries,codec_name,field_order,duration,${ALPHA_ENTRIES}:stream_side_data=side_data_type`, '-of', 'json'], signal));
   } catch { return null; }
   const stream = info.streams?.[0];
   const w = Number(stream?.width), h = Number(stream?.height);
@@ -1036,6 +1118,9 @@ async function gradeNeed(file) {
     alpha: alphaOrLayers(stream),
     matrix: !stream.color_space || stream.color_space === 'unknown' ? 'bt709' : 'auto',
     hdr: hdrKind(stream.color_transfer),
+    displayHdr: stream.codec_name === 'hevc' && stream.pix_fmt === 'yuv420p10le' && stream.color_range === 'tv'
+      && stream.color_space === 'bt2020nc' && stream.color_primaries === 'bt2020',
+    gradeSource: gradeSource(stream),
   };
 }
 
@@ -1049,17 +1134,20 @@ const BAKED_SIZE = 65;
 /**
  * `luts` (files, in order) evaluated as one transform and baked into a `.cube` in `dir`, named by the files' contents:
  * its name, or null when one can't be read or evaluated.
- * @param {string[]} luts @param {string} dir
+ * @param {GradeTable[]} luts @param {string} dir
  */
 async function bakedGrade(luts, dir) {
-  const contents = luts.map((lut) => lutOf(lut)?.content);
-  if (contents.some((c) => !c)) return null;
+  const contents = luts.map(lut => lut.content);
   const name = `grade-${createHash('sha1').update(`${BAKED_SIZE}\0${contents.join('\0')}`).digest('hex').slice(0, 16)}.cube`;
   if (existsSync(join(dir, name))) { markUsed(join(dir, name)); return name; }
   try {
     const { parseColorTransform } = await import('./color/ctf.mjs');
     const { bake, cubeText } = await import('./color/ops.mjs');
-    const ops = luts.flatMap((lut) => parseColorTransform(readFileSync(lut, 'utf8'), lut));
+    const ops = luts.flatMap(({ file, content }) => {
+      const body = readFileSync(file);
+      if (lutHash(body) !== content) throw new Error('changed color transform');
+      return parseColorTransform(body.toString('utf8'), file);
+    });
     const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
     writeFileSync(part, cubeText(bake(ops, { size: BAKED_SIZE })));
     renameSync(part, join(dir, name));
@@ -1088,9 +1176,8 @@ const gradeProgress = new Map();
  * @param {(frames: number) => void} [onFrame] @returns {Promise<Awaited<ReturnType<typeof motionOf>> | null>}
  */
 async function motionKept(file, range, dir, signal, onFrame) {
-  let stat;
-  try { stat = statSync(file, { bigint: true }); } catch { return null; }
-  const revision = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
+  const revision = gradeRevision(file);
+  if (!revision) return null;
   const name = `motion-${createHash('sha1').update(`${VERSION}\0${STEADY_VERSION}\0${file}\0${revision}\0${range ? `${range.from}-${range.to}` : ''}`).digest('hex').slice(0, 16)}.json`;
   const at = join(dir, name);
   if (existsSync(at)) {
@@ -1106,18 +1193,163 @@ async function motionKept(file, range, dir, signal, onFrame) {
 }
 
 /**
+ * Studio can start grading for playback just as an isolated export worker
+ * needs the same copy. Coordinate only on the local temp volume, including
+ * when the film is on a share. An old marker or an unavailable temp folder
+ * must never prevent an export. Only use a published copy, never a part.
+ * @param {string} id @param {string} output @param {AbortSignal | undefined} signal
+ * @param {(progress?: (frames: number) => void) => ReturnType<typeof makeCopy>} make
+ * @returns {ReturnType<typeof makeCopy>}
+ */
+async function shareGrade(id, output, signal, make) {
+  const path = join(tmpdir(), 'openfilm-grade-' + createHash('sha256').update(id).digest('hex') + '.lock');
+  let deadline = performance.now() + 10_000, seen = 0;
+  while (!signal?.aborted) {
+    let owner;
+    try { owner = await open(path, 'wx', 0o600); }
+    catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error)?.code !== 'EEXIST') return make();
+      const marker = await lstat(path).catch(() => null);
+      if (marker && marker.mtimeMs > seen) { seen = marker.mtimeMs; deadline = performance.now() + 10_000; }
+      if (!marker || !marker.isFile() || Date.now() - marker.mtimeMs >= 10_000 || performance.now() >= deadline) {
+        return existsSync(output) ? 'made' : make();
+      }
+      await delay(75, undefined, { signal }).catch(() => {});
+      continue;
+    }
+    try {
+      if (signal?.aborted) return 'cancelled';
+      // A long 4K grade can still be advancing after ten seconds. Extend its lease only
+      // on new encoded frames. A crashed or hung owner stops renewing automatically.
+      let last = 0, next = 0;
+      return existsSync(output) ? 'made' : await make(frames => {
+        if (frames <= last || performance.now() < next) return;
+        last = frames;
+        next = performance.now() + 2000;
+        const now = new Date();
+        void owner.utimes(now, now).catch(() => {});
+      });
+    } finally {
+      await owner.close().catch(() => {});
+      await unlink(path).catch(() => {});
+    }
+  }
+  return 'cancelled';
+}
+
+/** Stage the exact same transforms for the playback copy and direct delivery.
+ * @param {Grade} grade @param {CopyNeed} need @param {GradeTable[]} tables @param {string} dir */
+async function stageGrade(grade, need, tables, dir) {
+  /** @type {{ name: string, oneD: boolean }[]} */
+  const luts = [];
+  /* HDR footage turned into SDR first, as the browser shows it, so its grade starts from the picture it showed;
+     not when its grade takes the file's own HDR as its input (color's HDR · HLG, `looks/in-hlg.ctf`) */
+  if (need.hdr && !grade.luts.some(hdrInput)) {
+    let table;
+    try { table = displayTable(need.hdr); } catch { return null; }
+    const { name, body } = table;
+    if (!existsSync(join(dir, name))) {
+      const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
+      try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return null; }
+    }
+    markUsed(join(dir, name));
+    luts.push({ name, oneD: false });
+  }
+  /* a list with a color transform file: the whole list baked into one LUT, named by its files' contents */
+  const transforms = grade.luts.some((lut) => TRANSFORM.test(lut));
+  if (transforms) {
+    const baked = await bakedGrade(tables, dir);
+    if (!baked) return null;
+    luts.push({ name: baked, oneD: false });
+  }
+  for (const facts of transforms ? [] : tables) {
+    const name = `lut-${facts.content}.cube`;
+    if (!existsSync(join(dir, name))) {
+      // Only the first cut needs to stage the table from the source
+      // drive. Do not publish a changed table under the previous hash.
+      let body;
+      try { body = readFileSync(facts.file); } catch { return null; }
+      if (lutHash(body) !== facts.content) return null;
+      const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
+      try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return null; }
+    }
+    markUsed(join(dir, name));
+    luts.push({ name, oneD: facts.oneD });
+  }
+  return luts;
+}
+
+/** One verified source clock and one full-frame graded video. The film
+ * planner separately checks layout, delivery options and timeline membership.
+ * @param {Grade} grade @param {string} root
+ * @param {{size:{w:number,h:number},fps:number,from:number,count:number,encoder:string,signal?:AbortSignal,
+ * display?:(hdr:'hlg'|'pq')=>Promise<string|null>}} target */
+export async function planGradeDelivery(grade, root, { size, fps, from, count, encoder, signal, display }) {
+  const device = gradeDevice(encoder);
+  if (!device || grade.steady || !Number.isSafeInteger(from) || count < 24) return null;
+  const need = await gradeNeed(grade.file, signal);
+  if (!need || need.fps !== fps || need.alpha || need.scaled || Math.max(need.w, need.h) > 4096) return null;
+  // Footage with no user look follows the current browser's display
+  // conversion. Never apply the bundled grade transform a second time.
+  const plain = !grade.luts.length;
+  if (plain) {
+    if (!display || !need.hdr || !need.displayHdr) return null;
+    const table = await display(need.hdr);
+    if (!table) return null;
+    grade = { ...grade, luts: [table] };
+  }
+  const identity = gradeIdentity(grade, false);
+  if (!identity) return null;
+  const folder = outDir(root, 'seek');
+  const luts = await stageGrade(grade, plain ? { ...need, hdr: null } : need, identity.tables, folder);
+  if (!luts) return null;
+  const input = { ...need, luts, range: { from: from / fps, to: (from + count) / fps } };
+  const { nativeGradePlan } = await import('./native-grade-check.mjs');
+  const plan = await nativeGradePlan(grade.file, input, folder, signal);
+  if (!plan || plan.count !== count || plan.firstFrame !== from || plan.firstFrame - plan.decodeFromFrame > Math.max(count, 300)) return null;
+  const ratio = plan.outWidth / size.w;
+  if (![1, 1.5, 2, 3].includes(ratio) || plan.outHeight !== ratio * size.h) return null;
+  // The native stage shares the same LUT chain, with the final raster
+  // applied directly to the sampled image before H.264 quantization.
+  const reference = gradeFilter(input, 'yuv420p') + (ratio === 1 ? '' : ',scale=' + size.w + ':' + size.h + ':flags=lanczos');
+  const current = () => gradeIdentity(grade, false)?.key === identity.key;
+  if (!current()) return null;
+  return {
+    key: identity.key, inputs: [grade.file, ...grade.luts], device, tableBytes: plan.tables.length, turn: plan.turn, scaled: ratio !== 1,
+    /** @param {string} output
+     * @param {{quality:number,bits:number,gop:number,signal?:AbortSignal,overlay?:Buffer,onFrames:(n:number)=>void}} options */
+    async encode(output, options) {
+      return current() && await nativeGrade(grade.file, output, input, folder, reference,
+        { ...options, device, plan: { ...plan, outWidth: size.w, outHeight: size.h } }) && current();
+    },
+  };
+}
+
+/**
  * `grade`'s copy (key `key`) made in `root`'s cache: its LUTs copied beside it under their contents' names, which a
  * filter reads with nothing to escape; steadied, its camera's motion measured and each frame's correction written
  * beside it too (stabilize.mjs); then the copy (makeCopy). One at a time a copy in this process.
  * @param {Grade} grade @param {string} root
- * @param {string} key @param {boolean} fine @param {AbortSignal} [signal]
+ * @param {{ key: string, revision: string, tables: GradeTable[] }} identity @param {boolean} fine
+ * @param {Map<string, Promise<CopyNeed | null>>} probes @param {AbortSignal} [signal] @param {number} [commit]
  */
-function makeGraded(grade, root, key, fine, signal) {
+function makeGraded(grade, root, { key, revision, tables }, fine, probes, signal, commit) {
   const id = `${root}\0${key}`;
   let job = grading.get(id);
   if (!job) {
     job = (async () => {
-      const need = await gradeNeed(grade.file);
+      // Multiple cuts or grades of one recording share a bounded stream
+      // lookup, never across batches or across a replacement of that file.
+      const source = `${grade.file}\0${revision}`;
+      const shared = process.platform === 'win32' || process.platform === 'darwin';
+      let reading = probes.get(source);
+      if (!reading) {
+        reading = gradeNeed(grade.file, shared ? signal ?? AbortSignal.timeout(20_000) : undefined);
+        if (shared) probes.set(source, reading);
+      }
+      const need = await reading;
+      if (!need && probes.get(source) === reading) probes.delete(source);
+      if (signal?.aborted) return /** @type {const} */ ('cancelled');
       if (!need) return /** @type {const} */ ('failed');
       const dir = outDir(root, 'seek');
       /* how far along it is: its motion measured (a third), then its frames written */
@@ -1144,45 +1376,33 @@ function makeGraded(grade, root, key, fine, signal) {
         steady = made.filter;
         along(1 / 3);
       }
-      const luts = [];
-      /* HDR footage turned into SDR first, as the browser shows it, so its grade starts from the picture it showed;
-         not when its grade takes the file's own HDR as its input (color's HDR · HLG, `looks/in-hlg.ctf`) */
-      if (need.hdr && !grade.luts.some(hdrInput)) {
-        const table = new URL(`./color/transforms/${HDR_TABLES[need.hdr]}`, import.meta.url);
-        let body;
-        try { body = readFileSync(table); } catch { return /** @type {const} */ ('failed'); }
-        const name = `hdr-${need.hdr}-${createHash('sha1').update(body).digest('hex').slice(0, 16)}.cube`;
-        if (!existsSync(join(dir, name))) {
-          const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
-          try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return /** @type {const} */ ('failed'); }
-        }
-        markUsed(join(dir, name));
-        luts.push({ name, oneD: false });
-      }
-      /* a list with a color transform file: the whole list baked into one LUT, named by its files' contents */
-      const transforms = grade.luts.some((lut) => TRANSFORM.test(lut));
-      if (transforms) {
-        const baked = await bakedGrade(grade.luts, dir);
-        if (!baked) return /** @type {const} */ ('failed');
-        luts.push({ name: baked, oneD: false });
-      }
-      for (const lut of transforms ? [] : grade.luts) {
-        let body;
-        try { body = readFileSync(lut); } catch { return /** @type {const} */ ('failed'); }
-        const facts = /** @type {{ content: string, oneD: boolean }} */ (lutOf(lut, body));
-        const name = `lut-${facts.content}.cube`;
-        if (!existsSync(join(dir, name))) {
-          const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
-          try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return /** @type {const} */ ('failed'); }
-        }
-        markUsed(join(dir, name));
-        luts.push({ name, oneD: facts.oneD });
-      }
-      /* a LUT changed while it was read: this key's copy would be of other contents */
-      if (gradeKey(grade.file, grade.luts, fine, grade.range ?? null, grade.steady ?? null) !== key) return /** @type {const} */ ('failed');
+      const luts = await stageGrade(grade, need, tables, dir);
+      if (!luts) return /** @type {const} */ ('failed');
       const start = grade.steady ? 1 / 3 : 0;
-      return makeCopy(grade.file, join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`), { ...need, luts, ...(grade.range ? { range: grade.range } : {}), ...(steady ? { steady } : {}) },
-        signal, fine && !need.alpha, frames ? (n) => along(start + (1 - start) * (n / frames)) : undefined);
+      const output = join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`);
+      const current = () => gradeKey(grade.file, grade.luts, fine, range, grade.steady ?? null) === key;
+      let own = false;
+      /** @param {(frames: number) => void} [progress] */
+      const make = async (progress) => {
+        own = true;
+        // Keep 4K decoder surfaces out of the last few GiB of available RAM or commit.
+        const trial = shared && fine && !grade.steady && !need.alpha && luts.length && need.gradeSource
+          && Math.min(freemem(), commit ?? Infinity) >= 6 * 2 ** 30
+          ? gradeDecoder(grade.file, need.gradeSource, range, need.fps, gradeRgb(need), hardwareDecoding, signal) : null;
+        const decoder = trial && signal ? await waitSharedCopy(trial, signal) : await trial;
+        if (signal?.aborted || decoder === 'cancelled') return /** @type {const} */ ('cancelled');
+        /* a LUT or source changed during staging or calibration: this key would describe other contents */
+        if (!current()) return /** @type {const} */ ('failed');
+        return makeCopy(grade.file, output, { ...need, decoder, luts, ...(range ? { range } : {}), ...(steady ? { steady } : {}) },
+          signal, fine && !need.alpha, frames || progress ? (n) => {
+            progress?.(n);
+            if (frames) along(start + (1 - start) * (n / frames));
+          } : undefined);
+      };
+      if (!shared) return make();
+      const result = await shareGrade(id, output, signal, make);
+      // The file can change while a different worker is publishing our copy.
+      return !own && result === 'made' && !current() ? /** @type {const} */ ('failed') : result;
     })().finally(() => { grading.delete(id); gradeProgress.delete(id); });
     grading.set(id, job);
   }
@@ -1201,23 +1421,30 @@ function makeGraded(grade, root, key, fine, signal) {
 export async function gradedCopies(grades, root, { signal, fine = false, failed, commit } = {}) {
   /** @type {Map<string, string>} */
   const copies = new Map();
+  /** @type {Map<string, Promise<CopyNeed | null>>} */
+  const probes = new Map();
   const queue = [...grades];
   /* two at a time, as seekableCopies */
   const worker = async () => {
     for (let grade = queue.shift(); grade; grade = queue.shift()) {
       if (signal?.aborted) return;
-      const key = gradeKey(grade.file, grade.luts, fine, grade.range ?? null, grade.steady ?? null);
-      if (!key) { startMediaCopy('grade', !!grade.range)?.('failed'); failed?.(grade); continue; }
+      const identity = gradeIdentity(grade, fine);
+      if (!identity) { startMediaCopy('grade', !!grade.range)?.('failed'); failed?.(grade); continue; }
+      const { key } = identity;
       /* found or made, it is used now, and says the file and the LUTs it was graded from */
       const use = (/** @type {string} */ copy) => { markUsed(copy, () => gradeNote(grade)); copies.set(key, copy); };
       const made = gradedFile(root, key);
       if (made) { startMediaCopy('grade', !!grade.range)?.('reused', made); use(made); continue; }
       let waiting = grading.has(root + '\0' + key);
       const finish = startMediaCopy('grade', !!grade.range);
-      let result = await makeGraded(grade, root, key, fine, signal);
+      const wait = () => {
+        const job = makeGraded(grade, root, identity, fine, probes, signal, commit);
+        return waiting && signal && (process.platform === 'win32' || process.platform === 'darwin') ? waitSharedCopy(job, signal) : job;
+      };
+      let result = await wait();
       if (result === 'cancelled' && !signal?.aborted) {
         waiting = grading.has(root + '\0' + key);
-        result = await makeGraded(grade, root, key, fine, signal);
+        result = await wait();
       }
       const copy = result === 'made' ? gradedFile(root, key) : null;
       finish?.(result === 'made' && waiting ? 'shared' : result, copy);

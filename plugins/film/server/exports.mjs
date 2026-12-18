@@ -82,7 +82,7 @@ import { execFile, spawn } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { createInflate } from 'node:zlib';
 import { promisify } from 'node:util';
-import { waitForHeadlessInstallation } from 'openfilm/browser';
+import { verifiedWindowsBrowser, waitForHeadlessInstallation } from 'openfilm/browser';
 import { startMediaCopy } from 'openfilm/kernel/seekable';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -90,7 +90,7 @@ import { copyFile, mkdir, mkdtemp, open as openFile, readdir, readFile, readlink
 import { availableParallelism, cpus, freemem, homedir, release, setPriority, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FilmPage, FrameError, PageFrameError, launch } from '../lib/host.mjs';
-import { RendererStoppedError, rendererStopped, startRenderWorker } from './render-process.mjs';
+import { prepareRenderWorker, RendererStoppedError, rendererStopped, startRenderWorker } from './render-process.mjs';
 import { STUDIO_SHUTDOWN } from '../lib/render-resume.mjs';
 import { OutputFolderError, prepareOutputFolder } from './output-access.mjs';
 import { openExportFolder } from './export-folder.mjs';
@@ -98,7 +98,7 @@ import { externalDestination, requireDestination, observeStage, discardStage, qu
 import { isCompanion, nameRetries, publishFile, publishFolder, removePublishedFile, renameSafely } from './export-publish.mjs';
 export { renameSafely } from './export-publish.mjs';
 import { recoverMoviePairs } from './movie-pair.mjs';
-import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, broken, chipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
+import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, alternateWindowsEncoder, broken, BT709, H264_709, HEVC_709, mp4ChipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open, rangeArgument } from '../lib/shared.mjs';
 import { browserBacklog, minuteFramePace } from './picture-eta.mjs';
 import { draftProgress } from './draft-progress.mjs';
@@ -1260,14 +1260,10 @@ const X265_CRF = { standard: 28, high: 23, master: 14 };
 const VP9_CRF = { standard: 36, high: 30, master: 20 };
 /** Bits per pixel per frame by quality, for encoders that take a bitrate (the same scale as the dialog's estimate). */
 const BPP = { standard: 0.07, high: 0.11, master: 0.2 };
-const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
+
 const TO_709 = 'scale=out_color_matrix=bt709:out_range=tv';
 /** The browser's frames as YUV in `format` for an encoder: BT.709 limited range (swscale's own default is BT.601), said on the frames. */
 const YUV_709 = (/** @type {string} */ format) => `${TO_709},format=${format},${FRAMES_709}`;
-/* BT.709 written into the stream once it is encoded, whatever encoder wrote it (never into HEVC with alpha: its alpha
-   layer does not survive it) */
-const H264_709 = ['-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
-const HEVC_709 = ['-bsf:v', 'hevc_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0'];
 
 /**
  * The graphics chip's encoder to try for a codec, or null: H.264 and HEVC, as editors do (several times faster, and
@@ -1284,22 +1280,6 @@ export function chipCodec(codec, quality, platform = process.platform) {
   // trial encodes before the first software master, leaving other qualities unprobed.
   if (platform === 'win32' && quality === 'master') return null;
   return codec;
-}
-
-/** An occupied NVENC device is temporary. Try another maker's quality mode
- * for this job only. Media Foundation may pick the very same device.
- * @param {'h264' | 'hevc'} codec @param {Set<string>} have @param {{ w: number, h: number }} size
- * @param {AbortSignal} signal */
-async function alternateWindowsEncoder(codec, have, size, signal) {
-  for (const maker of ['qsv', 'amf']) {
-    signal.throwIfAborted();
-    const name = `${codec}_${maker}`;
-    if (!have.has(name)) continue;
-    const found = await hardwareEncoder(codec, new Set([name]), 'win32', size);
-    signal.throwIfAborted();
-    if (found && await holdsQuality(found, size)) return found;
-  }
-  return null;
 }
 
 /**
@@ -1321,11 +1301,11 @@ function encoding(codec, quality, size, fps, have, hw = null, held = false) {
   switch (codec) {
     case 'h264':
       /* with room for screen text: half again the dialog's scale */
-      if (hw) return { encoder: hw, format: chipDelivery(hw, bits(1.5), chip, BT709) };
+      if (hw) return { encoder: hw, format: mp4ChipDelivery(hw, bits(1.5), chip) };
       return { encoder: 'libx264', format: { video: ['-c:v', 'libx264', '-preset', quality === 'master' ? 'slow' : 'fast', '-crf', String(H264_CRF[quality]), ...BT709] } };
     case 'hevc':
       /* master in 10 bits (Main 10), as x265's is */
-      if (hw) return { encoder: hw, format: { ...chipDelivery(hw, bits(0.8), chip, BT709), tag: ['-tag:v', 'hvc1', ...HEVC_709], ...(quality === 'master' ? { pix: YUV_709('p010le') } : {}) } };
+      if (hw) return { encoder: hw, format: { ...mp4ChipDelivery(hw, bits(0.8), chip), ...(quality === 'master' ? { pix: YUV_709('p010le') } : {}) } };
       if (have.has('libx265')) {
         /* master in 10 bits (Main 10), with finer grain-aware encoding: small changing dither must not become one
            frozen texture. It costs more time and bytes; the smaller delivery qualities keep their settings. */
@@ -2123,9 +2103,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
    * Render the film (or `target`) to `out`, with progress: each try (lasting) in a process of its own, from the parts
    * those before it finished. `share`: see frames; `destination`: the drive `out` is on.
    * @param {ExportJob} job @param {string} target @param {string} out @param {Record<string, unknown>} opts @param {AbortSignal} signal
-   * @param {{ share?: number, destination?: import('./export-volume.mjs').Destination | null }} [o]
+   * @param {{ share?: number, destination?: import('./export-volume.mjs').Destination | null, prepared?: ReturnType<typeof prepareRenderWorker> }} [o]
    */
-  const renderTo = async (job, target, out, opts, signal, { share = 0.96, destination = null } = {}) => {
+  const renderTo = async (job, target, out, opts, signal, { share = 0.96, destination = null, prepared } = {}) => {
     const range = job.ask.range ? [rangeArgument(job.ask.range)] : [];
     const reuse = (process.platform === 'darwin' || process.platform === 'win32') && process.env.OPENFILM_APP_LOGS && job.kind === 'video';
     /* a later export of the same name and settings goes on from the parts this one leaves */
@@ -2152,7 +2132,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             onPhase: (/** @type {ExportPhase} */ step) => phase(job, step),
             onAudioPhase: (/** @type {AudioPhase | null} */ audioPhase) => update(job, { audioPhase }),
             /* drawn without a graphics chip: said on the export while it runs, slowly */
-            onSoftware: () => update(job, { software: true }) });
+            onSoftware: () => update(job, { software: true }) }, prepared);
           noteDrawing(job, /** @type {any} */ (result));
           return result;
         } finally {
@@ -2197,8 +2177,47 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     update(job, { out, outputs: [out] });
   }
 
-  /** @param {ExportJob} job @param {string} root @param {string} dir @param {AbortSignal} signal @param {string} [timeline] */
-  async function exportVideo(job, root, dir, signal, timeline) {
+  /** @param {VideoAsk} ask @param {{ w: number, h: number }} stage */
+  function videoSize(ask, stage) {
+    const box = frameBox(stage, ask.frame ?? 'native', ask.fill ?? 'contain');
+    return dimsForShortEdge(box, ask.shortEdge ?? Math.min(box.w, box.h));
+  }
+
+  /** @param {VideoAsk} ask @param {{ w: number, h: number }} size @param {AbortSignal} signal */
+  async function videoEncoder(ask, size, signal) {
+    const codec = ask.codec ?? 'h264';
+    const have = await encoders();
+    signal.throwIfAborted();
+    // Use the bitrate probe for constrained VBR. Keep the software fallback available.
+    const software = codec === 'h264' ? 'libx264' : 'libx265';
+    const chipFor = ask.bitrate && (process.platform !== 'win32' || !have.has(software)) ? null : chipCodec(codec, ask.quality ?? 'high');
+    const candidate = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have, process.platform, ask.bitrate ? undefined : size) : null;
+    signal.throwIfAborted();
+    const found = ask.bitrate && candidate?.endsWith('_mf') ? null : candidate;
+    const held = found && !ask.bitrate ? await holdsQuality(found, size) : false;
+    return { have, found, held };
+  }
+
+  // A validated film snapshot already specifies the exact encoder test size.
+  // No file, page or project data goes to the idle worker before Chromium is ready.
+  /** @param {ExportJob} job @param {AbortSignal} signal @param {string} [timeline] */
+  function prepareWindowsVideo(job, signal, timeline) {
+    const ask = job.ask;
+    if (ask.kind !== 'video' || !timeline || signal.aborted || previews.has(job) || ask.clip || ask.burnSubtitles
+      || ask.sidecar || ask.hardware === false || ask.quality === 'master' || (ask.codec && ask.codec !== 'h264' && ask.codec !== 'hevc')) return;
+    const { doc, problems } = readFilmFile(timeline);
+    if (!doc || problems.length) return;
+    const size = videoSize(ask, doc.stage);
+    const worker = prepareRenderWorker(signal, startVideoWorker);
+    const encoder = videoEncoder(ask, size, signal);
+    // The installer can fail or the job can be cancelled before this probe is awaited.
+    encoder.catch(() => {});
+    return { worker, encoder, stage: doc.stage, size };
+  }
+
+  /** @param {ExportJob} job @param {string} root @param {string} dir @param {AbortSignal} signal @param {string} [timeline]
+   * @param {ReturnType<typeof prepareWindowsVideo>} [early] */
+  async function exportVideo(job, root, dir, signal, timeline, early) {
     const ask = /** @type {VideoAsk & { range?: [number, number], ranges?: [number, number][] }} */ (job.ask);
     const codec = ask.codec ?? 'h264';
     const alpha = ALPHA_CODECS.has(codec);
@@ -2216,8 +2235,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const clip = ask.clip ? await clipFilm(root, ask.clip, { timeline }) : null;
     const burn = clip ? null : await burnedOf(root, ask, alpha, pictureTimeline);
     const scratch = codec === 'png' || codec === 'hevc_alpha' ? await mkdtemp(join(tmpdir(), 'openfilm-export-')) : null;
+    /** @type {ReturnType<typeof prepareRenderWorker>} */
+    let prepared;
     try {
-      const stage = clip?.stage ?? await stageOf(root, timeline);
+      const stage = early?.stage ?? clip?.stage ?? await stageOf(root, timeline);
       let size, place;
       if (burn) {
         /* the frame is the page: drawn at the size asked, nothing around it */
@@ -2228,8 +2249,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         size = { w: even(stage.w * k), h: even(stage.h * k) };
         place = { scale: k, vf: `scale=${size.w}:${size.h}:flags=lanczos` };
       } else {
-        const box = frameBox(stage, ask.frame ?? 'native', ask.fill ?? 'contain');
-        size = dimsForShortEdge(box, ask.shortEdge ?? Math.min(box.w, box.h));
+        size = early?.size ?? videoSize(ask, stage);
         place = framing(stage, ask.frame ?? 'native', ask.fill ?? 'contain', size, alpha);
       }
       // These are the actual delivery pixels. A scale may otherwise change their aspect to preserve the input DAR.
@@ -2243,13 +2263,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /* no fps asked: render's own (30) */
       const fps = ask.fps;
       const quality = ask.quality ?? 'high';
-      const have = await encoders();
-      // Use the bitrate probe for constrained VBR. Keep the software fallback available.
-      const software = codec === 'h264' ? 'libx264' : 'libx265';
-      const chipFor = ask.bitrate && (process.platform !== 'win32' || !have.has(software)) ? null : chipCodec(codec, quality);
-      const candidate = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have, process.platform, ask.bitrate ? undefined : size) : null;
-      const found = ask.bitrate && candidate?.endsWith('_mf') ? null : candidate;
-      let held = found && !ask.bitrate ? await holdsQuality(found, size) : false;
+      if (early) prepared = early.worker;
+      else if (process.platform === 'win32' && !previews.has(job) && !clip && !burn && ask.hardware !== false
+        && (codec === 'h264' || codec === 'hevc')) prepared = prepareRenderWorker(signal, startVideoWorker);
+      const { have, found, held: qualityHeld } = await (early?.encoder ?? videoEncoder(ask, size, signal));
+      signal.throwIfAborted();
+      let held = qualityHeld;
       /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
          the processor never falls back to a chip) */
       const hw = found && (quality !== 'master' || (held && chipMaster(found))) ? found : null;
@@ -2294,7 +2313,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /** @type {[number, number][] | null} The ranges actually drawn, at the output's rate and within the film. */
         let selectedRanges = null;
         const renderPart = () => renderTo(job, target, part, { ...opts, existingOutputDir: !!destination, ...(target === root ? { resumeAs: out } : {}) }, signal,
-          { destination });
+          { destination, prepared });
         update(job, { out: part, outputs: [part] });
         try {
           if (codec === 'hevc_alpha') {
@@ -2428,6 +2447,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       await requireDestination(destination);
       throw error;
     } finally {
+      prepared?.discard();
       await monitor?.close();
       await clip?.remove();
       await burn?.remove();
@@ -4152,6 +4172,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const { root, folder, abort, twin, timeline, films, media } = /** @type {NonNullable<ReturnType<typeof work.get>>} */ (work.get(job.id));
     const resumeProxies = process.platform === 'win32' && !previews.has(job) && ['video', 'gif', 'nle'].includes(job.kind)
       ? deferOptionalProxies() : null;
+    /** @type {ReturnType<typeof prepareWindowsVideo>} */
+    let video;
     try {
       if (process.platform === 'darwin' || process.platform === 'win32') {
         // Capture the operating system's free-memory bytes at dequeue. The render budget below is a separate estimate.
@@ -4175,11 +4197,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       // The audio mix and editable timeline also open the project in the headless shell.
       // A finished twin, a project package or a subtitle file does not need that browser.
       if (!made && (process.platform === 'darwin' || process.platform === 'win32') && ['video', 'gif', 'audio', 'nle', 'stills', 'poster', 'slides'].includes(kind)) {
-        await waitForHeadlessInstallation(abort.signal);
+        const ready = waitForHeadlessInstallation(abort.signal);
+        try {
+          if (process.platform === 'win32' && kind === 'video' && !media) video = prepareWindowsVideo(job, abort.signal, timeline);
+        } finally {
+          // Installation failure still takes precedence over export preparation.
+          await ready;
+        }
       }
       if (made) await cloneOf(job, made, folder, abort.signal);
       else if (media) await exportMedia(job, root, folder, abort.signal, media);
-      else if (kind === 'video') await exportVideo(job, root, folder, abort.signal, timeline);
+      else if (kind === 'video') await exportVideo(job, root, folder, abort.signal, timeline, video);
       else if (kind === 'gif') await exportGif(job, root, folder, abort.signal, timeline);
       else if (kind === 'audio') await exportSound(job, root, folder, abort.signal, timeline);
       else if (kind === 'subtitles') await exportSubtitles(job, root, folder, abort.signal, timeline);
@@ -4241,6 +4269,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (!abort.signal.aborted) recordProblem({ area: 'export', step: job.ask.kind, what: said, project: root,
         code: full ? 'ENOSPC' : /** @type {{ code?: string }} */ (e)?.code ?? `export-${failedPhase}` });
     } finally {
+      video?.worker?.discard();
       resumeProxies?.();
       undoPublished.delete(job);
       if (!previews.has(job)) exportLog(job, phasesOf.get(job) ?? [], undefined, drawnOf.get(job));
@@ -4500,19 +4529,25 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   };
 }
 
+function startVideoWorker() {
+  const child = startRenderWorker([], ['ignore', 'inherit', 'pipe', 'ipc']);
+  /* before it is told what to render, so every browser and encoder it starts starts below too */
+  below(child);
+  return child;
+}
+
 /**
  * render (plugins/film/lib/render.mjs) in a process of its own (render-worker.mjs), as an editor's export runs apart from the editor:
  * what breaks in its browsers or encoders ends that export, said in its error, and never Studio. Same arguments and
  * result as render; `signal` asks it to stop, and it is ended if it has not after a few seconds.
- * @param {string[]} args @param {Record<string, any>} opts @returns {Promise<{ out: string, encoder: string, lines: string[], ranges?: [number, number][] }>}
+ * @param {string[]} args @param {Record<string, any>} opts @param {ReturnType<typeof prepareRenderWorker>} [prepared]
+ * @returns {Promise<{ out: string, encoder: string, lines: string[], ranges?: [number, number][] }>}
  */
-function render(args, opts) {
+function render(args, opts, prepared) {
   const { signal, onProgress, onPrepare, onSoftware, onEncoder, onPhase, onAudioPhase, onChunkRoute, onMediaCopy, onWorkerLimit, onKept, ...rest } = opts;
   return new Promise((done, fail) => {
     if (signal?.aborted) return fail(new Error('cancelled'));
-    const child = startRenderWorker([], ['ignore', 'inherit', 'pipe', 'ipc']);
-    /* before it is told what to render, so every browser and encoder it starts starts below too */
-    below(child);
+    const child = prepared?.take() ?? startVideoWorker();
     let said = '';
     child.stderr?.on('data', (d) => { said = (said + d).slice(-4000); process.stderr.write(d); });
     let settled = false;
@@ -4544,7 +4579,7 @@ function render(args, opts) {
     child.on(process.platform === 'win32' ? 'close' : 'exit', (code, sig) => settle(() => {
       fail(signal?.aborted ? new Error('cancelled') : rendererStopped(said, code, sig));
     }));
-    child.send({ args, opts: { ...rest, traceRoutes: !!onChunkRoute } });
+    child.send({ args, opts: { ...rest, traceRoutes: !!onChunkRoute }, browserCheck: verifiedWindowsBrowser() });
   });
 }
 

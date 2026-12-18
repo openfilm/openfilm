@@ -127,6 +127,23 @@ for (const mode of ['tiles', 'steps', 'gradient']) {
         assert.equal(drawing.sheets, 8);
         assert.ok(drawing.captures < 20);
       } else if (mode === 'steps') {
+        // Both paths can agree on a stale compositor frame. Read the orange
+        // card's left edge directly from a scanline against the dark gradient.
+        // Backwards fill holds x = 12 + 106 until 150 ms, then the first
+        // reverse step places it at x = 12 + 106 * 3/4 (a half pixel).
+        const strip = execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-threads', '2', '-i', candidate.out, '-an',
+          '-vf', 'crop=192:2:0:32,format=rgb24', '-frames:v', '6', '-fps_mode', 'passthrough', '-threads', '1', '-f', 'rawvideo', '-'],
+        { windowsHide: true, timeout: 10000 });
+        const stride = 192 * 2 * 3;
+        assert.equal(strip.length, 6 * stride);
+        const edges = Array.from({ length: 6 }, (_, i) => {
+          for (let x = 0; x < 192; x++) if (strip[i * stride + x * 3] >= 180) return x;
+          return -1;
+        });
+        assert.deepEqual(edges.slice(0, 5), [118, 118, 118, 118, 118]);
+        assert.ok(Math.abs(edges[5] - 91.5) <= 0.5, 'first reverse step at x=' + edges[5]);
+        assert.equal(new Set(frames.slice(0, 5)).size, 1);
+        assert.notEqual(frames[4], frames[5]);
         assert.equal(drawing.eventFrames, 30);
         assert.ok(drawing.pageEvents >= 4 && drawing.pageEvents <= 7);
         assert.ok(drawing.captures < 20);

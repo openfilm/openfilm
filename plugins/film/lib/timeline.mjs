@@ -1560,6 +1560,8 @@ function pageWeight(c) {
  * An editor's preview is no such host: it keeps its pages as it always did.
  */
 const EXACT_HOST = Boolean(/** @type {any} */ (window).__filmExact);
+const frozenMain = EXACT_HOST && window === window.top && typeof window.filmHost?.frozenTimeline === 'string';
+const pageFacts = frozenMain && window.__filmPageFacts ? new Map(window.__filmPageFacts.map(f => [f.id, f])) : null;
 const RECOVER_PREVIEW = SKIP_MISSING && !EXACT_HOST;
 const PICTURE_ONLY = Boolean(/** @type {any} */ (window).__filmPictureOnly || window.filmHost?.pictureOnly);
 const pixelsOver1080 = () => (EXACT_HOST ? Math.max(1, (innerWidth * innerHeight * (devicePixelRatio || 1) ** 2) / (1920 * 1080)) : 1);
@@ -1610,6 +1612,13 @@ function wakePage(c) {
     if (RECOVER_PREVIEW && nestedFilm(c.row.src) && target.origin === location.origin) target.searchParams.set('film-missing', 'skip');
     const href = target.href;
     const before = el.getAttribute('src') === href ? null : el.contentDocument;
+    // Scripts can read innerWidth before reporting a different native width. Give them their
+    // original layout (filmStart) until ready, then put the settled size back before drawing.
+    const previous = c.deferredPage;
+    if (previous) {
+      el.style.width = previous.width;
+      el.style.height = previous.height;
+    }
     if (before) el.src = href;
     /* ten seconds on the real clock: a host holds performance.now() at the frame's t (FILM_CLOCK), so a frame asked
        far ahead of the one the page began opening in (an export's check of a few moments across the film) ran the
@@ -1649,6 +1658,17 @@ function wakePage(c) {
       throw error;
     }
     if (c.waking !== mine) return;
+    // A file replaced before HEAD is measured normally in load(). Once this worker has planned
+    // its frames, a different page clock must never silently move a cut or change the picture.
+    if (previous) {
+      const sized = win.film.width > 0 && win.film.height > 0;
+      if (win.document.scripts[0]?.dataset.filmPage !== previous.identity || win.film.duration !== previous.duration ||
+          sized !== Boolean(previous.own) || (sized && (win.film.width !== previous.own.w || win.film.height !== previous.own.h))) {
+        throw new Error(`clip "${c.id}" (${c.row.src}): the page changed after the film was measured`);
+      }
+      place(c, c.row.box);
+      c.deferredPage = null;
+    }
     c.seekLoading = false;
     steerFootage(win);
     c.win = win;
@@ -1666,7 +1686,7 @@ function wakePage(c) {
       window.__filmEditor.redraw?.();
     }, { capture: true });
     /* its own size, when it says one (else its clip's size, or the stage's: see settle) */
-    if (c.child.width > 0 && c.child.height > 0) c.own = { w: c.child.width, h: c.child.height };
+    if (!previous && c.child.width > 0 && c.child.height > 0) c.own = { w: c.child.width, h: c.child.height };
     /* opened for the first time after the film was up (see load): its own length and size, which the film had not
        waited for, placed by now (it shows only once drawn) and told to the editor */
     if (c.unread) {
@@ -1774,7 +1794,7 @@ function near(t, { only = false, playing = false, scrub = false, exact = false }
     const active = [];
     for (const c of clips) {
       if (c.kind !== 'video') continue;
-      if (activeAt(c, t)) active.push(c);
+      if (activeAt(c, t) && !c.surfaceBackground) active.push(c);
       else if (c.awake && !cueing.has(c)) rest(c);
     }
     /* A video coming on (out of sight a frame ago) is woken without seeking: it is made visible and waits two
@@ -2421,8 +2441,11 @@ function hear() {
  * A clip's file has to be there: a missing one is said at once, by its name (not as a page that never answered).
  * Return false for a confirmed missing file when this clip can be skipped.
  */
-async function mustBeThere(src, skip = SKIP_MISSING) {
+async function mustBeThere(src, skip = SKIP_MISSING, page = null) {
   const res = await fetch(url(src), { method: 'HEAD' }).catch(() => null);
+  if (page && frozenMain && res?.ok && !res.redirected && new URL(res.url).origin === location.origin) {
+    page.pageIdentity = res.headers.get('x-openfilm-media-id');
+  }
   if (res?.status === 507 && macHeic(srcHref(src))) throw new Error('No space left on device.');
   if (!(res && res.status === 404)) return true;
   if (skip) return false;
@@ -2491,7 +2514,7 @@ async function load(row, track, ti, el) {
     if (!facts && !(await mustBeThere(row.src))) c.missing = true;
     c.native = facts?.duration ?? NaN;
     c.nw = facts?.w || stage.w; c.nh = facts?.h || stage.h;
-  } else if (!(await mustBeThere(row.src))) {
+  } else if (!(await mustBeThere(row.src, SKIP_MISSING, c))) {
     /* a page that is not there: its clip keeps its time, at the stage's size */
     c.missing = true;
     c.nw = stage.w; c.nh = stage.h;
@@ -2512,14 +2535,27 @@ async function load(row, track, ti, el) {
     c.row = row;
     c.unread = true;
   } else {
-    /* opened to read its length (the host serves it unopened, see holdPages; filmStart gives it the stage's size) */
     c.row = row;
-    await wakePage(c);
-    /* a page without a duration has no end: its clip's #t= is its length, as a still's */
-    const length = c.child?.duration;
-    c.native = Number.isFinite(length) && length > 0 ? length : undefined;
-    /* more pages than are kept open: the ones read later close again until the playhead comes near (see near) */
-    if (pagesOver()) restPage(c);
+    // A measured page starts in the same state as one that was opened and put to rest.
+    // The file, recursion, nested mix and explicit trim checks above still run in every tab.
+    const previous = pageFacts?.get(row.id);
+    if (c.pageIdentity && previous?.identity === c.pageIdentity && previous.src === row.src && previous.track === ti) {
+      c.native = previous.duration;
+      c.own = previous.own;
+      c.deferredPage = { ...previous, width: el.style.width, height: el.style.height };
+    } else {
+      /* opened to read its length (the host serves it unopened, see holdPages; filmStart gives it the stage's size) */
+      await wakePage(c);
+      /* a page without a duration has no end: its clip's #t= is its length, as a still's */
+      const length = c.child?.duration;
+      c.native = Number.isFinite(length) && length > 0 ? length : undefined;
+      if (c.pageIdentity && c.pageIdentity === c.win?.document.scripts[0]?.dataset.filmPage && c.native && row.time?.length !== 2 &&
+          (!c.own || (Number.isFinite(c.own.w) && Number.isFinite(c.own.h)))) {
+        c.pageMeasurement = { id: row.id, src: row.src, track: ti, identity: c.pageIdentity, duration: c.native, own: c.own };
+      }
+      /* more pages than are kept open: the ones read later close again until the playhead comes near (see near) */
+      if (pagesOver()) restPage(c);
+    }
   }
   settle(c, row, track, ti);
   progress++;
@@ -2733,6 +2769,9 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     }
     if (!c.el.paused) c.el.pause();
     c.lastWant = want;
+    // A checked, full-stage background is presented by the export canvas.
+    // It shares this exact cut/clock, without a second HTML media seek.
+    if (EXACT_HOST && c.surfaceBackground) { videoSeen.shown++; return; }
     await loaded(c);
     if (videoEffectsOn(c)) {
       await glance(c, want);
@@ -3458,6 +3497,10 @@ window.__filmEditor = {
    */
   stage: {
     clips: () => clips,
+    async preciseVideoSeek(c) {
+      await frameOf(c);
+      return !!(window.filmHost?.reuseWakeFrame && !c.gradedSrc && packetClocks.get(url(c.row.src).pathname)?.windowsNtsc);
+    },
     /* `size`: a page without a size of its own laid out at another while it is shown so (a line of words pulled wider:
        it lays itself out again as it goes); none, at its clip's own again */
     place(id, box, size) {

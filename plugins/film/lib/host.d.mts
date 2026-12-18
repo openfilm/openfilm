@@ -46,9 +46,13 @@ export interface FilmMeta { duration: number | null; width: number; height: numb
 /** One sound of the film as the built-in timeline plays it: `src` a path on the film's origin, placed at film second `at`, its source seconds [from, to). */
 /** `stream`: which of its file's sounds, from 1 (film.html's #track=); the first without one. */
 export interface FilmSound { clip: string; src: string; audioOnly?: boolean; stream?: number; at: number; from: number; to?: number; volume: number; speed: number; reverse?: boolean; fade?: [number, number]; levels?: [number, number][] }
+/** Opaque measurements tied to a frozen film's private server, entry and pixel ratio. */
+declare const measured: unique symbol;
+export interface MeasuredPages { readonly [measured]: true }
+export declare function measuredPages(film: FilmPage): Promise<MeasuredPages | null>;
 export declare class FilmPage {
   readonly scale: number;
-  static open(browser: Browser, origin: string, entry: string, opts?: { pageObserver?: () => void; scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; pictureOnly?: boolean; overlayFrom?: Page | null; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
+  static open(browser: Browser, origin: string, entry: string, opts?: { pageObserver?: () => void; scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; pictureOnly?: boolean; overlayFrom?: Page | null; pageFacts?: MeasuredPages | null; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
   meta: FilmMeta;
   problems: Array<{ kind: string; message: string }>;
@@ -58,7 +62,7 @@ export declare class FilmPage {
    * into the frame (0 of 1), `preview` for a quick look rather than the film's own picture. A frame that stops getting
    * further (`filmHost.progress()`) fails after `timeoutMs`.
    */
-  seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean }): Promise<void>;
+  seek(t: number, opts?: { timeoutMs?: number; sample?: number; samples?: number; preview?: boolean; surface?: import('playwright-core').JSHandle }): Promise<void>;
   capture(opts?: { format?: 'png' | 'jpeg' | 'webp'; quality?: number; width?: number }): Promise<Buffer>;
   /** What the page leaves unpainted from now on: clear (a capture keeps it transparent), else black. */
   ground(clear: boolean): Promise<void>;

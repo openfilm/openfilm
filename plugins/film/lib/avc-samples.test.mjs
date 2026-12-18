@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -100,13 +100,38 @@ test('AVC indexing accepts UNC and mapped paths with bounded reads per fragment'
   }
 });
 
-test('AVC indexing is cancellable and rejects oversized, broken or non-file input', async t => {
+test('large UHD files skip extended-size payloads and keep a bounded metadata budget', tools, async t => {
+  const file = await temporary(t);
+  generate(file);
+  const expected = await avcSamples(file);
+  const movie = await readFile(file);
+  const header = Buffer.alloc(16);
+  header.writeUInt32BE(1);
+  header.write('free', 4);
+  header.writeBigUInt64BE(5n * 1024n ** 3n, 8);
+  const prefix = Buffer.concat([movie, header, Buffer.alloc(8192)]);
+  let size = movie.length + 5 * 1024 ** 3, read = 0;
+  const stub = t.mock.method(fs, 'open', async () => ({
+    stat: async () => ({ size, isFile: () => true }), close: async () => {},
+    async read(buf, start, length, pos) {
+      read += length;
+      return { bytesRead: prefix.copy(buf, start, pos, pos + length) };
+    },
+  }));
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual((await avcSamples(file)).samples, expected.samples);
+    assert.ok(read < 64 * 1024);
+    size = 16 * 1024 ** 3 + 1;
+    await assert.rejects(avcSamples(file), /Unsupported/);
+  } finally { stub.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test('AVC indexing is cancellable and rejects broken or non-file input', async t => {
   const file = await temporary(t);
   await assert.rejects(avcSamples(file, AbortSignal.abort()), { name: 'AbortError' });
   await assert.rejects(avcSamples('https://example.invalid/x.mp4'), /Unsupported/);
   await assert.rejects(avcSamples(String.raw`\\.\pipe\video.mp4`), /Unsupported/);
   await writeFile(file, Buffer.alloc(8));
-  await assert.rejects(avcSamples(file), /Unsupported/);
-  await truncate(file, 256 * 1024 ** 2 + 1);
   await assert.rejects(avcSamples(file), /Unsupported/);
 });

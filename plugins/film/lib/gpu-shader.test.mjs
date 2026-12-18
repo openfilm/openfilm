@@ -85,6 +85,25 @@ test('Windows WebGPU composites the actual layer layout to tight BT.709 NV12', {
         const request = new Request(location.href, { method: 'POST', body });
         posted[key] = [...new Uint8Array(await request.arrayBuffer())];
       }
+      // Compile the full shader inside a batch, alternate both staging
+      // buffers and keep each snapshot across their reuse. A partial tail
+      // must not include pixels from a previous, longer readback.
+      const batched = await globalThis.compositor(4, 2, [corners, png()], shader, scaleShader, false, 4);
+      const order = ['red', 'inset', 'blue', 'corners', 'overRed', 'green', 'black', 'gray', 'again', 'screen', 'dim'];
+      const snapshots = [];
+      for (const [i, key] of order.entries()) {
+        const [layers, index] = cases[key];
+        const last = i === order.length - 1;
+        const { pixels } = await batched(layers, videos.slice(0, layers.length), index, true, true, last);
+        if (!!pixels !== (last || i % 4 === 3)) throw new Error('wrong readback boundary');
+        if (!pixels) continue;
+        snapshots.push(pixels);
+        if (snapshots.length > 1) await snapshots.at(-2);
+      }
+      const batch = new Blob(await Promise.all(snapshots));
+      const bytes = new Uint8Array(await batch.arrayBuffer());
+      const expected = order.flatMap(key => posted[key]);
+      if (bytes.length !== expected.length || bytes.some((v, i) => v !== expected[i])) throw new Error('batched NV12 mismatch');
       return { actual: Object.fromEntries(results.map(([key, bytes]) => [key, [...bytes]])), queued: [...queued], posted, specialized };
     } finally { videos.forEach(video => video.close()); }
   }, { shader: COMPOSITE_WGSL, scaleShader: SCALE_WGSL, cases });

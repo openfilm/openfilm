@@ -2,26 +2,87 @@
 // sync sample in bitstream order, including reference pictures for reordered AVC.
 import { avcSamples } from './avc-samples.mjs';
 
-/** @typedef {Awaited<ReturnType<typeof avcSamples>>} Track */
-/** @param {Track} track @param {number[]} times */
-export function samplesFor(track, times) {
-  const { samples, revision, ...config } = track;
-  const display = samples.map((s, i) => ({ pts: s.pts, i })).sort((a, b) => a.pts - b.pts);
+/** @typedef {Awaited<ReturnType<typeof avcSamples>> & { display?: Uint32Array }} Track */
+
+// Keep packet order intact for the decoder. A second, compact ordering maps
+// presentation time to the original packet, including reordered B-frames.
+function presentationOrder(samples) {
+  const order = new Uint32Array(samples.length);
+  let reordered = false;
+  for (let i = 0; i < order.length; i++) {
+    order[i] = i;
+    if (i && samples[i].pts < samples[i - 1].pts) reordered = true;
+  }
+  return reordered ? order.sort((a, b) => samples[a].pts - samples[b].pts) : order;
+}
+
+// One render shares the metadata read at admission across its windows and
+// workers. Each payload request still checks the revision of the open file
+// before serving any bytes. Retain neither media data nor open file handles.
+export function createWindowsIndex(load = avcSamples) {
+  const ready = new Map(), pending = new Map();
+  const descriptionLimit = 2 * 1024 ** 2;
+  let samples = 0, descriptions = 0;
+  async function read(file, signal) {
+    const track = await load(file, signal);
+    signal?.throwIfAborted();
+    const indexed = { ...track, display: presentationOrder(track.samples) };
+    if (indexed.description.length > descriptionLimit) return indexed;
+    ready.set(file, indexed);
+    samples += indexed.samples.length;
+    descriptions += indexed.description.length;
+    // Bound tiny clips, long recordings and outsize avcC headers separately.
+    while (ready.size > 32 || samples > 240_000 || descriptions > descriptionLimit) {
+      const [oldest, old] = ready.entries().next().value;
+      ready.delete(oldest);
+      samples -= old.samples.length;
+      descriptions -= old.description.length;
+    }
+    return indexed;
+  }
+  return {
+    /** @param {string} file @param {AbortSignal} [signal] @returns {Promise<Track>} */
+    async get(file, signal) {
+      signal?.throwIfAborted();
+      const cached = ready.get(file);
+      if (cached) {
+        ready.delete(file);
+        ready.set(file, cached);
+        return cached;
+      }
+      if (!pending.has(file)) pending.set(file, read(file, signal).finally(() => pending.delete(file)));
+      const track = await pending.get(file);
+      signal?.throwIfAborted();
+      return track;
+    },
+  };
+}
+
+/** @param {Track} track @param {number[]} times @param {number} [maxBytes] */
+export function samplesFor(track, times, maxBytes = 96 * 1024 ** 2) {
+  const { samples, revision, display = presentationOrder(samples), ...config } = track;
   let cursor = 0, start = samples.length, end = 0;
+  // Seek once for a late cut, then advance monotonically on its source clock.
+  let high = display.length;
+  while (cursor + 1 < high) {
+    const mid = (cursor + high) >>> 1;
+    if (samples[display[mid]].pts <= times[0]) cursor = mid;
+    else high = mid;
+  }
   const stamps = times.map((t, i) => {
     if (!Number.isSafeInteger(t) || t < 0 || (i && t < times[i-1])) throw new Error('bad source clock');
-    while (cursor + 1 < display.length && display[cursor + 1].pts <= t) cursor++;
-    const frame = display[cursor];
+    while (cursor + 1 < display.length && samples[display[cursor + 1]].pts <= t) cursor++;
+    const index = display[cursor], frame = samples[index];
     if (!frame || frame.pts > t) throw new Error('missing AVC frame');
-    start = Math.min(start, frame.i);
-    end = Math.max(end, frame.i + 1);
+    start = Math.min(start, index);
+    end = Math.max(end, index + 1);
     return frame.pts;
   });
   while (start > 0 && !samples[start]?.key) start--;
   if (!stamps.length || !samples[start]?.key) throw new Error('missing sync sample');
   const offset = samples[start].offset;
   const size = samples[end-1].offset + samples[end-1].size - offset;
-  if (size <= 0 || size > 96 * 1024 ** 2) throw new Error('AVC window too large');
+  if (size <= 0 || size > maxBytes) throw new Error('AVC window too large');
   const packets = samples.slice(start, end).map(s => ({ ...s, offset: s.offset - offset }));
   return { offset, size, revision, input: { ...config, stamps, packets } };
 }
@@ -94,27 +155,60 @@ export function decodeWindows(plan, tracks) {
   return { ranges, frames };
 }
 
-/** @param {import('./metal.mjs').MetalPlan} plan @param {AbortSignal} signal */
-export async function pictureInputs(plan, signal) {
+/** @param {import('./metal.mjs').MetalPlan} plan @param {AbortSignal} signal
+ * @param {ReturnType<typeof createWindowsIndex>} [windowsIndex] */
+export async function pictureInputs(plan, signal, windowsIndex = createWindowsIndex()) {
   const tracks = new Map();
   for (const { file } of plan.movies) tracks.set(file, null);
   const next = tracks.keys();
   const read = async () => {
-    for (const file of next) tracks.set(file, await avcSamples(file, signal));
+    for (const file of next) tracks.set(file, await windowsIndex.get(file, signal));
   };
   await Promise.all(Array.from({length: Math.min(4, tracks.size)}, read));
   return decodeWindows(plan, tracks);
 }
 
-// Runs on a blank, private loopback origin. No film script, file paths or
-// user-supplied JavaScript run in this page. Only bounded packet ranges enter it.
-export async function drawPictures({ inputs, frames, overlays, indices, batchSize }) {
-  async function reader(index) {
-    const { stamps, packets, codec, description, width, height } = inputs[index];
+// Install by JSHandle in either the isolated WebGPU tab or the film surface.
+// The latter may only request the same local video URL the timeline uses.
+export function createPacketReader() {
+  return async function reader({ stamps, packets, codec, description, width, height }, source) {
     const wanted = new Set(stamps);
-    const response = await fetch('source/' + index);
-    if (!response.ok) throw new Error('source read failed');
-    const bytes = await response.arrayBuffer();
+    // Keep the decoder (and its reference pictures) alive across small
+    // HTTP ranges. The render interval can be much larger than one range.
+    const stop = new AbortController();
+    let view, origin = 0, reading = false;
+    async function readRange(i) {
+      const { src, identity } = source;
+      const limit = 12 * 1024 ** 2;
+      const start = packets[i].offset;
+      let last = start + packets[i].size;
+      if (start < 0 || last - start > limit) throw new Error('oversized background packet');
+      while (++i < packets.length) {
+        const end = packets[i].offset + packets[i].size;
+        if (end - start > limit) break;
+        last = end;
+      }
+      if (last > source.size) throw new Error('invalid background range');
+      const size = last - start, offset = source.offset + start, end = offset + size - 1;
+      const response = await fetch(src, { mode: 'same-origin', redirect: 'error', cache: 'no-store',
+        signal: stop.signal, headers: { Range: 'bytes=' + offset + '-' + end } });
+      if (response.status !== 206 || response.headers.get('x-openfilm-media-id') !== identity
+          || response.headers.get('content-length') !== String(size)
+          || !response.headers.get('content-range')?.startsWith('bytes ' + offset + '-' + end + '/')) {
+        await response.body?.cancel();
+        throw new Error('background source changed');
+      }
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength !== size) throw new Error('incomplete background');
+      stop.signal.throwIfAborted();
+      view = new DataView(buffer);
+      origin = start;
+    }
+    if (typeof source === 'number') {
+      const response = await fetch('source/' + source);
+      if (!response.ok) throw new Error('source read failed');
+      view = new DataView(await response.arrayBuffer());
+    } else await readRange(0);
     const pictures = new Map();
     let error, wake, done = false, next = 0, cursor = 0;
     const notify = () => { wake?.(); wake = null; };
@@ -129,11 +223,13 @@ export async function drawPictures({ inputs, frames, overlays, indices, batchSiz
         else { pictures.set(frame.timestamp, frame); notify(); }
       },
     });
-    decoder.configure({ codec, codedWidth: width, codedHeight: height,
-      description: Uint8Array.from(atob(description), c => c.charCodeAt(0)) });
+    try {
+      decoder.configure({ codec, codedWidth: width, codedHeight: height,
+        ...(typeof source !== 'number' ? { hardwareAcceleration: 'prefer-hardware' } : {}),
+        description: Uint8Array.from(atob(description), c => c.charCodeAt(0)) });
+    } catch (e) { close(); throw e; }
     // A non-reference slice cannot influence any later picture. In-band
     // parameter sets could override the geometry or colour we checked in avcC.
-    const view = new DataView(bytes);
     function discardable(offset, size) {
       const end = offset + size;
       let discard = true;
@@ -152,20 +248,39 @@ export async function drawPictures({ inputs, frames, overlays, indices, batchSiz
     // Keep enough packets for B frames. Never queue a complete 4K clip or
     // let decoded pictures outrun the encoder without bound.
     function pump() {
-      if (decoder.state !== 'configured' || error || next === packets.length) return;
+      if (decoder.state !== 'configured' || error || done || reading || next === packets.length) return;
       try {
         while (next < packets.length && decoder.decodeQueueSize < 6 && pictures.size < 4) {
-          const { key, pts, offset, size } = packets[next++];
+          const { key, pts, offset: at, size } = packets[next];
+          const offset = at - origin;
+          if (offset < 0 || offset + size > view.byteLength) {
+            if (typeof source === 'number' || offset < 0) throw new Error('invalid packet offset');
+            reading = true;
+            view = null;
+            readRange(next).then(() => { reading = false; pump(); }, fail);
+            return;
+          }
+          next++;
           if (discardable(offset, size) && !key && !wanted.has(pts)) continue;
           decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta',
-            timestamp: pts, data: new Uint8Array(bytes, offset, size) }));
+            timestamp: pts, data: new Uint8Array(view.buffer, offset, size) }));
         }
         if (next === packets.length) decoder.flush().then(() => { done = true; notify(); }, fail);
       } catch (e) { fail(e); }
     }
     decoder.ondequeue = pump;
     pump();
+    function close() {
+      done = true;
+      stop.abort();
+      view = null;
+      notify();
+      if (decoder.state !== 'closed') decoder.close();
+      for (const frame of pictures.values()) frame.close();
+      pictures.clear();
+    }
     return {
+      close,
       async current() {
         const stamp = stamps[cursor];
         while (!error && !done && !pictures.has(stamp)) await new Promise(resolve => { wake = resolve; });
@@ -181,20 +296,24 @@ export async function drawPictures({ inputs, frames, overlays, indices, batchSiz
           pictures.delete(stamp);
         }
         if (cursor === stamps.length) {
-          decoder.close();
-          for (const frame of pictures.values()) frame.close();
+          close();
           return true;
         }
         pump();
         return false;
       },
     };
-  }
+  };
+}
+
+// Runs on a blank, private loopback origin. No film script, file paths or
+// user-supplied JavaScript run in this page. Only bounded packet ranges enter it.
+export async function drawPictures({ inputs, frames, overlays, indices, reader }) {
   const active = new Map();
   let ahead = 0;
   function prepare(i) {
     if (!active.has(i)) {
-      const opening = reader(i);
+      const opening = reader(inputs[i], i);
       opening.catch(() => {});
       active.set(i, opening);
     }
@@ -203,17 +322,10 @@ export async function drawPictures({ inputs, frames, overlays, indices, batchSiz
   while (ahead < Math.min(inputs.length, 2)) prepare(ahead++);
   globalThis.ink.splice(0, globalThis.ink.length, ...overlays);
   const draw = globalThis.draw;
-  let sending, previous, scaled = 0;
-  const batch = [];
-  async function deliver(i, pending) {
-    batch.push(await pending);
-    if (batch.length < batchSize && i + 1 < frames.length) return;
+  let sending, previous, first = 0, scaled = 0;
+  async function deliver(first, pending) {
+    const body = await pending;
     await sending;
-    // Joining Blobs retains the immutable readbacks, without a JS pixel
-    // copy. Only one POST, one bounded batch and two GPU buffers in flight.
-    const first = i + 1 - batch.length;
-    const body = batch.length === 1 ? batch[0] : new Blob(batch);
-    batch.length = 0;
     sending = fetch('frame/' + first, { method: 'POST', body }).then(r => {
       if (!r.ok) throw new Error('frame write failed');
     });
@@ -228,13 +340,19 @@ export async function drawPictures({ inputs, frames, overlays, indices, batchSiz
     while (ahead < inputs.length && active.size < 3) prepare(ahead++);
     const readers = await Promise.all(current);
     const pictures = await Promise.all(readers.map(r => r.current()));
-    const { pixels, scaled: single } = await draw(layers, pictures, indices[i], true, true);
+    const { pixels, scaled: single } = await draw(layers, pictures, indices[i], true, true, i + 1 === frames.length);
     if (single) scaled++;
     readers.forEach((r, j) => { if (r.advance()) active.delete(layers[j].movie); });
-    if (previous) await deliver(i - 1, previous);
-    previous = pixels;
+    if (!pixels) continue;
+    // Wait only for the preceding buffer to be unmapped and its POST to
+    // start. FFmpeg, the next GPU batch and the next readback can overlap.
+    await previous;
+    previous = deliver(first, pixels);
+    previous.catch(() => {});
+    first = i + 1;
   }
-  if (previous) await deliver(frames.length - 1, previous);
+  await previous;
   await sending;
+  globalThis.ink.length = 0;
   return scaled;
 }

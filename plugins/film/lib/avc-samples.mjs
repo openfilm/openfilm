@@ -264,7 +264,10 @@ export async function avcSamples(file, signal) {
   const fd = await open(file, 'r');
   try {
     const info = await fd.stat();
-    check(info.isFile() && info.size <= 256 * 1024 ** 2);
+    // A high-bitrate UHD background can exceed 256 MiB in seconds. Only
+    // read box headers and tables (8 MiB total); readers separately cap
+    // payloads per decode window and never fetch the whole source.
+    check(info.isFile() && info.size <= 16 * 1024 ** 3);
     const parts = [], media = [];
     let moov, left = 8 * 1024 ** 2, headers = 0;
     let page, origin = 0;

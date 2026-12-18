@@ -7,6 +7,7 @@ import { srcHref } from './film-doc.mjs';
 import { fileOf, kill } from './shared.mjs';
 import { framesIn } from './direct.mjs';
 import { encoderWait } from './encoder-wait.mjs';
+import { metalDeliverySettings, tryMetalDelivery } from './metal-delivery.mjs';
 import { ffmpegRate } from './rate.mjs';
 
 const number = /^(-?(?:\d*\.)?\d+)(px|%)$/;
@@ -178,11 +179,26 @@ export function layerCoverage(chunks, byChunk) {
 
 /** @param {MetalPlan} plan @param {string} file
  * @param {{rate: {fps:number,num:number,den:number}, format: {pix: string, video: string[], ceiling?: {bits:number, video:string[]}},
- * signal?: AbortSignal, onFrame: () => void, timeoutMs?:number, rateFile?:string}} options */
-export async function encodeMetal(plan, file, { rate, format, signal, onFrame, timeoutMs, rateFile }) {
+ * signal?: AbortSignal, onFrame: () => void, timeoutMs?:number, rateFile?:string, singlePart?:boolean}} options */
+export async function encodeMetal(plan, file, options) {
+  const { signal, onFrame } = options;
   const exe = await encoderWait(metalExecutable(), { signal, timeoutMs: 120_000 });
   signal?.throwIfAborted();
   if (plan.draftLayer && exe === opaqueOnly) throw new Error('compositor lacks alpha support');
+  const delivery = metalDeliverySettings(plan, options);
+  let reported = 0;
+  if (delivery) {
+    if (await tryMetalDelivery(exe, plan, file, { ...options, onFrame() { reported++; onFrame(); } },
+      delivery, (sample, output, test) => encodePipe(exe, sample, output, test))) return;
+    signal?.throwIfAborted();
+  }
+  return encodePipe(exe, plan, file, options, reported);
+}
+
+/** @param {string} exe @param {MetalPlan} plan @param {string} file
+ * @param {Parameters<typeof encodeMetal>[2]} options @param {number} [reported] */
+async function encodePipe(exe, plan, file, options, reported = 0) {
+  const { rate, format, signal, onFrame, timeoutMs, rateFile } = options;
   const alive = { at: Date.now() };
   /** @type {import('node:child_process').ChildProcess[]} */
   const children = [];
@@ -230,7 +246,7 @@ export async function encodeMetal(plan, file, { rate, format, signal, onFrame, t
         if (cmd === exe && (plan.draftLayer ? coverage(line) : line === '.')) {
           written++;
           alive.at = Date.now();
-          onFrame();
+          if (written > reported) onFrame();
         } else error = (error + line + '\n').slice(-1024);
       }
     });

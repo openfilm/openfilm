@@ -111,7 +111,7 @@ export async function sampleMotion({ times, overlay = false }) {
  * @param {()=>Promise<{key:string|null}|null>} inspectCSS
  */
 export async function overlayHolds(tab, a, b, at, signal, inspectCSS) {
-  if (b - a < 4 || b - a > 32 || tab.externalRequests.size || tab.problems.length) return null;
+  if (b - a < 4 || b - a > 64 || tab.externalRequests.size || tab.problems.length) return null;
   signal?.throwIfAborted();
   // Only an empty frame() with no independent sources of motion qualifies.
   const before = await inspectCSS();

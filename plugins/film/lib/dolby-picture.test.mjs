@@ -8,9 +8,60 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { dolbyProfile5 } from 'openfilm/kernel/seekable';
-import { checkDolbyPicture } from './dolby-picture.mjs';
+import { checkDolbyPicture, defaultAppleMP4, deliveryView } from './dolby-picture.mjs';
 
 const side = { side_data_type: 'DOVI configuration record', dv_profile: 5, rpu_present_flag: 1, bl_present_flag: 1, dv_bl_signal_compatibility_id: 0 };
+
+test('only standard Apple Silicon MP4 commands opt into the frozen delivery view', () => {
+  const command = (opts = {}, samples = 1) => defaultAppleMP4(opts, samples, 'darwin', 'arm64');
+  assert.equal(command(), true);
+  assert.equal(command({ out: 'test.MP4', fps: 30, '4k': true, workers: 2 }), true);
+  assert.equal(command({}, 8), false);
+  for (const [platform, arch] of [['darwin', 'x64'], ['win32', 'arm64'], ['linux', 'arm64']]) {
+    assert.equal(defaultAppleMP4({}, 1, platform, arch), false);
+  }
+  for (const opts of [
+    { out: 'test.mov' }, { out: 'test.webm' }, { out: 'test.mp4.mov' }, { alpha: true }, { format: {} },
+    { hardware: false }, { metal: false }, { compose: false }, { straight: false }, { verifyDolbyPicture: false },
+    { timeline: '<video>' }, { root: 'burn' }, { clipView: 'clip' }, { browsers: {} }, { dependencies: true },
+    { ranges: [[1, 2]] }, { fine: true }, { keepsChange: {} }, { partSeconds: 1 }, { holdStill: true }, { draftLayer: true },
+  ]) assert.equal(command(opts), false, JSON.stringify(opts));
+});
+
+const eligible = { defaultMP4: true, frozen: true, canCompose: true, qualityEncoder: true, graded: false };
+
+test('implicit picture checks require the frozen main film and a working quality encoder, explicit views survive fallbacks', () => {
+  assert.deepEqual(deliveryView(undefined, eligible), { burn: false });
+  for (const key of Object.keys(eligible)) {
+    const fallback = { ...eligible, [key]: !eligible[key] };
+    assert.equal(deliveryView(undefined, fallback), undefined, key);
+    const view = { burn: true, crop: { x: 4, y: 6, width: 64, height: 64 } };
+    assert.equal(deliveryView(view, fallback), view);
+  }
+  assert.equal(deliveryView(false, eligible), false);
+});
+
+test('the Apple Silicon command view rejects visible Profile 5 footage before native planning', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-dolby-command-'));
+  const mock = t.mock.method(child, 'execFile', (_, args, options, reply) => {
+    setImmediate(reply, null, JSON.stringify({ streams: [{ codec_name: 'hevc', side_data_list: [side] }] }));
+  });
+  t.after(async () => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+    await rm(dir, { recursive: true, force: true });
+  });
+  syncBuiltinESMExports();
+  await writeFile(join(dir, 'test.mp4'), '');
+  const stage = {
+    evaluate: async () => [{ id: 'video', src: 'test.mp4', at: 0, end: 1 }],
+    evaluateHandle: async () => ({ asElement: () => ({ evaluate: async () => {} }), dispose: async () => {} }),
+  };
+  const frames = ['visible', 'hidden', 'visible'];
+  const film = { page: { mainFrame: () => stage }, capture: async () => Buffer.from(frames.shift()), seek: async () => {} };
+  const view = deliveryView(undefined, { ...eligible, defaultMP4: defaultAppleMP4({}, 1, 'darwin', 'arm64') });
+  await assert.rejects(checkDolbyPicture(film, dir, 'film.html', [{ first: 0, last: 1 }], 1, 1, 0, 1, view), /Profile 5/);
+});
 
 test('Dolby checks probe selected sources in bounded parallel, then inspect every use in timeline order', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-dolby-order-'));

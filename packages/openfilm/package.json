@@ -115,6 +115,7 @@
     "src",
     "!src/**/*.test.mjs",
     "!src/color/fixtures",
+    "src/native-grade/openfilm-grade.exe",
     "SYSTEM_PROMPT.md",
     "studio/server/**/*.mjs",
     "studio/server/**/*.js",

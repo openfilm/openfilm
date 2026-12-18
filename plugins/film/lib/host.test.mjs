@@ -8,10 +8,38 @@ import { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, launch, LINUX_WAYS, listenLocal, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
-import { locate } from './shared.mjs';
+import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
+import { locate, open } from './shared.mjs';
 
-test('a queued Mac timeline receives its frozen text on the first response', { skip: process.platform !== 'darwin' }, async (t) => {
+test('a render worker revalidates the D3D11 adapter and only shares a fresh successful Studio check', async () => {
+  const checks = [];
+  const make = () => firstWay(WINDOWS_WAYS, {
+    renderer: async () => { checks.push('renderer'); return 'ANGLE (NVIDIA, D3D11)'; },
+    presents: async () => { checks.push('video'); return true; },
+    tiles: async () => { checks.push('tiles'); return true; },
+  });
+  const open = async () => ({ version: () => '156', close: async () => {} });
+  const studio = make();
+  await studio(open);
+  const recent = studio.verified();
+  assert.deepEqual(checks, ['renderer', 'video', 'tiles']);
+  for (const [proof, hit] of [[recent, true], [{ ...recent, at: Date.now() - 61000 }, false],
+    [{ ...recent, version: '155' }, false], [{ ...recent, renderer: 'other GPU' }, false]]) {
+    checks.length = 0;
+    const worker = make();
+    worker.inherit(proof);
+    await worker(open);
+    assert.deepEqual(checks, hit ? ['renderer'] : ['renderer', 'video', 'tiles']);
+    assert.equal(await worker.videoNotShown(), true);
+    assert.equal(worker.verified(), undefined);
+  }
+  const failed = firstWay(WINDOWS_WAYS, { renderer: async () => recent.renderer,
+    presents: async () => { throw new Error('timeout'); }, tiles: async () => true });
+  await failed(open);
+  assert.equal(failed.verified(), undefined);
+});
+
+test('a frozen timeline receives its text on the first response on Windows and Mac', { skip: !['win32', 'darwin'].includes(process.platform) }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-frozen-timeline-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const frozen = '<!-- 字幕与作者的 </script> 标记 --><section></section>';
@@ -38,6 +66,136 @@ test('a queued Mac timeline receives its frozen text on the first response', { s
   assert.doesNotMatch(await read(live.url + '/film.html'), /window\.filmHost\.frozenTimeline=/);
   assert.equal(await read(queued.url + '/timelines/part/film.html?film-host=0'), nested);
   assert.doesNotMatch(await read(queued.url + '/timelines/part/film.html'), /window\.filmHost\.frozenTimeline=/);
+});
+
+test('a frozen render measures page clips once per edit, checks their files and draws them on demand', {
+  skip: !['win32', 'darwin'].includes(process.platform),
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-measured-pages-'));
+  const timeline = `<meta name="viewport" content="width=320,height=180">
+    <section><iframe id="intro" src="page.html"></iframe><iframe id="end" src="page.html" at="10"></iframe>
+    <iframe id="nested" src="part/film.html" at="5"></iframe></section>`;
+  const page = join(root, 'page.html');
+  mkdirSync(join(root, 'part'));
+  writeFileSync(join(root, 'part', 'film.html'), '<section><iframe id="child" src="child.html"></iframe></section>');
+  writeFileSync(join(root, 'part', 'child.html'), '<script>window.film={duration:1,frame(){}}</script>');
+  writeFileSync(join(root, 'film.html'), timeline);
+  writeFileSync(page, `<body><script>
+    const intro = frameElement.id === 'intro', layout = [innerWidth, innerHeight];
+    window.film={...(intro ? {width:160,height:90,duration:2} : {duration:3}),
+      async ready(){await Promise.resolve(); this.loaded=true},
+      frame(t){if (!this.loaded) throw Error('not ready'); window.shown=t; window.layout=layout; document.body.style.background='teal'}};
+  </script>`);
+  const site = await serve(root, { timeline }), other = await serve(root, { timeline }), live = await serve(root);
+  const browser = await launch();
+  t.after(async () => {
+    await browser.close();
+    await Promise.all([site.close(), other.close(), live.close()]);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const openTab = (options, from = site) => FilmPage.open(browser, from.url, 'film.html', options);
+  const opened = tab => tab.page.evaluate(() => window.__filmEditor.stage.clips().filter(c => c.child).map(c => c.id));
+  const dimensions = tab => tab.page.evaluate(() => window.__filmEditor.stage.clips().map(c => [c.id, c.native, c.nw, c.nh, c.end]));
+  const probe = await openTab();
+  const all = ['intro', 'end', 'nested'];
+  assert.deepEqual(await opened(probe), all);
+  const pageFacts = await measuredPages(probe);
+  assert.ok(pageFacts);
+  const overlay = await openTab({ transparent: true, overlayFrom: probe.page });
+  assert.deepEqual(await opened(overlay), ['nested'], 'nested films still read their own clock and mix');
+  await overlay.close();
+  const expected = await dimensions(probe);
+  await probe.seek(0.25);
+  const layout = tab => tab.page.evaluate(() => document.getElementById('intro').contentWindow.layout);
+  const firstLayout = await layout(probe);
+  const picture = await probe.capture({ format: 'png' });
+  await probe.close();
+  const worker = await openTab({ pageFacts });
+  assert.deepEqual(await opened(worker), ['nested']);
+  assert.deepEqual(await dimensions(worker), expected, 'two clips can use the same file at different native sizes and durations');
+  assert.equal(worker.meta.duration, 13);
+  await worker.seek(0.25);
+  assert.deepEqual(await layout(worker), firstLayout, 'scripts see the same viewport while reporting their own size');
+  assert.equal(await worker.page.evaluate(() => document.getElementById('intro').contentDocument.scripts[0].text),
+    HOST_FLAG, 'caption and CSS planners must still recognize the host script');
+  assert.deepEqual(await worker.capture({ format: 'png' }), picture);
+  await worker.seek(11.5);
+  assert.equal(await worker.page.evaluate(() => document.getElementById('end').contentWindow.shown), 1.5);
+  await worker.close();
+  for (const [from, scale] of [[site, 2], [other, 1], [live, 1]]) {
+    const tab = await openTab({ pageFacts, scale }, from);
+    assert.deepEqual(await opened(tab), all, 'different scale, server, or an editable film');
+    if (from === live) assert.equal(await measuredPages(tab), null);
+    await tab.close();
+  }
+
+  const pending = await openTab({ pageFacts });
+  writeFileSync(page, '<script>window.film={duration:4,frame(){}}</script>');
+  await assert.rejects(pending.seek(0), /page changed after the film was measured/);
+  await pending.close();
+  const changed = await openTab({ pageFacts });
+  assert.deepEqual(await opened(changed), all);
+  assert.equal(changed.meta.duration, 14, 'a new worker remeasures a replaced file');
+  await changed.close();
+  rmSync(page);
+  await assert.rejects(openTab({ pageFacts }), /page\.html: there is no such file/);
+});
+
+test('a file render freezes the validated edit before opening the tab and still tracks other files', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-file-snapshot-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'film.html'), title = join(root, 'title.html');
+  const original = '<section><iframe src="title.html#t=0,1"></iframe></section>';
+  const edited = original.replace('0,1', '0,2');
+  writeFileSync(file, original);
+  writeFileSync(title, 'title');
+  const used = new Set(), observer = () => {};
+  t.mock.method(FilmPage, 'open', async (browser, origin, entry, options) => ({
+    observer: options.pageObserver, async close() {},
+  }));
+  const options = { browser: {}, onSource: asked => used.add(asked) };
+  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot) {
+    assert.equal(text, original);
+    assert.deepEqual(snapshot, { root, entry: 'film.html' });
+    writeFileSync(file, edited);
+    return { pageObserver: observer };
+  } });
+  t.after(() => frozen.close());
+  assert.equal(frozen.frozenTimeline, original);
+  assert.equal(frozen.film.observer, observer);
+  const read = async (probe, path = probe.entry) => {
+    const response = await fetch(`${probe.site.url}/${path}?film-host=0`);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  assert.equal(await read(frozen), original);
+  assert.equal(await read(frozen, 'title.html'), 'title');
+  assert.deepEqual([...used], [title]);
+  const live = await open(root, { ...options, onTimeline(text, snapshot) {
+    assert.equal(text, edited);
+    assert.equal(snapshot, undefined);
+  } });
+  t.after(() => live.close());
+  assert.equal(live.frozenTimeline, undefined);
+  assert.equal(await read(live), edited);
+  assert.ok(used.has(file));
+  const queued = await open(root, { ...options, freezeTimeline: true, timeline: original });
+  t.after(() => queued.close());
+  assert.equal(queued.frozenTimeline, original);
+  assert.equal(await read(queued), original);
+});
+
+test('a linked timeline outside the project cannot become a frozen render', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-linked-timeline-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'project'), away = join(dir, 'outside'), link = join(root, 'timelines', 'part');
+  mkdirSync(join(root, 'timelines'), { recursive: true });
+  mkdirSync(away);
+  for (const folder of [root, away]) writeFileSync(join(folder, 'film.html'), '<section></section>');
+  symlinkSync(away, link, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(locate(link).root, root);
+  await assert.rejects(open(link, { freezeTimeline: true, onTimeline() { assert.fail('unauthorized text'); } }),
+    /link out of the film's folder/);
 });
 
 test('a timeline frame error identifies the actual clip and the requested timeline second', async () => {
