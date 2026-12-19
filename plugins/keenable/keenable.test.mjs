@@ -86,3 +86,21 @@ test('out of credits is an empty balance, the same as every provider, for a sear
   await assert.rejects(keenable.run('web-search', { query: 'x' }, ctx(KEY)), (e) => e.code === 'balance');
   await assert.rejects(keenable.run('web-fetch', { url: 'https://x.com/a' }, ctx(KEY)), (e) => e.code === 'balance');
 });
+
+test('an objective is sent with each query when there is one that is not blank; otherwise the request is as it was', async () => {
+  seen.length = 0;
+  reply = () => [200, { results: [] }];
+  await keenable.run('web-search', { query: ['a', 'b'], objective: '  Find the docs of GSAP 3.  ' }, ctx(KEY));
+  assert.deepEqual(seen.map((c) => c.body).sort((x, y) => x.query.localeCompare(y.query)), [
+    { query: 'a', max_results: 8, objective: 'Find the docs of GSAP 3.' }, { query: 'b', max_results: 8, objective: 'Find the docs of GSAP 3.' },
+  ]);
+  for (const objective of [undefined, '', '   ', 7, null, {}]) {
+    seen.length = 0;
+    await keenable.run('web-search', { query: 'a', ...(objective === undefined ? {} : { objective }) }, ctx());
+    assert.deepEqual(seen.at(-1).body, { query: 'a', max_results: 8 }, JSON.stringify(objective));
+  }
+});
+
+test('it says it takes the objective of web-search, and nothing else', () => {
+  assert.deepEqual(keenable.takes, { 'web-search': ['objective'] });
+});

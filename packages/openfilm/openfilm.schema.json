@@ -359,6 +359,18 @@
           "description": "It also works with no key (a free tier): connected with one click, a key lifts its limits.",
           "const": true
         },
+        "takes": {
+          "description": "The opt-in options of a verb it takes, by verb. The agent is shown such an option, and it is sent, only while the service that serves the verb takes it: `{ \"web-search\": [\"objective\"] }`, a sentence or two on what the search is for.",
+          "type": "object",
+          "properties": {
+            "web-search": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "enum": ["objective"] }
+            }
+          },
+          "additionalProperties": false
+        },
         "links": {
           "description": "Its own pages: where a key is made (`keys`), where its balance is topped up (`billing`), its prices (`pricing`).",
           "type": "object",

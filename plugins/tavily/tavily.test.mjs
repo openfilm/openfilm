@@ -53,3 +53,14 @@ test('out of credits is an empty balance, the same as every provider', async () 
   reply = () => [432, { detail: { error: 'This request exceeds your plan\'s set usage limit.' } }];
   await assert.rejects(tavily.run('web-search', { query: 'x' }, ctx()), (e) => e.code === 'balance');
 });
+
+test('an objective is no concern of Tavily: its request is the same with and without one, and it takes none', async () => {
+  reply = () => [200, {}];
+  seen.length = 0;
+  await tavily.run('web-search', { query: 'blender' }, ctx());
+  await tavily.run('web-search', { query: 'blender', objective: 'Find the Blender site.' }, ctx());
+  const [plain, given] = seen;
+  assert.equal(seen.length, 2);
+  assert.deepEqual([given.method, given.url.href, given.headers, given.body], [plain.method, plain.url.href, plain.headers, plain.body]);
+  assert.equal(tavily.takes, undefined);
+});

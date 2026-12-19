@@ -41,6 +41,17 @@ test('each service plugin declares what its code does: what it makes and with wh
   }
 });
 
+test('a service may opt into web-search\'s objective by `takes`, and into nothing else', () => {
+  const keenable = manifest('keenable').extensions['dev.openfilm'].service;
+  assert.deepEqual(serviceOf(keenable).service.takes, { 'web-search': ['objective'] });
+  assert.equal(serviceOf(manifest('brave').extensions['dev.openfilm'].service).service.takes, undefined, 'a service that says nothing takes nothing');
+  for (const takes of [{ 'web-search': ['query'] }, { 'web-search': [] }, { tts: ['objective'] }, { 'web-fetch': ['objective'] }, ['objective'], 'objective']) {
+    assert.match(serviceOf({ ...keenable, takes }).problem ?? '', /its service\.takes/, JSON.stringify(takes));
+  }
+  /* a verb it does not serve cannot be opted into */
+  assert.match(serviceOf({ ...keenable, verbs: ['web-fetch'], takes: { 'web-search': ['objective'] } }).problem ?? '', /its service\.takes/);
+});
+
 test('no service reads a key: each writes {key} where its key goes and sends through its door', () => {
   const READS = [
     [/\bctx\??\.key\b/, 'ctx.key'],

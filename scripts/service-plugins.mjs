@@ -66,6 +66,7 @@ export function declaredOf(p) {
     models,
     key: { env: p.env, hosts: [...hosts], ...rest },
     ...(p.keyless ? { keyless: true } : {}),
+    ...(p.takes && Object.keys(p.takes).length ? { takes: structuredClone(p.takes) } : {}),
     links: { keys: p.keysUrl, billing: p.billingUrl, ...(p.pricingUrl ? { pricing: p.pricingUrl } : {}) },
     /* what Studio needs of it before its code runs (src/service-manifest.mjs), its code then run in the plugin host */
     ...(p.speechFormat ? { speechFormat: p.speechFormat } : {}),

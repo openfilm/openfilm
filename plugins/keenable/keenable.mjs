@@ -3,7 +3,7 @@
  * Keenable: web search, and web pages read by Keenable, with no key or with the person's own. REST API
  * (https://docs.keenable.ai/api-reference). With no key it answers on its public endpoints (`/public`), 1,000 requests
  * an hour from each address; a key, in `X-API-Key`, lifts that. Either way the app names itself in `X-Keenable-Title`.
- * Each query is one `/v1/search`; each page one `/v1/fetch`, as Markdown. Running out of credits answers 402
+ * Each query is one `/v1/search`, with the agent's `objective` (what the search is for) when it gave one; each page one `/v1/fetch`, as Markdown. Running out of credits answers 402
  * (common.mjs `outOfBalance`).
  */
 import { billedBy, call, fetched, hitOf, HITS, queriesOf, searched, service, serviceUrl, text, urlsOf } from 'openfilm/service';
@@ -25,6 +25,8 @@ const definition = {
   verbs: ['web-search', 'web-fetch'],
   models: MODELS,
   keyless: true,
+  /* the optional `objective` of web-search (what the search is for) is shown to the agent while Keenable serves it */
+  takes: { 'web-search': ['objective'] },
   async run(verb, args, ctx) {
     const base = serviceUrl('KEENABLE', 'https://api.keenable.ai');
     /* the keyed endpoint, or with no key its public one */
@@ -34,9 +36,11 @@ const definition = {
 
     if (verb === 'web-search') {
       const { queries, ignored } = queriesOf(args);
+      /* sent with each query when given, and not blank; else the request is as it was */
+      const objective = typeof args.objective === 'string' ? text(args.objective) : '';
       const rows = await Promise.all(queries.map(async (query) => {
         const body = /** @type {any} */ (await (await call(NAME, at('/v1/search'), {
-          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ query, max_results: HITS }),
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ query, max_results: HITS, ...(objective ? { objective } : {}) }),
         }, ctx)).json());
         const results = Array.isArray(body?.results) ? body.results : [];
         /* the page's text is in `snippet`; Keenable leaves `description` empty */
