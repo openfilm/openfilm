@@ -166,3 +166,41 @@ test('versions compare by number, not as text', () => {
   assert.equal(isNewer('0.9.10', '1.0.0'), false);
   assert.equal(isNewer('1.1.0-beta.1', '1.0.0'), false);
 });
+
+test('manual mode disables auto-download, clears stale availableVersion, and opens download via install without prepareRestart', async () => {
+  const updater = new EventEmitter();
+  let prepared = 0;
+  let installed = 0;
+  updater.checkForUpdates = async () => {};
+  const controller = createUpdateController({
+    updater,
+    version: '1.0.0',
+    manual: true,
+    onChange: () => {},
+    prepareRestart: async () => { prepared++; return { ok: true }; },
+    install: async () => { installed++; },
+  });
+
+  assert.equal(updater.autoDownload, false);
+  assert.equal(updater.autoInstallOnAppQuit, false);
+  assert.equal(updater.autoRunAppAfterInstall, false);
+  assert.equal(controller.snapshot().manual, true);
+  assert.deepEqual(await controller.restart(), { ok: false, error: 'not-ready' });
+
+  updater.emit('update-available', { version: '1.0.0' });
+  assert.equal(controller.snapshot().status, 'current');
+  assert.equal(controller.snapshot().availableVersion, null);
+
+  updater.emit('update-available', { version: '1.1.0' });
+  assert.equal(controller.snapshot().status, 'available');
+  assert.equal(controller.snapshot().availableVersion, '1.1.0');
+
+  assert.deepEqual(await controller.restart(), { ok: true });
+  assert.equal(installed, 1);
+  assert.equal(prepared, 0);
+  assert.equal(controller.snapshot().status, 'available');
+
+  updater.emit('update-not-available');
+  assert.equal(controller.snapshot().status, 'current');
+  assert.equal(controller.snapshot().availableVersion, null);
+});

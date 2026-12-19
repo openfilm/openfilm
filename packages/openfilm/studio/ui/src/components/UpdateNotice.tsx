@@ -18,7 +18,8 @@ export function UpdateNotice() {
   const [later, setLater] = React.useState(() => { try { return localStorage.getItem(LATER_KEY); } catch { return null; } });
   if (!host) return null;
   const { update, restart } = host;
-  if (update.status === 'ready' && later === update.version) return null;
+  const manual = update.manual === true && update.status === 'available';
+  if ((update.status === 'ready' || manual) && later === update.version) return null;
   const words = (key: string) => t(key).replace('{version}', update.version);
   const waiting = update.waiting ? words(WAITING[update.waiting]) : null;
   const installing = update.status === 'installing';
@@ -28,14 +29,14 @@ export function UpdateNotice() {
         <span className={styles.mark}>{installing ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={14} aria-hidden />}</span>
         <div className={styles.text}>
           <strong>{words('update.cardTitle')}</strong>
-          <small role={waiting ? 'status' : undefined}>{installing ? t('update.installing') : waiting ?? t('update.cardNote')}</small>
+          <small role={waiting ? 'status' : undefined}>{installing ? t('update.installing') : waiting ?? t(manual ? 'update.cardNoteDownload' : 'update.cardNote')}</small>
         </div>
         {!installing && <button type="button" className={styles.later} aria-label={t('update.later')} title={t('update.later')}
           onClick={() => { setLater(update.version); try { localStorage.setItem(LATER_KEY, update.version); } catch { /* private window */ } }}>
           <X size={13} aria-hidden />
         </button>}
       </div>
-      {!installing && <button type="button" className={styles.restart} data-update-restart onClick={() => void restart()}>{t('update.restart')}</button>}
+      {!installing && <button type="button" className={styles.restart} data-update-restart onClick={() => void restart()}>{t(manual ? 'update.download' : 'update.restart')}</button>}
     </section>
   );
 }

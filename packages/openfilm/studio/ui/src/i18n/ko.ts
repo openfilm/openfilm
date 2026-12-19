@@ -218,8 +218,11 @@ export const ko: Words = {
   update: {
     cardTitle: "새 버전 {version}",
     cardNote: "다시 시작하면 업데이트됩니다. 종료할 때도 자동으로 설치됩니다.",
+    cardNoteDownload: "openfilm.dev에서 새 패키지를 다운로드하세요.",
     later: "나중에",
+    download: '다운로드',
     restart: '재시작하여 업데이트',
+    available: 'OpenFilm {version}이(가) 나왔습니다. openfilm.dev에서 새 패키지를 다운로드해 업데이트하세요.',
     ready: 'OpenFilm {version} 준비가 끝났습니다. 지금 재시작해 업데이트하거나, 종료할 때 자동으로 설치되어 다음에 열면 새 버전이 됩니다.',
     agentBusy: '에이전트가 아직 작업 중입니다. 끝난 뒤 재시작하세요.',
     exporting: '내보내는 중입니다. 끝난 뒤 재시작하세요.',

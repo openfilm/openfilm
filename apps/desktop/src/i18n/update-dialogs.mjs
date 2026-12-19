@@ -4,8 +4,9 @@
  */
 export const UPDATE_DIALOG_WORDS = {
   en: {
-    title: 'Check for Updates', ok: 'OK', restart: 'Restart', later: 'Later',
+    title: 'Check for Updates', ok: 'OK', restart: 'Restart', download: 'Download', later: 'Later',
     upToDate: '{name} is up to date', version: 'Version {version}', betaVersion: 'Version {version} (beta)',
+    available: '{name} {version} is available', availableDetail: 'Download the new package from openfilm.dev to update.',
     ready: '{name} {version} is ready', readyDetail: 'Restart now to update, or it installs when you quit and opens as the new version next time.',
     notRestarting: 'Not restarting yet',
     downloading: 'Downloading {name} {version}', downloadingDetail: 'It downloads in the background: keep working. A Restart button appears at the top left when it is ready.',
@@ -20,8 +21,9 @@ export const UPDATE_DIALOG_WORDS = {
     },
   },
   'zh-CN': {
-    title: '检查更新', ok: '好', restart: '重启', later: '稍后',
+    title: '检查更新', ok: '好', restart: '重启', download: '下载', later: '稍后',
     upToDate: '{name} 已是最新版本', version: '版本 {version}', betaVersion: '版本 {version}（Beta）',
+    available: '{name} {version} 已发布', availableDetail: '前往 openfilm.dev 下载新安装包以更新。',
     ready: '{name} {version} 已准备好', readyDetail: '现在重启即可更新；或者退出时自动安装，下次打开就是新版本。',
     notRestarting: '暂时不能重启',
     downloading: '正在下载 {name} {version}', downloadingDetail: '更新在后台下载，可以继续工作。下载好后，左上角会出现“重启”按钮。',
@@ -36,8 +38,9 @@ export const UPDATE_DIALOG_WORDS = {
     },
   },
   ja: {
-    title: 'アップデートを確認', ok: 'OK', restart: '再起動', later: 'あとで',
+    title: 'アップデートを確認', ok: 'OK', restart: '再起動', download: 'ダウンロード', later: 'あとで',
     upToDate: '{name} は最新です', version: 'バージョン {version}', betaVersion: 'バージョン {version}（ベータ）',
+    available: '{name} {version} が利用可能です', availableDetail: 'openfilm.dev から新しいパッケージをダウンロードして更新してください。',
     ready: '{name} {version} の準備ができました', readyDetail: '今すぐ再起動して更新するか、終了時に自動でインストールされ、次に開くと新しいバージョンになります。',
     notRestarting: 'まだ再起動できません',
     downloading: '{name} {version} をダウンロードしています', downloadingDetail: 'バックグラウンドでダウンロードしています。作業を続けてください。準備ができると左上に「再起動」ボタンが表示されます。',
@@ -52,8 +55,9 @@ export const UPDATE_DIALOG_WORDS = {
     },
   },
   ko: {
-    title: '업데이트 확인', ok: '확인', restart: '재시작', later: '나중에',
+    title: '업데이트 확인', ok: '확인', restart: '재시작', download: '다운로드', later: '나중에',
     upToDate: '{name}이(가) 최신 버전입니다', version: '버전 {version}', betaVersion: '버전 {version} (베타)',
+    available: '{name} {version}이(가) 나왔습니다', availableDetail: 'openfilm.dev에서 새 패키지를 다운로드해 업데이트하세요.',
     ready: '{name} {version} 준비가 끝났습니다', readyDetail: '지금 재시작해 업데이트하거나, 종료할 때 자동으로 설치되어 다음에 열면 새 버전이 됩니다.',
     notRestarting: '아직 재시작할 수 없습니다',
     downloading: '{name} {version} 다운로드 중', downloadingDetail: '백그라운드에서 다운로드하고 있으니 계속 작업하세요. 준비가 끝나면 왼쪽 위에 재시작 버튼이 나타납니다.',
@@ -68,8 +72,9 @@ export const UPDATE_DIALOG_WORDS = {
     },
   },
   es: {
-    title: 'Buscar actualizaciones', ok: 'Aceptar', restart: 'Reiniciar', later: 'Más tarde',
+    title: 'Buscar actualizaciones', ok: 'Aceptar', restart: 'Reiniciar', download: 'Descargar', later: 'Más tarde',
     upToDate: '{name} está actualizado', version: 'Versión {version}', betaVersion: 'Versión {version} (beta)',
+    available: '{name} {version} está disponible', availableDetail: 'Descarga el paquete nuevo en openfilm.dev para actualizar.',
     ready: '{name} {version} está listo', readyDetail: 'Reinicia para actualizar ahora, o se instalará al salir y la próxima vez se abrirá la nueva versión.',
     notRestarting: 'Todavía no se reinicia',
     downloading: 'Descargando {name} {version}', downloadingDetail: 'Se descarga en segundo plano: sigue trabajando. Cuando esté listo, aparecerá un botón Reiniciar arriba a la izquierda.',
