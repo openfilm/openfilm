@@ -20,6 +20,7 @@ import { clearPendingUpdate, installLanguage, installWords, pendingUpdate, ready
 import { UPDATE_CHANNELS, readUpdateChannel, useUpdateChannel, writeUpdateChannel } from './update-channel.mjs';
 import { createManualUpdateCheck } from './update-menu.mjs';
 import { scheduleUpdateChecks } from './update-schedule.mjs';
+import { installRequestTimeout } from './updater-timeout.mjs';
 
 const { autoUpdater } = electronUpdater;
 
@@ -43,6 +44,7 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
     };
   }
   autoUpdater.logger = null;
+  installRequestTimeout(autoUpdater.httpExecutor);
   let channel = readUpdateChannel(dataDir);
   useUpdateChannel(autoUpdater, channel);
 
