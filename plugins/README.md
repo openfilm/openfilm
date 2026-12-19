@@ -407,7 +407,11 @@ refused before it leaves), `env` names the variable it may be read from, `urls` 
 test server is set in, `shape` how what is pasted is read when it is more than the key (Azure's `<region>:<key>`: its
 group `key` is the secret, the others are given to the code), `valid` and `invalid` the secret's pattern and why one
 fails it, `sign` a signature the door makes with it (`aws4`, `volc4`, `tc3`, `basic`). `keyless`: it also works with no
-key. `links` are its own pages for a key, a balance and its prices; `site` its website as people know it; `group`
+key. `takes`: the opt-in options of a verb it takes, by verb; the one there is is `web-search`'s `objective`
+(`{ "web-search": ["objective"] }`), a sentence or two the agent writes on what the search is for. `openfilm media get
+web-search` shows `--objective` to the agent only while a service that takes it serves the search, and sends it only to that
+service, as `args.objective` (a string, never blank); for every other service the options and the request are as they were,
+and its code never sees it. `links` are its own pages for a key, a balance and its prices; `site` its website as people know it; `group`
 another service's plugin id it is shown as part of (one card, a key for each); `comesWith` one that Settings ›
 Services shows first, the others behind "N more". The plugin's `title` and `summary` are its name and what it is, in
 five languages, and its `icon.svg` (or `.png`, `.webp`) its logo: Settings › Services and the model menus draw it where Studio

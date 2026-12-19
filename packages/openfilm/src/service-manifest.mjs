@@ -16,6 +16,8 @@
  *             variables that may point it elsewhere; `shape` (with `flags`), how what is pasted is read (its group
  *             `key` the secret, the others not secret); `valid`, `invalid` and `strict`, the secret's pattern; `sign`,
  *             a signature the door makes with it (signers.mjs: aws4, volc4, tc3, basic)
+ *   takes     the opt-in options of a verb it takes, by verb (`{ "web-search": ["objective"] }`; OPT_IN lists them): the
+ *             agent is shown such an option only while the service that serves the verb takes it
  *   keyless   it also works with no key (a free tier): connected with one click, a key lifts its limits
  *   links     its own pages: where a key is made (`keys`), where its balance is topped up (`billing`), its prices
  *             (`pricing`)
@@ -44,6 +46,11 @@
 
 /** What a service may make: `openfilm media get`'s kinds (contract.mjs Verb). */
 export const SERVICE_VERBS = Object.freeze(['voice', 'tts', 'sts', 'sfx', 'music', 'asr', 'cutout', 'image-search', 'video-search', 'image', 'video', 'translate', 'web-search', 'web-fetch']);
+/**
+ * The options of a verb a service may opt into (`takes`): `openfilm media get` offers them only while the service that
+ * serves the verb takes them (studio/server/get.mjs `optIn`).
+ */
+export const OPT_IN = Object.freeze({ 'web-search': Object.freeze(['objective']) });
 /** The signatures the door makes (signers.mjs). */
 export const SIGNATURES = Object.freeze(['aws4', 'volc4', 'tc3', 'basic']);
 
@@ -55,6 +62,7 @@ export const SIGNATURES = Object.freeze(['aws4', 'volc4', 'tc3', 'basic']);
  *   models: Record<string, ServiceModel[]>,
  *   key: import('../studio/server/providers/door.mjs').KeySpec & { env?: string },
  *   keyless?: true,
+ *   takes?: Record<string, string[]>,
  *   links: { keys?: string, billing?: string, pricing?: string },
  *   site?: string,
  *   group?: string,
@@ -159,6 +167,20 @@ export function serviceOf(raw) {
       if (kept.length) models[verb] = kept;
     }
   }
+  /** @type {Record<string, string[]>} */
+  const takes = {};
+  if (s.takes !== undefined) {
+    const bad = { problem: `its service.takes names, for a verb it serves, options it may opt into (${Object.entries(OPT_IN).map(([v, n]) => `${v}: ${n.join(', ')}`).join('; ')})` };
+    if (!s.takes || typeof s.takes !== 'object' || Array.isArray(s.takes)) return bad;
+    const t = /** @type {Record<string, unknown>} */ (s.takes);
+    for (const [verb, names] of Object.entries(t)) {
+      const allowed = /** @type {Record<string, readonly string[]>} */ (OPT_IN)[verb] ?? [];
+      if (!verbs.includes(verb) || !Array.isArray(names) || !names.length || names.some((n) => typeof n !== 'string' || !allowed.includes(n))) {
+        return bad;
+      }
+      takes[verb] = [...new Set(/** @type {string[]} */ (names))];
+    }
+  }
   const keyless = s.keyless === true;
   const key = keyOf(s.key, keyless);
   if (typeof key === 'string') return { problem: key };
@@ -173,7 +195,7 @@ export function serviceOf(raw) {
   if (Array.isArray(s.libraryVoices) && libraryVoices.length !== s.libraryVoices.length) return { problem: 'its service.libraryVoices are voices, each with an id and a name' };
   const samples = Array.isArray(s.samples) ? s.samples.map((u) => https(u)).filter((u) => u !== undefined && u.endsWith('/')).slice(0, 10) : [];
   if (Array.isArray(s.samples) && samples.length !== s.samples.length) return { problem: 'its service.samples are https folders, each ending in /' };
-  return { service: { name, verbs, models, key, ...(keyless ? { keyless: /** @type {const} */ (true) } : {}), links,
+  return { service: { name, verbs, models, key, ...(keyless ? { keyless: /** @type {const} */ (true) } : {}), ...(Object.keys(takes).length ? { takes } : {}), links,
     ...(site ? { site } : {}), ...(group ? { group } : {}), ...(s.comesWith === true ? { comesWith: /** @type {const} */ (true) } : {}),
     ...(s.speechFormat === 'mp3' ? { speechFormat: /** @type {const} */ ('mp3') } : {}),
     ...(s.clones === true ? { clones: /** @type {const} */ (true) } : {}),

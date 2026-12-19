@@ -72,9 +72,10 @@ import { mediaInput } from './media-input.mjs';
 
 /**
  * An option: `value` names what it takes in the help (none: a switch). `path`: a project file it names, which must be
- * a recording (`speech`) or a picture.
+ * a recording (`speech`) or a picture. `optIn`: listed, and passed on, only while the provider that serves the verb
+ * says it takes it (its `takes`, providers/contract.mjs); for every other provider it is neither shown nor sent.
  * @typedef {{ value?: string, required?: boolean, repeat?: boolean | 'many', choices?: string[], min?: number, max?: number,
- *   integer?: boolean, default?: string | number, alias?: string, path?: 'speech' | 'picture' | 'clip' }} Option
+ *   integer?: boolean, default?: string | number, alias?: string, path?: 'speech' | 'picture' | 'clip', optIn?: boolean }} Option
  * @typedef {{ help: string, dir?: string, timeoutSec: number, options: Record<string, Option> }} VerbSpec
  */
 
@@ -162,7 +163,8 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
   'web-search': {
     help: 'Search the web (up to 3 --query at once). Returns the pages that match: title, URL and an excerpt of each. web-fetch reads a whole page.',
     timeoutSec: 120,
-    options: { query: { value: 'text', required: true, repeat: true } },
+    options: { query: { value: 'text', required: true, repeat: true },
+      objective: { value: 'one to three sentences on what the search is for', optIn: true } },
   },
   'web-fetch': {
     help: 'Read public web pages (up to 3 --url at once): each page\'s text is saved as Markdown. Returns its path, title and how it starts.',
@@ -447,6 +449,11 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   if (!provider) {
     if (audio) throw new GetError(`${notConnected([verb])} Tell the person, or use the free library.`);
     throw new GetError(`${notConnected([verb])} Tell the person. Until then, make it in code, or use a service the person has a key for (with its API docs), and save it under assets/.`);
+  }
+
+  /* an opt-in option goes only to a provider that takes it: for any other it is dropped, and its request is as before */
+  for (const [name, option] of Object.entries(VERBS[verb].options)) {
+    if (option.optIn && !takes(provider, verb, name)) delete args[name];
   }
 
   if (verb === 'sts' && sampleOf && provider.id !== 'openfilm' && !provider.clones) {
@@ -955,6 +962,21 @@ function show(receipt) {
 /* ── what there is, and subtitle translation ─────────────────────────────── */
 
 /**
+ * Whether `provider` says it takes the option `name` of `verb` (its `takes`).
+ * @param {{ takes?: Partial<Record<string, string[]>> } | null | undefined} provider @param {string} verb @param {string} name
+ */
+const takes = (provider, verb, name) => Boolean(provider?.takes?.[verb]?.includes(name));
+
+/**
+ * A verb's options as the agent is shown them: an opt-in option (`optIn`) only while the provider that would serve it
+ * takes it, else left out, so that for every other provider the options are exactly what they were.
+ * @param {Record<string, Option>} options @param {{ takes?: Partial<Record<string, string[]>> } | null} provider @param {string} verb
+ */
+function shownOptions(options, provider, verb) {
+  return Object.fromEntries(Object.entries(options).flatMap(([name, { optIn, ...option }]) => (optIn && !takes(provider, verb, name) ? [] : [[name, option]])));
+}
+
+/**
  * What the agent can get here now: the verbs something connected makes, with their options, and `note`, what is not
  * connected (null: everything is). With nothing connected, no verbs and a note saying what to do instead. `only`: that
  * one verb, connected or not. `web`: with web search and reading web pages (WEB_VERBS), for an agent without its own.
@@ -972,11 +994,14 @@ export async function catalog(only, { web = false } = {}) {
   const listed = Object.entries(VERBS).filter(([verb]) => (only === undefined
     ? (verb === 'call' ? own.length > 0 : (web || !WEB_VERBS.includes(verb)) && offered(verb))
     : verb === only));
-  const all = await Promise.all(listed.map(async ([verb, spec]) => ({
-    verb, help: verb === 'call' && own.length ? `${spec.help} The person's services: ${servicesHelp(own).join('; ')}` : spec.help,
-    ...(spec.dir ? { dir: spec.dir } : {}), options: spec.options,
-    usable: verb === 'call' ? own.length > 0 : Boolean(await chooseProvider(/** @type {Verb} */ (verb), { settings })),
-  })));
+  const all = await Promise.all(listed.map(async ([verb, spec]) => {
+    const provider = verb === 'call' ? null : await chooseProvider(/** @type {Verb} */ (verb), { settings });
+    return {
+      verb, help: verb === 'call' && own.length ? `${spec.help} The person's services: ${servicesHelp(own).join('; ')}` : spec.help,
+      ...(spec.dir ? { dir: spec.dir } : {}), options: shownOptions(spec.options, provider, verb),
+      usable: verb === 'call' ? own.length > 0 : Boolean(provider),
+    };
+  }));
   const missing = all.filter((v) => !v.usable && v.verb !== 'call').map((v) => v.verb);
   if (only === undefined && !all.some((v) => v.usable)) return { verbs: [], note: nothing(), services: services() };
   const notes = [...(missing.length ? [notConnected(missing)] : []), ...(only === 'call' && !own.length ? [NO_OWN_SERVICES] : [])];
