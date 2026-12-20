@@ -6,6 +6,7 @@
  * size is read again once the listener is there (useSyncExternalStore does).
  */
 import * as React from 'react';
+import { frameQueue } from './frame-queue.ts';
 
 export interface WindowSize { readonly width: number; readonly height: number }
 
@@ -18,9 +19,19 @@ export function windowSize(): WindowSize {
   return size;
 }
 
+const subscribers = new Set<() => void>();
+function notify() { for (const fn of subscribers) fn(); }
+function resized() { frameQueue.put(subscribers, 'input', notify); }
 function subscribe(changed: () => void): () => void {
-  window.addEventListener('resize', changed);
-  return () => window.removeEventListener('resize', changed);
+  if (!subscribers.size) window.addEventListener('resize', resized);
+  subscribers.add(changed);
+  return () => {
+    subscribers.delete(changed);
+    if (!subscribers.size) {
+      window.removeEventListener('resize', resized);
+      frameQueue.cancel(subscribers);
+    }
+  };
 }
 
 export const useWindowSize = (): WindowSize => React.useSyncExternalStore(subscribe, windowSize);

@@ -785,10 +785,10 @@ export function emptyPlan(): EditPlan {
 
 /** These clips and every clip linked to one of them. */
 export function linkedIds(model: EditModel, ids: readonly string[]): string[] {
-  const clips = model.flatMap((t) => t.clips);
-  const links = new Set(clips.filter((c) => ids.includes(c.id) && c.link).map((c) => c.link));
   const out = new Set(ids);
-  for (const c of clips) if (c.link && links.has(c.link)) out.add(c.id);
+  const links = new Set<string>();
+  for (const track of model) for (const c of track.clips) if (c.link && out.has(c.id)) links.add(c.link);
+  if (links.size) for (const track of model) for (const c of track.clips) if (c.link && links.has(c.link)) out.add(c.id);
   return [...out];
 }
 
@@ -807,24 +807,34 @@ export function freshLink(model: EditModel, base: string, taken: ReadonlySet<str
  */
 export function planLink(model: EditModel, ids: readonly string[]): Op[] {
   if (ids.length < 2) return [];
-  const clips = model.flatMap((t) => t.clips);
-  const picked = ids.map((id) => clips.find((c) => c.id === id)).filter((c): c is EditClip => Boolean(c));
+  const byId = new Map<string, EditClip>();
+  for (const track of model) for (const c of track.clips) if (!byId.has(c.id)) byId.set(c.id, c);
+  const picked = ids.map((id) => byId.get(id)).filter((c): c is EditClip => Boolean(c));
   if (picked.length < 2) return [];
-  const others = new Set(clips.filter((c) => !ids.includes(c.id) && c.link).map((c) => c.link!));
   const kept = picked.find((c) => c.link)?.link;
-  const link = kept ?? freshLink(model, picked[0]!.id, others);
+  const link = kept ?? freshLink(model, picked[0]!.id);
   const edits = picked.filter((c) => c.link !== link).map((c) => ({ clip: c.id, prop: 'link', value: link }));
   return edits.length ? [{ op: 'props', edits }] : [];
 }
 
 /** Unlink clips: their `data-link` goes, and so does the last one's left alone with that link. */
 export function planUnlink(model: EditModel, ids: readonly string[]): Op[] {
-  const clips = model.flatMap((t) => t.clips);
-  const gone = new Set(clips.filter((c) => ids.includes(c.id) && c.link).map((c) => c.id));
-  for (const link of new Set(clips.filter((c) => gone.has(c.id)).map((c) => c.link))) {
-    const left = clips.filter((c) => c.link === link && !gone.has(c.id));
-    if (left.length === 1) gone.add(left[0]!.id);
+  const selected = new Set(ids);
+  const gone = new Set<string>();
+  // Keep affected groups in encounter order. Only a single remaining partner also loses its link.
+  const partners = new Map<string, string | null | undefined>();
+  for (const track of model) for (const c of track.clips) {
+    if (c.link && selected.has(c.id)) {
+      gone.add(c.id);
+      partners.set(c.link, undefined);
+    }
   }
+  for (const track of model) for (const c of track.clips) {
+    if (c.link && partners.has(c.link) && !gone.has(c.id)) {
+      partners.set(c.link, partners.get(c.link) === undefined ? c.id : null);
+    }
+  }
+  for (const id of partners.values()) if (id != null) gone.add(id);
   return gone.size ? [{ op: 'props', edits: [...gone].map((clip) => ({ clip, prop: 'link', value: null })) }] : [];
 }
 
@@ -1087,10 +1097,14 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
   const lifted = new Map<string, EditClip>();
   const spans = new Map<number, { startMs: number; endMs: number }[]>();
   for (const t of d.tracks) {
-    for (const c of t.clips.filter((x) => hand.has(x.id))) {
+    const removed = [];
+    for (const c of t.clips) {
+      if (!hand.has(c.id)) continue;
       lifted.set(c.id, c);
-      spans.set(t.index, [...(spans.get(t.index) ?? []), { startMs: c.startMs, endMs: c.endMs }]);
+      removed.push({ startMs: c.startMs, endMs: c.endMs });
     }
+    if (!removed.length) continue;
+    spans.set(t.index, removed);
     t.clips = t.clips.filter((c) => !hand.has(c.id));
   }
   const leadWas = d.before.get(lead)!.clip;
@@ -1165,7 +1179,7 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
   if (spec.mode === 'place') {
     for (const [id, c] of lifted) {
       const dest = destOf(id);
-      if (typeof dest !== 'number' || inserted.has(id) || c.cue) continue;
+      if (typeof dest !== 'number' || taken.has(dest) || inserted.has(id) || c.cue) continue;
       if ((trackAt(d, dest)?.clips ?? []).some((x) => overlap(x, c))) taken.add(dest);
     }
   }

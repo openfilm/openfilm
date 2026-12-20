@@ -11,6 +11,7 @@
  *             them)
  */
 export { mediaFetch, mediaImage } from '../lib/media-queue.ts';
+export { frameQueue } from '../lib/frame-queue.ts';
 export { isName, isUid } from '../../../../src/plugin-rules.mjs';
 export * from '../lib/key-press.ts';
 export {

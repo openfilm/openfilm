@@ -57,6 +57,18 @@ const model = (...tracks: (Spec[] | { locked?: boolean; role?: EditTrack['role']
 type FilmClip = { id: string; src: string; at?: number; time?: number[]; speed?: number; reverse?: true; attrs?: Record<string, string> };
 type FilmValue = { tracks: { clips: FilmClip[]; locked?: boolean }[] };
 
+test('unlinking several groups drops only lone partners, keeping edit order and untouched groups', () => {
+  const m = model(
+    [['a', 0, 1, { link: 'x' }], ['b', 1, 2, { link: 'y' }], ['c', 2, 3, { link: 'z' }]],
+    [['d', 0, 1, { link: 'z' }], ['e', 1, 2, { link: 'x' }], ['f', 2, 3, { link: 'y' }]],
+    [['g', 0, 1, { link: 'y' }], ['h', 1, 2, { link: 'w' }]],
+  );
+  assert.deepEqual(linkedIds(m, ['c', 'a', 'a', 'b']), ['c', 'a', 'b', 'd', 'e', 'f', 'g']);
+  assert.deepEqual(planUnlink(m, ['c', 'b', 'a']), [{
+    op: 'props', edits: ['a', 'b', 'c', 'e', 'd'].map((clip) => ({ clip, prop: 'link', value: null })),
+  }]);
+});
+
 /** film.html's value for a model: footage with its trim written, stills with their length. */
 function filmOf(m: EditModel): FilmValue {
   return {

@@ -7,6 +7,7 @@
  * bars fall back and then nothing runs at all.
  */
 import * as React from 'react';
+import { frameQueue } from 'openfilm/studio';
 
 import { useT, useThemeChanges } from 'openfilm/studio/react';
 import { channelLevel, fallTo, formatDb, holdPeak, METER_FLOOR_DB, METER_MARKS, meterPosition, type HeldPeak } from 'openfilm/studio';
@@ -161,7 +162,6 @@ export function AudioMeters({ levels, playing, onMenu, menuOpen = false, menuTri
 
   /* while playing (and while the bars fall back after), once a frame; nothing otherwise */
   React.useEffect(() => {
-    let frame = 0;
     let last = performance.now();
     const tick = () => {
       const now = performance.now();
@@ -185,11 +185,11 @@ export function AudioMeters({ levels, playing, onMenu, menuOpen = false, menuTri
       }) as [Shown, Shown];
       if (clips[0] !== clippedRef.current[0] || clips[1] !== clippedRef.current[1]) setClipped(clips);
       draw();
-      if (playing || moving) frame = requestAnimationFrame(tick);
+      if (playing || moving) frameQueue.put(tick, 'paint', tick);
       else setPeakText(METER_FLOOR_DB);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    frameQueue.put(tick, 'paint', tick);
+    return () => frameQueue.cancel(tick);
   }, [playing, levels, draw]);
 
   React.useEffect(() => {

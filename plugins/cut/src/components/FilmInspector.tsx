@@ -2495,7 +2495,7 @@ function MultiClipPanel({
           {colorHost && blocks.every((b) => b.kind === 'video' && b.clipId) ? (
             <>
               <FilterSection look={look} t={t} />
-              <ClipColorSection clips={blocks.map((b) => ({ id: b.clipId!, style: clipLookOf?.(b.loc!)?.css }))} host={colorHost} t={t} />
+              <ClipColorSection clips={blocks.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} host={colorHost} t={t} />
               {cssColorTouched(look) ? <AdjustSection look={look} t={t} /> : null}
             </>
           ) : (

@@ -272,7 +272,12 @@ export function useBlockDrag(opts: {
       : edgeMode === 'trim-start' ? block.startMs
         : undefined;
     const locked = new Set(lanes.filter((lane) => lane.locked).flatMap((lane) => lane.blocks.map((b) => b.id)));
-    const blockOfClip = new Map(allBlocks.flatMap((b) => (b.clipId ? [[b.clipId, b] as const] : [])));
+    const blockOfClip = new Map<string, TimelineBlock>();
+    const blockById = new Map<string, TimelineBlock>();
+    for (const b of allBlocks) {
+      if (b.clipId) blockOfClip.set(b.clipId, b);
+      if (!blockById.has(b.id)) blockById.set(b.id, b);
+    }
     const writable = (b: TimelineBlock | undefined): b is TimelineBlock => Boolean(b?.loc && b.clipId && b.anchor?.move && !locked.has(b.id));
     /* the clips linked to this one, unless ⌥ says alone */
     const partnersOf = (b: TimelineBlock): TimelineBlock[] => (!alone && b.clipId
@@ -283,7 +288,7 @@ export function useBlockDrag(opts: {
       ? [...new Set([
         ...dragCompanions(block.id, selected ?? latest.current.selectedIds ?? []),
         ...partnersOf(block).map((b) => b.id),
-      ])].filter((id) => id !== block.id).map((id) => allBlocks.find((b) => b.id === id)).filter(writable)
+      ])].filter((id) => id !== block.id).map((id) => blockById.get(id)).filter(writable)
       : [];
     const inHand = new Set([block.id, ...crowd.map((b) => b.id)]);
     /* a text clip's edge takes the other selected text clips with it, the same edge by the same amount, unless ⌥ says
@@ -312,6 +317,8 @@ export function useBlockDrag(opts: {
     const homeLane = homeLaneIndex >= 0 ? lanes[homeLaneIndex] : undefined;
     const singleLanes = dropLanesOf(lanes, [block.id]);
     const groupLanes = crowd.length ? dropLanesOf(lanes, [block.id, ...crowd.map((b) => b.id)]) : singleLanes;
+    let indexedLanes: readonly TimelineTrack[] | undefined;
+    const laneById = new Map<string, number>();
     const snapCache = new Map<string, SnapTarget[]>();
     /* a trim stops at the neighbors on the clip's own track (every row of it) */
     const fence = edgeMode === 'trim-start' || edgeMode === 'trim-end' ? trimFence(geom, singleLanes[homeLaneIndex]?.occupied ?? []) : undefined;
@@ -480,18 +487,25 @@ export function useBlockDrag(opts: {
       const groupOpens = grouped && onFilm.length ? opensAt ?? (
         hit.lane < 0 ? onFilm[0]!.docIndex! : hit.lane >= latest.current.lanes.length ? onFilm.at(-1)!.docIndex! + 1 : null
       ) : null;
+      if (grouped && indexedLanes !== latest.current.lanes) {
+        indexedLanes = latest.current.lanes;
+        laneById.clear();
+        indexedLanes.forEach((lane, i) => {
+          for (const b of lane.blocks) if (inHand.has(b.id) && !laneById.has(b.id)) laneById.set(b.id, i);
+        });
+      }
       const shift = groupOpens != null
         ? { ok: true, delta: 0, moves: [] as { id: string; trackIndex: number }[] }
         : grouped
         ? groupLaneShift([
           { id: block.id, laneIndex: homeLaneIndex, startMs: out.startMs, endMs: out.endMs, sound: isSound(block) },
-          ...crowd.map((b) => {
-            const mv = out.moves.find((x) => x.id === b.id);
+          ...crowd.map((b, i) => {
+            const mv = out.moves[i]!; // applyDrag translates the companions in order.
             return {
               id: b.id,
-              laneIndex: latest.current.lanes.findIndex((lane) => lane.blocks.some((x) => x.id === b.id)),
-              startMs: mv?.startMs ?? b.startMs,
-              endMs: mv?.endMs ?? b.endMs,
+              laneIndex: laneById.get(b.id) ?? -1,
+              startMs: mv.startMs,
+              endMs: mv.endMs,
               sound: isSound(b),
             };
           }),
@@ -519,7 +533,7 @@ export function useBlockDrag(opts: {
       if (drop.action === 'move') to.set(block.clipId!, drop.trackIndex);
       if (drop.action === 'insert') to.set(block.clipId!, { insert: drop.at });
       for (const mv of shift.ok ? shift.moves : []) {
-        const b = mv.id === block.id ? block : crowd.find((x) => x.id === mv.id);
+        const b = mv.id === block.id ? block : blockById.get(mv.id);
         if (b?.clipId) to.set(b.clipId, mv.trackIndex);
       }
       if (groupOpens != null) for (const b of [block, ...crowd]) if (b.clipId) to.set(b.clipId, { insert: groupOpens });
@@ -729,10 +743,12 @@ export function useBlockDrag(opts: {
   const dismissError = React.useCallback(() => setError(null), []);
   const cancel = React.useCallback(() => cancelGesture.current?.(), []);
 
+  const moved = React.useMemo(() => preview?.moves.length
+    ? new Map(preview.moves.map((m) => [m.id, m])) : null, [preview?.moves]);
   const placedOf = React.useCallback((id: string) => {
     if (!preview) return null;
     if (preview.id === id) return { startMs: preview.startMs, endMs: preview.endMs };
-    const m = preview.moves.find((x) => x.id === id);
+    const m = moved?.get(id);
     if (m) return { startMs: m.startMs, endMs: m.endMs };
     const following = !preview.landed && preview.following?.get(id);
     if (following) return following;
@@ -740,7 +756,7 @@ export function useBlockDrag(opts: {
     if (!preview.ghosts.has(id)) return null;
     const ghost = preview.ghosts.get(id);
     return ghost ? { startMs: ghost.startMs, endMs: ghost.endMs } : { startMs: 0, endMs: 0, gone: true };
-  }, [preview]);
+  }, [preview, moved]);
 
   /* memoized: the timeline lists this object among what decides whether its clips redraw (see Timeline rows); a
      new literal every render would redraw every clip on every render */

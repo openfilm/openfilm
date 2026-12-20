@@ -68,6 +68,8 @@ const HANDOVER = 0.03;
  * sample for sample.
  */
 export const LONG_SOUND = 30 * 60;
+// Per player. Allow one full length 48 kHz stereo recording and reserve space for concurrent decodes.
+const PCM_BUDGET = 768 * 1024 * 1024;
 /** The header the projects' origin tells a sound's length in (s), see studio/server/pages.mjs SOUND_LENGTH. */
 const SOUND_LENGTH = 'x-sound-length';
 
@@ -259,12 +261,14 @@ export function limiter(ctx: BaseAudioContext): { in: AudioNode; out: AudioNode 
  * A file's sound from the film's origin: its bytes to decode, 'stream' when it is too long to decode (LONG_SOUND: its
  * bytes are left unread, a media element streams it), null when there is no sound in it (204).
  */
-async function soundOf(url: string): Promise<ArrayBuffer | 'stream' | null> {
-  const r = await fetch(url);
+async function soundOf(url: string, signal: AbortSignal, reserve: (bytes: number) => boolean): Promise<ArrayBuffer | 'stream' | null> {
+  const r = await fetch(url, { signal });
   if (r.status === 204) return null;
   if (!r.ok) throw new Error(String(r.status));
   const told = r.headers.get(SOUND_LENGTH);
-  if (decodes(told == null ? null : Number(told))) return r.arrayBuffer();
+  const seconds = Number(told);
+  const estimate = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * RATE) * 2 * Float32Array.BYTES_PER_ELEMENT : 0;
+  if (decodes(seconds) && reserve(estimate)) return r.arrayBuffer();
   void r.body?.cancel().catch(() => {});
   return 'stream';
 }
@@ -305,6 +309,14 @@ function copyOf(url: string): string {
   return copy.href;
 }
 
+interface BufferedSound {
+  bytes: number;
+  version: number | undefined;
+  controller: AbortController;
+  buffer: Promise<AudioBuffer | 'stream' | null>;
+  decoded?: AudioBuffer | null;
+}
+
 export class Player {
   private ctx: AudioContext | null = null;
   /* what decodes the sounds until there is a context (decoding), and whether the player was closed */
@@ -314,7 +326,8 @@ export class Player {
    * each file's decoded sound (`decoded` once it is), and the version of the file it was decoded from (undefined: not
    * known then); 'stream' for one too long to decode (LONG_SOUND), played by a media element
    */
-  private buffers = new Map<string, { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null }>();
+  private buffers = new Map<string, BufferedSound>();
+  private pcmBytes = 0;
   private origin = '';
   private versionOf: (src: string) => number | undefined = () => undefined;
   private sounds: Sound[] = [];
@@ -348,7 +361,7 @@ export class Player {
   /** the clips heard (solo); null: all of them */
   private heard: ReadonlySet<string> | null = null;
   private fetching = 0;
-  private queued: { src: string; go: () => void }[] = [];
+  private queued: { src: string; signal: AbortSignal; go: () => void; cancel: () => void }[] = [];
   private checks = 0;
   /** the sound's clock and the page's at the last check while playing, and checks in a row it stood still / moved */
   private clock: { audio: number; page: number } | null = null;
@@ -366,10 +379,11 @@ export class Player {
 
   /** The film's sounds, fetched from `origin` (the film's origin) and decoded once each (once per version). */
   load(origin: string, sounds: Sound[], duration: number) {
+    const changed = this.origin !== origin;
     this.origin = origin;
     this.sounds = sounds;
     this.duration = duration;
-    this.fetchSounds();
+    this.fetchSounds(changed);
     if (this.playing) this.restart();
   }
 
@@ -386,43 +400,87 @@ export class Player {
    * Fetches the sounds not decoded yet, or decoded from an older version; says whether there were any. A clip at another
    * speed is never decoded: a media element plays it; nor is a file whose sound is longer than LONG_SOUND.
    */
-  private fetchSounds(): boolean {
+  private fetchSounds(changedOrigin = false): boolean {
+    const t = this.time();
+    const pending = new Map<string, Sound>();
+    for (const s of this.sounds) {
+      if (s.speed !== 1) continue;
+      const key = soundKey(s);
+      const first = pending.get(key);
+      if (!first || awayFrom(s, t) < awayFrom(first, t)) {
+        // Keep timeline order for recordings at the same distance from the playhead.
+        if (first) pending.delete(key);
+        pending.set(key, s);
+      }
+    }
+    // Keep shared recordings through trims and moves, but release a decoded file as soon
+    // as its last use goes away. An old origin can serve different bytes at the same path.
+    for (const [key, had] of this.buffers) {
+      const s = pending.get(key);
+      const version = s && this.versionOf(s.src);
+      /* a version not known on one side is taken as the same: the file was not seen to change */
+      if (s && !changedOrigin && (had.version === version || had.version === undefined || version === undefined)) {
+        had.version ??= version;
+        pending.delete(key);
+      } else {
+        had.controller.abort();
+        this.pcmBytes -= had.bytes;
+        this.buffers.delete(key);
+      }
+    }
+    this.queued = this.queued.filter((q) => {
+      if (!q.signal.aborted) return true;
+      q.cancel();
+      return false;
+    });
     if (!this.origin) return false;
     const ctx = this.decoding();
-    let fetched = false;
-    const t = this.time();
-    for (const s of [...this.sounds].filter((x) => x.speed === 1).sort((a, b) => awayFrom(a, t) - awayFrom(b, t))) {
+    for (const [key, s] of [...pending].sort((a, b) => awayFrom(a[1], t) - awayFrom(b[1], t))) {
       const version = this.versionOf(s.src);
-      const key = soundKey(s);
-      const had = this.buffers.get(key);
-      /* a version not known on one side is taken as the same: the file was not seen to change */
-      if (had && (had.version === version || had.version === undefined || version === undefined)) {
-        had.version ??= version;
-        continue;
-      }
       const url = this.soundUrl(s);
-      const entry: { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null } = { version, buffer: (async (): Promise<AudioBuffer | 'stream' | null> => {
-        const done = await this.slot(key);
-        const got = await soundOf(url).finally(done);
-        if (!(got instanceof ArrayBuffer)) return got;
+      const controller = new AbortController();
+      const { signal } = controller;
+      // The copy retry replaces the reservation. A cancelled decode may complete after
+      // another file has taken its place, in which case its budget was already returned.
+      const reserve = (bytes: number) => {
+        if (signal.aborted || this.pcmBytes - entry.bytes + bytes > PCM_BUDGET) return false;
+        this.pcmBytes += bytes - entry.bytes;
+        entry.bytes = bytes;
+        return true;
+      };
+      const entry: BufferedSound = { bytes: 0, version, controller, buffer: (async (): Promise<AudioBuffer | 'stream' | null> => {
+        // Bound downloads and decodes together so large files cannot pile up behind a slow decoder.
+        const done = await this.slot(key, signal);
         try {
-          return await ctx.decodeAudioData(got);
-        } catch {
-          /* a file this browser does not decode as it was given (a sound Studio took for one every browser plays):
-             the copy Studio makes of any other sound, asked for once (`sound-copy`, studio/server/pages.mjs) */
-          const again = await this.slot(key);
-          const copy = await soundOf(copyOf(url)).finally(again);
-          return copy instanceof ArrayBuffer ? ctx.decodeAudioData(copy) : copy;
-        }
+          signal.throwIfAborted();
+          const got = await soundOf(url, signal, reserve);
+          if (!(got instanceof ArrayBuffer)) return got;
+          signal.throwIfAborted();
+          try { return await ctx.decodeAudioData(got); }
+          catch {
+            // One retry with Studio's compatible copy, unless the edit no longer needs it.
+            signal.throwIfAborted();
+            const copy = await soundOf(copyOf(url), signal, reserve);
+            signal.throwIfAborted();
+            return copy instanceof ArrayBuffer ? await ctx.decodeAudioData(copy) : copy;
+          }
+        } finally { done(); }
       })()
         /* not fetched or not decoded whole (a server busy, a sound too big for the memory it was given): streamed
            instead, asked for again each time it plays, never silent for good */
         .catch((): 'stream' => 'stream')
-        .then((got) => { entry.decoded = got === 'stream' ? null : got; return got; }) };
+        .then((got) => {
+          const actual = got && got !== 'stream' ? got.length * got.numberOfChannels * Float32Array.BYTES_PER_ELEMENT : 0;
+          if (!reserve(actual)) {
+            reserve(0);
+            got = 'stream';
+          }
+          entry.decoded = got === 'stream' ? null : got;
+          return got;
+        }) };
       this.buffers.set(key, entry);
-      fetched = true;
     }
-    return fetched;
+    return pending.size > 0;
   }
 
   /**
@@ -439,14 +497,14 @@ export class Player {
   }
 
   /** A turn to fetch a sound (`src`: its soundKey); resolves with what ends it. */
-  private slot(src: string): Promise<() => void> {
-    return new Promise((resolve) => {
+  private slot(src: string, signal: AbortSignal): Promise<() => void> {
+    return new Promise((resolve, reject) => {
       const go = () => {
         this.fetching += 1;
         resolve(() => { this.fetching -= 1; this.next(); });
       };
       if (this.fetching < FETCHES) go();
-      else this.queued.push({ src, go });
+      else this.queued.push({ src, signal, go, cancel: () => reject(signal.reason) });
     });
   }
 
@@ -571,12 +629,15 @@ export class Player {
     const n = Math.round(Math.min(t, WARM) * rate);
     if (!n || this.rate !== 1) return null;
     const from = t - n / rate;
-    const l = new Float32Array(n), r = new Float32Array(n);
+    let mix: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] | null = null;
     for (const s of this.sounds) {
-      const buffer = this.buffers.get(soundKey(s))?.decoded;
-      if (!buffer || s.speed !== 1 || s.chain?.length || (this.heard && !(s.clip && this.heard.has(s.clip)))) continue;
+      if (s.speed !== 1 || s.chain?.length || (this.heard && !(s.clip && this.heard.has(s.clip)))) continue;
       const length = lengthOf(s);
       const a = Math.max(0, Math.ceil((s.at - from) * rate)), b = Math.min(n, Math.ceil((s.at + length - from) * rate));
+      if (a >= b) continue;
+      const buffer = this.buffers.get(soundKey(s))?.decoded;
+      if (!buffer) continue;
+      const [l, r] = mix ??= [new Float32Array(n), new Float32Array(n)];
       const left = buffer.getChannelData(0), right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
       for (let i = a; i < b; i++) {
         const u = from + i / rate - s.at;
@@ -587,7 +648,7 @@ export class Player {
         r[i] += right[k] * g;
       }
     }
-    return [l, r];
+    return mix;
   }
 
   /**
@@ -1001,6 +1062,9 @@ export class Player {
   close() {
     this.closed = true;
     this.pause();
+    this.origin = '';
+    this.sounds = [];
+    this.fetchSounds();
     const ctx = this.ctx;
     if (ctx) {
       if (this.onState) ctx.removeEventListener('statechange', this.onState);

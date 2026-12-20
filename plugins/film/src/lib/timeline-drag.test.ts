@@ -8,6 +8,18 @@ import type { TimelineBlock } from './timeline-layout.ts';
 const open = { id: 'open', startMs: 0, endMs: 4000 };
 const slow = { id: 'slow', startMs: 5000, endMs: 8000 };
 
+test('group landing checks unsorted ranges but keeps the requested order across tracks', () => {
+  const lanes = [0, 1, 2].map((docIndex) => ({ docIndex, occupied: [] }));
+  const members = [
+    { ...slow, laneIndex: 0 }, { ...open, laneIndex: 0 },
+    { id: 'under', startMs: 0, endMs: 9000, laneIndex: 1 },
+    { id: 'gap', startMs: 4000, endMs: 5000, laneIndex: 0 },
+  ];
+  assert.deepEqual(groupLaneShift(members, lanes, 1).moves, members.map((m) => ({ id: m.id, trackIndex: m.laneIndex + 1 })));
+  members[3]!.endMs++;
+  assert.equal(groupLaneShift(members, lanes, 1).ok, false);
+});
+
 test('a trimmed edge stops at the neighbor on its track', () => {
   const fence = trimFence(open, [slow]);
   assert.deepEqual(fence, { endMs: 5000 });

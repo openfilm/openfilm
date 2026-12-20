@@ -1229,7 +1229,8 @@ export const Timeline = React.memo(function Timeline({
     const allowed = ids.filter((id) => !lockedIds.has(id));
     if (alone) return allowed;
     const blocks = tracks.filter((tr) => !tr.locked).flatMap((tr) => tr.blocks);
-    const clipIds = blocks.filter((b) => allowed.includes(b.id) && b.clipId).map((b) => b.clipId!);
+    const picked = new Set(allowed);
+    const clipIds = blocks.filter((b) => picked.has(b.id) && b.clipId).map((b) => b.clipId!);
     if (!clipIds.length) return allowed;
     const linked = new Set(linkedIds(modelRef.current, clipIds));
     return [...new Set([...allowed, ...blocks.filter((b) => b.clipId && linked.has(b.clipId)).map((b) => b.id)])];
@@ -1240,6 +1241,7 @@ export const Timeline = React.memo(function Timeline({
     ids.some((id) => lockedIds.has(id)) ? ids.filter((id) => !lockedIds.has(id)) : ids
   ), [lockedIds]);
   const selected = React.useMemo(() => unlockedSelection(rawSelected), [rawSelected, unlockedSelection]);
+  const selectedIds = React.useMemo(() => new Set(selected), [selected]);
   const controlledSelection = selectedProp !== undefined;
   const setSelected = React.useCallback((ids: readonly string[]) => {
     const allowed = unlockedSelection(ids);
@@ -2183,7 +2185,7 @@ export const Timeline = React.memo(function Timeline({
     [marquee, tracks],
   );
   /** The clips to frame: the marquee's while drawing, else the selection. */
-  const ringed = framed ?? selected;
+  const ringed = React.useMemo(() => framed ? new Set(framed) : selectedIds, [framed, selectedIds]);
   /* handlers read the selection from a ref: as a dependency every click would rebuild callbacks and clips */
   const selectedRef = React.useRef(selected);
   selectedRef.current = selected;
@@ -2597,7 +2599,7 @@ export const Timeline = React.memo(function Timeline({
       /* A popover can unmount during capture. Its consumed Escape still belongs to it after its DOM is gone. */
       if (e.defaultPrevented || isTypingTarget(e.target)) return;
       if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
-      const picked = tracks.flatMap((tr) => tr.blocks).filter((b) => selected.includes(b.id) && b.loc);
+      const picked = allBlocks.filter((b) => selectedIds.has(b.id) && b.loc);
       /* a volume point picked: Esc lets it go first, the clip stays selected */
       if (e.key === 'Escape' && pickedKeyRef.current && !e.metaKey && !e.ctrlKey && !e.altKey
         && !document.querySelector('[role="menu"], [role="listbox"], [data-popover-panel]')) {
@@ -2718,7 +2720,7 @@ export const Timeline = React.memo(function Timeline({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     /* the playhead is read from a ref: as a dependency the listener would be swapped twenty times a second */
-  }, [onRemove, onRemoveMany, onEditOps, onCopy, onPaste, hasClipboard, removeMany, rippleRemove, magnetRemove, selected, tracks, setSelected, playable, zoomByStable, zoomToStable, gap, closeGap, pickedTransition, onTransition, onPickTransition, range, onRangeChange, t]);
+  }, [onRemove, onRemoveMany, onEditOps, onCopy, onPaste, hasClipboard, removeMany, rippleRemove, magnetRemove, selected, selectedIds, allBlocks, tracks, setSelected, playable, zoomByStable, zoomToStable, gap, closeGap, pickedTransition, onTransition, onPickTransition, range, onRangeChange, t]);
 
   /* whether the last press was on the timeline (for ⌘A); capture phase, since presses here are often stopped */
   React.useEffect(() => {
@@ -3269,10 +3271,10 @@ export const Timeline = React.memo(function Timeline({
   const selectedLanes = React.useMemo(() => {
     const lanes = new Set<string>();
     for (const track of tracks) {
-      if (track.blocks.some((b) => selected.includes(b.id))) lanes.add(track.lane);
+      if (track.blocks.some((b) => selectedIds.has(b.id))) lanes.add(track.lane);
     }
     return lanes;
-  }, [tracks, selected]);
+  }, [tracks, selectedIds]);
 
   /* each head's element is kept while nothing it shows changes (as the clips' are, see clipElements): the heads drawn
      follow the scroll, and rebuilding every one of them each time rendered all their buttons and tooltips again */
@@ -3958,7 +3960,7 @@ export const Timeline = React.memo(function Timeline({
             const endMs = live?.endMs ?? block.endMs;
             const lifting = Boolean(liftingIds?.has(block.id));
             const floating = lifting && drag.preview?.mode === 'move';
-            const picked = ringed.includes(block.id);
+            const picked = ringed.has(block.id);
             /* the thumbnail window, cut to this clip: clips outside it get the same numbers and do not rebuild */
             const blockLeft = startMs * pxPerMs;
             const blockW = (endMs - startMs) * pxPerMs;
@@ -4000,7 +4002,8 @@ export const Timeline = React.memo(function Timeline({
             /* New captions open: whether the captions are made of it, and whether it is ticked */
             const captionMark = captionPick && block.clipId
               ? `${captionPick.lit.has(block.clipId) ? 'l' : ''}${captionPick.choosable.has(block.clipId) ? 'c' : ''}${captionPick.picked.has(block.clipId) ? 'p' : ''}` : '';
-            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${failedWhy}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}:${marksLive}:${motionPicked ?? ''}:${motionTip ? motionTip.toMs : ''}:${headKey?.startsWith(`${block.id}@`) ? headKey : ''}`;
+            const pickedAlone = picked && selected.length === 1;
+            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${pickedAlone}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${failedWhy}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${keys ? JSON.stringify(keys) : ''}:${keyPicked ?? ''}:${keysTip ? `${Math.round(keysTip.x)}${keysTip.text}` : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}:${marksLive}:${motionPicked ?? ''}:${motionTip ? motionTip.toMs : ''}:${headKey?.startsWith(`${block.id}@`) ? headKey : ''}`;
             /* on whole pixels: a fractional left and width blur the edges, and a cut between two clips is the key
                information. 1 px narrower: clips end to end must read as two; the gap is on the right so the start
                still lines up with the ruler */
@@ -4076,8 +4079,9 @@ export const Timeline = React.memo(function Timeline({
             /* the labels of a drag go over the picture on a video, and down over the waveform on a sound */
             const tipUp = soundTop > clipHeight / 2;
             const fadeTipUp = fadeY > clipHeight / 2;
-            /* too narrow to show more than its color (COMPACT_W), and nothing on it to mark: one element */
-            const compact = width <= COMPACT_W && !picked && !lifting && !live && !chatLit && !trouble && !chatNumbers.length
+            /* A group selection needs only the frame on a tiny clip. Keep the full contents
+               when it is picked alone. The frame and trim handles live outside the contents. */
+            const compact = width <= COMPACT_W && !pickedAlone && !speeding && !lifting && !live && !chatLit && !trouble && !chatNumbers.length
               && !captionMark && !((pointed || picked) && block.keysMs?.length);
             const node = (
               <div
@@ -4751,8 +4755,8 @@ export const Timeline = React.memo(function Timeline({
 
   /** The selected clips, in timeline order. */
   const selectedBlocks = React.useMemo(
-    () => tracks.flatMap((tr) => tr.blocks).filter((b) => selected.includes(b.id)),
-    [selected, tracks],
+    () => allBlocks.filter((b) => selectedIds.has(b.id)),
+    [selectedIds, allBlocks],
   );
 
   const canOpenRangeMenu = playable && Boolean(onMarkRange || onRangeFromClips || range);
