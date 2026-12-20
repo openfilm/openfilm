@@ -20,15 +20,34 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ inputs.target || 'quick' }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
-    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+  quick:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The first parent of GitHub's test merge is the base, even for multi-commit PRs.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # Skip Electron downloads and the prepare build. Build both UIs once below.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm typecheck
+      - run: pnpm test:quick HEAD^1
+      - run: pnpm build
+
+  full:
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/test-os.yml
     with:
-      # pnpm pr sets the template checkbox locally. Unmarked PRs follow the Mac development path.
-      os: >-
-        ${{ (inputs.target == 'macos' ||
-          (github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[x] Developed on Windows')))
-          && 'macos-15' || 'windows-latest' }}
+      os: ${{ inputs.target == 'macos' && 'macos-15' || 'windows-latest' }}
