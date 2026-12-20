@@ -295,19 +295,24 @@ const OUT_IS_A_NAME = '--out is a name, without a folder or an extension, up to 
  * The verb's options from what the CLI sent (`{ name: string | true | (string | true)[] }`): known, typed, checked and
  * with their defaults. Paths must be files of the project of the right kind. Throws a GetError (exit 2) saying what is
  * wrong.
- * @param {string} root @param {string} verb @param {Record<string, unknown>} given
+ * @param {string} root @param {string} verb @param {Record<string, unknown>} given @param {string} [via]
  */
-export async function checkArgs(root, verb, given) {
+export async function checkArgs(root, verb, given, via) {
   /* the services, from their plugins, before any is named or chosen */
   await servicesReady();
   const spec = VERBS[verb];
   if (!spec) throw usage(`there is no ${verb || 'verb'}; there is ${Object.keys(VERBS).join(', ')}`);
-  const all = Object.entries(spec.options).map(([n, o]) => flagHelp(n, o)).join(' ');
   /** @type {Record<string, unknown>} */
   const args = {};
   for (const [flag, raw] of Object.entries(given)) {
     const name = spec.options[flag] ? flag : Object.keys(spec.options).find((n) => spec.options[n].alias === flag);
-    if (!name) throw usage(`${verb} has no --${flag}; it takes ${all}`);
+    if (!name) {
+      // Only look up the provider when usage depends on it and the caller needs help.
+      const provider = Object.values(spec.options).some((o) => o.optIn)
+        ? await chooseProvider(/** @type {Verb} */ (verb), { via }).catch(() => null) : null;
+      const all = Object.entries(shownOptions(spec.options, provider, verb)).map(([n, o]) => flagHelp(n, o)).join(' ');
+      throw usage(`${verb} has no --${flag}; it takes ${all}`);
+    }
     const option = spec.options[name];
     const values = Array.isArray(raw) ? raw : [raw];
     if (values.length > 1 && !option.repeat) throw usage(`--${name} is given once`);
@@ -384,7 +389,7 @@ async function projectFile(root, rel, name, want) {
  * @param {{ via?: string, model?: string, yes?: boolean, ask?: Ask, tell?: (notice: Notice) => void, made?: (root: string) => void, signal?: AbortSignal, recoverOnly?: boolean }} [options] `recoverOnly`: only collect a run already taken (pendingRuns), never start one
  */
 export async function runGet(root, verb, given, { via, model, yes = false, ask, tell, made, signal = new AbortController().signal, recoverOnly = false } = {}) {
-  const args = await checkArgs(root, verb, given);
+  const args = await checkArgs(root, verb, given, via);
   const fresh = args.fresh === true;
   delete args.fresh;
   if (verb === 'call') {

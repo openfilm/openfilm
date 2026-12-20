@@ -942,6 +942,12 @@ test('web-search: `objective` is offered, and sent, only while a service that ta
   assert.deepEqual((await catalog(undefined, { web: true })).verbs.find((v) => v.verb === 'web-search').options, usual);
   /* what Brave is sent is the same with and without one given */
   const root = project();
+  const usageListsObjective = (via, expected) => assert.rejects(
+    runGet(root, 'web-search', { querry: 'blender' }, { via }),
+    (e) => e.code === 2 && e.message.includes('--query') && e.message.includes('--objective') === expected,
+  );
+  await usageListsObjective(undefined, false);
+  await usageListsObjective('keenable', true);
   await runGet(root, 'web-search', { query: 'blender' });
   await runGet(root, 'web-search', { query: 'blender', objective: 'Find the Blender site.' });
   const [plain, given] = searches();
@@ -952,6 +958,8 @@ test('web-search: `objective` is offered, and sent, only while a service that ta
   calls.length = 0;
   assert.deepEqual(Object.keys(await options('keenable')), ['query', 'objective']);
   assert.equal((await options('keenable')).objective.optIn, undefined);
+  await usageListsObjective(undefined, true);
+  await usageListsObjective('brave', false);
   await runGet(root, 'web-search', { query: 'blender' });
   await runGet(root, 'web-search', { query: 'blender', objective: 'Find the Blender site.' });
   assert.deepEqual(searches().map((c) => JSON.parse(c.body.toString())), [
