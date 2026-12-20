@@ -3829,9 +3829,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         await writeNleMedia(others, signal, async (file) => {
           const make = file.job;
           const to = staged(file);
-          phase(job, make.kind === 'copy' || make.kind === 'stem' ? 'copying' : 'encoding');
+          phase(job, make.kind === 'copy' || make.kind === 'remux' || make.kind === 'stem' ? 'copying' : 'encoding');
           /* a clone where the disk makes one (clone.mjs): at once, and no more room taken */
           if (make.kind === 'copy') await cloneFile(make.from, to);
+          /* the first picture and every sound, as they are; subtitles and attachments stay behind. HEVC tagged hvc1,
+             the one Apple's decoders (剪映 on a Mac) read */
+          else if (make.kind === 'remux') await run(['-i', make.from, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
+            ...(make.hevc ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', to], signal);
           else if (make.kind === 'draft-timed-footage') await writeDraftTimedFootage(make, to, signal, run);
           else if (make.kind === 'draft-audio-slice') await run(draftAudioSliceArgs(make, to), signal);
           else if (make.kind === 'stem') await cloneFile(/** @type {string} */ (ownerOf(file).ctx.stems.get(make.role)), to);

@@ -58,7 +58,7 @@ export const xmemlMarkerColor = (color) => {
  * (`domain: 'sequence'`). A `transcode` cut to a segment is baked: its frames start at the clip's first frame.
  * @param {NleFile} file @returns {'source' | 'sequence'}
  */
-const clockOf = (file) => (['link', 'copy', 'stem'].includes(file.job.kind)
+const clockOf = (file) => (['link', 'copy', 'remux', 'stem'].includes(file.job.kind)
   || (file.job.kind === 'transcode' && !file.job.segment) ? 'source' : 'sequence');
 
 /** Where a marker's clip-file seconds land on one clip, and which clock they are on. A source-backed file counts the

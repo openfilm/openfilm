@@ -49,7 +49,9 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
 /**
  * @typedef {import('../lib/film-doc.mjs').FilmBox} FilmBox
  * @typedef {{ w?: number, h?: number, duration?: number, fps?: number, hasVideo?: boolean, hasAudio?: boolean,
- *   channels?: number, sampleRate?: number, audioCodec?: string, timedSourceTicks?: number, alpha?: boolean, timecode?: NleTimecode, sounds?: number }} SourceFacts
+ *   channels?: number, sampleRate?: number, audioCodec?: string, timedSourceTicks?: number, alpha?: boolean, timecode?: NleTimecode, sounds?: number,
+ *   mp4Copy?: 'h264' | 'hevc' }} SourceFacts
+ *   `mp4Copy`: its picture (H.264 or HEVC, said here) and every sound (AAC or MP3 at 16 kHz or above) go into an MP4 as they are, without encoding
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
@@ -107,12 +109,13 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   | { kind: 'link', from: string }
  *   | { kind: 'raster', from: string, src: string, w: number, h: number }
  *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number, reverse?: boolean } }
+ *   | { kind: 'remux', from: string, hevc?: boolean }
  *   | { kind: 'draft-timed-footage', from: string, start: number, end: number, speed: number, fps: number, frames: number, ticks: number, channels: number, audioPath?: string }
  *   | { kind: 'draft-audio-slice', from: string, fromSample: number, count: number, lead: number, samples: number }
  *   | { kind: 'stem', role: SoundRole }} NleMediaJob
  *   How a file is made: a clip rendered (`time`: a layer several clips play, its file's seconds [from, to) at their own
  *   speed), a source cloned or pointed at, a still drawn to PNG, a source converted (`segment`: only those source
- *   seconds, at that speed, `seconds` long), a mixed stem
+ *   seconds, at that speed, `seconds` long), a source's streams put into an MP4 as they are (`remux`), a mixed stem
  * @typedef {{ id: string, name: string, path: string, job: NleMediaJob, durationFrames: number,
  *   video?: { w: number, h: number, alpha: boolean, still: boolean, fps?: number }, audio?: { channels: number, sampleRate: number }, timecode?: NleTimecode,
  *   nativeRate?: NleRate, nativeFrames?: number, sourceDuration?: number }} NleFile
@@ -560,7 +563,10 @@ export function planNleTimeline(film, opts) {
       const video = want === 'video' ? facts.hasVideo !== false : facts.hasVideo === true;
       const audio = facts.hasAudio ? { channels: facts.channels ?? 2, sampleRate: facts.sampleRate ?? 48_000 } : undefined;
       let made;
-      if (video && VIDEO_CONVERT.has(ext) && !originalFootage) made = { ...mediaPath(stem, 'mov'), job: /** @type {NleMediaJob} */ ({ kind: 'transcode', from: s.path, to: facts.alpha ? opts.alpha ?? 'prores4444' : 'prores422hq' }) };
+      /* a 剪映 or CapCut draft: a Matroska or FLV whose streams an MP4 holds as they are is rewrapped in seconds, not
+         turned into ProRes (a 2K hour is tens of GB, #730) */
+      if (video && VIDEO_CONVERT.has(ext) && !originalFootage && opts.editable && facts.mp4Copy && !facts.alpha) made = { ...mediaPath(stem, 'mp4'), job: /** @type {NleMediaJob} */ ({ kind: 'remux', from: s.path, ...(facts.mp4Copy === 'hevc' ? { hevc: true } : {}) }) };
+      else if (video && VIDEO_CONVERT.has(ext) && !originalFootage) made = { ...mediaPath(stem, 'mov'), job: /** @type {NleMediaJob} */ ({ kind: 'transcode', from: s.path, to: facts.alpha ? opts.alpha ?? 'prores4444' : 'prores422hq' }) };
       else if (!video && !AUDIO_COPY.has(ext)) made = { ...mediaPath(stem, 'wav'), job: /** @type {NleMediaJob} */ ({ kind: 'transcode', from: s.path, to: 'wav' }) };
       else made = original();
       const converted = made.job.kind === 'transcode';
@@ -605,7 +611,7 @@ export function planNleTimeline(film, opts) {
         }
       }
     }
-    if (!opts.editable || (file.job.kind !== 'link' && file.job.kind !== 'copy') || source.reverse
+    if (!opts.editable || !['link', 'copy', 'remux'].includes(file.job.kind) || source.reverse
       || ('extracted' in source && source.extracted) || !source.facts?.duration) return;
     const us = (/** @type {number} */ frame) => Math.round(frame * 1e6 / rate.fps);
     const limit = file.sourceDuration ? Math.round(file.sourceDuration * 1e6) : Math.min(Math.round(source.facts.duration * 1e6), us(file.durationFrames));
@@ -1320,7 +1326,10 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
         /* a cover picture kept in a song is no picture (host.mjs mediaFacts) */
         const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
         const a = streams.find((s) => s.codec_type === 'audio');
-        const sounds = streams.filter((s) => s.codec_type === 'audio').length;
+        const audio = streams.filter((s) => s.codec_type === 'audio');
+        const sounds = audio.length;
+        // FFmpeg rejects MP3 below 16 kHz in a standard MP4. The remux maps every audio track.
+        const mp4Audio = audio.every((s) => s.codec_name === 'aac' || (s.codec_name === 'mp3' && Number(s.sample_rate) >= 16000));
         const sec = Number(json.format?.duration ?? NaN);
         const still = /image|png|mjpeg|jpeg|bmp|tiff/.test(json.format?.format_name ?? '');
         const fr = (/** @type {string | undefined} */ raw) => { const [n, d] = (raw ?? '').split('/').map(Number); return n && d ? n / d : undefined; };
@@ -1368,6 +1377,8 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
           ...(draftDisplaySize && a?.codec_name ? { audioCodec: a.codec_name } : {}),
           ...(a?.sample_rate ? { sampleRate: Number(a.sample_rate) } : {}),
           ...(sounds > 1 ? { sounds } : {}),
+          ...((v?.codec_name === 'h264' || v?.codec_name === 'hevc') && mp4Audio
+            ? { mp4Copy: v.codec_name } : {}),
           alpha: tag(v?.tags, 'alpha_mode') === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? ''),
         });
       } catch {
