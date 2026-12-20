@@ -32,11 +32,11 @@ export function UpdateButton() {
   const waiting = update.waiting ? words(WAITING[update.waiting]) : null;
   return (
     <>
-      <Tooltip label={waiting ?? words('update.ready')} side="bottom">
+      <Tooltip label={waiting ?? words(update.manual ? 'update.available' : 'update.ready')} side="bottom">
         <button type="button" onClick={() => void restart()}
           className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-2 text-[12px] font-medium text-[var(--accent)] transition hover:brightness-110">
           <CircleArrowDown size={14} />
-          {t('update.restart')}
+          {t(update.manual ? 'update.download' : 'update.restart')}
         </button>
       </Tooltip>
       {waiting ? <span role="status" className="min-w-0 truncate text-[12px] text-[var(--text-muted)]">{waiting}</span> : null}

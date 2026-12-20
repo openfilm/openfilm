@@ -233,3 +233,38 @@ test('manual feed updater maps HTTP and network errors cleanly', async () => {
   const badState = await controller.check();
   assert.deepEqual([badState.status, badState.error], ['error', 'failed']);
 });
+
+test('switching to stable during a beta check cannot offer the old package or report its error', async () => {
+  for (const fails of [false, true]) {
+    const feeds = [], offers = [];
+    let finishBeta;
+    const beta = new Promise((resolve, reject) => {
+      finishBeta = () => fails ? reject(new Error('beta offline')) : resolve('version: 0.7.0\nfiles:\n  - url: beta.deb\n');
+    });
+    const updater = createManualFeedUpdater({
+      feedUrl: 'https://updates.example', currentVersion: '0.5.5', channel: 'beta',
+      fetch: async (url) => {
+        feeds.push(url);
+        return { ok: true, text: () => url.endsWith('/beta-linux.yml') ? beta : 'version: 0.6.0\nfiles:\n  - url: stable.deb\n' };
+      },
+    });
+    const controller = createUpdateController({
+      updater, version: '0.5.5', channel: 'beta', manual: true,
+      onChange: (state) => { if (state.status === 'available') offers.push(state.availableVersion); },
+      prepareRestart: async () => assert.fail('must stay open'), install: async () => {},
+    });
+    const pending = controller.check();
+    useUpdateChannel(updater, 'stable');
+    controller.setChannel('stable');
+    const second = controller.check();
+    finishBeta();
+    await Promise.all([pending, second]);
+    assert.deepEqual(feeds, ['https://updates.example/beta-linux.yml', 'https://updates.example/latest-linux.yml']);
+    assert.deepEqual(offers, ['0.6.0']);
+    assert.equal(updater.downloadUrl, 'https://updates.example/stable.deb');
+    useUpdateChannel(updater, 'beta');
+    controller.setChannel('beta');
+    assert.equal(controller.snapshot().availableVersion, null);
+    assert.deepEqual(await controller.restart(), { ok: false, error: 'not-ready' });
+  }
+});

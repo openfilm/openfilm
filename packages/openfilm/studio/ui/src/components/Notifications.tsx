@@ -156,7 +156,7 @@ export function NotificationsButton() {
     const mark = n.kind === 'update' || n.kind === 'featured' ? <span className={styles.mark}><BrandLogo size={16} /></span>
       : n.kind === 'review' ? <span className={styles.mark} data-tone={n.state === 'approved' ? 'good' : 'bad'}>{n.state === 'approved' ? <CircleCheck size={17} aria-hidden /> : <CircleAlert size={17} aria-hidden />}</span>
         : <span className={styles.face}><Face actor={n.actor} /></span>;
-    const line = n.kind === 'update' ? sentence('notifications.updateReady', { '{version}': n.update.version })
+    const line = n.kind === 'update' ? sentence(n.update.manual ? 'update.cardTitle' : 'notifications.updateReady', { '{version}': n.update.version })
       : n.kind === 'review' ? sentence(`notifications.review_${n.state}`, { '{title}': n.title })
         : n.kind === 'featured' ? sentence(n.entry ? 'notifications.featured' : 'notifications.featuredMaker', { '{title}': n.entry?.title ?? '' })
           : sentence(n.kind === 'like' && row.others ? 'notifications.likeMore' : `notifications.${n.kind}`,
@@ -171,7 +171,7 @@ export function NotificationsButton() {
             <span className={styles.words}>
               <span className={styles.line}>{line}</span>
               <button type="button" className={styles.restart} disabled={n.update.status === 'installing'} onClick={() => { if (!n.read) void markNotificationsRead([n.id]); restart(); }}>
-                <Download size={13} aria-hidden />{t('notifications.restart')}
+                <Download size={13} aria-hidden />{t(n.update.manual ? 'update.download' : 'notifications.restart')}
               </button>
             </span>
             {unreadDot}

@@ -90,7 +90,11 @@ export function createUpdateController({ updater, nativeUpdater = null, version,
 
   return {
     snapshot: () => ({ ...state }),
-    setChannel: (next) => publish({ channel: next }),
+    setChannel: (next) => {
+      if (manual && state.channel !== next) {
+        publish({ channel: next, status: 'idle', availableVersion: null, checkedAt: null, error: null });
+      } else publish({ channel: next });
+    },
     /** Check now; a check already under way is shared. Once an update is on its way there is nothing to check. */
     async check() {
       if (['downloading', 'staging', 'ready', 'installing'].includes(state.status)) return { ...state };

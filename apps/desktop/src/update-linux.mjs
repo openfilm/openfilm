@@ -130,23 +130,36 @@ export function createManualFeedUpdater({
   updater.autoRunAppAfterInstall = false;
   updater.downloadUrl = null;
 
-  updater.checkForUpdates = async () => {
-    updater.emit('checking-for-update');
-    const file = updater.channel === 'beta' ? 'beta-linux.yml' : 'latest-linux.yml';
-    let response;
-    try {
-      response = await fetch(`${base}/${file}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (error) {
-      const code = error?.code ?? error?.cause?.code ?? (error?.name === 'TimeoutError' ? 'ETIMEDOUT' : undefined);
-      throw Object.assign(new Error(error?.message ?? 'Feed check failed'), code ? { code } : {});
-    }
+  const readFeed = async (selected) => {
+    const file = selected === 'beta' ? 'beta-linux.yml' : 'latest-linux.yml';
+    const response = await fetch(`${base}/${file}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     if (!response.ok) {
       throw Object.assign(new Error(`Feed answered ${response.status}`), { statusCode: response.status });
     }
-    const text = await response.text();
+    return response.text();
+  };
+
+  updater.checkForUpdates = async () => {
+    updater.downloadUrl = null;
+    // The controller shares an in-flight check. If the channel changes while the feed loads,
+    // discard its answer (including failures) and finish the check on the selected channel.
+    let text;
+    for (;;) {
+      const selected = updater.channel;
+      updater.emit('checking-for-update');
+      try {
+        text = await readFeed(selected);
+      } catch (error) {
+        if (selected !== updater.channel) continue;
+        if (error?.statusCode) throw error;
+        const code = error?.name === 'TimeoutError' ? 'ETIMEDOUT' : error?.code ?? error?.cause?.code;
+        throw Object.assign(new Error(error?.message ?? 'Feed check failed'), code ? { code } : {});
+      }
+      if (selected === updater.channel) break;
+    }
     const next = parseFeedVersion(text);
     if (!next) throw new Error('Feed has no version');
     const stagingPercentage = parseFeedStagingPercentage(text);

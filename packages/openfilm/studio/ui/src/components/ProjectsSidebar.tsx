@@ -180,8 +180,8 @@ function VersionCard() {
       <strong>{t('projects.versionLine').replace('{version}', info.version)}</strong>
       {ready ? (
         <>
-          <small>{t('projects.versionReady').replace('{version}', ready.update.version)}</small>
-          <button type="button" className={styles.versionAction} disabled={ready.update.status === 'installing'} onClick={() => void ready.restart()}>{t('projects.versionRestart')}</button>
+          <small>{t(ready.update.manual ? 'update.cardTitle' : 'projects.versionReady').replace('{version}', ready.update.version)}</small>
+          <button type="button" className={styles.versionAction} disabled={ready.update.status === 'installing'} onClick={() => void ready.restart()}>{t(ready.update.manual ? 'update.download' : 'projects.versionRestart')}</button>
         </>
       ) : info.newer && info.latest ? (
         <small>{t('projects.versionNewer').replace('{version}', info.latest)}</small>
