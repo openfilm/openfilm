@@ -52,6 +52,11 @@
           ]
         },
         "keyless": true,
+        "takes": {
+          "web-search": [
+            "objective"
+          ]
+        },
         "links": {
           "keys": "https://app.keenable.ai/console",
           "billing": "https://app.keenable.ai/console",

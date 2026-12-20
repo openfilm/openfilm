@@ -150,6 +150,7 @@
  *   signIn?: import('../sign-in.mjs').SignIn,
  *   refresh?: (options?: { force?: boolean }) => Promise<void>,
  *   keyless?: boolean,
+ *   takes?: Partial<Record<Verb, string[]>>,
  *   ready?: () => boolean,
  *   speechFormat?: 'mp3',
  *   run: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<RunResult>,
@@ -180,6 +181,9 @@
  * reached.
  * `keyless`: it also works with no key (a free tier), so the person can connect it with one click and add a key for
  * higher limits. Connected without one, its `key` is ''. Like every provider, it serves nothing until it is connected.
+ * `takes`: the opt-in options of a verb it takes, by verb (`{ 'web-search': ['objective'] }`). An opt-in option (get.mjs
+ * `optIn`; service-manifest.mjs OPT_IN lists them) is shown to the agent, and sent in `args`, only while the provider that
+ * serves the verb takes it; a provider that says nothing never sees it, and its schema and requests stay as they were.
  * `ready`: it takes no key at all (Local services): connected while it can run, which it says.
  * `clones`: it clones voices (Studio's own voices, and `tts --voice-sample`, a voice from a recording); `true` where its
  * code runs in the plugin host (service-programs.mjs), which clones them there.

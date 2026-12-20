@@ -55,6 +55,9 @@ function answer(call) {
   /* its voice changer: 24 kHz PCM, a little short of what it was given (fitted to it when it lands) */
   if (call.path.startsWith('/v1/voice-changer/')) return [200, Buffer.alloc(1000, 1)];
   if (call.path === '/v2/voices') return [200, { voices: [{ voice_id: 'v-1', name: 'Ada', labels: { gender: 'female' } }] }];
+  /* web search: Brave's and Keenable's */
+  if (call.path === '/res/v1/web/search') return [200, { web: { results: [{ title: 'Blender', url: 'https://www.blender.org', description: 'Free 3D.' }] } }];
+  if (call.path === '/v1/search') return [200, { results: [{ title: 'Blender', url: 'https://www.blender.org', snippet: 'Free 3D.' }] }];
   if (call.path === '/v1/speech-to-text') {
     return [200, { text: 'One two.', words: [{ type: 'word', text: 'One', start: 0.1, end: 0.4 }, { type: 'spacing', text: ' ', start: 0.4, end: 0.5 }, { type: 'word', text: 'two.', start: 0.5, end: 0.9 }] }];
   }
@@ -87,6 +90,7 @@ before(async () => {
   Object.assign(process.env, {
     OPENFILM_HOME: join(scratch, 'home'), OPENFILM_LIBRARY: join(scratch, 'library'),
     OPENFILM_ELEVENLABS_URL: base, OPENFILM_FAL_URL: base, OPENFILM_OPENAI_URL: base, OPENFILM_MIMO_URL: base, OPENFILM_GROQ_URL: base, OPENFILM_CARTESIA_URL: base,
+    OPENFILM_BRAVE_URL: base, OPENFILM_KEENABLE_URL: base,
   });
   for (const p of [...listProviders(), { env: 'GOOGLE_API_KEY' }]) delete process.env[p.env];
   /* the services' code runs in Studio's plugin host, as in the app: one Studio for every run here */
@@ -642,7 +646,8 @@ test('openfilm get: what can be got here, connected, partly or not at all; wrong
       '  --yes              the person already agreed to what it spends',
       '',
       ...(one ? [] : [...library(width), 'From a connected service:']),
-      ...lines(verbs.map((verb) => ({ verb, ...VERBS[verb] })), width),
+      /* an opt-in option (web-search's objective) is listed only for a service that takes it: none connected here does */
+      ...lines(verbs.map((verb) => ({ verb, ...VERBS[verb], options: Object.fromEntries(Object.entries(VERBS[verb].options).filter(([, o]) => !o.optIn)) })), width),
     ];
   };
   const media = Object.keys(VERBS).filter((verb) => !WEB_VERBS.includes(verb) && made(verb));
@@ -922,4 +927,45 @@ test('paid runs left pending are listed and collected from the project; one neve
   assert.match(failed[0]?.why ?? '', /never took this run/);
   assert.equal(calls, before, 'the provider was not asked to make it');
   assert.deepEqual(await pendingRuns(root), []);
+});
+
+test('web-search: `objective` is offered, and sent, only while a service that takes it serves the search', async () => {
+  const searches = () => calls.filter((c) => c.path === '/res/v1/web/search' || c.path === '/v1/search');
+  const options = async (via) => {
+    await changeSettings((s) => { s.use['web-search'] = via; });
+    return (await catalog('web-search')).verbs.find((v) => v.verb === 'web-search').options;
+  };
+  /* Brave does not take it: the options the agent sees are exactly the verb's own, less the opt-in one */
+  const { objective: _, ...usual } = VERBS['web-search'].options;
+  assert.deepEqual(await options('brave'), usual);
+  assert.equal((await catalog()).verbs.some((v) => v.verb === 'web-search'), false, 'web search is listed only for an agent without its own');
+  assert.deepEqual((await catalog(undefined, { web: true })).verbs.find((v) => v.verb === 'web-search').options, usual);
+  /* what Brave is sent is the same with and without one given */
+  const root = project();
+  const usageListsObjective = (via, expected) => assert.rejects(
+    runGet(root, 'web-search', { querry: 'blender' }, { via }),
+    (e) => e.code === 2 && e.message.includes('--query') && e.message.includes('--objective') === expected,
+  );
+  await usageListsObjective(undefined, false);
+  await usageListsObjective('keenable', true);
+  await runGet(root, 'web-search', { query: 'blender' });
+  await runGet(root, 'web-search', { query: 'blender', objective: 'Find the Blender site.' });
+  const [plain, given] = searches();
+  assert.equal(searches().length, 2);
+  assert.equal(plain.path, '/res/v1/web/search');
+  assert.deepEqual(given, plain);
+  /* Keenable takes it: offered, and sent with the query only when given */
+  calls.length = 0;
+  assert.deepEqual(Object.keys(await options('keenable')), ['query', 'objective']);
+  assert.equal((await options('keenable')).objective.optIn, undefined);
+  await usageListsObjective(undefined, true);
+  await usageListsObjective('brave', false);
+  await runGet(root, 'web-search', { query: 'blender' });
+  await runGet(root, 'web-search', { query: 'blender', objective: 'Find the Blender site.' });
+  assert.deepEqual(searches().map((c) => JSON.parse(c.body.toString())), [
+    { query: 'blender', max_results: 8 },
+    { query: 'blender', max_results: 8, objective: 'Find the Blender site.' },
+  ]);
+  /* a blank one is refused where it is typed, as every option is */
+  await assert.rejects(runGet(root, 'web-search', { query: 'blender', objective: '  ' }), (e) => e.code === 2 && /--objective needs a value/.test(e.message));
 });

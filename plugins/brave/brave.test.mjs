@@ -55,3 +55,14 @@ test('pages are read here, without the key; one that cannot be read is said besi
     reading.publicOnly = true;
   }
 });
+
+test('an objective is no concern of Brave: its request is the same with and without one, and it takes none', async () => {
+  reply = () => [200, {}];
+  seen.length = 0;
+  await brave.run('web-search', { query: 'blender' }, ctx());
+  await brave.run('web-search', { query: 'blender', objective: 'Find the Blender site.' }, ctx());
+  const [plain, given] = seen;
+  assert.equal(seen.length, 2);
+  assert.deepEqual([given.method, given.url.href, given.headers, given.body], [plain.method, plain.url.href, plain.headers, plain.body]);
+  assert.equal(brave.takes, undefined);
+});

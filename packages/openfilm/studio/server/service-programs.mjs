@@ -101,6 +101,7 @@ export function hostedProvider({ id, plugin, decl, shown }) {
       modelSpec: (/** @type {string} */ verb, /** @type {string} */ model) => /** @type {any} */ (decl.models[verb]?.find((m) => m.id === model)?.linkedSpec),
     } : {}),
     ...(decl.keyless ? { keyless: true } : {}),
+    ...(decl.takes ? { takes: /** @type {Provider['takes']} */ (decl.takes) } : {}),
     ...(decl.speechFormat ? { speechFormat: decl.speechFormat } : {}),
     ...(decl.clones ? { clones: /** @type {const} */ (true) } : {}),
     ...(decl.libraryVoices ? { libraryVoices: decl.libraryVoices } : {}),
