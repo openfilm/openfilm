@@ -35,6 +35,9 @@ test('the model services running on this computer are found at their own address
     { name: 'vLLM', baseUrl: 'http://127.0.0.1:8080/v1', models: ['Qwen/Qwen2.5-VL-7B-Instruct'] },
   ]);
   assert.deepEqual(await localServices({ fetch: answering({}) }), [], 'none running');
+  const rapid = answering({ 'http://127.0.0.1:8000/v1/models': { object: 'list', data: [{ id: 'qwen3.5-4b-4bit', owned_by: 'rapid-mlx' }] } });
+  assert.deepEqual(await localServices({ fetch: rapid }), [{ name: 'Rapid-MLX', baseUrl: 'http://127.0.0.1:8000/v1', models: ['qwen3.5-4b-4bit'] }],
+    'Rapid-MLX on vLLM\'s default address');
 });
 
 test('the models at an address on the person\'s own machines, said not to read pictures where the service says so; nothing is asked of anywhere else (#674)', async () => {
@@ -50,6 +53,18 @@ test('the models at an address on the person\'s own machines, said not to read p
   });
   assert.deepEqual(await modelsAt({ format: 'responses', baseUrl: 'http://127.0.0.1:1234/v1', fetch: studio }),
     [{ id: 'gemma-3-4b' }, { id: 'qwen2.5-coder', pictures: false }, { id: 'nomic-embed', pictures: false }]);
+  const rapid = answering({
+    'http://127.0.0.1:8000/v1/models': { data: [
+      { id: 'qwen3.5-4b-4bit', owned_by: 'rapid-mlx', capabilities: ['text', 'vision', 'tools'] },
+      { id: 'qwen3-4b-4bit', owned_by: 'rapid-mlx', capabilities: ['text', 'tools'] },
+      { id: 'qwen3-reranker', owned_by: 'rapid-mlx', capabilities: ['rerank'] },
+      { id: 'unsaid', owned_by: 'rapid-mlx', capabilities: [] },
+      { id: 'other', owned_by: 'someone', capabilities: ['text'] },
+    ] },
+  });
+  assert.deepEqual(await modelsAt({ format: 'chat', baseUrl: 'http://127.0.0.1:8000/v1', fetch: rapid }),
+    [{ id: 'qwen3.5-4b-4bit' }, { id: 'qwen3-4b-4bit', pictures: false }, { id: 'qwen3-reranker', pictures: false }, { id: 'unsaid' }, { id: 'other' }],
+    'Rapid-MLX says it with each model; another owner\'s list is not read for it');
   const anthropic = answering({ 'http://127.0.0.1:11434/v1/models': { data: [{ id: 'm' }] } });
   assert.deepEqual(await modelsAt({ format: 'anthropic', baseUrl: 'http://127.0.0.1:11434', fetch: anthropic }), [{ id: 'm' }], 'the Anthropic format\'s own path');
   const asked = [];
