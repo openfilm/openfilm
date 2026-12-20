@@ -31,7 +31,11 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
       if (disconnectAt.includes(asked.length)) { res.destroy(); return; }
       /* a proxy in front of the service refusing a body past its size, with its own HTML page */
       if (body.length > largest) { res.writeHead(413, { 'content-type': 'text/html' }); res.end('<html><head><title>413 Request Entity Too Large</title></head><body><center><h1>413 Request Entity Too Large</h1></center><hr><center>openresty</center></body></html>'); return; }
-      if (broke) { res.writeHead(402, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Insufficient Balance' } })); return; }
+      if (broke) {
+        const failure = typeof broke === 'object' ? broke : { error: { message: 'Insufficient Balance' } };
+        res.writeHead(402, { 'content-type': 'application/json' }).end(JSON.stringify(failure));
+        return;
+      }
       if (busyOnce && asked.length === 1) {
         const status = typeof busyOnce === 'number' ? busyOnce : 503;
         const failure = status === 524 ? { status, error_name: 'origin_response_timeout', ray_id: 'test-ray' }
@@ -379,6 +383,33 @@ test('a service with no balance left is named for the model the turn was on, not
     second.close();
   }
 });
+
+for (const requiredCredits of [24, 500]) {
+  test(`OpenFilm reports a balance error without retrying when the request needs ${requiredCredits} credits`, { timeout: 60_000 }, async () => {
+    const svc = await service({ broke: {
+      message: `This request needs at least ${requiredCredits} OpenFilm credits. You have 10 available. Try a shorter conversation or a lower-cost model.`,
+      type: 'request_over_budget',
+      code: 'request_over_budget',
+      metadata: { available_credits: 10, required_credits: requiredCredits, reserve_credits: 0 },
+    } });
+    const model = 'deepseek/deepseek-v4.1-flash-1214';
+    const offer = agentOffer({ default: model, data: [{ id: model, name: 'DeepSeek V4.1 Flash 1214' }] }, svc.url);
+    const session = new AgentSession({
+      agent: 'openfilm',
+      cwd: mkdtempSync(join(tmpdir(), 'of-pi-')),
+      harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), ...offer, env: { OPENFILM_ACCOUNT_KEY: 'ofk-test-account' } },
+    });
+    try {
+      await session.start();
+      const error = await session.prompt([{ type: 'text', text: 'hi' }]).then(() => null, (e) => e);
+      assert.equal(error?.code, 'balance');
+      assert.equal(svc.asked.length, 1);
+    } finally {
+      session.close();
+      svc.close();
+    }
+  });
+}
 
 test("the app's own agent's key goes to its model's service, never to a command it runs: not in its environment, nor Pi's", { timeout: 60_000, skip: process.platform === 'win32' }, async () => {
   const KEY = `sk-hidden-${randomBytes(8).toString('hex')}`;

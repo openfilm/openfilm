@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, isBalanceError, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /** One of the person's own models, as the roster's harness gives it. */
 const own = (id, over = {}) => ({ id, name: id.toUpperCase(), api: 'openai-completions', baseUrl: `https://${id}.test/v1`, keyEnv: `K_${id}`, model: `${id}-model`, levels: ['auto'], effort: 'auto', ...over });
@@ -79,6 +79,79 @@ test('no balance left, as each service says it, is one outcome with the service\
   assert.equal(balance(own('https://api.openai.com/v1'), 'Internal error: 401 key revoked'), null);
   assert.equal(outOfBalance(own('https://api.deepseek.com/v1'), new Error('402 Payment Required')).message,
     "DeepSeek doesn't have enough balance for this. Top it up there, or switch to another service, then try again.");
+});
+
+test('OpenFilm budget refusals link to the same account page on both hosts', () => {
+  const message = '402: {"message":"This request needs at least 24 OpenFilm credits. You have 10 available. Try a shorter conversation or a lower-cost model.","type":"request_over_budget","code":"request_over_budget","metadata":{"available_credits":10,"required_credits":24,"reserve_credits":0}}';
+  for (const baseUrl of ['https://openfilm.dev/v1/agent', 'https://api.openfilm.dev/v1/agent']) {
+    assert.deepEqual(outOfBalance({ id: 'openfilm', baseUrl }, new Error(message))?.balance,
+      { provider: 'OpenFilm', url: 'https://openfilm.dev/account' }, baseUrl);
+  }
+});
+
+test('balance errors are recognized across adapter and ACP error formats', () => {
+  const provider = { id: 'openfilm', baseUrl: 'https://openfilm.dev/v1/agent' };
+  const adapterError = 'byok-m1 API error (402): {"message":"This request needs at least 24 OpenFilm credits.","code":"request_over_budget"}';
+  const cases = [
+    ['OpenAI Responses adapter', new Error(adapterError)],
+    ['API Error status prefix', 'API Error: 402 Request rejected'],
+    ['ACP prefix', new Error('Internal error: 402 Request rejected')],
+    ['ACP data string', { message: 'Internal error', data: '402 Request rejected' }],
+    ['ACP data message', { message: 'Internal error', data: { message: '402 Request rejected' } }],
+    ['ACP data details', { message: 'Internal error', data: { details: 'Internal error: 402 Request rejected' } }],
+    ['ACP nested data error message', { message: 'Internal error', data: { error: { message: 'Insufficient Balance' } } }],
+    ['newline after 402', '402\nPayment Required'],
+    ['JSON code', '{"code":"request_over_budget"}'],
+    ['JSON type', '{"type":"request_over_budget"}'],
+    ['Nested JSON code', '{"error":{"code":"request_over_budget"}}'],
+    ['Top-level code with nested error', '{"code":"request_over_budget","error":{"message":"refused"}}'],
+    ['Wrapped JSON with prefix and suffix', 'provider {primary} {"code":"request_over_budget"} [req-1]'],
+  ];
+  for (const [format, error] of cases) {
+    assert.equal(isBalanceError(error), true, format);
+    assert.equal(outOfBalance(provider, error)?.code, 'balance', format);
+  }
+});
+
+test('structured ACP errors keep quota codes and distinguish plan restrictions from an empty balance', () => {
+  const provider = { id: 'openai', baseUrl: 'https://api.openai.com/v1' };
+  const failure = (data) => outOfBalance(provider, { message: 'Internal error', data });
+  assert.equal(failure({ error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } })?.code, 'balance');
+  assert.equal(failure({ code: 'request_over_budget' })?.code, 'balance');
+  assert.equal(failure({ error: { type: 'request_over_budget' } })?.code, 'balance');
+  assert.equal(failure({ message: '402: Request denied', code: 'paid_plan_required' }), null);
+  assert.equal(failure({ error: { type: 'subscription_required', message: '402 Payment Required' } }), null);
+  assert.equal(failure({ message: '503: Gateway error', error: { code: 'request_over_budget' } }), null);
+  assert.equal(failure({ metadata: { code: 'request_over_budget' } }), null);
+});
+
+test('plan restrictions and unrelated errors do not count as balance errors', () => {
+  const provider = { id: 'openfilm', baseUrl: 'https://openfilm.dev/v1/agent' };
+  for (const message of [
+    '402: {"code":"paid_plan_required"}',
+    '402: {"code":"subscription_required"}',
+    '402: {"code":"feature_not_available"}',
+    'cache recorded 402 rows',
+    '500: http://localhost:402 is unreachable',
+    '400: {"port":402 }',
+    '500: 402: shard unavailable',
+    '500: upstream timeout at 12:402:17',
+    '500: upstream reported byok-m1 API error (402): {"code":"request_over_budget"}',
+    '503: upstream payment required',
+    '413: insufficient credits',
+    'ECONNRESET: payment required',
+    '4020 status code',
+    '402a status code',
+    '500: {"message":"field request_over_budget was unexpected"}',
+    '500: {"code":"request_over_budget"',
+    '429 Rate limit reached for gpt-6 in organization org-1 on tokens per min',
+    '529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+    'Internal error: 401 key revoked',
+  ]) {
+    const error = new Error(message);
+    assert.equal(isBalanceError(error), false, message);
+    assert.equal(outOfBalance(provider, error), null, message);
+  }
 });
 
 test('a model given levels is its service twice: as itself (no reasoning setting) and thinking, told only those levels', () => {

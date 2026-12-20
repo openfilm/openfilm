@@ -47,7 +47,7 @@ import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /* stdout is the protocol's: anything else Pi or a library prints goes to stderr */
 console.log = console.info = console.warn = console.debug = (...args) => process.stderr.write(`${args.map(String).join(' ')}\n`);
@@ -297,6 +297,8 @@ async function open(client, cwd, resumeId) {
   session._isRetryableError = (message) => {
     if (message.stopReason !== 'error') return false;
     const error = String(message.errorMessage ?? '');
+    /* Never retry balance/budget refusals even if a numeric credit count in the JSON body looks like 500/429. */
+    if (isBalanceError(error)) return false;
     if (isModelConnectionError(error)) {
       // A second answer could repeat text that was already streamed to the chat.
       return !message.content.some((block) => block.type === 'text' && block.text);

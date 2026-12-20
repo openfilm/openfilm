@@ -301,11 +301,62 @@ const BILLING = [
 ];
 
 /**
- * When the model's service has no balance left for an answer, as each says it (not a plain rate limit): others' 402
- * (OpenRouter, DeepSeek), OpenAI's `insufficient_quota`, Anthropic's "credit balance is too low". Pi's error is the
- * API's status and its words ("402 …").
+ * Errors that come back as 402 for a plan or feature gate rather than an empty balance (same set as Studio's
+ * providers/common.mjs): topping up credits would not fix them.
  */
-const NO_BALANCE = /(?:^|[\s"':])402\s|payment required|insufficient_quota|insufficient[ _]balance|credit balance is too low|exhausted balance|credits are depleted/i;
+const PAID_PLAN = /paid_plan_required|subscription_required|feature_not_available/i;
+
+/**
+ * When the model's service has no balance left for an answer, as each says it (not a plain rate limit): HTTP 402 from
+ * Chat Completions (`402 …`, `402: {…}`) or Responses (`<provider> API error (402): {…}`), OpenAI's
+ * `insufficient_quota`, Anthropic's "credit balance is too low", DeepSeek's "Insufficient Balance", or an error object
+ * whose `code`/`type` is `request_over_budget`.
+ */
+const STATUS_402 = /^(?:(?:API Error:\s*)?402(?:[\s:]|$)|[\w.-]+ API error \(402\):)/i;
+const RETRYABLE_HTTP = /^(?:(?:API Error:\s*)?(?:413|5\d\d)(?:[\s:]|$)|[\w.-]+ API error \((?:413|5\d\d)\):)/i;
+const NO_BALANCE = /payment required|insufficient_quota|insufficient[ _]balance|insufficient[ _]credits|credit balance is too low|exhausted balance|credits are depleted/i;
+
+/** Extract candidate error strings from a thrown Error, plain string, or ACP JSON-RPC error payload. */
+function errorTexts(error) {
+  const e = /** @type {any} */ (error);
+  // Keep error codes separate from the message. ACP can carry them in data.error
+  // even when the message only says "Internal error". Ignore unrelated metadata.
+  const raw = [error, e?.data, e?.data?.details, e?.error, e?.data?.error].flatMap((part) =>
+    typeof part === 'string' ? [part] : [part?.message, part?.code, part?.type]);
+  return raw
+    .filter((s) => typeof s === 'string')
+    .map((s) => s.replace(/^Internal error:\s*/i, '').trim())
+    .filter(Boolean);
+}
+
+const isOverBudgetObject = (/** @type {any} */ obj) => Boolean(obj && typeof obj === 'object'
+  && (obj.code === 'request_over_budget' || obj.type === 'request_over_budget'));
+
+/** True when `text` embeds a JSON error object whose own `code` or `type` is `request_over_budget`. */
+function isOverBudgetJson(text) {
+  if (!text.includes('request_over_budget')) return false;
+  const end = text.lastIndexOf('}');
+  if (end < 0) return false;
+  for (let start = text.indexOf('{'); start >= 0 && start < end; start = text.indexOf('{', start + 1)) {
+    try {
+      const parsed = JSON.parse(text.slice(start, end + 1));
+      if (isOverBudgetObject(parsed) || isOverBudgetObject(parsed?.error)) return true;
+    } catch { /* try the next opening brace if a prefix contained `{` */ }
+  }
+  return false;
+}
+
+/**
+ * Whether an error from Pi or its model service means the service rejected the request for insufficient balance or
+ * credit budget. Shared by `outOfBalance` (chat notice) and Pi's retry guard (do not retry a 402 even when credit
+ * counts inside its JSON look like a 5xx/429 code).
+ * @param {unknown} error
+ */
+export function isBalanceError(error) {
+  const texts = errorTexts(error);
+  if (!texts.length || texts.some((t) => PAID_PLAN.test(t) || RETRYABLE_HTTP.test(t) || isModelConnectionError(t))) return false;
+  return texts.some((t) => STATUS_402.test(t) || NO_BALANCE.test(t) || t === 'request_over_budget' || isOverBudgetJson(t));
+}
 
 /**
  * The service an answer failed on for want of balance, and where it is topped up, the same for every service: an
@@ -313,9 +364,7 @@ const NO_BALANCE = /(?:^|[\s"':])402\s|payment required|insufficient_quota|insuf
  * @param {{ id: string, baseUrl: string }} provider Pi's provider (`harness(id).provider`) @param {unknown} error
  */
 export function outOfBalance(provider, error) {
-  const e = /** @type {any} */ (error);
-  const said = [e?.message, typeof e?.data === 'string' ? e.data : JSON.stringify(e?.data ?? '')].filter(Boolean).join(' ').replace(/^Internal error:\s*/i, '');
-  if (!NO_BALANCE.test(said)) return null;
+  if (!isBalanceError(error)) return null;
   let host = '';
   try { ({ host } = new URL(provider.baseUrl)); } catch { /* no address: named by its id */ }
   const known = BILLING.find((b) => b.host.test(host.replace(/:\d+$/, '')));
