@@ -21,6 +21,7 @@ import { clearPendingUpdate, installLanguage, installWords, pendingUpdate, ready
 import { UPDATE_CHANNELS, readUpdateChannel, useUpdateChannel, writeUpdateChannel } from './update-channel.mjs';
 import { createManualUpdateCheck } from './update-menu.mjs';
 import { scheduleUpdateChecks } from './update-schedule.mjs';
+import { installRequestTimeout } from './updater-timeout.mjs';
 
 /**
  * @param {{ dataDir: string, productName: string, getWindow: () => Electron.BaseWindow | null,
@@ -57,13 +58,10 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
       dataDir,
       fetch: (...args) => net.fetch(...args),
     });
-  } else if (process.platform === 'linux') {
-    /* Choose AppImageUpdater explicitly for Linux AppImage builds. */
-    autoUpdater = new electronUpdater.AppImageUpdater();
-    autoUpdater.logger = null;
   } else {
-    autoUpdater = electronUpdater.autoUpdater;
+    autoUpdater = process.platform === 'linux' ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
     autoUpdater.logger = null;
+    installRequestTimeout(autoUpdater.httpExecutor);
   }
 
   let channel = readUpdateChannel(dataDir);
