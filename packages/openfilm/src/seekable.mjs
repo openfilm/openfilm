@@ -53,6 +53,8 @@ import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
 import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
 import { gradeDevice, nativeGrade } from './native-grade.mjs';
+export { gradeDevice, runNativeComposite } from './native-grade.mjs';
+export { table as packDisplayCube } from './native-grade-check.mjs';
 import { gradeDecoder, gradeSource } from './seekable-grade.mjs';
 import { STEADY_VERSION, motionOf, steadyFilter, steadyName, steadyPlan } from './stabilize.mjs';
 
@@ -629,7 +631,7 @@ const copiesAtOnce = (fine, commit) => fine && process.platform === 'win32' && M
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
  * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, aperture?: true, cameraOrigin?: number, before?: number, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number, steady?: string, displayHdr?: boolean, gradeSource?: import('./seekable-grade.mjs').GradeSource, decoder?: import('./seekable-grade.mjs').GradeDecoder | null }} CopyNeed
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, previewRatio?: number, scaled?: true, aperture?: true, cameraOrigin?: number, before?: number, luts?: { name: string, oneD: boolean }[], matrix?: string, hdr?: 'hlg' | 'pq' | null, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number, steady?: string, displaySource?: Record<string, unknown>, gradeSource?: import('./seekable-grade.mjs').GradeSource, decoder?: import('./seekable-grade.mjs').GradeDecoder | null }} CopyNeed
  * `hdr`: the footage is HDR of that kind, turned into SDR (HDR_TABLES) before its LUTs
  * `steady`: the filter that steadies it (stabilize.mjs steadyFilter), its commands' file in the copy's folder
  */
@@ -691,7 +693,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}${extname(out)}`;
   /* all but lossless: about 19 Mbps at 1080p and 30 fps; the chip's encoder keeps the source's color tags only
      when told them */
-  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3));
+  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3 / (need.previewRatio ?? 1) ** 2));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
   /** @type {Awaited<ReturnType<typeof prepareParts>> | undefined} */
@@ -798,7 +800,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
       // encoder for these small jobs. Direct delivery avoids the copy
       // entirely and never uses this cutoff.
       const seconds = need.range ? need.range.to - need.range.from : need.gradeSource?.seconds;
-      const shortCopy = process.platform === 'win32' && seconds && seconds * need.fps < 144
+      const shortCopy = process.platform === 'win32' && !need.previewRatio && seconds && seconds * need.fps < 144
         && availableParallelism() >= 16;
       const device = need.luts?.length && !shortCopy && !need.steady && need.w * need.h >= 1280 * 720
         && freemem() >= 2 * 1024 ** 3 && gradeDevice(encoder);
@@ -973,7 +975,10 @@ export function gradeFilter(need, pix) {
   return [
     gradeRgb(need),
     ...(need.luts ?? []).map((lut) => (lut.oneD ? `lut1d=file=${lut.name}` : `lut3d=file=${lut.name}:interp=tetrahedral`)),
-    'scale=out_color_matrix=bt709:out_range=tv',
+    // Keep 16-bit RGB through all LUTs. FFmpeg has applied the display rotation here.
+    need.previewRatio
+      ? `scale=w=iw/${need.previewRatio}:h=ih/${need.previewRatio}:flags=lanczos:out_color_matrix=bt709:out_range=tv`
+      : 'scale=out_color_matrix=bt709:out_range=tv',
     `format=${pix}`,
     'setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv',
   ].join(',');
@@ -1118,8 +1123,11 @@ async function gradeNeed(file, signal) {
     alpha: alphaOrLayers(stream),
     matrix: !stream.color_space || stream.color_space === 'unknown' ? 'bt709' : 'auto',
     hdr: hdrKind(stream.color_transfer),
-    displayHdr: stream.codec_name === 'hevc' && stream.pix_fmt === 'yuv420p10le' && stream.color_range === 'tv'
-      && stream.color_space === 'bt2020nc' && stream.color_primaries === 'bt2020',
+    displaySource: stream.color_range === 'tv' &&
+      ((stream.codec_name === 'hevc' && stream.pix_fmt === 'yuv420p10le') || (stream.codec_name === 'h264' && stream.pix_fmt === 'yuv420p'))
+      && ((stream.color_space === 'bt709' && stream.color_primaries === 'bt709' && ['bt709', 'iec61966-2-1'].includes(stream.color_transfer))
+        || (stream.codec_name === 'hevc' && stream.color_space === 'bt2020nc' && stream.color_primaries === 'bt2020' && hdrKind(stream.color_transfer)))
+      ? stream : undefined,
     gradeSource: gradeSource(stream),
   };
 }
@@ -1166,7 +1174,7 @@ const gradeProgress = new Map();
 /**
  * A grade as a copy is asked for: the video, its LUT files in order, the part of it (gradeRange), how it is steadied
  * (stabilize.mjs; none: not).
- * @typedef {{ file: string, luts: string[], range?: { from: number, to: number } | null, steady?: import('./stabilize.mjs').Steady | null }} Grade
+ * @typedef {{ file: string, luts: string[], range?: { from: number, to: number } | null, wanted?: { from: number, to: number } | null, steady?: import('./stabilize.mjs').Steady | null }} Grade
  */
 
 /**
@@ -1283,7 +1291,7 @@ async function stageGrade(grade, need, tables, dir) {
  * planner separately checks layout, delivery options and timeline membership.
  * @param {Grade} grade @param {string} root
  * @param {{size:{w:number,h:number},fps:number,from:number,count:number,encoder:string,signal?:AbortSignal,
- * display?:(hdr:'hlg'|'pq')=>Promise<string|null>}} target */
+ * display?:(stream:Record<string, unknown>)=>Promise<string|null>}} target */
 export async function planGradeDelivery(grade, root, { size, fps, from, count, encoder, signal, display }) {
   const device = gradeDevice(encoder);
   if (!device || grade.steady || !Number.isSafeInteger(from) || count < 24) return null;
@@ -1293,8 +1301,8 @@ export async function planGradeDelivery(grade, root, { size, fps, from, count, e
   // conversion. Never apply the bundled grade transform a second time.
   const plain = !grade.luts.length;
   if (plain) {
-    if (!display || !need.hdr || !need.displayHdr) return null;
-    const table = await display(need.hdr);
+    if (!display || !need.displaySource) return null;
+    const table = await display(need.displaySource);
     if (!table) return null;
     grade = { ...grade, luts: [table] };
   }
@@ -1308,7 +1316,7 @@ export async function planGradeDelivery(grade, root, { size, fps, from, count, e
   const plan = await nativeGradePlan(grade.file, input, folder, signal);
   if (!plan || plan.count !== count || plan.firstFrame !== from || plan.firstFrame - plan.decodeFromFrame > Math.max(count, 300)) return null;
   const ratio = plan.outWidth / size.w;
-  if (![1, 1.5, 2, 3].includes(ratio) || plan.outHeight !== ratio * size.h) return null;
+  if (![1, 1.5, 2, 3, 4].includes(ratio) || plan.outHeight !== ratio * size.h) return null;
   // The native stage shares the same LUT chain, with the final raster
   // applied directly to the sampled image before H.264 quantization.
   const reference = gradeFilter(input, 'yuv420p') + (ratio === 1 ? '' : ',scale=' + size.w + ':' + size.h + ':flags=lanczos');
@@ -1330,10 +1338,10 @@ export async function planGradeDelivery(grade, root, { size, fps, from, count, e
  * filter reads with nothing to escape; steadied, its camera's motion measured and each frame's correction written
  * beside it too (stabilize.mjs); then the copy (makeCopy). One at a time a copy in this process.
  * @param {Grade} grade @param {string} root
- * @param {{ key: string, revision: string, tables: GradeTable[] }} identity @param {boolean} fine
+ * @param {{ key: string, revision: string, tables: GradeTable[], previewRatio?: number, sourceKey?: string }} identity @param {boolean} fine
  * @param {Map<string, Promise<CopyNeed | null>>} probes @param {AbortSignal} [signal] @param {number} [commit]
  */
-function makeGraded(grade, root, { key, revision, tables }, fine, probes, signal, commit) {
+function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKey = key }, fine, probes, signal, commit) {
   const id = `${root}\0${key}`;
   let job = grading.get(id);
   if (!job) {
@@ -1380,7 +1388,7 @@ function makeGraded(grade, root, { key, revision, tables }, fine, probes, signal
       if (!luts) return /** @type {const} */ ('failed');
       const start = grade.steady ? 1 / 3 : 0;
       const output = join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`);
-      const current = () => gradeKey(grade.file, grade.luts, fine, range, grade.steady ?? null) === key;
+      const current = () => gradeKey(grade.file, grade.luts, fine, range, grade.steady ?? null) === sourceKey;
       let own = false;
       /** @param {(frames: number) => void} [progress] */
       const make = async (progress) => {
@@ -1393,7 +1401,7 @@ function makeGraded(grade, root, { key, revision, tables }, fine, probes, signal
         if (signal?.aborted || decoder === 'cancelled') return /** @type {const} */ ('cancelled');
         /* a LUT or source changed during staging or calibration: this key would describe other contents */
         if (!current()) return /** @type {const} */ ('failed');
-        return makeCopy(grade.file, output, { ...need, decoder, luts, ...(range ? { range } : {}), ...(steady ? { steady } : {}) },
+        return makeCopy(grade.file, output, { ...need, decoder, luts, previewRatio, ...(range ? { range } : {}), ...(steady ? { steady } : {}) },
           signal, fine && !need.alpha, frames || progress ? (n) => {
             progress?.(n);
             if (frames) along(start + (1 - start) * (n / frames));
@@ -1416,40 +1424,90 @@ function makeGraded(grade, root, { key, revision, tables }, fine, probes, signal
  * (seekableCopies).
  * `commit`: on Windows, how much memory can still be committed (seekableCopies).
  * @param {Grade[]} grades @param {string} root
- * @param {{ signal?: AbortSignal, fine?: boolean, failed?: (grade: Grade) => void, commit?: number }} [options]
+ * @param {{ signal?: AbortSignal, fine?: boolean, failed?: (grade: Grade) => void, commit?: number, origins?: Map<string,number> }} [options]
  */
-export async function gradedCopies(grades, root, { signal, fine = false, failed, commit } = {}) {
+export async function gradedCopies(grades, root, { signal, fine = false, failed, commit, origins } = {}) {
   /** @type {Map<string, string>} */
   const copies = new Map();
   /** @type {Map<string, Promise<CopyNeed | null>>} */
   const probes = new Map();
-  const queue = [...grades];
+  // Film planning groups by LUT path. Disk and playback keys use LUT bytes,
+  // so different names can still share one copy and one clock. Merge their
+  // required source windows before any worker can publish a shorter copy.
+  const queue = [];
+  const windows = new Map();
+  const selecting = origins && !fine && grades.some(g => g.wanted)
+    && (process.platform === 'win32' || process.platform === 'darwin');
+  for (const grade of grades) {
+    if (signal?.aborted) return copies;
+    const request = selecting ? gradeIdentity(grade, fine) : undefined;
+    const previous = request && windows.get(request.key);
+    if (previous) {
+      const a = previous.wanted, b = grade.wanted;
+      previous.wanted = a && b ? { from: Math.min(a.from, b.from), to: Math.max(a.to, b.to) } : null;
+      continue;
+    }
+    const item = request ? { ...grade } : grade;
+    if (request) windows.set(request.key, item);
+    queue.push({ grade: item, request });
+  }
   /* two at a time, as seekableCopies */
   const worker = async () => {
-    for (let grade = queue.shift(); grade; grade = queue.shift()) {
+    for (let item = queue.shift(); item; item = queue.shift()) {
       if (signal?.aborted) return;
-      const identity = gradeIdentity(grade, fine);
-      if (!identity) { startMediaCopy('grade', !!grade.range)?.('failed'); failed?.(grade); continue; }
-      const { key } = identity;
-      /* found or made, it is used now, and says the file and the LUTs it was graded from */
-      const use = (/** @type {string} */ copy) => { markUsed(copy, () => gradeNote(grade)); copies.set(key, copy); };
-      const made = gradedFile(root, key);
-      if (made) { startMediaCopy('grade', !!grade.range)?.('reused', made); use(made); continue; }
-      let waiting = grading.has(root + '\0' + key);
-      const finish = startMediaCopy('grade', !!grade.range);
-      const wait = () => {
-        const job = makeGraded(grade, root, identity, fine, probes, signal, commit);
-        return waiting && signal && (process.platform === 'win32' || process.platform === 'darwin') ? waitSharedCopy(job, signal) : job;
+      const { grade } = item;
+      const request = item.request === undefined ? gradeIdentity(grade, fine) : item.request;
+      if (!request) { startMediaCopy('grade', !!grade.range)?.('failed'); failed?.(grade); continue; }
+      const made = gradedFile(root, request.key);
+      const use = (/** @type {string} */ copy, /** @type {number | null} */ from = null) => {
+        markUsed(copy, () => gradeNote(grade));
+        if (from === null) origins?.delete(request.key);
+        else origins?.set(request.key, from);
+        copies.set(request.key, copy);
       };
-      let result = await wait();
-      if (result === 'cancelled' && !signal?.aborted) {
-        waiting = grading.has(root + '\0' + key);
-        result = await wait();
+      if (made) { startMediaCopy('grade', !!grade.range)?.('reused', made); use(made); continue; }
+      // Keep the public lookup key local to this render. The disk key must
+      // always include the actual interval, even when it starts at zero.
+      const candidates = [{ grade, identity: request }];
+      if (selecting && grade.wanted && !grade.steady && !grading.has(root + '\0' + request.key)) {
+        const wanted = gradeRange([grade.wanted.from, grade.wanted.to]);
+        if (wanted) {
+          const { gradeWindow } = await import('./native-grade-check.mjs');
+          const range = await gradeWindow(grade.file, grade.range ?? null, wanted, signal);
+          if (signal?.aborted) return;
+          if (range) {
+            const cut = { ...grade, range };
+            const identity = gradeIdentity(cut, false);
+            if (identity && gradeIdentity(grade, false)?.key === request.key) candidates.unshift({ grade: cut, identity });
+          }
+        }
       }
-      const copy = result === 'made' ? gradedFile(root, key) : null;
-      finish?.(result === 'made' && waiting ? 'shared' : result, copy);
-      if (copy) use(copy);
-      else if (result !== 'cancelled') failed?.(grade);
+      for (const candidate of candidates) {
+        if (signal?.aborted) return;
+        const { identity } = candidate;
+        const { key } = identity;
+        const cached = gradedFile(root, key);
+        const id = root + '\0' + key;
+        let waiting = grading.has(id);
+        const finish = startMediaCopy('grade', !!candidate.grade.range);
+        const wait = () => {
+          const job = makeGraded(candidate.grade, root, identity, fine, probes, signal, commit);
+          return waiting && signal && (process.platform === 'win32' || process.platform === 'darwin') ? waitSharedCopy(job, signal) : job;
+        };
+        let result = cached ? /** @type {const} */ ('reused') : await wait();
+        if (result === 'cancelled' && !signal?.aborted) {
+          waiting = grading.has(id);
+          result = await wait();
+        }
+        const copy = cached ?? (result === 'made' ? gradedFile(root, key) : null);
+        finish?.(result === 'made' && waiting ? 'shared' : result, copy);
+        if (copy) {
+          use(copy, key === request.key ? null : candidate.grade.range?.from ?? 0);
+          break;
+        }
+        if (result === 'cancelled') break;
+        if (identity === request || result === 'disk-full') { failed?.(grade); break; }
+      }
     }
   };
   await Promise.all(Array.from({ length: copiesAtOnce(fine, commit) }, () => worker()));
@@ -1458,6 +1516,42 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed,
 
 /** @type {Set<string>} graded copies that could not be made, by their key and folder: not tried again this launch */
 const gradeFailed = new Set();
+
+// A film can ask for every grade in one turn. Bound the combined cost of
+// opening decoders and verifying their frames, even across multiple projects.
+/** @type {Map<string, () => Promise<void>>} */
+const previewJobs = new Map();
+/** @type {Set<string>} */
+const activePreviews = new Set();
+function drainGrades() {
+  const limit = availableParallelism() >= 12 && freemem() >= 8 * 2 ** 30 ? 2 : 1;
+  while (activePreviews.size < limit) {
+    const next = previewJobs.entries().next().value;
+    if (!next) break;
+    const [id, start] = next;
+    previewJobs.delete(id);
+    activePreviews.add(id);
+    void start().catch(() => gradeFailed.add(id)).finally(() => {
+      activePreviews.delete(id);
+      drainGrades();
+    });
+  }
+}
+
+/** Only shrink a raster for which we have an exact area filter. The short
+ * side is invariant under rotation. Other sources reuse the full-size copy.
+ * @param {CopyNeed} need @param {number} height */
+function previewRatioOf(need, height) {
+  const ratio = Math.min(need.w, need.h) / height;
+  return !need.alpha && !need.scaled && [1.5, 2, 3, 4].includes(ratio)
+    && need.w % (2 * ratio) === 0 && need.h % (2 * ratio) === 0 ? ratio : 0;
+}
+
+// Adjacent cuts and different looks share a bounded probe, keyed by file
+// revision. Never share these mutable decoder trials with master exports.
+/** @type {Map<string, Promise<CopyNeed | null>>} */
+const previewProbes = new Map();
+
 /**
  * For a preview: `file`'s copy graded by `luts` and steadied as `steady` says (null: not) in `root`'s cache, of the
  * part `time` plays ([in, out] source seconds; none: all of it), its key and the source second it starts at (`from`)
@@ -1465,17 +1559,54 @@ const gradeFailed = new Set();
  * can be told; null when it can't be made.
  * @param {string} file @param {string[]} luts @param {string} root @param {readonly number[] | null} [time]
  * @param {import('./stabilize.mjs').Steady | null} [steady]
+ * @param {number} [height] Proxy short side in pixels. Zero keeps the full resolution.
  * @returns {{ key: string, from: number } | { making: true, progress?: number } | null}
  */
-export function gradeSoon(file, luts, root, time = null, steady = null) {
+export function gradeSoon(file, luts, root, time = null, steady = null, height = 0) {
   const range = gradeRange(time);
-  const key = gradeKey(file, luts, false, range, steady);
-  if (!key) return null;
+  const grade = { file, luts, range, steady };
+  const source = gradeIdentity(grade, false);
+  if (!source) return null;
+  // A proxy may never be picked up by a render, even a standard export.
+  const proxy = !steady && luts.length && [540, 720, 1080].includes(height)
+    ? hash(Buffer.from(`${source.key}\0preview ${height}`)) : null;
+  const key = proxy && !gradeFailed.has(`${root}\0${proxy}`) ? proxy : source.key;
+  const id = `${root}\0${key}`;
   const made = gradedFile(root, key);
-  if (made) { markUsed(made, () => gradeNote({ file, luts })); return { key, from: range?.from ?? 0 }; }
-  if (gradeFailed.has(`${root}\0${key}`)) return null;
-  if (!grading.has(`${root}\0${key}`)) void gradedCopies([{ file, luts, range, steady }], root, { failed: () => gradeFailed.add(`${root}\0${key}`) });
-  const progress = gradeProgress.get(`${root}\0${key}`);
+  if (made) { markUsed(made, () => gradeNote(grade)); return { key, from: range?.from ?? 0 }; }
+  if (gradeFailed.has(id)) return null;
+  if (!previewJobs.has(id) && !activePreviews.has(id) && !grading.has(id)) {
+    previewJobs.set(id, async () => {
+      // A queued edit may have been superseded while other clips ran.
+      if (gradeIdentity(grade, false)?.key !== source.key) return;
+      /** @type {typeof source & { sourceKey?: string, previewRatio?: number }} */
+      let identity = source;
+      if (key !== source.key) {
+        const ref = file + '\0' + source.revision;
+        let probe = previewProbes.get(ref);
+        if (!probe) {
+          probe = gradeNeed(file, AbortSignal.timeout(20_000));
+          previewProbes.set(ref, probe);
+          if (previewProbes.size > 64) previewProbes.delete(/** @type {string} */ (previewProbes.keys().next().value));
+        }
+        const need = await probe;
+        if (!need && previewProbes.get(ref) === probe) previewProbes.delete(ref);
+        const previewRatio = need && previewRatioOf(need, height);
+        if (previewRatio) identity = { ...source, key, sourceKey: source.key, previewRatio };
+        else gradeFailed.add(id);
+      }
+      const target = root + '\0' + identity.key;
+      if (gradedFile(root, identity.key) || gradeFailed.has(target)) return;
+      const finish = startMediaCopy('grade', !!range);
+      const result = await makeGraded(grade, root, identity, false, key !== source.key ? previewProbes : new Map());
+      const copy = result === 'made' ? gradedFile(root, identity.key) : null;
+      finish?.(result, copy);
+      if (copy) markUsed(copy, () => gradeNote(grade));
+      else if (result !== 'cancelled') gradeFailed.add(target);
+    });
+    drainGrades();
+  }
+  const progress = gradeProgress.get(id);
   return progress == null ? { making: true } : { making: true, progress };
 }
 
