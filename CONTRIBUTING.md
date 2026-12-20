@@ -23,12 +23,13 @@ From the root:
 | `pnpm dev` | Studio from source (packages/openfilm's `dev`), apart from an installed OpenFilm |
 | `pnpm dev:desktop` | the desktop app from source, as "OpenFilm Dev" |
 | `pnpm test` | every package's tests |
+| `pnpm test:quick` | all the quick PR tests, without a browser, FFmpeg or GPU |
 | `pnpm typecheck` | every package's types |
 | `pnpm build` | Studio's editor and the desktop app's window |
 | `pnpm audit:public` | what must not be in a public repository: secrets (gitleaks), home folders, paths out of the repository, prose in another language than English outside the translations, dependencies outside this workspace |
 | `pnpm check:pack` | packs `openfilm` as npm would get it, lists its files and checks them |
 | `pnpm check:local` | local tests, type checks, public audit, Git history scan and package checks (requires gitleaks) |
-| `pnpm pr` | open a pull request using GitHub CLI and select the other desktop system for CI |
+| `pnpm pr` | open a pull request using GitHub CLI |
 | `pnpm changeset` | adds a changeset to your pull request (below, Releases) |
 
 `pnpm --filter <package> <script>` runs one package's script; the packages are `openfilm`, `@openfilm/shared` and
@@ -130,6 +131,9 @@ packages it changes (`openfilm`, `@openfilm/desktop`, `@openfilm/shared`) and ho
 for something new; `major` only by agreement), and write a line for the changelog, as a user would read it. Commit the
 file it writes in `.changeset/`. A change to tests, docs or CI alone needs none (`pnpm changeset --empty` says so).
 Each line in the changelog links its pull request and thanks its author.
+
+Before a release, run the full Windows and macOS suites from **Actions → ci**. Check Metal, CUDA and WebGPU
+on machines with the corresponding hardware. Hosted runners may lack the required devices.
 
 All the packages share one version, and a maintainer releases it from their own computer:
 
@@ -244,7 +248,7 @@ plugin that brings a service, in the order of their manifests. [plugins/groq/](p
 from. Its pull request comes with:
 
 - **Tests against a fake service** on 127.0.0.1, beside its code, as `groq.test.mjs` does: what is sent, what lands in
-  the project, and what the person is told when it fails. CI runs them with no key.
+  the project, and what the person is told when it fails. The full suite runs them with no key.
 - **What the real service did**, in the description: the commands you ran with your own key, what they printed, and
   a sample of what it made (an audio file, a picture). **Never a key**: not in the code, the tests, the description
   or a screenshot. We do not ask for one.
@@ -267,13 +271,19 @@ changes what people see, show it before and after, in screenshots or a recording
 and `pnpm audit:public` locally. Use `pnpm check:local` for the full set including the package and Git history.
 
 After pushing your branch, run `pnpm pr --title "…" --body "…"` with GitHub CLI signed in. Add `--draft` for work
-in progress or `--base <branch>` for a stacked PR. On macOS this selects Windows tests. On Windows (including WSL)
-it checks **Developed on Windows** in the PR description to select macOS tests. When opening a PR on GitHub,
-check that box yourself if you use Windows. PRs without the marker default to Windows tests.
+in progress or `--base <branch>` for a stacked PR.
 
-CI runs on opening, reopening, marking ready or pushing to a ready PR. It skips drafts and documentation-only
-changes. If you switch computers, update the checkbox before pushing. To test a branch on demand, run **ci** in
-Actions and choose Windows or macOS. The **agents** compatibility check is also manual. Merging into `main`
+For a ready PR, **ci** runs one Linux job on opening, reopening, marking ready or pushing a new commit. It skips
+drafts and documentation-only changes. The job runs `pnpm typecheck`, quick tests and `pnpm build` (Studio and the
+desktop shell). GitHub runs CodeQL separately.
+
+To reproduce the test selection locally, run `pnpm test:quick "$(git merge-base origin/main HEAD)"` after fetching
+the base branch. Shared tests and plugin manifest checks always run. [The test selector](scripts/ci-quick.mjs)
+adds groups for the modules changed by the whole PR. Shared code, package manifests, CI and unrecognized paths
+run all quick groups. Run `pnpm test` locally for full coverage.
+
+Use **Actions → ci → Run workflow** and choose Windows or macOS for the full suite, including browser, media and
+rendering tests. The **agents** compatibility check and **desktop** packaging are also manual. Merging into `main`
 requires a PR and resolved conversations. Cloud tests are advisory.
 
 A maintainer reviews every pull request, and may ask for changes. It is squash-merged, so its title becomes the
