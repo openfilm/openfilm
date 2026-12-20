@@ -113,6 +113,18 @@ test('balance errors are recognized across adapter and ACP error formats', () =>
   }
 });
 
+test('structured ACP errors keep quota codes and distinguish plan restrictions from an empty balance', () => {
+  const provider = { id: 'openai', baseUrl: 'https://api.openai.com/v1' };
+  const failure = (data) => outOfBalance(provider, { message: 'Internal error', data });
+  assert.equal(failure({ error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } })?.code, 'balance');
+  assert.equal(failure({ code: 'request_over_budget' })?.code, 'balance');
+  assert.equal(failure({ error: { type: 'request_over_budget' } })?.code, 'balance');
+  assert.equal(failure({ message: '402: Request denied', code: 'paid_plan_required' }), null);
+  assert.equal(failure({ error: { type: 'subscription_required', message: '402 Payment Required' } }), null);
+  assert.equal(failure({ message: '503: Gateway error', error: { code: 'request_over_budget' } }), null);
+  assert.equal(failure({ metadata: { code: 'request_over_budget' } }), null);
+});
+
 test('plan restrictions and unrelated errors do not count as balance errors', () => {
   const provider = { id: 'openfilm', baseUrl: 'https://openfilm.dev/v1/agent' };
   for (const message of [

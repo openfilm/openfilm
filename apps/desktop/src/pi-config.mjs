@@ -318,18 +318,11 @@ const NO_BALANCE = /payment required|insufficient_quota|insufficient[ _]balance|
 
 /** Extract candidate error strings from a thrown Error, plain string, or ACP JSON-RPC error payload. */
 function errorTexts(error) {
-  if (typeof error === 'string') {
-    const text = error.replace(/^Internal error:\s*/i, '').trim();
-    return text ? [text] : [];
-  }
   const e = /** @type {any} */ (error);
-  const raw = [
-    e?.message,
-    typeof e?.data === 'string' ? e.data : null,
-    typeof e?.data?.message === 'string' ? e.data.message : null,
-    typeof e?.data?.details === 'string' ? e.data.details : null,
-    typeof e?.data?.error?.message === 'string' ? e.data.error.message : null,
-  ];
+  // Keep error codes separate from the message. ACP can carry them in data.error
+  // even when the message only says "Internal error". Ignore unrelated metadata.
+  const raw = [error, e?.data, e?.data?.details, e?.error, e?.data?.error].flatMap((part) =>
+    typeof part === 'string' ? [part] : [part?.message, part?.code, part?.type]);
   return raw
     .filter((s) => typeof s === 'string')
     .map((s) => s.replace(/^Internal error:\s*/i, '').trim())
@@ -341,6 +334,7 @@ const isOverBudgetObject = (/** @type {any} */ obj) => Boolean(obj && typeof obj
 
 /** True when `text` embeds a JSON error object whose own `code` or `type` is `request_over_budget`. */
 function isOverBudgetJson(text) {
+  if (!text.includes('request_over_budget')) return false;
   const end = text.lastIndexOf('}');
   if (end < 0) return false;
   for (let start = text.indexOf('{'); start >= 0 && start < end; start = text.indexOf('{', start + 1)) {
@@ -361,7 +355,7 @@ function isOverBudgetJson(text) {
 export function isBalanceError(error) {
   const texts = errorTexts(error);
   if (!texts.length || texts.some((t) => PAID_PLAN.test(t) || RETRYABLE_HTTP.test(t) || isModelConnectionError(t))) return false;
-  return texts.some((t) => STATUS_402.test(t) || NO_BALANCE.test(t) || isOverBudgetJson(t));
+  return texts.some((t) => STATUS_402.test(t) || NO_BALANCE.test(t) || t === 'request_over_budget' || isOverBudgetJson(t));
 }
 
 /**
