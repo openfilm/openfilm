@@ -33,6 +33,7 @@ import { mkdirSync, readFileSync, writeFile, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TILE_ICON, bookmarkIcon, bookmarkable, downloadName, iconSize, manifestIcons, pageIcons, withBookmarkIcon, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
 import { BROWSER_WORDS } from './i18n/browser.mjs';
+import { installedBrowsers, launchProfile, profileAddress } from './profile-browser.mjs';
 
 export const PARTITION = 'persist:openfilm-browser';
 /** the most tabs a project has */
@@ -206,6 +207,7 @@ export function createBrowser(o) {
     try { mkdirSync(dir, { recursive: true }); writeFileSync(bookmarksFile, `${JSON.stringify(bookmarks, null, 1)}\n`); } catch (error) { log(`browser: bookmarks not kept (${error instanceof Error ? error.message : error})\n`); }
   };
   const words = () => BROWSER_WORDS[/** @type {keyof typeof BROWSER_WORDS} */ (o.language())] ?? BROWSER_WORDS.en;
+  const browsers = installedBrowsers();
 
   /** @type {Map<string, Project>} */
   const projects = new Map();
@@ -659,6 +661,31 @@ export function createBrowser(o) {
   }
 
   const api = {
+    /** Only the user in an OS menu can send a public page to a browser profile.
+     * Neither the renderer nor the agent API chooses the executable or passes a URL.
+     * @param {string} projectId @param {string|null} id @param {unknown} destination */
+    openWith(projectId, id, destination) {
+      const win = windowOf(projectId);
+      if (!win || win.isDestroyed() || !shownSomewhere(projectId)) return false;
+      const tab = tabOf(projectId, null);
+      const address = destination === 'google' ? 'https://www.google.com/'
+        : destination === 'youtube' ? 'https://www.youtube.com/'
+        : destination === 'page' && tab && id === tab.id && !tab.typed && !tab.failed && !tab.crashed && !tab.view.webContents.isDestroyed()
+          ? profileAddress(tab.view.webContents.getURL()) : null;
+      if (!address) return false;
+      const w = words();
+      const failed = () => dialog.showErrorBox(w.browserFailed, new URL(address).host);
+      Menu.buildFromTemplate([
+        { label: new URL(address).host.replaceAll('&', '&&'), enabled: false },
+        { type: 'separator' },
+        ...browsers.map((browser) => ({
+          label: browser.name,
+          click: () => { void launchProfile(browser, address).catch(failed); },
+        })),
+        { label: w.defaultBrowser, click: () => { void shell.openExternal(address).catch(failed); } },
+      ]).popup({ window: win });
+      return true;
+    },
     /** A project's tabs as its page draws them. Every word of it is the app's own reading of the tab. */
     state(/** @type {string} */ projectId) {
       const p = projects.get(projectId);
@@ -677,6 +704,7 @@ export function createBrowser(o) {
             /* the page it shows may be bookmarked (a web page's), and is */
             bookmarkable: !tab.failed && bookmarkable(at), bookmarked: bookmarks.some((b) => b.url === at),
             address: shownAddress(address),
+            canOpenWith: !gone && !tab.failed && !tab.crashed && !tab.typed && !!profileAddress(page.getURL()),
             /* an address refused has no host to show: what was asked for, as text */
             failed: tab.failed ? { code: tab.failed.code, text: tab.failed.text, address: shownAddress(tab.failed.address).text || tab.failed.address.slice(0, 300) } : null,
             back: !gone && page.navigationHistory.canGoBack(), forward: !gone && page.navigationHistory.canGoForward(),

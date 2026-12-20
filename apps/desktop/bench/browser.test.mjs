@@ -45,7 +45,8 @@ const securePort = secure.address().port;
 
 const { PATH } = await loginShellEnvironment();
 const app = await electron.launch({
-  executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
+  // Resolve the test server locally even on systems using a proxy. This only applies to this isolated bench.
+  executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
   env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
 });
 const until = async (what, find, ms = 15_000) => {
@@ -62,8 +63,16 @@ const check = (name) => { passed.push(name); console.log(`✔ ${name}`); };
 try {
   await until('the window', () => app.context().pages().find((p) => p.url().startsWith('http://127.0.0.1:')));
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
-  assert.equal((await fetch(`${run.origin}/api/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ path: film, fallback: 0 }) })).status, 200);
-  const studio = await until('the project', () => app.context().pages().find((p) => p.url().includes('/projects/')));
+  // The shell can be visible before it subscribes to project-open events.
+  let askedAt = 0;
+  const studio = await until('the project', async () => {
+    const found = app.context().pages().find((p) => p.url().includes('/projects/'));
+    if (!found && Date.now() - askedAt > 2500) {
+      askedAt = Date.now();
+      assert.equal((await fetch(`${run.origin}/api/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ path: film, fallback: 0 }) })).status, 200);
+    }
+    return found;
+  }, 40_000);
   await studio.waitForSelector('[data-prompt-editor]');
   const errors = [];
   studio.on('pageerror', (error) => errors.push(error.message));
@@ -94,12 +103,36 @@ try {
   const go = async (text) => { await field.fill(text); await field.press('Enter'); };
   const webPage = (part) => until(`a page at ${part}`, () => app.context().pages().find((p) => p.url().includes(part)));
 
+  // Inspect the actual native menu and exercise its default-browser action without opening a personal profile.
+  await app.evaluate(({ Menu, shell }) => {
+    const popup = Menu.prototype.popup, open = shell.openExternal;
+    globalThis.externalPages = [];
+    shell.openExternal = async (url) => { globalThis.externalPages.push(url); };
+    Menu.prototype.popup = function () {
+      globalThis.profileChoices = this.items.map((item) => item.label);
+      this.items.at(-1).click();
+    };
+    globalThis.restoreBrowser = () => { Menu.prototype.popup = popup; shell.openExternal = open; };
+  });
+  const external = async (selector, url) => {
+    await bench.locator(selector).click({ timeout: 5000 });
+    const actual = await until('browser menu', () => app.evaluate(() => globalThis.externalPages.shift()), 5000);
+    assert.equal(actual, url);
+    assert.equal(await app.evaluate(() => globalThis.profileChoices[0]), new URL(url).host);
+  };
+  await external('[data-site="google"]', 'https://www.google.com/');
+  await external('[data-site="youtube"]', 'https://www.youtube.com/');
+
   /* ── a page of the web ── */
   await go(`http://web.test:${port}/`);
   const web = await webPage(`web.test:${port}`);
   await until('the page to settle', async () => (await tab())?.loading === false);
+  assert.equal(await web.locator('h1').textContent({ timeout: 3000 }), 'Hello');
   assert.deepEqual((await tab()).address, { text: `http://web.test:${port}/`, host: 'web.test', state: 'insecure' });
   assert.equal(await field.inputValue(), `http://web.test:${port}/`);
+  await external('[data-site="page"]', `http://web.test:${port}/`);
+  await app.evaluate(() => globalThis.restoreBrowser());
+  check('Google, YouTube and the active page reach the native browser chooser with the expected URL');
   check('the address shown is the tab\'s own, and an unencrypted page of the web is said to be not secure');
 
   assert.deepEqual(await web.evaluate(() => [typeof globalThis.openfilmNative, typeof globalThis.require, typeof globalThis.process, typeof globalThis.openfilmHost]), ['undefined', 'undefined', 'undefined', 'undefined']);

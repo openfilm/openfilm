@@ -204,6 +204,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     onFocusAddress: on('desktop:browser:focus-address'),
     open: (text) => ipcRenderer.invoke('desktop:browser:open', { text: typeof text === 'string' ? text : null }),
     go: (id, text) => ipcRenderer.invoke('desktop:browser:go', { id, text: String(text) }),
+    openWith: (id, destination) => ipcRenderer.invoke('desktop:browser:open-with', { id, destination }),
     close: (id) => ipcRenderer.invoke('desktop:browser:close', { id }),
     select: (id) => ipcRenderer.invoke('desktop:browser:select', { id }),
     back: (id) => ipcRenderer.invoke('desktop:browser:back', { id }),
