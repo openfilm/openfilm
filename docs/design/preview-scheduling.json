@@ -1,0 +1,275 @@
+{
+  "project": {
+    "canvas": [
+      2160,
+      3840
+    ],
+    "tracks": 6,
+    "sourceFiles": 15,
+    "proxy": [
+      720,
+      1280
+    ],
+    "seconds": 34.516
+  },
+  "dragMs": [
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 119,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2206,
+      "gap95": 36.9,
+      "latency95": 24.3
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 117,
+      "missing": 0,
+      "overlap": 8,
+      "elapsed": 2164,
+      "gap95": 21.2,
+      "latency95": 8.9
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 117,
+      "missing": 0,
+      "overlap": 7,
+      "elapsed": 2170,
+      "gap95": 22.7,
+      "latency95": 9.7
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 114,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2161,
+      "gap95": 38.6,
+      "latency95": 28.8
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 116,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2166,
+      "gap95": 38.5,
+      "latency95": 27.3
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 120,
+      "missing": 0,
+      "overlap": 3,
+      "elapsed": 2187,
+      "gap95": 22.4,
+      "latency95": 8.5
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 118,
+      "missing": 0,
+      "overlap": 5,
+      "elapsed": 2188,
+      "gap95": 22.1,
+      "latency95": 8.1
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 120,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2187,
+      "gap95": 37.4,
+      "latency95": 22.8
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 116,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2163,
+      "gap95": 38.7,
+      "latency95": 27.2
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 118,
+      "missing": 0,
+      "overlap": 6,
+      "elapsed": 2173,
+      "gap95": 22.3,
+      "latency95": 10.1
+    }
+  ],
+  "renderCheck": {
+    "ms": 28005,
+    "frames": 1035,
+    "encoder": "h264_nvenc",
+    "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b"
+  },
+  "webgpuHeldFrameMs": {
+    "size": [
+      3840,
+      2160
+    ],
+    "frames": 12,
+    "overlayCount": 2,
+    "reference": [
+      483,
+      456,
+      489
+    ],
+    "current": [
+      160,
+      168,
+      158
+    ]
+  },
+  "webView": {
+    "tabs": 12,
+    "updatesPerBurst": 100,
+    "bursts": 7,
+    "reference": {
+      "drawCalls": 700,
+      "workMedianMs": 1.4,
+      "titleKeptFocus": false
+    },
+    "current": {
+      "drawCalls": 7,
+      "workMedianMs": 0.1,
+      "titleKeptFocus": true
+    }
+  },
+  "indexSyntheticMedianMs": [
+    {
+      "samples": 1024,
+      "reference": 0.0344,
+      "current": 0.0165
+    },
+    {
+      "samples": 30000,
+      "reference": 1.3607,
+      "current": 0.2268
+    },
+    {
+      "samples": 120000,
+      "reference": 6.6541,
+      "current": 1.0895
+    }
+  ],
+  "confirmationMs": [
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 117,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2171,
+      "gap95": 39.1,
+      "latency95": 24.8
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 118,
+      "missing": 0,
+      "overlap": 7,
+      "elapsed": 2173,
+      "gap95": 22.6,
+      "latency95": 13.3
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 116,
+      "missing": 0,
+      "overlap": 7,
+      "elapsed": 2166,
+      "gap95": 23.6,
+      "latency95": 9.9
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 116,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2158,
+      "gap95": 37.1,
+      "latency95": 26.4
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 116,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2158,
+      "gap95": 37.6,
+      "latency95": 27.1
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 117,
+      "missing": 0,
+      "overlap": 8,
+      "elapsed": 2157,
+      "gap95": 22.7,
+      "latency95": 12.4
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 118,
+      "missing": 0,
+      "overlap": 5,
+      "elapsed": 2187,
+      "gap95": 21.4,
+      "latency95": 10.2
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 118,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2183,
+      "gap95": 40.4,
+      "latency95": 25.9
+    },
+    {
+      "name": "serial",
+      "input": 120,
+      "drawn": 115,
+      "missing": 0,
+      "overlap": 0,
+      "elapsed": 2160,
+      "gap95": 37.5,
+      "latency95": 27.5
+    },
+    {
+      "name": "ahead",
+      "input": 120,
+      "drawn": 119,
+      "missing": 0,
+      "overlap": 4,
+      "elapsed": 2185,
+      "gap95": 23.7,
+      "latency95": 9.8
+    }
+  ]
+}

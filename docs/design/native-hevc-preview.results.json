@@ -1,0 +1,1596 @@
+{
+  "date": "2026-12-21",
+  "host": {
+    "platform": "Windows x64",
+    "cpu": "AMD Ryzen 9 9900X",
+    "ramBytes": 33447247872,
+    "gpu": "NVIDIA GeForce RTX 5060 Ti 8GB",
+    "driver": "621.47",
+    "renderer": "ANGLE D3D11",
+    "node": "v24.14.1"
+  },
+  "sources": [
+    {
+      "id": "cam01",
+      "seconds": 7.131667
+    },
+    {
+      "id": "cam02",
+      "seconds": 6.198333
+    },
+    {
+      "id": "cam03",
+      "seconds": 5.531667
+    },
+    {
+      "id": "cam04",
+      "seconds": 5.465
+    },
+    {
+      "id": "cam05",
+      "seconds": 5.4
+    },
+    {
+      "id": "cam06",
+      "seconds": 4.731667
+    }
+  ],
+  "projectSHA256": "f1d507ff3e718eebabe4110c753adb2d523265c5d0c7424fa44c35ebf563deba",
+  "codeSHA256": {
+    "lib/timeline.mjs": "b7a7845329308a2ef979329b1287d7877d0cd57101e0fc20904a0a1a90a84043",
+    "lib/host.mjs": "486f848bacac5f531df8df204f993c61bd6ba26cc681378d6c5aa1c8ee14fd62",
+    "lib/hevc-preview.mjs": "fe819b00189a3b48014e6bc8a3640f1f7c4334dc0d76ffd8da99db5042984d03",
+    "lib/hevc-preview-index.mjs": "fb0deac73132add198d97953d2e3fa66c9ededa0e29832cd1badf737edca0bcd",
+    "lib/hevc-preview-packets.mjs": "75ff045526c8a3d3c3a0f93a8dfc6ea13715a22a2be9d1be3998675ca3fec98f",
+    "lib/video-effects.mjs": "3744486657baffb0bfab8ea5da55d46848c705e58d42cfe7dc9620666d3058c0",
+    "server/bridge.js": "9dc49f74787c15d5ab5861cbd4e2605f1c6ef1dab66574b4e269153fda5e1290",
+    "server/stage.js": "ad3b19e3ce86f20c2b87a2846a1335fb84e6164a8afca415a71e3595e72876f5",
+    "src/player/Preview.tsx": "200852729d2704645fc674507e0c0bdd1dc61312b0da2bd482958fd43694a1a8",
+    "scripts/bench-six-hdr.mjs": "ecb1c5dce4ca130e8b0e280c2a2ee2808b083b7b3eb317eae278ac73c0a1f111"
+  },
+  "units": "Milliseconds or counts. P50 and P95 are nearest ranks per run. Play presented = mean distinct callback timestamps per track. Counts in hardware4K are cumulative player observations.",
+  "before": {
+    "medians": {
+      "playP95": 33.9,
+      "playTimeP95": 76.33,
+      "playMissing": 12,
+      "playDropped": 24,
+      "playDecoded": 828,
+      "playPresented": 117,
+      "playFirst": 444,
+      "dragInputs": 180,
+      "dragCompleted": 13,
+      "dragElapsed": 3138,
+      "dragP50": 313.9,
+      "dragP95": 374.9,
+      "seekElapsed": 5159,
+      "seekP50": 244.5,
+      "seekP95": 402.2,
+      "seekCommitP95": 0.2
+    },
+    "verifiedIncludingInitial": {
+      "checked": 1002,
+      "wrongPts": 0,
+      "invalidHdr": 0,
+      "unavailable": 0
+    }
+  },
+  "after": {
+    "medians": {
+      "playP95": 34.1,
+      "playTimeP95": 53.9,
+      "playMissing": 0,
+      "playDropped": 18,
+      "playDecoded": 833,
+      "playPresented": 118,
+      "playFirst": 440,
+      "dragInputs": 180,
+      "dragCompleted": 31,
+      "dragElapsed": 3089,
+      "dragP50": 113.4,
+      "dragP95": 187.5,
+      "seekElapsed": 2038,
+      "seekP50": 99,
+      "seekP95": 168.6,
+      "seekCommitP95": 0.5
+    },
+    "verifiedIncludingInitial": {
+      "checked": 1320,
+      "wrongPts": 0,
+      "invalidHdr": 0,
+      "unavailable": 0
+    }
+  },
+  "runs": [
+    {
+      "label": "old1",
+      "timelineSha": "3e93dbe29bdd331fd9e5c528ef37fd0b5205835af8959fd11e0c8140f60fc619",
+      "browser": "156.0.8078.4",
+      "baseline": true,
+      "play": {
+        "firstMs": 416,
+        "elapsedMs": 4638,
+        "draws": 233,
+        "submitted": 233,
+        "overlap": 0,
+        "completed": 233,
+        "active": 231,
+        "missing": 12,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 0.2,
+          "p95": 0.3,
+          "max": 1.4
+        },
+        "drawMs": 46,
+        "intervals": {
+          "p50": 16.9,
+          "p95": 33.6,
+          "max": 50.2
+        },
+        "commitLatency": null,
+        "commits": 0,
+        "decoded": 828,
+        "dropped": 24,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "presented": [
+          126,
+          123,
+          123,
+          123,
+          123,
+          123
+        ],
+        "clockErrorMs": {
+          "p50": 22.73,
+          "p95": 88.67,
+          "max": 122.9
+        },
+        "final": {
+          "checked": 6,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "drag60": {
+        "firstMs": 230,
+        "elapsedMs": 3125,
+        "draws": 13,
+        "submitted": 180,
+        "overlap": 178,
+        "completed": 13,
+        "active": 13,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 288.5,
+          "p95": 363,
+          "max": 363
+        },
+        "drawMs": 3211,
+        "intervals": {
+          "p50": 280.4,
+          "p95": 354.2,
+          "max": 354.2
+        },
+        "commitLatency": {
+          "p50": 0.2,
+          "p95": 0.2,
+          "max": 0.2
+        },
+        "commits": 1,
+        "decoded": 1476,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 78,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 12,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "seek": {
+        "firstMs": 181,
+        "elapsedMs": 5170,
+        "draws": 20,
+        "submitted": 20,
+        "overlap": 0,
+        "completed": 20,
+        "active": 20,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 243.7,
+          "p95": 402.6,
+          "max": 403.7
+        },
+        "drawMs": 5166,
+        "intervals": {
+          "p50": 243.8,
+          "p95": 402.7,
+          "max": 403.8
+        },
+        "commitLatency": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "max": 0.3
+        },
+        "commits": 20,
+        "decoded": 2556,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 120,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 126,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      }
+    },
+    {
+      "label": "new1",
+      "timelineSha": "b7a7845329308a2ef979329b1287d7877d0cd57101e0fc20904a0a1a90a84043",
+      "browser": "156.0.8078.4",
+      "baseline": false,
+      "play": {
+        "firstMs": 440,
+        "elapsedMs": 4617,
+        "draws": 190,
+        "submitted": 190,
+        "overlap": 0,
+        "completed": 190,
+        "active": 190,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 0.2,
+          "p95": 0.3,
+          "max": 1.6
+        },
+        "drawMs": 42,
+        "intervals": {
+          "p50": 17.5,
+          "p95": 34.2,
+          "max": 50.4
+        },
+        "commitLatency": null,
+        "commits": 0,
+        "decoded": 833,
+        "dropped": 12,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "presented": [
+          118,
+          117,
+          117,
+          113,
+          130,
+          113
+        ],
+        "clockErrorMs": {
+          "p50": 17,
+          "p95": 50.23,
+          "max": 83.53
+        },
+        "final": {
+          "checked": 6,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "drag60": {
+        "firstMs": 230,
+        "elapsedMs": 3089,
+        "draws": 31,
+        "submitted": 180,
+        "overlap": 178,
+        "completed": 31,
+        "active": 31,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 186,
+        "latency": {
+          "p50": 104.8,
+          "p95": 187.5,
+          "max": 196.2
+        },
+        "drawMs": 3224,
+        "intervals": {
+          "p50": 99.2,
+          "p95": 178.6,
+          "max": 192.1
+        },
+        "commitLatency": {
+          "p50": 0.3,
+          "p95": 0.3,
+          "max": 0.3
+        },
+        "commits": 1,
+        "decoded": 174,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 186,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 12,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 11,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "seek": {
+        "firstMs": 195,
+        "elapsedMs": 2150,
+        "draws": 20,
+        "submitted": 20,
+        "overlap": 0,
+        "completed": 20,
+        "active": 20,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 240,
+        "latency": {
+          "p50": 99,
+          "p95": 174.8,
+          "max": 176.8
+        },
+        "drawMs": 2141,
+        "intervals": {
+          "p50": 99.5,
+          "p95": 174.8,
+          "max": 177.2
+        },
+        "commitLatency": {
+          "p50": 0.3,
+          "p95": 0.6,
+          "max": 0.6
+        },
+        "commits": 20,
+        "decoded": 114,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 120,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 126,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 12,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      }
+    },
+    {
+      "label": "new2",
+      "timelineSha": "b7a7845329308a2ef979329b1287d7877d0cd57101e0fc20904a0a1a90a84043",
+      "browser": "156.0.8078.4",
+      "baseline": false,
+      "play": {
+        "firstMs": 445,
+        "elapsedMs": 4621,
+        "draws": 183,
+        "submitted": 183,
+        "overlap": 0,
+        "completed": 183,
+        "active": 183,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 0.2,
+          "p95": 0.3,
+          "max": 1.4
+        },
+        "drawMs": 37,
+        "intervals": {
+          "p50": 17.6,
+          "p95": 34.1,
+          "max": 176.4
+        },
+        "commitLatency": null,
+        "commits": 0,
+        "decoded": 833,
+        "dropped": 48,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "presented": [
+          120,
+          116,
+          116,
+          116,
+          128,
+          116
+        ],
+        "clockErrorMs": {
+          "p50": 20.5,
+          "p95": 70.57,
+          "max": 153.7
+        },
+        "final": {
+          "checked": 6,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "drag60": {
+        "firstMs": 267,
+        "elapsedMs": 3082,
+        "draws": 31,
+        "submitted": 180,
+        "overlap": 178,
+        "completed": 31,
+        "active": 31,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 186,
+        "latency": {
+          "p50": 113.4,
+          "p95": 169.8,
+          "max": 182.1
+        },
+        "drawMs": 3378,
+        "intervals": {
+          "p50": 99.5,
+          "p95": 163.6,
+          "max": 168.1
+        },
+        "commitLatency": {
+          "p50": 0.3,
+          "p95": 0.3,
+          "max": 0.3
+        },
+        "commits": 1,
+        "decoded": 174,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 186,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 12,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 11,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "seek": {
+        "firstMs": 204,
+        "elapsedMs": 2038,
+        "draws": 20,
+        "submitted": 20,
+        "overlap": 0,
+        "completed": 20,
+        "active": 20,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 240,
+        "latency": {
+          "p50": 100.1,
+          "p95": 152.2,
+          "max": 154.9
+        },
+        "drawMs": 2030,
+        "intervals": {
+          "p50": 100.5,
+          "p95": 152.2,
+          "max": 155.2
+        },
+        "commitLatency": {
+          "p50": 0.4,
+          "p95": 0.4,
+          "max": 0.5
+        },
+        "commits": 20,
+        "decoded": 114,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 120,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 126,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 11,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      }
+    },
+    {
+      "label": "old2",
+      "timelineSha": "3e93dbe29bdd331fd9e5c528ef37fd0b5205835af8959fd11e0c8140f60fc619",
+      "browser": "156.0.8078.4",
+      "baseline": true,
+      "play": {
+        "firstMs": 444,
+        "elapsedMs": 4802,
+        "draws": 144,
+        "submitted": 144,
+        "overlap": 0,
+        "completed": 144,
+        "active": 142,
+        "missing": 11,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 0.2,
+          "p95": 0.4,
+          "max": 1.3
+        },
+        "drawMs": 36,
+        "intervals": {
+          "p50": 33.2,
+          "p95": 34.3,
+          "max": 49.6
+        },
+        "commitLatency": null,
+        "commits": 0,
+        "decoded": 827,
+        "dropped": 10,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "presented": [
+          107,
+          101,
+          101,
+          101,
+          102,
+          101
+        ],
+        "clockErrorMs": {
+          "p50": 28.7,
+          "p95": 62.53,
+          "max": 64.67
+        },
+        "final": {
+          "checked": 6,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "drag60": {
+        "firstMs": 191,
+        "elapsedMs": 3138,
+        "draws": 12,
+        "submitted": 180,
+        "overlap": 178,
+        "completed": 12,
+        "active": 12,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 328.5,
+          "p95": 376.9,
+          "max": 376.9
+        },
+        "drawMs": 3234,
+        "intervals": {
+          "p50": 324.7,
+          "p95": 364.9,
+          "max": 364.9
+        },
+        "commitLatency": {
+          "p50": 0.2,
+          "p95": 0.2,
+          "max": 0.2
+        },
+        "commits": 1,
+        "decoded": 1584,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 72,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 12,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "seek": {
+        "firstMs": 162,
+        "elapsedMs": 5149,
+        "draws": 20,
+        "submitted": 20,
+        "overlap": 0,
+        "completed": 20,
+        "active": 20,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 244.5,
+          "p95": 402.2,
+          "max": 402.5
+        },
+        "drawMs": 5146,
+        "intervals": {
+          "p50": 244.8,
+          "p95": 402.3,
+          "max": 402.6
+        },
+        "commitLatency": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "max": 0.3
+        },
+        "commits": 20,
+        "decoded": 2556,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 120,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 126,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      }
+    },
+    {
+      "label": "old3",
+      "timelineSha": "3e93dbe29bdd331fd9e5c528ef37fd0b5205835af8959fd11e0c8140f60fc619",
+      "browser": "156.0.8078.4",
+      "baseline": true,
+      "play": {
+        "firstMs": 444,
+        "elapsedMs": 4767,
+        "draws": 223,
+        "submitted": 223,
+        "overlap": 0,
+        "completed": 223,
+        "active": 221,
+        "missing": 12,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 0.2,
+          "p95": 0.3,
+          "max": 1.7
+        },
+        "drawMs": 43,
+        "intervals": {
+          "p50": 17,
+          "p95": 33.9,
+          "max": 49.4
+        },
+        "commitLatency": null,
+        "commits": 0,
+        "decoded": 829,
+        "dropped": 48,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "presented": [
+          122,
+          121,
+          116,
+          114,
+          114,
+          115
+        ],
+        "clockErrorMs": {
+          "p50": 26.53,
+          "p95": 76.33,
+          "max": 110.77
+        },
+        "final": {
+          "checked": 6,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "drag60": {
+        "firstMs": 156,
+        "elapsedMs": 3138,
+        "draws": 13,
+        "submitted": 180,
+        "overlap": 178,
+        "completed": 13,
+        "active": 13,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 313.9,
+          "p95": 374.9,
+          "max": 374.9
+        },
+        "drawMs": 3256,
+        "intervals": {
+          "p50": 299.6,
+          "p95": 359.9,
+          "max": 359.9
+        },
+        "commitLatency": {
+          "p50": 0.2,
+          "p95": 0.2,
+          "max": 0.2
+        },
+        "commits": 1,
+        "decoded": 1548,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 78,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 12,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "seek": {
+        "firstMs": 171,
+        "elapsedMs": 5159,
+        "draws": 20,
+        "submitted": 20,
+        "overlap": 0,
+        "completed": 20,
+        "active": 20,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 245.3,
+          "p95": 396.4,
+          "max": 398.5
+        },
+        "drawMs": 5154,
+        "intervals": {
+          "p50": 245.5,
+          "p95": 396.7,
+          "max": 398.7
+        },
+        "commitLatency": {
+          "p50": 0.2,
+          "p95": 0.3,
+          "max": 0.3
+        },
+        "commits": 20,
+        "decoded": 2556,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 120,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 126,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      }
+    },
+    {
+      "label": "new3",
+      "timelineSha": "b7a7845329308a2ef979329b1287d7877d0cd57101e0fc20904a0a1a90a84043",
+      "browser": "156.0.8078.4",
+      "baseline": false,
+      "play": {
+        "firstMs": 424,
+        "elapsedMs": 4621,
+        "draws": 189,
+        "submitted": 189,
+        "overlap": 0,
+        "completed": 189,
+        "active": 189,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 0,
+        "latency": {
+          "p50": 0.2,
+          "p95": 0.4,
+          "max": 1.3
+        },
+        "drawMs": 42,
+        "intervals": {
+          "p50": 17.5,
+          "p95": 33.9,
+          "max": 49.9
+        },
+        "commitLatency": null,
+        "commits": 0,
+        "decoded": 833,
+        "dropped": 18,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "presented": [
+          114,
+          115,
+          115,
+          114,
+          115,
+          115
+        ],
+        "clockErrorMs": {
+          "p50": 13.43,
+          "p95": 53.9,
+          "max": 88.03
+        },
+        "final": {
+          "checked": 6,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 6,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "drag60": {
+        "firstMs": 240,
+        "elapsedMs": 3117,
+        "draws": 29,
+        "submitted": 180,
+        "overlap": 177,
+        "completed": 29,
+        "active": 29,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 174,
+        "latency": {
+          "p50": 116.5,
+          "p95": 218.6,
+          "max": 310
+        },
+        "drawMs": 3339,
+        "intervals": {
+          "p50": 100,
+          "p95": 201.5,
+          "max": 326.9
+        },
+        "commitLatency": {
+          "p50": 0.4,
+          "p95": 0.4,
+          "max": 0.4
+        },
+        "commits": 1,
+        "decoded": 156,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 174,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 12,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 12,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      },
+      "seek": {
+        "firstMs": 158,
+        "elapsedMs": 1998,
+        "draws": 20,
+        "submitted": 20,
+        "overlap": 0,
+        "completed": 20,
+        "active": 20,
+        "missing": 0,
+        "late": 0,
+        "rendered": 0,
+        "alternate": 240,
+        "latency": {
+          "p50": 98.8,
+          "p95": 168.6,
+          "max": 172.1
+        },
+        "drawMs": 1990,
+        "intervals": {
+          "p50": 99.1,
+          "p95": 169,
+          "max": 172.5
+        },
+        "commitLatency": {
+          "p50": 0.3,
+          "p95": 0.5,
+          "max": 0.5
+        },
+        "commits": 20,
+        "decoded": 114,
+        "dropped": 0,
+        "nudge": 0.001,
+        "displayHigh": false,
+        "accuracy": {
+          "checked": 120,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "final": {
+          "checked": 126,
+          "wrongPts": 0,
+          "invalidHdr": 0,
+          "unavailable": 0
+        },
+        "failures": [],
+        "originals": 6,
+        "hardware4K": 12,
+        "decoders": [
+          "D3D11VideoDecoder"
+        ]
+      }
+    }
+  ],
+  "immediatePlayback": {
+    "note": "Lower-level handoff probe, one run per point after a scrub, 24 requestAnimationFrame callbacks. No audio output measurement. A/B isolates cuePreviews before the play clock. Holds original picture during the wait.",
+    "units": [
+      "positionSec",
+      "prerollMs",
+      "allPlayersAfterClockStartMs",
+      "incompleteWatchCount",
+      "unavailableOrHiddenCount",
+      "maxCurrentTimeErrorMsAfterHandoff"
+    ],
+    "withoutCue": [
+      [
+        1.42,
+        0,
+        233,
+        9,
+        0,
+        290
+      ],
+      [
+        0.333,
+        0,
+        251,
+        15,
+        0,
+        308
+      ],
+      [
+        2.11,
+        0,
+        424,
+        15,
+        0,
+        484
+      ],
+      [
+        0.86,
+        0,
+        326,
+        20,
+        0,
+        357
+      ]
+    ],
+    "withCue": [
+      [
+        1.42,
+        282,
+        14,
+        0,
+        0,
+        74
+      ],
+      [
+        0.333,
+        185,
+        2,
+        0,
+        0,
+        62
+      ],
+      [
+        2.11,
+        458,
+        9,
+        0,
+        0,
+        70
+      ],
+      [
+        0.86,
+        337,
+        5,
+        0,
+        0,
+        67
+      ]
+    ]
+  },
+  "picture": {
+    "comparison": {
+      "timelineSha": [
+        "3e93dbe29bdd331fd9e5c528ef37fd0b5205835af8959fd11e0c8140f60fc619",
+        "b7a7845329308a2ef979329b1287d7877d0cd57101e0fc20904a0a1a90a84043"
+      ],
+      "frames": [
+        {
+          "action": "scrub",
+          "t": 1.42,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "commit",
+          "t": 1.42,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 3.73,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "commit",
+          "t": 3.73,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.39,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.39,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        }
+      ]
+    },
+    "preCSS": {
+      "comparison": "Sequential vs indexed HEVC decode. GPU Display-P3 float32 external-texture samples, all components and pixels.",
+      "scope": "One camera at a time, before CSS. Does not compare raw P010 bytes or measure display luminance.",
+      "cameras": [
+        {
+          "id": "cam01",
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ],
+          "passed": true,
+          "negativeControl": 6356031,
+          "errors": [],
+          "width": 3840,
+          "height": 2160,
+          "rotation": 90,
+          "codec": "hvc1.2.4.L150.B0",
+          "sampledFrames": [
+            0,
+            1,
+            4,
+            27,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            64,
+            80,
+            104,
+            130,
+            211,
+            212,
+            213
+          ]
+        },
+        {
+          "id": "cam02",
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ],
+          "passed": true,
+          "negativeControl": 6189646,
+          "errors": [],
+          "width": 3840,
+          "height": 2160,
+          "rotation": 90,
+          "codec": "hvc1.2.4.L150.B0",
+          "sampledFrames": [
+            0,
+            1,
+            4,
+            27,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            64,
+            80,
+            104,
+            130,
+            183,
+            184,
+            185
+          ]
+        },
+        {
+          "id": "cam03",
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ],
+          "passed": true,
+          "negativeControl": 6070565,
+          "errors": [],
+          "width": 3840,
+          "height": 2160,
+          "rotation": 90,
+          "codec": "hvc1.2.4.L150.B0",
+          "sampledFrames": [
+            0,
+            1,
+            4,
+            27,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            64,
+            80,
+            104,
+            130,
+            163,
+            164,
+            165
+          ]
+        },
+        {
+          "id": "cam04",
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ],
+          "passed": true,
+          "negativeControl": 6187052,
+          "errors": [],
+          "width": 3840,
+          "height": 2160,
+          "rotation": 90,
+          "codec": "hvc1.2.4.L150.B0",
+          "sampledFrames": [
+            0,
+            1,
+            4,
+            27,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            64,
+            80,
+            104,
+            130,
+            161,
+            162,
+            163
+          ]
+        },
+        {
+          "id": "cam05",
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ],
+          "passed": true,
+          "negativeControl": 6123941,
+          "errors": [],
+          "width": 3840,
+          "height": 2160,
+          "rotation": 90,
+          "codec": "hvc1.2.4.L150.B0",
+          "sampledFrames": [
+            0,
+            1,
+            4,
+            27,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            64,
+            80,
+            104,
+            130,
+            159,
+            160,
+            161
+          ]
+        },
+        {
+          "id": "cam06",
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ],
+          "passed": true,
+          "negativeControl": 6306775,
+          "errors": [],
+          "width": 3840,
+          "height": 2160,
+          "rotation": 90,
+          "codec": "hvc1.2.4.L150.B0",
+          "sampledFrames": [
+            0,
+            1,
+            4,
+            27,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            64,
+            80,
+            104,
+            130,
+            139,
+            140,
+            141
+          ]
+        }
+      ],
+      "summary": {
+        "frames": 102,
+        "pixels": 846028800,
+        "different": 0,
+        "packetsInRange": 1390,
+        "packetsFed": 518,
+        "framesWithExactReferences": 102,
+        "passed": true
+      }
+    }
+  }
+}
