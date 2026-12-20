@@ -1,4 +1,8 @@
 import { BEAUTY_KEYS } from './vision-config.mjs';
+const empty = { w: 1, h: 1, data: new Uint8Array(1) };
+const zeroGlasses = new Float32Array(4), zeroAnchors = new Float32Array(96);
+const controls = [...BEAUTY_KEYS, 'cutout', 'mode', 'edge', 'shrink', 'despill', 'keyTolerance', 'keySoftness', 'texture', 'protectGlasses'];
+const pigments = [['keyColor', 'keyColor', '#00ff00'], ['lipColor', 'lipPigment', '#000000'], ['blushColor', 'blushPigment', '#000000'], ['shadowColor', 'shadowPigment', '#000000']];
 const vertex = `attribute vec2 point; varying vec2 uv; void main(){ gl_Position=vec4(point,0.,1.); uv=vec2((point.x+1.)*.5,(1.-point.y)*.5); }`;
 const fragment = `precision highp float;
 varying vec2 uv;
@@ -44,15 +48,18 @@ vec2 warp(vec2 p){
   return clamp(p,vec2(0.),vec2(1.));
 }
 vec3 chroma(vec3 c){return vec3(luminance(c),c.b-luminance(c),c.r-luminance(c));}
-float rawAlpha(vec2 p){
-  if(mode>2.5&&mode<3.5){vec3 a=chroma(texture2D(source,p).rgb),b=chroma(keyColor);float d=length(a.yz-b.yz);return smoothstep(keyTolerance*.9,keyTolerance*.9+.005+keySoftness*.45,d);}
+float rawAlpha(vec2 p,vec3 rgb){
+  if(mode>2.5&&mode<3.5){vec3 a=chroma(rgb),b=chroma(keyColor);float d=length(a.yz-b.yz);return smoothstep(keyTolerance*.9,keyTolerance*.9+.005+keySoftness*.45,d);}
   float a=texture2D(person,p).r;
   return a;
 }
-void main(){
-  vec2 p=warp(uv);vec4 original=texture2D(source,p);
+vec3 retouch(vec2 p,vec4 original){
+  // Cutout-only frames do not sample face textures. Even when a face is
+  // present, only pixels inside the soft skin mask use the 25-tap blur.
+  if(faceCount<=0.)return original.rgb;
+  float face=texture2D(skin,p).r;
   vec3 sum=vec3(0.);float weight=0.;vec2 stepSize=pixel*(2.+smooth*5.);
-  if(smooth>0.||detail>0.||blemish>0.){
+  if(face>0.&&(smooth>0.||detail>0.||blemish>0.)){
   for(int x=-2;x<=2;x++)for(int y=-2;y<=2;y++){
     vec3 c=texture2D(source,p+vec2(float(x),float(y))*stepSize).rgb;
     vec3 diff=c-original.rgb;float w=exp(-dot(diff,diff)*48.-float(x*x+y*y)*.28);
@@ -60,7 +67,6 @@ void main(){
   }
   }else{sum=original.rgb;weight=1.;}
   vec3 blurred=sum/max(weight,.00001);
-  float face=texture2D(skin,p).r;
   // Reject highly saturated cosmetics and very dark hair inside the face oval.
   float spread=max(original.r,max(original.g,original.b))-min(original.r,min(original.g,original.b));
   float skinWeight=face*smoothstep(.06,.20,luminance(original.rgb))*(1.-smoothstep(.5,.85,spread));
@@ -93,19 +99,27 @@ void main(){
   vec3 blushColor=blushPigment*(luminance(color)/max(.05,luminance(blushPigment)));
   color=mix(color,blushColor,paint.r*blush*.24*skinWeight);
   color=mix(color,color*mix(vec3(1.),shadowPigment,.55),paint.g*shadow*.38*(1.-feat.g));
+  return color;
+}
+void main(){
+  vec2 p=warp(uv);vec4 original=texture2D(source,p);
+  vec3 color=retouch(p,original);
   float alpha=original.a;
   if(cutout>.5){
-    float a=rawAlpha(p),sumA=a,total=1.,lo=a,hi=a;
+    float a=rawAlpha(p,original.rgb),sumA=a,total=1.,lo=a,hi=a;
     vec3 back=vec3(0.);float backWeight=0.;
     for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
       vec2 offset=vec2(float(x),float(y));
       vec2 q=p+offset*maskPixel*(.25+edge*1.75);
-      vec3 c=texture2D(source,q).rgb;vec3 d=c-original.rgb;float b=rawAlpha(q);
+      vec3 c=texture2D(source,q).rgb;vec3 d=c-original.rgb;float b=rawAlpha(q,c);
       float w=exp(-dot(d,d)*55.-float(x*x+y*y)*.35);
       sumA+=b*w;total+=w;lo=min(lo,b);hi=max(hi,b);
-      vec2 outside=p+offset*max(maskPixel*3.,pixel*6.);
-      float ba=rawAlpha(outside),bw=pow(1.-ba,6.);
-      back+=texture2D(source,outside).rgb*bw;backWeight+=bw;
+      if(despill>0.){
+        vec2 outside=p+offset*max(maskPixel*3.,pixel*6.);
+        vec3 bg=texture2D(source,outside).rgb;
+        float ba=rawAlpha(outside,bg),bw=pow(1.-ba,6.);
+        back+=bg*bw;backWeight+=bw;
+      }
     }
     a=mix(a,sumA/total,edge);
     a=mix(a,shrink>0.?lo:hi,abs(shrink));
@@ -153,6 +167,10 @@ export class VisionComposite {
     const point = gl.getAttribLocation(program, 'point');
     gl.enableVertexAttribArray(point);
     gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 0, 0);
+    this.sideLimit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    const uniforms = [...controls, ...pigments.map(([, key]) => key), 'glasses', 'anchors[0]', 'pixel', 'maskPixel', 'faceCount'];
+    this.locations = Object.fromEntries(uniforms.map(name => [name, gl.getUniformLocation(program, name)]));
+    this.values = {};
     this.uploadedMasks = [];
     this.textures = ['source', 'person', 'skin', 'features', 'makeup'].map((name, i) => {
       const t = gl.createTexture();
@@ -165,13 +183,17 @@ export class VisionComposite {
     });
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
-  render(frame, analysis, settings, maxSide = Infinity) {
+  render(frame, analysis, settings, maxSide = Infinity, texture) {
     const gl = this.gl;
     if (gl.isContextLost()) throw new Error('The graphics context was lost. Disable video effects and retry.');
-    const scale = Math.min(1, maxSide / Math.max(frame.width, frame.height)),
-      w = Math.max(1, Math.round(frame.width * scale)),
-      h = Math.max(1, Math.round(frame.height * scale));
-    if (w > gl.getParameter(gl.MAX_TEXTURE_SIZE) || h > gl.getParameter(gl.MAX_TEXTURE_SIZE))
+    // A key-color or edge-slider edit can reuse the bound source, but
+    // another layer (or a new context) may have replaced it meanwhile.
+    if (!frame && (!texture || this.source?.texture !== texture)) return null;
+    const { width, height } = frame ?? this.source;
+    const scale = Math.min(1, maxSide / Math.max(width, height)),
+      w = Math.max(1, Math.round(width * scale)),
+      h = Math.max(1, Math.round(height * scale));
+    if (w > this.sideLimit || h > this.sideLimit)
       throw new Error('This video exceeds the graphics device texture limit.');
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
@@ -179,48 +201,48 @@ export class VisionComposite {
     }
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.program);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures[0]);
-    if (this.sourceSize === `${frame.width}x${frame.height}`) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame);
-    else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); this.sourceSize = `${frame.width}x${frame.height}`; }
+    if (frame && (!texture || this.source?.texture !== texture)) {
+      const reuse = this.source?.width === width && this.source.height === height;
+      this.source = null;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.textures[0]);
+      if (reuse) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+      this.source = { width, height, texture };
+    }
     [analysis.person, analysis.skin, analysis.features, analysis.makeup].forEach((mask, i) => {
-      mask ??= { w: 1, h: 1, data: new Uint8Array([0]) };
-      gl.activeTexture(gl.TEXTURE1 + i);
-      gl.bindTexture(gl.TEXTURE_2D, this.textures[i + 1]);
+      mask ??= empty;
       const previous = this.uploadedMasks[i];
       if (previous?.mask === mask) return;
+      gl.activeTexture(gl.TEXTURE1 + i);
+      gl.bindTexture(gl.TEXTURE_2D, this.textures[i + 1]);
       const format = mask.rgba ? gl.RGBA : gl.LUMINANCE;
       if (previous?.w === mask.w && previous?.h === mask.h && previous?.format === format)
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, mask.w, mask.h, format, gl.UNSIGNED_BYTE, mask.data);
       else gl.texImage2D(gl.TEXTURE_2D, 0, format, mask.w, mask.h, 0, format, gl.UNSIGNED_BYTE, mask.data);
       this.uploadedMasks[i] = { mask, w: mask.w, h: mask.h, format };
     });
-    for (const key of [...BEAUTY_KEYS, 'cutout', 'mode', 'edge', 'shrink', 'despill', 'keyTolerance', 'keySoftness', 'texture', 'protectGlasses'])
-      gl.uniform1f(gl.getUniformLocation(this.program, key), Number(settings[key] ?? 0));
-    gl.uniform4fv(gl.getUniformLocation(this.program, 'glasses'), analysis.glasses ?? new Float32Array(4));
-    gl.uniform1f(gl.getUniformLocation(this.program, 'faceCount'), analysis.faceCount ?? 0);
-    gl.uniform4fv(gl.getUniformLocation(this.program, 'anchors[0]'), analysis.anchors ?? new Float32Array(96));
-    const hex = settings.keyColor ?? '#00ff00';
-    gl.uniform3f(
-      gl.getUniformLocation(this.program, 'keyColor'),
-      parseInt(hex.slice(1, 3), 16) / 255,
-      parseInt(hex.slice(3, 5), 16) / 255,
-      parseInt(hex.slice(5, 7), 16) / 255,
-    );
-    gl.uniform2f(gl.getUniformLocation(this.program, 'pixel'), 1 / frame.width, 1 / frame.height);
-    gl.uniform2f(
-      gl.getUniformLocation(this.program, 'maskPixel'),
-      1 / (analysis.person?.w ?? frame.width),
-      1 / (analysis.person?.h ?? frame.height),
-    );
-    for (const [key, uniform] of [
-      ['lipColor', 'lipPigment'],
-      ['blushColor', 'blushPigment'],
-      ['shadowColor', 'shadowPigment'],
-    ]) {
-      const c = settings[key] ?? '#000000';
+    const { locations, values } = this;
+    for (const key of controls) {
+      const value = Number(settings[key] ?? 0);
+      if (values[key] === value) continue;
+      gl.uniform1f(locations[key], value);
+      values[key] = value;
+    }
+    const count = analysis.faceCount ?? 0;
+    gl.uniform1f(locations.faceCount, count);
+    if (count) {
+      gl.uniform4fv(locations.glasses, analysis.glasses ?? zeroGlasses);
+      gl.uniform4fv(locations['anchors[0]'], analysis.anchors ?? zeroAnchors);
+    }
+    gl.uniform2f(locations.pixel, 1 / width, 1 / height);
+    gl.uniform2f(locations.maskPixel, 1 / (analysis.person?.w ?? width), 1 / (analysis.person?.h ?? height));
+    for (const [key, uniform, fallback] of pigments) {
+      const c = settings[key] ?? fallback;
+      if (values[key] === c) continue;
+      values[key] = c;
       gl.uniform3f(
-        gl.getUniformLocation(this.program, uniform),
+        locations[uniform],
         parseInt(c.slice(1, 3), 16) / 255,
         parseInt(c.slice(3, 5), 16) / 255,
         parseInt(c.slice(5, 7), 16) / 255,

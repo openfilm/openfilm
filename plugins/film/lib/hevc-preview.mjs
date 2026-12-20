@@ -1,0 +1,585 @@
+// Original HEVC -> hardware decoder -> native video track. Keep the film's
+// ordinary player for playback, audio, unsupported effects and exact exports.
+// Only the current presentation surface survives a seek. No pixel readback,
+// rendered proxies, GOP cache or canvas color conversion.
+import { followVideo } from "./video-effects.mjs";
+
+const lanes = new WeakMap();
+const live = new Set();
+const busy = new Set();
+export const seekingNative = () => busy.size > 0;
+const MAX_LANES = 6;
+const MAX_SPAN = 12 * 1024 * 1024;
+let style;
+function check(ok) {
+  if (!ok) throw new Error("HEVC preview surface unavailable");
+}
+
+export function packetFor(index, time) {
+  const { order, packets } = index;
+  let lo = 0,
+    hi = order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (packets[order[mid]].pts <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo ? order[lo - 1] : -1;
+}
+
+// Decode order and presentation order diverge around open GOPs. The index
+// already assigns leading pictures to the preceding random-access point.
+export function references(index, i) {
+  const { packets } = index,
+    target = packets[i];
+  if (target.seek?.length) return target.seek;
+  const list = [];
+  for (let j = target.start; j < i; j++) {
+    const p = packets[j];
+    if (p.pts >= packets[target.start].pts && !p.discardable) list.push(j);
+  }
+  list.push(i);
+  return list;
+}
+
+export function indexPreview(c, signal) {
+  if (
+    typeof VideoDecoder !== "function" ||
+    typeof MediaStreamTrackGenerator !== "function" ||
+    typeof VideoFrame !== "function" ||
+    !c.el.requestVideoFrameCallback ||
+    !c.el.muted ||
+    (navigator.deviceMemory && navigator.deviceMemory < 8) ||
+    c.gradedSrc ||
+    c.el.videoWidth * c.el.videoHeight < 3840 * 2160
+  )
+    return;
+  const src = c.el.currentSrc;
+  if (!src || lanes.has(c)) return;
+  const url = new URL(src);
+  if (url.origin !== location.origin || !/\.(mov|mp4|m4v)$/i.test(url.pathname))
+    return;
+  try {
+    const frame = new VideoFrame(c.el);
+    try {
+      if (
+        frame.colorSpace.primaries !== "bt2020" ||
+        frame.colorSpace.transfer !== "hlg"
+      )
+        return;
+    } finally {
+      frame.close();
+    }
+  } catch {
+    return;
+  }
+  const path = new URL("__film/hevc-index", location.href);
+  path.searchParams.set("of", url.pathname);
+  const lane = { c, src, signal, path };
+  lanes.set(c, lane);
+  signal.addEventListener(
+    "abort",
+    () => {
+      release(lane);
+      c.el.removeAttribute("data-film-hlg");
+      lanes.delete(c);
+    },
+    { once: true }
+  );
+  lane.ready = Promise.all([
+    fetch(path, { signal, cache: "no-store" }).then((r) =>
+      r.ok ? r.json() : null
+    ),
+    fetch(src, { method: "HEAD", signal, cache: "no-store" }).then((r) =>
+      r.headers.get("x-openfilm-media-id")
+    ),
+  ])
+    .then(([index, identity]) => {
+      if (!index || signal.aborted || identity !== index.identity) return false;
+      if (!style) {
+        style = document.head.appendChild(document.createElement("style"));
+        style.textContent =
+          "video[data-film-stream-source]{visibility:hidden!important}" +
+          "@media (dynamic-range:high){video[data-film-hlg]{dynamic-range-limit:no-limit}}";
+      }
+      c.el.setAttribute("data-film-hlg", "");
+      lane.index = index;
+      return true;
+    })
+    .catch(() => false)
+    .then((ok) => {
+      if (!ok) lane.failed = true;
+      return ok;
+    });
+}
+
+export function previewSurface(c) {
+  const lane = lanes.get(c);
+  return lane?.visible ? lane.video : c.el;
+}
+
+// Known inclusive start of the last picture before an exclusive trim.
+// Narrow or ambiguous packets retain the conservative seek guard.
+export function lastPicture(c, edge) {
+  const lane = lanes.get(c);
+  if (!lane?.index || lane.failed || lane.src !== c.el.currentSrc) return null;
+  const i = packetFor(lane.index, Math.floor(edge * 1e6) - 1);
+  if (i < 0) return null;
+  const t = lane.index.packets[i].pts / 1e6;
+  return edge - t >= 0.018 && edge - t < 0.05 ? t : null;
+}
+
+function restore(lane) {
+  if (!lane.parked || lane.signal.aborted) return;
+  const v = lane.c.el;
+  lane.parked = false;
+  v.preload = "auto";
+  v.src = lane.src;
+}
+
+function stopDecoder(lane) {
+  clearTimeout(lane.idle);
+  lane.cueAbort?.abort();
+  lane.cueAbort = null;
+  if (lane.decoder && lane.decoder.state !== "closed") lane.decoder.close();
+  lane.decoder = null;
+}
+
+function release(lane) {
+  lane.busy?.abort();
+  lane.busy = null;
+  stopDecoder(lane);
+  restore(lane);
+  live.delete(lane);
+  lane.visible = false;
+  lane.c.el.removeAttribute("data-film-stream-source");
+  lane.cancel?.();
+  lane.pending?.close();
+  lane.pending = null;
+  if (lane.video) {
+    lane.track.stop();
+    lane.writer.abort().catch(() => {});
+    lane.video.srcObject = null;
+    lane.video.remove();
+    lane.video = null;
+  }
+  lane.shown = null;
+  lane.cue = null;
+  lane.resuming = false;
+}
+
+export function leavePreview(c) {
+  const lane = lanes.get(c);
+  if (lane && (lane.busy || live.has(lane))) release(lane);
+}
+
+// On the first playback tick position the original player behind the held
+// HDR surface. A paused MediaStream may be flattened by Chromium to BGRA.
+// Stop writing instead, until the player's own first picture is ready.
+export function resumePlayer(c, want) {
+  const lane = lanes.get(c);
+  if (lane?.busy) {
+    lane.busy.abort();
+    lane.busy = null;
+    if (!lane.visible) release(lane);
+  }
+  if (!lane?.visible) return true;
+  const v = c.el;
+  if (!lane.resuming) {
+    stopDecoder(lane);
+    lane.resuming = true;
+    restore(lane);
+    if (lane.cue == null || Math.abs(lane.cue - want) > 0.08)
+      v.currentTime = want;
+  }
+  if (!v.error && (v.seeking || v.readyState < 2)) return false;
+  release(lane);
+  return true;
+}
+
+function openDecoder(lane) {
+  if (lane.decoder) return;
+  const { index } = lane;
+  const decoder = (lane.decoder = new VideoDecoder({
+    output(frame) {
+      if (
+        lane.decoder !== decoder ||
+        frame.timestamp !== lane.wanted ||
+        lane.pending
+      )
+        frame.close();
+      else lane.pending = frame;
+    },
+    error() {
+      if (lane.decoder === decoder) lane.failed = true;
+    },
+  }));
+  decoder.configure({
+    codec: index.codec,
+    codedWidth: index.width,
+    codedHeight: index.height,
+    hardwareAcceleration: "prefer-hardware",
+    optimizeForLatency: true,
+    rotation: index.rotation,
+    description: Uint8Array.from(atob(index.description), (c) =>
+      c.charCodeAt(0)
+    ),
+  });
+}
+
+function openTrack(lane) {
+  // Do not write until the stream has a sink. Waiting for play() instead
+  // would deadlock because playback needs the first submitted frame.
+  if (lane.video) return;
+  check(live.size < MAX_LANES);
+  const video = document.createElement("video");
+  const track = new MediaStreamTrackGenerator({ kind: "video" });
+  try {
+    lane.writer = track.writable.getWriter();
+  } catch (error) {
+    track.stop();
+    throw error;
+  }
+  live.add(lane);
+  lane.video = video;
+  lane.track = track;
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute("data-film-hlg", "");
+  video.style.pointerEvents = "none";
+  video.style.visibility = "hidden";
+  lane.loaded = new Promise((resolve) =>
+    video.addEventListener("loadstart", resolve, { once: true })
+  );
+  video.srcObject = new MediaStream([track]);
+  void video.play().catch(() => {
+    if (lane.video === video) lane.failed = true;
+  });
+}
+
+async function decode(lane, time, signal, park, current) {
+  check((await lane.ready) && !lane.failed && !signal.aborted);
+  if (!current()) return;
+  const { index, src } = lane,
+    i = packetFor(index, time);
+  check(
+    i >= 0 &&
+      (lane.parked || src === lane.c.el.currentSrc || src === lane.c.el.src)
+  );
+  const p = index.packets[i];
+  if (lane.visible && lane.shown === p.pts) return;
+  const list = references(index, i);
+  const first = index.packets[list[0]],
+    end = p.offset + p.size;
+  check(first.key && list.length <= 120 && end > first.offset);
+  openTrack(lane);
+  // Switch the displayed frame to the stream before allocating a second
+  // 4K reference pool. Transfer the native picture, without a canvas.
+  if (park && !lane.parked && (lane.visible || lane.c.el.readyState >= 2)) {
+    if (!lane.visible) {
+      await lane.loaded;
+      check(!signal.aborted && !lane.signal.aborted);
+      lane.pending = new VideoFrame(lane.c.el);
+      await present(lane);
+    }
+    check(!signal.aborted && !lane.signal.aborted);
+    if (!current()) return;
+    check(showPreview(lane.c, true));
+  }
+  openDecoder(lane);
+  const decoder = lane.decoder;
+  let packed = false,
+    r;
+  if (index.selective && p.seek) {
+    const url = new URL("hevc-packets", lane.path);
+    url.searchParams.set("of", lane.path.searchParams.get("of"));
+    url.searchParams.set("identity", index.identity);
+    url.searchParams.set("frame", String(i));
+    r = await fetch(url, { signal, cache: "no-store" });
+    packed = r.status === 200;
+  }
+  if (!packed) {
+    check(end - first.offset <= MAX_SPAN);
+    r = await fetch(src, {
+      headers: { Range: "bytes=" + first.offset + "-" + (end - 1) },
+      cache: "no-store",
+      signal,
+    });
+    check(
+      r.status === 206 &&
+        r.headers.get("x-openfilm-media-id") === index.identity &&
+        r.headers.get("content-range") ===
+          "bytes " + first.offset + "-" + (end - 1) + "/" + index.bytes
+    );
+  }
+  const expected = packed
+    ? list.reduce((n, j) => n + index.packets[j].size, 0)
+    : end - first.offset;
+  check(
+    expected <= MAX_SPAN && Number(r.headers.get("content-length")) === expected
+  );
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  check(
+    !signal.aborted && lane.decoder === decoder && bytes.length === expected
+  );
+  lane.wanted = p.pts;
+  let pos = 0;
+  for (const j of list) {
+    const packet = index.packets[j],
+      at = packed ? pos : packet.offset - first.offset;
+    pos += packet.size;
+    check(at >= 0 && at + packet.size <= bytes.length);
+    decoder.decode(
+      new EncodedVideoChunk({
+        type: packet.key ? "key" : "delta",
+        timestamp: packet.pts,
+        data: bytes.subarray(at, at + packet.size),
+      })
+    );
+  }
+  await decoder.flush();
+  const f = lane.pending;
+  check(
+    f &&
+      f.timestamp === p.pts &&
+      f.rotation === index.rotation &&
+      f.codedWidth === index.width &&
+      f.codedHeight === index.height &&
+      f.colorSpace.primaries === "bt2020" &&
+      f.colorSpace.transfer === "hlg" &&
+      f.colorSpace.matrix === "bt2020-ncl" &&
+      f.colorSpace.fullRange === false
+  );
+  await lane.loaded;
+}
+
+async function present(lane) {
+  const { pending: frame, video } = lane;
+  if (!frame) return;
+  const stamp = frame.timestamp;
+  const visible = new Promise((resolve, reject) => {
+    const note = (_now, meta) => {
+      if (Math.abs(meta.mediaTime * 1e6 - stamp) <= 2) {
+        lane.cancel = null;
+        resolve();
+      } else id = video.requestVideoFrameCallback(note);
+    };
+    let id = video.requestVideoFrameCallback(note);
+    lane.cancel = () => {
+      video.cancelVideoFrameCallback(id);
+      lane.cancel = null;
+      reject(new Error("Presentation cancelled"));
+    };
+  });
+  try {
+    await Promise.all([lane.writer.write(frame), visible]);
+  } finally {
+    frame.close();
+    if (lane.pending === frame) lane.pending = null;
+  }
+  check(video === lane.video && !lane.failed);
+  lane.shown = stamp;
+}
+
+// Commit only complete multi-camera batches. Re-evaluate the CSS at the
+// requested film time, including transforms, masks, blend mode and filters.
+export function showPreview(c, park = false) {
+  const lane = lanes.get(c);
+  if (!lane?.video || lane.shown == null || lane.failed) return false;
+  lane.visible = true;
+  c.el.setAttribute("data-film-stream-source", "");
+  followVideo(c, lane.video);
+  // Avoid retaining two complete 4K decode pools per camera. Keep only
+  // the stream after handoff. Playback restores the original behind it.
+  if (!lane.parked && (park || live.size >= 3)) {
+    lane.cue = null;
+    lane.parked = true;
+    c.el.preload = "none";
+    c.el.removeAttribute("src");
+    c.el.load();
+  }
+  return true;
+}
+
+export const needsPlayerCue = () => [...live].some((lane) => lane.visible);
+
+// Studio calls this before starting the audio clock. Reuse any idle cue
+// already in progress. A new seek, tab close or decoder failure must never
+// leave an old play request waiting for a player which no longer exists.
+export async function cuePreviews() {
+  const waiting = [];
+  for (const lane of [...live]) {
+    if (
+      !lane.visible ||
+      lane.busy ||
+      lane.resuming ||
+      !Number.isFinite(lane.c.lastWant)
+    )
+      continue;
+    if (!lane.cueAbort || lane.cueAbort.signal.aborted)
+      cuePlayer(lane, lane.c.lastWant);
+    const signal = lane.cueAbort?.signal;
+    if (!signal || signal.aborted) continue;
+    waiting.push(
+      new Promise((resolve) => {
+        const finish = () => {
+          clearTimeout(deadline);
+          signal.removeEventListener("abort", finish);
+          resolve();
+        };
+        const deadline = setTimeout(finish, 1000);
+        signal.addEventListener("abort", finish, { once: true });
+      })
+    );
+  }
+  await Promise.all(waiting);
+  return true;
+}
+
+function cuePlayer(lane, want) {
+  if (!lane.visible || lane.busy || lane.resuming || lane.signal.aborted)
+    return;
+  stopDecoder(lane);
+  restore(lane);
+  const v = lane.c.el;
+  const controller = (lane.cueAbort = new AbortController());
+  const handBack = () => {
+    if (
+      lane.busy ||
+      lane.resuming ||
+      v.seeking ||
+      v.readyState < 2 ||
+      !lane.visible
+    )
+      return;
+    // The ordinary player must already own the same HDR picture. Keep
+    // the stream visible if it landed on an adjacent VFR packet.
+    try {
+      const f = new VideoFrame(v);
+      try {
+        if (
+          Math.abs(f.timestamp - lane.shown) > 2 ||
+          f.rotation !== lane.index.rotation ||
+          f.colorSpace.primaries !== "bt2020" ||
+          f.colorSpace.transfer !== "hlg"
+        )
+          return;
+      } finally {
+        f.close();
+      }
+    } catch {
+      return;
+    }
+    release(lane);
+  };
+  for (const event of ["seeked", "loadeddata", "canplay"])
+    v.addEventListener(event, handBack, { signal: controller.signal });
+  lane.cue = want;
+  v.currentTime = want;
+}
+
+// Only one set of reference pools may be in flight. A user can commit a
+// point while a drag is decoding. Drain the in-flight work, skip stale
+// presentation and use the same six decoders for only the newest request.
+let flight;
+export async function seekPreviews(targets, current, nudge) {
+  while (flight) {
+    await flight;
+    if (!current()) return null;
+  }
+  flight = runBatch(targets, current, nudge);
+  try {
+    return await flight;
+  } finally {
+    flight = null;
+  }
+}
+
+async function runBatch(targets, current, nudge) {
+  const batch = [];
+  for (const [c, want] of targets) {
+    const lane = lanes.get(c);
+    if (
+      !lane ||
+      lane.failed ||
+      lane.signal.aborted ||
+      lane.resuming ||
+      !c.el.paused ||
+      (!lane.visible && c.el.seeking)
+    )
+      continue;
+    if (!lane.visible && Math.abs(c.el.currentTime - want) < 0.04) continue;
+    batch.push([lane, want]);
+    if (batch.length === MAX_LANES) break;
+  }
+  if (!batch.length) return null;
+  const stop = new AbortController();
+  busy.add(stop);
+  const deadline = setTimeout(() => stop.abort(), 1200);
+  const valid = () =>
+    !stop.signal.aborted &&
+    batch.every(([l]) => l.busy === stop && !l.signal.aborted);
+  const cancelled = new Promise((_, reject) =>
+    stop.signal.addEventListener(
+      "abort",
+      () => reject(new Error("Seek cancelled")),
+      { once: true }
+    )
+  );
+  for (const [lane] of batch) {
+    lane.busy = stop;
+    lane.c.onPresented?.(true);
+    lane.c.lastWant = undefined;
+    clearTimeout(lane.idle);
+    lane.cueAbort?.abort();
+  }
+  try {
+    await Promise.race([
+      cancelled,
+      Promise.all(
+        batch.map(([lane, t]) =>
+          decode(
+            lane,
+            Math.round((t + nudge) * 1e6),
+            stop.signal,
+            batch.length >= 3,
+            current
+          )
+        )
+      ),
+    ]);
+    check(valid());
+    if (!current()) {
+      for (const [lane] of batch) {
+        lane.pending?.close();
+        lane.pending = null;
+      }
+      return null;
+    }
+    await Promise.race([
+      cancelled,
+      Promise.all(batch.map(([lane]) => present(lane))),
+    ]);
+    check(valid());
+    if (!current()) return null;
+    const prepared = new Map();
+    for (const [lane, want] of batch) {
+      prepared.set(lane.c, want);
+      lane.c.lastWant = want;
+      // Once the pointer settles, cue the original under the held frame.
+      // Consecutive jumps cancel the cue before any extra decoding starts.
+      lane.idle = setTimeout(() => cuePlayer(lane, want), 180);
+    }
+    return prepared;
+  } catch {
+    // Transient I/O or a timeout must not permanently disable the other
+    // cameras. The decoder error callback marks unsupported tracks alone.
+    stop.abort();
+    for (const [lane] of batch) if (lane.busy === stop) release(lane);
+    return null;
+  } finally {
+    clearTimeout(deadline);
+    busy.delete(stop);
+    for (const [lane] of batch) if (lane.busy === stop) lane.busy = null;
+  }
+}

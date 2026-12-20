@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core';
 import { serve } from './host.mjs';
 import { filmHtml } from './film-doc.mjs';
 
-test('a grade baked again under its key is drawn as it is now, not as the texture of the grade before (#645)', { timeout: 60_000 }, async (t) => {
+async function gradePage(t) {
   const root = mkdtempSync(join(tmpdir(), 'of-video-lut-'));
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
   const site = await serve(root);
@@ -19,6 +19,11 @@ test('a grade baked again under its key is drawn as it is now, not as the textur
   });
   const page = await browser.newPage();
   await page.goto(`${site.url}/film.html`);
+  return page;
+}
+
+test('a grade baked again under its key is drawn as it is now, not as the texture of the grade before (#645)', { timeout: 60_000 }, async (t) => {
+  const page = await gradePage(t);
   const drawn = await page.evaluate(async () => {
     const { drawVideoLut } = await import(new URL('__film/video-lut.mjs', location.href).href);
     /* a grey frame in a video's place: a canvas, which the chip takes as it takes a video's frame */
@@ -47,4 +52,49 @@ test('a grade baked again under its key is drawn as it is now, not as the textur
   if (drawn == null) { t.skip('no WebGL2 in this browser'); return; }
   assert.deepEqual(drawn[0], [255, 0, 0], 'the grade before');
   assert.deepEqual(drawn[1], [0, 0, 255], 'the grade as written now, at once');
+});
+
+test('graded layers reuse decoded frames and refresh on seek, split, reload or missing timestamps', { timeout: 60_000 }, async (t) => {
+  const page = await gradePage(t);
+  const counts = await page.evaluate(async () => {
+    const { drawVideoLut, setVideoSplit } = await import('/__film/video-lut.mjs');
+    const gl = globalThis.WebGL2RenderingContext?.prototype;
+    if (!gl) return null;
+    const { texImage2D, texSubImage2D, drawArrays } = gl;
+    let uploads = 0, draws = 0, time = 0;
+    gl.texImage2D = function (...args) { uploads++; return texImage2D.apply(this, args); };
+    gl.texSubImage2D = function (...args) { uploads++; return texSubImage2D.apply(this, args); };
+    gl.drawArrays = function (...args) { draws++; return drawArrays.apply(this, args); };
+    globalThis.VideoFrame = class { timestamp = time; close() {} };
+    const clip = id => {
+      const el = Object.assign(document.createElement('canvas'), {
+        width: 8, height: 8, readyState: 4, videoWidth: 8, videoHeight: 8, currentSrc: 'same.mp4',
+      });
+      document.body.append(el);
+      return { el, id, shown: true };
+    };
+    const a = clip('a'), b = clip('b'), lut = { key: 'look', size: 2, data: new Float32Array(24) };
+    if (!drawVideoLut(a, lut)) return null;
+    drawVideoLut(b, lut);
+    drawVideoLut(a, lut);
+    drawVideoLut(b, lut);
+    const layers = [uploads, draws];
+    const changed = { ...lut, data: lut.data.slice() };
+    drawVideoLut(a, changed);
+    drawVideoLut(b, changed);
+    setVideoSplit(.5);
+    drawVideoLut(b, changed);
+    const slider = [uploads, draws];
+    time = 40000;
+    drawVideoLut(b, changed);
+    b.el.dispatchEvent(new Event('emptied'));
+    drawVideoLut(b, changed);
+    const reload = [uploads, draws];
+    globalThis.VideoFrame = undefined;
+    drawVideoLut(b, changed);
+    drawVideoLut(b, changed);
+    return { layers, slider, reload, fallback: [uploads, draws] };
+  });
+  if (counts == null) { t.skip('no WebGL2 in this browser'); return; }
+  assert.deepEqual(counts, { layers: [2, 2], slider: [2, 5], reload: [4, 7], fallback: [6, 9] });
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewPlan, adaptiveSide, analysisVariant } from './vision-preview.mjs';
+import { previewPlan, adaptiveSide, analysisVariant, keyOnly } from './vision-preview.mjs';
 import { videoEffects } from 'openfilm/kernel/vision-config';
 import { serve, launch } from './host.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -25,6 +25,9 @@ test('inference reuse requires identical normalized input and backend and remain
 test('preview strategy changes interactive work without changing selected effects or export', () => {
   const chosen = { ...videoEffects(() => undefined), cutout: true, mode: 4, quality: 1, smooth: .5 };
   const draft = previewPlan(chosen, { playing: true });
+  assert.equal(keyOnly({ ...chosen, mode: 3, smooth: 0 }), true);
+  assert.equal(keyOnly({ ...chosen, mode: 3 }), false, 'keying with a face filter still needs analysis');
+  assert.equal(keyOnly({ ...chosen, smooth: 0 }), false);
   assert.equal(draft.settings.mode, 1); assert.equal(draft.settings.quality, 0); assert.equal(draft.profile, 'draft');
   assert.equal(chosen.mode, 4); assert.equal(chosen.quality, 1);
   for (const mode of ['auto','smooth','quality']) {

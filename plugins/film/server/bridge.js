@@ -174,7 +174,8 @@
      is drawn at once, an update once its change is made, so a seek sent after one can be drawn before it) */
   let applied = 0;
   const isCurrent = (seek) => currentSeek === seek && !line;
-  const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, drew: seek.drew ?? 0, ...extra });
+  const playerCue = () => editor()?.needsPlayerCue?.() ? { playerCue: true } : {};
+  const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, drew: seek.drew ?? 0, ...extra });
   const tryCachedSeek = (seek) => {
     if (!isCurrent(seek) || seek.behind || seek.liveDrawn) return null;
     if (seek.cache === undefined) {
@@ -216,13 +217,16 @@
       const watch = editor()?.watch;
       /* a drag still moving: its frame is what is there now, the pages it passes over left out (see seekTo) */
       const passing = (seek ?? currentSeek)?.scrub && !(seek ?? currentSeek).rested;
-      const drawingFrame = Promise.resolve(!watch || behind ? drawn(f, t) : passing ? watch(t, null, { scrub: true }) : watch(t));
+      const drawingFrame = Promise.resolve(!watch || behind ? drawn(f, t) : passing ? watch(t, null, { scrub: true, moving: true }) : watch(t));
       let timer;
       let stopWait;
       let cacheTimer;
       let completed;
       try {
-        const wait = behind ? BEHIND_WAIT_MS : seek?.scrub && watch ? SCRUB_DRAW_MS : FRAME_WAIT_MS;
+        // A multi-camera decode can exceed the cold-page scrub timeout.
+        // Let one batch present and keep just the latest pending pointer.
+        // A commit still interrupts through yieldScrubDraw immediately.
+        const wait = behind ? BEHIND_WAIT_MS : seek?.scrub && watch && !editor()?.seekingNative?.() ? SCRUB_DRAW_MS : FRAME_WAIT_MS;
         const waiting = [
           drawingFrame.then((ready) => (ready === 'partial' ? partialFrame : ready !== false)),
           /* behind the picture, the page may be out of sight: its wait is of the page drawn (whileDrawn) */
@@ -255,7 +259,7 @@
               if (!isCurrent(seek)) return;
               if (ready === false) { failSeek(seek); return; }
               if (ready !== 'partial') seek.liveDrawn = true;
-              if (!seek.cached) post({ type: 'seek-ready', t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
+              if (!seek.cached) post({ type: 'seek-ready', ...playerCue(), t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
             }, () => failSeek(seek));
           }
         } else if (completed === false) failSeek(seek);
@@ -298,6 +302,9 @@
     yieldLiveDraw?.();
     if (!seek.scrub) yieldScrubDraw?.();
     if (!seek.scrub || !up) { prepareSeek(seek); return; }
+    // Only overlap an in-flight scrub. A committed seek still interrupts
+    // immediately, and a pending playback frame cannot be disturbed.
+    if (yieldScrubDraw) editor()?.prepareScrub?.(seek.t);
     if (editor()?.canScrub?.(seek.t) === false) {
       /* a render of this stretch has the whole picture: shown while the pages are not open */
       tryCachedSeek(seek);
