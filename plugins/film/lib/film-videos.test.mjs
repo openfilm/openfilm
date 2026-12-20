@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { filmVideoParts, mediaOnlyTimeline, pageCutFrames } from './film-videos.mjs';
+import { filmGrades, filmVideoParts, mediaOnlyTimeline, pageCutFrames } from './film-videos.mjs';
 
 const root = join(tmpdir(), 'selection-project');
 const source = join(root, 'source.mov');
@@ -21,11 +23,53 @@ test('the range proxy planner keeps just the played part of an ordinary forward 
   assert.equal(played(ordinary, [[136, 140]]), undefined);
 });
 
+test('graded selections union all uses sharing a cache key, before adding scrub margins', () => {
+  const grade = (clips, ranges) => filmGrades(root, 'film.html', { timeline: '<section>' + clips + '</section>', renderRanges: ranges });
+  const a = ordinary.replace('<video', '<video id="a" style="--of-lut:url(a.cube)"');
+  const b = a.replace('id="a"', 'id="b"').replace('at="120"', 'at="150" speed="2"');
+  const selected = grade(a + b, [[123,124], [152,153]]);
+  assert.equal(selected.length, 1);
+  assert.deepEqual(selected[0].range, { from:29, to:47 });
+  assert.deepEqual(selected[0].wanted, { from:33, to:36 });
+  assert.equal(grade(a, [])[0].wanted, undefined);
+  const nested = '<section><iframe src="other.html#t=0,2"></iframe></section>';
+  assert.equal(grade(a + '</section>' + nested + '<section>' + b, [[123,124]])[0].wanted, undefined);
+  assert.equal(grade(a.replace('--of-lut:', '--of-stabilize:50;--of-lut:'), [[123,124]])[0].wanted, undefined);
+  const rev = grade(a.replace('<video', '<video reverse'), [[123,124]])[0].wanted;
+  assert.ok(rev.from > 41.99 && rev.from <= 42 && rev.to > 42.99 && rev.to <= 43);
+  const open = a.replace('#t=30,46', '');
+  assert.deepEqual(grade(open, [[123,124]])[0].wanted, { from:3, to:4 });
+  assert.equal(grade(open.replace('<video', '<video reverse'), [[123,124]])[0].wanted, null);
+});
+
 test('full exports keep the authored source span', () => {
   assert.deepEqual(played(ordinary), [[30, 46]]);
   assert.deepEqual(played(ordinary, []), [[30, 46]]);
   assert.deepEqual(played(ordinary.replace('<video', '<video speed="2"')), [[30, 46]]);
   assert.deepEqual(played(ordinary.replace('<video', '<video reverse')), [[30, 46]]);
+});
+
+test('repeated grades resolve each source and LUT once per scan without merging distinct trims or LUT orders', t => {
+  const timeline = '<section>' + ['a b', 'a b', 'b a', 'a b'].map((order, i) => {
+    const luts = order.split(' ').map(name => `url(${name}.cube)`).join(' ');
+    return `<video src="source.mov#t=${i === 3 ? '20,23' : '2,5'}" at="${i * 4}" style="--of-lut:${luts}"></video>`;
+  }).join('') + '</section>';
+  const a = join(root, 'a.cube'), b = join(root, 'b.cube');
+  const visits = [];
+  const exists = fs.existsSync;
+  const mock = t.mock.method(fs, 'existsSync', file => {
+    if ([source, a, b].includes(file)) visits.push(file);
+    return exists(file);
+  });
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  syncBuiltinESMExports();
+  for (let i = 0; i < 2; i++) {
+    visits.length = 0;
+    const grades = filmGrades(root, 'film.html', { timeline });
+    assert.deepEqual(grades.map(g => [g.file, g.luts]), [[source, [a,b]], [source, [b,a]], [source, [a,b]]]);
+    assert.notDeepEqual(grades[0].range, grades[2].range);
+    assert.deepEqual(visits, [source, a, b]);
+  }
 });
 
 test('full renders keep an untrimmed source and range renders accumulate its uses', () => {

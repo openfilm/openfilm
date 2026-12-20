@@ -207,12 +207,49 @@ export async function createCompositor(width, height, overlays, shader, scaleSha
   let turn = 0, used = 0;
   const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
   const blank = new VideoFrame(new Uint8Array(16), { codedWidth: 2, codedHeight: 2, format: 'RGBA', timestamp: 0 });
-  // Keep just the current overlay on the GPU. A page without overlays binds a one-pixel placeholder.
-  const texture = device.createTexture({ size: overlays.length ? [width, height] : [1, 1], format: 'rgba8unorm',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-  const overlay = texture.createView();
-  // The same index in the next window can name an entirely different PNG.
-  let previous;
+  // Retain recurring page overlays across cuts. The cache key is the PNG,
+  // never a window-local index. Allocate slots lazily and overwrite the LRU.
+  const capacity = Math.max(1, Math.min(4, Math.floor(64 * 1024 ** 2 / (width * height * 4))));
+  function makeOverlay(real) {
+    const texture = device.createTexture({ size: real ? [width, height] : [1, 1], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+    return { texture, view: texture.createView() };
+  }
+  const empty = makeOverlay(false);
+  const ink = new Map();
+  async function overlayFor(index) {
+    if (index < 0) return empty.view;
+    const key = overlays[index];
+    let slot = ink.get(key);
+    if (slot) ink.delete(key);
+    else {
+      const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(key)], { type: 'image/png' }),
+        { premultiplyAlpha: 'premultiply' });
+      try {
+        if (image.width !== width || image.height !== height) throw new Error('Unexpected GPU overlay size');
+        if (ink.size >= capacity) {
+          const oldest = ink.keys().next().value;
+          slot = ink.get(oldest);
+          ink.delete(oldest);
+        } else slot = makeOverlay(true);
+        device.queue.copyExternalImageToTexture({ source: image }, { texture: slot.texture, premultipliedAlpha: true }, [width, height]);
+      } finally { image.close(); }
+    }
+    ink.set(key, slot);
+    return slot.view;
+  }
+  // A VideoFrame-backed external texture stays valid until the reader closes
+  // that frame. The map never owns the frame or extends the decoder queue.
+  const imported = new WeakMap();
+  function external(source) {
+    let texture = imported.get(source);
+    if (!texture) {
+      texture = device.importExternalTexture({ source });
+      imported.set(source, texture);
+    }
+    return texture;
+  }
+  let lastGroup, previous = [];
   await check();
   return async function draw(layers, videoFrames, overlayIndex, pipelineRead = false, asBlob = false, flush = true) {
     if (failure) throw failure;
@@ -228,27 +265,28 @@ export async function createCompositor(width, height, overlays, shader, scaleSha
     if (!simple && !full) full = await compile(shader);
     const { pipeline, layout } = simple ? scaled : full;
     if (!used) device.pushErrorScope('validation');
-    if (overlayIndex >= 0 && previous !== overlays[overlayIndex]) {
-      const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(overlays[overlayIndex])], { type: 'image/png' }),
-        { premultiplyAlpha: 'premultiply' });
-      try {
-        if (image.width !== width || image.height !== height) throw new Error('Unexpected GPU overlay size');
-        device.queue.copyExternalImageToTexture({ source: image }, { texture, premultipliedAlpha: true }, [width, height]);
-        previous = overlays[overlayIndex];
-      } finally { image.close(); }
-    }
+    const overlay = overlayIndex < 0 ? empty.view : await overlayFor(overlayIndex);
+    let changed = info[0] !== width || info[2] !== layers.length || info[3] !== Number(overlayIndex >= 0);
     info.set([width, height, layers.length, Number(overlayIndex >= 0)]);
-    for (let i = 0; i < layers.length; i++) values.set(layers[i].params, i * 56);
-    device.queue.writeBuffer(uniform, 0, data, 0, 16 + layers.length * 56 * 4);
-    const videos = videoFrames.map(source => device.importExternalTexture({ source }));
-    if (!videos.length) videos.push(device.importExternalTexture({ source: blank }));
-    const resources = [{ buffer: uniform }, videos[0], videos[1] ?? videos[0], videos[2] ?? videos[0], sampler, overlay, { buffer: output }];
-    const bindings = simple ? [0, 1, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
-    const group = device.createBindGroup({ layout, entries: bindings.map(binding => ({ binding, resource: resources[binding] })) });
+    for (let i = 0; i < layers.length; i++) {
+      const params = layers[i].params, offset = i * 56;
+      for (let j = 0; j < 56 && !changed; j++) changed = !Object.is(values[offset + j], Math.fround(params[j]));
+      if (changed) values.set(params, offset);
+    }
+    if (changed) device.queue.writeBuffer(uniform, 0, data, 0, 16 + layers.length * 56 * 4);
+    const one = external(videoFrames[0] ?? blank);
+    const two = videoFrames[1] ? external(videoFrames[1]) : one;
+    const three = videoFrames[2] ? external(videoFrames[2]) : one;
+    if (previous[0] !== layout || previous[1] !== one || previous[2] !== two || previous[3] !== three || previous[4] !== overlay) {
+      const resources = [{ buffer: uniform }, one, two, three, sampler, overlay, { buffer: output }];
+      const bindings = simple ? [0, 1, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
+      lastGroup = device.createBindGroup({ layout, entries: bindings.map(binding => ({ binding, resource: resources[binding] })) });
+      previous = [layout, one, two, three, overlay];
+    }
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
+    pass.setBindGroup(0, lastGroup);
     pass.dispatchWorkgroups(Math.ceil(width / 32), Math.ceil(height / 16));
     pass.end();
     const readback = buffers[turn % buffers.length];

@@ -556,7 +556,7 @@ export function cudaScale() {
  * cannot run on the hardware decoder (e.g. 10-bit 4:2:2 H.264, software-decoded ProRes fed to `scale_cuda`, or a
  * rotated clip hitting a CPU transpose filter on CUDA frames), rather than a broken GPU driver.
  */
-const FILE_UNSUPPORTED_DECODE = /No support for codec .+ profile|Chroma format .+ is not supported|Impossible to convert between the formats supported by the filter/i;
+const FILE_UNSUPPORTED_DECODE = /No support for codec .+ profile|Chroma format .+ is not supported|Impossible to convert between the formats supported by the filter|transpose_cuda|display_rotation/i;
 /**
  * Specific NVENC session-limit / transient VRAM allocation errors that should fall back for the current clip without
  * permanently disabling NVENC for the rest of this launch.

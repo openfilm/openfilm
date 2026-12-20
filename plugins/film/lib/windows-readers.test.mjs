@@ -2,10 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import child from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { fitsPair, gpuSample, nv12Readers, runReadPairs, watchReadBudget } from './windows-readers.mjs';
+import { fitsPair, gpuSample, nv12Readers, runReadPairs, uhdReaders, watchReadBudget } from './windows-readers.mjs';
 
 const gpu = { free: 7100, total: 8192, encoder: 15, decoder: 48 };
 const idle = { gpu, available: 12 * 1024 ** 3, load: 0.43 };
+
+test('4K composition charges all overlay and decoder memory, with no overlap on an unverified transform', () => {
+  const video = { layer: { kind: 'video', p010Turn: 'clock', own: { w: 3840, h: 2160 } } };
+  const still = { layer: { kind: 'still' } };
+  const plan = { pieces: [video, still, video], pictures: [{}, {}, {}] };
+  const cost = uhdReaders(plan, 1804 * 1024 ** 2);
+  assert.equal(cost, 8);
+  assert.ok(fitsPair(cost, cost, idle));
+  assert.equal(fitsPair(cost, cost, { ...idle, available: 5 * 1024 ** 3 }), false);
+  assert.equal(uhdReaders({ pieces: [still] }, 121), 0);
+  assert.equal(uhdReaders(plan, NaN), 0);
+  video.layer.p010Turn = undefined;
+  assert.equal(uhdReaders(plan, 2000), 0);
+});
 
 test('Windows dense composition reserves memory for UHD readers, with no guessing on a missing or ambiguous GPU', () => {
   assert.deepEqual(gpuSample('1, 7100, 8192, 15, 48\r\n'), gpu);

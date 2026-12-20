@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { WORDS_AFTER_S, look, towards, watchLines, wordsLine } from './look.mjs';
+import { WORDS_AFTER_S, captureSheet, look, towards, watchLines, wordsLine } from './look.mjs';
 import { watch } from './watch.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { chromium } from 'playwright-core';
@@ -9,6 +9,23 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+
+test('a frozen sheet retries only missing compositor pictures and bounds the total attempts', async () => {
+  const missing = new Error('Page.captureScreenshot: Unable to capture screenshot');
+  let count = 0;
+  const page = { isClosed: () => false, screenshot: async options => {
+    assert.ok(options.fullPage && options.timeout > 0 && options.timeout <= 30_000);
+    if (++count === 1) throw missing;
+    return count === 2 ? Buffer.alloc(0) : Buffer.from('complete');
+  } };
+  assert.equal((await captureSheet(page)).toString(), 'complete');
+  assert.equal(count, 3);
+  for (const [error, closed, tries] of [[missing, false, 4], [missing, true, 1], [new Error('bad layout'), false, 1]]) {
+    count = 0;
+    await assert.rejects(captureSheet({ isClosed: () => closed, screenshot() { count++; throw error; } }), error);
+    assert.equal(count, tries);
+  }
+});
 
 /** The PNGs a media sheet embeds, as { width, height, depth, alpha }: look's browser is watched as it is given its page. */
 function sheetCells(t) {

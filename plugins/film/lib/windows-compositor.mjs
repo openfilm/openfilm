@@ -88,17 +88,26 @@ export async function encodeWindows(plan, file, { browser, stage, reuse = false,
     // Alternate two frame buffers. The write callback releases the previous
     // buffer even when the pipe accepted a small frame without backpressure.
     const buffers = [];
+    const identity = randomUUID();
     session.attach(async (request, response, path, origin) => {
       const match = /^source\/(\d+)$/.exec(path);
       if (request.method === 'GET' && match && request.headers['sec-fetch-site'] === 'same-origin') {
         const source = ranges[Number(match[1])];
         if (!source) throw new Error('missing packet range');
         const { file, offset, size, revision } = source;
+        const span = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '');
+        const start = Number(span?.[1]), end = Number(span?.[2]);
+        if (!span || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+          end < start || end >= size || end - start >= 12 * 1024 ** 2) {
+          response.writeHead(416).end();
+          return;
+        }
         const fd = await open(file, 'r');
         try {
           if (sampleRevision(await fd.stat()) !== revision) throw new Error('AVC input changed');
-          response.writeHead(200, { 'Content-Length': size, 'Content-Type': 'application/octet-stream' });
-          await pipeline(fd.createReadStream({ start: offset, end: offset + size - 1, highWaterMark: 1024 * 1024 }), response, { signal });
+          response.writeHead(206, { 'Content-Length': end - start + 1, 'Content-Type': 'application/octet-stream',
+            'Content-Range': `bytes ${start}-${end}/${size}`, 'x-openfilm-media-id': identity });
+          await pipeline(fd.createReadStream({ start: offset + start, end: offset + end, highWaterMark: 1024 * 1024 }), response, { signal });
         } finally { await fd.close(); }
         return;
       }
@@ -136,7 +145,7 @@ export async function encodeWindows(plan, file, { browser, stage, reuse = false,
       receiving = false;
       response.writeHead(204).end();
     });
-    const inputs = ranges.map(r => r.input);
+    const inputs = ranges.map((r, i) => ({ ...r.input, source: { src: 'source/' + i, offset: 0, size: r.size, identity } }));
     const overlays = plan.overlay ? [plan.overlay] : plan.overlays ?? [];
     const indices = plan.overlayIndices ?? Array(count).fill(plan.overlay ? 0 : -1);
     // The shader has already converted to limited-range BT.709. Retain the

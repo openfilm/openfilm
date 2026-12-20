@@ -13,7 +13,7 @@ import { gradeRange } from 'openfilm/kernel/seekable';
 // One synchronous scan, one link resolution for each distinct asset. Never
 // retain the resolution across requests, where a link may have changed.
 /** @param {string} root @param {string} film */
-function resolveClips(root, film) {
+export function resolveClips(root, film) {
   /** @type {Map<string, string>} */
   const files = new Map();
   return (/** @type {string} */ src) => {
@@ -73,7 +73,8 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
         time = [clip.time?.[0] ?? 0, Infinity];
       }
       if (!time) { played.set(file, null); continue; }
-      const parts = /** @type {[number, number][]} */ ([]);
+      // The array belongs to this scan. Append repeated cuts without copying all earlier intervals.
+      const parts = before ?? [];
       // On Mac, map selected timeline intervals through the same trim, rate and reverse clock as playback.
       // The proxy planner pads and joins these source intervals after all uses of the file are collected.
       if (process.platform === 'darwin' && renderRanges?.length && (clip.reverse || clipSpeed(clip) !== 1)
@@ -96,7 +97,7 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
           if (to > from) parts.push([from, to]);
         }
       } else parts.push(time);
-      played.set(file, [...(before ?? []), ...parts]);
+      played.set(file, parts);
     }
   }
   return played;
@@ -106,12 +107,19 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
  * The film's video clips graded by LUTs (lutsOf) or steadied (steadyOf): film.html at `film` (a path in `root`, as a
  * URL says it), each one's file, LUT files, steadying and the part of the file it plays (gradeRange), once each.
  * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
- * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null, steady: { strength: number, crop: boolean } | null }[]}
+ * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null, wanted?: { from: number, to: number } | null, steady: { strength: number, crop: boolean } | null }[]}
  */
 export function filmGrades(root, film, { timeline, renderRanges } = {}) {
-  let doc;
-  try { doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(film)), 'utf8')).doc; } catch { return []; }
+  let doc, selected = false;
+  try {
+    const parsed = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(film)), 'utf8'));
+    doc = parsed.doc;
+    // Nested pages can ask the same grade endpoint at another source time.
+    // Only the frozen, media-only edit enumerates all users of its grades.
+    selected = !!timeline && !!renderRanges?.length && !parsed.problems.length && mediaTracks(doc);
+  } catch { return []; }
   const grades = new Map();
+  const resolveClip = resolveClips(root, film);
   for (const track of doc?.tracks ?? []) {
     if (renderRanges && track.hidden) continue;
     for (const clip of track.clips) {
@@ -119,8 +127,28 @@ export function filmGrades(root, film, { timeline, renderRanges } = {}) {
       if ((!luts.length && !steady) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
       try {
         const range = gradeRange(clip.time);
-        const grade = { file: fileOf(root, film, srcHref(clip.src)), luts: luts.map((lut) => fileOf(root, film, srcHref(lut))), range, steady };
-        grades.set([grade.file, range ? `${range.from}-${range.to}` : '', steady ? `steady ${steady.strength}${steady.crop ? '' : ' uncropped'}` : '', ...grade.luts].join('\0'), grade);
+        const file = resolveClip(clip.src), tables = luts.map(resolveClip);
+        const key = [file, range ? `${range.from}-${range.to}` : '', steady ? `steady ${steady.strength}${steady.crop ? '' : ' uncropped'}` : '', ...tables].join('\0');
+        const grade = grades.get(key) ?? { file, luts: tables, range, steady };
+        // One request key may be used on several tracks at different times.
+        // Union every selected use. Stabilization needs the original motion
+        // history, and an open-ended reverse has no known source origin yet.
+        if (selected && renderRanges && !steady && grade.wanted !== null) {
+          const at = clip.at ?? 0;
+          const span = clip.time?.length === 2 ? clipSpan(clip, undefined) : null;
+          const source = (/** @type {number} */ t) => span
+            ? sourceAt(span, Math.min(span.length, Math.max(0, t - at)), clip)
+            : (clip.time?.[0] ?? 0) + Math.max(0, t - at) * clipSpeed(clip);
+          let lo = grade.wanted?.from ?? Infinity, hi = grade.wanted?.to ?? -Infinity;
+          for (const [a,b] of renderRanges) {
+            if (b <= at || (span && a >= at + span.length)) continue;
+            const x = source(a), y = source(b);
+            lo = Math.min(lo, x, y);
+            hi = Math.max(hi, x, y);
+          }
+          grade.wanted = (clip.reverse && !span) || !(hi > lo) ? null : { from: lo, to: hi };
+        }
+        grades.set(key, grade);
       } catch { /* a source or a LUT out of the folder: not served either */ }
     }
   }
@@ -136,9 +164,14 @@ export function mediaOnlyTimeline(timeline) {
   if (!timeline) return false;
   try {
     const { doc, problems } = readFilmFile(timeline);
-    return !!doc && !problems.length && doc.tracks.every((track) =>
-      track.clips.every((clip) => ['video', 'sound', 'still'].includes(kindOf(clip) ?? '')));
+    return !problems.length && mediaTracks(doc);
   } catch { return false; }
+}
+
+/** @param {ReturnType<typeof readFilmFile>['doc']} doc */
+function mediaTracks(doc) {
+  return !!doc && doc.tracks.every((track) =>
+    track.clips.every((clip) => ['video', 'sound', 'still'].includes(kindOf(clip) ?? '')));
 }
 
 /**

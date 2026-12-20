@@ -83,7 +83,7 @@ import { pipeline } from 'node:stream/promises';
 import { createInflate } from 'node:zlib';
 import { promisify } from 'node:util';
 import { verifiedWindowsBrowser, waitForHeadlessInstallation } from 'openfilm/browser';
-import { startMediaCopy } from 'openfilm/kernel/seekable';
+import { gradeDevice, startMediaCopy } from 'openfilm/kernel/seekable';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, open as openFile, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, statfs, utimes, writeFile } from 'node:fs/promises';
@@ -168,7 +168,7 @@ export { diskFull, exportsRoot };
  * @typedef {'standard' | 'high' | 'master'} Quality
  * @typedef {{ frame?: FrameId, fill?: 'contain' | 'cover', burnSubtitles?: boolean }} Framing
  * @typedef {Framing & { kind: 'video', codec?: VideoCodec, shortEdge?: number, scale?: number,
- *   fps?: number, quality?: Quality, bitrate?: number, maxrate?: number, audio?: boolean, clip?: string, preset?: string, sidecar?: 'srt' | 'vtt', sidecarTracks?: 'visible', hardware?: boolean, loudness?: number,
+ *   fps?: number, quality?: Quality, hdr?: 'hlg', bitrate?: number, maxrate?: number, audio?: boolean, clip?: string, preset?: string, sidecar?: 'srt' | 'vtt', sidecarTracks?: 'visible', hardware?: boolean, loudness?: number,
  *   samples?: number, shutter?: number, cover?: string, captions?: boolean }} VideoAsk
  * @typedef {Framing & { kind: 'gif', width?: number, fps?: number }} GifAsk
  * @typedef {{ kind: 'audio', format?: 'wav' | 'm4a' | 'mp3', mix?: boolean, stems?: boolean, loudness?: number }} AudioAsk
@@ -406,6 +406,8 @@ export async function exportCapabilities() {
     hevcEncoderChoice: process.platform === 'darwin' && have.has('hevc_videotoolbox') && have.has('libx265'),
     proresEncoderChoice: process.platform === 'darwin' && Boolean(proresChip) && have.has('prores_ks'),
     hevc: Boolean(hevc),
+    hevcHlg: gradeDevice('h264_nvenc') === 'cuda' && have.has('hevc_nvenc')
+      && await hardwareEncoder('hevc', have) === 'hevc_nvenc',
     /* Target bitrate needs a working software encoder for fallback. */
     hevcBitrate: have.has('libx265'),
     hevcAlpha: have.has('hevc_videotoolbox'),
@@ -695,6 +697,10 @@ function checked(/** @type {ExportAsk} */ ask) {
       break;
     case 'video':
       if (ask.codec !== undefined && !CODECS.includes(ask.codec)) throw new ExportError(`codec: ${CODECS.join(', ')}`);
+      if (ask.hdr !== undefined && (ask.hdr !== 'hlg' || ask.codec !== 'hevc' || ask.bitrate != null || ask.quality === 'master'
+        || ask.hardware === false || ask.cover != null || (ask.samples ?? 1) !== 1)) {
+        throw new ExportError('HLG requires hardware HEVC at standard or high quality without a cover or motion blur.');
+      }
       if (!between(ask.fps, 1, 120)) throw new ExportError('fps: 1 to 120');
       if (!between(ask.scale, 0.25, 4)) throw new ExportError('scale: 0.25 to 4');
       if (ask.samples !== undefined && (!Number.isInteger(ask.samples) || !between(ask.samples, 1, 64))) throw new ExportError('samples: 1 to 64 whole samples');
@@ -2279,12 +2285,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         : encoding(codec, quality, size, fps ?? 30, have, null, false);
       /** @param {string | null} chip */
       const how = (chip) => {
+        if (ask.hdr && chip !== 'hevc_nvenc') throw new ExportError('HEVC Main 10 HLG requires NVIDIA hardware encoding.');
         if (masterHevc && !held) chip = null;
         if (masterHevc && ask.hardware === false && !appleCpu && !have.has('libx265')) {
           throw new ExportError('This computer has no usable software HEVC master encoder.');
         }
         const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have, chip, fps ?? 30)
-          : masterHevc && !chip ? softwareMaster() : encoding(codec, quality, size, fps ?? 30, have, chip, held);
+          : masterHevc && !chip ? softwareMaster() : encoding(codec, quality, size, fps ?? 30, have, chip, ask.hdr ? true : held);
         const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => `${squareFrame},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
         /* master on the chip: x264's or x265's master beside it, for a film whose picture the chip would not keep (a
            grain or a dither changing by a level from frame to frame, which the chip's encoder holds still: render's
@@ -2297,6 +2304,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* master: frames taken as PNG and footage read from copies near the file (`fine`), so nothing on the way bands */
         return { encoder, opts: { fps, verifyDolbyPicture, hardwareStallFallback, samples: ask.samples, shutter: ask.shutter, scale: place.scale, alpha, silent: ask.audio === false || codec === 'png', ...(ask.loudness != null ? { loudness: ask.loudness } : {}), format: { ...format, pix: pixOf(format) },
           skipMissingAudio: true,
+          ...(ask.hdr ? { hdr: ask.hdr, hardwareStallFallback: false } : {}),
           ...(desktopHighAac(ask, previews.has(job)) ? { desktopHighAac: true } : {}),
           ...(cpu ? { keepsChange: { ...cpu.format, pix: pixOf(cpu.format) } } : {}),
           ...(quality === 'master' ? { fine: true } : {}), ...(ask.bitrate ? { partSeconds: PART_SECONDS } : {}),
@@ -2335,6 +2343,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             selectedRanges = rendered.ranges ?? null;
           }
         } catch (e) {
+          if (ask.hdr) throw e;
           /* the graphics chip's encoder gave up partway (a driver, a size it does not take, sessions or memory it ran out
              of): the rest of this launch encodes without it, starting with this export again. One held to a quality is
              first given its bitrate, as it was before it could be held */

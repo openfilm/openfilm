@@ -20,7 +20,7 @@ async function fixture(dir, hdr) {
   // Smooth gradients keep the codec error small. Changing the luma on
   // every picture exposes an offset on either side of the non-IDR cut.
   const format = ten ? 'yuv420p10le' : 'yuv420p';
-  const graph = 'nullsrc=s=576x384:r=24:d=2,format=' + format
+  const graph = 'nullsrc=s=864x576:r=24:d=2,format=' + format
     + ',geq=lum=(48+100*X/W+N)*' + (ten ? '4+X-4*floor(X/4)' : '1')
     + ':cb=(104+48*Y/H)*' + (ten ? 4 : 1) + ':cr=(112+32*X/W)*' + (ten ? 4 : 1);
   execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', graph,
@@ -40,7 +40,7 @@ async function fixture(dir, hdr) {
   const rows = Array.from({ length: 8 }, (_, i) => [i >> 2, i & 1, (i >> 1) & 1].join(' '));
   await writeFile(join(dir, 'user.cube'), ['LUT_3D_SIZE 2', ...rows, ''].join('\n'));
   luts.push({ name: 'user.cube', oneD: false });
-  const need = { w: 576, h: 384, fps: 24, alpha: false, matrix: 'auto', luts, hdr, range: { from: .5, to: 1.5 } };
+  const need = { w: 864, h: 576, fps: 24, alpha: false, matrix: 'auto', luts, hdr, range: { from: .5, to: 1.5 } };
   const plan = await nativeGradePlan(source, need, dir);
   assert.ok(plan);
   assert.equal(plan.count, 24);
@@ -64,6 +64,14 @@ for (const hdr of [null, 'hlg', 'pq']) {
       assert.equal(frames.at(-1), plan.count);
       assert.equal(await verifyNativeGrade(movie, source, plan, reference, dir), true);
 
+      if (apple && !hdr) {
+        // A plausible timestamp cannot identify a different compressed packet.
+        const packetClock = Buffer.from(plan.packetClock);
+        packetClock.writeUInt32LE(packetClock.readUInt32LE(4) + 1, 4);
+        await assert.rejects(runGrade(exe, source, join(dir, 'wrong.mp4'), table,
+          { ...plan, packetClock }, options), /clock.*packet 0/);
+      }
+
       const direct = join(dir, 'direct.mp4');
       const outWidth = plan.height / 2, outHeight = plan.width / 2, gop = 48;
       const rotation = { ...plan, outWidth, outHeight, turn: 90 };
@@ -76,7 +84,7 @@ for (const hdr of [null, 'hlg', 'pq']) {
         turned, dir, undefined, { gop }), true);
 
       if (hdr === 'pq') {
-        for (const ratio of [1.5, 3]) {
+        for (const ratio of [1.5, 3, 4]) {
           const fit = { ...plan, outWidth: plan.width / ratio, outHeight: plan.height / ratio };
           const path = join(dir, 'fit-' + ratio + '.mp4');
           await runGrade(exe, source, path, table, fit, { ...options, gop, quality: 1 });

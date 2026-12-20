@@ -29,9 +29,13 @@ export function gradeDevice(encoder) {
 
 // Only compressed Annex B packets enter the Node streams. A blocked pipe
 // must retire the entire group before FFmpeg can reuse the partial path.
+/** @typedef {{files:string[], commands:Iterable<Buffer>|AsyncIterable<Buffer>, main10?:boolean, hlg?:boolean}} Composition
+ * @typedef {Pick<Plan,'width'|'height'|'outWidth'|'outHeight'|'turn'|'matrix'|'fpsNum'|'fpsDen'|'firstFrame'|'count'|'codec'> &
+ *   Partial<Pick<Plan,'decodeFromFrame'|'packetClock'|'sourceFrames'>>} StreamPlan */
+
 /** @param {string} exe @param {string} file @param {string} output @param {string} table
- * @param {Plan} plan @param {GradeOptions & { overlayPath?:string }} options */
-export async function runGrade(exe, file, output, table, plan, { device, gop, bits, signal, onFrames, stallMs = 15000, quality = 0, overlayPath }) {
+ * @param {StreamPlan} plan @param {GradeOptions & { overlayPath?:string, composition?:Composition }} options */
+export async function runGrade(exe, file, output, table, plan, { device, gop, bits, signal, onFrames, stallMs = 15000, quality = 0, overlayPath, composition }) {
   signal?.throwIfAborted();
   const { width, height, outWidth, outHeight, turn, matrix, fpsNum, fpsDen, firstFrame, count, codec } = plan;
   // Seek the demuxer only to a verified closed IDR. Retain the remaining
@@ -48,6 +52,8 @@ export async function runGrade(exe, file, output, table, plan, { device, gop, bi
   let progress = 0, last = performance.now();
   /** @type {unknown} */
   let error;
+  /** @type {unknown} */
+  let clockWriteError;
   const stop = (/** @type {unknown} */ reason) => {
     if (error) return;
     error = reason;
@@ -96,25 +102,44 @@ export async function runGrade(exe, file, output, table, plan, { device, gop, bi
       const type = codec === 'hevc10' ? 'hevc' : 'h264';
       const common = ['-hide_banner', '-v', 'error', '-nostdin', '-xerror'];
       const seek = anchor ? ['-ss', Math.floor(anchor * 1e6 * fpsDen / fpsNum) + 'us'] : [];
-      const demux = start('ffmpeg', [...common, ...seek, '-i', file, '-map', '0:v:0', '-c:v', 'copy',
-        '-frames:v', String(skip + count + Math.ceil(2 * fpsNum / fpsDen)),
-        '-bsf:v', type + '_mp4toannexb', '-f', type, 'pipe:1'], 'demux');
-      demux.stdin.end();
-      const gpu = start(exe, ['-', '-', ...options, codec, String(quality), ...layer], 'grade');
+      const gpu = start(exe, ['-', '-', ...options, codec, String(quality), ...(composition?.files ?? layer)], 'grade');
+      if (composition) {
+        jobs.push(pipeline(composition.commands, gpu.stdin).catch(stop));
+      } else {
+        const demux = start('ffmpeg', [...common, ...seek, '-i', file, '-map', '0:v:0', '-c:v', 'copy',
+          '-frames:v', String(skip + count + Math.ceil(2 * fpsNum / fpsDen)),
+          '-bsf:v', type + '_mp4toannexb', '-f', type, 'pipe:1'], 'demux');
+        demux.stdin.end();
+        jobs.push(pipeline(demux.stdout, gpu.stdin).catch(stop));
+      }
       // MP4 carries its parameter sets in avcC. In-band copies on every IDR
       // would force our strict sequential WebCodecs reader to abandon the clip.
       const color = quality ? { ...tags, color_transfer: 'bt709' } : tags;
-      const mux = start('ffmpeg', [...common, '-y', '-f', 'h264', '-r', fpsNum + '/' + fpsDen, '-i', 'pipe:0',
-        '-map', '0:v:0', '-c:v', 'copy', '-bsf:v', h264ColorTags(color)[1] + ',filter_units=remove_types=7|8', '-color_primaries', 'bt709',
-        '-color_trc', color.color_transfer, '-colorspace', 'bt709', '-color_range', 'tv',
+      const hlg = composition?.hlg;
+      const input = composition && !hlg ? ['-f', 'mpeg'] : ['-f', hlg ? 'hevc' : 'h264', '-r', fpsNum + '/' + fpsDen];
+      const metadata = hlg ? ['-tag:v','hvc1','-bsf:v','filter_units=remove_types=32|33|34',
+        '-color_primaries','bt2020','-color_trc','arib-std-b67','-colorspace','bt2020nc'] :
+        ['-bsf:v', h264ColorTags(color)[1] + ',filter_units=remove_types=7|8', '-color_primaries', 'bt709',
+        '-color_trc', color.color_transfer, '-colorspace', 'bt709'];
+      const mux = start('ffmpeg', [...common, '-y', ...input, '-i', 'pipe:0',
+        '-map', '0:v:0', '-c:v', 'copy', ...metadata, '-color_range', 'tv',
         '-video_track_timescale', String(fpsNum * (fpsDen === 1 ? 1000 : 1)), output], 'mux');
       mux.stdout.resume();
-      jobs.push(pipeline(demux.stdout, gpu.stdin).catch(stop), pipeline(gpu.stdout, mux.stdin).catch(stop));
+      jobs.push(pipeline(gpu.stdout, mux.stdin).catch(stop));
     } else {
-      start(exe, [file, output, ...options, String(quality), String(anchor), ...layer], 'grade').stdin.end();
+      const clock = plan.packetClock;
+      if (!clock || !plan.sourceFrames || clock.length !== (plan.sourceFrames - anchor) * 8 || clock.readUInt32LE(0) !== anchor) {
+        throw new Error('missing native packet clock');
+      }
+      const gpu = start(exe, [file, output, ...options, String(quality), String(anchor), ...layer], 'grade');
+      // A bad request can exit before consuming the whole clock.
+      // Preserve its stderr and exit code if it closed stdin early. The
+      // watchdog still bounds a stalled reader and abort still kills it.
+      jobs.push(pipeline([clock], gpu.stdin).catch(cause => { clockWriteError = cause; }));
     }
     await Promise.all(jobs);
     if (error) throw error;
+    if (clockWriteError) throw clockWriteError;
     if (progress !== count) throw new Error('native grade frame count mismatch');
   } catch (cause) {
     stop(cause);
@@ -124,6 +149,18 @@ export async function runGrade(exe, file, output, table, plan, { device, gop, bi
     clearInterval(timer);
     signal?.removeEventListener('abort', abort);
   }
+}
+
+/** @param {string} output @param {Composition} composition
+ * @param {{width:number,height:number,num:number,den:number,count:number} & Omit<GradeOptions,'device'>} options */
+export async function runNativeComposite(output, composition, options) {
+  const { width, height, num, den, count, signal } = options;
+  if (gradeDevice('h264_nvenc') !== 'cuda') throw new Error('CUDA helper unavailable');
+  const plan = { width, height, outWidth: width, outHeight: height, turn: 0, matrix: 709,
+    fpsNum: num, fpsDen: den, firstFrame: 0, count, codec: 'h264' };
+  const mode = composition.hlg ? '--hlg-v2' : composition.main10 ? '--layers-v2' : '--composite-v1';
+  return withNvencSlot(composition.hlg ? 'hevc_nvenc' : 'h264_nvenc', () => runGrade(executable, '', output, mode,
+    plan, { ...options, device: 'cuda', composition }), signal);
 }
 
 /** @param {string} file @param {string} output @param {import('./native-grade-check.mjs').Need} need

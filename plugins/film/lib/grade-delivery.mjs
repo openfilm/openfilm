@@ -4,11 +4,11 @@
 import { execFile } from 'node:child_process';
 import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { learnedLook, looksDir } from './browser-color.mjs';
+import { learnedLook, lookKind, looksDir } from './browser-color.mjs';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { planGradeDelivery } from 'openfilm/kernel/seekable';
-import { kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipEnd, frameCutRate, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 
 export class GradeDeliveryError extends Error {}
 
@@ -19,41 +19,79 @@ export function gradeShot(text) {
   try { parsed = readFilmFile(text); } catch { return null; }
   const { doc, problems } = parsed;
   if (!doc || problems.length || doc.tracks.some(track => track.hidden || track.captions)) return null;
-  const visual = doc.tracks.flatMap(track => track.clips).filter(c => kindOf(c) !== 'sound');
-  let overlay;
-  if (visual.length >= 2 && kindOf(visual[0]) === 'still') {
-    const image = visual.shift();
-    if (!/\.png$/i.test(image.src) || (image.at ?? 0) !== 0 || image.time?.length !== 2 || image.time[0] !== 0
-        || !Object.keys(image).every(k => ['src','id','time','at'].includes(k))
-        || doc.tracks.some(track => track.clips.includes(image) && track.clips.some(c => kindOf(c) === 'video'))) return null;
-    overlay = image;
+  const clips = [], overlays = [];
+  for (const track of doc.tracks) {
+    const before = clips.length;
+    for (const clip of track.clips) {
+      const kind = kindOf(clip);
+      if (kind === 'sound') continue;
+      if (kind === 'still') {
+        if (clips.length || !/\.png$/i.test(clip.src) || clip.time?.length !== 2 || clip.time[0] !== 0
+          || !Object.keys(clip).every(k => ['src','id','time','at'].includes(k))) return null;
+        overlays.push(clip);
+      } else clips.push(clip);
+    }
+    if (clips.length > before && track.clips.some(c => kindOf(c) === 'still')) return null;
   }
-  if (!visual.length || visual.some(c => kindOf(c) !== 'video'
+  if (!clips.length || clips.some(c => kindOf(c) !== 'video'
     || (c.style && (!lutsOf(c).length || !/^\s*--of-lut\s*:\s*(?:url\([^)]+\)\s*)+;?\s*$/i.test(c.style)))
-    || !Object.keys(c).every(k => ['src','id','time','at','volume','style'].includes(k)))) return null;
-  return { clips: visual.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), overlay };
+    // A Studio split preserves its frame rate. Volume automation belongs
+    // to the separate sound mix. Fades, including clip fades, affect pixels.
+    || (c.attrs && (!frameCutRate(c) || !Object.keys(c.attrs).every(k => k === 'data-openfilm-frame-cut')))
+    || (c.overrides && !c.overrides.every(o => Object.keys(o).every(k => k === 'volume')))
+    || !Object.keys(c).every(k => ['src','id','time','at','volume','style','attrs','overrides'].includes(k)))) return null;
+  const byStart = (a, b) => (a.at ?? 0) - (b.at ?? 0);
+  return { clips: clips.sort(byStart), overlays: overlays.sort(byStart) };
 }
 
-// Intersect in integer frames. Never round a dissolve, gap, hold or
-// fractional source trim to a nearby hard cut. A full-length shot can
-// omit its end because the packet check also proves source coverage.
-export function gradeSlices({ clips, overlay }, fps, first, count) {
+// Work in the export interval. Never round a gap, a dissolve or a source
+// trim into a hard cut. Only coalesce cuts when the picture is continuous.
+// Audio remains on the film clock, including independent per-clip volumes.
+export function gradeSlices({ clips, overlays = [] }, fps, first, count) {
   const end = first + count;
-  if (overlay && end - 1 >= overlay.time[1] * fps) return null;
-  const slices = [];
-  let cursor = first;
-  for (const clip of clips) {
-    const at = (clip.at ?? 0) * fps;
-    const start = (clip.time?.[0] ?? 0) * fps;
-    const stop = clip.time?.[1] == null ? Infinity : clip.time[1] * fps;
-    if (at >= end || at + stop - start <= first) continue;
-    if (![at, start].every(Number.isSafeInteger) || (stop !== Infinity && !Number.isSafeInteger(stop))) return null;
-    const a = Math.max(first, at), b = Math.min(end, at + stop - start);
-    if (a !== cursor || b - a < 24) return null;
-    slices.push({ clip, a, b, from: start + a - at });
-    cursor = b;
+  if (![first, count, end].every(Number.isSafeInteger) || first < 0 || count < 24 || !Number.isFinite(fps) || fps <= 0) return null;
+  // Multiplication alone can miss an exact editor split (e.g. 31 / 30).
+  // Only accept the same JS timestamp as the frame the player samples.
+  const frameOf = t => {
+    const f = Math.round(t * fps);
+    return Number.isSafeInteger(f) && f / fps === t ? f : NaN;
+  };
+  const cards = [];
+  for (const image of overlays) {
+    const start = (image.at ?? 0) * fps, stop = start + image.time[1] * fps;
+    if (start >= end || stop <= first) continue;
+    const a = Math.max(start, first), b = Math.min(stop, end);
+    if (![a, b].every(Number.isSafeInteger) || b <= a || a < (cards.at(-1)?.b ?? first)) return null;
+    cards.push({ a, b, src: image.src });
   }
-  return cursor === end && slices.length ? slices : null;
+  const slices = [];
+  let cursor = first, i = 0;
+  for (const clip of clips) {
+    const time = clip.at ?? 0;
+    const [inPoint = 0, outPoint = Infinity] = clip.time ?? [];
+    const until = clipEnd(clip, outPoint - inPoint);
+    if (time >= end / fps || until <= first / fps) continue;
+    const at = frameOf(time), start = frameOf(inPoint);
+    const stop = outPoint === Infinity ? Infinity : frameOf(outPoint);
+    const boundary = at + stop - start;
+    if (![at, start].every(Number.isSafeInteger) || (stop !== Infinity && !Number.isSafeInteger(stop))
+      || until !== boundary / fps) return null;
+    const last = Math.min(end, boundary);
+    if (Math.max(first, at) !== cursor || last <= cursor) return null;
+    while (cursor < last) {
+      while (i < cards.length && cards[i].b <= cursor) i++;
+      const card = cards[i];
+      const overlay = card && card.a <= cursor ? card.src : undefined;
+      const b = Math.min(last, !card ? last : overlay ? card.b : card.a);
+      const from = start + cursor - at;
+      const prev = slices.at(-1);
+      if (prev && prev.clip.src === clip.src && prev.clip.style === clip.style && prev.overlay === overlay
+        && prev.from + prev.b - prev.a === from) prev.b = b;
+      else slices.push({ clip, a: cursor, b, from, overlay });
+      cursor = b;
+    }
+  }
+  return cursor === end && slices.length && slices.every(s => s.b - s.a >= 24) ? slices : null;
 }
 
 const version = s => [s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs].join('/');
@@ -104,15 +142,17 @@ export async function gradeDelivery({ shot, grades, root, entry, format, encoder
     if (!same(expected.video,format.video) || !same(expected.ceiling?.video,format.ceiling.video)) continue;
     const slices = gradeSlices(shot, fps, first, count);
     if (!slices) return null;
-    const display = async hdr => {
-      const kind = { source: 'video', codec: 'hevc', depth: 10, matrix: 'bt2020nc', primaries: 'bt2020',
-        transfer: hdr === 'hlg' ? 'arib-std-b67' : 'smpte2084', range: 'tv' };
+    const mixed = slices.some(s => s.clip.style || s.overlay);
+    const display = async stream => {
+      const kind = lookKind(stream);
+      if (!kind || (!mixed && kind.matrix !== 'bt2020nc')) return null;
       const name = await learnedLook(browser, kind, '', { renderer });
       return name ? join(looksDir(), name) : null;
     };
     const parts = [];
     let bytes = 0;
-    for (const { clip, a, b, from } of slices) {
+    const cards = new Map();
+    for (const { clip, a, b, from, overlay } of slices) {
       signal?.throwIfAborted();
       const file = fileOf(root, entry, srcHref(clip.src));
       const luts = lutsOf(clip).map(lut => fileOf(root, entry, srcHref(lut)));
@@ -120,13 +160,25 @@ export async function gradeDelivery({ shot, grades, root, entry, format, encoder
       if (!grade) return null;
       const plan = await planGradeDelivery(grade, root, { size, fps, from, count: b - a, encoder, signal, display });
       if (!plan || (bytes += plan.tableBytes) > 64 * 1024 ** 2) return null;
-      parts.push({ a, b, from, plan });
+      let layer;
+      if (overlay) {
+        const path = fileOf(root, entry, srcHref(overlay));
+        layer = cards.get(path);
+        if (!layer) {
+          // Bound decoded RGBA even on long sequences of distinct cards.
+          if ((cards.size + 1) * size.w * size.h * 4 > 96 * 1024 ** 2) return null;
+          layer = await title(path, size, signal);
+          if (!layer) return null;
+          cards.set(path, layer);
+        }
+      }
+      parts.push({ a, b, from, plan, layer });
     }
-    const layer = shot.overlay ? await title(fileOf(root, entry, srcHref(shot.overlay.src)), size, signal) : null;
-    if (shot.overlay && !layer) return null;
     return { device: parts[0].plan.device, parts, quality: quality === 'high' ? 1 : 2, bits, gop,
-      key: parts.map(({ a, b, from, plan }) => [a, b, from, plan.key]), overlay: layer?.file,
-      async encode(plan, path, options) {
+      key: parts.map(({ a, b, from, plan, layer }) => [a, b, from, plan.key, layer?.file ?? null]),
+      overlays: [...cards.keys()],
+      async encode({ plan, layer }, path, options) {
+        if (layer && !await layer.current()) return false;
         const ready = await plan.encode(path, { ...options, overlay: layer?.pixels });
         return ready && (!layer || await layer.current());
       } };

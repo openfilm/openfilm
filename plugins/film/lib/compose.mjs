@@ -332,7 +332,7 @@ function probed(file, still, signal) {
  * drawn in the browser whole (a camera in 3D, a picture behind the stage, a page that is not a film's).
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready
  * @param {{ root: string, entry: string, browser: import('playwright-core').Browser, renderer?: string, timeline?: string,
- *   scale?: number, allowCudaScale?: boolean, residentNVENC?: boolean, onFilters?: (turns: Turn[], scaling: boolean) => void,
+ *   scale?: number, allowCudaScale?: boolean, residentNVENC?: boolean, nativeHlg?: boolean, onFilters?: (turns: Turn[], scaling: boolean) => void,
  *   graded?: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
  *   cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null>, rate?: Rate, duration?: number,
  *   f0?: number, f1?: number, grid?: number, signal?: AbortSignal, onLayer?: (index: number, total: number) => void,
@@ -343,7 +343,7 @@ function probed(file, still, signal) {
  *   frames a picture that moves is read (without them it is drawn in the browser). If given, [f0, f1) is the export.
  * @returns {Promise<(Film & { hasOverlays: boolean }) | null>}
  */
-export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer, scale = 1, allowCudaScale = false, residentNVENC = false, onFilters, onFallback }) {
+export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer, scale = 1, allowCudaScale = false, residentNVENC = false, nativeHlg = false, onFilters, onFallback }) {
   signal?.throwIfAborted();
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
   const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin' }).catch(() => null);
@@ -495,7 +495,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
           const source = residentNVENC && (half || native) && layer.own.w * layer.own.h <= 4096 * 2160 && !cameraCopy && !luts.length &&
             stream?.field_order === 'progressive' && stream.color_range === 'tv' &&
             stream.color_space === 'bt709' && stream.color_primaries === 'bt709' && stream.color_transfer === 'bt709';
-          if (turn !== 'upright' || half || source) {
+          if (nativeHlg || turn !== 'upright' || half || source) {
             layer.p010Turn = turn;
             // Require declared SDR color, not a guess from the resolution.
             // A preview, grade or camera copy needs its own color path.
@@ -516,13 +516,19 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     }
     const kind = f.kind === 'video' ? lookKind(stream) : lookKind(stream, 'image');
     if (!kind) { layer.why.push('a kind of picture not learned'); continue; }
+    // A native HLG plan consumes the camera signals and CSS coefficients
+    // directly. It has no display transform and cannot run a 709 graph.
+    if (nativeHlg) {
+      layer.look = { kind, cube: '' };
+      continue;
+    }
     const id = JSON.stringify([kind, layer.filter]);
     if (!looks.has(id)) looks.set(id, []);
     looks.get(id)?.push({ layer, file: layer.file, kind });
   }
   // One calibration covers just the actual graph variants. Its kernel
   // compilation overlaps the independent browser color charts below.
-  if (orientations.size) onFilters?.([...orientations], scaling);
+  if (!nativeHlg && orientations.size) onFilters?.([...orientations], scaling);
   // Motion sampling above owns one film page. Each color chart has its own
   // page, so a second distinct chart can be learned without seeking that film.
   const charts = looks.values();
@@ -1900,13 +1906,13 @@ function motionMoments(film, l, f0, f1, { scale, size, fps, duration }) {
  * Footage a render's browser is given as a copy it shows as it is (`asIs`, composeLayers) is checked as the page plays
  * its file, and composed in its copy's colors, which the frames the browser draws show.
  * @param {{ browser: import('playwright-core').Browser, site: { url: string }, entry: string, root: string, dir: string, renderer: string, timeline?: string,
- *   calibration?: import('./host.mjs').FilmPage, pageFacts?: import('./host.mjs').MeasuredPages | null, allowCudaScale?: boolean, residentNVENC?: boolean,
+ *   calibration?: import('./host.mjs').FilmPage, pageFacts?: import('./host.mjs').MeasuredPages | null, nativeHlg?: boolean, allowCudaScale?: boolean, residentNVENC?: boolean,
  *   scale: number, size: { w: number, h: number }, rate: Rate, f0: number, f1: number, end: number, second: number, workers: number,
  *   graded: (file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null,
  *   signal?: AbortSignal, progress?: (share: number) => void,
  *   onFallback?: (from: number, to: number, reason: string) => void, cameraCopies?: Map<string, string>, asIs?: (file: string) => Promise<{ primaries: string, matrix: string } | null> }} how
  */
-export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress, calibration, pageFacts, allowCudaScale = false, residentNVENC = false }) {
+export async function composeFilm({ browser, site, entry, root, dir, renderer, timeline, scale, size, rate, f0, f1, end, second, workers, graded, asIs, cameraCopies, onFallback, signal, progress, calibration, pageFacts, nativeHlg = false, allowCudaScale = false, residentNVENC = false }) {
   /** @template T @param {Promise<T>} pending */
   const read = pending => pageRead(pending, signal, browser);
   const { FilmPage } = await import('./host.mjs');
@@ -1939,7 +1945,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     let filters = Promise.resolve(null);
     let halfFit = false;
     const film = await composeLayers(drawn, { root, entry, browser, renderer, timeline, graded, asIs, cameraCopies, rate, duration: end, f0, f1, grid: second, signal, onFallback,
-      scale, allowCudaScale, residentNVENC, onFilters: (turns, scaling) => {
+      scale, allowCudaScale, nativeHlg, residentNVENC, onFilters: (turns, scaling) => {
         halfFit = scaling;
         filters = hardwareDecoding().then(chip => chip[1] === 'cuda' ? prepareWindowsFilters(signal, turns, scaling) : null).catch(() => null);
       },
@@ -2002,7 +2008,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     const known = JSON.stringify([CHECKS, browser.version(), renderer, process.platform, process.arch]);
     progress?.(0.75);
     signal?.throwIfAborted();
-    if (process.platform === 'win32' && film.layers.some(l => l.look && l.p010Turn)) {
+    if (!nativeHlg && process.platform === 'win32' && film.layers.some(l => l.look && l.p010Turn)) {
       // The probe has its own timeout and runs alongside the color charts.
       // Racing it against chart completion selects different rounding on
       // a warm machine and a cold one, even for the exact same short edit.
@@ -2017,7 +2023,10 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
             (layer.p010Turn === 'reversal' && !film.cudaFit))) delete layer.p010Turn;
       }
     }
-    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known, read, signal });
+    // The browser screenshot comparison assumes a display-referred 8-bit
+    // cube. HLG is checked separately against the input profiles and exact
+    // packet clocks in main10Session and cannot fall back to that graph.
+    const checks = nativeHlg ? { checked: 0, known: 0, refused: [] } : await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known, read, signal });
     await drawn.close().catch(() => {});
     drawn = null;
     /* checked as the page plays each file; composed as the frames the render's browser draws show it */

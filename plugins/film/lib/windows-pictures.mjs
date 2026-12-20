@@ -1,20 +1,9 @@
 // Timestamp selection is independent of the export rate. Decode from the preceding
 // sync sample in bitstream order, including reference pictures for reordered AVC.
 import { avcSamples } from './avc-samples.mjs';
+import { presentationOrder } from 'openfilm/kernel/video-index';
 
 /** @typedef {Awaited<ReturnType<typeof avcSamples>> & { display?: Uint32Array }} Track */
-
-// Keep packet order intact for the decoder. A second, compact ordering maps
-// presentation time to the original packet, including reordered B-frames.
-function presentationOrder(samples) {
-  const order = new Uint32Array(samples.length);
-  let reordered = false;
-  for (let i = 0; i < order.length; i++) {
-    order[i] = i;
-    if (i && samples[i].pts < samples[i - 1].pts) reordered = true;
-  }
-  return reordered ? order.sort((a, b) => samples[a].pts - samples[b].pts) : order;
-}
 
 // One render shares the metadata read at admission across its windows and
 // workers. Each payload request still checks the revision of the open file
@@ -115,7 +104,7 @@ export function pictureUV({ params, fit }, { width, height }) {
 // A shot often continues on a different layer a few cuts later. If seeking
 // there would decode the same GOP again, keep its reader across the gap.
 // Never reorder layers or let overlapping shots consume each other's frames.
-export function decodeWindows(plan, tracks) {
+export function decodeWindows(plan, tracks, maxBytes = 96 * 1024 ** 2) {
   const first = [], last = [], occupied = plan.frames.map(f => f.length);
   plan.frames.forEach((frame, at) => {
     for (const { movie } of frame) {
@@ -126,11 +115,11 @@ export function decodeWindows(plan, tracks) {
   const windows = [], index = [], recent = new Map();
   for (const [i, { file, times }] of plan.movies.entries()) {
     const track = tracks.get(file);
-    const range = samplesFor(track, times);
+    const range = samplesFor(track, times, maxBytes);
     const prior = recent.get(file);
     if (prior && first[i] > prior.last && first[i] - prior.last <= 96
       && times[0] >= prior.times.at(-1) && range.offset >= prior.offset && range.offset < prior.end
-      && range.offset + range.size - prior.offset <= 96 * 1024 ** 2
+      && range.offset + range.size - prior.offset <= maxBytes
       && occupied.slice(prior.last + 1, first[i]).every(n => n < 3)) {
       for (let f = prior.last + 1; f < first[i]; f++) occupied[f]++;
       prior.last = last[i];
@@ -146,7 +135,7 @@ export function decodeWindows(plan, tracks) {
     }
   }
   const ranges = windows.map(({ file, times, range }) => ({
-    file, ...(times.length === range.input.stamps.length ? range : samplesFor(tracks.get(file), times)),
+    file, ...(times.length === range.input.stamps.length ? range : samplesFor(tracks.get(file), times, maxBytes)),
   }));
   const frames = plan.frames.map(f => f.map(layer => {
     const movie = index[layer.movie];
@@ -157,7 +146,7 @@ export function decodeWindows(plan, tracks) {
 
 /** @param {import('./metal.mjs').MetalPlan} plan @param {AbortSignal} signal
  * @param {ReturnType<typeof createWindowsIndex>} [windowsIndex] */
-export async function pictureInputs(plan, signal, windowsIndex = createWindowsIndex()) {
+export async function pictureInputs(plan, signal, windowsIndex = createWindowsIndex(), maxBytes) {
   const tracks = new Map();
   for (const { file } of plan.movies) tracks.set(file, null);
   const next = tracks.keys();
@@ -165,7 +154,7 @@ export async function pictureInputs(plan, signal, windowsIndex = createWindowsIn
     for (const file of next) tracks.set(file, await windowsIndex.get(file, signal));
   };
   await Promise.all(Array.from({length: Math.min(4, tracks.size)}, read));
-  return decodeWindows(plan, tracks);
+  return decodeWindows(plan, tracks, maxBytes);
 }
 
 // Install by JSHandle in either the isolated WebGPU tab or the film surface.
@@ -176,15 +165,18 @@ export function createPacketReader() {
     // Keep the decoder (and its reference pictures) alive across small
     // HTTP ranges. The render interval can be much larger than one range.
     const stop = new AbortController();
-    let view, origin = 0, reading = false;
+    let view, origin = 0, reading = false, ahead;
     async function readRange(i) {
       const { src, identity } = source;
-      const limit = 12 * 1024 ** 2;
+      // Start decoding without first waiting for the entire GOP. After the
+      // first group overlap one bounded read with the decoder's work.
+      const limit = i ? 4 * 1024 ** 2 : 2 * 1024 ** 2;
       const start = packets[i].offset;
       let last = start + packets[i].size;
-      if (start < 0 || last - start > limit) throw new Error('oversized background packet');
+      if (start < 0 || last - start > 12 * 1024 ** 2) throw new Error('oversized background packet');
       while (++i < packets.length) {
         const end = packets[i].offset + packets[i].size;
+        if (packets[i].offset < last) throw new Error('invalid packet order');
         if (end - start > limit) break;
         last = end;
       }
@@ -201,14 +193,18 @@ export function createPacketReader() {
       const buffer = await response.arrayBuffer();
       if (buffer.byteLength !== size) throw new Error('incomplete background');
       stop.signal.throwIfAborted();
-      view = new DataView(buffer);
-      origin = start;
+      return { view: new DataView(buffer), start, until: i };
     }
-    if (typeof source === 'number') {
-      const response = await fetch('source/' + source);
-      if (!response.ok) throw new Error('source read failed');
-      view = new DataView(await response.arrayBuffer());
-    } else await readRange(0);
+    function accept(range) {
+      stop.signal.throwIfAborted();
+      view = range.view;
+      origin = range.start;
+      ahead = range.until < packets.length ? readRange(range.until) : undefined;
+      // Decoding may be cancelled before it reaches this range. Propagate
+      // any read failure when the range is actually consumed.
+      ahead?.catch(() => {});
+    }
+    accept(await readRange(0));
     const pictures = new Map();
     let error, wake, done = false, next = 0, cursor = 0;
     const notify = () => { wake?.(); wake = null; };
@@ -216,16 +212,17 @@ export function createPacketReader() {
     const decoder = new VideoDecoder({
       error: fail,
       output(frame) {
-        if (frame.displayWidth !== width || frame.displayHeight !== height) {
+        if (done || error) frame.close();
+        else if (frame.displayWidth !== width || frame.displayHeight !== height) {
           frame.close();
           fail(new Error('unexpected decoded geometry'));
-        } else if (!wanted.has(frame.timestamp)) frame.close();
+        } else if (!wanted.has(frame.timestamp) || pictures.has(frame.timestamp)) frame.close();
         else { pictures.set(frame.timestamp, frame); notify(); }
       },
     });
     try {
       decoder.configure({ codec, codedWidth: width, codedHeight: height,
-        ...(typeof source !== 'number' ? { hardwareAcceleration: 'prefer-hardware' } : {}),
+        hardwareAcceleration: 'prefer-hardware',
         description: Uint8Array.from(atob(description), c => c.charCodeAt(0)) });
     } catch (e) { close(); throw e; }
     // A non-reference slice cannot influence any later picture. In-band
@@ -254,10 +251,10 @@ export function createPacketReader() {
           const { key, pts, offset: at, size } = packets[next];
           const offset = at - origin;
           if (offset < 0 || offset + size > view.byteLength) {
-            if (typeof source === 'number' || offset < 0) throw new Error('invalid packet offset');
+            if (!ahead || offset < 0) throw new Error('invalid packet offset');
             reading = true;
             view = null;
-            readRange(next).then(() => { reading = false; pump(); }, fail);
+            ahead.then(range => { accept(range); reading = false; pump(); }).catch(fail);
             return;
           }
           next++;
@@ -273,6 +270,7 @@ export function createPacketReader() {
     function close() {
       done = true;
       stop.abort();
+      ahead = undefined;
       view = null;
       notify();
       if (decoder.state !== 'closed') decoder.close();
@@ -313,7 +311,7 @@ export async function drawPictures({ inputs, frames, overlays, indices, reader }
   let ahead = 0;
   function prepare(i) {
     if (!active.has(i)) {
-      const opening = reader(inputs[i], i);
+      const opening = reader(inputs[i], inputs[i].source);
       opening.catch(() => {});
       active.set(i, opening);
     }

@@ -19,6 +19,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { readVtt, subtitleLayout } from './captions.mjs';
 import { clipFade, clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { resolveClips } from './film-videos.mjs';
 import { acquireNvencSlot, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
 import { ffmpegRate, footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
@@ -80,12 +81,13 @@ const FRAME_APART = 1.8;
 /** The same over the frame, of its color (the two chroma planes). */
 const COLOR_APART = 1.8;
 
-/** What a file's picture is, as ffprobe reads its first video stream; null when it has none. @param {string} file @returns {Promise<Record<string, any> | null>} */
-function probed(file) {
+/** What a file's picture is, as ffprobe reads its first video stream; null when it has none.
+ * @param {string} file @param {AbortSignal} [signal] @returns {Promise<Record<string, any> | null>} */
+function probed(file, signal) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
       'stream=codec_name,pix_fmt,width,height,start_time,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,time_base,avg_frame_rate,r_frame_rate:format=start_time,format_name', '-of', 'json', file],
-    { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
+    { windowsHide: true, timeout: 20_000, signal }, (error, stdout) => {
       try {
         const info = error ? null : JSON.parse(String(stdout));
         const stream = info?.streams?.[0];
@@ -177,9 +179,11 @@ const pageFacts = (/** @type {boolean} */ checkBox) => {
  * @param {(file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null} [graded]
  * @param {string} [timeline] the frozen edit served to this page, when rendering a queued export
  * @param {readonly [number, number][]} [renderRanges] the source windows already expanded to cover the rounded output frames
+ * @param {AbortSignal} [signal]
  * @returns {Promise<Layers | null>}
  */
-export async function layersOf(film, root, entry, graded, timeline, renderRanges) {
+export async function layersOf(film, root, entry, graded, timeline, renderRanges, signal) {
+  signal?.throwIfAborted();
   const text = timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8');
   const doc = readFilmFile(text).doc;
   const facts = doc && await film.page.evaluate(pageFacts, process.platform === 'darwin');
@@ -190,8 +194,12 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
   const ground = rgb && facts.picture === 'none' ? `0x${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : null;
   /** @type {Map<string, any>} */
   const spans = new Map(facts.spans.map((/** @type {any} */ s) => [s.id, s]));
-  /** @type {Map<string, Promise<Footage | null>>} */
+  const resolveClip = resolveClips(root, entry);
+  const present = new Set();
+  /** @type {Map<string, Footage | null>} */
   const files = new Map();
+  /** @type {(() => void)[]} */
+  const cuts = [];
   /** @type {Layer[]} */
   const layers = [];
   for (const [ti, track] of doc.tracks.entries()) {
@@ -210,7 +218,7 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
       // has deliberately left unloaded. Untrimmed sources still need their native duration.
       if (kind !== 'video' || (process.platform === 'darwin' && clipOutsideRanges(clip, renderRanges))) continue;
       /* a video's file, plain or not: what a browser needs a copy of, where it draws it (render.mjs) */
-      try { layer.file = fileOf(root, entry, srcHref(clip.src)); } catch { continue; }
+      try { layer.file = resolveClip(clip.src); } catch { continue; }
       // Reversed cuts are sought by the timeline. The direct decoder reads forward.
       if (clip.reverse) continue;
       if (el.tag !== 'VIDEO' || !el.plain || !(layer.own.w > 0 && layer.own.h > 0)) continue;
@@ -221,21 +229,37 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
          its graded copy is the picture */
       const luts = lutsOf(clip);
       if (clipFade(clip) || /--(of|fx)-/.test(`${clip.style ?? ''}`.replace(/--of-lut\s*:[^;]*;?/g, ''))) continue;
-      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(clip.src) || !existsSync(layer.file)) continue;
+      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(clip.src)) continue;
+      if (!present.has(layer.file) && !existsSync(layer.file)) continue;
+      present.add(layer.file);
       let copy = null;
       if (luts.length) {
-        try { copy = graded?.(layer.file, luts.map((lut) => fileOf(root, entry, srcHref(lut))), clip.time?.length === 2 ? clip.time : null) ?? null; } catch { copy = null; }
+        try { copy = graded?.(layer.file, luts.map(resolveClip), clip.time?.length === 2 ? clip.time : null) ?? null; } catch { copy = null; }
         if (!copy) continue;
       }
       const file = copy?.file ?? layer.file;
       if (copy) layer.file = file;
-      if (!files.has(file)) files.set(file, probed(file).then(footageOf));
-      const footage = await /** @type {Promise<Footage | null>} */ (files.get(file));
-      if (!footage) continue;
-      const cut = clipSpan(clip, span.native ?? NaN);
-      Object.assign(layer, { footage: { ...footage }, fit: el.fit, from: cut.from - (copy?.from ?? 0), speed: cut.speed });
+      files.set(file, null);
+      cuts.push(() => {
+        const footage = files.get(file);
+        if (!footage) return;
+        const cut = clipSpan(clip, span.native ?? NaN);
+        Object.assign(layer, { footage: { ...footage }, fit: el.fit, from: cut.from - (copy?.from ?? 0), speed: cut.speed });
+      });
     }
   }
+  // Match compose's bounded probe concurrency. Each source is read once per scan.
+  // Layers stay in paint order and own their mutable color calibration independently.
+  const pending = files.keys();
+  const probe = async () => {
+    for (const file of pending) {
+      signal?.throwIfAborted();
+      files.set(file, footageOf(await probed(file, signal)));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, files.size) }, probe));
+  signal?.throwIfAborted();
+  for (const apply of cuts) apply();
   /* the caption tracks: when each cue is on, and whether a cue stands still while it is (no animation in the file's
      styles, no word lit as it is said) */
   /** @type {Captions} */
@@ -260,6 +284,41 @@ const fills = (/** @type {{ w: number, h: number }} */ own, /** @type {{ w: numb
   const k = Math.min(stage.w / own.w, stage.h / own.h);
   return Math.round(own.w * k) >= stage.w && Math.round(own.h * k) >= stage.h;
 };
+
+/** @param {number} frame @param {number} fps @param {number} duration */
+const secondOf = (frame, fps, duration) => Math.min(Math.max(0, frame / fps), duration - 1e-4);
+
+/** The first frame in [a, b) at or after time, or b if none.
+ * @param {number} time @param {number} a @param {number} b @param {number} fps @param {number} duration */
+function firstAt(time, a, b, fps, duration) {
+  while (a < b) {
+    const mid = a + Math.floor((b - a) / 2);
+    if (secondOf(mid, fps, duration) < time) a = mid + 1;
+    else b = mid;
+  }
+  return a;
+}
+
+/**
+ * Only a clip or cue boundary can change which layers are direct and which captions are visible.
+ * Find the first sampled frame at or after each boundary with the exact playback comparison.
+ * Multiplying by fps and rounding up can move a cut by one frame, especially at fractional rates.
+ * The source time within a segment is still calculated separately for its actual first frame.
+ * @param {Layers} film @param {number} a @param {number} b @param {number} fps @param {number} duration
+ */
+export function straightStarts(film, a, b, fps, duration) {
+  if (b <= a) return [];
+  if (b === a + 1) return [a];
+  const first = secondOf(a, fps, duration), last = secondOf(b - 1, fps, duration);
+  const starts = new Set([a]);
+  const add = (/** @type {number} */ time) => {
+    if (!(first < time && time <= last)) return;
+    starts.add(firstAt(time, a, b, fps, duration));
+  };
+  for (const layer of film.layers) { add(layer.at); add(layer.end); }
+  for (const track of film.captions.tracks) for (const cue of track.cues) { add(cue.start); add(cue.end); }
+  return [...starts].sort((x, y) => x - y);
+}
 
 /**
  * Frames [a, b) of the film as footage alone, or null when a browser has to draw any of them. At each frame the
@@ -292,15 +351,15 @@ export function straightPlan(film, a, b, fps, duration) {
     const layer = run.layer;
     if (!layer) segments.push({ gap: true, frames });
     else {
-      const t = Math.min(Math.max(0, run.first / fps), duration - 1e-4);
+      const t = secondOf(run.first, fps, duration);
       const footage = /** @type {Footage} */ (layer.footage);
       segments.push({ file: /** @type {string} */ (layer.file), range: footage.range, matrix: footage.matrix, tone: footage.tone, fit: layer.fit,
         ...(footage.packetClock ? { packetClock: footage.packetClock } : {}), bars: layer.fit === 'contain' && !fills(layer.own, film.stage), want: layer.from + (t - layer.at) * layer.speed, speed: layer.speed, frames });
     }
   };
-  for (let f = a; f < b; f++) {
+  for (const f of straightStarts(film, a, b, fps, duration)) {
     /* the second the film's page is asked for, as render asks it */
-    const t = Math.min(Math.max(0, f / fps), duration - 1e-4);
+    const t = secondOf(f, fps, duration);
     const on = film.layers.filter((l) => t >= l.at && t < l.end);
     /** @type {Layer | null} */
     let layer = null;
@@ -355,8 +414,12 @@ export const tonesFor = (footage) => (footage.srgb ? ['none', 'screen', 'video']
 export async function asShown(film, asIs) {
   /** @type {Map<string, Tone>} */
   const told = new Map();
+  /** @type {Map<string, boolean>} The browser serves one color treatment per file in this render. */
+  const shown = new Map();
   for (const l of film.layers) {
-    if (!l.footage || l.footage.tone === 'none' || !l.file || !(await asIs(l.file))) continue;
+    if (!l.footage || l.footage.tone === 'none' || !l.file) continue;
+    if (!shown.has(l.file)) shown.set(l.file, !!await asIs(l.file));
+    if (!shown.get(l.file)) continue;
     told.set(l.file, l.footage.tone);
     l.footage.tone = 'none';
   }
@@ -380,14 +443,16 @@ export function straightRuns(film, f0, f1, fps, duration, { grid, least }) {
     else runs.push({ a, b, straight });
   };
   let at = f0;
-  for (let f = f0; f <= f1; f++) {
+  const starts = straightStarts(film, f0, f1, fps, duration);
+  starts.push(f1);
+  for (const [i, f] of starts.entries()) {
     const plain = f < f1 && !!straightPlan(film, f, f + 1, fps, duration);
     if (plain) continue;
     /* frames [at, f) are footage alone: kept from the grid's line at or after `at` to the one at or before f */
     const a = f0 + Math.ceil((at - f0) / grid) * grid;
     const b = f === f1 ? f1 : f0 + Math.floor((f - f0) / grid) * grid;
     if (b - a >= least) { put(runs.at(-1)?.b ?? f0, a, false); put(a, b, true); }
-    at = f + 1;
+    at = starts[i + 1] ?? f1;
   }
   put(runs.at(-1)?.b ?? f0, f1, false);
   return runs;
@@ -613,13 +678,19 @@ export async function alike(plan, drawn, how) {
  * draw (footage this browser does not play), is drawn in the browser: its layers lose their footage.
  * @param {{ seek: (t: number) => Promise<unknown>, capture: (how: { format: 'png' }) => Promise<Buffer>, page?: import('playwright-core').Page }} page the film's page, at the stage's own size
  * @param {Layers} film @param {Rate} rate @param {number} duration the film's
+ * @param {{ first: number, last: number }} [window] export frames [first, last) covered by the graded copies
  */
-export async function settle(page, film, rate, duration) {
+export async function settle(page, film, rate, duration, window) {
   const fps = rate.fps;
   const how = { stage: film.stage, rate, ground: film.ground };
   /** @type {Map<string, Layer[]>} the layers of each file as it is fitted */
   const groups = new Map();
-  for (const l of film.layers) if (l.footage) groups.set(`${l.file}\n${l.fit}`, [...(groups.get(`${l.file}\n${l.fit}`) ?? []), l]);
+  for (const l of film.layers) if (l.footage) {
+    const key = `${l.file}\n${l.fit}`;
+    const group = groups.get(key) ?? [];
+    group.push(l);
+    groups.set(key, group);
+  }
   /* the footage alone is told here: the page draws its frames without the captions over them, which have their own
      check (render.mjs) */
   const bare = { ...film, captions: { tracks: [], still: true } };
@@ -631,19 +702,32 @@ export async function settle(page, film, rate, duration) {
     /** @type {{ f: number, plan: Plan }[]} */
     const frames = [];
     for (const l of layers) {
+      if (frames.length === 2) break;
+      // A range-limited grade can start after the clip's in-point. Sample the
+      // intersection on the film clock, then let straightPlan apply the copy offset.
+      const a = window && firstAt(l.at, window.first, window.last, fps, duration);
+      const b = window && firstAt(l.end, window.first, window.last, fps, duration);
+      if (a != null && b != null && b <= a) continue;
       for (const share of [0.25, 0.75]) {
-        const f = Math.round((l.at + (l.end - l.at) * share) * fps);
+        const f = a != null && b != null ? a + Math.floor((b - a) * share) : Math.round((l.at + (l.end - l.at) * share) * fps);
+        if (frames.some(x => x.f === f)) continue;
         const plan = straightPlan(bare, f, f + 1, fps, duration);
-        if (plan && plan.files[0] === l.file && frames.length < 2 && !frames.some((x) => x.f === f)) frames.push({ f, plan });
+        const s = plan?.segments[0];
+        if (plan && s && 'file' in s && s.file === l.file && s.fit === l.fit) frames.push({ f, plan });
+        if (frames.length === 2) break;
       }
     }
-    if (!frames.length) continue;
+    if (!frames.length) {
+      // A covered sample cannot authorize an unchecked grade elsewhere in the selection.
+      if (window) for (const l of layers) l.footage = null;
+      continue;
+    }
     const footage = /** @type {Footage} */ (layers[0].footage);
     /** @type {Tone | null} */
     let tone = null;
     try {
       for (const [i, { f, plan }] of frames.entries()) {
-        const t = Math.min(Math.max(0, f / fps), duration - 1e-4);
+        const t = secondOf(f, fps, duration);
         if (!warm) { await page.seek(t); await page.capture({ format: 'png' }); warm = true; }
         await page.seek(t);
         const drawn = await page.capture({ format: 'png' });

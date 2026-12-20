@@ -123,6 +123,11 @@
                 "minLength": 1,
                 "maxLength": 400
               },
+              "hdr": {
+                "description": "HEVC Main 10 HLG delivery for supported BT.2020 HLG originals on Windows with NVIDIA hardware. Fails if unavailable.",
+                "type": "string",
+                "enum": ["hlg"]
+              },
               "fps": {
                 "description": "Frame rate, decimals too (29.97); 30 without it.",
                 "type": "number",

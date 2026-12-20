@@ -19,7 +19,7 @@ export type NleAlpha = 'auto' | 'png' | 'prores' | 'prores4444';
 export type ExportRequest = { range?: [number, number]; ranges?: [number, number][]; label?: string; name?: string } & (
   /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
-  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
+  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hdr?: 'hlg'; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
     clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt'; sidecarTracks?: 'visible'; loudness?: number;
     /** a cover of the film (`covers/<name>`) drawn as the first frame (h264 and hevc) */
     cover?: string })
@@ -137,6 +137,7 @@ export interface ExportCapabilities {
   h264VideoToolbox?: boolean;
   h264EncoderChoice?: boolean;
   hevcEncoderChoice?: boolean;
+  hevcHlg?: boolean;
   proresEncoderChoice?: boolean;
   hevc: boolean;
   /** HEVC held to a bitrate (libx265) */

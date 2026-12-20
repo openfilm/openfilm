@@ -4,9 +4,10 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, copyFile, mkdir, readdir, realpath, rename, rm, stat, statfs, utimes } from 'node:fs/promises';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, parse } from 'node:path';
 import { promisify } from 'node:util';
 import { sharedHome } from 'openfilm/kernel/locations';
+import { warmWindowsStorage, windowsStorage } from 'openfilm/kernel/media-tools';
 
 const MB = 1024 * 1024;
 const BUCKET_BYTES = 32 * MB;
@@ -45,13 +46,28 @@ function identity(s) {
   return [s.dev, s.ino, s.size, s.birthtimeNs, s.ctimeNs, s.mtimeNs].join('/');
 }
 
-/** Refuse UNC, mapped drives and junctions off the system volume.
+/** Refuse UNC and junctions off the expected volume.
  * @param {string} file @param {bigint} device */
 async function local(file, device) {
   if (!/^[a-z]:[\\/]/i.test(file) || !/^[a-z]:[\\/]/i.test(await realpath(file))) throw new Error('not local');
   const info = await stat(file, { bigint: true });
   if (info.dev !== device) throw new Error('different volume');
   return info;
+}
+
+/** A desktop install can put FFmpeg on another local volume. Only the executable may use that volume.
+ * Require a known physical disk for the drive letter and its volume ID, then pin the ID for every recheck.
+ * @param {string} file @param {bigint} system */
+async function encoderVolume(file, system) {
+  const root = parse(file).root;
+  if (!/^[a-z]:[\\/]$/i.test(root)) throw new Error('not a drive path');
+  if (root.toLowerCase() === parse(process.env.SystemRoot).root.toLowerCase()) return system;
+  await warmWindowsStorage();
+  const drive = windowsStorage(file);
+  if (drive.kind !== 'ssd' && drive.kind !== 'hdd') throw new Error('unverified encoder drive');
+  const { dev } = await stat(root, { bigint: true });
+  if (windowsStorage(file, Number(dev)).device !== drive.device) throw new Error('unverified encoder volume');
+  return dev;
 }
 
 /** Sixteen buckets bound disk usage across sessions and projects. Ignore in-flight clones.
@@ -90,12 +106,13 @@ export async function repeatMedia(scope, folder = join(sharedHome(), 'cache', 'e
     if (WINDOWS) await local(folder, (await stat(process.env.SystemRoot, { bigint: true })).dev);
     const space = await statfs(folder);
     if (space.bavail * space.bsize < BUCKET_BYTES * 4) return null;
-    let ffmpeg = '', binary = '', revision = '';
+    let ffmpeg = '', binary = '', revision = '', binaryDevice = device;
     for (const dir of (process.env.PATH ?? '').split(delimiter)) {
       const executable = join(WINDOWS ? dir.replace(/^"(.*)"$/, '$1') : dir, WINDOWS ? 'ffmpeg.exe' : 'ffmpeg');
       if (!await access(executable, constants.X_OK).then(() => true, () => false)) continue;
       binary = executable;
-      revision = identity(WINDOWS ? await local(binary, device) : await stat(binary, { bigint: true }));
+      if (WINDOWS) binaryDevice = await encoderVolume(binary, device);
+      revision = identity(WINDOWS ? await local(binary, binaryDevice) : await stat(binary, { bigint: true }));
       ffmpeg = revision;
       if (WINDOWS) {
         const { stdout } = await promisify(execFile)(binary, ['-version'], { windowsHide: true, timeout: 3000 });
@@ -158,7 +175,7 @@ export async function repeatMedia(scope, folder = join(sharedHome(), 'cache', 'e
         const unchanged = async () => (await observe()).every((v, i) => v.id === ids[i].id);
         const current = async () => {
           if (!WINDOWS) return unchanged();
-          if (!await unchanged() || identity(await local(binary, device)) !== revision || !reserveReads(ids)) return false;
+          if (!await unchanged() || identity(await local(binary, binaryDevice)) !== revision || !reserveReads(ids)) return false;
           for (const [i, file] of files.entries()) if (await digest(file, ids[i].size) !== hashes.get(file)) return false;
           return unchanged();
         };

@@ -240,7 +240,7 @@ test('Windows overlaps the next transparent title with encoding without dropping
       { clips: [{ id: 'base', src: 'long.mp4', time: [0, 4] }] }]);
     const format = mp4ChipDelivery('h264_nvenc', 2e6, { gop: 32, quality: 'high' });
     const run = (name, available) => render([dir], { timeline, fps: 16, silent: true, workers: 1, out: join(dir, name),
-      format, machine: () => ({ cores: 4, available }), onProgress() {} });
+      format, cudaComposite: false, machine: () => ({ cores: 4, available }), onProgress() {} });
     const a = await run('ahead.mp4', 8 * 1024 ** 3);
     if (!a.drawing?.webgpuFrames) return t.skip('no hardware WebGPU adapter');
     assert.equal(a.drawing.overlayPrefetches, 1);
@@ -262,7 +262,7 @@ test('Windows NVENC rerenders original WebGPU layers only if the finished qualit
     const run = async (bits, name) => {
       const routes = [];
       const result = await render([dir], { timeline, fps: 16, silent: true, workers: 1, out: join(dir, name),
-        format: { ...format, ceiling: { ...format.ceiling, bits } }, onProgress() {},
+        cudaComposite: false, format: { ...format, ceiling: { ...format.ceiling, bits } }, onProgress() {},
         onChunkRoute(e) { if (e?.state === 'completed') routes.push(e.reason); } });
       return { routes, result };
     };
