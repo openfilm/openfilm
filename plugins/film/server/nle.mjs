@@ -51,7 +51,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ w?: number, h?: number, duration?: number, fps?: number, hasVideo?: boolean, hasAudio?: boolean,
  *   channels?: number, sampleRate?: number, audioCodec?: string, timedSourceTicks?: number, alpha?: boolean, timecode?: NleTimecode, sounds?: number,
  *   mp4Copy?: 'h264' | 'hevc' }} SourceFacts
- *   `mp4Copy`: its picture (H.264 or HEVC, said here) and every sound (AAC or MP3) go into an MP4 as they are, without encoding
+ *   `mp4Copy`: its picture (H.264 or HEVC, said here) and every sound (AAC or MP3 at 16 kHz or above) go into an MP4 as they are, without encoding
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
@@ -1326,7 +1326,10 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
         /* a cover picture kept in a song is no picture (host.mjs mediaFacts) */
         const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
         const a = streams.find((s) => s.codec_type === 'audio');
-        const sounds = streams.filter((s) => s.codec_type === 'audio').length;
+        const audio = streams.filter((s) => s.codec_type === 'audio');
+        const sounds = audio.length;
+        // FFmpeg rejects MP3 below 16 kHz in a standard MP4. The remux maps every audio track.
+        const mp4Audio = audio.every((s) => s.codec_name === 'aac' || (s.codec_name === 'mp3' && Number(s.sample_rate) >= 16000));
         const sec = Number(json.format?.duration ?? NaN);
         const still = /image|png|mjpeg|jpeg|bmp|tiff/.test(json.format?.format_name ?? '');
         const fr = (/** @type {string | undefined} */ raw) => { const [n, d] = (raw ?? '').split('/').map(Number); return n && d ? n / d : undefined; };
@@ -1374,8 +1377,8 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
           ...(draftDisplaySize && a?.codec_name ? { audioCodec: a.codec_name } : {}),
           ...(a?.sample_rate ? { sampleRate: Number(a.sample_rate) } : {}),
           ...(sounds > 1 ? { sounds } : {}),
-          ...(['h264', 'hevc'].includes(v?.codec_name ?? '') && streams.filter((s) => s.codec_type === 'audio').every((s) => ['aac', 'mp3'].includes(s.codec_name ?? ''))
-            ? { mp4Copy: /** @type {'h264' | 'hevc'} */ (v?.codec_name) } : {}),
+          ...((v?.codec_name === 'h264' || v?.codec_name === 'hevc') && mp4Audio
+            ? { mp4Copy: v.codec_name } : {}),
           alpha: tag(v?.tags, 'alpha_mode') === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? ''),
         });
       } catch {

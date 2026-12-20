@@ -35,6 +35,18 @@ test('a Matroska with H.264 and AAC can go into an MP4 as it is; one with Opus c
   assert.equal((await probeSource(opus)).mp4Copy, undefined);
 });
 
+test('every MP3 track must have an MP4-compatible sample rate before a draft can rewrap it', ffmpeg, async () => {
+  for (const rate of [8000, 12000, 16000, 44100]) {
+    const file = join(scratch, 'second-track-' + rate + '.mkv');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=1',
+      '-f', 'lavfi', '-i', 'sine=d=1:sample_rate=48000', '-f', 'lavfi', '-i', 'sine=d=1:sample_rate=' + rate,
+      '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a:0', 'aac', '-c:a:1', 'libmp3lame', file]);
+    const facts = await probeSource(file, true);
+    assert.equal(facts.sounds, 2);
+    assert.equal(facts.mp4Copy, rate >= 16000 ? 'h264' : undefined, String(rate));
+  }
+});
+
 test('a draft rewraps a Matroska it can, and converts the rest as before', () => {
   const facts = { w: 160, h: 90, duration: 3, fps: 30, hasVideo: true, hasAudio: true, channels: 1, sampleRate: 48000, alpha: false };
   const plan = (/** @type {object} */ more, /** @type {object} */ opts) => planNleTimeline({ stage: { w: 160, h: 90 }, duration: 3, sounds: [],
