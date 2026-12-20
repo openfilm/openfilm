@@ -8,21 +8,20 @@
  *
  * logs/updates.log has what happened, state and versions only: no URLs, no messages from the feed's host.
  */
-import { BrowserWindow, app, autoUpdater as nativeUpdater, dialog, nativeTheme, powerMonitor } from 'electron';
+import { BrowserWindow, app, autoUpdater as nativeUpdater, dialog, nativeTheme, net, powerMonitor, shell } from 'electron';
 import electronUpdater from 'electron-updater';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUpdateController } from './update-controller.mjs';
+import { LINUX_DOWNLOAD_URL, createManualFeedUpdater, linuxUpdateMode, parseAppUpdateUrl } from './update-linux.mjs';
 import { failedUpdate, readInstallResult } from './install-log.mjs';
 import { clearPendingUpdate, installLanguage, installWords, pendingUpdate, readyToInstall, writePendingUpdate } from './update-launch.mjs';
 import { UPDATE_CHANNELS, readUpdateChannel, useUpdateChannel, writeUpdateChannel } from './update-channel.mjs';
 import { createManualUpdateCheck } from './update-menu.mjs';
 import { scheduleUpdateChecks } from './update-schedule.mjs';
 import { installRequestTimeout } from './updater-timeout.mjs';
-
-const { autoUpdater } = electronUpdater;
 
 /**
  * @param {{ dataDir: string, productName: string, getWindow: () => Electron.BaseWindow | null,
@@ -33,18 +32,38 @@ const { autoUpdater } = electronUpdater;
  * so the quit Squirrel starts goes straight through.
  */
 export function startUpdates({ dataDir, productName, getWindow, onState, prepareRestart, beforeInstall }) {
-  /* run from source, or built with no update feed (electron-builder writes app-update.yml only with one) */
-  if (!app.isPackaged || !existsSync(join(process.resourcesPath, 'app-update.yml'))) {
+  const offUpdates = () => {
     /* `off`: this build never updates (Settings → About says so) */
-    const off = { status: 'off', version: app.getVersion(), channel: 'stable', availableVersion: null, progress: 0, checkedAt: null, error: null };
+    const off = { status: 'off', version: app.getVersion(), channel: 'stable', availableVersion: null, progress: 0, checkedAt: null, error: null, manual: false };
     return {
       packaged: false, snapshot: () => off, check: async () => off, restart: async () => ({ ok: false, error: 'not-ready' }), manualCheck: null,
       installAtLaunch: async () => ({ installing: false, dismiss: () => {} }),
       channel: () => 'stable', setChannel: () => {}, close: () => {},
     };
+  };
+
+  /* run from source, or built with no update feed (electron-builder writes app-update.yml only with one) */
+  const updateConfigPath = join(process.resourcesPath, 'app-update.yml');
+  if (!app.isPackaged || !existsSync(updateConfigPath)) return offUpdates();
+
+  const manual = linuxUpdateMode() === 'manual';
+  let autoUpdater;
+  if (manual) {
+    let feedUrl = null;
+    try { feedUrl = parseAppUpdateUrl(readFileSync(updateConfigPath, 'utf8')); } catch { feedUrl = null; }
+    if (!feedUrl) return offUpdates();
+    autoUpdater = createManualFeedUpdater({
+      feedUrl,
+      currentVersion: app.getVersion(),
+      dataDir,
+      fetch: (...args) => net.fetch(...args),
+    });
+  } else {
+    autoUpdater = process.platform === 'linux' ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
+    autoUpdater.logger = null;
+    installRequestTimeout(autoUpdater.httpExecutor);
   }
-  autoUpdater.logger = null;
-  installRequestTimeout(autoUpdater.httpExecutor);
+
   let channel = readUpdateChannel(dataDir);
   useUpdateChannel(autoUpdater, channel);
 
@@ -62,6 +81,7 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
     version: app.getVersion(),
     channel,
     failedVersion,
+    manual,
     onChange: (state) => {
       onState(state);
       for (const listener of listeners) listener(state);
@@ -75,17 +95,19 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
       void appendFile(logFile, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`).catch(() => {});
     },
     prepareRestart,
-    install: async () => {
-      await beforeInstall();
-      try {
-        /* Windows: the installer's window shows its progress and opens the new version when it is done
-           (build/installer.nsh customFinishPage), or the version still installed when it could not install it */
-        autoUpdater.quitAndInstall();
-      } catch {
-        /* Studio and the agents are already stopped: a plain quit, which installs the update if it can (autoInstallOnAppQuit) */
-        app.quit();
-      }
-    },
+    install: manual
+      ? async () => { await shell.openExternal(autoUpdater.downloadUrl ?? LINUX_DOWNLOAD_URL); }
+      : async () => {
+        await beforeInstall();
+        try {
+          /* Windows: the installer's window shows its progress and opens the new version when it is done
+             (build/installer.nsh customFinishPage), or the version still installed when it could not install it */
+          autoUpdater.quitAndInstall();
+        } catch {
+          /* Studio and the agents are already stopped: a plain quit, which installs the update if it can (autoInstallOnAppQuit) */
+          app.quit();
+        }
+      },
   });
 
   const schedule = scheduleUpdateChecks({ controller });

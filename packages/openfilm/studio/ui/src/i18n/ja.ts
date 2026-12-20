@@ -223,8 +223,11 @@ export const ja: Words = {
   update: {
     cardTitle: "新しいバージョン {version}",
     cardNote: "再起動で更新されます。終了時にも自動でインストールされます。",
+    cardNoteDownload: "openfilm.dev から新しいパッケージをダウンロードしてください。",
     later: "後で",
+    download: 'ダウンロード',
     restart: '再起動してアップデート',
+    available: 'OpenFilm {version} が利用可能です。openfilm.dev から新しいパッケージをダウンロードして更新してください。',
     ready: 'OpenFilm {version} の準備ができました。今すぐ再起動して更新するか、終了時に自動でインストールされ、次に開くと新しいバージョンになります。',
     agentBusy: 'エージェントがまだ作業中です。終わってから再起動してください。',
     exporting: '書き出し中です。終わってから再起動してください。',

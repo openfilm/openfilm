@@ -49,3 +49,21 @@ test('Restart from the dialog installs, and a refusal says why', async () => {
   assert.equal(messages.length, 2);
   assert.match(messages[1].detail, /export is running/);
 });
+
+test('manual-mode available updates offer Download and invoke controller.restart only when clicked', async () => {
+  for (const response of [0, 1]) {
+    const messages = [];
+    let focused = false;
+    let restarts = 0;
+    await createManualUpdateCheck({
+      controller: { check: async () => ({ status: 'available', availableVersion: '0.6.0', manual: true }), restart: async () => { restarts++; return { ok: true }; } },
+      showMessage: async (m) => { messages.push(m); return { response }; }, focusWindow() { focused = true; },
+    })();
+    assert.equal(focused, true);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].message, 'OpenFilm 0.6.0 is available');
+    assert.equal(messages[0].detail, 'Download the new package from openfilm.dev to update.');
+    assert.deepEqual(messages[0].buttons, ['Download', 'Later']);
+    assert.equal(restarts, response === 0 ? 1 : 0);
+  }
+});

@@ -31,27 +31,36 @@ export function isNewer(candidate, current) {
  * @param {{ updater: import('node:events').EventEmitter & Record<string, any>, nativeUpdater?: import('node:events').EventEmitter | null,
  *           version: string, channel?: 'stable' | 'beta', onChange: (state: object) => void,
  *           prepareRestart: () => Promise<{ ok: true } | { ok: false, error: string }>, install: () => Promise<void> | void,
- *           failedVersion?: string | null, now?: () => number }} options
+ *           failedVersion?: string | null, manual?: boolean, now?: () => number }} options
  * `nativeUpdater`: Electron's own autoUpdater, on macOS only (Squirrel.Mac). Windows' installer has no second step.
  * `failedVersion`: the version Windows' installer last failed to install and left this one in place for
  * (install-log.mjs): once it is ready again, it says it could not install (`install-failed`) instead of looking new.
+ * `manual`: notify-only mode (Linux `.deb`): never downloads packages, and `restart()` invokes `install` directly to
+ * open the download page while keeping state at `available`.
  */
-export function createUpdateController({ updater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, failedVersion = null, now = Date.now }) {
-  let state = { status: 'idle', version, channel, availableVersion: null, progress: 0, checkedAt: null, error: null };
+export function createUpdateController({ updater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, failedVersion = null, manual = false, now = Date.now }) {
+  let state = { status: 'idle', version, channel, availableVersion: null, progress: 0, checkedAt: null, error: null, manual };
   /** the check under way, which a second asker waits on instead of starting another */
   let checking = null;
   let installing = false;
   const publish = (patch) => { state = { ...state, ...patch }; onChange({ ...state }); };
 
-  updater.autoDownload = true;
-  updater.autoInstallOnAppQuit = true;
-  updater.autoRunAppAfterInstall = true;
+  updater.autoDownload = !manual;
+  updater.autoInstallOnAppQuit = !manual;
+  updater.autoRunAppAfterInstall = !manual;
   updater.allowPrerelease = false;
   updater.allowDowngrade = false;
 
   updater.on('checking-for-update', () => publish({ status: 'checking', error: null }));
-  updater.on('update-available', (info) => publish({ status: 'available', availableVersion: info?.version ?? null, checkedAt: now(), error: null }));
-  updater.on('update-not-available', () => publish({ status: 'current', checkedAt: now(), error: null }));
+  updater.on('update-available', (info) => {
+    const next = info?.version ?? null;
+    if (manual && !isNewer(next, version)) {
+      publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null });
+      return;
+    }
+    publish({ status: 'available', availableVersion: next, checkedAt: now(), error: null });
+  });
+  updater.on('update-not-available', () => publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null }));
   updater.on('download-progress', (info) => {
     if (state.status === 'staging' || state.status === 'ready' || installing) return;
     publish({ status: 'downloading', progress: Math.max(0, Math.min(100, Number(info?.percent) || 0)) });
@@ -81,7 +90,11 @@ export function createUpdateController({ updater, nativeUpdater = null, version,
 
   return {
     snapshot: () => ({ ...state }),
-    setChannel: (next) => publish({ channel: next }),
+    setChannel: (next) => {
+      if (manual && state.channel !== next) {
+        publish({ channel: next, status: 'idle', availableVersion: null, checkedAt: null, error: null });
+      } else publish({ channel: next });
+    },
     /** Check now; a check already under way is shared. Once an update is on its way there is nothing to check. */
     async check() {
       if (['downloading', 'staging', 'ready', 'installing'].includes(state.status)) return { ...state };
@@ -99,6 +112,15 @@ export function createUpdateController({ updater, nativeUpdater = null, version,
      * (`prepareRestart`). Refused, the update stays ready and the reason is in `error`.
      */
     async restart() {
+      if (manual) {
+        if (state.status !== 'available') return { ok: false, error: 'not-ready' };
+        try {
+          await install();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: 'failed' };
+        }
+      }
       if (state.status !== 'ready' || installing) return { ok: false, error: 'not-ready' };
       installing = true;
       publish({ status: 'installing', error: null });
