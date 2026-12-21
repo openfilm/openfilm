@@ -2590,6 +2590,41 @@ test('playing into a trimmed end never displays an earlier source frame', { skip
   }
 });
 
+for (const speed of [1, 0.25]) {
+  test(`a short loop at a trimmed end returns to its first picture at ${speed}×`, { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'of-roll-trim-loop-'));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=60:duration=4', '-pix_fmt', 'yuv420p', '-g', '15', join(dir, 'clip.mp4')]);
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+      { id: 'clip', src: 'clip.mp4', time: [1, 3], speed },
+    ] }] }));
+    const s = await open(dir);
+    try {
+      const frames = await s.film.page.evaluate(async speed => {
+        const v = document.getElementById('clip');
+        const { watch } = window.__filmEditor;
+        // The bridge asks for the next display tick while the clock is one tick behind.
+        // Looping starts a new playback line without a stopped seek in between.
+        const ticks = speed === 1 ? [116, 117] : [475, 476, 477, 478, 479];
+        await watch(ticks[0] / 60);
+        const frames = [];
+        for (const tick of [...ticks, ...ticks]) {
+          await watch(tick / 60, { rate: 1, now: (tick - 1) / 60 });
+          if (v.seeking) await new Promise(done => v.addEventListener('seeked', done, { once: true }));
+          const frame = new VideoFrame(v);
+          frames.push(Math.round(frame.timestamp * 60 / 1e6));
+          frame.close();
+        }
+        return frames;
+      }, speed);
+      const expected = speed === 1 ? [176, 177] : [178, 179, 179, 179, 179];
+      assert.deepEqual(frames, [...expected, ...expected]);
+    } finally {
+      await s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 test('playback skips the removed frames between two cuts of the same video', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-roll-trim-'));
   execFileSync('ffmpeg', ['-v', 'error',
