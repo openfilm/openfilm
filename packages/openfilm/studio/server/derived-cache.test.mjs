@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { noteWrites } from './atomic.mjs';
-import { frame, loudness, mixedWaveform, mixLoudness, poster, probe } from './derived.mjs';
+import { frame, loudness, mixedWaveform, mixLoudness, poster, probe, waveform } from './derived.mjs';
 
 const clip = 'assets/clip.mp4';
 function fixture(t) {
@@ -102,6 +102,26 @@ test('original frames, proxies, sub-ms cuts and retrying a failed decode remain 
   }
   assert.ok((await retry()).length);
   assert.equal(calls.length, 11);
+});
+
+test('the overview and each zoomed waveform chunk share only their own in-flight file', async (t) => {
+  const { place } = fixture(t);
+  const root = place('film', 'blue', 16);
+  const writes = [];
+  t.after(noteWrites(file => { if (file.endsWith('.json') && file.includes('waves')) writes.push(file); }));
+  const request = () => Promise.all([
+    waveform(root, clip),
+    waveform(root, clip, 1, { chunk: 0 }),
+    waveform(root, clip, 1, { chunk: 1 }),
+  ]);
+  const [first, second] = await Promise.all([request(), request()]);
+  assert.deepEqual(first, second);
+  assert.equal(first[0].chunkSeconds, 15);
+  assert.ok(first[1].peaks.length > 14000);
+  assert.ok(first[2].peaks.length > 950 && first[2].peaks.length < 1100);
+  assert.notEqual(first[1].peaks, second[1].peaks);
+  assert.equal(writes.length, 3);
+  assert.equal(new Set(writes).size, 3);
 });
 
 test('mix waveform and EBU measurement share work only within their own result kind', async (t) => {
