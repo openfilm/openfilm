@@ -76,6 +76,7 @@ mod tests {
     fn cameras(stamps: &[i64], start: Option<bool>) -> Vec<Job> {
         (0..LANES)
             .map(|_| Job {
+                sparse: None,
                 stream: start.map(|start| Stream { start, end: false }),
                 wanted: stamps.to_vec(),
                 packets: vec![],

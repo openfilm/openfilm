@@ -965,3 +965,111 @@ test('a completed HTTP body after preemption does not populate the compressed wi
   h.answer(reply(1, [pts[4]]));
   await pending;
 });
+
+test('forward bursts identify the exact revision and feed only proven future packets', async (t) => {
+  for (const endOfGroup of [false, true]) {
+    const h = streaming(t);
+    const packets = h.table.packets;
+    if (endOfGroup) {
+      packets[7].key = true;
+      packets[7].seek = [7];
+      for (let i = 8; i < packets.length; i++) packets[i].seek = [7, i];
+    }
+    // Sample 6 needs an input outside the union. Skip it and append
+    // the two later independent pictures (unless a RAP intervenes).
+    packets[6].seek = [0, 1, 6];
+    const pending = h.request(cameras(2, [3, 4, 5]), 25, scene);
+    await h.decoding.promise;
+    const wire = Buffer.concat(h.writes);
+    const expected = endOfGroup ? [0, 2, 3, 4, 5] : [0, 2, 3, 4, 5, 7, 8];
+    let pos = 12 + 3 * 64 * 4;
+    for (let lane = 0; lane < 3; lane++) {
+      assert.equal(wire.readUInt32LE(pos), 0x80000004);
+      pos += 4 + 4 * 8;
+      assert.equal(wire.readUInt32LE(pos), config.length);
+      assert.equal(wire.readUInt32LE(pos + 4), expected.length);
+      pos += 8;
+      assert.equal(wire.subarray(pos, pos + 32).toString('hex'), track.identity);
+      pos += 32;
+      for (const i of expected) {
+        assert.equal(wire.readUInt16LE(pos), i);
+        pos += 2;
+      }
+      pos += config.length;
+      for (const i of expected) {
+        assert.equal(wire[pos + 12], i);
+        pos += 19;
+      }
+    }
+    assert.equal(pos, wire.length);
+    h.answer(reply(1, [1000, 2000, 3000, 5000]));
+    await pending;
+    assert.equal(h.sends.length, 4);
+  }
+});
+
+test('a forward burst can enter one self-contained RAP, never skip an intervening key', async (t) => {
+  for (const skip of [false, true]) {
+    const h = streaming(t);
+    const packets = h.table.packets;
+    packets[8].key = true;
+    packets[8].seek = [8];
+    for (let i = 9; i < packets.length; i++) packets[i].seek = [8, i];
+    if (skip) packets[7].key = true;
+    const pending = h.request(cameras(6, [8, 9, 10]), 25, scene);
+    if (skip) {
+      await assert.rejects(pending);
+      assert.equal(h.writes.length, 0);
+      continue;
+    }
+    await h.decoding.promise;
+    const wire = Buffer.concat(h.writes);
+    const at = 12 + 3 * 64 * 4;
+    assert.equal(wire.readUInt32LE(at), 0x80000004);
+    const ids = at + 4 + 4 * 8 + 8 + 32;
+    assert.deepEqual(
+      Array.from({ length: 7 }, (_, i) => wire.readUInt16LE(ids + i * 2)),
+      [0, 6, 8, 9, 10, 11, 12]
+    );
+    h.answer(reply(1, [6000, 8000, 9000, 10000]));
+    await pending;
+  }
+});
+
+test('the next single composite can consume a queued picture without starting a playback stream', async t => {
+  const h = streaming(t);
+  const first = h.request(cameras(2, [3, 4, 1]), 11, scene);
+  await h.decoding.promise;
+  h.answer(reply(1, [1000, 2000, 3000, 4000]));
+  await first;
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  const pending = h.request(cameras(5), 12, scene);
+  await h.decoding.promise;
+  const wire = Buffer.concat(h.writes);
+  assert.equal(wire.readUInt32LE(8), 0x50000003);
+  const at = 12 + 3 * 64 * 4;
+  assert.equal(wire.readUInt32LE(at), 0x80000001);
+  assert.equal(wire.readBigInt64LE(at + 4), 5000n);
+  assert.equal(wire.readUInt32LE(at + 16), 2);
+  assert.equal(wire.readUInt16LE(at + 52), 0);
+  assert.equal(wire.readUInt16LE(at + 54), 5);
+  h.answer(reply(2, [5000]));
+  await pending;
+});
+
+test('a trailing CRA may prime a release only when its leading picture needs it', async t => {
+  const h = streaming(t);
+  const p = h.table.packets;
+  Object.assign(p[5], { key: true, seek: [5], pts: 8000 });
+  Object.assign(p[6], { seek: [0, 5, 6], pts: 6000 });
+  const pending = h.request(cameras(2, [3, 4, 1]), 25, scene);
+  await h.decoding.promise;
+  const wire = Buffer.concat(h.writes);
+  const at = 12 + 3 * 64 * 4 + 4 + 4 * 8;
+  assert.equal(wire.readUInt32LE(at + 4), 7);
+  const ids = at + 8 + 32;
+  assert.deepEqual(Array.from({ length: 7 }, (_, i) => wire.readUInt16LE(ids + i * 2)), [0, 1, 2, 3, 4, 5, 6]);
+  h.answer(reply(1, [1000, 2000, 3000, 4000]));
+  await pending;
+});

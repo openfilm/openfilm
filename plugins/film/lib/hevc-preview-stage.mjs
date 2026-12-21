@@ -2,6 +2,7 @@
 // only after matching every camera by PTS. Never fan it out to six writers.
 import { scenePlan as layersFor } from "./hevc-preview-scene.mjs";
 import { priorities, crossed, wallNow } from "./hevc-preview-motion.mjs";
+import { nearFrames, nextAccess } from "./hevc-preview-near.mjs";
 import { planMotion } from "./hevc-preview-surfaces.mjs";
 
 // The host's automatic mode only accepts the verified display transform.
@@ -30,9 +31,8 @@ function closeAll(frames) {
   frames.clear();
 }
 
-// Select real shared display times from the same random access group. For
-// fast motion the next request can cross several P and B pictures. Never
-// extend the packet budget across a keyframe, an edit, or a source change.
+// Select real shared display times. Forward bursts can include one verified
+// following random access point within the same cut and input budget.
 export function motionWindow(
   batch,
   goal,
@@ -40,39 +40,92 @@ export function motionWindow(
   packetFor,
   allow,
   fallback,
-  targets
+  targets,
+  step
 ) {
+  if (from == null || goal === from) return fallback;
   const distance = Math.abs(goal - from);
-  if (from == null || distance < 100000) return fallback;
-  const direction = Math.sign(goal - from);
+  // A pointer event carries seconds. Packet times and horizons use µs.
+  const stride = Number.isFinite(step) ? Math.abs(step) * 1e6 : 0;
+  if (distance < 100000 && stride < 1e6 / 30)
+    return nearFrames(batch, goal, from, packetFor, allow, fallback);
+  // Use the latest input direction even if the prior draw is still
+  // catching up. crossed() checks the live pointer again at display.
+  const direction = stride ? Math.sign(step) : Math.sign(goal - from);
   const rows = batch.map(([{ index }]) => {
     const i = packetFor(index, goal);
     const p = index.packets[i];
     return { index, start: p.seek[0], steps: new Set(p.seek) };
   });
   const first = rows[0].index;
+  // A short pointer step following a large jump is often the turn of
+  // the gesture. Keep reference pictures on both sides of the goal.
+  if (stride > 0 && stride < 1e6 / 30 && distance > 4 * stride) {
+    const references = [];
+    for (const id of rows[0].steps) {
+      const t = first.packets[id]?.pts;
+      if (t == null || t === goal || Math.abs(t - goal) > 500000 || !allow(t))
+        continue;
+      if (
+        rows.every(({ index, start, steps }) => {
+          const p = index.packets[packetFor(index, t)];
+          return (
+            p?.pts === t &&
+            p.seek?.[0] === start &&
+            p.seek.every((j) => steps.has(j))
+          );
+        })
+      )
+        references.push(t);
+    }
+    return references.length >= 3
+      ? references
+          .sort((a, b) => Math.abs(a - goal) - Math.abs(b - goal))
+          .slice(0, 7)
+      : fallback;
+  }
+  // Without a steady projection, a jump spanning more than the entire
+  // twelve-event prediction window can mean the pointer is braking.
+  // Limit new forward work to the closest four presentation neighbours.
+  const braking =
+    direction > 0 && stride > 0 && distance > stride * 12 && !targets?.size;
   const anchor = first.order.indexOf(packetFor(first, goal));
-  const horizon = Math.max(200000, Math.min(450000, distance + 66000));
+  const horizon = Math.max(
+    200000,
+    Math.min(direction > 0 ? 350000 : 500000, distance + 166667)
+  );
   // Bound incremental decode work per lane, not just output textures.
   // Forward seeks have fewer future references in their existing chains.
-  const extra = direction > 0 ? 5 : 4;
+  const extra = direction > 0 ? 5 : 3;
   const budget = rows.map((r) => Math.min(120, r.steps.size + extra));
   const candidates = [];
-  for (let d = 1; d <= 20; d++) {
+  for (let d = 1; d <= (braking ? 4 : 24); d++) {
     const t = first.packets[first.order[anchor + d * direction]]?.pts;
     if (t == null || Math.abs(t - goal) > horizon || !allow(t)) break;
     const sample = rows.map(({ index }) => index.packets[packetFor(index, t)]);
-    if (sample.some((p, j) => p?.pts !== t || p.seek?.[0] !== rows[j].start))
+    if (
+      sample.some((p, j) => {
+        if (p?.pts !== t || !p?.seek?.length) return true;
+        const row = rows[j],
+          key = p.seek[0];
+        if (key === (row.boundary ?? row.start)) return false;
+        if (
+          direction < 0 ||
+          row.boundary != null ||
+          !nextAccess(row.index.packets, row.start, key)
+        )
+          return true;
+        row.boundary = key;
+        return false;
+      })
+    )
       break;
     candidates.push({ t, sample });
   }
   const keep = [];
   // Prefer existing references, then the cheapest midpoint. This avoids
   // decoding every disposable B-picture to travel several times normal speed.
-  while (
-    candidates.length &&
-    keep.length < (direction > 0 && distance < 300000 ? 5 : 7)
-  ) {
+  while (candidates.length && keep.length < 7) {
     let best,
       score = Infinity;
     for (const item of candidates) {
@@ -87,8 +140,8 @@ export function motionWindow(
         ...keep.map((t) => Math.abs(item.t - t))
       );
       const rank =
-        cost * 1.35 -
-        Math.min(4, spacing / 66667) -
+        cost * (direction > 0 ? 1.35 : 2.4) -
+        Math.min(4, spacing / (direction > 0 ? 66667 : 100000)) -
         (targets?.has(item.t) ? 0.8 : 0);
       if (rank < score) {
         score = rank;
@@ -281,7 +334,8 @@ export function stagePreview({
             packetFor,
             allow,
             plan?.keep ?? [],
-            targets
+            targets,
+            hint?.step
           )
         : [];
     if (plan?.exact == null) {

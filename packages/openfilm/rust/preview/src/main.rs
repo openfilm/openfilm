@@ -1,70 +1,74 @@
 //! Separate-process decoder. A command contains only bounded, host-verified
 //! access units. The parent acknowledges texture releases by batch id and output ordinal.
 mod composite;
+mod gather;
 mod schedule;
 use composite::{Compositor, Layer};
 use schedule::Clock;
 mod decoder;
 mod gpu;
 mod input;
-use decoder::Decoder;
+use decoder::{Decoder, Picture};
+use gather::{Arrival, gather};
 use gpu::{Gpu, Surface};
 use input::{Command, Job, LANES, SLOTS};
 use std::{
     io::{self, Write},
-    sync::mpsc::{self, Receiver, Sender},
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::mpsc::{self, Sender},
     thread,
 };
 use windows::{
     Win32::{
         Foundation::{E_FAIL, ERROR_BUSY},
-        Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D},
+        Graphics::Direct3D11::ID3D11Device,
     },
     core::Result,
 };
 
-type Picture = Result<Vec<(ID3D11Texture2D, u32)>>;
+struct Work {
+    job: Job,
+    reply: Sender<Result<Arrival<Picture>>>,
+}
 struct Lane {
-    send: Sender<Job>,
-    reply: Receiver<Picture>,
+    send: Sender<Work>,
     worker: thread::JoinHandle<()>,
 }
-fn start(device: ID3D11Device) -> Lane {
-    let (send, jobs) = mpsc::channel::<Job>();
-    let (ready, reply) = mpsc::channel();
+fn start(device: ID3D11Device, lane: usize) -> Lane {
+    let (send, jobs) = mpsc::channel::<Work>();
     let worker = thread::spawn(move || {
-        let mut decoder = decoder::init()
-            .and_then(|_| Decoder::new(&device, 3840, 2160))
-            .ok();
-        while let Ok(job) = jobs.recv() {
-            let output = (|| -> Picture {
-                if decoder.is_none() {
-                    decoder::init()?;
-                    decoder = Some(Decoder::new(&device, 3840, 2160)?);
-                }
-                if job.stream.is_some() {
-                    return decoder.as_mut().unwrap().advance(job);
-                }
-                let list = job
-                    .packets
-                    .iter()
-                    .map(|(t, b)| (*t, b.as_slice()))
-                    .collect::<Vec<_>>();
-                decoder.as_mut().unwrap().decode_group(&list, &job.wanted)
-            })();
-            if output.is_err() {
+        let mut decoder = Decoder::new(&device, 3840, 2160).ok();
+        let mut reset = false;
+        while let Ok(Work { job, reply }) = jobs.recv() {
+            // A new job is sent only after finish() succeeded. A failed
+            // decode can still own earlier slices used by a queued dispatch.
+            if reset {
                 decoder = None;
             }
-            if ready.send(output).is_err() {
-                break;
+            // Keep the owner of any already submitted samples outside
+            // the unwind boundary. Discard a failed decoder before reuse.
+            let status = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
+                if decoder.is_none() {
+                    decoder = Some(Decoder::new(&device, 3840, 2160)?);
+                }
+                decoder.as_mut().ok_or(E_FAIL)?.run(job, |slot, picture| {
+                    reply
+                        .send(Ok(Arrival {
+                            lane,
+                            slot,
+                            picture,
+                        }))
+                        .map_err(|_| E_FAIL.into())
+                })
+            }))
+            .unwrap_or_else(|_| Err(E_FAIL.into()));
+            reset = status.is_err();
+            if let Err(e) = status {
+                let _ = reply.send(Err(e));
             }
         }
     });
-    Lane {
-        send,
-        reply,
-        worker,
-    }
+    Lane { send, worker }
 }
 #[derive(Default)]
 struct Slot {
@@ -105,6 +109,11 @@ impl Stage {
         request: Request,
     ) -> Result<String> {
         let Request { id, jobs, layers } = request;
+        // A previous fence may have timed out. Do not retire even idle
+        // surfaces or send another job until those reads have completed.
+        if let Some(c) = self.compositor.as_mut() {
+            c.finish(gpu)?;
+        }
         let n = jobs.len();
         let (plan, next) = if layers.is_some() || jobs[0].stream.is_some() {
             self.clock.plan(&jobs)?
@@ -138,78 +147,88 @@ impl Stage {
         // A busy retry cannot advance the decode cursor. Once work starts
         // only a successful complete batch may establish continuity.
         self.clock = Clock::default();
+        let mut slots = pool
+            .iter_mut()
+            .filter(|s| s.batch == 0)
+            .take(stamps.len())
+            .collect::<Vec<_>>();
+        let mut counts = [0usize; LANES];
+        let (reply, replies) = mpsc::channel();
+        let submitted = lanes
+            .iter()
+            .zip(jobs)
+            .enumerate()
+            .try_for_each(|(i, (lane, job))| {
+                counts[i] = job.wanted.len();
+                lane.send
+                    .send(Work {
+                        job,
+                        reply: reply.clone(),
+                    })
+                    .map_err(|_| windows::core::Error::from(E_FAIL))
+            });
+        // Only the current jobs have senders now. Channel closure marks
+        // the end of this batch, never the beginning of the next one.
+        drop(reply);
+        let setup = submitted.and_then(|()| {
+            if layers.is_some() && self.compositor.is_none() {
+                self.compositor = Some(Compositor::new(gpu)?);
+            }
+            Ok(())
+        });
+        let scene_plan = if layers.is_some() {
+            plan.as_slice()
+        } else {
+            &[]
+        };
+        let mut first = true;
+        let gathered = gather(
+            &counts[..n],
+            scene_plan,
+            replies,
+            setup,
+            |ordinal, sources| {
+                self.compositor.as_mut().ok_or(E_FAIL)?.queue(
+                    gpu,
+                    sources,
+                    layers.as_deref().ok_or(E_FAIL)?,
+                    &mut slots[ordinal].surface,
+                )?;
+                // Submit the first ready row without waiting for completion.
+                // Later dispatches and all decoder reads share a single fence.
+                if first && scene_plan.len() > 1 {
+                    unsafe { gpu.context.Flush() };
+                    first = false;
+                }
+                Ok(())
+            },
+        );
+        // This includes failed partial batches. The worker pins each MFT
+        // sample until its next job, even if a later picture was corrupt.
         if let Some(c) = self.compositor.as_mut() {
             c.finish(gpu)?;
         }
-        for (lane, job) in lanes.iter().zip(jobs) {
-            lane.send.send(job).map_err(|_| E_FAIL)?;
-        }
-        let setup = if layers.is_some() && self.compositor.is_none() {
-            Compositor::new(gpu).map(|c| self.compositor = Some(c))
-        } else {
-            Ok(())
-        };
-        // Drain every reply on error, otherwise an abandoned camera could be
-        // selected for a later time. The decoder keeps its sample until reuse.
-        let outputs = lanes[..n]
-            .iter()
-            .map(|l| l.reply.recv().unwrap_or_else(|_| Err(E_FAIL.into())))
-            .collect::<Vec<_>>();
-        setup?;
-        let outputs = outputs.into_iter().collect::<Result<Vec<_>>>()?;
+        let planar = gathered?;
         if layers.is_none() {
-            // Use the same free-slot order for copying and publishing. No
-            // remote handle is issued until all P010 keys have been returned.
-            if outputs.iter().map(Vec::len).sum::<usize>() != stamps.len() {
-                return Err(E_FAIL.into());
-            }
-            let slots = pool.iter_mut().filter(|s| s.batch == 0);
-            let mut copies = outputs
-                .iter()
-                .flatten()
-                .zip(slots)
-                .map(|((texture, slice), slot)| (texture, *slice, &mut slot.surface));
-            if stamps.len() == 1 {
-                let (source, slice, slot) = copies.next().ok_or(E_FAIL)?;
-                gpu.copy(source, slice, slot)?;
+            // Preserve the keyed P010 path's single submit, in wire order.
+            if planar.len() == 1 {
+                gpu.copy(&planar[0].0, planar[0].1, &mut slots[0].surface)?;
             } else {
-                gpu.copy_batch(copies)?;
+                gpu.copy_batch(
+                    planar
+                        .iter()
+                        .zip(&mut slots)
+                        .map(|((tex, index), slot)| (tex, *index, &mut slot.surface)),
+                )?;
             }
         }
         let mut response = format!("OK {id}");
-        let mut sources = Vec::with_capacity(n);
-        let queued = (|| -> Result<()> {
-            for (ordinal, (slot, pts)) in pool
-                .iter_mut()
-                .filter(|s| s.batch == 0)
-                .zip(stamps)
-                .enumerate()
-            {
-                if let Some(scene) = layers.as_deref() {
-                    sources.clear();
-                    for (i, lane) in outputs.iter().enumerate() {
-                        sources.push(lane.get(plan[ordinal].inputs[i]).ok_or(E_FAIL)?.clone());
-                    }
-                    self.compositor.as_mut().ok_or(E_FAIL)?.queue(
-                        gpu,
-                        &sources,
-                        scene,
-                        &mut slot.surface,
-                    )?;
-                }
-                slot.batch = id;
-                slot.ordinal = ordinal;
-                let handle = slot.surface.as_mut().ok_or(E_FAIL)?.share(parent)?;
-                response.push_str(&format!(" {handle} {pts}"));
-            }
-            Ok(())
-        })();
-        // Finish the RGB window, including an aborted partial batch. A
-        // decoder cannot recycle its inputs while the GPU can read them.
-        if let Some(c) = self.compositor.as_mut() {
-            c.finish(gpu)?;
+        for (ordinal, (slot, pts)) in slots.into_iter().zip(stamps).enumerate() {
+            slot.batch = id;
+            slot.ordinal = ordinal;
+            let handle = slot.surface.as_mut().ok_or(E_FAIL)?.share(parent)?;
+            response.push_str(&format!(" {handle} {pts}"));
         }
-        queued?;
         self.clock = next;
         Ok(response)
     }
@@ -229,7 +248,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
     }; SLOTS];
     let workers = (0..LANES)
-        .map(|_| start(gpu.device.clone()))
+        .map(|lane| start(gpu.device.clone(), lane))
         .collect::<Vec<_>>();
     let mut stage = Stage::default();
     if matches!(

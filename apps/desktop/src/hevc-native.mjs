@@ -254,6 +254,37 @@ function startupSamples(table, samples, start, target, at) {
     !offset || start + offset >= target || p.seek[0] !== start || last[start + offset] >= at);
 }
 
+// An ascending burst can leave the MFT reference pictures live. Feed
+// at most two later access units to cover the usual display reordering.
+// This is a hint only. A driver needing more data drains the original
+// batch and the next request still has a complete independent seek.
+function lookahead(packets, ids, lastPts, key) {
+  let remaining = 2;
+  for (const i of ids) if (packets[i].pts > lastPts) remaining--;
+  const end = ids.at(-1), start = packets[ids[0]].offset;
+  if (remaining <= 0 || ids.length + remaining > 120) return;
+  const added = [];
+  for (let j = end + 1; j <= end + 8; j++) {
+    const p = packets[j];
+    if (!p || !Array.isArray(p.seek) || p.seek.length > 120 ||
+        p.offset + p.size - start > MAX) return;
+    // An open GOP may need its CRA before the last B pictures of the
+    // preceding group. Only carry it when a leading picture proves this
+    // dependency, and never extend again across a second boundary.
+    if (p.key) {
+      const leading = packets[j + 1];
+      if (key !== ids[0] || p.seek.length !== 1 || p.seek[0] !== j ||
+          !Array.isArray(leading?.seek) || leading.seek[0] !== key ||
+          leading.pts >= p.pts || !leading.seek.includes(j)) return;
+    } else if (p.seek[0] !== key) return;
+    if (p.pts <= lastPts || p.seek.at(-1) !== j ||
+        !p.seek.every((k, i) => (!i || k > p.seek[i - 1]) &&
+          (k === j || ids.includes(k) || added.includes(k)))) continue;
+    added.push(j);
+    if (added.length === remaining) { ids.push(...added); return; }
+  }
+}
+
 // A playback cursor has two independent positions. B-pictures can advance
 // display order without advancing the sample range already fed to the codec.
 async function rangePackets(info, base, table, requested, previous, signal, stream) {
@@ -267,7 +298,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     check(Number.isSafeInteger(pts) && pts >= 0 && (!stream || !slot || pts > packets[requested[slot - 1]].pts));
     return { slot, pts, rotation: table.rotation };
   });
-  let samples, cursor;
+  let samples, cursor, sparse;
   if (stream) {
     const start = previous ? previous.next : packets[info.index].seek[0];
     const next = Math.max(start, Math.min(packets.length, Math.max(...requested) + 9));
@@ -280,16 +311,37 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     // Adjacent drag targets may run backwards. Decode the union of their
     // proven dependencies once, retaining requested presentation order.
     const key = packets[info.index].seek[0], ids = new Set();
+    const forward = pictures.every(({ pts }, i) => !i || pts > pictures[i - 1].pts);
+    let boundary = key;
     for (const i of requested) {
       const plan = packets[i].seek;
-      check(Array.isArray(plan) && plan.length <= 120 && plan[0] === key && plan.at(-1) === i);
+      check(Array.isArray(plan) && plan.length <= 120 && plan.at(-1) === i);
+      const next = plan[0];
+      if (next !== boundary) {
+        // Validate the transition independently of the editor. A CRA can
+        // already be part of the dependencies of earlier leading pictures.
+        check(forward && boundary === key && Number.isInteger(next) &&
+          next > key && next - key <= 120 && packets[next]?.key &&
+          packets[next].seek?.length === 1 && packets[next].seek[0] === next &&
+          !packets.slice(key + 1, next).some(p => !p || p.key));
+        boundary = next;
+      }
+      let last = boundary - 1;
       for (const j of plan) {
-        check(Number.isInteger(j) && j >= key && j <= i);
+        check(Number.isInteger(j) && j > last && j <= i);
         ids.add(j);
+        last = j;
       }
       check(ids.size <= 120);
     }
-    samples = [...ids].sort((a, b) => a - b).map(i => packets[i]);
+    const sorted = [...ids].sort((a, b) => a - b);
+    if (forward && /^[0-9a-f]{64}$/.test(identity)) {
+      if (pictures.length > 1) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
+      sparse = Buffer.alloc(32 + 2 * sorted.length);
+      sparse.write(identity, 0, 32, "hex");
+      sorted.forEach((id, i) => sparse.writeUInt16LE(id, 32 + i * 2));
+    }
+    samples = sorted.map(i => packets[i]);
   }
   const start = samples[0]?.offset ?? 0;
   let limit = start;
@@ -307,15 +359,17 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   const offset = stream ? 4 : 0;
   const setup = Buffer.alloc(offset + 12 + 8 * pictures.length);
   if (stream) setup.writeUInt32LE((previous ? 0 : 1) | (cursor.next === packets.length ? 2 : 0));
-  setup.writeUInt32LE(pictures.length, offset);
+  // The high bit on a burst count marks the source revision and decode
+  // ordinals immediately following the normal setup. Streams never use it.
+  setup.writeUInt32LE((sparse ? 0x80000000 : 0) + pictures.length, offset);
   for (const { slot, pts } of pictures) setup.writeBigInt64LE(BigInt(pts), offset + 4 + 8 * slot);
   setup.writeUInt32LE(config.length, setup.length - 8);
   setup.writeUInt32LE(samples.length, setup.length - 4);
-  const buffers = [setup, config];
+  const buffers = sparse ? [setup, sparse, config] : [setup, config];
   const jump = !stream && Math.abs(pictures[0].pts - table.lastPts) > CONTINUOUS_US;
   for (const [i, p] of samples.entries()) emitSample(table, buffers, p, hits[i], append, p.offset - lo, jump);
   table.lastPts = (stream ? pictures.at(-1) : pictures[0]).pts;
-  return { buffers, pictures, cursor };
+  return { buffers, pictures, cursor, indexed: !!sparse };
 }
 
 async function packets(info, base, cache, signal, stream, previous, drag) {
@@ -552,7 +606,7 @@ function helper(executable) {
       child.stdin.cork();
       const mode = stream
         ? (scene ? 0x60000000 : 0x20000000)
-        : !scene ? 0 : lanes[0].pictures.length > 3 ? 0x50000000 : 0x40000000;
+        : !scene ? 0 : lanes[0].indexed || lanes[0].pictures.length > 3 ? 0x50000000 : 0x40000000;
       child.stdin.write(header(batch, lanes.length | mode));
       if (scene) child.stdin.write(layers(scene));
       for (const lane of lanes)
@@ -609,6 +663,7 @@ export function createNativePreview({ sharedTexture }) {
   check(existsSync(exe));
   const tables = new Map();
   let worker = null,
+    burst,
     cursor,
     closed = false,
     active,
@@ -642,7 +697,13 @@ export function createNativePreview({ sharedTexture }) {
     const previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
     cursor = null;
     check(validScene(tracks, scene, stream));
-    const drag = scene && !stream && tracks[0].refs?.length > 2;
+    // A release can request a single picture still queued behind the
+    // preceding burst. Use the same full dependency wire so the decoder
+    // can continue, or independently seek on any discontinuity.
+    const follow = scene && !stream && burst?.length === tracks.length &&
+      tracks.every((t, i) => !t.refs?.length && t.identity === burst[i]);
+    burst = null;
+    const drag = follow || (scene && !stream && tracks[0].refs?.length > 2);
     check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
     if (stream || drag) {
       if (previous) check(previous.length === tracks.length && tracks.every((t, i) =>
@@ -686,6 +747,8 @@ export function createNativePreview({ sharedTexture }) {
         controller.signal.throwIfAborted();
       }
       check(!closed && frame.url === base.href);
+      if (drag && !follow && data.every(lane => lane.indexed))
+        burst = tracks.map(t => t.identity);
       // Release each picture independently. A displayed target must not
       // pin every unused reference of the same six-camera group.
       const pictures = scene ? first.map(p => ({ ...p, lane: 0, rotation: 0 })) : data.flatMap(({ pictures }, lane) =>

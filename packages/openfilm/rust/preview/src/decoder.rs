@@ -1,5 +1,6 @@
 //! Synchronous Media Foundation HEVC decoder. Keep the decoder sample alive
-//! until the caller has submitted its GPU copy. Never fall back to CPU pixels.
+//! until the renderer fences its GPU reads. Never fall back to CPU pixels.
+pub(super) mod seek;
 use std::mem::ManuallyDrop;
 use std::ptr::{copy_nonoverlapping, null_mut};
 use windows::{
@@ -74,6 +75,7 @@ fn transforms() -> Result<Vec<IMFActivate>> {
     }
 }
 
+pub type Picture = (ID3D11Texture2D, u32);
 const MAX_OUTPUTS: usize = crate::input::BURST;
 
 // A queue slot describes one real, unambiguous input picture. Never ask
@@ -104,6 +106,7 @@ struct Rolling {
     last: Option<i64>,
 }
 pub struct Decoder {
+    sparse: seek::Cursor,
     rolling: Rolling,
     held: [Option<IMFSample>; MAX_OUTPUTS],
     mft: IMFTransform,
@@ -186,6 +189,7 @@ impl Decoder {
                     return Ok(Self {
                         held: Default::default(),
                         rolling: Default::default(),
+                        sparse: Default::default(),
                         mft,
                         activation,
                         _manager: manager,
@@ -214,20 +218,70 @@ impl Decoder {
             .ok_or(E_UNEXPECTED.into())
     }
 
-    /// Obtain the target and a bounded set of references from the same access
-    /// units. Order follows the caller, not decode or presentation order.
-    /// Keep every sample pinned until all GPU copies have been submitted.
+    /// Deliver validated slices in the order the transform produces them.
+    /// The callback's index always refers to the caller's wanted list.
+    pub fn run(
+        &mut self,
+        job: crate::input::Job,
+        mut send: impl FnMut(usize, Picture) -> Result<()>,
+    ) -> Result<()> {
+        let prior = std::mem::take(&mut self.sparse);
+        if job.sparse.is_some() {
+            return self.sparse_each(job, prior, &mut send);
+        }
+        drop(prior);
+        if job.stream.is_some() {
+            return self.advance_each(job, &mut send);
+        }
+        let packets = job
+            .packets
+            .iter()
+            .map(|(t, b)| (*t, b.as_slice()))
+            .collect::<Vec<_>>();
+        self.seek_each(&packets, &job.wanted, &mut send)
+    }
+
+    /// Pin before notifying the renderer. The worker also keeps these
+    /// samples on a subsequent error until the renderer has fenced the batch.
+    fn emit(
+        &mut self,
+        slot: usize,
+        sample: IMFSample,
+        send: &mut impl FnMut(usize, Picture) -> Result<()>,
+    ) -> Result<()> {
+        let picture = self.texture(&sample)?;
+        let held = self.held.get_mut(slot).ok_or(E_INVALIDARG)?;
+        if held.is_some() {
+            return Err(MF_E_INVALID_TIMESTAMP.into());
+        }
+        *held = Some(sample);
+        send(slot, picture)
+    }
+
+    #[cfg(test)]
     pub fn decode_group(
         &mut self,
         packets: &[(i64, &[u8])],
         wanted: &[i64],
-    ) -> Result<Vec<(ID3D11Texture2D, u32)>> {
+    ) -> Result<Vec<Picture>> {
+        let mut out: [Option<Picture>; MAX_OUTPUTS] = Default::default();
+        self.seek_each(packets, wanted, &mut |slot, picture| {
+            out[slot] = Some(picture);
+            Ok(())
+        })?;
+        Ok(out.into_iter().flatten().collect())
+    }
+
+    fn seek_each(
+        &mut self,
+        packets: &[(i64, &[u8])],
+        wanted: &[i64],
+        send: &mut impl FnMut(usize, Picture) -> Result<()>,
+    ) -> Result<()> {
         self.held = Default::default();
         self.rolling = Rolling::default();
         let ticks = requested_times(packets, wanted)?;
-        let mut samples: [Option<IMFSample>; MAX_OUTPUTS] = Default::default();
         let ticks = &ticks[..wanted.len()];
-        let slots = &mut samples[..ticks.len()];
         unsafe {
             self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0)?;
             self.mft
@@ -237,7 +291,7 @@ impl Decoder {
                 match self.mft.ProcessInput(0, &sample, 0) {
                     Ok(()) => {}
                     Err(e) if e.code() == MF_E_NOTACCEPTING => {
-                        self.pull(ticks, slots)?;
+                        self.pull(ticks, send)?;
                         self.mft.ProcessInput(0, &sample, 0)?;
                     }
                     Err(e) => return Err(e),
@@ -248,20 +302,32 @@ impl Decoder {
             self.mft
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;
             self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
-            self.pull(ticks, slots)?;
+            self.pull(ticks, send)?;
         }
-        let mut outputs = Vec::with_capacity(slots.len());
-        for slot in slots {
-            outputs.push(self.texture(slot.as_ref().ok_or(MF_E_INVALID_TIMESTAMP)?)?);
+        if self.held[..ticks.len()].iter().any(Option::is_none) {
+            return Err(MF_E_INVALID_TIMESTAMP.into());
         }
-        self.held = samples;
-        Ok(outputs)
+        Ok(())
     }
 
     // Keep the HEVC DPB alive between playback batches. The host sends
     // decode order, while the clock and every output are in display order.
     // Stop pulling at the requested boundary: extra input remains compressed.
-    pub fn advance(&mut self, job: crate::input::Job) -> Result<Vec<(ID3D11Texture2D, u32)>> {
+    #[cfg(test)]
+    pub fn advance(&mut self, job: crate::input::Job) -> Result<Vec<Picture>> {
+        let mut out = Vec::with_capacity(job.wanted.len());
+        self.advance_each(job, &mut |_, picture| {
+            out.push(picture);
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    fn advance_each(
+        &mut self,
+        job: crate::input::Job,
+        send: &mut impl FnMut(usize, Picture) -> Result<()>,
+    ) -> Result<()> {
         let stream = job.stream.ok_or(E_INVALIDARG)?;
         self.held = Default::default();
         if stream.start {
@@ -293,7 +359,6 @@ impl Decoder {
         }
         self.rolling.packets.extend(job.packets);
         self.rolling.end |= stream.end;
-        let mut out = Vec::with_capacity(job.wanted.len());
         for (slot, pts) in job.wanted.into_iter().enumerate() {
             if self.rolling.last.is_some_and(|t| t >= pts) {
                 return Err(MF_E_INVALID_TIMESTAMP.into());
@@ -310,8 +375,7 @@ impl Decoder {
                     if time != ticks {
                         return Err(MF_E_INVALID_TIMESTAMP.into());
                     }
-                    out.push(self.texture(&sample)?);
-                    self.held[slot] = Some(sample);
+                    self.emit(slot, sample, send)?;
                     self.rolling.last = Some(pts);
                     break;
                 }
@@ -334,10 +398,14 @@ impl Decoder {
                 return Err(E_UNEXPECTED.into());
             }
         }
-        Ok(out)
+        Ok(())
     }
 
-    fn pull(&self, ticks: &[i64], slots: &mut [Option<IMFSample>]) -> Result<()> {
+    fn pull(
+        &mut self,
+        ticks: &[i64],
+        send: &mut impl FnMut(usize, Picture) -> Result<()>,
+    ) -> Result<()> {
         for _ in 0..256 {
             let Some(sample) = self.output()? else {
                 return Ok(());
@@ -346,11 +414,8 @@ impl Decoder {
             let Some(id) = ticks.iter().position(|&t| t == pts) else {
                 continue;
             };
-            if slots[id].is_some() {
-                return Err(MF_E_INVALID_TIMESTAMP.into());
-            }
-            slots[id] = Some(sample);
-            if slots.iter().all(Option::is_some) {
+            self.emit(id, sample, send)?;
+            if self.held[..ticks.len()].iter().all(Option::is_some) {
                 return Ok(());
             }
         }
@@ -593,6 +658,7 @@ mod group_tests {
             {
                 let first = batch * 2 + 1;
                 let output = decoder.advance(crate::input::Job {
+                    sparse: None,
                     stream: Some(crate::input::Stream {
                         start: batch == 0,
                         end: batch != 0,

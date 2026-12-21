@@ -164,3 +164,74 @@ test("an abandoned play cue returns every track and releases all queued frames",
   assert.deepEqual(released, [1, 2, 3, 4].map(pts));
   assert.deepEqual(returned, members);
 });
+
+test("only a forward burst can continue at a proven adjacent RAP in the cut", () => {
+  const clips = fixture(),
+    batch = clips.map((l) => [l, 0]);
+  for (const { index } of clips)
+    Object.assign(index.packets[20], { key: true, seek: [20] });
+  const ahead = (allow) =>
+    motionWindow(batch, pts(18), pts(5), packetFor, allow, []);
+  assert.ok(ahead(() => true).includes(pts(20)));
+  assert.deepEqual(
+    ahead((t) => t < pts(20)),
+    []
+  );
+  assert.deepEqual(
+    motionWindow(batch, pts(21), pts(35), packetFor, () => true, []),
+    []
+  );
+  clips[3].index.packets[20].key = false;
+  assert.deepEqual(
+    ahead(() => true),
+    []
+  );
+});
+
+test("fresh direction wins after reversal, slower input only banks shared references", () => {
+  const clips = fixture(),
+    batch = clips.map((l) => [l, 0]);
+  const plan = (step) =>
+    motionWindow(
+      batch,
+      pts(10),
+      pts(1),
+      packetFor,
+      () => true,
+      [],
+      undefined,
+      step
+    );
+  const reverse = plan(-0.05);
+  assert.ok(reverse.length >= 3 && reverse.every((t) => t < pts(10)));
+  for (const { index } of clips) {
+    // Presentation order differs from decode order on B pictures.
+    [index.packets[8].pts, index.packets[10].pts] = [pts(10), pts(8)];
+    [index.order[8], index.order[10]] = [10, 8];
+    index.packets[8].seek = [0, 2, 4, 6, 8];
+    index.packets[6].pts = pts(12);
+    index.packets[12].pts = pts(6);
+    [index.order[6], index.order[12]] = [12, 6];
+  }
+  assert.deepEqual(plan(0.01), [pts(12), pts(4), pts(2), pts(0)]);
+  clips[5].index.packets[6].seek = [0, 1, 6];
+  assert.deepEqual(plan(0.01), [pts(4), pts(2), pts(0)]);
+});
+
+test("a decelerating forward pointer limits new work to the nearest pictures", () => {
+  const clips = fixture();
+  const batch = clips.map((l) => [l, 0]);
+  for (const { index } of clips)
+    for (let i = 20; i < 40; i++) index.packets[i].seek = [0, i];
+  const keep = motionWindow(
+    batch,
+    pts(19),
+    pts(1),
+    packetFor,
+    () => true,
+    [],
+    undefined,
+    0.04
+  );
+  assert.deepEqual(keep, [20, 21, 22, 23].map(pts));
+});

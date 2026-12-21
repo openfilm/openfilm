@@ -70,7 +70,14 @@ pub struct Stream {
     pub start: bool,
     pub end: bool,
 }
+// Sparse continuation is restricted to verified desktop burst requests.
+// Each request is still independently decodable after a discontinuity.
+pub struct Sparse {
+    pub source: [u8; 32],
+    pub ids: Vec<u16>,
+}
 pub struct Job {
+    pub sparse: Option<Sparse>,
     pub stream: Option<Stream>,
     pub packets: Vec<(i64, Vec<u8>)>,
     pub wanted: Vec<i64>,
@@ -80,13 +87,16 @@ impl Job {
     pub fn target(&self) -> i64 {
         self.packets.last().unwrap().0
     }
-    fn read(r: &mut impl Read, mode: usize) -> io::Result<Self> {
+    pub(crate) fn read(r: &mut impl Read, mode: usize) -> io::Result<Self> {
         let sequential = matches!(mode, 0x60000000 | 0x20000000);
         let burst = mode == 0x50000000;
+        let mut indexed = false;
         let mut wanted = Vec::with_capacity(BURST);
         if burst {
-            let n = u32le(r)? as usize;
-            require((4..=BURST).contains(&n))?;
+            let tag = u32le(r)?;
+            indexed = tag & 0x8000_0000 != 0;
+            let n = (tag & 0x7fff_ffff) as usize;
+            require((indexed && n == 1) || (4..=BURST).contains(&n))?;
             for _ in 0..n {
                 let mut b = [0; 8];
                 r.read_exact(&mut b)?;
@@ -121,6 +131,21 @@ impl Job {
         require((23..=CONFIG).contains(&n) && count <= PACKETS)?;
         require(count > 0 || stream.is_some_and(|s| !s.start))?;
         require(!(sequential || burst) || word >> 16 == 0)?;
+        let sparse = if indexed {
+            let mut source = [0; 32];
+            r.read_exact(&mut source)?;
+            let mut ids = Vec::with_capacity(count);
+            for _ in 0..count {
+                let mut buf = [0; 2];
+                r.read_exact(&mut buf)?;
+                let i = u16::from_le_bytes(buf);
+                require(i < 4096 && ids.last().is_none_or(|&prev| prev < i))?;
+                ids.push(i);
+            }
+            Some(Sparse { source, ids })
+        } else {
+            None
+        };
         let mut bytes = vec![0; n];
         r.read_exact(&mut bytes)?;
         let mut prefix = config(&bytes)?;
@@ -145,6 +170,7 @@ impl Job {
         }
         if sequential || burst {
             return Ok(Self {
+                sparse,
                 packets,
                 wanted,
                 stream,
@@ -161,6 +187,7 @@ impl Job {
             }
         }
         Ok(Self {
+            sparse,
             packets,
             wanted,
             stream,
@@ -225,6 +252,51 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn burst_ordinals_are_optional_bounded_and_strictly_increasing() {
+        let mut config = vec![0u8; 23];
+        config[..2].copy_from_slice(&[1, 2]);
+        config[16..19].copy_from_slice(&[1, 2, 2]);
+        config[21..23].copy_from_slice(&[3, 3]);
+        for ty in [32, 33, 34] {
+            config.extend([ty, 0, 1, 0, 2, ty << 1, 1]);
+        }
+        let packet = |ids: Option<[u16; 4]>| {
+            let mut b = (if ids.is_some() { 0x8000_0004u32 } else { 4 })
+                .to_le_bytes()
+                .to_vec();
+            for t in 0..4i64 {
+                b.extend(t.to_le_bytes());
+            }
+            b.extend((config.len() as u32).to_le_bytes());
+            b.extend(4u32.to_le_bytes());
+            if let Some(ids) = ids {
+                b.extend([9u8; 32]);
+                for id in ids {
+                    b.extend(id.to_le_bytes());
+                }
+            }
+            b.extend(&config);
+            for t in 0..4i64 {
+                b.extend(t.to_le_bytes());
+                b.extend(6u32.to_le_bytes());
+                b.extend([0, 0, 0, 2, 2, 1]);
+            }
+            b
+        };
+        let parse = |b: &[u8]| Job::read(&mut &b[..], 0x5000_0000);
+        assert!(parse(&packet(None)).unwrap().sparse.is_none());
+        let valid = packet(Some([0, 3, 7, 4095]));
+        let sparse = parse(&valid).unwrap().sparse.unwrap();
+        assert_eq!(sparse.source, [9; 32]);
+        assert_eq!(sparse.ids, [0, 3, 7, 4095]);
+        for ids in [[1, 1, 2, 3], [0, 3, 2, 4], [0, 1, 2, 4096]] {
+            assert!(parse(&packet(Some(ids))).is_err());
+        }
+        for end in 0..valid.len() {
+            assert!(parse(&valid[..end]).is_err());
+        }
+    }
     #[test]
     fn lengths() {
         for mut a in [
