@@ -21,6 +21,7 @@ export type BeautyKey =
 export type VideoEffects = Record<BeautyKey, number> & {
   cutout: boolean;
   mode: number;
+  track?: string;
   edge: number;
   shrink: number;
   despill: number;
@@ -37,10 +38,10 @@ export type VideoEffects = Record<BeautyKey, number> & {
 };
 export const BEAUTY_KEYS: readonly BeautyKey[];
 export const VISION_DEFAULTS: Readonly<
-  Record<Exclude<keyof VideoEffects, 'keyColor' | 'lipColor' | 'blushColor' | 'shadowColor'>, number>
+  Record<Exclude<keyof VideoEffects, 'track' | 'keyColor' | 'lipColor' | 'blushColor' | 'shadowColor'>, number>
 >;
 export const VISION_PROPERTIES: Readonly<
-  Record<Exclude<keyof VideoEffects, 'keyColor' | 'lipColor' | 'blushColor' | 'shadowColor'>, string>
+  Record<Exclude<keyof VideoEffects, 'track' | 'keyColor' | 'lipColor' | 'blushColor' | 'shadowColor'>, string>
 >;
 export function videoEffects(read: (property: string) => string | undefined): VideoEffects;
 export function hasBeauty(value: VideoEffects): boolean;

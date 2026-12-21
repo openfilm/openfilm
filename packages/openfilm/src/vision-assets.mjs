@@ -1,18 +1,17 @@
-/** Pinned local inference assets. Small models ship in the package; the general model downloads atomically. */
+/** Model weights are fetched on first use, verified and cached outside the application. */
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, rename, rm, open } from 'node:fs/promises';
+import { mkdir, rename, rm, open, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { studioHomeDir } from './locations.mjs';
 import { VISION_MODELS } from './vision-models.mjs';
 const require = createRequire(import.meta.url);
 const runtime = dirname(require.resolve('@mediapipe/tasks-vision'));
 const ort = dirname(require.resolve('onnxruntime-web'));
-const bundled = fileURLToPath(new URL('../models/vision/', import.meta.url));
+const cacheFile = (name) => join(studioHomeDir(), 'cache', 'vision', '1', name);
 const loading = new Map(),
-  verified = new Set();
+  verified = new Map();
 const downloads = new Map();
 const controllers = new Map();
 /** Stop this home's optional model transfers when Studio closes; verified model files are kept. */
@@ -20,76 +19,107 @@ export function stopVisionDownloads(home = studioHomeDir()) {
   const prefix = join(home,'cache','vision','1') + sep;
   for (const [file,controller] of controllers) if (file.startsWith(prefix)) controller.abort();
 }
+// Recheck replaced or modified files, including models copied in for offline use.
+async function stamp(file) {
+  const info = await stat(file, { bigint: true });
+  return `${info.ino}:${info.size}:${info.ctimeNs}:${info.mtimeNs}`;
+}
 async function valid(file, expected) {
-  if (!existsSync(file)) return false;
-  if (verified.has(file)) return true;
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  if (hash.digest('hex') !== expected) return false;
-  verified.add(file);
-  return true;
+  try {
+    const current = await stamp(file);
+    if (verified.get(file) === current) return true;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    if (hash.digest('hex') !== expected) return false;
+    verified.set(file, current);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
 }
 export function visionModelStatus() {
   return Object.fromEntries(
-    Object.entries(VISION_MODELS).map(([name, model]) => [
-      name,
-      {
+    Object.entries(VISION_MODELS).map(([name, model]) => {
+      const file = cacheFile(name);
+      const state = downloads.get(file);
+      return [name, {
         bytes: model.bytes,
         bundled: model.bundled,
         license: model.license,
-        ready: existsSync(join(bundled, name)) || existsSync(join(studioHomeDir(), 'cache', 'vision', '1', name)),
-        ...(downloads.get(name) ?? {}),
-      },
-    ]),
+        ready: !state && existsSync(file),
+        ...state,
+      }];
+    }),
   );
 }
 export async function visionModel(name) {
   const model = Object.hasOwn(VISION_MODELS, name) ? VISION_MODELS[name] : null;
   if (!model) throw new Error('Unknown vision model');
-  const local = join(bundled, name);
-  if (model.bundled && (await valid(local, model.sha256))) return local;
-  const file = join(studioHomeDir(), 'cache', 'vision', '1', name);
-  if (await valid(file, model.sha256)) return file;
+  const file = cacheFile(name);
+  // Parallel render workers share both the initial integrity check and any download.
   if (!loading.has(file))
     loading.set(
       file,
       (async () => {
-        const controller = new AbortController(); controllers.set(file,controller);
-        downloads.set(name, { downloading: true, received: 0 });
-        const temporary = `${file}.${randomUUID()}.tmp`;
-        let handle;
-        try {
-          await mkdir(dirname(file), { recursive: true });
-          const res = await fetch(model.url, { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(600000)]) });
-          if (!res.ok) throw new Error(`Could not download the vision model (${res.status})`);
-          handle = await open(temporary, 'wx');
-          const hash = createHash('sha256');
-          let size = 0;
-          for await (const chunk of res.body) {
-            size += chunk.length;
-            if (size > model.bytes + 1024) throw new Error('Vision model exceeds its download limit');
-            hash.update(chunk);
-            await handle.writeFile(chunk);
-            downloads.set(name, { downloading: true, received: size });
-          }
-          if (hash.digest('hex') !== model.sha256) throw new Error('The vision model download is invalid');
-          await handle.close();
-          handle = null;
-          await rename(temporary, file);
-          verified.add(file);
-          downloads.delete(name);
+        if (await valid(file, model.sha256)) {
+          downloads.delete(file);
           return file;
+        }
+        const controller = new AbortController();
+        controllers.set(file, controller);
+        try {
+          // A deployment may mirror the exact pinned bytes in R2. A missing, stale or
+          // unreachable mirror must not break the original publisher's download.
+          const base = process.env.OPENFILM_VISION_MODEL_BASE_URL;
+          if (base?.startsWith('https://')) {
+            const url = base.replace(/\/+$/, '') + '/' + model.sha256 + '/' + name;
+            try { return await download(file, model, url, controller.signal, true); }
+            catch { controller.signal.throwIfAborted(); }
+          }
+          return await download(file, model, model.url, controller.signal);
         } catch (error) {
-          downloads.set(name, { error: error.message });
+          downloads.set(file, { error: error.message });
           throw error;
         } finally {
           controllers.delete(file);
-          await handle?.close();
-          await rm(temporary, { force: true });
         }
       })().finally(() => loading.delete(file)),
     );
   return loading.get(file);
+}
+async function download(file, model, url, signal, mirror = false) {
+  downloads.set(file, { downloading: true, received: 0 });
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  let handle;
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(mirror ? 45000 : 600000)]) });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`Could not download the vision model (${res.status})`);
+    }
+    handle = await open(temporary, 'wx');
+    const hash = createHash('sha256');
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.length;
+      if (size > model.bytes) throw new Error('Vision model exceeds its download limit');
+      hash.update(chunk);
+      await handle.writeFile(chunk);
+      downloads.set(file, { downloading: true, received: size });
+    }
+    if (size !== model.bytes || hash.digest('hex') !== model.sha256) throw new Error('The vision model download is invalid');
+    await handle.close();
+    handle = null;
+    await rename(temporary, file);
+    verified.set(file, await stamp(file));
+    downloads.delete(file);
+    return file;
+  } finally {
+    await handle?.close();
+    await rm(temporary, { force: true });
+  }
 }
 /* the kernel's modules a page loads (a film's video effects and live grading, which their host serves beside them,
    import them from beside themselves): what the vision models are, and the color transform evaluator a grade is baked
@@ -162,7 +192,13 @@ export function serveVision(req, res, path, headers = {}) {
     send(join(runtime, mp), mp.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8');
   else if (onnx && ortFiles.has(onnx))
     send(join(ort, onnx), onnx.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8');
-  else if (Object.hasOwn(VISION_MODELS, asset))
+  else if (Object.hasOwn(VISION_MODELS, asset)) {
+    // Probing a declared asset must never trigger a download.
+    if (req.method === 'HEAD') {
+      res.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': VISION_MODELS[asset].bytes, 'cache-control': 'no-store' });
+      res.end();
+      return true;
+    }
     void visionModel(asset)
       .then((file) => send(file, 'application/octet-stream'))
       .catch((error) => {
@@ -171,7 +207,7 @@ export function serveVision(req, res, path, headers = {}) {
           res.end(error.message);
         }
       });
-  else {
+  } else {
     res.writeHead(404);
     res.end();
   }

@@ -101,18 +101,23 @@ export function VideoEffectsSection({
   readStatus,
   capturePortrait,
   previewControl,
+  openTrack,
 }: {
   look: Look;
   clipId: string;
   readStatus?: VisionStatusReader;
   capturePortrait?: BeautyPortraitCapturer;
   previewControl?: PreviewRenderControl;
+  openTrack?: (id: string | undefined, apply: (id: string) => void) => void;
 }) {
   const t = useT();
   const previewPrefs = usePreviewPrefs();
   const beautyPresets = useBeautyPresets();
   const value = look.common(videoEffects);
   const settings: VideoEffects = value === MIXED ? videoEffects(() => undefined) : value;
+  const track = () => openTrack?.(settings.track, id => look.commit(() => ({
+    '--of-cutout': '1', '--of-cutout-mode': '5', '--of-cutout-track': id,
+  })));
   const [status, setStatus] = React.useState<VisionStatus>({ phase: 'idle' });
   const [savingPreset, setSavingPreset] = React.useState(false);
   const [saveNotice, setSaveNotice] = React.useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
@@ -327,13 +332,19 @@ export function VideoEffectsSection({
         {toggle(t('plugin.cut.videoEffects.removeBackground'), settings.cutout, () =>
           look.commit(() => ({ [VISION_PROPERTIES.cutout]: settings.cutout ? null : '1' })),
         )}
+        {openTrack ? (
+          <button type="button" data-open-track="" onClick={track}
+            className="flex h-7 items-center gap-1.5 self-start text-[11.5px] text-[var(--accent)] hover:underline">
+            <Pencil size={12} />{t(settings.track ? 'plugin.cut.tracking.edit' : 'plugin.cut.tracking.title')}
+          </button>
+        ) : null}
         {settings.cutout ? (
           <>
             <SelectField
               label={t('plugin.cut.videoEffects.mode')}
               value={String(settings.mode)}
-              options={[1, 4, 2, 0, 3].map((mode) => ({ value: String(mode), label: t(`plugin.cut.videoEffects.mode${mode}`) }))}
-              onCommit={(mode) => look.commit(() => ({ [VISION_PROPERTIES.mode]: mode }))}
+              options={[1, 4, 2, ...(openTrack || settings.mode === 5 ? [5] : []), 0, 3].map((mode) => ({ value: String(mode), label: t(`plugin.cut.videoEffects.mode${mode}`) }))}
+              onCommit={(mode) => mode === '5' ? track() : look.commit(() => ({ [VISION_PROPERTIES.mode]: mode }))}
             />
             <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">
               {t(`plugin.cut.videoEffects.modeHint${settings.mode}`)}

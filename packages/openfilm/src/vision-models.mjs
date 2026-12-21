@@ -1,22 +1,23 @@
-/** Sources, licenses and exact bytes travel with the application; inference never uses a remote service. */
+/** Only this manifest and license notices ship. The host downloads each model on first use. */
+const sam = 'https://huggingface.co/diffusionstudio/sam2.1-tiny-video-onnx-fp16/resolve/66673b5db39371b7dd7847f4d3bc0d4f4179b79e/';
 export const VISION_MODELS = Object.freeze({
   'person.tflite': {
     bytes: 250177,
-    bundled: true,
+    bundled: false,
     license: 'Apache-2.0',
     sha256: '490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e',
     url: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite',
   },
   'face.task': {
     bytes: 3758596,
-    bundled: true,
+    bundled: false,
     license: 'Apache-2.0',
     sha256: '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
     url: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
   },
   'portrait.onnx': {
     bytes: 12984781,
-    bundled: true,
+    bundled: false,
     license: 'Apache-2.0',
     sha256: '25f165da9bfd30830a575f1f0490f1acd995975cb349bc02f3d79332e1fe5cf6',
     url: 'https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model_fp16.onnx',
@@ -37,5 +38,35 @@ export const VISION_MODELS = Object.freeze({
     bytes: 53205364, bundled: false, license: 'MIT',
     sha256: '0d9bd318e46987c3bdbfacae9e2c0f461cae1c6ac6ea6d43bbe541a91727e33f',
     url: 'https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18.onnx',
+  },
+  'sam2-constants.json': {
+    bytes: 9781, bundled: false, license: 'Apache-2.0',
+    sha256: '67583810f4b80b762285377a5cc1066bbe19cdf8ef7fc87ff6aa78fc79830ef2',
+    url: sam + 'constants.json',
+  },
+  'sam2-mask-decoder.onnx': {
+    bytes: 8898805, bundled: false, license: 'Apache-2.0',
+    sha256: '6bc158b0d028777ca2e25203ece0f27429c436de39a5c7fe301b3858d6059789',
+    url: sam + 'onnx/mask_decoder.onnx',
+  },
+  'sam2-memory-attention.onnx': {
+    bytes: 13029470, bundled: false, license: 'Apache-2.0',
+    sha256: '67c4e4da01bc7f501b88294bb19a8200362915ece04e9d7e367a437658f342c9',
+    url: sam + 'onnx/memory_attention.onnx',
+  },
+  'sam2-memory-encoder.onnx': {
+    bytes: 2807753, bundled: false, license: 'Apache-2.0',
+    sha256: '8b2bb6810444cee684ef938b7464c5645653f236014f5497c3db3654818cc7ce',
+    url: sam + 'onnx/memory_encoder.onnx',
+  },
+  'sam2-pointer-tpos.onnx': {
+    bytes: 34228, bundled: false, license: 'Apache-2.0',
+    sha256: '3ab5bfce40ed01208301b2d8f596b9c9f7f493dcd7e09ef01ec22e5be3694bd7',
+    url: sam + 'onnx/pointer_tpos.onnx',
+  },
+  'sam2-vision-encoder.onnx': {
+    bytes: 58385353, bundled: false, license: 'Apache-2.0',
+    sha256: '24e9ccf5994be5c8dd93ebe771a4cc4f8bb122d0524555ac3ba4e7141710b133',
+    url: sam + 'onnx/vision_encoder.onnx',
   },
 });

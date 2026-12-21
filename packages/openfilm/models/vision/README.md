@@ -1,21 +1,31 @@
 Local portrait effects model inventory
 
-The application includes MODNet portrait alpha matting (12,984,781 bytes), MediaPipe Face Landmarker
-(3,758,596 bytes), and MediaPipe Selfie Segmenter landscape (250,177 bytes). The bundled weights total
-16,993,554 bytes (about 17 MB); runtime libraries are additional. Model SHA-256 hashes, source
-URLs, licenses, and download limits are declared in ../../src/vision-models.mjs.
+The application ships the inference runtimes, a model manifest and the license notices. Each model downloads
+only when an effect needs it. The host checks the byte count and SHA-256 before moving a download into
+`<OpenFilm home>/cache/vision/1/<name>`. Models work offline once cached. For offline setup you can also copy
+the exact files from the sources in `../../src/vision-models.mjs` into that folder under their manifest names.
+Frames stay on this computer. Chroma key needs no model.
 
-Optional BiRefNet Lite subject extraction is 98,484,532 bytes (about 99 MB), downloaded only when selected.
-The verified file is cached at <OpenFilm home>/cache/vision/1/subject.onnx. It may also be placed there manually
-from the exact source in the manifest; a different or corrupt file is rejected. Failed downloads never replace a
-valid cached model. Models work offline once available. Video frames never go to the model hosting sites.
+Tracked subject uses the SAM 2.1 Tiny 512 px fp16 ONNX export by Diffusion Studio. The five graphs and their
+constants total 83,165,390 bytes. Previewing one selection needs only the constants, encoder and decoder.
+Full tracking also loads memory attention, memory encoder and temporal pointers. Playback uses the generated
+project file. Small subjects, thin details, occlusions and cuts can require extra points or a new selection.
+
+A deployment can set `OPENFILM_VISION_MODEL_BASE_URL` to a public HTTPS base such as an R2 custom domain.
+Store the exact upstream bytes at `<base>/<sha256>/<manifest name>`. Leave it unset to use each pinned
+publisher URL directly. A missing or invalid mirror object falls back to that URL. Both paths enforce the
+manifest's byte count and SHA-256. Only the host reads this setting. Project files cannot override it.
+
+Portrait detail uses MODNet (`portrait.onnx`, 12,984,781 bytes). Fast portrait uses MediaPipe Selfie Segmenter
+landscape (`person.tflite`, 250,177 bytes). Face retouching uses MediaPipe Face Landmarker (`face.task`,
+3,758,596 bytes). Detailed subject extraction uses BiRefNet Lite (`subject.onnx`, 98,484,532 bytes).
 
 Optional person edge refinement uses ViTMatte Small Composition-1k (103,885,865 bytes, about 104 MB).
 It builds a trimap from MODNet, retains components seeded by detected faces (large components when no face is
 detected), and predicts fractional alpha in an expanded uncertain band. This reduces isolated subtitle/graphic
 noise without asking a general object model to identify the person inside an embedded interview frame.
 Its analysis resolution is at most 512 px during playback and 1024 px when paused/exporting. It is considerably
-slower than bundled portrait matting and is not advertised as real-time processing. Definite trimap regions
+slower than portrait detail and is not advertised as real-time processing. Definite trimap regions
 remain exact; an incorrect coarse mask can still limit the result. Tiny disconnected body parts may be lost.
 
 Optional semantic beauty uses BiSeNet ResNet18 (53,205,364 bytes, about 54 MB) on an expanded square crop of
@@ -23,7 +33,7 @@ each detected face. RGB ImageNet normalization, the first output head and the mo
 Skin retouching excludes hair, glasses, brows, eyes and lips; lip/eye/mouth masks follow semantic regions.
 Glasses protection attenuates eye/nose geometry and excludes spectacle pixels from smoothing. Face warps
 use an aspect-correct basis aligned to the eyes, with reduced frontal shaping on turned faces.
-Landmark regions remain the built-in default, with semantic processing explicitly selected in the inspector.
+Landmark regions remain the default, with semantic processing explicitly selected in the inspector.
 Texture retention restores fine residual detail after bilateral smoothing; blemish reduction targets darker local
 deviations; highlight reduction lowers skin highlights without hallucinating lost overexposed texture.
 These features do not implement a trained commercial beauty-camera pipeline or promise equivalent results.
@@ -38,7 +48,7 @@ The browser-safe BiRefNet export is pinned to the conversion publisher's revisio
 The application uses the upstream 512x512 normalization and sigmoid output. MODNet uses RGB normalized to
 [-1,1] and multiples of 32. Playback uses smaller portrait analysis and feature masks; pauses and export use
 full analysis. Every quality-mode frame is analyzed at its own source time; there is no recurrent state to leak
-across cuts or backward seeks. This does not implement learned video temporal matting or object tracking.
+across cuts or backward seeks. The separate tracked subject mode uses temporal memory during the tracking pass.
 
 Researched alternatives included RVM (GPL-3.0) and MatAnyone/MatAnyone2 (NTU S-Lab terms), plus GPUPixel and
 OpenMakeupSDK. The integrated inference/model dependencies are Apache-2.0 or MIT. No commercial SDK, paid

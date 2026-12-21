@@ -18,6 +18,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
+import { modelWeights } from './model-weights.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const PACKAGES = [
@@ -26,6 +27,8 @@ const PACKAGES = [
 
 /** What a published package never holds. */
 const FORBIDDEN = [
+  [modelWeights, 'a model weight file'],
+  [/^models\/(?!vision\/(?:README\.md|licenses\/[^/]+\.txt)$)/, 'model data outside the license notices'],
   [/(^|\/)(test|tests|fixtures?|__fixtures__)\//, 'a test folder'],
   [/\.test\.[cm]?[jt]sx?$/, 'a test'],
   [/(^|\/)tsconfig[^/]*\.json$/, 'a tsconfig'],

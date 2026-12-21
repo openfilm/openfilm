@@ -262,6 +262,7 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   // Editor replacement frames wait for the page, but must not run the export pipeline for their first picture.
   exact = exact && !editorPreview;
   const css = getComputedStyle(c.el), settings = videoEffects((key) => css.getPropertyValue(key));
+  if (settings.mode === 5) settings.trackSource = c.src;
   if (settings.bypass) { const s = states.get(c); if (s) { s.bypassed = true; s.generation++; clearTimeout(s.stillTimer); hideVideoEffects(c); } restoreVideo(c); return; }
   if (!hasVideoEffects(settings)) { clearVideoEffects(c); return; }
   const s = ensureState(c), config = JSON.stringify(settings), playing = !exact && (context.playing ?? !c.el.paused);

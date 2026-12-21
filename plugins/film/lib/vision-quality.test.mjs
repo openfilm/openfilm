@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, mkdirSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { serve, launch } from './host.mjs';
 import { studioHomeDir } from 'openfilm/kernel/locations';
 const portrait = process.env.OPENFILM_VISION_TEST_PORTRAIT;
 const modelHome = join(studioHomeDir(), 'cache/vision/1');
+const required = ['portrait.onnx', 'face.task'];
 const subject = join(modelHome, 'subject.onnx');
 const refine = join(modelHome, 'refine.onnx');
 const parse = join(modelHome, 'face-parse.onnx');
@@ -15,7 +16,8 @@ test(
   'local matting, multi-face feature masks, geometry, pigments and chroma key use actual pixels without external requests',
   {
     timeout: 180000,
-    skip: !portrait || !existsSync(portrait) ? 'set OPENFILM_VISION_TEST_PORTRAIT to a local portrait' : false,
+    skip: !portrait || !existsSync(portrait) ? 'set OPENFILM_VISION_TEST_PORTRAIT to a local portrait'
+      : !required.every(name => existsSync(join(modelHome, name))) && 'portrait models not cached',
   },
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'of-vision-quality-')),
@@ -24,13 +26,11 @@ test(
     let site, browser;
     try {
       const optional = existsSync(subject);
-      if (optional) {
-        mkdirSync(join(process.env.OPENFILM_HOME, 'cache/vision/1'), { recursive: true });
-        symlinkSync(subject, join(process.env.OPENFILM_HOME, 'cache/vision/1/subject.onnx'));
-      }
-      for (const file of [refine, parse]) if (existsSync(file)) {
-        mkdirSync(join(process.env.OPENFILM_HOME, 'cache/vision/1'), { recursive: true });
-        symlinkSync(file, join(process.env.OPENFILM_HOME, 'cache/vision/1', file.split('/').at(-1)));
+      const cache = join(process.env.OPENFILM_HOME, 'cache/vision/1');
+      mkdirSync(cache, { recursive: true });
+      for (const name of [...required, 'subject.onnx', 'refine.onnx', 'face-parse.onnx']) {
+        const file = join(modelHome, name);
+        if (existsSync(file)) copyFileSync(file, join(cache, name));
       }
       copyFileSync(portrait, join(root, 'portrait.jpg'));
       writeFileSync(join(root, 'index.html'), '<!doctype html><body>Local quality verification</body>');

@@ -20,3 +20,21 @@ export const look = (input, { run, say, cwd }) => runFilmCommand('look', wordsOf
 /** @param {Record<string, unknown>} input @param {Context} context */
 export const render = (input, { run, say, cwd }) => runFilmCommand('render', wordsOf(input),
   optionsOf(input, ['out', 'fps', 'hdr', '4k', 'scale', 'blur', 'samples', 'shutter', 'alpha', 'workers', 'subtitles', 'loudness']), { run, say, cwd });
+
+/** @param {Record<string, unknown>} input @param {Context} context */
+export async function track(input, { cwd, say }) {
+  const { projectAround } = await import('openfilm/kernel/project-folder');
+  const root = projectAround(cwd);
+  if (!root) return { ok: false, lines: ['Run film track inside an OpenFilm project.'] };
+  const { trackCutout } = await import('./lib/track-cutout.mjs');
+  let total = 0;
+  const result = await trackCutout(root, input, {
+    progress: (/** @type {{ total?: number, done?: number }} */ state) => {
+      if (state.total) total = state.total;
+      if (state.done && (state.done === total || state.done % 30 === 0)) say(`Tracking ${state.done}/${total}`);
+    },
+  });
+  const path = 'cutouts/' + result.id + '.ofmask';
+  const style = `--of-cutout: 1; --of-cutout-mode: 5; --of-cutout-track: ${result.id};`;
+  return { ok: true, lines: [path, style], data: { path, style }, written: result.cached ? [] : [path] };
+}

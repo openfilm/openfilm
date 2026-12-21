@@ -67,7 +67,7 @@ export function videoEffects(read) {
       return [
         key,
         Number.isFinite(n)
-          ? Math.min(key === 'mode' ? 4 : 1, Math.max(['warm', 'shrink', 'chin'].includes(key) ? -1 : 0, n))
+          ? Math.min(key === 'mode' ? (n === 5 ? 5 : 4) : 1, Math.max(['warm', 'shrink', 'chin'].includes(key) ? -1 : 0, n))
           : fallback,
       ];
     }),
@@ -76,6 +76,7 @@ export function videoEffects(read) {
   return {
     ...value,
     mode: Math.round(value.mode),
+    ...(Math.round(value.mode) === 5 ? { track: read('--of-cutout-track')?.trim() ?? '' } : {}),
     cutout: value.cutout >= 0.5,
     bypass: value.bypass >= 0.5,
     keyColor: hexColor(color, '#00ff00'),

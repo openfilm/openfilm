@@ -219,11 +219,13 @@ export const FilmInspector = React.memo(function FilmInspector({
   propsHostOf,
   pictures,
   layerProps,
+  onTrack,
   visionStatus,
   visionPortrait,
   visionPreview,
   steadyStatus,
 }: {
+  onTrack?: (block: TimelineBlock, id: string | undefined, apply: (id: string) => void) => void;
   visionStatus?: VisionStatusReader;
   visionPortrait?: BeautyPortraitCapturer;
   visionPreview?: PreviewRenderControl;
@@ -408,7 +410,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
-            visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
+            onTrack={onTrack} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
           />
         ) : many ? (
           <MultiClipPanel
@@ -1451,11 +1453,12 @@ function clipsLook(
  */
 function ClipPanel({
   block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, visionStatus, visionPortrait, visionPreview, steadyStatus, colorHost,
+  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, onTrack, visionStatus, visionPortrait, visionPreview, steadyStatus, colorHost,
 }: {
   colorHost?: ColorHost;
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
   playhead?: PlayheadHost;
+  onTrack?: (block: TimelineBlock, id: string | undefined, apply: (id: string) => void) => void;
   visionStatus?: VisionStatusReader;
   visionPortrait?: BeautyPortraitCapturer;
   steadyStatus?: SteadyStatusReader;
@@ -1624,7 +1627,7 @@ function ClipPanel({
                 set: (n: number) => keys.k.commit(keys.k.model.set('opacity', n)),
                 nav: <PropKeyNav t={t} keys={keys.k} prop="opacity" />,
               } } : {})} />
-              {block.kind === 'video' && block.clipId ? <VideoEffectsSection look={look} clipId={block.clipId} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview} /> : null}
+              {block.kind === 'video' && block.clipId ? <VideoEffectsSection look={look} clipId={block.clipId} openTrack={onTrack && block.src && !filmSrcIsStill(block.src) ? (id, apply) => onTrack(block, id, apply) : undefined} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview} /> : null}
               <StrokeSection look={look} t={t} />
               <EffectsSection look={look} t={t} />
               {/* a video's color is files of the project, graded at its own depth (inspector-color); what it had in

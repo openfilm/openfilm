@@ -71,6 +71,7 @@ import {
 import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
+import { cutoutRequest, stopTracking } from './server/cutout.mjs';
 import { recentExports, rememberExport } from './server/export-history.mjs';
 import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
@@ -294,6 +295,7 @@ export const pages = FILM_PAGES;
 
 /** Studio stops: a running export stops (its half-made files go first), and the preview's renders and the pages drawn for frames. */
 export async function close() {
+  stopTracking();
   const exporting = exportQueue?.stopAll();
   for (const project of await listProjects().catch(() => [])) cancelPreviews(project.path);
   await closePageFrames();
@@ -739,6 +741,12 @@ export default (studio) => {
         if (e instanceof CoverError) throw new studio.HttpError(e.status, e.message);
         throw e;
       }
+    },
+    'POST /projects/:project/cutout': async ({ req, params }) => {
+      const project = await studio.project(params.project);
+      const request = await studio.readJson(req);
+      try { return await cutoutRequest(project.path, request); }
+      catch (error) { throw new studio.HttpError(422, /** @type {Error} */ (error).message); }
     },
     /* how loud the film's sound is as mixed (derived.mjs mixLoudness): the sounds the preview plays, and how long the
        film is; what the preview turns its sound by to be heard at the loudness it is delivered at */

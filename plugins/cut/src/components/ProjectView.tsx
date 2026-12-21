@@ -66,6 +66,7 @@ import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
 import { hasSoundToDetach, volumeKeysOf, type VolumeKeys } from '../lib/clip-volume';
 import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
+import { TrackDialog, type TrackSelection } from './TrackDialog';
 import { ReselectDialog } from './ReselectDialog';
 import { planReselect, reselectable, reselectBounds, reselectIds, reselectWindow } from '../lib/clip-reselect';
 import { splitHalves, splitOnFrame } from '../lib/timeline-split';
@@ -2792,6 +2793,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    * ── Reselect part (ReselectDialog, lib/clip-reselect; 重选时段): another part of its file played by a clip, its place and
    * length on the film kept. The film stops playing while the dialog plays the part. ──
    */
+  const [tracking, setTracking] = React.useState<TrackSelection | null>(null);
   const [reselecting, setReselecting] = React.useState<TimelineBlock | null>(null);
   const reselect = React.useCallback((block: TimelineBlock) => {
     if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
@@ -5956,6 +5958,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                       templateSection={templateSection}
                       motionSection={motionSection}
                       clipLookOf={clipLookOf}
+                      onTrack={(block, id, apply) => {
+                        if (!block.src || /[:\\]/.test(block.src) || block.src.split('/').some(part => !part || part.startsWith('.'))) {
+                          toast.show(t('plugin.cut.media.cannotPreview')); return;
+                        }
+                        // Agent-authored films can reference a local clip outside the media bin.
+                        const file = listing?.files.find(item => item.path === block.src) ?? {
+                          path: block.src, name: block.title, dir: '', size: 0, mtimeMs: 0, kind: 'video' as const,
+                        };
+                        pause();
+                        setTracking({ block, file, id, apply, timeMs: player.current.time() * 1000 });
+                      }}
                       visionPreview={visionPreview}
                       visionStatus={async (id, retry) => {
                         if (retry) await preview.current?.visionRetry?.(id);
@@ -6191,6 +6204,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         <ChangeVoiceDialog block={voiceChanging} folder={loaded.project.path} folderUrl={loaded.folder}
           onUse={(made) => putChangedVoice(voiceChanging, made)} onClose={() => setVoiceChanging(null)} />
       ) : null}
+      {tracking ? <TrackDialog key={tracking.block.clipId} selection={tracking} projectId={projectId}
+        sources={mediaSources} fps={exactRate(projectFps)} onClose={() => setTracking(null)} /> : null}
       {reselectSetup ? (
         <ReselectDialog key={reselectSetup.block.clipId} block={reselectSetup.block} window={reselectSetup.w} bounds={reselectSetup.bounds}
           file={reselectSetup.file} sources={mediaSources}

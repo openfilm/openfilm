@@ -6,35 +6,41 @@ ort.env.wasm.numThreads = 1;
 const sessions = new Map();
 const backends = new Map();
 export const visionBackends = () => Object.fromEntries(backends);
-export async function visionSession(name, progress) {
+export async function visionModelBytes(name, progress) {
+  const model = new URL(`./vision/${name}`, import.meta.url).href;
+  // The downloaded bytes are verified by the local host. No frames leave this worker.
+  progress?.({ phase: 'loading' });
+  let active = true;
+  const timer = setInterval(async () => {
+    try {
+      const state = await (await fetch(new URL('./vision/models.json', import.meta.url))).json();
+      if (!active) return;
+      const item = state[name];
+      progress?.({
+        phase: 'loading',
+        download: item.downloading ? { received: item.received, bytes: item.bytes } : undefined,
+      });
+    } catch {}
+  }, 600);
+  let response;
+  try {
+    response = await fetch(model);
+  } finally {
+    active = false;
+    clearInterval(timer);
+  }
+  if (!response.ok) throw new Error(await response.text());
+  return response.arrayBuffer();
+}
+export async function visionSession(name, progress, forceCPU = false) {
   if (!sessions.has(name))
     sessions.set(
       name,
       (async () => {
-        const model = new URL(`./vision/${name}`, import.meta.url).href;
-        // The downloaded bytes are verified by the local host. No frames leave this worker.
-        progress?.({ phase: 'loading' });
-        const timer = setInterval(async () => {
-          try {
-            const state = await (await fetch(new URL('./vision/models.json', import.meta.url))).json();
-            const item = state[name];
-            progress?.({
-              phase: 'loading',
-              download: item.downloading ? { received: item.received, bytes: item.bytes } : undefined,
-            });
-          } catch {}
-        }, 600);
-        let response;
-        try {
-          response = await fetch(model);
-        } finally {
-          clearInterval(timer);
-        }
-        if (!response.ok) throw new Error(await response.text());
-        const bytes = await response.arrayBuffer();
+        const bytes = await visionModelBytes(name, progress);
         const options = { graphOptimizationLevel: 'all', executionProviders: ['wasm'] };
         // Preserve the exported NCHW layout. The default NHWC graph transform corrupted MODNet alpha on Metal.
-        if (self.navigator.gpu) {
+        if (!forceCPU && self.navigator.gpu) {
           try {
             const task = await ort.InferenceSession.create(bytes, {
               ...options,
