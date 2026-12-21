@@ -11,6 +11,7 @@ uniform float faceCount,cutout,mode,edge,shrink,despill,keyTolerance,keySoftness
 uniform vec3 keyColor,lipPigment,blushPigment,shadowPigment;
 uniform float ${BEAUTY_KEYS.join(',')};
 float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+float redness(vec3 c){return c.r-.5*(c.g+c.b);}
 float region(vec2 p,vec2 c,vec2 r){return pow(max(0.,1.-dot((p-c)/max(r,vec2(.00001)),(p-c)/max(r,vec2(.00001)))),2.);}
 vec2 bulge(vec2 p,vec2 c,vec2 r,float amount){return p-(p-c)*region(p,c,r)*amount;}
 vec2 localPoint(vec2 p,vec2 center,vec2 axis,vec2 vertical,vec2 aspect){
@@ -72,6 +73,22 @@ void main(){
   float blemishGate=smoothstep(.018,.09,luminance(blurred)-luminance(original.rgb));
   vec3 retouched=mix(original.rgb,blurred,clamp(smooth*.8+blemish*blemishGate*.85,0.,.95));
   retouched+=micro*texture*smooth*.65*(1.-blemishGate*blemish);
+  // Red blemishes: redder than the skin around them at any brightness; given that skin's tint, their light kept.
+  if(blemish>0.){
+    vec3 around=vec3(0.);float aroundWeight=0.,cover=0.;vec2 ring=vec2(pixel.x/pixel.y,1.)*.019;
+    for(int i=0;i<16;i++){
+      float a=float(i)*.785398+(i<8?0.:.392699);
+      vec2 q=p+vec2(cos(a),sin(a))*ring*(i<8?1.:2.);
+      vec3 c=texture2D(source,q).rgb;float s=texture2D(skin,q).r,dl=(luminance(c)-luminance(original.rgb))/.12;
+      float w=s*exp(-(redness(c)-redness(original.rgb))*12.-dl*dl);
+      around+=c*w;aroundWeight+=w;cover+=s;
+    }
+    if(cover>8.&&aroundWeight>.0001){
+      around/=aroundWeight;
+      float redGate=smoothstep(.02,.08,redness(original.rgb)-redness(around));
+      retouched+=((around-luminance(around))-(original.rgb-luminance(original.rgb)))*redGate*blemish;
+    }
+  }
   vec3 color=mix(original.rgb,retouched,skinWeight);
   color+=skinWeight*detail*(original.rgb-blurred)*.7;
   float l=luminance(color);
