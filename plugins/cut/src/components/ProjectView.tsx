@@ -2237,6 +2237,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const [libraryTrialRound, setLibraryTrialRound] = React.useState(0);
   /* playing, the film is what is watched: the try goes */
   React.useEffect(() => { if (playing || keptOver) dismissLibraryPreview.current(); }, [playing, keptOver]);
+  /* A filter uses a single local layer page. Removing the clip leaves its page in this project. */
+  const filterPages = React.useMemo(() => new Map<string, Extract<SavedTaken, { clip: unknown }>['clip']>(), [projectId]);
   const library = React.useMemo(() => {
     const picked = () => selectedClips.flatMap((b) => (b.clipId ? [b.clipId] : []));
     const target = () => timelineCommands.current?.target() ?? null;
@@ -2419,12 +2421,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const filterLayer = async (item: LibraryItem) => {
       if (!item.filter) return;
       const name = nameOf(item.name, language);
-      let taken: SavedTaken;
-      try { taken = await project(projectId).takeSaved(`${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
-      if (!('clip' in taken)) return;
-      const before = clipIds();
       const at = snapToFrame(timeRef.current) / 1000;
-      const clip = { ...taken.clip, style: `backdrop-filter: ${item.filter}` };
+      let layer = filterPages.get(item.id);
+      if (!layer || !rawListing?.pages.some(page => page.path === layer?.src)) {
+        let taken: SavedTaken;
+        try { taken = await project(projectId).takeSaved(`${BUILT_IN}/${item.id}`); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
+        if (!('clip' in taken)) return;
+        layer = taken.clip;
+        filterPages.set(item.id, layer);
+      }
+      const before = clipIds();
+      const clip = { ...layer, style: `backdrop-filter: ${item.filter}` };
       const failed = await edit([{ op: 'insert', clip: clip as never, at, track: { insert: 0 } }], 'plugin.cut.history.stepDrop');
       if (failed) { toast.show(failed); return; }
       toast.show(t('plugin.cut.assetDrawer.added').replace('{name}', name));
@@ -2454,7 +2461,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       return null;
     };
     return { actions, applyDrop, lookTargets, place, cutHere };
-  }, [language, selectedClips, editModel, projectId, addMedia, timelineTracks, edit, filmClipOf, editBlocks, editClips, playTextMotion, askTransition, t, toast, insertTemplate]);
+  }, [language, selectedClips, editModel, projectId, addMedia, timelineTracks, edit, filmClipOf, editBlocks, editClips, playTextMotion, askTransition, t, toast, insertTemplate, filterPages, rawListing]);
   const saveBlocks = React.useCallback((blocks: readonly TimelineBlock[], into: string, together = false) => {
     const kept = blocks.filter((b) => b.clipId);
     /* several as one: laid out as they are, from the first one's start to the last one's end */

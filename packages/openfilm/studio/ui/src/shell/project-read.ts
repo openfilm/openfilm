@@ -89,7 +89,14 @@ export function useProjectRead(projectId: string, navigation: { current: { front
       /* deleted (here, in another tab, by an agent), or its folder gone: this page leaves it (with tabs, its tab closes) */
       if (event.type === 'gone') { leaveIfShown(); return; }
       /* renamed from another tab, or the projects list */
-      if (event.type === 'project') { setLoaded((l) => (l ? { ...l, project: event.project } : l)); return; }
+      if (event.type === 'project') {
+        setLoaded(l => {
+          if (!l || l.project.id !== event.project.id) return l;
+          const outer = event.parent && l.outer?.id === event.parent.id ? { ...l.outer, name: event.parent.name } : l.outer;
+          return { ...l, project: event.project, outer };
+        });
+        return;
+      }
       if (event.type !== 'files') return;
       void listFiles();
       /* a page's picture depends on the files it loads (its styles, code, pictures): its thumbnails are asked again

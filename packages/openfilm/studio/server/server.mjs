@@ -39,7 +39,7 @@ import { HttpError, asking, cookie, errorText, json, readJson } from './http.mjs
 import { acceptWebSocket } from './websocket.mjs';
 import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
-  agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, studioHome, studioKey, TOOL_DIR, unlistProject,
+  agentKeyOf, moveProjectToFolder, openProject, projectById, projectSnapshot, renameFolder, renameProject, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
 import { FetchError, createFetches } from './fetch-repo.mjs';
 import { envNames, providerKey, readSettings, sealKeysWith, sealPlainKeys } from './keys.mjs';
@@ -459,8 +459,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (communityLive?.state().live) send({ type: 'community', live: true });
     return () => { editorPages.delete(send); };
   };
-  /** @param {Awaited<ReturnType<typeof projectById>>} project @param {(event: any) => void} send */
-  const projectStream = (project, send) => {
+  /** @param {Awaited<ReturnType<typeof projectSnapshot>>} snapshot @param {(event: any) => void} send */
+  const projectStream = (snapshot, send) => {
+    const { project } = snapshot;
     const own = watchers.subscribe(project.path, send);
     /* a part of a project (a timeline, a compound clip's film) lists the project's media (filesFrom), and what is
        brought in, made or removed there lands in the project's folder, which the part's own watch does not see: its
@@ -471,7 +472,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const theirs = folder ? watchers.subscribe(outer, (event) => { const told = partFilesEvent(event, folder); if (told) send(told); }) : () => {};
     const stop = () => { own(); theirs(); };
     /* A page reconnecting after a rename takes the current path even if it missed the live event. */
-    send({ type: 'project', project });
+    send({ type: 'project', ...snapshot });
     /* a file a plugin follows missing as the page connects (or reconnects): said at once, not only when it goes */
     for (const f of follows) if (!statSync(join(project.path, f.file), { throwIfNoEntry: false })?.isFile()) send({ type: 'followed', file: f.file, missing: true });
     for (const ask of asks.pending(project.path)) send(ask);
@@ -1930,23 +1931,37 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       if (req.method === 'PATCH') {
         const { name } = /** @type {{ name?: string }} */ (await readJson(req));
-        if (agentIn(project.path)) throw new HttpError(409, 'An agent is running in this project: stop it first, then rename the project.', { code: 'agent-running' });
-        const busy = await busyInPlugins(project.id);
-        if (busy) throw new HttpError(409, `${busy.error} in this project: wait for it to finish or stop it first, then rename the project.`, { code: busy.code });
-        /* the app's agent between turns works in the folder, and Windows will not rename it under that: let go first */
-        const renamed = await renameProject(project.id, String(name ?? ''), { release });
-        if (renamed.path !== project.path || renamed.name !== project.name) {
-          watchers.move(project.path, renamed.path);
-          await tellPlugins('moved', [project.id, renamed.path]);
-          /* its address stays: the preview open on it keeps loading from the folder by its new name */
-          pages.folderUrl(renamed);
-          /* the pages showing it (renamed from another tab, or the projects list) take the new name */
-          watchers.emit(renamed.path, { type: 'project', project: renamed });
-          /* Reload changes waiting to settle when the old watcher closed. A blank revision also refreshes
-             an unchanged film, but only for this project after an actual rename. */
-          for (const f of follows) watchers.emit(renamed.path, /** @type {import('./watch.mjs').FolderEvent} */ ({ type: 'followed', file: f.file, rev: '' }));
-          watchers.emit(renamed.path, { type: 'files' });
-          watchers.emit(renamed.path, { type: 'history' });
+        /* Timelines, covers and compound clips are registered under separate ids. A rename moves them
+           with the parent, so check them all before releasing any idle sessions or moving the folder. */
+        /** @type {{ id: string, path: string }[]} */
+        const moving = [];
+        const renamed = await renameProject(project.id, String(name ?? ''), {
+          release: async (path, parts) => {
+            moving.push({ id: project.id, path }, ...parts);
+            for (const item of moving) {
+              if (agentIn(item.path)) throw new HttpError(409, 'An agent is running in this project: stop it first, then rename the project.', { code: 'agent-running' });
+              const busy = await busyInPlugins(item.id);
+              if (busy) throw new HttpError(409, `${busy.error} in this project: wait for it to finish or stop it first, then rename the project.`, { code: busy.code });
+            }
+            await Promise.all(moving.map(item => release?.(item.path)));
+          },
+        });
+        const watched = new Set(watchers.roots());
+        const moved = moving.map(({ id, path: from }) => ({ id, from, path: join(renamed.path, relative(moving[0].path, from)) }));
+        /* Rebind all open pages before waiting on a plugin. */
+        for (const item of moved) {
+          watchers.move(item.from, item.path);
+          pages.moved(item);
+        }
+        for (const { id, from, path } of moved) {
+          await tellPlugins('moved', [id, path]);
+          if (!watched.has(from)) continue;
+          const snapshot = id === renamed.id ? { project: renamed } : await projectSnapshot(id);
+          watchers.emit(path, { type: 'project', ...snapshot });
+          /* Reload changes waiting to settle when the old watcher closed. */
+          for (const f of follows) watchers.emit(path, /** @type {import('./watch.mjs').FolderEvent} */ ({ type: 'followed', file: f.file, rev: '' }));
+          watchers.emit(path, { type: 'files' });
+          watchers.emit(path, { type: 'history' });
         }
         return json(res, 200, { project: renamed });
       }
@@ -2512,10 +2527,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return;
       }
       if (parts.length === 4 && parts[0] === 'api' && parts[1] === 'projects' && parts[3] === 'events') {
-        const project = await projectById(parts[2]).catch(() => null);
-        if (!project || project.missing) return refuse('404 Not Found');
+        const snapshot = await projectSnapshot(parts[2]).catch(() => null);
+        if (!snapshot || snapshot.project.missing) return refuse('404 Not Found');
         const send = acceptWebSocket(req, socket, () => stop());
-        if (send) stop = projectStream(project, send);
+        if (send) stop = projectStream(snapshot, send);
         return;
       }
       refuse('404 Not Found');

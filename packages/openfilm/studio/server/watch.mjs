@@ -45,7 +45,7 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
  * undone), which the folder's watch does not see: the workbenches that show them read them again.
  * `plugin`: what one of OpenFilm's own plugins told the pages, from its server code (plugin-servers.mjs).
  * @typedef {{ type: 'followed', file: string | null, rev?: string, missing?: true } | { type: 'files', paths?: string[], reconnected?: number, made?: boolean } | { type: 'history', moved?: boolean } | { type: 'export', job: object }
- *   | { type: 'history-progress', op: string, phase: string, done: number, total: number } | { type: 'project', project: object }
+ *   | { type: 'history-progress', op: string, phase: string, done: number, total: number } | { type: 'project', project: object, parent?: object }
  *   | { type: 'ask', ask: object } | { type: 'asked', id: string } | { type: 'notice', notice: object }
  *   | { type: 'restored', paths: string[] } | { type: 'gone' }
  *   | { type: 'writes', writes: { path: string, turns: string[] }[] }

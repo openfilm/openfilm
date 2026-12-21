@@ -162,13 +162,21 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const commitTitle = async (draft = titleDraft) => {
     setRenaming(false);
     const next = draft.trim();
-    if (!next || next === title || !loaded) return false;
-    setLoaded({ ...loaded, project: { ...loaded.project, name: next } });
-    try { const project = await api.rename(projectId, next); setLoaded((l) => (l ? { ...l, project } : l)); return true; }
-    catch (e) {
-      setLoaded((l) => (l ? { ...l, project: { ...l.project, name: title } } : l));
+    if (!next || next === title) return;
+    /* The tab names the project even while its second timeline is open. That timeline has its own
+       project id for edits, but its folder must stay put so other timelines can still reference it. */
+    const id = frame.windowProjectId;
+    const showName = (name: string, project?: ProjectRead['project']) => setLoaded(l => {
+      if (l?.outer?.kind === 'timeline' && l.outer.id === id) return { ...l, outer: { ...l.outer, name } };
+      return l?.project.id === id ? { ...l, project: project ?? { ...l.project, name } } : l;
+    });
+    showName(next);
+    try {
+      const project = await api.rename(id, next);
+      showName(project.name, project);
+    } catch (e) {
+      showName(title);
       renameError(e, next);
-      return false;
     }
   };
   const navigation = studioHost?.conversations;

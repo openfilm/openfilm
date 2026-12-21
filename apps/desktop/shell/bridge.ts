@@ -253,8 +253,10 @@ let projectReady: Promise<void> = Promise.resolve();
 let projectRequest = 0;
 const projectId = () => /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? null;
 function projectChanged(next: Project, request?: number) {
-  if (next.id !== projectId()) return;
   const current = project.get();
+  /* A renamed parent moves the open timeline too. Update the chat's root before handling the
+     timeline's new path, so the page keeps the parent's conversations. */
+  if (next.id !== projectId() && !(within && next.id === current?.id)) return;
   /* Studio says so of the project its page shows (each time that page's events connect, on a rename): a part of the
      chat's project (a timeline, its own project in one of its folders) leaves the chat the project's, as follow() does.
      Taken, it made the timeline the chat's project: its own conversations, and no tabs for the chat to read. */

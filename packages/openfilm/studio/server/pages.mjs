@@ -282,6 +282,10 @@ export async function startPages({ port, editorOrigin, secret, projects, sources
     origin,
     /** The address of a project's folder on the projects' origin; a renamed folder keeps it (pass the project as it is now). */
     folderUrl: (/** @type {{ id: string, path: string }} */ project) => `${origin}/p/${serve(project)}/${within(project.path)}`,
+    /** Repoint only previews already issued, including those for parts of a renamed project. */
+    moved: (/** @type {{ id: string, path: string }} */ project) => {
+      if (byToken.has(tokenOf(project.id))) serve(project);
+    },
     /** A plugin was turned on or off: the thread told the page sources there are now. */
     sourcesChanged: async () => {
       const now = [...await sources().catch(() => told)];

@@ -1,10 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverLook, fetchLibraryItem, libraryBox, fromLibrary, libraryDragItem, soundLook, waveUrl, type LibraryItem } from './library.ts';
+import { coverLook, fetchLibraryItem, libraryBox, fromLibrary, libraryDragItem, mayNeedFetch, soundLook, waveUrl, type LibraryItem } from './library.ts';
 
 const page: LibraryItem = { id: 'effects/snow', cat: 'effect', group: 'ambience', name: { en: 'Snow' }, kind: 'page', durationMs: 4000, src: 'snow.html' };
 const sound: LibraryItem = { id: 'sounds/whoosh.m4a', cat: 'sound', group: 'transition', name: { en: 'Whoosh' }, kind: 'sound', durationMs: 700 };
 const look: LibraryItem = { id: 'filters/bw', cat: 'filter', group: 'mono', name: { en: 'Black and white' }, kind: 'look', filter: 'grayscale(1)' };
+
+test('filter and transition parameters need no asset availability check, while pages and music still do', () => {
+  const id = 'community/v1/filter/warm-film';
+  for (const kind of ['look', 'fade', 'motion', 'textstyle', 'textmotion'] as const) {
+    assert.equal(mayNeedFetch({ id, kind }), false, kind);
+  }
+  assert.equal(mayNeedFetch({ ...page, id: 'community/v1/effect/snow' }), true);
+  assert.equal(mayNeedFetch({ id: 'templates/intro', kind: 'group', music: 'audio/intro.mp3' }), true);
+});
 
 test('preview and insertion await one shared download, then a failed attempt can be retried', async () => {
   const fetch = globalThis.fetch;

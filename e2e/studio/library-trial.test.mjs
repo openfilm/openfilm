@@ -106,6 +106,34 @@ test('a transition tried in the library plays once, leaves the film free, and pl
   });
 }));
 
+test('a filter uses its catalog grade and reuses the project layer after deletion (#699)', { timeout: 60_000 }, () => withCommunity(async () => {
+  let checked = 0, taken = 0;
+  await withLibrary('Filters', async ({ page }) => {
+    const warm = page.locator('[data-library-card*="/filter/warm-film"]');
+    const layer = page.locator('[data-block-kind]').filter({ hasText: 'Warm film' });
+    const add = async () => {
+      await warm.hover();
+      await warm.getByRole('button', { name: 'Add at the playhead', exact: true }).click();
+      await layer.waitFor();
+      assert.equal(await page.locator('[data-block-kind]').count(), 2);
+    };
+    await add();
+    assert.equal(checked, 0, 'a catalog filter has no download to check');
+    assert.equal(taken, 1, 'the first click puts the layer into the project');
+    await layer.click({ position: { x: 26, y: 12 } });
+    await page.keyboard.press('Backspace');
+    await layer.waitFor({ state: 'detached' });
+    await add();
+    assert.equal(taken, 1, 'the existing filter page needs no second round trip');
+  }, async (page) => {
+    page.on('request', (request) => {
+      if (!request.postData()?.includes('/filter/warm-film')) return;
+      if (request.url().endsWith('/library/missing')) checked++;
+      if (request.url().endsWith('/saved/take')) taken++;
+    });
+  });
+}));
+
 test('an effect tried in the library stays on the picture until it is let go', { timeout: 120_000 }, () => withCommunity(async () => {
   await withLibrary('Effects', async ({ page, trial, watch }) => {
     await card(page, 'Snow').click();
