@@ -5,7 +5,8 @@ import Metal
 import VideoToolbox
 
 private enum Failure: Error {
-    case request, tables, video, clock, decoder, surface, metal, encoder
+    case request, tables, video, decoder, surface, metal, encoder
+    case clock(String)
 }
 
 private struct Job {
@@ -169,16 +170,38 @@ private final class Decoder {
     private let session: VTDecompressionSession
     private let format: OSType
     private var pending = [Int: CVPixelBuffer]()
+    private let clock: Data
+    private let mediaStart: CMTime
+    private var ordinal = 0
+    private var markers = 0
+    private enum Origin { case track, media, output }
+    private var origin: Origin?
     var depth: UInt32 { format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ? 10 : 8 }
 
     init(_ job: Job) throws {
         self.job = job
+        // Read at most 120,000 small records, never compressed or decoded
+        // video. A pipe can return short reads even on a healthy stream.
+        var rows = Data()
+        let limit = 120_000 * 8
+        while let part = try FileHandle.standardInput.read(upToCount: min(65536, limit + 1 - rows.count)), !part.isEmpty {
+            rows.append(part)
+            guard rows.count <= limit else { throw Failure.clock("packet map too large") }
+        }
+        guard rows.count.isMultiple(of: 8), rows.count / 8 >= job.first + job.count - job.decodeFrom else {
+            throw Failure.clock("incomplete packet map")
+        }
+        clock = rows
         let asset = AVURLAsset(url: job.input, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let tracks = asset.tracks(withMediaType: .video)
-        guard tracks.count == 1, let track = tracks.first, asset.providesPreciseDurationAndTiming,
+        guard tracks.count == 1, let track = tracks.first,
               track.segments.count == 1, let segment = track.segments.first, !segment.isEmpty,
               segment.timeMapping.target.start == .zero,
-              segment.timeMapping.source.duration == segment.timeMapping.target.duration else { throw Failure.clock }
+              segment.timeMapping.source.start.isNumeric,
+              segment.timeMapping.source.duration == segment.timeMapping.target.duration else {
+            throw Failure.clock("unsupported edit list")
+        }
+        mediaStart = segment.timeMapping.source.start
         let (desc, pixel) = try sourceFormat(track, job)
         format = pixel
         reader = try AVAssetReader(asset: asset)
@@ -187,7 +210,7 @@ private final class Decoder {
             // point. Keep source PTS absolute, even when reading a late cut.
             let start = job.time(job.decodeFrom)
             let end = segment.timeMapping.target.end
-            guard end.isNumeric, end > start else { throw Failure.clock }
+            guard end.isNumeric, end > start else { throw Failure.clock("invalid IDR range") }
             reader.timeRange = CMTimeRange(start: start, end: end)
         }
         packets = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
@@ -218,18 +241,65 @@ private final class Decoder {
     func next(_ at: Int) throws -> CVPixelBuffer {
         while pending[at] == nil {
             try autoreleasepool {
-                guard pending.count < 16, let packet = packets.copyNextSampleBuffer(),
-                      CMSampleBufferDataIsReady(packet), CMSampleBufferGetNumSamples(packet) == 1 else { throw Failure.clock }
+                guard pending.count < 16, let packet = packets.copyNextSampleBuffer() else {
+                    throw Failure.clock("missing frame \(at) after packet \(ordinal)")
+                }
+                // Passthrough readers may intersperse empty marker buffers.
+                // They have no media sample and consume no row in the map.
+                let count = CMSampleBufferGetNumSamples(packet)
+                if count == 0 {
+                    markers += 1
+                    if markers > 32 { throw Failure.clock("too many marker buffers") }
+                    return
+                }
+                markers = 0
+                guard count == 1, CMSampleBufferDataIsReady(packet), ordinal < clock.count / 8 else {
+                    throw Failure.clock("invalid packet \(ordinal), samples \(count)")
+                }
+                let (index, bytes) = clock.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                    let pos = ordinal * 8
+                    return (Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: pos, as: UInt32.self))),
+                            Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: pos + 4, as: UInt32.self))))
+                }
+                // Some compressed buffers omit the per-sample size array.
+                // A single sample still has to account for the entire block.
+                var size = CMSampleBufferGetTotalSampleSize(packet)
+                if size == 0, let block = CMSampleBufferGetDataBuffer(packet) {
+                    size = CMBlockBufferGetDataLength(block)
+                }
+                guard index >= at, index < job.decodeFrom + clock.count / 8, pending[index] == nil,
+                      ordinal != 0 || index == job.decodeFrom,
+                      bytes > 0, bytes == size else {
+                    throw Failure.clock("packet \(ordinal) disagrees with frame \(index) at \(at)")
+                }
                 let pts = CMSampleBufferGetPresentationTimeStamp(packet)
-                guard pts.isNumeric, pts >= .zero else { throw Failure.clock }
-                let tick = CMTimeConvertScale(pts, timescale: Int32(job.num), method: .default)
-                guard tick.isNumeric, tick.value <= 30_000_000 * Int64(job.den) else { throw Failure.clock }
-                let index = Int(tick.value) / job.den
-                guard index >= at, pts == job.time(index), pending[index] == nil else { throw Failure.clock }
+                let expected = job.time(index)
+                // Compressed samples can retain the media PTS from before
+                // the MP4 edit, especially with B pictures. Lock one mapping
+                // at the verified IDR. Never shift to an arbitrary first PTS.
+                guard pts.isNumeric else { throw Failure.clock("invalid PTS at \(ordinal)") }
+                if origin == nil {
+                    if pts == expected { origin = .track }
+                    else if pts == expected + mediaStart { origin = .media }
+                    else { origin = .output }
+                }
+                let visible: CMTime
+                switch origin {
+                case .track: visible = pts
+                case .media: visible = pts - mediaStart
+                case .output: visible = CMSampleBufferGetOutputPresentationTimeStamp(packet)
+                case nil: throw Failure.clock("missing track origin")
+                }
+                guard visible.isNumeric, visible == expected else {
+                    throw Failure.clock("input packet \(ordinal), PTS \(visible.value)/\(visible.timescale), frame \(index)")
+                }
+                ordinal += 1
                 var frame: CVPixelBuffer?
                 let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: packet,
                     flags: [], infoFlagsOut: nil) { code, flags, image, time, _ in
-                        if code == noErr && !flags.contains(.frameDropped) && time == pts { frame = image }
+                        // VideoToolbox reports the presentation time after the track edit.
+                        // Compare it with the same clock just verified against the packet map.
+                        if code == noErr && !flags.contains(.frameDropped) && time == visible { frame = image }
                     }
                 guard status == noErr, let frame,
                       CVPixelBufferGetPixelFormatType(frame) == format, CVPixelBufferGetPlaneCount(frame) == 2,
@@ -239,7 +309,7 @@ private final class Decoder {
                 pending[index] = frame
             }
         }
-        guard let frame = pending.removeValue(forKey: at) else { throw Failure.clock }
+        guard let frame = pending.removeValue(forKey: at) else { throw Failure.clock("missing decoded frame \(at)") }
         return frame
     }
 }
@@ -369,7 +439,10 @@ private final class Encoder {
                 input = stream
             }
             guard let input, written < submitted,
-                  CMSampleBufferGetPresentationTimeStamp(sample) == job.time(written) else { throw Failure.clock }
+                  CMSampleBufferGetPresentationTimeStamp(sample) == job.time(written) else {
+                let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+                throw Failure.clock("output frame \(written), PTS \(pts.value)/\(pts.timescale)")
+            }
             while !input.isReadyForMoreMediaData {
                 guard writer.status == .writing else { throw Failure.encoder }
                 Thread.sleep(forTimeInterval: 0.001)
@@ -448,6 +521,7 @@ private final class Grader {
         let w = quarter ? job.height : job.width, h = quarter ? job.width : job.height
         let fit: UInt32
         if job.outWidth * 3 == w * 2 && job.outHeight * 3 == h * 2 { fit = 0 }
+        else if job.outWidth * 4 == w && job.outHeight * 4 == h { fit = 4 }
         else if job.outWidth * 3 == w && job.outHeight * 3 == h { fit = 3 }
         else if job.outWidth * 2 == w && job.outHeight * 2 == h { fit = 2 }
         else { fit = 1 }

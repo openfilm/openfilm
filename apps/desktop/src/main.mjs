@@ -1712,6 +1712,7 @@ async function start() {
   browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
+  browserHandle('desktop:browser:open-with', (projectId, opts) => browser.openWith(projectId, tabId(opts), opts.destination));
   browserHandle('desktop:browser:close', (projectId, opts) => { const id = tabId(opts); if (id) browser.close(projectId, id); return { ok: true }; });
   browserHandle('desktop:browser:select', (projectId, opts) => { const id = tabId(opts); if (id) browser.select(projectId, id); return { ok: true }; });
   browserHandle('desktop:browser:back', (projectId, opts) => { browser.back(projectId, tabId(opts)); return { ok: true }; });

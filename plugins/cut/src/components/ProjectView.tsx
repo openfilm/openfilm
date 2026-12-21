@@ -18,7 +18,7 @@ import { cut, laneHeight, publishCut, useAdded, wordsIn, type CutChange, type Cu
 import { PluginBoundary } from '../extend/boundary';
 import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
-import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
+import { frameQueue, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
 import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, shuttleRate, textWords, useSavedLooks, varsOf, WORDS_AT, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
 import {
@@ -449,10 +449,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
 
   React.useEffect(() => {
     if (!playing) return undefined;
-    let frame = 0;
     let lastTick = 0;
     const tick = (now: number) => {
-      if (playPending.current) { frame = requestAnimationFrame(tick); return; }
+      if (playPending.current) { frameQueue.put(tick, 'input', tick); return; }
       const t = player.current.time();
       /* looping: back to the start of what loops once its end is reached */
       const back = loopRef.current ? loopBack(t * 1000, rangeNowRef.current, player.current.duration * 1000) : null;
@@ -462,7 +461,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         player.current.seek(back / 1000);
         setTimeMs(back);
         for (const fn of listeners.current) fn();
-        frame = requestAnimationFrame(tick);
+        frameQueue.put(tick, 'input', tick);
         return;
       }
       const stopAt = stopAtRef.current;
@@ -479,7 +478,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       /* the picture draws itself from the player's line (Preview's play); the playhead, timecode and subtitles read the
          clock; the rest of the editor hears the time a few times a second (each time, all of it renders again) */
       for (const fn of listeners.current) fn();
-      if (now - lastTick > 250) { lastTick = now; setTimeMs(t * 1000); }
+      if (now - lastTick > 250) { lastTick = now; React.startTransition(() => setTimeMs(t * 1000)); }
       if (!player.current.playing || t >= player.current.duration - 1e-3) {
         player.current.pause();
         setPlaying(false);
@@ -487,10 +486,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         preview.current?.seek(pictureAt(player.current.time()));
         return;
       }
-      frame = requestAnimationFrame(tick);
+      frameQueue.put(tick, 'input', tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    frameQueue.put(tick, 'input', tick);
+    return () => frameQueue.cancel(tick);
   }, [pictureAt, playing]);
 
   /* After a jump or a pause, cue the target picture before starting the audio clock. A later seek or pause can
@@ -640,7 +639,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     preview.current?.scrub(pictureAt(t));
     for (const fn of listeners.current) fn();
     const now = performance.now();
-    if (wasPlaying || now - scrubTold.current > 100) { scrubTold.current = now; setTimeMs(t * 1000); }
+    if (wasPlaying || now - scrubTold.current > 100) {
+      scrubTold.current = now;
+      if (wasPlaying) setTimeMs(t * 1000);
+      else React.startTransition(() => setTimeMs(t * 1000));
+    }
   }, [pictureAt, stopPlayback]);
   const scrubCommit = React.useCallback((ms: number) => { stopPlayback(); seek(ms); }, [stopPlayback, seek]);
   const fullscreenScrubResume = React.useRef<{ playing: boolean; stopAt: number | null } | null>(null);
@@ -982,7 +985,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      those picked there are picked on the timeline (one selection, seen in three places) */
   const fromTimeline = React.useRef(false);
   const onTimelineSelected = React.useCallback((ids: readonly string[]) => {
-    const picked = blocksRef.current.filter((b) => ids.includes(b.id) && !lockedSelectionRef.current.has(b.clipId ?? b.id));
+    const selected = new Set(ids);
+    const picked = blocksRef.current.filter((b) => selected.has(b.id) && !lockedSelectionRef.current.has(b.clipId ?? b.id));
     setSelectedKeys(picked.map((b) => b.clipId ?? b.id));
     setPickedTransition(null);
     const cues = picked.flatMap((b) => (b.cue ? [b.cue] : []));
@@ -3946,12 +3950,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     };
   }, [askStage, pickReplacement, pictureActions, clipPropsOf, writeClipProps, playTextMotion]);
   /* a clip's own CSS as film.html has it, and the look the player measured (the Inspector's Look section) */
+  const lookById = React.useMemo(() => {
+    const looks = new Map<string, (typeof spans)[number]['look']>();
+    for (const span of spans) if (span.id && !looks.has(span.id)) looks.set(span.id, span.look);
+    return looks;
+  }, [spans]);
   const clipLookOf = React.useCallback((clipLoc: string) => {
     const at = parseFilmDocLoc(clipLoc);
     const clip = at ? filmRef.current?.tracks[at.track]?.clips[at.clip] : undefined;
     if (!clip) return null;
-    return { css: typeof clip.style === 'string' ? clip.style : '', look: spans.find((s) => s.id === clip.id)?.look ?? null, cls: clip.class ?? '' };
-  }, [spans]);
+    return { css: typeof clip.style === 'string' ? clip.style : '', look: lookById.get(clip.id) ?? null, cls: clip.class ?? '' };
+  }, [lookById]);
   const openClipExportRef = React.useRef<(clipId: string) => void>(() => {});
   /* the picture's menu is built before Duplicate is: it reaches it through a ref */
   const duplicateRef = React.useRef<(blocks: readonly TimelineBlock[]) => Promise<string | null>>(async () => null);

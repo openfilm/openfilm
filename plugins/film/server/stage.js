@@ -212,13 +212,21 @@
   /** The box of an element's own words on its page (the union of their lines' boxes). */
   const wordsRect = (el) => {
     const range = el.ownerDocument.createRange();
+    // Font fallback can give a text Range taller than its CSS line box.
+    // Keep the selection centred on each line. A rotated bounding box
+    // includes horizontal extent, so it must retain the measured bounds.
+    const style = css(el);
+    const line = Math.max(parseFloat(style.fontSize), parseFloat(style.lineHeight));
+    const cap = line > 0 && style.writingMode === 'horizontal-tb' && Math.abs(totalTurn(el) % 360) < 0.01 && el.offsetHeight
+      ? line * el.getBoundingClientRect().height / el.offsetHeight : Infinity;
     let l = Infinity; let t = Infinity; let r = -Infinity; let b = -Infinity;
     for (const n of el.childNodes) {
       if (n.nodeType !== 3 || !n.data.trim()) continue;
       range.selectNodeContents(n);
       for (const x of range.getClientRects()) {
         if (x.width < 0.5 && x.height < 0.5) continue;
-        l = Math.min(l, x.left); t = Math.min(t, x.top); r = Math.max(r, x.right); b = Math.max(b, x.bottom);
+        const inset = Math.max(0, x.height - cap) / 2;
+        l = Math.min(l, x.left); t = Math.min(t, x.top + inset); r = Math.max(r, x.right); b = Math.max(b, x.bottom - inset);
       }
     }
     if (l < r && t < b) return { left: l, top: t, width: r - l, height: b - t };
@@ -822,6 +830,16 @@
   };
   /* what a block keeps when the line it is written in changes: its look (the type it takes from the line) and its place */
   const INHERITED = ['color', 'WebkitTextFillColor', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'wordSpacing', 'textTransform', 'textAlign', 'textShadow', 'fontVariant'];
+  // offsetWidth/Height round twice across a restyle. Subpixel font
+  // advances can then move a flex neighbour almost a whole pixel.
+  // Prefer the untransformed used border box when it agrees with layout.
+  const usedExtent = (cs, axis, rounded, a, b) => {
+    let size = Number.parseFloat(cs[axis]);
+    if (cs.boxSizing !== 'border-box') {
+      for (const side of [a, b]) size += Number.parseFloat(cs['padding' + side]) + Number.parseFloat(cs['border' + side + 'Width']);
+    }
+    return Math.abs(size - rounded) <= .501 ? size : rounded;
+  };
   const blockNow = (b) => {
     const cs = css(b);
     const turn = totalTurn(b);
@@ -833,7 +851,7 @@
     return {
       b, turn, ax, look: Object.fromEntries(INHERITED.map((k) => [k, cs[k]])),
       box: { left: box.left, top: box.top, width: box.width, height: box.height },
-      frame: { w: f.w, h: f.h, ow: b.offsetWidth, oh: b.offsetHeight },
+      frame: { w: f.w, h: f.h, ow: usedExtent(cs, 'width', b.offsetWidth, 'Left', 'Right'), oh: usedExtent(cs, 'height', b.offsetHeight, 'Top', 'Bottom') },
     };
   };
   /**
@@ -856,11 +874,11 @@
       /* its anchor (the start of its words, its top) where it was, with its box as it will be: its laid-out size at
          the scale and turn it had */
       const rad = (was.turn * Math.PI) / 180;
-      const fw = was.frame.ow > 0 ? (was.frame.w * b.offsetWidth) / was.frame.ow : 0;
-      const fh = was.frame.oh > 0 ? (was.frame.h * b.offsetHeight) / was.frame.oh : 0;
+      const fw = was.frame.ow > 0 ? (was.frame.w * now.frame.ow) / was.frame.ow : 0;
+      const fh = was.frame.oh > 0 ? (was.frame.h * now.frame.oh) / was.frame.oh : 0;
       const flat = Math.abs(was.turn % 360) < 0.01;
-      const w = flat ? (was.box.width * b.offsetWidth) / (was.frame.ow || 1) : Math.abs(fw * Math.cos(rad)) + Math.abs(fh * Math.sin(rad));
-      const h = flat ? (was.box.height * b.offsetHeight) / (was.frame.oh || 1) : Math.abs(fw * Math.sin(rad)) + Math.abs(fh * Math.cos(rad));
+      const w = flat ? (was.box.width * now.frame.ow) / (was.frame.ow || 1) : Math.abs(fw * Math.cos(rad)) + Math.abs(fh * Math.sin(rad));
+      const h = flat ? (was.box.height * now.frame.oh) / (was.frame.oh || 1) : Math.abs(fw * Math.sin(rad)) + Math.abs(fh * Math.cos(rad));
       const center = { x: was.box.left + was.ax * was.box.width + (0.5 - was.ax) * w, y: was.box.top + h / 2 };
       const moved = Math.hypot(now.box.left + now.box.width / 2 - center.x, now.box.top + now.box.height / 2 - center.y);
       if (Math.abs(ks[0] - 1) < 1e-4 && Math.abs(ks[1] - 1) < 1e-4 && Math.abs(dr) < 0.01 && moved < 0.05) continue;
@@ -1270,9 +1288,11 @@
       return Object.fromEntries(SIDES.map((side) => [side, Number.parseFloat(cs[`margin${side}`]) || 0]));
     };
     const was = marginsNow();
-    const roomW = el.offsetWidth + was.Left + was.Right;
-    const roomH = el.offsetHeight + was.Top + was.Bottom;
     const cs = win.getComputedStyle(el);
+    const width = () => usedExtent(cs, 'width', el.offsetWidth, 'Left', 'Right');
+    const height = () => usedExtent(cs, 'height', el.offsetHeight, 'Top', 'Bottom');
+    const roomW = width() + was.Left + was.Right;
+    const roomH = height() + was.Top + was.Bottom;
     const fit = Boolean(textOf(el)) && !isGroup(el) && /^(block|flow-root|list-item)$/.test(cs.display) ? { width: 'fit-content' } : {};
     const align = cs.textAlign;
     const anchorOf = () => (/center/.test(align) ? el.offsetLeft + el.offsetWidth / 2 : /right|end/.test(align) ? el.offsetLeft + el.offsetWidth : el.offsetLeft);
@@ -1294,8 +1314,8 @@
       /* changed, with the page's own margins: the room it would take, more or less than it takes now */
       const margin = marginsNow();
       const shift = fit.width ? anchor0 - anchorOf() : 0;
-      const dw = el.offsetWidth + margin.Left + margin.Right - roomW;
-      const dh = el.offsetHeight + margin.Top + margin.Bottom - roomH;
+      const dw = width() + margin.Left + margin.Right - roomW;
+      const dh = height() + margin.Top + margin.Bottom - roomH;
       const hold = (give) => {
         const side = { ...give, Left: (give.Left ?? 0) - shift, Right: (give.Right ?? 0) + shift };
         return { ...base, ...Object.fromEntries(SIDES.filter((k) => side[k]).map((k) => [`margin${k}`, `${Math.round((margin[k] - side[k]) * 100) / 100}px`])) };
@@ -1722,6 +1742,7 @@
   };
   /* ── the ops ── */
   const ops = {
+    cuePlayers() { return editor()?.cuePreviews?.() ?? true; },
     /** The layer under a point: the smallest (Alt: the next one under `cycleFrom`); groups stand for their layers. */
     hit({ x, y, cycleFrom, includeLocked, from, enter, detail }) {
       const c = pageAt(x, y, Boolean(includeLocked), nodeOf(cycleFrom) ?? nodeOf(from));

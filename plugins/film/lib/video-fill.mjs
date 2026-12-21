@@ -78,6 +78,8 @@ function plainAlignedRect(placed, css) {
 /** @typedef {{ el: HTMLElement, node?: HTMLElement, shown?: boolean }} Clip */
 /** @type {WeakMap<object, HTMLElement>} */
 const groups = new WeakMap();
+/** @type {HTMLStyleElement | undefined} */
+let groupStyle;
 
 /** Read the authored (possibly animated) look before the group takes over compositing.
  * @param {Clip} c */
@@ -102,6 +104,11 @@ function composite(c, canvas, plain) {
   const { opacity, blend } = fillLook(c);
   if (!group && (plain || (opacity === '1' && blend === 'normal'))) return;
   if (!group) {
+    // Native composition can only reproduce simple CSS selectors. Keep
+    // this child rule out of films that do not need a blur group.
+    groupStyle ??= document.head.appendChild(Object.assign(document.createElement('style'), {
+      textContent: '[data-film-fill-group] > * { --film-fill-opacity: 1; opacity: 1 !important; mix-blend-mode: normal !important; }',
+    }));
     group = document.createElement('div');
     group.style.cssText = 'position:absolute;inset:0;pointer-events:none';
     const surface = c.el.nextElementSibling;

@@ -13,7 +13,7 @@ const track = contents => '<section>' + contents + '</section>';
 
 test('the direct grade follows each source trim and the precise export interval', () => {
   const shot = gradeShot(logo + track(picture + second) + track('<audio src="sound.wav"></audio>'));
-  assert.equal(shot.overlay.src, 'logo.png');
+  assert.equal(shot.overlays[0].src, 'logo.png');
   const slices = gradeSlices(shot, 24, 12, 72);
   assert.deepEqual(slices.map(({ a,b,from }) => [a,b,from]), [[12,48,36],[48,84,0]]);
   assert.deepEqual(gradeSlices(shot, 24, 48, 48).map(({ from }) => from), [0]);
@@ -47,7 +47,40 @@ test('no partial frames, gaps, overlaps or short flashes are lost at the cut', (
   }
   assert.equal(gradeSlices(gradeShot(track(picture + second)), 24, 0, 51), null);
   assert.equal(gradeSlices(gradeShot(track(picture.replace('1,3','1.02,3'))), 24, 0, 24), null);
-  assert.equal(gradeSlices(gradeShot(logo.replace('0,4','0,1') + track(picture)), 24, 0, 48), null);
+  assert.equal(gradeSlices(gradeShot(logo.replace('0,4','0,1.125') + track(picture)), 24, 0, 48), null);
+});
+
+test('timed PNGs split only the visible intervals and follow source offsets on both sides of each cut', () => {
+  const images = track('<img at="1" src="first.png#t=0,1"><img at="2" src="second.png#t=0,1">');
+  const film = track(picture + second);
+  const plan = gradeSlices(gradeShot(images + film), 24, 0, 96);
+  assert.deepEqual(plan.map(p => [p.a, p.b, p.from, p.overlay]), [
+    [0, 24, 24, undefined], [24, 48, 48, 'first.png'], [48, 72, 0, 'second.png'], [72, 96, 24, undefined],
+  ]);
+  assert.deepEqual(gradeSlices(gradeShot(images + film), 24, 24, 48), plan.slice(1, 3));
+  assert.equal(gradeSlices(gradeShot(images + logo + film), 24, 0, 96), null);
+  assert.equal(gradeSlices(gradeShot(images.replace('at="1"', 'at="0.999"') + film), 24, 0, 96), null);
+});
+
+test('short adjacent edits coalesce only across an uninterrupted identical picture clock and look', () => {
+  const edit = Array.from({ length: 8 }, (_, n) =>
+    `<video id="s${n}" at="${n/2}" src="a.mp4#t=${n/2},${n/2+.5}" volume="${n%2}" style="--of-lut:url(one.cube)"></video>`).join('');
+  const slices = text => gradeSlices(gradeShot(track(text)), 24, 0, 96);
+  assert.deepEqual(slices(edit).map(p => [p.a,p.b,p.from]), [[0,96,0]]);
+  for (const changed of [edit.replace('a.mp4', 'b.mp4'), edit.replace('one.cube', 'two.cube'),
+    edit.replace('0,0.5', '2,2.5')]) assert.equal(slices(changed), null);
+});
+
+test('editor frame splits and audio automation can keep a continuous picture without rounding a near miss', () => {
+  const edge = 31 / 30;
+  const edit = (at, from, to) => '<video data-openfilm-frame-cut="30" at="' + at + '" src="a.mp4#t=' + from + ',' + to
+    + '" style="--of-lut:url(one.cube)" overrides=\'[{"volume":[[0,1],[2,0.5]]}]\'></video>';
+  const cut = track(edit(0, 0, edge) + edit(edge, edge, 2));
+  const plan = gradeSlices(gradeShot(cut), 30, 0, 60);
+  assert.deepEqual(plan.map(p => [p.a,p.b,p.from]), [[0,60,0]]);
+  assert.equal(gradeSlices(gradeShot(cut.replace('at="' + edge, 'at="' + (edge + 1e-8))), 30, 0, 60), null);
+  assert.equal(gradeShot(cut.replace('"volume":', '"fade":[0.2,0],"volume":')), null);
+  assert.equal(gradeShot(cut.replace('<video ', '<video data-unknown="layer" ')), null);
 });
 
 test('the desktop and CLI renderer can deliver two graded shots, a transparent card and audio without page captures',
@@ -76,4 +109,32 @@ test('the desktop and CLI renderer can deliver two graded shots, a transparent c
     const { streams } = JSON.parse(run('ffprobe', ['-show_streams','-of','json',out]));
     assert.equal(streams.find(s => s.codec_type === 'video').nb_frames, '96');
     assert.ok(streams.some(s => s.codec_type === 'audio'));
+
+    // A single timed title crosses the cut from a user grade to a
+    // calibrated, ordinary SDR picture. Keep sound continuous across it.
+    const title = logo.replace('<img ', '<img at="1" ').replace('0,4','0,2');
+    const plain = second.replace(' style="--of-lut:url(two.cube)"', '');
+    await writeFile(join(dir, 'film.html'), '<meta name="viewport" content="width=1280,height=720">' + title + track(picture + plain));
+    const cross = join(dir, 'cross.mp4');
+    const timed = await render([dir, '0-4'], { out: cross, fps: 24 });
+    assert.equal(timed.drawing.gradeFrames, 96);
+    assert.equal(timed.drawing.gradeOverlayFrames, 48);
+    const times = JSON.parse(run('ffprobe', ['-select_streams','v:0','-show_entries','frame=pts_time','-of','json',cross])).frames;
+    assert.deepEqual(times.map(f => +f.pts_time), Array.from({length:96}, (_, i) => +(i / 24).toFixed(6)));
+    const audio = path => run('ffmpeg', ['-i',path,'-map','0:a','-c','copy','-f','hash','-']);
+    assert.equal(audio(cross), audio(out));
+
+    // Real editor cuts can be shorter than a hardware job. Sound still
+    // observes each clip's envelope when the picture spans both clips.
+    const edge = 13 / 24;
+    const cut = (at, to, gain) => `<video at="${at}" data-openfilm-frame-cut="24" src="a.mp4#t=${at},${to}"
+      style="--of-lut:url(one.cube)" overrides='[{"volume":[[0,${gain}],[2,1]]}]'></video>`;
+    await writeFile(join(dir, 'film.html'), '<meta name="viewport" content="width=1280,height=720">'
+      + track(cut(0, edge, 0.4) + cut(edge, 2, 0.9)));
+    const split = join(dir, 'split.mp4'), reference = join(dir, 'reference.mp4');
+    const stitched = await render([dir, '0-2'], { out: split, fps: 24 });
+    assert.equal(stitched.drawing.gradeFrames, 48);
+    assert.equal(stitched.drawing.gradeOverlayFrames, 0);
+    await render([dir, '0-2'], { out: reference, fps: 24, metal: false });
+    assert.equal(audio(split), audio(reference));
   });

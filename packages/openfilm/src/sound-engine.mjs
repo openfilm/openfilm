@@ -91,6 +91,7 @@ export class Limiter {
     /** the latest frame that needs the gain under 1, and the latest such frame that went out */
     this.filterThrough = -Infinity;
     this.low = -Infinity;
+    this.minimum = 1;
     this.held = -Infinity;
     this.gain = 1;
   }
@@ -111,15 +112,18 @@ export class Limiter {
     // If all 12 input samples fit this bound, no interpolated point can lower the gain.
     if (!(Math.abs(l) <= this.quietSample && Math.abs(r) <= this.quietSample)) this.filterThrough = n + TAPS - 1;
     if (n <= this.filterThrough) {
-      for (let k = 0; k < 4 * TAPS; k += TAPS) {
-        let a = 0, b = 0;
-        for (let j = 0; j < TAPS; j++) {
-          const h = PHASES[k + j], back = (n - j) & MASK;
-          a += h * xl[back];
-          b += h * xr[back];
-        }
-        p = Math.max(p, Math.abs(a), Math.abs(b));
+      // Read each stereo pair once for all four phases. Keep each sum in tap order.
+      let aL = 0, aR = 0, bL = 0, bR = 0, cL = 0, cR = 0, dL = 0, dR = 0;
+      for (let j = 0; j < TAPS; j++) {
+        const back = (n - j) & MASK, x = xl[back], y = xr[back];
+        const a = PHASES[j], b = PHASES[TAPS + j], c = PHASES[2 * TAPS + j], d = PHASES[3 * TAPS + j];
+        aL += a * x; aR += a * y;
+        bL += b * x; bR += b * y;
+        cL += c * x; cR += c * y;
+        dL += d * x; dR += d * y;
       }
+      p = Math.max(p, Math.abs(aL), Math.abs(aR), Math.abs(bL), Math.abs(bR),
+        Math.abs(cL), Math.abs(cR), Math.abs(dL), Math.abs(dR));
     }
     peak[at] = p;
     /* frame n - 6's gain needed: under the ceiling at its own sample and at the points on both sides of it */
@@ -127,7 +131,10 @@ export class Limiter {
     const top = Math.max(peak[m & MASK], p);
     const v = top > this.ceiling ? this.ceiling / top : 1;
     need[m & MASK] = v;
-    if (v < 1) this.low = m;
+    if (v < 1) {
+      this.low = m;
+      if (v < this.minimum) this.minimum = v;
+    }
     /* frame o goes out: its gain held a while after a peak, then back up, and down to any peak ahead of it in a
        straight line */
     const o = m - this.ahead;
@@ -136,14 +143,19 @@ export class Limiter {
       g *= this.release;
       if (g > 1) g = 1;
     }
-    if (this.low >= o) {
+    // Each ramp is at least w. While the held gain is already this low, no ramp
+    // in the window can reduce it. Expired minima can only cause an extra scan.
+    if (this.low >= o && this.minimum < g) {
+      let minimum = 1;
       for (let k = 0; k <= this.ahead; k++) {
         const w = need[(o + k) & MASK];
         if (w < 1) {
+          if (w < minimum) minimum = w;
           const t = w + (1 - w) * this.ramp[k];
           if (t < g) g = t;
         }
       }
+      this.minimum = minimum;
     }
     this.gain = g;
     if (need[o & MASK] < 1) this.held = o;

@@ -63,6 +63,28 @@ test('Windows WebGPU composites the actual layer layout to tight BT.709 NV12', {
         colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'rgb', fullRange: true },
       }));
     try {
+      // Two alternating overlays on a held video should never trigger a
+      // third PNG upload. The next window can replace either index.
+      const uploads = { video: 0, png: 0, params: 0 };
+      const hooks = [[GPUDevice.prototype, 'importExternalTexture', 'video'],
+        [GPUQueue.prototype, 'copyExternalImageToTexture', 'png'], [GPUQueue.prototype, 'writeBuffer', 'params']];
+      const restore = hooks.map(([proto, name, kind]) => {
+        const method = proto[name];
+        proto[name] = function (...args) { uploads[kind]++; return method.apply(this, args); };
+        return () => { proto[name] = method; };
+      });
+      try {
+        const overlays = [corners, png()];
+        const hold = await globalThis.compositor(4, 2, overlays, shader);
+        const seen = [];
+        for (let i = 0; i < 8; i++) seen.push([...(await hold(cases.red[0], [videos[0]], i % 2))]);
+        if (uploads.video !== 1 || uploads.png !== 2 || uploads.params !== 1)
+          throw new Error('unexpected repeated uploads ' + JSON.stringify(uploads));
+        if (seen[0].join() === seen[1].join() || seen.some((v, i) => v.join() !== seen[i % 2].join()))
+          throw new Error('stale overlay');
+        overlays[0] = overlays[1];
+        if ([...(await hold(cases.red[0], [videos[0]], 0))].join() !== seen[1].join()) throw new Error('stale window');
+      } finally { restore.forEach(fn => fn()); }
       const results = [];
       for (const [key, [layers, index]] of Object.entries(cases)) {
         results.push([key, await draw(layers, videos.slice(0, layers.length), index)]);

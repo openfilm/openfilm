@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFilm } from '../../lib/film-doc.mjs';
+import { trimFence } from './timeline-drag.ts';
 import { clipLabel, layoutTracks, ownName, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
 
 /* film.html changes at once on an edit or an undo; the preview's spans follow a moment later. The timeline draws
@@ -27,6 +28,40 @@ test('clips are drawn where film.html puts them, not where the last evaluation d
   assert.deepEqual(row!.blocks.map((b) => [b.clipId, b.startMs, b.endMs]), [['open', 0, 2000], ['slow', 4000, 10_000]]);
   /* the track has a clip not drawn yet: a ripple delete waits for it */
   assert.equal(row!.incomplete, true);
+});
+
+test('whole-track trim limits match individual trims for unsorted, coincident and overlapping clips', () => {
+  const videos = Array.from({ length: 128 }, (_, i) => ({
+    ...video('v' + i, i, ((i * 37) % 61) * 500, 100 + (i * 71) % 1100),
+    key: 'k' + (i % 23),
+  }));
+  const rows = layoutTracks({ scenes: [], sounds: [], captions: [], videos });
+  const blocks = rows.flatMap((row) => row.blocks);
+  assert.equal(blocks.length, videos.length);
+  for (const b of blocks) {
+    assert.equal(b.nextMs, trimFence(b, blocks.filter((o) => o.id !== b.id)).endMs, b.clipId);
+  }
+});
+
+test('only a matching page owns embedded video, falling back to location when an id is missing', () => {
+  const videos = ['id', 'different', 'noOwnerId', '', 'shared'].map((id, i) => video(id, i, i * 1000, 1000));
+  const scenes = videos.map((v, i) => ({ ...v, key: 'page' + i, label: 'page', src: 'page.html' }));
+  scenes[0]!.loc = 'other';
+  scenes[1]!.clipId = 'unrelated';
+  scenes[2]!.clipId = '';
+  scenes[3]!.clipId = 'pageId';
+  scenes.push({ ...scenes[4]!, key: 'own', src: videos[4]!.src });
+  const rows = layoutTracks({ scenes, sounds: [], captions: [], videos });
+  assert.deepEqual(rows.flatMap((r) => r.blocks).filter((b) => b.kind === 'video').map((b) => b.clipId), ['different']);
+});
+
+test('unlocated audio matches a repeated source only within both two-millisecond tolerances', () => {
+  const videos = [5000, 0, 10000].map((at, i) => video('v' + i, i, at, 1000));
+  const sounds = [4998, 5002, 5003, 5000].map((startMs, i) => ({
+    key: 'a' + i, kind: 'sfx' as const, src: videos[0]!.src, startMs, durMs: i === 3 ? 1003 : 998, track,
+  }));
+  const rows = layoutTracks({ scenes: [], sounds, captions: [], videos });
+  assert.deepEqual(rows.flatMap((r) => r.blocks).filter((b) => b.kind === 'sfx').map((b) => b.id).sort(), ['a2', 'a3']);
 });
 
 test('when film.html and the evaluation agree nothing changes', () => {

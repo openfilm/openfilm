@@ -24,6 +24,8 @@ import {
 } from '../lib/clip-color';
 import { STANDARD, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
 import { MIXED } from '../lib/mixed';
+import { inspectorTabForSection } from '../lib/inspector-sections';
+import { InspectorWorkspaceContext } from './InspectorWorkspace';
 import { HSL_COLORS, PLAIN_CURVE, RGB_CURVES, ZONES, ZONE_LIMIT, curvesOf, hslOf, wheelsOf, withAdjust, withCurves, withHsl, withWheels, type HslBand, type HslColor, type Points, type RgbCurve, type Wheel, type Zone, elementsOf, newCtf, setOp } from 'openfilm/color';
 import { CurveEditor } from '../adjust/CurveEditor';
 import { ColorWheel } from '../adjust/Wheels';
@@ -79,7 +81,24 @@ function Wide({ children }: { children: (w: number) => React.ReactNode }) {
   return <div ref={ref} className="w-full">{w ? children(w) : null}</div>;
 }
 
-export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip[]; host: ColorHost; t: T }) {
+type ColorProps = { clips: readonly ColorClip[]; host: ColorHost; t: T };
+
+export function ClipColorSection(props: ColorProps) {
+  const workspace = React.useContext(InspectorWorkspaceContext);
+  const active = !workspace || workspace.active === inspectorTabForSection('adjust');
+  /* Register the tab immediately, but wait for it to open before requesting each clip's
+     grade. Keep the fields mounted across tab changes for the same selection. */
+  const selection = JSON.stringify([props.host.projectId, ...props.clips.map((c) => c.id)]);
+  const [opened, setOpened] = React.useState<string | null>(null);
+  React.useEffect(() => { if (active) setOpened(selection); }, [active, selection]);
+  return (
+    <Section id="adjust" title={props.t('plugin.cut.inspector.adjust')} bare>
+      {active || opened === selection ? <ColorFields {...props} /> : null}
+    </Section>
+  );
+}
+
+function ColorFields({ clips, host, t }: ColorProps) {
   const lang = useLanguage();
   const index = useLibraryIndex();
   const paths = React.useMemo(() => clips.flatMap(colorPaths), [clips]);
@@ -95,8 +114,12 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
   React.useEffect(() => { setSaid(null); setWhy(null); }, [ids.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const common = <V,>(fn: (c: ColorClip) => V): V | typeof MIXED => {
-    const all = clips.map(fn);
-    return all.every((v) => same(v, all[0])) ? all[0]! : MIXED;
+    const value = fn(first);
+    for (let i = 1; i < clips.length; i++) {
+      const next = fn(clips[i]!);
+      if (next !== value && !same(next, value)) return MIXED;
+    }
+    return value;
   };
   const own = (c: ColorClip) => text(ownPath(c)) ?? null;
   const show = (w: ColorWrite) => host.preview(w, ids);
@@ -111,11 +134,13 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
   const onOwn = (edit: (old: string | null, clip: ColorClip) => string) => layerWrite(clips, text, 'own', edit, STANDARD);
 
   /* ── basic: the sliders ── */
-  const values = clips.map((c) => clipAdjust(c, text));
+  /* All sliders read the same adjustment. Parse each clip once, even on a large selection. */
+  const values = React.useMemo(() => clips.map((c) => clipAdjust(c, text)), [clips, text]);
   const slider = (key: AdjustKey) => {
     const r = ADJUST_RANGE[key];
     const at = (apply: FieldApply) => adjustWrite(clips, text, (now: Adjust) => ({ [key]: Math.min(r.max, Math.max(r.min, Math.round(apply(now[key]) / r.step) * r.step)) }), STANDARD);
-    const v = common((c) => clipAdjust(c, text)[key]);
+    const firstValue = values[0]![key];
+    const v = values.every((a) => a[key] === firstValue) ? firstValue : MIXED;
     return (
       <SliderField key={key} label={t(`plugin.cut.inspector.colorKeys.${key}`)} value={ready ? v : undefined} min={r.min} max={r.max} step={r.step} neutral={0}
         unit={UNIT[key] ?? ''} disabled={!ready}
@@ -153,12 +178,12 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
 
   /* ── basic: an Auto adjust a clip has (the color plugin's balance, when it is installed: it adds the button); the
      section's reset takes it off ── */
-  const auto = common((c) => hasOp(own(c), AUTO_OP));
+  const auto = page === 'basic' && common((c) => hasOp(own(c), AUTO_OP));
 
   /* ── HSL ── */
   const [color, setColorState] = React.useState<HslColor>(() => { const c = kept('openfilm.inspector.hslColor', 'red') as HslColor; return HSL_COLORS.includes(c) ? c : 'red'; });
   const setColor = (c: HslColor) => { setColorState(c); keep('openfilm.inspector.hslColor', c); };
-  const bands = common((c) => hslOf(own(c)));
+  const bands = page === 'hsl' ? common((c) => hslOf(own(c))) : null;
   const hslAt = (key: keyof HslBand, apply: FieldApply) => onOwn((old, clip) => withHsl(old, { [color]: { [key]: Math.max(-100, Math.min(100, Math.round(apply(hslOf(old)?.[color][key] ?? 0)))) } }, idOf(clip)));
   const hslPlain = Object.fromEntries(HSL_COLORS.map((c) => [c, { hue: 0, saturation: 0, lightness: 0 }]));
 
@@ -169,7 +194,7 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
   const curveAt = (k: RgbCurve, p: Points) => onOwn((old, clip) => withCurves(old, { [k]: p }, idOf(clip)));
   const wheels = wheelsOf(own(first));
   const wheelAt = (z: Zone, w: Wheel) => onOwn((old, clip) => withWheels(old, { [z]: w }, idOf(clip)));
-  const firstAdjust = clipAdjust(first, text);
+  const firstAdjust = values[0]!;
   const overall = overallWheel(firstAdjust.temperature, firstAdjust.tint, firstAdjust.exposure);
   const overallAt = (w: Wheel) => adjustWrite(clips, text, () => overallOf(w), STANDARD);
 
@@ -189,16 +214,17 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
       ? onOwn((old, clip) => withAdjust(withWheels(old, Object.fromEntries(ZONES.map((z) => [z, PLAIN_WHEEL])), idOf(clip)), { temperature: 0, tint: 0, exposure: 0 }, idOf(clip))) : null);
 
   /* the grade of the clip in hand on every other video of the film */
-  const others = (host.clips?.() ?? []).filter((c) => !ids.includes(c.id));
+  const others = clips.length === 1 ? (host.clips?.() ?? []).filter((c) => c.id !== first.id) : [];
   const applyAll = async () => {
     /* all but Auto adjust: that is what was measured of this clip's own picture, and says nothing of another's */
     const copy = copyWrite(first, others, text, STANDARD);
-    const ok = await write({ ...copy, files: copy.files.map((f) => (others.some((c) => ownPath(c) === f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
+    const targets = new Set(others.map(ownPath));
+    const ok = await write({ ...copy, files: copy.files.map((f) => (targets.has(f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
     if (ok) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
   };
 
   return (
-    <Section id="adjust" title={t('plugin.cut.inspector.adjust')} bare>
+    <>
       <div className="flex items-center gap-1.5">
         <div className="min-w-0 flex-1">
           <Segmented label={t('plugin.cut.inspector.adjust')} value={page} onChange={setPage} options={PAGES.map((p) => ({ value: p, label: t(`plugin.cut.inspector.colorPages.${p}`) }))} />
@@ -313,6 +339,6 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
           </button>
         ) : null}
       </div>
-    </Section>
+    </>
   );
 }

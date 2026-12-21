@@ -22,6 +22,22 @@ export function nv12Readers(plan) {
   return n ? plan.pieces.length : 0;
 }
 
+/** Weigh a UHD phone composition in the 256 MiB units used by fitsPair.
+ * composeMemory includes the full-resolution overlay pictures, stills, P010
+ * decoders and filter pools. Unknown transforms must use the regular queue.
+ * @param {import('./compose.mjs').Plan | undefined} plan
+ * @param {number} bytes */
+export function uhdReaders(plan, bytes) {
+  if (!plan || !Number.isFinite(bytes) || bytes <= 0) return 0;
+  let cameras = 0;
+  for (const { layer } of plan.pieces) {
+    if (layer.kind !== 'video') continue;
+    if (!layer.p010Turn || !(layer.own.w > 0 && layer.own.h > 0) || layer.own.w * layer.own.h > 4096 * 2160) return 0;
+    cameras++;
+  }
+  return cameras ? Math.max(2 * cameras, Math.ceil(bytes / (256 * MiB))) : 0;
+}
+
 /** Require a single, unambiguous NVIDIA device and both video engines.
  * Compute and memory activity aren't reported by every driver.
  * @param {string} text */

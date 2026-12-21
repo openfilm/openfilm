@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cssRules, cueNodes, cuePlain, timedText } from './captions.mjs';
+import { cssRules, cueNodes, cuePlain, indexCues, timedText } from './captions.mjs';
+
+test('caption lookup matches file order through long overlaps, equal starts, gaps and backward seeks', () => {
+  const a = { start: 0, end: 12 }, b = { start: 1, end: 2 }, c = { start: 1, end: 4 }, d = { start: 13, end: 15 };
+  for (const cues of [[], [a, b, c, d], [d, b, a, c]]) {
+    const at = indexCues(cues);
+    for (const t of [14, 1.5, 4, 0, -1, 2, 1, 12, 12.5, 13, 15, 3]) {
+      assert.deepEqual([...at(t)], cues.filter((cue) => cue.start <= t && t < cue.end));
+    }
+  }
+});
 
 test('words with no times timed across their cue by their length: a Chinese character each, a word each, spaces kept', () => {
   const zh = timedText('你好，世界', 1, 3);

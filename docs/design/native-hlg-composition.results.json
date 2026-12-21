@@ -1,0 +1,554 @@
+{
+  "input": {
+    "stage": [
+      2160,
+      3840
+    ],
+    "source": [
+      3840,
+      2160
+    ],
+    "fps": 30,
+    "tracks": 6,
+    "originalMOVs": 15,
+    "originalBytes": 209283139,
+    "videoFrames": 1035,
+    "audioSeconds": 34.516,
+    "titleStates": 31
+  },
+  "preview": {
+    "before": [
+      {
+        "play": {
+          "draws": 2066,
+          "elapsedMs": 34511,
+          "intervalMs": {
+            "p50": 16.7,
+            "p95": 17.8,
+            "max": 110.3
+          },
+          "dropped": 0,
+          "missing": 100,
+          "late": 3,
+          "rendered": 0,
+          "originals": 15
+        },
+        "drag": {
+          "draws": 81,
+          "elapsedMs": 4274,
+          "p50Ms": 60.9,
+          "p95Ms": 110.2,
+          "maxMs": 163.9,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4479,
+          "p50Ms": 54.6,
+          "p95Ms": 91.6,
+          "maxMs": 183.5,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "play": {
+          "draws": 2063,
+          "elapsedMs": 34514,
+          "intervalMs": {
+            "p50": 16.6,
+            "p95": 18,
+            "max": 192.6
+          },
+          "dropped": 0,
+          "missing": 99,
+          "late": 4,
+          "rendered": 0,
+          "originals": 15,
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ]
+        },
+        "drag": {
+          "draws": 77,
+          "elapsedMs": 4168,
+          "p50Ms": 58.4,
+          "p95Ms": 120.4,
+          "maxMs": 183.2,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4357,
+          "p50Ms": 50.5,
+          "p95Ms": 99.8,
+          "maxMs": 180.3,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "drag": {
+          "draws": 78,
+          "elapsedMs": 4237,
+          "p50Ms": 57,
+          "p95Ms": 137.2,
+          "maxMs": 172.8,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4554,
+          "p50Ms": 53,
+          "p95Ms": 94.9,
+          "maxMs": 206.5,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "drag": {
+          "draws": 83,
+          "elapsedMs": 4407,
+          "p50Ms": 57.3,
+          "p95Ms": 91.8,
+          "maxMs": 126.6,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4452,
+          "p50Ms": 54.5,
+          "p95Ms": 104.3,
+          "maxMs": 158.3,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "drag": {
+          "draws": 74,
+          "elapsedMs": 4375,
+          "p50Ms": 64.4,
+          "p95Ms": 125.6,
+          "maxMs": 160.9,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4607,
+          "p50Ms": 53.9,
+          "p95Ms": 115.5,
+          "maxMs": 221.5,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      }
+    ],
+    "after": [
+      {
+        "play": {
+          "draws": 2062,
+          "elapsedMs": 34515,
+          "intervalMs": {
+            "p50": 16.7,
+            "p95": 17.9,
+            "max": 174
+          },
+          "dropped": 0,
+          "missing": 30,
+          "late": 3,
+          "rendered": 0,
+          "originals": 15,
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ]
+        },
+        "drag": {
+          "draws": 77,
+          "elapsedMs": 4368,
+          "p50Ms": 58.3,
+          "p95Ms": 147.3,
+          "maxMs": 166,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4373,
+          "p50Ms": 48.8,
+          "p95Ms": 96.3,
+          "maxMs": 197,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "play": {
+          "draws": 2052,
+          "elapsedMs": 34508,
+          "intervalMs": {
+            "p50": 16.7,
+            "p95": 17.9,
+            "max": 196.8
+          },
+          "dropped": 0,
+          "missing": 41,
+          "late": 6,
+          "rendered": 0,
+          "originals": 15,
+          "decoders": [
+            "kVideoDecoderName=D3D11VideoDecoder",
+            "kIsPlatformVideoDecoder=true"
+          ]
+        },
+        "drag": {
+          "draws": 80,
+          "elapsedMs": 4325,
+          "p50Ms": 56.3,
+          "p95Ms": 110.7,
+          "maxMs": 166.7,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4547,
+          "p50Ms": 54.9,
+          "p95Ms": 87.1,
+          "maxMs": 193.3,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "drag": {
+          "draws": 76,
+          "elapsedMs": 4245,
+          "p50Ms": 60.4,
+          "p95Ms": 113.7,
+          "maxMs": 160.9,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4389,
+          "p50Ms": 51.3,
+          "p95Ms": 87.5,
+          "maxMs": 166.9,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "drag": {
+          "draws": 76,
+          "elapsedMs": 4265,
+          "p50Ms": 59.4,
+          "p95Ms": 101.7,
+          "maxMs": 135.1,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4480,
+          "p50Ms": 50.5,
+          "p95Ms": 101.1,
+          "maxMs": 182.5,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      },
+      {
+        "drag": {
+          "draws": 72,
+          "elapsedMs": 4104,
+          "p50Ms": 58.3,
+          "p95Ms": 114.7,
+          "maxMs": 165,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        },
+        "seek": {
+          "draws": 80,
+          "elapsedMs": 4311,
+          "p50Ms": 48.8,
+          "p95Ms": 108.1,
+          "maxMs": 204.9,
+          "missing": 0,
+          "rendered": 0,
+          "originals": 15
+        }
+      }
+    ],
+    "videoFrame": {
+      "primaries": "bt2020",
+      "transfer": "hlg",
+      "matrix": "bt2020-ncl",
+      "rotation": 90,
+      "codedSize": [
+        3840,
+        2160
+      ]
+    },
+    "displayDynamicRangeHigh": false
+  },
+  "export": {
+    "before709": [
+      {
+        "elapsedMs": 28622,
+        "peakMiB": 3928,
+        "peakGpu": 29,
+        "peakDecoder": 61,
+        "peakEncoder": 98,
+        "sha256": "e398fb9d2944974011f90a629a54e086a9fe0b955a19dd8db79fee44cbc41344",
+        "encoder": "h264_nvenc",
+        "drawing": {
+          "cudaReadCandidates": 14,
+          "cudaReadPairs": 5,
+          "cudaLayerFrames": 1036,
+          "cudaTurnFrames": 1036,
+          "cudaScaleFrames": 0
+        }
+      },
+      {
+        "elapsedMs": 30601,
+        "peakMiB": 3965,
+        "peakGpu": 22,
+        "peakDecoder": 75,
+        "peakEncoder": 98,
+        "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+        "encoder": "h264_nvenc",
+        "drawing": {
+          "cudaReadCandidates": 14,
+          "cudaReadPairs": 3,
+          "cudaLayerFrames": 1036,
+          "cudaTurnFrames": 1036,
+          "cudaScaleFrames": 0
+        }
+      }
+    ],
+    "after709": [
+      {
+        "elapsedMs": 18279,
+        "peakMiB": 1748,
+        "peakGpu": 19,
+        "peakDecoder": 90,
+        "peakEncoder": 100,
+        "sha256": "d6635198ce23836876e9649219172b17d33342f5c4291e883febe417294f766a",
+        "encoder": "h264_nvenc",
+        "drawing": {
+          "cudaMain10Frames": 1035,
+          "deliveryTransfer": "bt709"
+        }
+      },
+      {
+        "elapsedMs": 18299,
+        "peakMiB": 1748,
+        "peakGpu": 13,
+        "peakDecoder": 63,
+        "peakEncoder": 100,
+        "sha256": "d6635198ce23836876e9649219172b17d33342f5c4291e883febe417294f766a",
+        "encoder": "h264_nvenc",
+        "drawing": {
+          "cudaMain10Frames": 1035,
+          "deliveryTransfer": "bt709"
+        }
+      }
+    ],
+    "afterHlg": [
+      {
+        "elapsedMs": 12631,
+        "peakMiB": 1975,
+        "peakGpu": 19,
+        "peakDecoder": 61,
+        "peakEncoder": 100,
+        "sha256": "7669a2ee7e1ffc7e0efa7a07406184dd08176e10ab00867480c39fc58931478f",
+        "encoder": "hevc_nvenc",
+        "drawing": {
+          "cudaMain10Frames": 1035,
+          "deliveryTransfer": "hlg"
+        }
+      },
+      {
+        "elapsedMs": 12663,
+        "peakMiB": 1987,
+        "peakGpu": 19,
+        "peakDecoder": 58,
+        "peakEncoder": 100,
+        "sha256": "7669a2ee7e1ffc7e0efa7a07406184dd08176e10ab00867480c39fc58931478f",
+        "encoder": "hevc_nvenc",
+        "drawing": {
+          "cudaMain10Frames": 1035,
+          "deliveryTransfer": "hlg"
+        }
+      }
+    ],
+    "studioHlgMs": [
+      12778,
+      12812
+    ]
+  },
+  "quality": {
+    "display709": {
+      "frames": 1035,
+      "ssim": 0.996504,
+      "worst": 0.995937,
+      "psnr": 51.6099
+    },
+    "hlg": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "codec_tag_string": "hvc1",
+      "width": 2160,
+      "height": 3840,
+      "pix_fmt": "yuv420p10le",
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "arib-std-b67",
+      "color_primaries": "bt2020",
+      "frames": 1035,
+      "clockErrors": 0
+    },
+    "studio": {
+      "codec_name": "hevc",
+      "profile": "Main 10",
+      "codec_tag_string": "hvc1",
+      "width": 2160,
+      "height": 3840,
+      "pix_fmt": "yuv420p10le",
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "arib-std-b67",
+      "color_primaries": "bt2020",
+      "frames": 1035,
+      "clockErrors": 0
+    },
+    "identityHlg": {
+      "frames": 60,
+      "psnr": 54.969111,
+      "ssim": 0.99784
+    },
+    "rois": [
+      {
+        "frame": 91,
+        "psnrY": 51.38,
+        "medianError": 1.67,
+        "p95Error": 5.56
+      },
+      {
+        "frame": 178,
+        "psnrY": 51.77,
+        "medianError": 1.61,
+        "p95Error": 5.33
+      },
+      {
+        "frame": 442,
+        "psnrY": 51.35,
+        "medianError": 1.71,
+        "p95Error": 5.57
+      },
+      {
+        "frame": 629,
+        "psnrY": 51.75,
+        "medianError": 1.61,
+        "p95Error": 5.33
+      },
+      {
+        "frame": 785,
+        "psnrY": 51.44,
+        "medianError": 1.65,
+        "p95Error": 5.54
+      },
+      {
+        "frame": 16,
+        "psnrY": 51.18,
+        "medianError": 1.72,
+        "p95Error": 5.7
+      },
+      {
+        "frame": 265,
+        "psnrY": 51.2,
+        "medianError": 1.73,
+        "p95Error": 5.71
+      },
+      {
+        "frame": 967,
+        "psnrY": 51.39,
+        "medianError": 1.67,
+        "p95Error": 5.58
+      },
+      {
+        "frame": 52,
+        "psnrY": 52.33,
+        "medianError": 1.5,
+        "p95Error": 4.98
+      },
+      {
+        "frame": 134,
+        "psnrY": 52.18,
+        "medianError": 1.53,
+        "p95Error": 5.08
+      },
+      {
+        "frame": 218,
+        "psnrY": 52.54,
+        "medianError": 1.45,
+        "p95Error": 4.88
+      },
+      {
+        "frame": 349,
+        "psnrY": 52.23,
+        "medianError": 1.53,
+        "p95Error": 5.05
+      },
+      {
+        "frame": 531,
+        "psnrY": 52.06,
+        "medianError": 1.55,
+        "p95Error": 5.18
+      },
+      {
+        "frame": 708,
+        "psnrY": 52.2,
+        "medianError": 1.51,
+        "p95Error": 5.12
+      },
+      {
+        "frame": 865,
+        "psnrY": 52.28,
+        "medianError": 1.5,
+        "p95Error": 5.03
+      }
+    ],
+    "audioSha256": "cfa9fba48ea460c88d7e4ca955c60b2a4088f147325f105574e9e3d2e84708c4"
+  }
+}

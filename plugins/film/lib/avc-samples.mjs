@@ -148,7 +148,8 @@ function header(moov) {
     duration = v ? u64(list, 8) : u32(list, 8);
     check(edit >= 0);
   }
-  return { id, scale, table, width, height, avcc, edit, duration };
+  const limited709 = vui?.full === 0 && vui.colors?.every(v => v === 1) === true;
+  return { id, scale, table, width, height, avcc, edit, duration, limited709 };
 }
 
 // Defaults flow from trex to tfhd to each trun. Only explicit base offsets
@@ -254,7 +255,7 @@ function ordinary(table, put) {
 export const sampleRevision = info => [info.dev, info.ino, info.size, info.ctimeMs, info.mtimeMs].join('/');
 
 /** @param {string} file @param {AbortSignal} [signal]
- * @returns {Promise<{width:number,height:number,revision:string,codec:string,description:string,samples:{offset:number,size:number,pts:number,key:boolean}[]}>} */
+ * @returns {Promise<{width:number,height:number,limited709:boolean,revision:string,codec:string,description:string,samples:{offset:number,size:number,pts:number,key:boolean}[]}>} */
 export async function avcSamples(file, signal) {
   signal?.throwIfAborted();
   // The caller already resolved the film's source. UNC shares and mapped
@@ -297,7 +298,7 @@ export async function avcSamples(file, signal) {
       pos = end;
     }
     check(moov && media.length);
-    const { id, scale, table, width, height, avcc, edit, duration } = header(moov);
+    const { id, scale, table, width, height, avcc, edit, duration, limited709 } = header(moov);
     const samples = [], times = new Set();
     let block = 0, last = 0, finalStamp = -1, finalEnd = 0;
     function put(offset, size, stamp, key, step) {
@@ -325,7 +326,7 @@ export async function avcSamples(file, signal) {
     const after = await fd.stat();
     check(sampleRevision(after) === sampleRevision(info));
     signal?.throwIfAborted();
-    return { width, height, revision: sampleRevision(info), codec: 'avc1.' + avcc.toString('hex', 1, 4).toUpperCase(), description: avcc.toString('base64'), samples };
+    return { width, height, limited709, revision: sampleRevision(info), codec: 'avc1.' + avcc.toString('hex', 1, 4).toUpperCase(), description: avcc.toString('base64'), samples };
   } finally {
     await fd.close();
   }

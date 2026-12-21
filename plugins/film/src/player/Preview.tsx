@@ -159,7 +159,7 @@ const RESCALE_MS = 600;
 const HOLD_POLL_MS = 100;
 /** A cold page can need several seconds to load its own images, fonts and videos. */
 const PLAY_CUE_MS = 12_000;
-type StillSeek = { key: number; t: number; seq: number; scrub: boolean; drawn?: boolean; finish?: (ready?: boolean | null) => void };
+type StillSeek = { key: number; t: number; seq: number; scrub: boolean; drawn?: boolean; playerCue?: boolean; finish?: (ready?: boolean | null) => void };
 
 export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, alsoAt, fill = false, children }, ref) {
   const t = useT();
@@ -305,10 +305,10 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   useImperativeHandle(ref, () => ({
     seek(t) { requestSeek(t); },
     scrub(t) { requestSeek(t, true); },
-    cue(t) {
+    async cue(t) {
       const request = requestSeek(t);
-      if (!request || request.drawn) return Promise.resolve(true);
-      return new Promise<boolean | null>((resolve) => {
+      if (!request) return true;
+      const ready = request.drawn || await new Promise<boolean | null>((resolve) => {
         request.finish?.();
         const finish = (ready: boolean | null = null) => {
           clearTimeout(timer);
@@ -321,6 +321,12 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         }, PLAY_CUE_MS);
         request.finish = finish;
       });
+      // A decoded still is already visible while its original player can
+      // still be parked. Start sound only once the handoff has settled.
+      if (!ready || !request.playerCue) return ready;
+      if (stillSeek.current !== request) return null;
+      await askStage(request.key, 'cuePlayers', {});
+      return stillSeek.current === request ? true : null;
     },
     drawnAsGiven() {
       if (drawnAsGiven()) return Promise.resolve(true);
@@ -456,6 +462,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       if (request) {
         request.key = key;
         request.drawn = true;
+        request.playerCue = false;
         request.finish?.(true);
       }
       return;
@@ -600,6 +607,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         const request = stillSeek.current;
         if (request?.key === key && request.seq === Number(m.seekSeq ?? m.seq)) {
           request.drawn = m.drawn !== false;
+          request.playerCue = m.playerCue === true;
           if (request.drawn && !request.scrub) pausedPicture.current = { key, t: request.t };
           if (request.drawn) request.finish?.(true);
           else if (m.terminal) {

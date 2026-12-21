@@ -19,4 +19,4 @@ export const look = (input, { run, say, cwd }) => runFilmCommand('look', wordsOf
 
 /** @param {Record<string, unknown>} input @param {Context} context */
 export const render = (input, { run, say, cwd }) => runFilmCommand('render', wordsOf(input),
-  optionsOf(input, ['out', 'fps', '4k', 'scale', 'blur', 'samples', 'shutter', 'alpha', 'workers', 'subtitles', 'loudness']), { run, say, cwd });
+  optionsOf(input, ['out', 'fps', 'hdr', '4k', 'scale', 'blur', 'samples', 'shutter', 'alpha', 'workers', 'subtitles', 'loudness']), { run, say, cwd });

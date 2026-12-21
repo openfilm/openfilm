@@ -4,12 +4,14 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <wincodec.h>
 #include <fcntl.h>
 #include <io.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <wchar.h>
+#include <math.h>
 
 // A film directory can contain arbitrary files. Only load the system drivers.
 #define FFNV_LOAD_FUNC(path) LoadLibraryExA(path, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32)
@@ -75,6 +77,8 @@ struct Slot {
     NV_ENC_OUTPUT_PTR stream;
 };
 static const int QUEUE = 3;
+static const int COMPOSE_QUEUE = 8;
+static const int B_FRAMES = 3;
 
 struct Pipeline {
     Job job;
@@ -91,7 +95,12 @@ struct Pipeline {
     CUVIDDECODECREATEINFO format;
     NV_ENCODE_API_FUNCTION_LIST nv;
     void *encoder;
-    Slot slots[QUEUE];
+    Slot slots[COMPOSE_QUEUE];
+    bool composition, flushing, layered, hlg;
+    NV_ENC_BUFFER_FORMAT bufferFormat() const {
+        return hlg ? NV_ENC_BUFFER_FORMAT_YUV420_10BIT : NV_ENC_BUFFER_FORMAT_NV12;
+    }
+    int capacity() const { return composition ? COMPOSE_QUEUE : QUEUE; }
     int displayed, submitted, available, written;
     bool failed;
 };
@@ -159,7 +168,7 @@ static int roomFor(Pipeline *p, size_t width, size_t height, int depth, size_t s
 
 static int openEncoder(Pipeline *p) {
     const Job &j = p->job;
-    if (!roomFor(p, j.outWidth, j.outHeight, 8, QUEUE + 10)) return 0;
+    if (!roomFor(p, j.outWidth, j.outHeight, p->hlg ? 10 : 8, p->capacity() + 10)) return 0;
     NV_ENCODE_API_FUNCTION_LIST &nv = p->nv;
     nv.version = NV_ENCODE_API_FUNCTION_LIST_VER;
     DRIVER(p->api->NvEncodeAPICreateInstance(&nv));
@@ -172,7 +181,7 @@ static int openEncoder(Pipeline *p) {
 
     NV_ENC_INITIALIZE_PARAMS init = {};
     init.version = NV_ENC_INITIALIZE_PARAMS_VER;
-    init.encodeGUID = NV_ENC_CODEC_H264_GUID;
+    init.encodeGUID = p->hlg ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID;
     init.presetGUID = NV_ENC_PRESET_P5_GUID;
     init.tuningInfo = NV_ENC_TUNING_INFO_HIGH_QUALITY;
     init.encodeWidth = init.darWidth = j.outWidth;
@@ -186,9 +195,9 @@ static int openEncoder(Pipeline *p) {
     DRIVER(nv.nvEncGetEncodePresetConfigEx(p->encoder, init.encodeGUID, init.presetGUID, init.tuningInfo, &preset));
     NV_ENC_CONFIG &cfg = preset.presetCfg;
     cfg.version = NV_ENC_CONFIG_VER;
-    cfg.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
+    cfg.profileGUID = p->hlg ? NV_ENC_HEVC_PROFILE_MAIN10_GUID : NV_ENC_H264_PROFILE_HIGH_GUID;
     cfg.gopLength = j.gop;
-    cfg.frameIntervalP = 1;
+    cfg.frameIntervalP = p->composition && !p->hlg ? 1+B_FRAMES : 1;
     cfg.frameFieldMode = NV_ENC_PARAMS_FRAME_FIELD_MODE_FRAME;
     cfg.rcParams.enableLookahead = 0;
     cfg.rcParams.lookaheadDepth = 0;
@@ -202,11 +211,30 @@ static int openEncoder(Pipeline *p) {
     }
     cfg.rcParams.maxBitRate = j.bitrate * 3 / 2;
     cfg.rcParams.vbvBufferSize = j.bitrate * 2;
+    if (p->hlg) {
+        NV_ENC_CONFIG_HEVC &h = cfg.encodeCodecConfig.hevcConfig;
+        h.idrPeriod = j.gop;
+        h.repeatSPSPPS = 1;
+        h.chromaFormatIDC = 1;
+        h.pixelBitDepthMinus8 = 2;
+        h.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
+        auto &v = h.hevcVUIParameters;
+        v.videoSignalTypePresentFlag = 1;
+        v.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
+        v.videoFullRangeFlag = 0;
+        v.colourDescriptionPresentFlag = 1;
+        v.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT2020;
+        v.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_ARIB_STD_B67;
+        v.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT2020_NCL;
+        v.timingInfoPresentFlag = 1;
+        v.numUnitInTicks = j.den;
+        v.timeScale = j.num;
+    } else {
     NV_ENC_CONFIG_H264 &h = cfg.encodeCodecConfig.h264Config;
     h.idrPeriod = j.gop;
     h.repeatSPSPPS = 1;
     h.chromaFormatIDC = 1;
-    h.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
+    h.useBFramesAsRef = p->composition ? NV_ENC_BFRAME_REF_MODE_MIDDLE : NV_ENC_BFRAME_REF_MODE_DISABLED;
     h.h264VUIParameters.videoSignalTypePresentFlag = 1;
     h.h264VUIParameters.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
     h.h264VUIParameters.videoFullRangeFlag = 0;
@@ -218,12 +246,15 @@ static int openEncoder(Pipeline *p) {
     h.h264VUIParameters.timingInfoPresentFlag = 1;
     h.h264VUIParameters.numUnitInTicks = j.den;
     h.h264VUIParameters.timeScale = 2 * j.num;
+    }
     init.encodeConfig = &cfg;
     DRIVER(nv.nvEncInitializeEncoder(p->encoder, &init));
 
-    for (Slot &s : p->slots) {
-        DRIVER(p->cu->cuMemAllocPitch(&s.image, &s.pitch, j.outWidth, j.outHeight * 3 / 2, 16));
-        CHECK(s.pitch >= (unsigned)j.outWidth && s.pitch <= 65536);
+    for (int i=0; i<p->capacity(); ++i) {
+        Slot &s = p->slots[i];
+        unsigned row = j.outWidth*(p->hlg ? 2 : 1);
+        DRIVER(p->cu->cuMemAllocPitch(&s.image, &s.pitch, row, j.outHeight * 3 / 2, 16));
+        CHECK(s.pitch >= row && s.pitch <= 65536);
         NV_ENC_REGISTER_RESOURCE r = {};
         r.version = NV_ENC_REGISTER_RESOURCE_VER;
         r.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_CUDADEVICEPTR;
@@ -231,7 +262,7 @@ static int openEncoder(Pipeline *p) {
         r.height = j.outHeight;
         r.pitch = (uint32_t)s.pitch;
         r.resourceToRegister = (void *)s.image;
-        r.bufferFormat = NV_ENC_BUFFER_FORMAT_NV12;
+        r.bufferFormat = p->bufferFormat();
         r.bufferUsage = NV_ENC_INPUT_IMAGE;
         DRIVER(nv.nvEncRegisterResource(p->encoder, &r));
         s.resource = r.registeredResource;
@@ -243,16 +274,50 @@ static int openEncoder(Pipeline *p) {
     return 1;
 }
 
+// Carry NVENC's display clock through the compressed pipe. A bare H.264
+// demuxer cannot reconstruct timestamps for reordered B pictures. MPEG-2
+// PES uses a 90 kHz clock and 16-bit lengths, including the optional header.
+static void pesTime(unsigned char *dst, unsigned tag, uint64_t time) {
+    dst[0] = tag | ((time>>29)&14) | 1;
+    dst[1] = time>>22;
+    dst[2] = (time>>14) | 1;
+    dst[3] = time>>7;
+    dst[4] = (time<<1) | 1;
+}
+
+static bool writePicture(Pipeline *p, const NV_ENC_LOCK_BITSTREAM &lock) {
+    const Job &j = p->job;
+    unsigned size = lock.bitstreamSizeInBytes;
+    const unsigned char *bytes = (const unsigned char *)lock.bitstreamBufferPtr;
+    if (!size || lock.outputTimeStamp >= (uint64_t)j.count ||
+        (!(p->written % j.gop) && lock.pictureType != NV_ENC_PIC_TYPE_IDR)) return false;
+    if (!p->composition || p->hlg)
+        return lock.outputTimeStamp == (uint64_t)p->written && fwrite(bytes,1,size,p->output) == size;
+    auto ticks = [&j](uint64_t frame) { return (frame*90000*j.den + j.num/2)/j.num; };
+    unsigned char header[19] = {0,0,1,0xe0,0,0,0x80,0xc0,10};
+    pesTime(header+9, 0x30, ticks(lock.outputTimeStamp+B_FRAMES));
+    pesTime(header+14, 0x10, ticks(p->written));
+    while (size) {
+        unsigned chunk = size > 64000 ? 64000 : size;
+        unsigned length = chunk+3+header[8];
+        header[4] = length>>8;
+        header[5] = length;
+        if (fwrite(header,9+header[8],1,p->output) != 1 || fwrite(bytes,1,chunk,p->output) != chunk) return false;
+        header[7] = header[8] = 0;
+        size -= chunk;
+        bytes += chunk;
+    }
+    return true;
+}
+
 static int consume(Pipeline *p) {
     CHECK(p->written < p->available);
-    Slot &s = p->slots[p->written % QUEUE];
+    Slot &s = p->slots[p->written % p->capacity()];
     NV_ENC_LOCK_BITSTREAM lock = {};
     lock.version = NV_ENC_LOCK_BITSTREAM_VER;
     lock.outputBitstream = s.stream;
     DRIVER(p->nv.nvEncLockBitstream(p->encoder, &lock));
-    const bool ok = lock.outputTimeStamp == (uint64_t)p->written && lock.bitstreamSizeInBytes &&
-        (p->written % p->job.gop || lock.pictureType == NV_ENC_PIC_TYPE_IDR) &&
-        fwrite(lock.bitstreamBufferPtr, 1, lock.bitstreamSizeInBytes, p->output) == lock.bitstreamSizeInBytes;
+    const bool ok = writePicture(p,lock);
     DRIVER(p->nv.nvEncUnlockBitstream(p->encoder, s.stream));
     DRIVER(p->nv.nvEncUnmapInputResource(p->encoder, s.mapped));
     s.mapped = NULL;
@@ -272,7 +337,7 @@ static int submit(Pipeline *p, Slot &s) {
     map.registeredResource = s.resource;
     DRIVER(p->nv.nvEncMapInputResource(p->encoder, &map));
     s.mapped = map.mappedResource;
-    CHECK(map.mappedBufferFmt == NV_ENC_BUFFER_FORMAT_NV12);
+    CHECK(map.mappedBufferFmt == p->bufferFormat());
     NV_ENC_PIC_PARAMS pic = {};
     pic.version = NV_ENC_PIC_PARAMS_VER;
     pic.inputBuffer = s.mapped;
@@ -286,7 +351,8 @@ static int submit(Pipeline *p, Slot &s) {
     pic.outputBitstream = s.stream;
     if (!(p->submitted % j.gop)) pic.encodePicFlags = NV_ENC_PIC_FLAG_FORCEIDR | NV_ENC_PIC_FLAG_OUTPUT_SPSPPS;
     const NVENCSTATUS status = p->nv.nvEncEncodePicture(p->encoder, &pic);
-    if (status == NV_ENC_SUCCESS) ++p->available;
+    // A successful anchor releases the preceding group of B pictures too.
+    if (status == NV_ENC_SUCCESS) p->available = p->submitted + 1;
     else if (status != NV_ENC_ERR_NEED_MORE_INPUT) return failure("nvEncEncodePicture", status);
     ++p->submitted;
     return 1;
@@ -394,7 +460,7 @@ static int CUDAAPI checked(void *opaque, T *info) {
     return result;
 }
 
-static int run(Pipeline *p, const wchar_t *tablePath, const wchar_t *overlayPath) {
+static int initialize(Pipeline *p, const char *kernel) {
     DRIVER(cuda_load_functions(&p->cu, NULL));
     DRIVER(cuvid_load_functions(&p->dec, NULL));
     DRIVER(nvenc_load_functions(&p->api, NULL));
@@ -403,7 +469,25 @@ static int run(Pipeline *p, const wchar_t *tablePath, const wchar_t *overlayPath
     DRIVER(p->cu->cuDeviceGet(&device, 0));
     DRIVER(p->cu->cuCtxCreate(&p->context, 0, device));
     DRIVER(p->cu->cuModuleLoadData(&p->module, grade_ptx));
-    DRIVER(p->cu->cuModuleGetFunction(&p->kernel, p->module, "gradeFrame"));
+    DRIVER(p->cu->cuModuleGetFunction(&p->kernel, p->module, kernel));
+    return 1;
+}
+
+static int finish(Pipeline *p) {
+    CHECK(p->submitted == p->job.count);
+    NV_ENC_PIC_PARAMS end = {};
+    end.version = NV_ENC_PIC_PARAMS_VER;
+    end.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
+    p->flushing = true;
+    DRIVER(p->nv.nvEncEncodePicture(p->encoder, &end));
+    p->available = p->submitted;
+    while (p->written < p->submitted) if (!consume(p)) return 0;
+    CHECK(!fflush(p->output));
+    return 1;
+}
+
+static int run(Pipeline *p, const wchar_t *tablePath, const wchar_t *overlayPath) {
+    if (!initialize(p, "gradeFrame")) return 0;
     FILE *tables = _wfopen(tablePath, L"rb");
     CHECK(tables);
     const int valid = upload(p, tables);
@@ -439,21 +523,33 @@ static int run(Pipeline *p, const wchar_t *tablePath, const wchar_t *overlayPath
         DRIVER(p->dec->cuvidParseVideoData(p->parser, &end));
         if (p->failed) return 0;
     }
-    CHECK(p->submitted == p->job.count);
-    NV_ENC_PIC_PARAMS end = {};
-    end.version = NV_ENC_PIC_PARAMS_VER;
-    end.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
-    DRIVER(p->nv.nvEncEncodePicture(p->encoder, &end));
-    p->available = p->submitted;
-    while (p->written < p->submitted) if (!consume(p)) return 0;
-    CHECK(!fflush(p->output));
-    return 1;
+    return finish(p);
 }
+
+#include "composite.h"
 
 static void release(Pipeline *p) {
     if (p->parser) p->dec->cuvidDestroyVideoParser(p->parser);
     if (p->source) p->dec->cuvidUnmapVideoFrame(p->decoder, p->source);
     if (p->decoder) p->dec->cuvidDestroyDecoder(p->decoder);
+    // Malformed input or cancellation can strand a group of B pictures in
+    // the encoder. Drain references before unmapping or freeing their slots.
+    if (p->composition && p->encoder && !p->flushing && p->written < p->submitted) {
+        NV_ENC_PIC_PARAMS end = {};
+        end.version = NV_ENC_PIC_PARAMS_VER;
+        end.encodePicFlags = NV_ENC_PIC_FLAG_EOS;
+        if (p->nv.nvEncEncodePicture(p->encoder,&end) == NV_ENC_SUCCESS) {
+            for (int i=p->written; i<p->submitted; ++i) {
+                Slot &s = p->slots[i%p->capacity()];
+                if (!s.mapped) continue;
+                NV_ENC_LOCK_BITSTREAM lock = {};
+                lock.version = NV_ENC_LOCK_BITSTREAM_VER;
+                lock.outputBitstream = s.stream;
+                if (p->nv.nvEncLockBitstream(p->encoder,&lock) == NV_ENC_SUCCESS)
+                    p->nv.nvEncUnlockBitstream(p->encoder,s.stream);
+            }
+        }
+    }
     for (Slot &s : p->slots) {
         if (s.mapped) p->nv.nvEncUnmapInputResource(p->encoder, s.mapped);
         if (s.stream) p->nv.nvEncDestroyBitstreamBuffer(p->encoder, s.stream);
@@ -472,7 +568,10 @@ static void release(Pipeline *p) {
 
 int wmain(int argc, wchar_t **argv) {
     Pipeline p = {};
-    if (!parse(&p.job, argc, argv)) return 1;
+    p.hlg = argc >= 19 && !wcscmp(argv[3], L"--hlg-v2");
+    p.layered = p.hlg || (argc >= 19 && !wcscmp(argv[3], L"--layers-v2"));
+    const bool compose = argc >= 19 && argc <= 50 && (p.layered || !wcscmp(argv[3], L"--composite-v1"));
+    if (!parse(&p.job, compose ? 18 : argc, argv)) return 1;
     const bool inPipe = !wcscmp(argv[1], L"-"), outPipe = !wcscmp(argv[2], L"-");
     if ((inPipe && _setmode(_fileno(stdin), _O_BINARY) == -1) ||
         (outPipe && _setmode(_fileno(stdout), _O_BINARY) == -1)) return 1;
@@ -480,7 +579,8 @@ int wmain(int argc, wchar_t **argv) {
     if (!p.input) return 1;
     p.output = outPipe ? stdout : _wfopen(argv[2], L"wb");
     p.progress = outPipe ? stderr : stdout;
-    int ok = p.output && run(&p, argv[3], argc == 19 ? argv[18] : NULL);
+    int ok = p.output && (compose ? composeWindows(&p, argc-18, argv+18)
+                                  : run(&p, argv[3], argc == 19 ? argv[18] : NULL));
     release(&p);
     if (!inPipe) fclose(p.input);
     if (!outPipe && p.output && fclose(p.output)) ok = 0;

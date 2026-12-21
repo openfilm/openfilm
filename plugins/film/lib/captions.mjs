@@ -17,6 +17,36 @@ export * from './webvtt.mjs';
 /** @typedef {import('./webvtt.mjs').Vtt} Vtt */
 
 /**
+ * Find cues in file order even when several overlap or the playhead jumps backwards.
+ * The latest end through each cue is monotone even when individual end times are not.
+ * @param {readonly VttCue[]} cues
+ * @returns {(t: number) => Set<VttCue>}
+ */
+export function indexCues(cues) {
+  const ends = new Float64Array(cues.length);
+  for (let i = 0; i < cues.length; i++) {
+    if (i && cues[i].start < cues[i - 1].start) {
+      // Hand-edited, out of order. Sorting it would change the stacking of overlapping cues.
+      return (t) => new Set(cues.filter((c) => c.start <= t && t < c.end));
+    }
+    ends[i] = i ? Math.max(ends[i - 1], cues[i].end) : cues[i].end;
+  }
+  return (t) => {
+    let lo = 0, hi = ends.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ends[mid] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    const active = new Set();
+    for (let i = lo; i < cues.length && cues[i].start <= t; i++) {
+      if (t < cues[i].end) active.add(cues[i]);
+    }
+    return active;
+  };
+}
+
+/**
  * The note at the top of a caption track's file made of what is said in the film (Studio's library): its captions are
  * made again of the speech once the film is cut, where any other track's are left as they are. A WebVTT comment, so
  * every reader takes the file as it always did.

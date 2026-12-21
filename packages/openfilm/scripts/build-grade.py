@@ -45,7 +45,8 @@ def compile_ptx(sdk):
         library = sdk / 'nvidia/cuda_nvrtc/lib/libnvrtc.so.12'
     api = ct.CDLL(str(library))
     program = ct.c_void_p()
-    if api.nvrtcCreateProgram(ct.byref(program), (SRC / 'grade.cu').read_bytes(), b'grade.cu', 0, None, None):
+    source = b'\n'.join((SRC / name).read_bytes() for name in ('grade.cu', 'composite.cu'))
+    if api.nvrtcCreateProgram(ct.byref(program), source, b'grade.cu', 0, None, None):
         raise RuntimeError('nvrtcCreateProgram failed')
     try:
         options = (ct.c_char_p * 2)(b'--gpu-architecture=compute_60', b'--std=c++14')
@@ -94,7 +95,7 @@ def build():
         subprocess.run([str(compiler), 'cc', '-target', 'x86_64-windows-gnu', '-std=c++17',
                         '-O2', '-s', '-fno-exceptions', '-fno-rtti', '-DNDEBUG', '-municode',
                         '-I', str(includes / 'include'), '-I', work, str(SRC / 'windows.cpp'),
-                        '-o', str(exe)], check=True)
+                        '-lole32', '-lwindowscodecs', '-o', str(exe)], check=True)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_bytes(exe.read_bytes())
 

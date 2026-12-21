@@ -64,6 +64,27 @@ test('the same samples in blocks of any length', () => {
   for (const block of [1, 127, 4096, loud[0].length + 500]) assert.ok(same(through(new Bus(), loud, block)[0], a), `blocks of ${block}`);
 });
 
+test('a held gain skips only ramps that the full lookahead would leave unchanged', () => {
+  const input = sound(1, 1.1);
+  // Alternating peaks bring in a stronger requirement, then let it expire during release.
+  for (const channel of input) for (let i = 0; i < channel.length; i++) {
+    channel[i] *= [0.1, 1.25, 0.8, 2, 0.15][Math.floor(i / 1700) % 5];
+  }
+  for (const rate of [44100, 48000, 96000]) {
+    const bus = new Bus({ rate });
+    const actual = through(bus, input, 128);
+    bus.reset();
+    const limiter = bus.limiter;
+    const frame = limiter.frame.bind(limiter);
+    limiter.frame = (...args) => {
+      limiter.minimum = -Infinity; // always walk the ramps when a peak is in range
+      frame(...args);
+    };
+    const reference = through(bus, input, 4096);
+    assert.ok(actual.every((ch, i) => same(ch, reference[i])), `${rate} Hz`);
+  }
+});
+
 test('started a second before a point, with the second before fed first, it gives from there what it gives from the start', () => {
   const loud = sound(5, 0.6, 1.4);
   const whole = through(new Bus(), loud, 128);

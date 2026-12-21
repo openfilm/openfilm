@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
+import { Player, anchorTime, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
 import { levelAt, mediaPlays, type VolumeEase } from '../../lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
@@ -86,6 +86,110 @@ test('choosing among a thousand waiting fetches reads each clip once', () => {
   const sounds = queued.map(({ src }, at) => ({ get src() { reads++; return src; }, at, from: 0, to: 1, volume: 1, speed: 1 }));
   assert.equal(nextSoundFetch(sounds, queued, 720.5), 720);
   assert.equal(reads, sounds.length);
+});
+
+test('edits keep a shared recording, drop removed audio and never fetch obsolete queued sounds', async (t) => {
+  const player = new Player();
+  const requests: string[] = [];
+  const waiting: Array<() => void> = [];
+  const sample = new Float32Array([0.5, -0.5]);
+  let reads = 0;
+  player['decoder'] = {
+    decodeAudioData: () => new Promise((resolve) => waiting.push(() => resolve({
+      sampleRate: 2, length: sample.length, numberOfChannels: 1, getChannelData() { reads++; return sample; },
+    }))),
+  } as unknown as BaseAudioContext;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requests.push(new URL(url).pathname);
+    return new Response(new Uint8Array([1]));
+  });
+  const origin = 'https://film.test';
+  const sounds = ['a', 'a', 'b', 'c', 'discard', 'also-discard'].map((src, at) => ({ src, at, from: 0, to: 1, volume: 1, speed: 1 }));
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  player.load(origin, sounds, 8);
+  await tick();
+  assert.deepEqual(requests, ['/a', '/b', '/c'], 'three slots shared by fetching and decoding');
+  const shared = player['buffers'].get('a');
+  player.load(origin, sounds.slice(1, 4), 8);
+  waiting.splice(0).forEach((resolve) => resolve());
+  await tick();
+  assert.equal(player['buffers'].get('a'), shared);
+  assert.deepEqual(requests, ['/a', '/b', '/c']);
+  assert.equal(player['queued'].length, 0);
+  assert.equal(player['warmMix'](7, 2), null);
+  assert.equal(reads, 0);
+  assert.deepEqual(player['warmMix'](2, 2), [sample, sample]);
+  assert.equal(reads, 1, 'only the overlapping source is read');
+  player.load(origin, [], 8);
+  assert.equal(player['buffers'].size, 0);
+});
+
+test('changing file versions and switching origins abort in-flight reads of the previous bytes', async (t) => {
+  const player = new Player();
+  player['decoder'] = {} as BaseAudioContext;
+  const signals: AbortSignal[] = [];
+  t.mock.method(globalThis, 'fetch', (_url: string, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => {
+    signals.push(signal);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const sounds = [{ src: 'rec.wav', at: 0, from: 0, to: 1, volume: 1, speed: 1 }];
+  player.setVersions(() => 1);
+  player.load('https://first.test', sounds, 1);
+  await Promise.resolve();
+  player.setVersions(() => 2);
+  await Promise.resolve();
+  player.load('https://second.test', sounds, 1);
+  await Promise.resolve();
+  assert.deepEqual(signals.map((s) => s.aborted), [true, true, false]);
+  player.load('https://second.test', [], 1);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.ok(signals[2]!.aborted);
+  assert.equal(player['fetching'], 0);
+});
+
+test('concurrent recordings reserve PCM once, stream overflow and release reservations on edits', async (t) => {
+  const player = new Player();
+  let cancelled = 0, decodes = 0;
+  player['decoder'] = { decodeAudioData: async () => {
+    decodes++;
+    return { length: 1200 * 48000, numberOfChannels: 2 };
+  } } as unknown as BaseAudioContext;
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true, headers: new Headers({ 'x-sound-length': '1200' }),
+    body: { async cancel() { cancelled++; } }, async arrayBuffer() { return new ArrayBuffer(1); },
+  }));
+  const sounds = ['a', 'a', 'b', 'c'].map((src, at) => ({ src, at, from: 0, to: 1, volume: 1, speed: 1 }));
+  player.load('https://film.test', sounds, 5);
+  const buffers = await Promise.all([...player['buffers'].values()].map((e) => e.buffer));
+  assert.equal(buffers.filter((b) => b === 'stream').length, 2);
+  assert.equal(decodes, 1);
+  assert.equal(cancelled, 2);
+  assert.equal(player['pcmBytes'], 1200 * 48000 * 8);
+  player.load('https://film.test', [], 5);
+  assert.equal(player['pcmBytes'], 0);
+});
+
+test('a stale decode cannot release the next reservation, and oversized multichannel PCM streams', async (t) => {
+  const player = new Player();
+  const finish: Array<(channels: number) => void> = [];
+  player['decoder'] = {
+    decodeAudioData: () => new Promise((resolve) => finish.push((channels) => resolve({
+      length: 1200 * 48000, numberOfChannels: channels,
+    }))),
+  } as unknown as BaseAudioContext;
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array([1]), { headers: { 'x-sound-length': '1200' } }));
+  const clip = [{ src: 'audio.wav', at: 0, from: 0, to: 1, volume: 1, speed: 1 }];
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  player.load('https://first.test', clip, 1);
+  await tick();
+  player.load('https://second.test', clip, 1);
+  await tick();
+  finish[0]!(2);
+  await tick();
+  assert.equal(player['pcmBytes'], 1200 * 48000 * 8);
+  finish[1]!(6);
+  assert.equal(await player['buffers'].get('audio.wav')?.buffer, 'stream');
+  assert.equal(player['pcmBytes'], 0);
 });
 
 test('sounds are started a few seconds ahead of the film, each once, solo leaving the others out', () => {

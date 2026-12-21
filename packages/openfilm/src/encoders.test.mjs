@@ -611,6 +611,12 @@ test('a conversion that fails on the chip is made again without what failed', ff
   stopped.abort();
   await assert.rejects(onTheChip('fake_encoder', async () => { throw new Error('ffmpeg: cancelled'); }, stopped.signal), /cancelled/);
   if (chip.length) {
+    for (const message of ["No such filter: 'transpose_cuda'", "Unrecognized option 'display_rotation:v:0'"]) {
+      await onTheChip('fake_encoder', async (_, options) => {
+        if (options.length) throw new Error(message);
+      });
+      assert.deepEqual(await hardwareDecoding(), chip, 'missing orientation support is local to the rotated source');
+    }
     /* a narrow per-file chroma/profile error falls back to CPU for that file without disabling GPU decoding globally */
     const unsupported = await onTheChip('fake_encoder', async (e, d) => {
       if (d.length) throw new Error('ffmpeg: [h264] Chroma format 4:2:2 is not supported by hardware decoder');

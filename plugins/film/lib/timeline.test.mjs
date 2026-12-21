@@ -2737,6 +2737,42 @@ window.film = {
   }
 });
 
+test('an advancing preview parks covered video and hands back a running source before the end', {
+  skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-render-handover-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=5',
+    '-g', '15', '-pix_fmt', 'yuv420p', join(dir, 'source.mp4')]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 'shot', src: 'source.mp4', time: [0, 5] }] }] }));
+  const s = await open(dir);
+  try {
+    const result = await s.film.page.evaluate(async () => {
+      const editor = window.__filmEditor;
+      const source = document.getElementById('shot');
+      await editor.watch(.05);
+      editor.renders([{ a: 0, b: 3.5, src: 'source.mp4' }]);
+      const now = window.filmHost.now, start = now();
+      let parked = 0, warmed = 0, live = 0;
+      while (now()-start < 3900) {
+        await new Promise(done => requestAnimationFrame(done));
+        const t = .05+(now()-start)/1000;
+        await editor.watch(t, { rate: 1, now: t });
+        if (t > .5 && t < 2.5 && editor.rendering() && source.paused) parked++;
+        if (t > 3.2 && t < 3.5 && editor.rendering() && !source.paused) warmed++;
+        if (t > 3.6 && !editor.rendering() && !source.paused && Math.abs(source.currentTime-t)<.2) live++;
+      }
+      await editor.watch(1.25);
+      return { parked, warmed, live, paused: source.paused, time: source.currentTime };
+    });
+    assert.ok(result.parked && result.warmed && result.live, JSON.stringify(result));
+    assert.ok(result.paused && Math.abs(result.time-1.25)<.04, JSON.stringify(result));
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('playing through a stretch rendered for the preview, its render shows, the clips under it drawn only now and then; stopped, they are', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-render-'));
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=2', '-pix_fmt', 'yuv420p', join(dir, 'render.mp4')]);

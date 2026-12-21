@@ -21,6 +21,22 @@ The helper is built from `metal-grade.swift` and `metal-grade-shader.swift` usin
 
 ## Hardware regression tests
 
+The Windows helper also builds the multi-track compositor in `native-grade/composite.cu`.
+Rebuild the executable after editing either kernel or the binary command format.
+With an existing SDK, omit `--bootstrap`. Run the NVIDIA path explicitly in CI with
+the helper present and FFmpeg, FFprobe and Chromium installed.
+
+```powershell
+$env:OPENFILM_REQUIRE_CUDA_COMPOSITE = '1'
+node --test plugins/film/lib/cuda-compositor.test.mjs
+```
+
+To compare exports on the same project, run
+`node plugins/film/scripts/bench-cuda-compositor.mjs <project-copy> 3`.
+The command saves each MP4 and a per-frame comparison to a new temporary directory.
+Set `OPENFILM_CUDA_COMPOSITE=0` to disable native composition for troubleshooting
+outside the benchmark. This leaves the existing single-shot grade path enabled.
+
 With the project dependencies, the supported FFmpeg and FFprobe, and the Chromium runtime available, run the tests from the root. The environment variable requires the hardware tests to run. It does not enable hardware grading in the product.
 
 ```powershell
@@ -31,3 +47,19 @@ node --test --test-concurrency=1 packages/openfilm/src/native-grade-check.test.m
 On Apple Silicon, prefix the same Node command with `OPENFILM_REQUIRE_NATIVE_GRADE=1`.
 
 The tests cover AVC, Main 10 HLG and PQ, source trims, rotation, area reduction, transparent overlays, multiple cuts, audio, cancellation and malformed inputs. The delivery format is SDR H.264. Native processing preserves the source depth until grading and produces 8-bit 4:2:0 for the encoder. Hardware verification checks the complete packet clock and compares samples against a 16-bit RGB reference. It still uses CPU work for those comparisons. A successful direct export reports `drawing.gradeDevice`, `gradeFrames` and `gradeOverlayFrames`. Browser-rendered sections can still use a graded playback copy.
+
+## Windows HEVC Main 10 composition
+
+Rebuild the Windows helper after changing `native-grade/composite.h`, `composite.cu` or the v2 command layout. The v2 modes use NVDEC for the original HEVC packets. The `--hlg-v2` mode uses NVENC Main 10 with P010 surfaces. Explicit HLG delivery rejects unsupported compositions. The `--layers-v2` mode uses a calibrated display transform for BT.709 deliveries. Check the paths separately with the following PowerShell commands.
+
+```powershell
+$env:OPENFILM_REQUIRE_CUDA_COMPOSITE = '1'
+node --test plugins/film/lib/hdr-compositor.test.mjs
+openfilm film render --hdr hlg --out output-hlg.mp4
+```
+
+Check `drawing.cudaMain10Frames` and `drawing.deliveryTransfer`. The hardware test requires FFmpeg with libx265. The preview benchmark opens the original project in fresh browser contexts and does not need an export.
+
+```powershell
+node plugins/film/scripts/bench-hdr-original.mjs <project-directory> <new-results.json>
+```

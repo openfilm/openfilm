@@ -19,6 +19,148 @@ process.on('exit', () => rmSync(testHome, { recursive: true, force: true }));
 after(() => quitStudio(testHome));
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
+test('the editor grades the decoded picture before keying, refreshes the same LUT key and keeps exact frames independent',
+  { skip: !hasFfmpeg, timeout: 60000 }, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'of-effects-grade-'));
+    let browser, site;
+    t.after(async () => {
+      try { await Promise.all([browser?.close(), site?.close()]); }
+      finally { rmSync(root, { recursive: true, force: true }); }
+    });
+    execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','color=red:s=320x180:r=10:d=2','-c:v','libvpx','-g','10',join(root,'v.webm')]);
+    const clip = { id:'v', src:'v.webm', time:[0,2], style:'--of-cutout:1;--of-cutout-mode:3;--of-cutout-color:#00ff00' };
+    writeFileSync(join(root,'film.html'), filmHtml({ stage:{ w:320, h:180 }, tracks:[{ clips:[clip] }] }));
+    site = await serve(root);
+    browser = await chromium.launch({ headless:true, args:['--use-angle=swiftshader'] });
+    const film = await FilmPage.open(browser, site.url, 'film.html');
+    const result = await film.page.evaluate(async () => {
+      const { stage, watch } = window.__filmEditor;
+      const flat = rgb => ({ size:2, data:new Float32Array(Array(8).fill(rgb).flat()), key:'same-key' });
+      const pixels = () => {
+        const frame = document.querySelector('canvas[data-film-vision="v"]');
+        const state = stage.vision('v');
+        if (!frame || state.error) throw Error(state.error || 'missing composited preview');
+        const ctx = frame.getContext('2d');
+        return [40,280].map(x => [...ctx.getImageData(x,90,1,1).data]);
+      };
+      const grade = async lut => { stage.grade('v', lut); await watch(.5); return pixels(); };
+      const plain = await grade(null);
+      const green = await grade(flat([0,1,0]));
+      const blue = await grade(flat([0,0,1]));
+      stage.compare(false, .5);
+      await watch(.5);
+      const split = pixels();
+      const copies = document.querySelectorAll('[data-film-lut]').length;
+      return { plain, green, blue, split, copies };
+    });
+    const red = p => p[0] > 230 && p[1] < 30 && p[2] < 30 && p[3] === 255;
+    const blue = p => p[0] < 30 && p[1] < 30 && p[2] > 230 && p[3] === 255;
+    assert.ok(result.plain.every(red), JSON.stringify(result));
+    assert.ok(result.green.every(p => p[3] === 0), JSON.stringify(result));
+    assert.ok(result.blue.every(blue), JSON.stringify(result));
+    assert.ok(red(result.split[0]) && blue(result.split[1]), JSON.stringify(result));
+    assert.equal(result.copies, 0);
+    await film.seek(1.3);
+    const exact = await film.page.evaluate(() => [...document.querySelector('[data-film-vision]').getContext('2d').getImageData(230,90,1,1).data]);
+    assert.ok(red(exact), 'export reads the prepared source, ignoring live editor LUTs');
+  });
+
+test('exact frames and key sliders reuse only the matching picture, even across layers and worker texture loss',
+  { skip: !hasFfmpeg, timeout: 60000 }, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'of-effects-reuse-'));
+    let browser, site;
+    t.after(async () => {
+      try { await Promise.all([browser?.close(), site?.close()]); }
+      finally { rmSync(root, { recursive: true, force: true }); }
+    });
+    execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','color=red:s=320x180:r=10:d=2',
+      '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=blue:t=fill:enable='gte(t,1)'", '-c:v','libvpx','-g','10',join(root,'v.webm')]);
+    writeFileSync(join(root,'index.html'), '<!doctype html><body>');
+    site = await serve(root);
+    browser = await chromium.launch({ headless:true, args:['--use-angle=swiftshader'] });
+    const page = await browser.newPage();
+    await page.goto(site.url + '/index.html');
+    const result = await page.evaluate(async () => {
+      const { drawVideoEffects, clearVideoEffects, videoEffectsState } = await import('/__film/video-effects.mjs');
+      const { gradeForEffects } = await import('/__film/video-lut.mjs');
+      const clip = async id => {
+        const el = document.body.appendChild(document.createElement('video'));
+        el.style.cssText = 'visibility:visible;--of-cutout:1;--of-cutout-mode:3;--of-cutout-color:#00ff00';
+        el.src = 'v.webm';
+        await new Promise((resolve, reject) => { el.onloadeddata = resolve; el.onerror = reject; });
+        el.currentTime = .01;
+        await new Promise(resolve => { el.onseeked = resolve; });
+        return { el, id, shown:true, src:el.src };
+      };
+      const a = await clip('a'), b = await clip('b');
+      const sent = [];
+      let lose = false;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, ...rest) {
+        sent.push(message.frame ? 'pixels' : 'controls');
+        if (lose && !message.frame) { lose = false; message.texture = 'evicted'; }
+        return post.call(this, message, ...rest);
+      };
+      const draw = async (c, time, lut) => {
+        const before = sent.length;
+        c.lastWant = time;
+        await drawVideoEffects(c, time, !lut, { lut });
+        const cv = document.querySelector('[data-film-vision="' + c.id + '"]');
+        const rgba = [...cv.getContext('2d').getImageData(30,40,1,1).data];
+        return { sent:sent.slice(before), rgba, opacity:cv.style.opacity, time:videoEffectsState(c).sourceTime };
+      };
+      const first = await draw(a, 0);
+      a.el.style.opacity = '.75';
+      const held = await draw(a, .02);
+      a.el.style.setProperty('--of-cutout-color', '#ff0000');
+      const key = await draw(a, .03);
+      const other = await draw(b, 0);
+      const heldAfterOther = await draw(a, .04);
+      a.el.style.setProperty('--of-cutout-color', '#00ff00');
+      const replaced = await draw(a, .05);
+      lose = true;
+      a.el.style.setProperty('--of-cutout-color', '#ff0000');
+      const evicted = await draw(a, .06);
+      a.el.currentTime = 1.2;
+      await new Promise(resolve => { a.el.onseeked = resolve; });
+      const changed = await draw(a, 1.2);
+      a.el.dispatchEvent(new Event('emptied'));
+      const reload = await draw(a, 1.2);
+      const grade = color => gradeForEffects(a, { key:'same', size:2, data:new Float32Array(Array(8).fill(color).flat()) });
+      const red = grade([1,0,0]);
+      const live = await draw(a, 1.2, red);
+      a.el.style.setProperty('--of-cutout-color', '#00ff00');
+      const edit = await draw(a, 1.2, red);
+      const next = await draw(a, 1.2, grade([0,1,0]));
+      const exact = await draw(a, 1.2);
+      // A second adjustment can arrive before the first bitmap has been captured.
+      // Waiting for the last edit must show its own keyed pixels.
+      const stale = drawVideoEffects(a, 1.2, false, { lut: grade([1,0,0]) });
+      const newest = await draw(a, 1.2, grade([0,1,0]));
+      const { refining, preview } = videoEffectsState(a);
+      await stale;
+      globalThis.VideoFrame = undefined;
+      const fallback = await draw(a, 1.2);
+      const again = await draw(a, 1.2);
+      clearVideoEffects(a); clearVideoEffects(b);
+      return { first, held, key, other, heldAfterOther, replaced, evicted, changed, reload, live, edit, next, exact, newest, refining, preview, fallback, again };
+    });
+    const red = p => p[0] > 230 && p[2] < 30 && p[3] === 255;
+    const blue = p => p[2] > 230 && p[0] < 30 && p[3] === 255;
+    assert.equal(result.newest.rgba[3], 0, 'the latest paused edit has finished');
+    assert.equal(result.preview, 'quality');
+    assert.equal(result.refining, false, 'a full-size key has no second pass');
+    for (const name of ['first','other','replaced','changed','reload','live','next','fallback','again']) assert.deepEqual(result[name].sent, ['pixels'], name);
+    for (const name of ['held','heldAfterOther']) assert.deepEqual(result[name].sent, [], name);
+    for (const name of ['key','edit','exact']) assert.deepEqual(result[name].sent, ['controls'], name);
+    assert.deepEqual(result.evicted.sent, ['controls','pixels']);
+    assert.equal(result.held.opacity, '0.75');
+    assert.equal(result.held.time, .02);
+    for (const name of ['first','held','other','replaced','edit']) assert.ok(red(result[name].rgba), name);
+    for (const name of ['key','heldAfterOther','evicted','live','next']) assert.equal(result[name].rgba[3], 0, name);
+    for (const name of ['changed','reload','exact','fallback','again']) assert.ok(blue(result[name].rgba), name);
+  });
+
 test('real person segmentation is shared by exact frames, backward seeks, preview, compare and reset', {
   timeout: 180_000,
   skip: !cached ? 'bundled person model missing' : !hasFfmpeg && 'no ffmpeg',

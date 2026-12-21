@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 
-import { mediaImage } from 'openfilm/studio';
+import { frameQueue, mediaImage } from 'openfilm/studio';
 import { NO_THUMBS, addThumbs, failThumb, shownThumbs, wantThumbs, type ThumbVersions } from './thumb-versions';
 
 export function useLoadedThumbs(wanted: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
@@ -26,7 +26,7 @@ export function useLoadedThumbs(wanted: ReadonlyMap<string, string>): ReadonlyMa
   const retries = React.useRef(new Set<ReturnType<typeof setTimeout>>());
   /* pictures that finished loading, added together on the next frame (a zoom loads dozens) */
   const arrived = React.useRef(new Map<string, string>());
-  const flush = React.useRef(0);
+  const mounted = React.useRef(true);
 
   React.useEffect(() => {
     /* a clip wanted in another version holds the one it shows until the new one is in */
@@ -57,9 +57,8 @@ export function useLoadedThumbs(wanted: ReadonlyMap<string, string>): ReadonlyMa
         const current = wantedRef.current.get(key);
         if (current == null || current === url) arrived.current.set(key, url);
       }
-      if (flush.current) return;
-      flush.current = requestAnimationFrame(() => {
-        flush.current = 0;
+      if (!mounted.current) return;
+      frameQueue.put(arrived, 'bitmap', () => {
         const batch = arrived.current; arrived.current = new Map();
         setState((prev) => addThumbs(prev, batch, wantedRef.current, hasFailed));
       });
@@ -81,9 +80,13 @@ export function useLoadedThumbs(wanted: ReadonlyMap<string, string>): ReadonlyMa
     for (const [key, url] of wanted) load(key, url);
   }, [wanted, hasFailed]);
 
-  React.useEffect(() => () => {
-    if (flush.current) cancelAnimationFrame(flush.current);
-    for (const timer of retries.current) clearTimeout(timer);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      frameQueue.cancel(arrived);
+      for (const timer of retries.current) clearTimeout(timer);
+    };
   }, []);
   return React.useMemo(() => shownThumbs(state), [state]);
 }

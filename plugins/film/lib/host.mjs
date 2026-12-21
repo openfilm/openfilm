@@ -4,6 +4,9 @@
 import { execFile } from 'node:child_process';
 import { footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
+import { hevcPreviewIndex } from './hevc-preview-index.mjs';
+import { previewPackets } from './hevc-preview-packets.mjs';
+import { sampleRevision } from './avc-samples.mjs';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +86,7 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
 /* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['hevc-preview.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
@@ -162,6 +165,7 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
   /* the folder's own files, served as the kernel serves a folder (folder-server.mjs), and the film's among them */
   /** @type {Map<string, string>} */
   const photos = new Map();
+  const packets = previewPackets();
   const files = folderServer(root, {
     headers: extraHeaders, missed, parallelMedia, pageIdentity: Boolean(snapshot) && !clipView && inject === PAGE_INJECT,
     prepare: (file, query, source, response) => {
@@ -273,6 +277,40 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
     }
     if (path.endsWith('/__film/overrides.mjs')) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(OVERRIDES);
+      return true;
+    }
+    if (path.endsWith('/__film/hevc-index') || path.endsWith('/__film/hevc-packets')) {
+      const address = query?.get('of') ?? '';
+      const samples = path.endsWith('/__film/hevc-packets');
+      const stop = new AbortController();
+      const cancel = () => stop.abort();
+      res.once('close', cancel);
+      void probeMedia(root, address, async file => {
+        if (!/\.(mov|mp4|m4v)$/i.test(file)) return null;
+        if (samples) {
+          const frame = query?.get('frame');
+          if (!frame || !/^\d{1,6}$/.test(frame)) return null;
+          return packets.read(file,query?.get('identity'),Number(frame),stop.signal);
+        }
+        const index = await hevcPreviewIndex(file, stop.signal);
+        if (!index) return null;
+        const stat = statSync(file);
+        const {revision,...table} = index;
+        if (revision !== sampleRevision(stat)) return null;
+        // The folder server stamps every video range with this identity.
+        // A proxy, a relinked file or a concurrent edit invalidates the table.
+        const identity = createHash('sha256').update(`${file}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`).digest('hex');
+        const selective = packets.remember(file,index,identity);
+        return {...table,identity,bytes:stat.size,selective};
+      }, data => {
+        res.off('close',cancel);
+        if (samples) {
+          res.writeHead(data ? 200 : 204, {...extraHeaders,'content-type':'application/octet-stream',
+            'content-length':data?.length ?? 0, 'cache-control':'no-store'}).end(data ?? undefined);
+          return;
+        }
+        res.writeHead(200, {...extraHeaders,'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(data));
+      }, res);
       return true;
     }
     if (path.endsWith('/__film/frame-duration')) {

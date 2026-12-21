@@ -4,10 +4,148 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deferOptionalProxies, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { cudaProxyGraph, deferOptionalProxies, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, proxyVideoOptions, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { proxyQueue } from './proxy-queue.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+
+test('short low-delay GOPs are confined to interactive NVENC proxies', () => {
+  const size = { w: 720, h: 1280 };
+  const options = proxyVideoOptions('h264_nvenc', size, 29.97, 15);
+  assert.equal(options[options.indexOf('-g') + 1], '6');
+  assert.equal(options[options.indexOf('-b:v') + 1], '2762k');
+  assert.deepEqual(options.slice(-4), ['-bf', '0', '-refs', '1']);
+  for (const other of [proxyVideoOptions('h264_qsv', size, 30, 15),
+    proxyVideoOptions('h264_nvenc', { w: 1920, h: 1080 }, 30, 15)]) {
+    assert.equal(other[other.indexOf('-g') + 1], '15');
+    assert.ok(!other.includes('-bf'));
+  }
+});
+
+test('CUDA rotates reduced NV12 surfaces once and declines ambiguous display transforms', () => {
+  const stream = { width: 3840, height: 2160, sample_aspect_ratio: '1:1', pix_fmt: 'yuv420p10le' };
+  const portrait = { w: 720, h: 1280 }, landscape = { w: 1280, h: 720 };
+  const matrix = (rotation, a, b, d, e) => ({ side_data_type: 'Display Matrix', rotation,
+    displaymatrix: `00: ${a} ${b} 0\n01: ${d} ${e} 0\n02: 0 0 1073741824` });
+  const graph = (m, size = portrait, props = {}) =>
+    cudaProxyGraph({ ...stream, side_data_list: [m], ...props }, size);
+  const left = matrix(90, 0, -65536, 65536, 0);
+  const right = matrix(-90, 0, 65536, -65536, 0);
+  const half = matrix(180, -65536, 0, 0, -65536);
+  const scale = 'scale_cuda=1280:720:format=nv12';
+  assert.deepEqual(cudaProxyGraph(stream, landscape), { input: ['-hwaccel_output_format', 'cuda'], filter: scale });
+  assert.deepEqual(graph(left), {
+    input: ['-hwaccel_output_format', 'cuda', '-noautorotate', '-display_rotation:v:0', '0'],
+    filter: scale + ',transpose_cuda=cclock',
+  });
+  assert.equal(graph(right).filter, scale + ',transpose_cuda=clock');
+  assert.equal(graph(half, landscape).filter, scale + ',transpose_cuda=clock,transpose_cuda=clock');
+  for (const m of [matrix(0, -65536, 0, 0, 65536), { ...right, rotation: 45 }, { ...left, displaymatrix: '' }])
+    assert.equal(graph(m), null);
+  for (const props of [{ tags: { rotate: 90 } }, { sample_aspect_ratio: '2:1' }, { pix_fmt: 'yuv422p10le' }])
+    assert.equal(graph(right, portrait, props), null);
+});
+
+// Keep children open until the test closes them. On Windows the old ffmpeg
+// process still owns its output after the cancellation signal was sent.
+function proxyFixture() {
+  const control = { mode: 'on', room: true };
+  const { jobs, drain } = proxyQueue(() => control.mode, () => control.room);
+  const runs = [];
+  const add = (name, opts = {}) => {
+    const job = {
+      state: 'waiting', source: { file: name, dev: 1, cache: 'D:/cache', timeline: true }, ...opts,
+      make: (signal, run) => new Promise((resolve, reject) => runs.push({ name, signal, ...run, resolve, reject })),
+    };
+    jobs.set(name, job);
+    return job;
+  };
+  return { add, drain, control, runs };
+}
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test('only two eligible CUDA proxies of equal priority can overlap and the budget is checked again for each refill', async () => {
+  const { add, drain, control, runs } = proxyFixture();
+  const a = add('a'), b = add('b'), c = add('c');
+  const d = add('bin'); d.source.timeline = false;
+  drain();
+  drain();
+  assert.equal(runs.length, 1, 'the first file has not started a CUDA child');
+  control.room = false;
+  runs[0].cuda(true);
+  assert.equal(runs.length, 1, 'no headroom or unsuitable storage');
+  control.room = true;
+  drain();
+  runs[1].cuda(true);
+  assert.deepEqual(runs.map(r => [r.name, r.extra]), [['a', false], ['b', true]]);
+  control.room = false;
+  runs[0].resolve(); await nextTurn();
+  assert.equal(a.state, 'ready');
+  assert.equal(c.state, 'waiting');
+  control.room = true;
+  drain();
+  runs[2].cuda(true);
+  assert.equal(c.state, 'making');
+  runs[1].resolve(); await nextTurn();
+  assert.equal(b.state, 'ready');
+  assert.equal(d.state, 'waiting', 'a bin-only video cannot jump ahead of a timeline clip');
+  runs[2].resolve(); await nextTurn();
+  assert.equal(runs[3].extra, false);
+  runs[3].resolve(); await nextTurn();
+  assert.equal(d.state, 'ready');
+});
+
+test('a rejected second session retries alone without disturbing the first or looping on failed media', async () => {
+  const { add, drain, runs } = proxyFixture();
+  const a = add('a'), b = add('b');
+  drain();
+  runs[0].cuda(true);
+  runs[1].reject(new Error('NVENC session busy')); await nextTurn();
+  drain();
+  assert.equal(runs.length, 2);
+  assert.equal(b.state, 'waiting');
+  assert.equal(runs[0].signal.aborted, false);
+  runs[0].resolve(); await nextTurn();
+  assert.equal(a.state, 'ready');
+  assert.equal(runs[2].extra, false);
+  runs[2].reject(new Error('bad frame\nConversion failed!')); await nextTurn();
+  drain();
+  assert.equal(b.state, 'failed');
+  assert.equal(b.reason, 'bad frame');
+  assert.equal(runs.length, 3);
+});
+
+test('playback and export keep one write, then a mandatory compatibility copy preempts both optional sessions', async () => {
+  const { add, drain, control, runs } = proxyFixture();
+  const a = add('a'), b = add('b');
+  drain(); runs[0].cuda(true);
+  control.mode = 'held';
+  drain();
+  assert.deepEqual(runs.map(r => r.signal.aborted), [false, true]);
+  runs[1].reject(Error('stopped')); await nextTurn();
+  assert.equal(b.state, 'waiting');
+  control.mode = 'on'; drain();
+  assert.equal(runs[2].name, 'b');
+  const required = add('phone', { needed: true });
+  drain();
+  assert.equal(runs[0].signal.aborted, true);
+  assert.equal(runs[2].signal.aborted, true);
+  runs[0].reject(Error('stopped')); await nextTurn();
+  assert.equal(required.state, 'waiting', 'the other child still owns its part');
+  runs[2].reject(Error('stopped')); await nextTurn();
+  assert.equal(runs[3].name, 'phone');
+  control.mode = 'off'; drain();
+  assert.equal(runs[3].signal.aborted, false);
+  runs[3].resolve(); await nextTurn();
+  assert.deepEqual([a.state, b.state, required.state], ['waiting', 'waiting', 'ready']);
+  control.mode = 'on'; drain(); runs[4].cuda(true);
+  control.mode = 'off'; drain();
+  assert.deepEqual(runs.slice(4).map(r => r.signal.aborted), [true, true]);
+  for (const run of runs.slice(4)) run.reject(Error('stopped'));
+  await nextTurn();
+  assert.deepEqual([a.state, b.state], ['waiting', 'waiting']);
+});
 
 test('heavy footage: past 1080p, or not 8-bit H.264, VP8/9 or AV1', () => {
   assert.equal(heavy({ width: 1920, height: 1080, codec: 'h264', pixfmt: 'yuv420p' }), false);

@@ -15,6 +15,7 @@
  * (`sources`), and does each change through a callback; the listing it passes next shows the result.
  */
 import React from 'react';
+import { frameQueue } from '@/lib/frame-queue';
 import { flushSync } from 'react-dom';
 import resourceStyles from './ProjectsView.module.css';
 import { mediaImportError, mediaImportMenu, mediaPickerTitle, type ImportMode } from './media-import-menu';
@@ -1008,11 +1009,14 @@ export function MediaPool({
     let pointer = { x: e.clientX, y: e.clientY };
     let live = false;
     let hits: string[] = before;
-    const tiles = () => [...grid.querySelectorAll<HTMLElement>('[data-media-key]')].map((el) => {
-      const r = el.getBoundingClientRect();
-      const o = at(r.left, r.top);
-      return { key: el.dataset.mediaKey!, box: { left: o.x, top: o.y, right: o.x + r.width, bottom: o.y + r.height } };
-    });
+    const tiles = () => {
+      const origin = at(0, 0);
+      return [...grid.querySelectorAll<HTMLElement>('[data-media-key]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { key: el.dataset.mediaKey!, box: { left: origin.x + r.left, top: origin.y + r.top,
+          right: origin.x + r.right, bottom: origin.y + r.bottom } };
+      });
+    };
     const update = () => {
       const now = at(pointer.x, pointer.y);
       if (!live && Math.hypot(now.x - start.x, now.y - start.y) < 4) return;
@@ -1022,18 +1026,26 @@ export function MediaPool({
       hits = boxPick(before, boxHits(tiles(), box), add);
       setPicked(hits);
     };
-    let frame = 0;
+    let dirty = false;
     const tick = () => {
       const r = grid.getBoundingClientRect();
       const dy = pointer.y < r.top + 24 ? -Math.min(20, Math.ceil((r.top + 24 - pointer.y) / 3))
         : pointer.y > r.bottom - 24 ? Math.min(20, Math.ceil((pointer.y - r.bottom + 24) / 3)) : 0;
-      if (live && dy) { grid.scrollTop += dy; update(); }
-      frame = requestAnimationFrame(tick);
+      const previous = grid.scrollTop;
+      if (live && dy) grid.scrollTop += dy;
+      const scrolled = previous !== grid.scrollTop;
+      if (dirty || scrolled) update();
+      if (live && dy && (dirty || scrolled)) frameQueue.put(tick, 'input', tick);
+      dirty = false;
     };
-    frame = requestAnimationFrame(tick);
-    const move = (ev: PointerEvent) => { pointer = { x: ev.clientX, y: ev.clientY }; update(); };
+    const move = (ev: PointerEvent) => {
+      pointer = { x: ev.clientX, y: ev.clientY };
+      dirty = true;
+      frameQueue.put(tick, 'input', tick);
+    };
     const end = () => {
-      cancelAnimationFrame(frame);
+      frameQueue.cancel(tick);
+      if (dirty) update();
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);

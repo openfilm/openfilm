@@ -87,6 +87,41 @@ test('a video the timeline could not play is told to the editor, those from befo
   assert.deepEqual(page.said.filter((m) => m.type === 'undecoded').map((m) => m.src), ['media/a.mov', 'media/b.mp4']);
 });
 
+test('only waiting scrubs can pre-open the new cut, the committed seek still interrupts', async () => {
+  const page = filmPage();
+  await page.settle();
+  const ahead = [];
+  page.window.__filmEditor.prepareScrub = t => ahead.push(t);
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 5, seq: 2, scrub: true });
+  page.send({ type: 'seek', t: 7, seq: 3, scrub: true });
+  await page.settle();
+  assert.deepEqual(ahead, [5,7]);
+  assert.deepEqual(page.drawn.map(d => d.t), [2]);
+  page.send({ type: 'seek', t: 9, seq: 4 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [2,9]);
+  assert.deepEqual(ahead, [5,7]);
+  for (const d of page.drawn) d.done();
+});
+
+test('a native seek spanning the scrub timeout keeps only the latest pending position', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.window.__filmEditor.seekingNative = () => true;
+  for (const t of [2, 4, 6]) {
+    page.send({ type: 'seek', t, seq: t, scrub: true });
+    await page.settle();
+  }
+  await new Promise(done => setTimeout(done, 155));
+  assert.deepEqual(page.drawn.map(d => d.t), [2]);
+  page.drawn[0].done();
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [2,6]);
+  page.drawn[1].done();
+});
+
 test('scrubbing through cold pages draws each moment at once without loading them, until the final position is chosen', async () => {
   const page = filmPage();
   await page.settle();

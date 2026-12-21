@@ -1,0 +1,482 @@
+{
+  "stage": [
+    2160,
+    3840
+  ],
+  "tracks": 6,
+  "seconds": 34.516,
+  "fps": 30,
+  "sourceClips": 15,
+  "previewProxy": [
+    720,
+    1280
+  ],
+  "render": [
+    {
+      "id": "b1",
+      "mode": "after",
+      "ms": 27467,
+      "frames": 1035,
+      "encoder": "h264_nvenc",
+      "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+      "overlappingStarts": 6,
+      "deviceMiBPeak": 3608
+    },
+    {
+      "id": "a1",
+      "mode": "before",
+      "ms": 32027,
+      "frames": 1035,
+      "encoder": "h264_nvenc",
+      "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+      "overlappingStarts": 0,
+      "deviceMiBPeak": 2342
+    },
+    {
+      "id": "a2",
+      "mode": "before",
+      "ms": 32067,
+      "frames": 1035,
+      "encoder": "h264_nvenc",
+      "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+      "overlappingStarts": 0,
+      "deviceMiBPeak": 2328
+    },
+    {
+      "id": "b2",
+      "mode": "after",
+      "ms": 24974,
+      "frames": 1035,
+      "encoder": "h264_nvenc",
+      "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+      "overlappingStarts": 11,
+      "deviceMiBPeak": 4501
+    },
+    {
+      "id": "a3",
+      "mode": "before",
+      "ms": 31920,
+      "frames": 1035,
+      "encoder": "h264_nvenc",
+      "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+      "overlappingStarts": 0,
+      "deviceMiBPeak": 2614
+    },
+    {
+      "id": "b3",
+      "mode": "after",
+      "ms": 27382,
+      "frames": 1035,
+      "encoder": "h264_nvenc",
+      "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+      "overlappingStarts": 7,
+      "deviceMiBPeak": 3460
+    }
+  ],
+  "preview": {
+    "before": {
+      "meanClipSSIM": 0.9861204,
+      "runs": [
+        {
+          "proxyReadyMs": 15505,
+          "proxyBytes": 24508161,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 11.76,
+              "p50": 4.1,
+              "p95": 28.6,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 1.302,
+              "p50": 0.5,
+              "p95": 4.2,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 2.732,
+              "p50": 2.6,
+              "p95": 6.1,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 668
+          }
+        },
+        {
+          "proxyReadyMs": 20,
+          "proxyBytes": 24508161,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 11.773,
+              "p50": 3.8,
+              "p95": 29.8,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 1.258,
+              "p50": 0.4,
+              "p95": 4,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 2.698,
+              "p50": 2.7,
+              "p95": 5.3,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 602,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 655
+          }
+        },
+        {
+          "proxyReadyMs": 20,
+          "proxyBytes": 24508161,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 11.844,
+              "p50": 4.3,
+              "p95": 30.5,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 1.313,
+              "p50": 0.4,
+              "p95": 4.3,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 2.768,
+              "p50": 2.4,
+              "p95": 5.7,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 671
+          }
+        }
+      ]
+    },
+    "higherBitrateTrial": {
+      "meanClipSSIM": 0.98555847,
+      "runs": [
+        {
+          "proxyReadyMs": 15077,
+          "proxyBytes": 33618384,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 11.14,
+              "p50": 2.8,
+              "p95": 28.7,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.83,
+              "p50": 0.4,
+              "p95": 2.2,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.784,
+              "p50": 1.5,
+              "p95": 3.8,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 548
+          }
+        },
+        {
+          "proxyReadyMs": 19,
+          "proxyBytes": 33618384,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 11.006,
+              "p50": 2.3,
+              "p95": 35.1,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.821,
+              "p50": 0.4,
+              "p95": 2.2,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.772,
+              "p50": 1.4,
+              "p95": 3.9,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 544
+          }
+        },
+        {
+          "proxyReadyMs": 20,
+          "proxyBytes": 33618384,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 10.701,
+              "p50": 2.3,
+              "p95": 31.4,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.821,
+              "p50": 0.4,
+              "p95": 2.2,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.754,
+              "p50": 1.4,
+              "p95": 3.8,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 536
+          }
+        }
+      ]
+    },
+    "after": {
+      "meanClipSSIM": 0.98381887,
+      "runs": [
+        {
+          "proxyReadyMs": 15089,
+          "proxyBytes": 26992027,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 11.214,
+              "p50": 2.5,
+              "p95": 27,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.801,
+              "p50": 0.4,
+              "p95": 2,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.617,
+              "p50": 1.5,
+              "p95": 3.5,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 542
+          }
+        },
+        {
+          "proxyReadyMs": 20,
+          "proxyBytes": 26992027,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 10.863,
+              "p50": 2.4,
+              "p95": 29.9,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.808,
+              "p50": 0.5,
+              "p95": 2.1,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.721,
+              "p50": 1.5,
+              "p95": 4.3,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 542
+          }
+        },
+        {
+          "proxyReadyMs": 20,
+          "proxyBytes": 26992027,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 10.17,
+              "p50": 2.3,
+              "p95": 30.6,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.799,
+              "p50": 0.4,
+              "p95": 2,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.713,
+              "p50": 1.5,
+              "p95": 3.8,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 550
+          }
+        }
+      ]
+    },
+    "finalCheck": {
+      "meanClipSSIM": 0.98381887,
+      "runs": [
+        {
+          "proxyReadyMs": 14587,
+          "proxyBytes": 26992027,
+          "timingsMs": [
+            {
+              "name": "jumps",
+              "n": 80,
+              "mean": 10.439,
+              "p50": 2.3,
+              "p95": 31.9,
+              "missing": 0
+            },
+            {
+              "name": "scrub",
+              "n": 240,
+              "mean": 0.808,
+              "p50": 0.4,
+              "p95": 2.1,
+              "missing": 0
+            },
+            {
+              "name": "shuttle",
+              "n": 90,
+              "mean": 1.729,
+              "p50": 1.5,
+              "p95": 4.5,
+              "missing": 0
+            }
+          ],
+          "tenSeconds": {
+            "calls": 601,
+            "late": 0,
+            "dropped": 0,
+            "videoFrames": 544
+          }
+        }
+      ]
+    }
+  },
+  "browser": {
+    "tabs": 12,
+    "idleWindowSeconds": 2,
+    "updates": 100,
+    "rounds": 7,
+    "before": {
+      "scans": 30,
+      "medianMs": 13.6,
+      "focusKept": false
+    },
+    "after": {
+      "scans": 5,
+      "medianMs": 1.2,
+      "focusKept": true
+    }
+  },
+  "waveform": {
+    "peakCount": 1381,
+    "samples": 15,
+    "medianMs": {
+      "scalar": 0.5829,
+      "simd": 0.0455
+    }
+  }
+}

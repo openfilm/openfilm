@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alike, apart, footageOf, layersOf, repeatedPlans, straight, straightGraph, straightPlan, straightRuns } from './direct.mjs';
+import { alike, apart, footageOf, layersOf, repeatedPlans, settle, straight, straightGraph, straightPlan, straightRuns, straightStarts } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage } from './host.mjs';
 import { exactRate } from './rate.mjs';
@@ -106,6 +106,38 @@ test('captions over the footage: the cues on are one picture for as long as they
   assert.equal(straightPlan(film([video('a', 0, 0, 3)], { captions: { tracks: [{ track: 1, cues }], still: true } }), 0, 90, 30, 3), null);
 });
 
+test('direct boundaries use the exact playback clock for overlapping tracks, fractional cuts and the clamped last frame', () => {
+  const fps = 30000 / 1001;
+  const at = n => n / fps;
+  const duration = at(61) + 0.00005;
+  const after = at(30) + Number.EPSILON;
+  const cut = film([video('a', 2, 0, after), video('b', 2, at(30), at(60), { from: 8, speed: 2 }),
+    video('c', 2, at(60), duration)], { captions: { still: true, tracks: [
+    { track: 0, cues: [{ start: at(15), end: at(60) }, { start: after, end: at(45) }, { start: at(61), end: duration }] },
+    { track: 1, cues: [{ start: at(30), end: at(45) }, { start: duration - 1e-4, end: duration }] },
+  ] } });
+  const args = [cut, 5, 62, fps, duration];
+  assert.ok(at(15) * fps > 15);
+  assert.deepEqual(straightStarts(...args), [5, 15, 30, 31, 45, 60, 61]);
+  assert.deepEqual(straightStarts(cut, 5, 5, fps, duration), []);
+  const plan = straightPlan(...args);
+  assert.deepEqual(plan.segments.map(s => [s.file, s.frames, s.want]), [
+    ['/f/a.mp4', 25, at(5)], ['/f/b.mp4', 30, 8], ['/f/c.mp4', 2, 0],
+  ]);
+  assert.deepEqual(plan.overlays, [
+    { key: '0:0', runs: [[10, 25], [40, 55]], at: 15 },
+    { key: '0:0 1:0', runs: [[25, 26]], at: 30 },
+    { key: '0:0,1 1:0', runs: [[26, 40]], at: 31 },
+    { key: '1:1', runs: [[56, 57]], at: 61 },
+  ]);
+  cut.captions.still = false;
+  assert.equal(straightPlan(...args), null);
+  assert.deepEqual(straightRuns(...args, { grid: 1, least: 1 }), [
+    { a: 5, b: 15, straight: true }, { a: 15, b: 60, straight: false },
+    { a: 60, b: 61, straight: true }, { a: 61, b: 62, straight: false },
+  ]);
+});
+
 test('Studio caption motion prevents direct reuse only while cues are visible', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-direct-caption-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -149,6 +181,43 @@ function numbers(file) {
   return [...out.matchAll(/YAVG=([\d.]+)/g)].map((m) => Math.round((Number(m[1]) - 16) / 2));
 }
 const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' };
+
+test('direct calibration seeks within the export and reads the corresponding frames in a short graded copy', ffmpeg, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-direct-grade-window-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'grade-79-85.mp4');
+  const stage = { w: 320, h: 180 };
+  numbered(file, 12, 72, '320x180');
+  const cut = film([video('before', 0, 0, 10), video('graded', 0, 10, 100, {
+    file, own: stage, from: 10 - 79, footage: { ...FOOTAGE, srgb: true },
+  })], { stage });
+  const selected = { first: 80 * 12, last: 84 * 12 };
+  const seeks = [];
+  const page = {
+    async seek(time) { seeks.push(time); },
+    async capture() {
+      return execFileSync('ffmpeg', ['-v', 'error', '-ss', String(seeks.at(-1) - 79), '-i', file,
+        '-frames:v', '1', '-vf', 'scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int,format=rgb24',
+        '-f', 'image2pipe', '-c:v', 'png', '-']);
+    },
+  };
+  await settle(page, cut, exactRate(12), 100, selected);
+  assert.deepEqual(seeks, [81, 81, 83]);
+  assert.equal(cut.layers[1].footage?.tone, 'none');
+  const plan = straightPlan(cut, selected.first, selected.last, 12, 100);
+  assert.deepEqual(plan.segments.map(s => [s.file, s.want, s.frames]), [[file, 1, 48]]);
+  assert.equal(cut.layers[0].footage, null);
+});
+
+test('a one-frame NTSC selection only calibrates its active clip and cannot admit an unverified picture', async () => {
+  const rate = exactRate(29.97), start = 15 / rate.fps;
+  const cut = film([video('before', 0, 0, start), video('clip', 0, start, 2), video('later', 0, 2, 3)]);
+  const seeks = [];
+  const page = { async seek(t) { seeks.push(t); }, async capture() { throw new Error('unavailable'); } };
+  await settle(page, cut, rate, 3, { first: 15, last: 16 });
+  assert.deepEqual(seeks, [start]);
+  assert.equal(straightPlan(cut, 15, 16, rate.fps, 3), null);
+});
 
 test('Windows reads the active NTSC packet across an integer-rate delivery, a split and a speed change', {
   skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 60_000,
@@ -313,15 +382,21 @@ test('composed footage skips direct checks and its fallback reads the frozen edi
     const options = { workers: 1, fps: 12, silent: true, fine: true, format: { ...LOSSLESS, tag: [] }, onProgress() {} };
 
     const open = FilmPage.open;
-    let captures;
+    let captures, seeks;
     t.mock.method(FilmPage, 'open', async (...args) => {
       const page = await open(...args);
       captures = t.mock.method(page, 'capture').mock;
+      seeks = t.mock.method(page, 'seek').mock;
       return page;
     }, { times: 1 });
     const made = await render([dir], { ...options, out: join(dir, 'composed.mp4') });
     if (process.platform === 'darwin') assert.equal(made.composed, 24, made.lines.join('\n'));
-    if (made.composed) assert.equal(captures.callCount(), 0, 'no direct color comparisons in the metadata page');
+    if (made.composed) {
+      // Windows gives the metadata tab to composeChecked. This fresh color cache needs the
+      // compositor's warm-up and quarter-point sample, with no extra direct comparisons.
+      if (process.platform === 'win32') assert.deepEqual(seeks.calls.map(call => call.arguments[0]), [5 / 12, 6 / 12]);
+      assert.equal(captures.callCount(), process.platform === 'win32' ? 2 : 0);
+    }
 
     /* A regular file in place of the cache directory prevents the compositor from saving any LUT. */
     process.env.OPENFILM_SHARED_HOME = join(dir, 'unwritable');

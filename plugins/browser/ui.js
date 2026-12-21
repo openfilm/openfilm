@@ -7,7 +7,8 @@
 // behind it: while anything covers the room, the web page steps aside (`place(null)`) and comes back after.
 
 const WORDS = {
-  en: { driving: '{agent} is using this tab', takeOver: 'Take Over', held: 'You took over this tab: agents leave it to you', handBack: 'Hand Back',
+  en: { openWith: 'Open in another browser', signedIn: 'Use a browser you’re signed into', account: 'Open Google Account',
+    driving: '{agent} is using this tab', takeOver: 'Take Over', held: 'You took over this tab: agents leave it to you', handBack: 'Hand Back',
     field: 'Search or enter an address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop', newTab: 'New tab', close: 'Close tab', untitled: 'New Tab',
     secure: 'The connection is private', insecure: 'Not secure: others on the network can read this page', local: 'On this computer or its network',
     start: 'Go anywhere on the web', startHint: 'Sites are kept apart from your projects and from this computer.',
@@ -16,7 +17,8 @@ const WORDS = {
     unreachable: 'Can’t reach {host}', blocked: 'This page was not allowed to load', crashed: 'This page stopped', again: 'Try Again',
     done: 'Downloaded', failed: 'Not downloaded', showFile: 'Show', desktop: 'The browser comes with the OpenFilm desktop app.',
     bookmark: 'Bookmark this page', unbookmark: 'Remove bookmark', noMarks: 'Pages you bookmark show here: the ☆ at the end of the address field bookmarks one.', remove: 'Remove' },
-  'zh-CN': { driving: '{agent} 正在使用这个标签页', takeOver: '接管', held: '你接管了这个标签页：智能体不会再操作它', handBack: '交还',
+  'zh-CN': { openWith: '用其他浏览器打开', signedIn: '使用浏览器中已登录的账号', account: '打开 Google 账号',
+    driving: '{agent} 正在使用这个标签页', takeOver: '接管', held: '你接管了这个标签页：智能体不会再操作它', handBack: '交还',
     field: '搜索或输入网址', back: '后退', forward: '前进', reload: '重新加载', stop: '停止', newTab: '新标签页', close: '关闭标签页', untitled: '新标签页',
     secure: '连接是私密的', insecure: '不安全：同一网络上的人能看到这个页面', local: '这台电脑或它所在的网络',
     start: '去网上任何地方', startHint: '网站与你的项目、这台电脑是隔开的。',
@@ -25,7 +27,8 @@ const WORDS = {
     unreachable: '无法访问 {host}', blocked: '这个页面不被允许加载', crashed: '这个页面停止了', again: '重试',
     done: '已下载', failed: '未下载', showFile: '显示', desktop: '浏览器随 OpenFilm 桌面应用提供。',
     bookmark: '收藏此网页', unbookmark: '取消收藏', noMarks: '收藏的网页会显示在这里：点地址栏末尾的 ☆ 收藏。', remove: '移除' },
-  ja: { driving: '{agent} がこのタブを使っています', takeOver: '引き継ぐ', held: 'このタブを引き継ぎました：エージェントは操作しません', handBack: '返す',
+  ja: { openWith: '別のブラウザで開く', signedIn: 'ログイン済みのブラウザを使う', account: 'Google アカウントを開く',
+    driving: '{agent} がこのタブを使っています', takeOver: '引き継ぐ', held: 'このタブを引き継ぎました：エージェントは操作しません', handBack: '返す',
     field: '検索またはアドレスを入力', back: '戻る', forward: '進む', reload: '再読み込み', stop: '中止', newTab: '新しいタブ', close: 'タブを閉じる', untitled: '新しいタブ',
     secure: '接続は保護されています', insecure: '保護されていません：同じネットワークの人がこのページを読めます', local: 'このコンピュータまたはそのネットワーク',
     start: 'ウェブのどこへでも', startHint: 'サイトはプロジェクトやこのコンピュータから切り離されています。',
@@ -34,7 +37,8 @@ const WORDS = {
     unreachable: '{host} に接続できません', blocked: 'このページは読み込めませんでした', crashed: 'このページは停止しました', again: '再試行',
     done: 'ダウンロード済み', failed: 'ダウンロードできませんでした', showFile: '表示', desktop: 'ブラウザは OpenFilm デスクトップアプリに付属します。',
     bookmark: 'このページをブックマーク', unbookmark: 'ブックマークを削除', noMarks: 'ブックマークしたページがここに表示されます。アドレス欄の末尾の ☆ でブックマークできます。', remove: '削除' },
-  ko: { driving: '{agent}이(가) 이 탭을 사용하고 있습니다', takeOver: '넘겨받기', held: '이 탭을 넘겨받았습니다: 에이전트는 손대지 않습니다', handBack: '돌려주기',
+  ko: { openWith: '다른 브라우저에서 열기', signedIn: '로그인한 브라우저 사용', account: 'Google 계정 열기',
+    driving: '{agent}이(가) 이 탭을 사용하고 있습니다', takeOver: '넘겨받기', held: '이 탭을 넘겨받았습니다: 에이전트는 손대지 않습니다', handBack: '돌려주기',
     field: '검색하거나 주소 입력', back: '뒤로', forward: '앞으로', reload: '새로 고침', stop: '중지', newTab: '새 탭', close: '탭 닫기', untitled: '새 탭',
     secure: '연결이 비공개입니다', insecure: '안전하지 않음: 같은 네트워크의 다른 사람이 이 페이지를 읽을 수 있습니다', local: '이 컴퓨터 또는 그 네트워크',
     start: '웹 어디로든', startHint: '사이트는 프로젝트와 이 컴퓨터에서 분리되어 있습니다.',
@@ -43,7 +47,8 @@ const WORDS = {
     unreachable: '{host}에 연결할 수 없습니다', blocked: '이 페이지는 불러올 수 없습니다', crashed: '이 페이지가 멈췄습니다', again: '다시 시도',
     done: '다운로드됨', failed: '다운로드되지 않음', showFile: '보기', desktop: '브라우저는 OpenFilm 데스크톱 앱에 포함되어 있습니다.',
     bookmark: '이 페이지 북마크', unbookmark: '북마크 삭제', noMarks: '북마크한 페이지가 여기에 표시됩니다. 주소창 끝의 ☆로 북마크하세요.', remove: '삭제' },
-  es: { driving: '{agent} está usando esta pestaña', takeOver: 'Tomar el control', held: 'Tomaste el control de esta pestaña: los agentes la dejan para ti', handBack: 'Devolver',
+  es: { openWith: 'Abrir en otro navegador', signedIn: 'Usar un navegador con sesión iniciada', account: 'Abrir cuenta de Google',
+    driving: '{agent} está usando esta pestaña', takeOver: 'Tomar el control', held: 'Tomaste el control de esta pestaña: los agentes la dejan para ti', handBack: 'Devolver',
     field: 'Busca o escribe una dirección', back: 'Atrás', forward: 'Adelante', reload: 'Recargar', stop: 'Detener', newTab: 'Pestaña nueva', close: 'Cerrar pestaña', untitled: 'Pestaña nueva',
     secure: 'La conexión es privada', insecure: 'No es segura: otros en la red pueden leer esta página', local: 'En este ordenador o su red',
     start: 'Ve a cualquier lugar de la web', startHint: 'Los sitios se mantienen aparte de tus proyectos y de este ordenador.',
@@ -55,6 +60,7 @@ const WORDS = {
 };
 
 const ICONS = {
+  external: '<path d="M14 4h6v6M20 4 10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   forward: '<path d="m9 18 6-6-6-6"/>',
   reload: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
@@ -107,6 +113,11 @@ button:focus-visible { outline: 1.5px solid var(--accent, #0a84ff); }
 @keyframes pulse { 50% { opacity: .25; } }
 .bar { display: flex; align-items: center; gap: 2px; padding: 6px; background: var(--front); border-bottom: 1px solid var(--border, rgba(128,128,128,.25)); }
 .bar > button { width: 26px; height: 26px; flex: none; }
+.bar > button[hidden] { display: none; }
+.bar > .profile.account { display: flex; width: auto; padding: 0 7px; gap: 5px; color: var(--accent); }
+.profile-links { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 14px 0 20px; }
+.profile-links span { color: var(--text-dim); }
+.profile-links button { display: inline-flex; gap: 5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); }
 form { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 4px; padding: 0 9px; border-radius: 13px; background: var(--bg-field, rgba(128,128,128,.16)); box-shadow: inset 0 0 0 1px transparent; }
 form:focus-within { background: var(--bg-panel, #1e1e1e); box-shadow: inset 0 0 0 1.5px var(--accent, #0a84ff); }
 form .state { display: grid; place-items: center; flex: none; color: var(--text-faint, #888); }
@@ -181,6 +192,15 @@ const fillsSquare = (img) => {
 /** each icon (its data: address) and whether it fills its square: read once, as the page is drawn again often */
 const fills = new Map();
 
+/* Avoid replacing the focused tab, bookmark images and other unchanged
+   controls on every download progress or title event. */
+const markup = new WeakMap();
+function paint(node, html) {
+  if (markup.get(node) === html) return;
+  node.innerHTML = html;
+  markup.set(node, html);
+}
+
 /** A bookmark's name on its tile: its title's first part (the site's name, before " | ", " - " or ": "), else its host. */
 const shortName = (mark) => {
   const first = String(mark.title ?? '').split(/\s+[|\-–—·]\s+|:\s+/)[0].trim();
@@ -218,11 +238,12 @@ export default class OpenFilmBrowser extends HTMLElement {
       <button data-do="back" title="${escape(w.back)}" aria-label="${escape(w.back)}">${icon('back', 17)}</button>
       <button data-do="forward" title="${escape(w.forward)}" aria-label="${escape(w.forward)}">${icon('forward', 17)}</button>
       <button data-do="reload"></button>
-      <form><span class="state"></span><input type="text" inputmode="url" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${escape(w.field)}" aria-label="${escape(w.field)}"><button type="button" class="star" data-do="bookmark" hidden></button></form>`;
+      <form><span class="state"></span><input type="text" inputmode="url" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${escape(w.field)}" aria-label="${escape(w.field)}"><button type="button" class="star" data-do="bookmark" hidden></button></form>
+      <button class="profile" data-do="open-with" data-site="page" hidden></button>`;
     this.field = root.querySelector('input');
     root.addEventListener('click', this.onClick);
     /* a bookmark's tile goes there with Enter too */
-    root.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target?.dataset?.do === 'visit') event.target.click(); });
+    root.addEventListener('keydown', this.onMarkKey);
     root.querySelector('form').addEventListener('submit', this.onSubmit);
     this.field.addEventListener('keydown', this.onFieldKey);
     this.field.addEventListener('focus', () => this.field.select());
@@ -231,25 +252,64 @@ export default class OpenFilmBrowser extends HTMLElement {
     this.addEventListener('keydown', this.keepKeys);
     /* the app tells a page only of its own project's tabs (src/main.mjs `tell`): a timeline's page, kept in the
        project's (lib/page-front) with an id of its own, shows the project's tabs as they change too */
+    const connection = this.connection = {};
+    let received = false;
     this.stops = [
-      this.native.onState((next) => this.take(next)),
+      this.native.onState((next) => {
+        if (connection !== this.connection) return;
+        received = true;
+        this.queueState(next);
+      }),
       this.native.onFocusAddress(() => { this.field.focus(); this.field.select(); }),
     ];
-    void this.native.state().then((next) => this.take(next), () => {});
+    void this.native.state().then((next) => {
+      if (!received && connection === this.connection) this.take(next);
+    }, () => {});
     this.watching = true;
+    const room = root.querySelector('.room');
+    this.resize = new ResizeObserver(this.requestCheck);
+    this.resize.observe(room);
+    this.layers = new MutationObserver((mutations) => {
+      // Updating a timecode or progress count replaces text nodes on each frame.
+      // Only element changes can add or remove an overlapping menu or dialog.
+      if (mutations.some((m) => m.type === 'attributes'
+        || [...m.addedNodes, ...m.removedNodes].some((node) => node.nodeType === 1))) this.requestCheck();
+    });
+    this.layers.observe(document.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['hidden', 'open', 'aria-expanded', 'data-state'] });
+    window.addEventListener('scroll', this.requestCheck, true);
+    document.addEventListener('visibilitychange', this.requestCheck);
+    document.addEventListener('toggle', this.requestCheck, true);
+    document.addEventListener('transitionrun', this.requestCheck, true);
+    document.addEventListener('transitionend', this.requestCheck, true);
     this.watch();
   }
 
   disconnectedCallback() {
     this.watching = false;
+    this.connection = null;
+    cancelAnimationFrame(this.stateFrame);
+    this.pendingState = this.stateFrame = undefined;
+    this.layers?.disconnect();
+    this.resize?.disconnect();
+    cancelAnimationFrame(this.nextFrame);
+    clearTimeout(this.safety);
+    this.nextFrame = undefined;
+    window.removeEventListener('scroll', this.requestCheck, true);
+    document.removeEventListener('visibilitychange', this.requestCheck);
+    document.removeEventListener('toggle', this.requestCheck, true);
+    document.removeEventListener('transitionrun', this.requestCheck, true);
+    document.removeEventListener('transitionend', this.requestCheck, true);
     for (const stop of this.stops ?? []) stop();
     this.stops = [];
     this.shadowRoot.removeEventListener('click', this.onClick);
+    this.shadowRoot.removeEventListener('keydown', this.onMarkKey);
     this.removeEventListener('keydown', this.keepKeys);
     this.place(null);
   }
 
   keepKeys = (event) => { if (!event.metaKey && !event.ctrlKey) event.stopPropagation(); };
+  onMarkKey = (event) => { if (event.key === 'Enter' && event.target?.dataset?.do === 'visit') event.target.click(); };
 
   onClick = (event) => {
     const button = event.target.closest?.('[data-do]');
@@ -258,6 +318,7 @@ export default class OpenFilmBrowser extends HTMLElement {
     const act = button.dataset.do;
     if (act === 'new') { void this.native.open(null); this.field.value = ''; this.field.focus(); }
     else if (act === 'select') void this.native.select(id);
+    else if (act === 'open-with' && event.isTrusted) void this.native.openWith?.(id, button.dataset.site);
     else if (act === 'close') { event.stopPropagation(); void this.native.close(id); }
     else if (act === 'reload') void (this.tab?.loading ? this.native.stop(id) : this.native.reload(id));
     else if (act === 'bookmark') void this.native.bookmark?.(id, !this.tab?.bookmarked);
@@ -284,6 +345,25 @@ export default class OpenFilmBrowser extends HTMLElement {
     this.drawAddress();
   };
 
+  /** Snapshots are complete. Keep the newest progress update for the next paint.
+      Switching tabs, including the address field of a new tab, stays synchronous. */
+  queueState(next) {
+    if (!next || !Array.isArray(next.tabs)) return;
+    if (next.active !== this.shown.active || !this.shown.tabs.length) {
+      cancelAnimationFrame(this.stateFrame);
+      this.pendingState = this.stateFrame = undefined;
+      this.take(next);
+      return;
+    }
+    this.pendingState = next;
+    if (this.stateFrame !== undefined) return;
+    this.stateFrame = requestAnimationFrame(() => {
+      const snapshot = this.pendingState;
+      this.pendingState = this.stateFrame = undefined;
+      if (this.isConnected) this.take(snapshot);
+    });
+  }
+
   /** The tabs as the app tells them. */
   take(next) {
     if (!next || !Array.isArray(next.tabs)) return;
@@ -301,8 +381,48 @@ export default class OpenFilmBrowser extends HTMLElement {
     const w = this.words;
     state.dataset.state = address.state;
     state.title = { secure: w.secure, insecure: w.insecure, local: w.local }[address.state] ?? '';
-    state.innerHTML = icon(address.state in ICONS ? address.state : 'none', 13);
+    paint(state, icon(address.state in ICONS ? address.state : 'none', 13));
     if (this.shadowRoot.activeElement !== this.field) this.field.value = this.tab?.failed?.address ?? address.text;
+  }
+
+  drawTabs(strip, words) {
+    const remaining = new Map([...strip.querySelectorAll('.tab')].map((el) => [el.dataset.tab, el]));
+    let position = strip.firstElementChild;
+    for (const tab of this.shown.tabs) {
+      let el = remaining.get(tab.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tab';
+        el.setAttribute('role', 'tab');
+        el.dataset.do = 'select';
+        el.dataset.tab = tab.id;
+        el.innerHTML = `<span class="icon"></span><span class="title"></span><button data-do="close">${icon('stop', 11)}</button>`;
+        el.lastElementChild.dataset.tab = tab.id;
+      } else remaining.delete(tab.id);
+      if (position !== el) {
+        if (el.isConnected && strip.moveBefore) strip.moveBefore(el, position);
+        else strip.insertBefore(el, position);
+      }
+      position = el.nextElementSibling;
+      const active = String(tab.id === this.shown.active);
+      if (el.getAttribute('aria-selected') !== active) el.setAttribute('aria-selected', active);
+      if (el.title !== tab.address.text) el.title = tab.address.text;
+      const title = el.children[1], text = tab.title || tab.address.host || words.untitled;
+      if (title.textContent !== text) title.textContent = text;
+      const close = el.lastElementChild;
+      if (close.title !== words.close) { close.title = words.close; close.setAttribute('aria-label', words.close); }
+      paint(el.firstElementChild, tab.loading ? '<i class="spin"></i>' : typeof tab.icon === 'string' && tab.icon.startsWith('data:image/')
+        ? `<img src="${escape(tab.icon)}" alt="">` : icon('globe', 14));
+    }
+    for (const el of remaining.values()) el.remove();
+    let add = strip.querySelector('.new');
+    if (!add) {
+      add = strip.appendChild(document.createElement('button'));
+      add.className = 'new';
+      add.dataset.do = 'new';
+      add.innerHTML = icon('plus', 16);
+    }
+    if (add.title !== words.newTab) { add.title = words.newTab; add.setAttribute('aria-label', words.newTab); }
   }
 
   draw() {
@@ -311,37 +431,43 @@ export default class OpenFilmBrowser extends HTMLElement {
     const tab = this.tab;
     /* the tabs, one alone too: each closes there (a page an agent opened is the person's to close, 2026-12-04); the
        last one closed leaves the room's start, where an address typed opens another */
-    root.querySelector('.tabs').innerHTML = this.shown.tabs.map((t) => `
-      <div class="tab" role="tab" data-do="select" data-tab="${escape(t.id)}" aria-selected="${t.id === this.shown.active}" title="${escape(t.address.text)}">
-        <span class="icon">${t.loading ? '<i class="spin"></i>' : typeof t.icon === 'string' && t.icon.startsWith('data:image/') ? `<img src="${escape(t.icon)}" alt="">` : icon('globe', 14)}</span>
-        <span class="title">${escape(t.title || t.address.host || w.untitled)}</span>
-        <button data-do="close" data-tab="${escape(t.id)}" title="${escape(w.close)}" aria-label="${escape(w.close)}">${icon('stop', 11)}</button>
-      </div>`).join('') + `<button class="new" data-do="new" title="${escape(w.newTab)}" aria-label="${escape(w.newTab)}">${icon('plus', 16)}</button>`;
+    this.drawTabs(root.querySelector('.tabs'), w);
     const [back, forward, reload] = root.querySelectorAll('.bar > button');
     back.disabled = !tab?.back;
     forward.disabled = !tab?.forward;
     reload.disabled = !tab || (tab.address.state === 'none' && !tab.failed);
     reload.title = tab?.loading ? w.stop : w.reload;
     reload.setAttribute('aria-label', reload.title);
-    reload.innerHTML = icon(tab?.loading ? 'stop' : 'reload', 15);
+    paint(reload, icon(tab?.loading ? 'stop' : 'reload', 15));
+    const profile = root.querySelector('.profile');
+    const { openWith, signedIn, account } = w;
+    const google = tab?.canOpenWith && tab.address.host === 'accounts.google.com';
+    profile.hidden = !this.native.openWith || !tab?.canOpenWith;
+    profile.classList.toggle('account', !!google);
+    profile.title = google ? account : openWith;
+    profile.setAttribute('aria-label', profile.title);
+    paint(profile, (google ? escape(account) : '') + icon('external', 16));
     /* ☆ bookmarks the page shown, ★ takes it out */
     const star = root.querySelector('.star');
     star.hidden = !tab?.bookmarkable;
     star.setAttribute('aria-pressed', String(Boolean(tab?.bookmarked)));
     star.title = tab?.bookmarked ? w.unbookmark : w.bookmark;
     star.setAttribute('aria-label', star.title);
-    star.innerHTML = tab?.bookmarked ? icon('star', 15).replace('fill="none"', 'fill="currentColor"') : icon('star', 15);
+    paint(star, tab?.bookmarked ? icon('star', 15).replace('fill="none"', 'fill="currentColor"') : icon('star', 15));
     this.drawAddress();
     /* an agent drives the tab (src/browser-door.mjs), or the person took it over from one */
-    root.querySelector('.agent').innerHTML = tab?.held ? `<span>${escape(w.held)}</span><button data-do="hand-back">${escape(w.handBack)}</button>`
-      : tab?.driver ? `<i class="glow"></i><span>${escape(w.driving.replace('{agent}', tab.driver))}</span><button data-do="take-over">${escape(w.takeOver)}</button>` : '';
+    paint(root.querySelector('.agent'), tab?.held ? `<span>${escape(w.held)}</span><button data-do="hand-back">${escape(w.handBack)}</button>`
+      : tab?.driver ? `<i class="glow"></i><span>${escape(w.driving.replace('{agent}', tab.driver))}</span><button data-do="take-over">${escape(w.takeOver)}</button>` : '');
 
     /* what the room says while it holds no page: nothing opened yet, a page that did not open, one that stopped */
     const host = escape(tab?.failed ? (() => { try { return new URL(tab.failed.address).hostname; } catch { return tab.failed.address; } })() : '');
     const marks = Array.isArray(this.shown.bookmarks) ? this.shown.bookmarks : [];
     const home = !tab || (tab.address.state === 'none' && !tab.failed && !tab.loading);
     /* a new tab's page */
-    const start = `<h1>${escape(w.start)}</h1><p class="apart">${icon('apart', 14)}${escape(w.startHint)}</p>${marks.length ? `<div class="marks">${marks.map((b) => `
+    const shortcuts = home && this.native.openWith ? `<div class="profile-links"><span>${escape(signedIn)}</span>
+      <button data-do="open-with" data-site="google">Google ${icon('external', 13)}</button>
+      <button data-do="open-with" data-site="youtube">YouTube ${icon('external', 13)}</button></div>` : '';
+    const start = !home ? '' : `<h1>${escape(w.start)}</h1><p class="apart">${icon('apart', 14)}${escape(w.startHint)}</p>${shortcuts}${marks.length ? `<div class="marks">${marks.map((b) => `
         <div class="mark" role="link" tabindex="0" data-do="visit" data-url="${escape(b.url)}" title="${escape(b.title ? `${b.title}\n${b.url}` : b.url)}">
           ${typeof b.icon === 'string' && b.icon.startsWith('data:image/')
             ? `<span class="logo"${fills.get(b.icon) ? ' data-fill' : ''}><img src="${escape(b.icon)}" alt=""${fills.has(b.icon) ? '' : ' data-look'}></span>`
@@ -357,17 +483,27 @@ export default class OpenFilmBrowser extends HTMLElement {
               : tab.failed.code === -20 ? `<h2>${escape(w.blocked)}</h2><code>${escape(tab.failed.text)}</code>`
                 : `<h2>${escape(w.unreachable).replace('{host}', host)}</h2><code>${escape(tab.failed.text)}</code><button data-do="reload">${escape(w.again)}</button>`;
     const room = root.querySelector('.room');
-    room.innerHTML = home ? `<div class="home">${start}</div>` : note ? `<div class="note">${note}</div>` : '';
+    paint(room, home ? `<div class="home">${start}</div>` : note ? `<div class="note">${note}</div>` : '');
     /* an icon not seen yet: whether it fills its square, once it is loaded (till then it is not drawn) */
     for (const img of room.querySelectorAll('.mark img[data-look]')) {
-      const look = () => { const src = img.getAttribute('src'); if (!fills.has(src)) fills.set(src, fillsSquare(img)); img.parentElement.toggleAttribute('data-fill', fills.get(src)); img.removeAttribute('data-look'); };
+      if (img.dataset.look === 'pending') continue;
+      img.dataset.look = 'pending';
+      const look = () => {
+        img.removeAttribute('data-look');
+        const src = img.getAttribute('src');
+        if (!fills.has(src)) {
+          if (fills.size >= 256) fills.delete(fills.keys().next().value);
+          fills.set(src, fillsSquare(img));
+        }
+        img.parentElement?.toggleAttribute('data-fill', fills.get(src));
+      };
       if (img.complete) look(); else { img.addEventListener('load', look, { once: true }); img.addEventListener('error', look, { once: true }); }
     }
-    root.querySelector('.downloads').innerHTML = this.shown.downloads.slice(-3).map((d) => {
+    paint(root.querySelector('.downloads'), this.shown.downloads.slice(-3).map((d) => {
       const said = d.state === 'completed' ? `${escape(w.done)}${d.path ? `<button data-do="reveal" data-path="${escape(d.path)}">${escape(w.showFile)}</button>` : ''}`
         : d.state === 'progressing' ? (d.total > 0 ? `${Math.round((100 * d.received) / d.total)}%` : '…') : escape(w.failed);
       return `<span>${escape(d.name)} · ${said}</span>`;
-    }).join('');
+    }).join(''));
   }
 
   /**
@@ -384,16 +520,22 @@ export default class OpenFilmBrowser extends HTMLElement {
     void this.native?.place(bounds);
   }
 
-  /** The room followed frame by frame: where it is; and, a few times a second, whether anything lies over it. */
+  /** Events share one layout read per frame. Keep a slow check for a position
+      change without resize, e.g. a pane moved by CSS outside the workbench. */
+  requestCheck = () => {
+    if (!this.watching || this.nextFrame !== undefined) return;
+    this.nextFrame = requestAnimationFrame(this.watch);
+  };
+
   watch = () => {
+    this.nextFrame = undefined;
+    clearTimeout(this.safety);
     if (!this.watching) return;
     const room = this.shadowRoot.querySelector('.room');
     const r = room.getBoundingClientRect();
     const visible = this.isConnected && r.width >= 40 && r.height >= 40 && getComputedStyle(this).visibility !== 'hidden';
-    this.frame = ((this.frame ?? 0) + 1) % 4;
-    if (visible && (this.frame === 0 || this.isCovered === undefined)) this.isCovered = this.covered(r);
-    this.place(visible && !this.isCovered ? { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } : null);
-    requestAnimationFrame(this.watch);
+    this.place(visible && !this.covered(r) ? { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } : null);
+    this.safety = setTimeout(this.requestCheck, visible ? 400 : 900);
   };
 
   /**

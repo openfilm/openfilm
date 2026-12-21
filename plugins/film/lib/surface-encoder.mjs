@@ -61,12 +61,14 @@ function ordinaryBackground(id) {
 // Runs in Chromium. Preserve loaded iframe documents and clocks with moveBefore.
 // The host keeps a private JSHandle to this closure. No binding to Node, port,
 // pathname or filesystem capability is exposed to authored pages.
-async function mount({ config, count, keys, num, den, windows, reader }) {
+async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) {
   const { width, height } = config;
   const body = document.body;
+  const settings = d3d12 ? { ...config, bitrateMode: 'quantizer' } : config;
+  const support = await VideoEncoder.isConfigSupported(settings);
   if (window !== top || !window.__filmEditor || devicePixelRatio !== 1 || !body.moveBefore
       || !HTMLCanvasElement.prototype.requestPaint || !CanvasRenderingContext2D.prototype.drawElementImage
-      || !Uint8Array.prototype.toBase64 || !(await VideoEncoder.isConfigSupported(config)).supported)
+      || !Uint8Array.prototype.toBase64 || !support.supported || (d3d12 && support.config?.bitrateMode !== 'quantizer'))
     throw Error('surface API unavailable');
   const stage = getComputedStyle(body);
   if (body.clientWidth !== width || body.clientHeight !== height || stage.perspective !== 'none'
@@ -92,8 +94,18 @@ async function mount({ config, count, keys, num, den, windows, reader }) {
   let failure, sent = 0, received = 0, bytes = 0;
   const packets = [];
   const encoder = new VideoEncoder({
-    output(packet) {
+    output(packet, metadata) {
       if (failure) return;
+      // D3D12 may omit the SPS colour fields. Only supply our normal SDR
+      // canvas delivery tags for a confirmed limited-range Rec.709 matrix.
+      if (d3d12 && (!received || metadata?.decoderConfig)) {
+        const color = metadata?.decoderConfig?.colorSpace;
+        if (color?.fullRange !== false || color.matrix !== 'bt709' || color.primaries !== 'bt709'
+            || !['bt709', 'iec61966-2-1'].includes(color.transfer)) {
+          failure = 'unexpected surface colour';
+          return;
+        }
+      }
       if (received >= sent || packet.timestamp !== tick(received) || (key.has(received) && packet.type !== 'key')
           || !packet.byteLength || bytes + packet.byteLength > 16 * 1024 * 1024) {
         failure = 'unexpected encoded frame or queue size';
@@ -131,7 +143,7 @@ async function mount({ config, count, keys, num, den, windows, reader }) {
       c.surfaceBackground = true;
       style.setProperty('opacity', '0', 'important');
     }
-    encoder.configure(config);
+    encoder.configure(settings);
     const sections = [...body.children];
     body.append(canvas);
     for (const el of sections) root.moveBefore(el, null);
@@ -174,8 +186,14 @@ async function mount({ config, count, keys, num, den, windows, reader }) {
           }
         }
         ctx.drawElementImage(root, 0, 0);
-        const frame = new VideoFrame(canvas, { timestamp: tick(sent), duration: tick(sent + 1) - tick(sent) });
-        try { encoder.encode(frame, { keyFrame: key.has(sent++) }); } finally { frame.close(); }
+        const i = sent++;
+        const frame = new VideoFrame(canvas, { timestamp: tick(i), duration: tick(i + 1) - tick(i) });
+        const keyFrame = key.has(i);
+        // D3D12 rate control starves the initial IDR even at high bitrates.
+        // Protect the first picture and subsequent random-access points.
+        // The muxed delivery still has to fit the preset's bitrate ceiling.
+        const options = d3d12 ? { keyFrame, avc: { quantizer: i === 0 ? 6 : keyFrame ? 15 : 18 } } : { keyFrame };
+        try { encoder.encode(frame, options); } finally { frame.close(); }
         if (encoder.encodeQueueSize >= 5) await encoder.flush();
         if (sent - received > 32 || failure) throw Error(failure || 'encoder fell behind');
         if (bytes < 256 * 1024 && packets.length < 8) return '';
@@ -216,6 +234,7 @@ export async function encodeSurface(opts) {
     return [];
   }) : [];
   const reference = new Map();
+  const offered = windows.length;
   let videoFallbacks = 0, advanced = 0;
   for (;;) {
     let done = 0;
@@ -223,7 +242,7 @@ export async function encodeSurface(opts) {
       const result = await encodePart({ ...opts, windows, reference, progress() {
         if (++done > advanced) { advanced = done; progress(); }
       } });
-      return { ...result, videoFallbacks, videoFrames: windows.reduce((n, w) => n + w.last - w.first, 0),
+      return { ...result, videoFallbacks: videoFallbacks || Number(offered !== windows.length), videoFrames: windows.reduce((n, w) => n + w.last - w.first, 0),
         gradedFrames: windows.reduce((n, w) => n + (w.graded ? w.last - w.first : 0), 0) };
     } catch (error) {
       signal.throwIfAborted();
@@ -237,7 +256,7 @@ export async function encodeSurface(opts) {
   }
 }
 
-async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference }) {
+async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference, d3d12 }) {
   const count = b - a;
   const checks = new Set([0, Math.floor(count / 2), count - 1, ...reference.keys()]);
   // A short cut can fall entirely between the three normal checkpoints.
@@ -256,16 +275,22 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
       await seek(a + i);
       reference.set(i, await referenceAt());
       const shot = windows.find(w => i >= w.first && i < w.last);
-      if (shot && !await wait(film.page.evaluate(ordinaryBackground, shot.id)))
-        throw Error('styled video background');
+      if (shot && !await wait(film.page.evaluate(ordinaryBackground, shot.id))) {
+        // CSS discovered only after seeking can disqualify one cut. Keep
+        // it on normal DOM presentation and retain its independent check.
+        windows.splice(windows.indexOf(shot), 1);
+      }
     }
     release = await acquireNvencSlot(format.video, signal);
     signal.throwIfAborted();
     if (windows.length) reader = await wait(film.page.evaluateHandle(createPacketReader));
-    handle = await wait(film.page.evaluateHandle(mount, { config, count, keys, num: rate.num, den: rate.den, windows, reader }));
+    handle = await wait(film.page.evaluateHandle(mount, { config, count, keys, num: rate.num, den: rate.den, windows, reader, d3d12 }));
     const timescale = rate.num * (rate.den === 1 ? 1000 : 1);
+    // Preserve low_delay_hrd_flag on D3D12. Forcing fixed_frame_rate_flag
+    // conflicts with it. checkSurface verifies every MP4 PTS, DTS and duration.
+    const tags = d3d12 ? ':colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0' : ':fixed_frame_rate_flag=1';
     writer = ffmpeg(['-f', 'h264', '-r', ffmpegRate(rate), '-i', 'pipe:0', '-an', '-c:v', 'copy',
-      '-bsf:v', 'h264_metadata=tick_rate=' + ffmpegRate(rate, 2) + ':fixed_frame_rate_flag=1',
+      '-bsf:v', 'h264_metadata=tick_rate=' + ffmpegRate(rate, 2) + tags,
       '-video_track_timescale', String(timescale), file], { input: true, signal });
     writer.done.catch(() => {});
     const pipe = writer.proc.stdin;

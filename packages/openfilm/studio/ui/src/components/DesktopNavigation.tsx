@@ -21,6 +21,7 @@
  * way into it. Going to a conversation leaves the page shown.
  */
 import * as React from 'react';
+import { frameQueue } from '@/lib/frame-queue';
 import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, LibraryBig, MoreHorizontal, Pencil, Plus, Search, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
@@ -329,11 +330,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
       } catch { /* this page's own, then */ }
     };
     take();
-    let frame = 0;
     const tell = () => {
       if (document.visibilityState !== 'visible') return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { try { localStorage.setItem(SCROLL_KEY, String(Math.round(el.scrollTop))); } catch { /* this page's own */ } });
+      frameQueue.put(tell, 'paint', () => { try { localStorage.setItem(SCROLL_KEY, String(Math.round(el.scrollTop))); } catch { /* this page's own */ } });
     };
     const told = (event: StorageEvent) => { if (event.key === SCROLL_KEY) take(); };
     const shown = () => { if (document.visibilityState === 'visible') take(); };
@@ -341,7 +340,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     window.addEventListener('storage', told);
     document.addEventListener('visibilitychange', shown);
     return () => {
-      cancelAnimationFrame(frame);
+      frameQueue.cancel(tell);
       el.removeEventListener('scroll', tell);
       window.removeEventListener('storage', told);
       document.removeEventListener('visibilitychange', shown);

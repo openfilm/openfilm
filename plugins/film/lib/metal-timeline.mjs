@@ -117,8 +117,9 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0) {
 }
 
 /** No source decode, frame rendering or per-frame page scan during planning.
- * @param {Context} context @param {boolean} [whole] Require a native plan for every frame. */
-export async function planMetal(context, whole = false) {
+ * @param {Context} context @param {boolean} [whole] Require a native plan for every frame.
+ * @param {boolean} [cuda] A resident movie has no NV12 readback budget. */
+export async function planMetal(context, whole = false, cuda = false) {
   const { probe, plain, first, last, fps, end, signal } = context;
   const { film, site, root, entry } = probe;
   const captions = whole || (process.platform === 'darwin' && process.arch === 'arm64');
@@ -149,6 +150,7 @@ export async function planMetal(context, whole = false) {
     sources.set(file, list);
   }
   const iterator = sources.entries();
+  let cuda709 = !!(whole && context.windowsIndex && clips.some(c => c.kind === 'video'));
   const hasCaptions = windows.some(c => c.kind === 'captions');
   /** @type {Set<string>} Only prime pages whose entire source has a single empty frame script. */
   const cssPaths = new Set();
@@ -160,7 +162,7 @@ export async function planMetal(context, whole = false) {
         else if (whole && context.windowsIndex) {
           // ffprobe metadata alone cannot guarantee seekable AVC packets.
           // Reject unsupported indexes while FFmpeg can still take the edit.
-          try { await context.windowsIndex.get(file, signal); }
+          try { if (!(await context.windowsIndex.get(file, signal)).limited709) cuda709 = false; }
           catch { signal?.throwIfAborted(); for (const c of list) c.blocked = true; }
         }
       } else {
@@ -177,14 +179,18 @@ export async function planMetal(context, whole = false) {
   await Promise.all(Array.from({ length: Math.min(4, sources.size) }, check));
   // Chromium can retain Blob references after the HTTP write has drained.
   // Bound cumulative NV12 traffic per page, including across short cuts.
-  const gpuLimit = whole ? Math.max(1, Math.floor(1024 ** 3 / (context.size.w * context.size.h * 1.5))) : 0;
+  // Keep existing PNG limits for HTML and captions. For continuous footage
+  // amortize decoder preroll and context creation across the full edit window.
+  const resident = cuda && cuda709 && clips.every(c => c.kind === 'video' || c.kind === 'sound');
+  const gpuLimit = resident ? 600 : whole ? Math.max(1, Math.floor(1024 ** 3 / (context.size.w * context.size.h * 1.5))) : 0;
   const chunks = metalChunks(clips, first, last, fps, gpuLimit);
   if (whole && chunks.some(c => c.mode === 'browser')) return null;
   const native = chunks.filter(c => c.mode !== 'browser');
   // Avoid paying for many tiny native jobs sandwiched between browser frames.
   if (!native.length || (native.length < chunks.length &&
     native.reduce((n,c) => n + c.b - c.a, 0) < Math.max(fps / 2, native.length * fps / 5))) return null;
-  return { chunks, context, gpuLimit, expected: { first, last, windows, cssPaths: [...cssPaths] } };
+  return { chunks, context, gpuLimit, cuda709: cuda709 && chunks.every(c => c.files.size > 0),
+    expected: { first, last, windows, cssPaths: [...cssPaths] } };
 }
 
 /** @param {Context} context @param {Window} c @param {AbortSignal} signal */

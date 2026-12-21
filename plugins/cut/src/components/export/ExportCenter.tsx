@@ -352,6 +352,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const [coverPick, setCoverPick] = React.useState<readonly string[] | null>(null);
   /* the film's cover as the video's first frame (platforms that take the first frame show it) */
   const [coverFirst, setCoverFirst] = React.useState(false);
+  const [hlg, setHlg] = React.useState(false);
   const coversTicked = coverPick ?? (props.covers?.main ? [props.covers.main] : []);
   /* the cover looked at large (its folder) */
   const [coverPeek, setCoverPeek] = React.useState<string | null>(null);
@@ -590,6 +591,8 @@ export function ExportCenter(props: ExportCenterProps) {
   /* a delivery's bitrate or size, for the codecs held to one on the processor (HEVC's needs libx265) */
   const targetable = TARGET_CODECS.includes(videoCodec) && (videoCodec !== 'hevc' || !can || can.hevcBitrate !== false);
   const videoTarget = targetable ? s.video.target : null;
+  const hlgAvailable = !!can?.hevcHlg && videoCodec === 'hevc' && !videoTarget && s.video.quality !== 'master' && !coverFirst;
+  React.useEffect(() => { if (!hlgAvailable) setHlg(false); }, [hlgAvailable]);
   const canPickEncoder = !videoTarget && (
     (videoCodec === 'h264' && can?.h264EncoderChoice) || (videoCodec === 'hevc' && can?.hevcEncoderChoice) ||
     ((videoCodec === 'prores422hq' || videoCodec === 'prores4444') && can?.proresEncoderChoice)
@@ -633,6 +636,7 @@ export function ExportCenter(props: ExportCenterProps) {
         return [{
           ...(canPickEncoder && s.softwareEncoding ? { hardware: false } : {}),
           kind: 'video', codec: videoCodec, frame: resolveFrame(v.frame), fill: v.fill, shortEdge: v.shortEdge, fps: videoFps,
+          ...(hlgAvailable && hlg ? { hdr: 'hlg' as const } : {}),
           ...(videoTarget === 'bitrate' ? { bitrate: Math.round(v.targetMbps * 1e6) } : videoTarget === 'size' ? {} : { quality: v.quality }),
           audio: true, label: selectedVideoPreset?.name ?? codecName(videoCodec),
           ...(selectedVideoPreset ? { preset: selectedVideoPreset.name } : {}),
@@ -678,7 +682,7 @@ export function ExportCenter(props: ExportCenterProps) {
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, nleSourceFps, sidecar, subtitles, projectParts, moments, coverFirst, firstCover, scope, selectedMedia]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, videoFps, nleSourceFps, sidecar, subtitles, projectParts, moments, coverFirst, firstCover, scope, selectedMedia, hlg, hlgAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
@@ -1222,6 +1226,13 @@ export function ExportCenter(props: ExportCenterProps) {
       <Field key="fps" label={x('fps')}>
         <FpsPopup label={x('fps')} value={videoFps} rates={FPS_CHOICES} own={{ fps: projectFps, note: x('fpsProject') }}
           onPick={(fps) => patch('video', { fps: fps === projectFps ? 'source' : fps })} />
+      </Field>,
+    );
+    if (hlgAvailable) advanced.push(
+      <Field key="hdr" label="HDR">
+        <Segmented<'sdr' | 'hlg'> label="HDR" value={hlg ? 'hlg' : 'sdr'}
+          options={[{ value: 'sdr', label: 'SDR · BT.709' }, { value: 'hlg', label: 'HLG · BT.2020 · 10-bit' }]}
+          onChange={value => setHlg(value === 'hlg')} />
       </Field>,
     );
     if (qualityShown && targetable) {

@@ -68,6 +68,16 @@ test('a film of hundreds of clips zoomed to fit draws each narrow clip as one el
     assert.equal(await first.getAttribute('data-block-compact'), null);
     assert.equal(await first.locator(':scope > div').count(), 1, 'drawn whole: its box, clipped to its corners, is in it again');
     assert.equal(await first.locator('[data-pin]').count(), 0, 'still without a name: there is no room for one');
+    // A pointer press gives the timeline keyboard focus on the next task.
+    await page.waitForFunction(() => !!document.activeElement?.closest('[data-timeline]'));
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.waitForFunction(() => document.querySelectorAll('[data-timeline] [data-block-frame]').length === 390);
+    assert.ok(await page.locator('[data-block-compact] [data-block-frame]').count() >= 380, 'a group selection adds frames without expanding every narrow clip');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('[data-timeline] [data-block-frame]'));
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await first.locator('[data-block-frame]').waitFor();
+    assert.equal(await first.getAttribute('data-block-compact'), null);
     const other = await page.locator('[data-block-id="card#0.60"]').boundingBox();
     await page.mouse.click(other.x + other.width / 2, other.y + other.height / 2);
     await page.locator('[data-block-id="card#0.60"] [data-block-frame]').waitFor();

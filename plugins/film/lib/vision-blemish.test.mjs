@@ -23,18 +23,22 @@ test('blemish reduction takes the red out of a pimple as bright as the skin, and
       ctx.fillStyle = rgb(SKIN); ctx.fillRect(0, 0, 600, 400);
       ctx.fillStyle = rgb(ROSY); ctx.fillRect(380, 140, 140, 140);
       ctx.fillStyle = rgb(PIMPLE); ctx.beginPath(); ctx.arc(200, 200, 5, 0, Math.PI * 2); ctx.fill();
-      const analysis = { skin: { w: 1, h: 1, data: new Uint8Array([255]) }, faceCount: 0 };
-      const at = async (settings) => {
-        const bitmap = new VisionComposite().render(await createImageBitmap(canvas), analysis, settings);
+      const analysis = { skin: { w: 1, h: 1, data: new Uint8Array([255]) }, faceCount: 1 };
+      const at = async (settings, input = analysis) => {
+        const bitmap = new VisionComposite().render(await createImageBitmap(canvas), input, settings);
         const c = new OffscreenCanvas(bitmap.width, bitmap.height), x = c.getContext('2d');
         x.drawImage(bitmap, 0, 0);
         const px = (u, v) => Array.from(x.getImageData(u, v, 1, 1).data.slice(0, 3));
         return { pimple: px(200, 200), skin: px(60, 60), rosy: px(450, 210) };
       };
-      return { off: await at({ blemish: 0 }), on: await at({ blemish: 1 }), both: await at({ smooth: 1, blemish: 1 }) };
+      return {
+        off: await at({ blemish: 0 }), on: await at({ blemish: 1 }), both: await at({ smooth: 1, blemish: 1 }),
+        absent: await at({ blemish: 1 }, { ...analysis, faceCount: 0 }),
+      };
     }, { SKIN, PIMPLE, ROSY });
     const redness = ([r, g, b]) => r - (g + b) / 2, light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
     const near = (a, b, tolerance, what) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= tolerance, `${what}: ${a} against ${b}`));
+    near(read.absent.pimple, PIMPLE, 1, 'no retouching when no face was found');
     near(read.off.pimple, PIMPLE, 1, 'blemish at 0 leaves the pimple');
     const excess = redness(PIMPLE) - redness(SKIN), left = redness(read.on.pimple) - redness(SKIN);
     assert.ok(left < excess * 0.3, `the pimple's extra red is mostly gone: ${left.toFixed(1)} of ${excess.toFixed(1)} left`);

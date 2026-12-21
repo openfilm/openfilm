@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile, readdir, stat, truncate, utimes } from 'node:fs/promises';
+import fs, { mkdtemp, readFile, rm, writeFile, readdir, stat, truncate, utimes } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { repeatMedia } from './repeat-media.mjs';
@@ -93,4 +94,40 @@ test('Windows repeat exports require a usable ffmpeg.exe', { skip: process.platf
     if (path == null) delete process.env.PATH;
     else process.env.PATH = path;
   }
+});
+
+test('Windows repeat exports pin the FFmpeg volume and reject encoder changes before save or restore', { skip: process.platform !== 'win32' }, async t => {
+  const area = await mkdtemp(join(tmpdir(), 'of-repeat-encoder-'));
+  t.after(() => rm(area, { recursive: true, force: true }));
+  const folder = join(area, 'cache'), input = join(area, 'source'), encoded = join(area, 'encoded'), output = join(area, 'output');
+  await Promise.all([writeFile(input, 'media'), writeFile(encoded, 'encoded'), writeFile(output, 'keep')]);
+  const cache = await repeatMedia('session/project', folder);
+  assert.ok(cache);
+  const saved = await cache.entry(['saved'], [input]), pending = await cache.entry(['pending'], [input]);
+  assert.ok(saved && pending);
+  await saved.save(encoded);
+  // Simulate replacing the installed program without touching it or changing the real drive mapping.
+  const original = stat;
+  let moved = false;
+  const probe = t.mock.method(fs, 'stat', async (file, options) => {
+    const info = await original(file, options);
+    if (options?.bigint && /[\\/]ffmpeg\.exe$/i.test(file)) {
+      if (moved) info.dev += 1n;
+      else info.mtimeNs += 1n;
+    }
+    return info;
+  });
+  syncBuiltinESMExports();
+  try {
+    await pending.save(encoded);
+    assert.equal(await saved.restore(output), false);
+    assert.equal(await readFile(output, 'utf8'), 'keep');
+    moved = true;
+    assert.equal(await repeatMedia('session/project', folder), null, 'a junction must not silently change the executable volume');
+  } finally {
+    probe.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await pending.restore(output), false);
+  assert.equal(await saved.restore(output), true);
 });

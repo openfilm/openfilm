@@ -55,6 +55,42 @@ test('large AVC backgrounds only fetch packet ranges and recheck identity before
   } finally { changed.close(); }
 });
 
+test('the first picture is available while the next range waits and closing aborts the read', async () => {
+  const requests = [];
+  let aborted = false, closed = 0;
+  const reader = runInNewContext('(' + createPacketReader.toString() + ')()', {
+    AbortController, atob,
+    fetch(_url, { signal, headers }) {
+      requests.push(headers.Range);
+      if (requests.length > 1) return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => { aborted = true; reject(signal.reason); }, { once: true });
+      });
+      return Promise.resolve(new Response(Uint8Array.of(0,0,0,1,65), { status: 206,
+        headers: { 'content-length': '5', 'content-range': 'bytes 0-4/12000005', 'x-openfilm-media-id': 'v1' } }));
+    },
+    EncodedVideoChunk: class { constructor({ timestamp }) { this.timestamp = timestamp; } },
+    VideoDecoder: class {
+      constructor({ output }) { this.output = output; this.decodeQueueSize = 0; }
+      configure() { this.state = 'configured'; }
+      decode({ timestamp }) {
+        this.output({ timestamp, displayWidth: 640, displayHeight: 360, close: () => closed++ });
+      }
+      close() { this.state = 'closed'; }
+    },
+  });
+  const packets = [0, 3000000, 8000000].map((offset, pts) => ({ offset, pts, key: !pts, size: 5 }));
+  const cursor = await reader({ packets, stamps: [0, 0, 1, 2], width: 640, height: 360, description: '' },
+    { src: 'source/1', offset: 0, size: 12000005, identity: 'v1' });
+  const first = await cursor.current();
+  cursor.advance();
+  assert.equal(await cursor.current(), first);
+  assert.deepEqual(requests, ['bytes=0-4', 'bytes=3000000-3000004']);
+  assert.equal(closed, 0);
+  cursor.close();
+  assert.equal(aborted, true);
+  assert.equal(closed, 1);
+});
+
 test('Windows staging buffers fit at most four frames or 12 MiB, with a single UHD frame as the minimum', () => {
   assert.equal(readbackFrames(384, 216), 4);
   assert.equal(readbackFrames(1920, 1080), 4);

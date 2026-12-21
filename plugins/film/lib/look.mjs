@@ -1,6 +1,7 @@
 // openfilm film look: the agent's eyes. Draws the film (or one frame, or a range), checks it while drawing, and prints
 // what is wrong before the path of the picture.
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
@@ -532,6 +533,23 @@ export function framePicture(png, dir) {
   finally { rmSync(`${stem}-in.png`, { force: true }); rmSync(`${stem}.${ext}`, { force: true }); }
 }
 
+// All cells are already frozen. Retry a busy compositor without sampling
+// the media again or extending the original screenshot deadline.
+export async function captureSheet(page) {
+  const until = performance.now() + 30_000;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const picture = await page.screenshot({ fullPage: true, timeout: Math.max(1, Math.ceil(until - performance.now())) });
+      if (!picture.length) throw new Error('Unable to capture screenshot: empty sheet');
+      return picture;
+    } catch (error) {
+      if (attempt >= 4 || page.isClosed() || !/Unable to capture screenshot/i.test(error?.message)
+          || performance.now() + 40 >= until) throw error;
+      await delay(40);
+    }
+  }
+}
+
 async function sheet(browser, shots, meta, from, to, wave, marks, label = 'sound mix') {
   const cols = shots.length <= 4 ? shots.length : shots.length <= 9 ? 3 : 4;
   const cellW = CELL_WIDTH;
@@ -565,7 +583,7 @@ async function sheet(browser, shots, meta, from, to, wave, marks, label = 'sound
   const page = await browser.newPage({ viewport: { width: W + 12, height: 100 } });
   try {
     await page.setContent(html, { waitUntil: 'load' });
-    return await page.screenshot({ fullPage: true });
+    return await captureSheet(page);
   } finally { await page.close(); }
 }
 

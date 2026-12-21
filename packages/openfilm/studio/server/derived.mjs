@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { audioClips, audioDirection, knowAudioChannels, mix, soundIndex } from '../../src/media-tools.mjs';
 import { fileOf } from '../../src/media-links.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
+import { simdPeakCounter } from '../../src/waveform-kernel.mjs';
 import { heicPicture } from '../../src/heic-picture.mjs';
 import { clipKind, macHeic, soundOnly } from '../../src/media-kind.mjs';
 import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
@@ -769,6 +770,11 @@ async function streamedPeaks(args, slots = SLOTS, low = false, peaksPerSecond = 
  * sample of each window, between 0 and 1. A piece may end inside a sample: its byte waits for the next.
  */
 export function peakCounter(peaksPerSecond = PEAKS_PER_SECOND) {
+  return simdPeakCounter(RATE, peaksPerSecond) ?? scalarPeakCounter(peaksPerSecond);
+}
+
+/** Fine detail windows and runtimes without WebAssembly SIMD. */
+export function scalarPeakCounter(peaksPerSecond = PEAKS_PER_SECOND) {
   const per = RATE / peaksPerSecond;
   /** @type {number[]} */
   const peaks = [];

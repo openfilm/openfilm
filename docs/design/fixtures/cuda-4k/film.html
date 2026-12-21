@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=2160, height=3840">
+<style>@keyframes pan {from{scale:1;opacity:.92}to{scale:1.17;opacity:.68}}</style>
+</head>
+<body>
+<section>
+  <video id="shot0" src="cam1.mp4#t=0,11" style="opacity:0.54; mix-blend-mode:screen; clip-path:circle(700px at 58% 70%); mask-image:radial-gradient(ellipse 750px 980px at 58% 70%, black 42%, transparent 98%); filter:hue-rotate(12deg) saturate(0.76) contrast(1.2)"></video>
+</section>
+<section>
+  <video id="shot1" src="cam2.mp4#t=0,11" muted style="clip-path:polygon(0% 0%, 68% 0%, 29% 100%, 0% 100%); filter:sepia(0.33) contrast(1.14) brightness(0.97); opacity:0.92; animation: pan 3s ease-in-out infinite alternate"></video>
+</section>
+<section>
+  <video id="shot2" src="cam3.mp4#t=0,11" muted style="filter:brightness(1.03) contrast(1.12) saturate(1.15);object-fit:cover"></video>
+</section>
+</body>
+</html>

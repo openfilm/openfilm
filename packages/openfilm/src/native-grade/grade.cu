@@ -93,18 +93,20 @@ extern "C" __global__ void gradeFrame(
         int w = quarter ? height : width, h = quarter ? width : height;
         const bool thirds = outWidth*3 == w*2 && outHeight*3 == h*2;
         const bool triple = outWidth*3 == w && outHeight*3 == h;
-        if (thirds || triple || (outWidth*2 == w && outHeight*2 == h)) {
+        const bool fourth = outWidth*4 == w && outHeight*4 == h;
+        if (thirds || triple || fourth || (outWidth*2 == w && outHeight*2 == h)) {
             // Apply nonlinear curves before area reduction. At a 3:2 fit
             // the shared middle sample covers 1/3 of each output pixel.
             c = {0.f,0.f,0.f};
-            int taps = triple ? 3 : 2;
+            int taps = triple ? 3 : (fourth ? 4 : 2);
             int left = thirds ? (3*px)/2 : taps*px;
             int top = thirds ? (3*py)/2 : taps*py;
             #pragma unroll 1
             for (int k=0; k<taps*taps; ++k) {
-                int dx = triple ? k%3 : k&1, dy = triple ? k/3 : k>>1;
+                int dx = triple ? k%3 : (fourth ? k&3 : k&1);
+                int dy = triple ? k/3 : (fourth ? k>>2 : k>>1);
                 float a = thirds ? ((px&1)==dx ? 2 : 1)*((py&1)==dy ? 2 : 1)/9.f
-                                 : (triple ? 1.f/9.f : .25f);
+                                 : (triple ? 1.f/9.f : (fourth ? .0625f : .25f));
                 Pixel t = graded(src,uv,pitch,width,height,left+dx,top+dy,w,h,turn,matrix,depth,tables);
                 c.r += a*t.r; c.g += a*t.g; c.b += a*t.b;
             }

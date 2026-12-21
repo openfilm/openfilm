@@ -1,6 +1,6 @@
 /** Interactive drafts, exact stills and exports share analysis, with distinct quality and bounded caches. */
 import { AnalysisCache, faceMaskKey, hasBeauty } from './vision-config.mjs';
-import { previewPlan, analysisVariant, analysisBytes } from './vision-preview.mjs';
+import { previewPlan, analysisVariant, analysisBytes, keyOnly } from './vision-preview.mjs';
 import { VisionComposite } from './vision-composite.mjs';
 import { analyzeFrame, clearFrameAnalysis } from './vision-analyzer.mjs';
 import { cachedAnalysis, storeAnalysis, clearAnalysisCache } from './vision-cache.mjs';
@@ -18,6 +18,21 @@ self.onmessage = ({ data }) => {
         self.postMessage({ id, phase: 'ready', cleared: true }); return;
       }
       const started = performance.now(), plan = previewPlan(settings, { playing, exact, mode: policy, side: data.analysisSide ?? 256 });
+      if (compositor?.gl.isContextLost()) compositor = null;
+      // A color-keyed frame with no face filters is a pure GPU operation.
+      // Avoid the 640px analysis bitmap, IndexedDB and empty frame caches.
+      if (keyOnly(settings)) {
+        compositor ??= new VisionComposite();
+        const bitmap = compositor.render(frame, {}, settings, plan.side, data.texture);
+        if (!bitmap) {
+          self.postMessage({ id, phase: 'ready', meta: { needFrame: true } });
+          return;
+        }
+        self.postMessage({ id, phase: 'ready', bitmap, meta: {
+          profile: plan.profile, processingMs: performance.now() - started, analysisMs: 0, backend: 'WebGL', texture: data.texture,
+        } }, [bitmap]);
+        return;
+      }
       const identity = sourceVersion ?? src;
       const shape = sourceSize ?? `${frame.width}/${frame.height}`;
       const hqKey = `${VERSION}\0${identity}\0${time.toFixed(6)}\0${shape}\0${analysisVariant(settings)}\0quality`;
@@ -45,8 +60,10 @@ self.onmessage = ({ data }) => {
         // Persist only precise editor stills. Export uses originals and never depends on preview resolution/cache.
         if (!exact && !playing && plan.profile === 'quality' && sourceVersion) void storeAnalysis(key, analysis, analysisBytes(analysis));
       }
-      compositor ??= new VisionComposite();
-      const bitmap = profile === 'original' ? await createImageBitmap(frame) : compositor.render(frame, analysis ?? {}, settings, plan.side);
+      // Transfer a true passthrough directly. Transferring the bitmap
+      // detaches this worker's handle so the finally close remains safe.
+      const passthrough = profile === 'original' || (!exact && !settings.cutout && !analysis?.faceCount);
+      const bitmap = passthrough ? frame : (compositor ??= new VisionComposite()).render(frame, analysis ?? {}, settings, plan.side, data.texture);
       const faceCount = analysis?.faceCount ?? 0;
       const faceBox = faceCount > 0 && analysis?.anchors?.length >= 4
         ? { cx: analysis.anchors[0], cy: analysis.anchors[1], w: analysis.anchors[2], h: analysis.anchors[3] }

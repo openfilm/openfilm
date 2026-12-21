@@ -11,7 +11,7 @@ const MAX_FRAMES = 120_000;
 const MAX_CUBE = 24 * 1024 ** 2;
 const MAX_KEYS = 4096;
 
-/** @typedef {{ w:number, h:number, fps:number, alpha:boolean, scaled?:boolean, steady?:string,
+/** @typedef {{ w:number, h:number, fps:number, alpha:boolean, scaled?:boolean, previewRatio?:number, steady?:string,
  * aperture?:boolean, parts?:[number,number][], cameraOrigin?:number, before?:number, matrix?:string,
  * hdr?:'hlg'|'pq'|null, range?:{from:number,to:number}, luts?:{name:string,oneD:boolean}[] }} Need
  * @typedef {NonNullable<Awaited<ReturnType<typeof nativeGradePlan>>>} Plan */
@@ -75,7 +75,7 @@ function run(tool, args, signal, cwd) {
 // then back. Fill the GPU buffer directly, using unaligned LE scalar writes.
 // A DOMAIN or shaper that changes coordinates must keep FFmpeg's evaluator.
 /** @param {string} text @returns {Buffer} */
-function table(text) {
+export function table(text) {
   let at = 0, position = 4;
   /** @type {Buffer | undefined} */
   let data;
@@ -134,7 +134,7 @@ async function tableInput(file, signal) {
 /** Accept only unmirrored, axis-aligned quarter turns, with either an
  * origin at zero or the usual translation to positive display coordinates.
  * @param {Record<string,any>} s @returns {0|90|180|270} */
-function orientation(s) {
+export function orientation(s) {
   const side = /** @type {Record<string,any>[]} */ (s.side_data_list ?? []);
   check(side.every(d => ['Display Matrix', 'Mastering display metadata', 'Content light level metadata']
     .includes(d.side_data_type)), 'unexpected auxiliary video data');
@@ -210,6 +210,9 @@ async function probe(file, output, signal, deliveryGop) {
   // PTS are a permutation of the exact display grid, DTS strictly follows
   // the decode grid. Negative initial DTS is normal for B-frames.
   const seen = new Uint8Array(frames);
+  // Preserve the verified decode-order to display-order mapping for
+  // compressed AVAssetReader samples. Each row is two little-endian u32s.
+  const clock = Buffer.alloc(output ? 0 : frames * 8);
   const first = packets[0].dts, gop = deliveryGop ?? Math.max(1, Math.round(fpsNum / fpsDen * .25));
   check(first <= 0 && first >= -16 * step && first % step === 0 && packets[0].pts === 0, 'initial timestamp');
   let key = 0, latest = -1;
@@ -221,6 +224,12 @@ async function probe(file, output, signal, deliveryGop) {
       && Number.isInteger(frame) && frame >= 0 && frame < frames && !seen[frame] && Number(packet.size) > 0
       && typeof packet.flags === 'string' && !/[CD]/.test(packet.flags), 'invalid packet ' + i);
     seen[frame] = 1;
+    if (!output) {
+      const bytes = Number(packet.size);
+      check(Number.isSafeInteger(bytes) && bytes <= 0xffffffff, 'invalid packet size');
+      clock.writeUInt32LE(frame, i * 8);
+      clock.writeUInt32LE(bytes, i * 8 + 4);
+    }
     if (packet.flags.includes('K')) {
       key = i;
       if (!output && i && frame === i && latest === i - 1 && keys.length < MAX_KEYS) {
@@ -229,7 +238,7 @@ async function probe(file, output, signal, deliveryGop) {
     } else check(i > 0 && (!output || i - key < gop), 'missing keyframe at ' + i);
     latest = Math.max(latest, frame);
   }
-  return { s, fpsNum, fpsDen, frames, turn: orientation(s), keys };
+  return { s, fpsNum, fpsDen, frames, turn: orientation(s), keys, clock };
 }
 
 // A direct delivery passes exact frame indices divided by fps. For
@@ -239,6 +248,31 @@ async function probe(file, output, signal, deliveryGop) {
 function frameBoundary(value) {
   const whole = Math.round(value);
   return Math.abs(whole - value) <= Number.EPSILON * Math.max(1, whole) * 2 ? whole : value;
+}
+
+/** Only change a graded copy's origin when a verified CFR source can land
+ * on the same exact frame grid. Fractional rates can keep the old origin
+ * and still skip an unused tail. Do not guess a VFR or edited clock.
+ * @param {string} file @param {{from:number,to:number}|null} original
+ * @param {{from:number,to:number}} wanted @param {AbortSignal} [signal] */
+export async function gradeWindow(file, original, wanted, signal) {
+  const start = original?.from ?? 0;
+  if (![start, wanted.from, wanted.to].every(Number.isSafeInteger) || start < 0 ||
+      wanted.from < start || wanted.to <= wanted.from || (original &&
+        (wanted.to > original.to || original.to - start - (wanted.to - wanted.from) < 2))) return null;
+  try {
+    signal?.throwIfAborted();
+    const id = await revision(file);
+    const data = videos.get(id) ?? await probe(file, false, signal);
+    if (await revision(file) !== id) return null;
+    remember(videos, id, data, 8);
+    const { fpsNum, fpsDen, frames } = data;
+    const from = ((wanted.from - start) * fpsNum) % fpsDen ? start : wanted.from;
+    const end = Math.min(original?.to ?? Infinity, frames * fpsDen / fpsNum);
+    const to = Math.min(end, wanted.to);
+    if (wanted.from >= end || end - start - (to - from) < 2) return null;
+    return { from, to: Math.ceil(to) };
+  } catch { signal?.throwIfAborted(); return null; }
 }
 
 /** @param {string} file @param {Need} need @param {string} folder @param {AbortSignal} [signal] */
@@ -254,7 +288,9 @@ export async function nativeGradePlan(file, need, folder, signal) {
     const { s, fpsNum, fpsDen, frames, turn, keys } = metadata;
     const { width, height } = /** @type {{width:number,height:number}} */ (s);
     const quarter = turn === 90 || turn === 270;
-    const outWidth = quarter ? need.h : need.w, outHeight = quarter ? need.w : need.h;
+    const ratio = need.previewRatio ?? 1;
+    if (![1, 1.5, 2, 3, 4].includes(ratio) || (ratio !== 1 && need.scaled)) return null;
+    const outWidth = (quarter ? need.h : need.w) / ratio, outHeight = (quarter ? need.w : need.h) / ratio;
     if (![width, height, outWidth, outHeight].every(k => Number.isInteger(k) && k >= 64 && k % 2 === 0)
       || Math.max(width,height) > 8192 || Math.max(outWidth,outHeight) > 4096
       || width * height > 8192 * 4320 || outWidth * outHeight > 4096 * 2304
@@ -288,7 +324,7 @@ export async function nativeGradePlan(file, need, folder, signal) {
     signal?.throwIfAborted();
     remember(videos, sourceRevision, metadata, 8);
     return { width, height, outWidth, outHeight, turn, matrix: hdr ? 2020 : 709, fpsNum, fpsDen,
-      firstFrame, decodeFromFrame, sourceFrames: frames, count: Math.ceil(end) - firstFrame,
+      firstFrame, decodeFromFrame, sourceFrames: frames, packetClock: metadata.clock.subarray(decodeFromFrame * 8), count: Math.ceil(end) - firstFrame,
       codec: main10 ? 'hevc10' : 'h264', tables: Buffer.concat(parts), sourceRevision, luts };
   } catch { signal?.throwIfAborted(); return null; }
 }

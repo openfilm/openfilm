@@ -15,7 +15,7 @@
  * again.
  */
 import * as React from 'react';
-import { mediaFetch, waveBarPx, waveformColumns } from 'openfilm/studio';
+import { frameQueue, mediaFetch, waveBarPx, waveformColumns } from 'openfilm/studio';
 import { useThemeChanges } from 'openfilm/studio/react';
 import { levelAt } from '@openfilm/film/page';
 import type { ClipKey } from '../lib/clip-volume';
@@ -37,27 +37,10 @@ const MAX_CANVAS_PX = 4096;
 /** A change this soon after the last drawing is drawn once the changes stop for as long (ms). */
 const BURST_MS = 150;
 
-/*
- * Drawings waiting, done a few a frame (FRAME_BUDGET_MS of them at most): a zoom of a film with hundreds of sounds redrew
- * them all in one go, a long freeze. A newer drawing of a canvas replaces its older one; the stretched old bitmap holds
- * until it is done.
- */
-const FRAME_BUDGET_MS = 6;
-const waiting = new Map<HTMLCanvasElement, () => void>();
-let drawing = 0;
+// Share the frame budget with the player and thumbnails. A newer drawing
+// replaces the one waiting for this canvas without losing its place.
 function drawSoon(el: HTMLCanvasElement, draw: () => void) {
-  waiting.set(el, draw);
-  if (!drawing) drawing = requestAnimationFrame(drawSome);
-}
-function drawSome() {
-  drawing = 0;
-  const start = performance.now();
-  for (const [el, draw] of waiting) {
-    waiting.delete(el);
-    draw();
-    if (performance.now() - start > FRAME_BUDGET_MS) break;
-  }
-  if (waiting.size) drawing = requestAnimationFrame(drawSome);
+  frameQueue.put(el, 'bitmap', draw);
 }
 
 /* the colors a waveform is drawn in, read once per color and theme: read from each canvas, each drawing laid out the
@@ -279,7 +262,7 @@ export function BlockWaveform({
       }
     };
     const timer = window.setTimeout(() => drawSoon(el, draw), !repaint && performance.now() - drawnAt.current < BURST_MS ? BURST_MS : 0);
-    return () => { window.clearTimeout(timer); waiting.delete(el); };
+    return () => { window.clearTimeout(timer); frameQueue.cancel(el); };
   }, [wave, drawW, height, color, clipColor, volume, levelsKey, start, sliceDur, from, sliceW, shape, theme, reverse]);
 
   /* while its waveform is worked out, a faint pulse where it will be: the clip has a sound, coming */

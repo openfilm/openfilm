@@ -2663,7 +2663,9 @@ function FilmStageSelectImpl({
   }, [playing, syncQueue]);
 
   /* ── what is drawn ── */
-  const vsNow = viewScaleNow();
+  /* Draw at the same scale as the offset measured by the resize observer. Reading
+     the frame rect during every render forces layout while the timeline is changing. */
+  const vsNow = filmOffset.width > 0 ? filmOffset.width / stage.w : viewScaleNow();
   const heldT = liveT ?? picked?.element?.transform ?? null;
   /* a whole clip is held by the part of it that shows */
   const heldCrop = picked?.element?.isMgOuter && picked.element.clipLoc ? infoOf(picked.element.clipLoc)?.crop ?? NO_CROP : NO_CROP;

@@ -10,7 +10,6 @@ import { clipSpan } from '../../lib/film-doc.mjs';
 import { fileStem, filmSrcIsLibrary, filmTrackBadges, filmTrackKind, filmTrackPrefix, type FilmBox } from './film.ts';
 
 import { DISPLAY_FPS, exactRate } from './timecode.ts';
-import { trimFence } from './timeline-drag.ts';
 
 /**
  * What film.html says about a clip beyond its placement. Only drag gestures and menus read these; placement never
@@ -590,6 +589,7 @@ export interface TimelineFilm {
 interface Block {
   id: string;
   title: string;
+  nextMs?: number;
   named?: boolean;
   words?: string;
   startMs: number;
@@ -648,6 +648,28 @@ export function blockTitleOf(block: { title: string; atRef?: string | undefined;
 
 /** The same row allocation is used when exporting Studio's row names. */
 const layered = layerBlocks;
+
+/** Right half of trimFence for a whole track, before splitting overlaps into rows. The earliest
+ * start at or after this one with a different block id wins. Equal starts fence each other. */
+function trimEnds(blocks: Block[]): void {
+  blocks.sort((a, b) => a.startMs - b.startMs);
+  let first: Block | undefined, other: Block | undefined;
+  for (let end = blocks.length; end > 0;) {
+    let i = end;
+    const start = blocks[end - 1]!.startMs;
+    do {
+      const b = blocks[--i]!;
+      if (first?.id !== b.id) other = first;
+      first = b;
+    } while (i > 0 && blocks[i - 1]!.startMs === start);
+    for (let j = i; j < end; j++) {
+      const b = blocks[j]!;
+      const next = first?.id === b.id ? other : first;
+      if (next) b.nextMs = Math.max(next.startMs, b.endMs);
+    }
+    end = i;
+  }
+}
 
 /**
  * Each clip where film.html puts it now.
@@ -924,18 +946,35 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
   const sceneAnchor = new Map<string, TimelineBlock['anchor']>();
   /* a video's own size is on its scene (one is registered for every picture clip) */
   const sceneSize = new Map<string, NonNullable<TimelineBlock['size']>>();
+  // A location can occur more than once during an edit. Null means it has multiple
+  // sources, so there is always a scene with a different source at that key.
+  const byClip = new Map<string, string | null>();
+  const byLoc = new Map<string, string | null>();
+  const anonymous = new Map<string, string | null>();
+  const remember = (index: Map<string, string | null>, key: string, src: string) => {
+    const previous = index.get(key);
+    index.set(key, previous === undefined || previous === src ? src : null);
+  };
   for (const s of film.scenes) {
     if (s.loc && s.anchor) sceneAnchor.set(s.loc, s.anchor);
     if (s.loc && s.size) sceneSize.set(s.loc, s.size);
+    if (!s.src) continue;
+    if (s.clipId) remember(byClip, s.clipId, s.src);
+    if (s.loc) {
+      remember(byLoc, s.loc, s.src);
+      if (!s.clipId) remember(anonymous, s.loc, s.src);
+    }
   }
 
   /* a video playing inside a page carries the page's location and clip id: it belongs to the page's block; only a
      video placed on a track replaces its scene's window */
-  const mainVideos = film.videos.filter(video => !film.scenes.some(scene => {
-    if (!scene.src || scene.src === video.src) return false;
-    if (scene.clipId && video.clipId) return scene.clipId === video.clipId;
-    return Boolean(scene.loc && scene.loc === video.loc);
-  }));
+  const mainVideos = film.videos.filter((video) => {
+    const owner = video.clipId ? byClip.get(video.clipId) : undefined;
+    if (owner !== undefined && owner !== video.src) return false;
+    // Fall back to the location only when at least one side has no id.
+    const at = video.loc ? (video.clipId ? anonymous : byLoc).get(video.loc) : undefined;
+    return at === undefined || at === video.src;
+  });
 
   /* matched by loc, not by track kind: MG and footage can be neighbors on one picture track */
   const videoLocs = new Set<string>();
@@ -987,12 +1026,15 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
      Matching by loc alone is not enough: right after a drop the film is evaluated before every clip carries its loc,
      and an unmatched sound would show as an extra audio track for a second. So a sound with no place in film.html, on
      the same file over exactly the same span as a video, is that video's sound. */
-  const videoSpans = new Map<string, { startMs: number; durMs: number }[]>();
-  for (const v of mainVideos) {
-    if (!v.track || v.durMs <= 0) continue;
-    const list = videoSpans.get(v.src) ?? [];
-    list.push({ startMs: v.startMs, durMs: v.durMs });
-    videoSpans.set(v.src, list);
+  const videoSpans = new Map<string, TimelineFilm['videos'][number][]>();
+  if (film.sounds.some((s) => !s.loc)) {
+    for (const v of mainVideos) {
+      if (!v.track || v.durMs <= 0) continue;
+      const list = videoSpans.get(v.src) ?? [];
+      list.push(v);
+      videoSpans.set(v.src, list);
+    }
+    for (const list of videoSpans.values()) list.sort((a, b) => a.startMs - b.startMs);
   }
   /* a video's own sound stays with its clip */
   const ownAudioOf = (s: TimelineFilm['sounds'][number]): boolean => {
@@ -1000,9 +1042,20 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
     /* a sound that is a clip of film.html is one of its own, even of a video's file at the video's very seconds (its
        sound taken apart from the picture) */
     if (s.loc) return false;
-    return (videoSpans.get(s.src) ?? []).some(
-      (span) => Math.abs(span.startMs - s.startMs) <= 2 && Math.abs(span.durMs - s.durMs) <= 2,
-    );
+    const spans = videoSpans.get(s.src);
+    if (!spans) return false;
+    let lo = 0, hi = spans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (s.startMs - spans[mid]!.startMs > 2) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < spans.length; i++) {
+      const span = spans[i]!;
+      if (span.startMs - s.startMs > 2) break;
+      if (Math.abs(span.durMs - s.durMs) <= 2) return true;
+    }
+    return false;
   };
   const videoHasOwnAudio = new Set<string>();
   for (const s of film.sounds) {
@@ -1094,10 +1147,10 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
     const hidden = Boolean(flags?.hidden);
     const muted = Boolean(flags?.muted);
     const locked = Boolean(flags?.locked);
-    const painted = (hidden ? blocks.map((b) => ({ ...b, off: true as const })) : blocks).map((b) => {
-      const nextMs = trimFence(b, blocks.filter((o) => o.id !== b.id)).endMs;
+    trimEnds(blocks);
+    const painted = blocks.map((b) => {
       const label = b.clipId ? labels.get(b.clipId) : undefined;
-      return { ...b, ...(nextMs != null ? { nextMs } : {}), ...(b.clipId && disabled.has(b.clipId) ? { disabled: true, off: true } : {}), ...(label ? { label } : {}) };
+      return { ...b, ...(hidden ? { off: true } : {}), ...(b.clipId && disabled.has(b.clipId) ? { disabled: true, off: true } : {}), ...(label ? { label } : {}) };
     });
     const layers = layered(painted);
     /* an empty track still takes a row: rows split on overlap, no clips is not no track */

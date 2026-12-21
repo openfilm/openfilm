@@ -29,6 +29,11 @@ async function withPicture(name, run) {
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
+    const gradeReads = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/page') && url.searchParams.get('path') === 'looks/shot-still.ctf') gradeReads.push(url.href);
+    });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const shownFilm = '[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])';
     const film = page.locator(shownFilm);
@@ -64,7 +69,7 @@ async function withPicture(name, run) {
       }
       assert.fail(`${what}: the field should show ${value}; it shows ${field}`);
     };
-    await run({ page, x, placed, shows });
+    await run({ page, x, placed, shows, gradeReads });
   } finally {
     await browser?.close();
     await studio?.close();
@@ -75,6 +80,22 @@ async function withPicture(name, run) {
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
+
+test('selecting a still delays its grade read until the Adjust tab opens', { timeout: 120_000 }, async () => {
+  await withPicture('Deferred grade', async ({ page, gradeReads }) => {
+    const inspector = page.locator('[data-film-inspector]');
+    const adjust = inspector.locator('[role="tab"][id$="-adjust"]');
+    await adjust.waitFor();
+    assert.equal(gradeReads.length, 0);
+    await adjust.click();
+    await inspector.locator('[data-section="adjust"] input[type="range"]:enabled').first().waitFor();
+    assert.equal(gradeReads.length, 1);
+    await inspector.locator('[role="tab"][id$="-properties"]').click();
+    await adjust.click();
+    await inspector.locator('[data-section="adjust"] input[type="range"]:enabled').first().waitFor();
+    assert.equal(gradeReads.length, 1);
+  });
+});
 
 test('a number field at a negative value: arrows and a drag step from it, a typed change is made once, and -500 typed is -500', { timeout: 180_000 }, async () => {
   await withPicture('Negative X', async ({ page, x, placed, shows }) => {

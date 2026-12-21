@@ -1,0 +1,222 @@
+{
+  "hardware": "RTX 5060 Ti 8 GiB, Ryzen 9 9900X, Windows x64",
+  "fixture": "fixtures/cuda-4k/film.html",
+  "sourceSHA256": [
+    "27e8b8cfa66e1a8278b4a46c2fb7a986db7418087547b81a12abd6562c24123e",
+    "bd7073cb896f22b8a4a9573385977bf42a3df634eaf3859f4e4ad0a03970e625",
+    "db32dcc6d77e7ce7929e9bb2bd2e6f4d97c547a19d92e1eedf937d580ce2bac7"
+  ],
+  "independentProcesses": [
+    {
+      "ms": 15138,
+      "drawing": {
+        "webgpuFrames": 330,
+        "webgpuScaleFrames": 0,
+        "webgpuFallbacks": 0
+      },
+      "peakNodeKiB": 357916,
+      "sampledPeakDeviceMiB": 1310,
+      "sha256": "823bda4c63ba5773d5e30b2dc6bf0944d1f871f7e88b2731023dda08df5c0ecb"
+    },
+    {
+      "ms": 15102,
+      "drawing": {
+        "webgpuFrames": 330,
+        "webgpuScaleFrames": 0,
+        "webgpuFallbacks": 0
+      },
+      "peakNodeKiB": 359156,
+      "sampledPeakDeviceMiB": 1310,
+      "sha256": "823bda4c63ba5773d5e30b2dc6bf0944d1f871f7e88b2731023dda08df5c0ecb"
+    },
+    {
+      "ms": 14710,
+      "drawing": {
+        "webgpuFrames": 330,
+        "webgpuScaleFrames": 0,
+        "webgpuFallbacks": 0
+      },
+      "peakNodeKiB": 358648,
+      "sampledPeakDeviceMiB": 1315,
+      "sha256": "823bda4c63ba5773d5e30b2dc6bf0944d1f871f7e88b2731023dda08df5c0ecb"
+    },
+    {
+      "ms": 6204,
+      "drawing": {
+        "cudaCompositeFrames": 330
+      },
+      "peakNodeKiB": 249376,
+      "sampledPeakDeviceMiB": 999,
+      "sha256": "c7e59473d50abc5418995b5c48671e2cb220e3c3f4ef5f509b6702b9928c17ed"
+    },
+    {
+      "ms": 6252,
+      "drawing": {
+        "cudaCompositeFrames": 330
+      },
+      "peakNodeKiB": 249756,
+      "sampledPeakDeviceMiB": 999,
+      "sha256": "c7e59473d50abc5418995b5c48671e2cb220e3c3f4ef5f509b6702b9928c17ed"
+    },
+    {
+      "ms": 6223,
+      "drawing": {
+        "cudaCompositeFrames": 330
+      },
+      "peakNodeKiB": 207384,
+      "sampledPeakDeviceMiB": 1004,
+      "sha256": "c7e59473d50abc5418995b5c48671e2cb220e3c3f4ef5f509b6702b9928c17ed"
+    }
+  ],
+  "pairedRuns": [
+    {
+      "name": "webgpu-0",
+      "ms": 15196,
+      "sha256": "823bda4c63ba5773d5e30b2dc6bf0944d1f871f7e88b2731023dda08df5c0ecb"
+    },
+    {
+      "name": "cuda-0",
+      "ms": 5464,
+      "sha256": "c7e59473d50abc5418995b5c48671e2cb220e3c3f4ef5f509b6702b9928c17ed"
+    },
+    {
+      "name": "cuda-1",
+      "ms": 5447,
+      "sha256": "c7e59473d50abc5418995b5c48671e2cb220e3c3f4ef5f509b6702b9928c17ed"
+    },
+    {
+      "name": "webgpu-1",
+      "ms": 14328,
+      "sha256": "823bda4c63ba5773d5e30b2dc6bf0944d1f871f7e88b2731023dda08df5c0ecb"
+    },
+    {
+      "name": "webgpu-2",
+      "ms": 14479,
+      "sha256": "823bda4c63ba5773d5e30b2dc6bf0944d1f871f7e88b2731023dda08df5c0ecb"
+    },
+    {
+      "name": "cuda-2",
+      "ms": 5441,
+      "sha256": "c7e59473d50abc5418995b5c48671e2cb220e3c3f4ef5f509b6702b9928c17ed"
+    }
+  ],
+  "output": {
+    "streams": [
+      {
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 2160,
+        "height": 3840,
+        "has_b_frames": 2,
+        "pix_fmt": "yuv420p",
+        "color_range": "tv",
+        "color_space": "bt709",
+        "color_transfer": "bt709",
+        "color_primaries": "bt709",
+        "avg_frame_rate": "30/1",
+        "duration": "11.000000",
+        "nb_frames": "330"
+      },
+      {
+        "codec_name": "aac",
+        "codec_type": "audio",
+        "avg_frame_rate": "0/0",
+        "duration": "11.000000",
+        "nb_frames": "517"
+      }
+    ],
+    "audio": "SHA256=84469e0a2881be5687edcb220bbea3624b79c3cd95aecd94007a3826efda05e9"
+  },
+  "comparison": {
+    "webgpu": 14479,
+    "cuda": 5447,
+    "speedup": 2.6581604552964935,
+    "ssim": {
+      "average": 0.9974769818181819,
+      "min": 0.996548,
+      "worstFrame": 120
+    },
+    "psnr": {
+      "average": 53.312119767837025,
+      "min": 51.95,
+      "worstFrame": 86
+    }
+  },
+  "vmaf": {
+    "model": "vmaf_4k_v0.6.1",
+    "n": 330,
+    "min": 100,
+    "max": 100,
+    "mean": 100,
+    "harmonic_mean": 100
+  },
+  "cache720": {
+    "webgpu": 4480,
+    "cuda": 2849,
+    "speedup": 1.5724815724815724,
+    "ssim": {
+      "average": 0.9956822939393938,
+      "min": 0.994148,
+      "worstFrame": 119
+    },
+    "psnr": {
+      "average": 48.72445684944185,
+      "min": 46.91,
+      "worstFrame": 297
+    }
+  },
+  "playback": [
+    {
+      "label": "cacheBefore",
+      "calls": 555,
+      "p95ms": 33.9,
+      "maxMs": 50.6,
+      "late": 0,
+      "covered": 551
+    },
+    {
+      "label": "cacheFinal1",
+      "calls": 635,
+      "p95ms": 18.4,
+      "maxMs": 50.6,
+      "late": 0,
+      "covered": 632
+    },
+    {
+      "label": "cacheFinal2",
+      "calls": 635,
+      "p95ms": 18.2,
+      "maxMs": 34.5,
+      "late": 0,
+      "covered": 632
+    },
+    {
+      "label": "liveBefore",
+      "calls": 403,
+      "p95ms": 34.1,
+      "maxMs": 49.8,
+      "late": 0,
+      "covered": 0
+    },
+    {
+      "label": "liveAfter",
+      "calls": 403,
+      "p95ms": 34.3,
+      "maxMs": 49.8,
+      "late": 0,
+      "covered": 0
+    }
+  ],
+  "original": {
+    "beforeMs": 28005,
+    "afterMs": 29069,
+    "sha256": "d84090a52cca7bf128f164270e9b5ba66aa20efd5541df177e4a2c314b62448b",
+    "drawing": {
+      "cudaReadCandidates": 14,
+      "cudaReadPairs": 6,
+      "cudaLayerFrames": 1036,
+      "cudaTurnFrames": 1036,
+      "cudaScaleFrames": 0
+    }
+  }
+}

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { surfaceConfig, surfaceKeys } from './surface-encoder.mjs';
-import { backgroundTimes, preferSurface } from './surface-video.mjs';
+import { backgroundLimit, backgroundTimes, preferSurface, surfaceDevice } from './surface-video.mjs';
 import { render } from './render.mjs';
 
 test('surface AVC uses only compatible hardware MP4 presets and bounded frame clocks', () => {
@@ -30,6 +31,27 @@ test('surface AVC uses only compatible hardware MP4 presets and bounded frame cl
   assert.deepEqual(surfaceKeys(120, 30000 / 1001), [0, 60, 119]);
 });
 
+test('background planning reserves references by raster and binary searches even the clamped last tick', () => {
+  const hd = { width: 1920, height: 1080 }, uhd = { width: 3840, height: 2160 };
+  assert.equal(backgroundLimit(hd, 8 * 2 ** 30), 16);
+  assert.equal(backgroundLimit(uhd, 8 * 2 ** 30), 5);
+  assert.equal(backgroundLimit(uhd, 2 ** 30), 4);
+  for (const fps of [24, 30000/1001, 60]) {
+    const end = 100 / fps, a = 39, b = 101;
+    const clip = { span: { from: 0, to: 5, speed: 1 }, row: { src: 'a.mp4' } };
+    for (const [at, stop] of [[0, 1], [49/fps, 87/fps], [0, end], [end-.001, end], [end, end+1]]) {
+      const frames = [];
+      for (let i = a; i < b; i++) {
+        const t = Math.min(i/fps, end-1e-4);
+        if (t >= at && t < stop) frames.push(i-a);
+      }
+      const result = backgroundTimes({ ...clip, at, end:stop }, a, b, fps, end);
+      assert.equal(result.first, frames[0]);
+      assert.equal(result.times.length, frames.length);
+    }
+  }
+});
+
 test('sequential video uses the timeline cut boundaries and waits for the precise NTSC clock', async () => {
   const clip = { row: { src: 'film.mp4' }, span: { from: 0, to: 1, speed: 1 }, precise: true,
     at: 1, end: 2 };
@@ -46,6 +68,22 @@ test('sequential video uses the timeline cut boundaries and waits for the precis
   assert.equal(requests, 0);
   assert.equal(await preferSurface({ ...options, b: 300 }), false);
   assert.equal(requests, 1);
+});
+
+test('an unavailable default browser encoder can use a separate NVIDIA D3D12 worker only while needed', async () => {
+  const config = { codec:'avc1.64002a', width:1920, height:1080, hardwareAcceleration:'prefer-hardware' };
+  const requested = [];
+  let supported = false;
+  const VideoEncoder = { isConfigSupported: async c => { requested.push(c); return { supported }; } };
+  const page = { evaluate: (fn, arg) => runInNewContext('(' + fn + ')(arg)', { arg, VideoEncoder }) };
+  const decide = (encoder, renderer, platform = 'win32') => surfaceDevice(page, config, encoder, renderer, platform);
+  assert.equal(await decide('h264_nvenc', 'ANGLE (NVIDIA)'), 'd3d12');
+  assert.equal(await decide('h264_nvenc', 'AMD'), null);
+  assert.equal(await decide('h264_amf', 'AMD'), null);
+  assert.equal(await decide('h264_videotoolbox', 'Apple', 'darwin'), null);
+  supported = true;
+  assert.equal(await decide('h264_nvenc', 'ANGLE (NVIDIA)'), 'default');
+  assert.deepEqual(requested, Array(5).fill(config));
 });
 
 const media = ['win32', 'darwin'].includes(process.platform)
@@ -133,9 +171,13 @@ test('automatic surface decoding retains every B-frame, repeats and cuts and rec
     + '<section><video src="bits.mp4#t=0,2"></video><video at="2" src="bits.mp4#t=0.5,2.5"></video></section>';
   const invert = Array.from({ length: 8 }, (_, i) => [1, 2, 4].map(bit => +!(i & bit)).join(' '));
   writeFileSync(join(root, 'invert.cube'), ['LUT_3D_SIZE 2', ...invert, ''].join('\n'));
-  for (const scenario of ['auto', 'retry', 'graded']) {
+  const cuts = edit.slice(0, edit.lastIndexOf('<section>')) + '<section>' + Array.from({ length: 8 }, (_, i) =>
+    `<video id="c${i}" data-openfilm-frame-cut="30" overrides='[{"volume":[[0,0.8],[2,1]]}]' at="${i/2}" src="bits.mp4#t=${i%4/2},${i%4/2+.5}"></video>`).join('') + '</section>';
+  for (const scenario of ['auto', 'retry', 'graded', 'many', 'styled']) {
     const fault = scenario === 'retry', graded = scenario === 'graded';
-    const timeline = graded ? edit.replaceAll('<video ', '<video style="--of-lut:url(invert.cube)" ') : edit;
+    const many = scenario === 'many' || scenario === 'styled';
+    const styled = scenario === 'styled';
+    const timeline = styled ? '<style>#c2 {opacity:.97}</style>' + cuts : many ? cuts : graded ? edit.replaceAll('<video ', '<video style="--of-lut:url(invert.cube)" ') : edit;
     writeFileSync(join(root, 'film.html'), timeline);
     writeFileSync(join(root, 'top.html'), '<!doctype html><body><div style="position:absolute;width:10px;height:8px;background:#888"></div>'
       + '<script>' + (fault ? 'parent.VideoDecoder=undefined;' : '')
@@ -145,15 +187,42 @@ test('automatic surface decoding retains every B-frame, repeats and cuts and rec
     if (scenario === 'auto' && result.encoder !== 'h264_webcodecs' && process.env.OPENFILM_REQUIRE_SURFACE !== '1')
       return t.skip('No validated hardware surface encoder');
     assert.equal(result.encoder, 'h264_webcodecs');
-    assert.equal(result.drawing.surfaceVideoFrames, fault ? 0 : 120);
-    assert.equal(result.drawing.surfaceVideoFallbacks, fault ? 1 : 0);
+    assert.equal(result.drawing.surfaceVideoFrames, fault ? 0 : styled ? 105 : 120);
+    assert.equal(result.drawing.surfaceVideoFallbacks, fault || styled ? 1 : 0);
     assert.equal(result.drawing.surfaceGradedFrames, graded ? 120 : 0);
     const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-vf', 'crop=640:100:0:120,scale=8:1:flags=area,format=gray',
       '-f', 'rawvideo', '-'], { windowsHide: true });
     assert.equal(pixels.length, 120 * 8);
     for (let i = 0; i < pixels.length; i++) {
       const n = Math.floor(i / 8);
-      assert.equal(pixels[i] > 127, graded !== !!((n < 60 ? n : n - 45) & (1 << (i % 8))), scenario + ' frame ' + n);
+      assert.equal(pixels[i] > 127, graded !== !!((many ? n % 60 : n < 60 ? n : n - 45) & (1 << (i % 8))), scenario + ' frame ' + n);
     }
   }
+});
+
+test('detailed 1080p footage retains the first keyframe, color checks and cuts after hardware startup', {
+  skip: process.platform !== 'win32' || process.env.OPENFILM_REQUIRE_SURFACE !== '1', timeout: 90_000,
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-surface-detail-'));
+  t.after(() => rmSync(root, { recursive:true, force:true, maxRetries:5 }));
+  execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=1920x1080:rate=24:duration=2',
+    '-c:v','libx264','-pix_fmt','yuv420p','-crf','18','-g','48','-colorspace','bt709',
+    '-color_primaries','bt709','-color_trc','bt709','-color_range','tv',join(root,'detail.mp4')], { windowsHide:true });
+  const timeline = '<meta name="viewport" content="width=1920,height=1080"><section><iframe src="top.html#t=0,4"></iframe></section>'
+    + '<section><video src="detail.mp4#t=0,2"></video><video at="2" src="detail.mp4#t=0,2"></video></section>';
+  writeFileSync(join(root, 'film.html'), timeline);
+  writeFileSync(join(root, 'top.html'), '<!doctype html><body><div style="position:absolute;width:180px;height:40px;background:#888">OpenFilm</div>'
+    + '<script>window.film={width:1920,height:1080,duration:4,frame(t){document.querySelector("div").style.left=(t*172)+"px"}}</script>');
+  const out = join(root, 'out.mp4');
+  const { observeMediaCopies } = await import('openfilm/kernel/seekable');
+  const copies = [];
+  const result = await observeMediaCopies(event => copies.push(event.kind), () =>
+    render([root], { out, timeline, fps:24, workers:1, silent:true, onProgress() {} }));
+  assert.equal(result.encoder, 'h264_webcodecs');
+  assert.ok(!copies.includes('seekable'), 'sequential AVC should not transcode the source for random seeking');
+  assert.equal(result.drawing.surfaceVideoFrames, 96);
+  assert.equal(result.drawing.surfaceChecks, 3);
+  const times = JSON.parse(execFileSync('ffprobe', ['-v','error','-select_streams','v:0','-show_entries',
+    'frame=pts_time','-of','json',out], { windowsHide:true, encoding:'utf8' })).frames;
+  assert.deepEqual(times.map(f => +f.pts_time), Array.from({ length:96 }, (_, i) => +(i / 24).toFixed(6)));
 });

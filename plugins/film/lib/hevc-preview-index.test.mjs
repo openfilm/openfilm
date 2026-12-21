@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { hevcPreviewIndex } from './hevc-preview-index.mjs';
+import { hevcPrefix } from './hdr-compositor.mjs';
+import { serve } from './host.mjs';
+
+// These open-GOP samples require x265's Main 10 encoder. An 8-bit build silently converts the input.
+const x265 = spawnSync('ffmpeg', ['-hide_banner', '-h', 'encoder=libx265'], { encoding: 'utf8', windowsHide: true });
+const skip = !x265.stdout?.includes('yuv420p10le') && 'requires 10-bit libx265';
+const ff = (args, input) =>
+  execFileSync('ffmpeg', ['-v', 'error', '-threads', '2', '-filter_threads', '1', ...args], { input, windowsHide: true });
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-hevc-index-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'open.mp4');
+  ff([
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=256x144:rate=30:duration=1,format=yuv420p10le,' +
+      'setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc',
+    '-frames:v',
+    '30',
+    '-c:v',
+    'libx265',
+    '-preset',
+    'ultrafast',
+    '-x265-params',
+    'log-level=error:pools=1:bframes=2:keyint=12:min-keyint=12:open-gop=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
+    '-tag:v',
+    'hvc1',
+    '-color_range',
+    'tv',
+    '-colorspace',
+    'bt2020nc',
+    '-color_primaries',
+    'bt2020',
+    '-color_trc',
+    'arib-std-b67',
+    file,
+  ]);
+  return {
+    file,
+    data: readFileSync(file),
+    save(bytes) {
+      const path = join(dir, 'camera.mov');
+      writeFileSync(path, bytes);
+      return path;
+    },
+  };
+}
+
+function hashes(args, input) {
+  return ff([...args, '-an', '-fps_mode', 'passthrough', '-pix_fmt', 'yuv420p10le', '-f', 'framemd5', '-'], input)
+    .toString()
+    .trim()
+    .split('\n')
+    .filter((line) => line.startsWith('0,'))
+    .map((line) => line.split(',').at(-1).trim());
+}
+
+function annexB(data, { offset, size }) {
+  const out = Buffer.from(data.subarray(offset, offset + size));
+  for (let i = 0; i < size; ) {
+    const length = out.readUInt32BE(i);
+    out.writeUInt32BE(1, i);
+    i += length + 4;
+  }
+  return out;
+}
+
+test('the film host serves the requested decode list and rejects stale file identities', { skip }, async (t) => {
+  const { file, data } = fixture(t);
+  const site = await serve(dirname(file));
+  try {
+    const of = '/open.mp4';
+    const query = (endpoint, args) => fetch(site.url + '/__film/hevc-' + endpoint + '?' + new URLSearchParams({ of, ...args }));
+    const index = await (await query('index')).json();
+    assert.equal(index.selective, true);
+    assert.equal(index.revision, undefined);
+    const { packets, identity } = index;
+    const frame = packets.findIndex((p, i) => p.seek.length < i - p.start + 1);
+    assert.ok(frame > 0);
+    const expected = Buffer.concat(
+      packets[frame].seek.map((j) => data.subarray(packets[j].offset, packets[j].offset + packets[j].size))
+    );
+    const response = await query('packets', { frame, identity });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
+    assert.notEqual((await query('packets', { frame, identity: 'stale' })).status, 200);
+    assert.notEqual((await query('packets', { frame: -1, identity })).status, 200);
+    writeFileSync(file, data.subarray(0, -1));
+    assert.notEqual((await query('packets', { frame, identity })).status, 200);
+  } finally {
+    await site.close();
+  }
+});
+
+test(
+  'sparse Main 10 random access reproduces native 10-bit pixels across CRA boundaries',
+  { skip, timeout: 60000 },
+  async (t) => {
+    const { file, data } = fixture(t);
+    const { packets, order, codec, description, width, height, rotation, duration } = await hevcPreviewIndex(file);
+    assert.deepEqual([width, height, rotation, duration], [256, 144, 0, 1000000]);
+    assert.match(codec, /^hvc1\.2\./);
+    assert.equal(order.length, 30);
+    assert.ok(packets.some((p, i) => packets.slice(p.start + 1, i).some((q) => q.key && q.pts > p.pts)));
+    const expected = hashes(['-noautorotate', '-i', file]);
+    assert.equal(expected.length, 30);
+    const prefix = hevcPrefix(Buffer.from(description, 'base64'));
+    let required = 0,
+      full = 0;
+    for (const [rank, i] of order.entries()) {
+      const { pts, start, seek } = packets[i];
+      assert.equal(pts, Math.round((rank * 1e6) / 30));
+      assert.ok(packets[start].key && packets[start].pts <= pts);
+      assert.equal(seek[0], start);
+      assert.equal(seek.at(-1), i);
+      const compressed = Buffer.concat([prefix, ...seek.map((j) => annexB(data, packets[j]))]);
+      const got = hashes(['-f', 'hevc', '-i', 'pipe:0'], compressed);
+      assert.deepEqual(
+        got,
+        order.filter((j) => seek.includes(j)).map((j) => expected[order.indexOf(j)]),
+        'target ' + i
+      );
+      required += seek.length;
+      full += i - start + 1;
+    }
+    assert.ok(required < full);
+  }
+);
+
+// These fixtures are FFmpeg's ordinary nonfragmented file with the moov at
+// EOF. Put optional QuickTime boxes after mdat without moving the samples.
+function payload(bytes, type) {
+  const i = bytes.indexOf(type, bytes.indexOf('moov'));
+  assert.ok(i >= 4, type);
+  return i + 4;
+}
+function append(bytes, extra, path) {
+  const header = payload(bytes, path.at(-1)) - 8;
+  const end = header + bytes.readUInt32BE(header);
+  for (const name of path) {
+    const at = payload(bytes, name) - 8;
+    bytes.writeUInt32BE(bytes.readUInt32BE(at) + extra.length, at);
+  }
+  return Buffer.concat([bytes.subarray(0, end), extra, bytes.subarray(end)]);
+}
+
+test(
+  'QuickTime signed composition offsets, zero terminator and rotation preserve the same clock',
+  { skip },
+  async (t) => {
+    const { file, data, save } = fixture(t);
+    const iso = await hevcPreviewIndex(file);
+    const matrix = [0, 65536, 0, -65536, 0, 0, 144 * 65536, 0, 1 << 30];
+    matrix.forEach((v, i) => data.writeInt32BE(v, payload(data, 'tkhd') + 40 + 4 * i));
+    const edit = payload(data, 'elst') + 12;
+    const offset = data.readInt32BE(edit);
+    assert.ok(offset > 0);
+    data.writeInt32BE(0, edit);
+    const ctts = payload(data, 'ctts');
+    for (let i = 0; i < data.readUInt32BE(ctts + 4); i++) {
+      const p = ctts + 12 + 8 * i;
+      data.writeInt32BE(data.readInt32BE(p) - offset, p);
+    }
+    const cslg = Buffer.alloc(32);
+    cslg.writeUInt32BE(32, 0);
+    cslg.write('cslg', 4);
+    const tablePath = ['moov', 'trak', 'mdia', 'minf', 'stbl'];
+    const signed = append(data, cslg, tablePath);
+    const terminated = append(signed, Buffer.alloc(4), [...tablePath, 'stsd', 'hvc1']);
+    const camera = await hevcPreviewIndex(save(terminated));
+    assert.equal(camera.rotation, 90);
+    assert.deepEqual(camera.packets, iso.packets);
+    assert.deepEqual(camera.order, iso.order);
+  }
+);
+
+test('unsupported HDR metadata, edits, bad sample ranges and corrupt key frames fail closed', { skip }, async (t) => {
+  const { file, data, save } = fixture(t);
+  const { packets } = await hevcPreviewIndex(file);
+  const corrupt = [
+    (b) => b.writeInt32BE(-65536, payload(b, 'tkhd') + 40),
+    (b) => b.writeUInt16BE(16, payload(b, 'colr') + 6),
+    (b) => b.writeUInt8(1, payload(b, 'hvcC') + 1),
+    (b) => b.writeUInt8(0, payload(b, 'hvcC') + 21),
+    (b) => b.writeInt32BE(-1, payload(b, 'elst') + 12),
+    (b) => b.writeUInt32BE(1, payload(b, 'stco') + 8),
+    (b) => b.writeUInt32BE(0xffffffff, payload(b, 'stsz') + 8),
+    (b) => b.writeUInt32BE(0xffffffff, payload(b, 'ctts') + 4),
+    (b) => b.writeUInt32BE(0, payload(b, 'stts') + 12),
+    (b) => b.writeUInt32BE(2, payload(b, 'stss') + 8),
+    (b) => b.writeUInt32BE(0, payload(b, 'dref') + 16),
+    (b) => b.writeUInt32BE(0xffffffff, packets[0].offset),
+    (b) => b.writeUInt8(0, packets[0].offset + 5),
+  ];
+  for (const change of corrupt) {
+    const b = Buffer.from(data);
+    change(b);
+    assert.equal(await hevcPreviewIndex(save(b)), null, String(change));
+  }
+  assert.equal(await hevcPreviewIndex(save(data.subarray(0, -3))), null);
+  assert.deepEqual(readFileSync(file), data);
+});
+
+test('non-files, URL inputs and aborted index requests never start a decoder', async () => {
+  for (const name of ['relative.mov', 'https://example.net/film.mp4', tmpdir()]) assert.equal(await hevcPreviewIndex(name), null);
+  const reason = new Error('new seek');
+  await assert.rejects(hevcPreviewIndex('ignored.mov', AbortSignal.abort(reason)), (e) => e === reason);
+});
