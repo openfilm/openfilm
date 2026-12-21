@@ -168,6 +168,7 @@ function hostFacts(href) {
  */
 function place(c, box) {
   const at = pictureRect(c.kind, { w: c.nw, h: c.nh }, stage, box);
+  c.placed = at;
   const page = c.kind === 'page';
   c.w = page ? c.nw : at.w; c.h = page ? c.nh : at.h;
   const k = page ? ` scale(${at.w / c.nw}, ${at.h / c.nh})` : '';
@@ -2744,8 +2745,8 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     /* its bars filled with it blurred (video-fill.mjs): an exact frame waits for the picture */
     if (fillsBlurred(c)) {
       if (!live && !(c.el.complete && c.el.naturalWidth)) await c.el.decode().catch(() => {});
-      drawFill(c);
-    }
+      drawFill(c, stage);
+    } else clearFill(c);
     return;
   }
   if (c.kind === 'video') {
@@ -2754,7 +2755,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       follow(c);
       void drawVideoEffects(c, c.el.currentTime, false, { playing: true });
       gradeLive(c);
-      drawFill(c);
+      drawFill(c, stage);
       return;
     }
     const want = sourceAt(c.span, t - c.at, c.row);
@@ -2764,7 +2765,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       await drawVideoEffects(c, want);
       if (turn !== watched || c.lastWant !== want) return false;
       gradeLive(c);
-      drawFill(c);
+      drawFill(c, stage);
       return true;
     }
     if (!c.el.paused) c.el.pause();
@@ -2776,7 +2777,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (videoEffectsOn(c)) {
       await glance(c, want);
       await drawVideoEffects(c, want, true);
-      drawFill(c);
+      drawFill(c, stage);
       videoSeen.shown++;
       return;
     }
@@ -2789,7 +2790,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (await showVideoAt(c, want, clock === undefined ? await frameOf(c) : clock, packetClocks.get(url(c.row.src).pathname), c.span)) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
     gradeLive(c);
-    drawFill(c);
+    drawFill(c, stage);
     return;
   }
   /* a page closed while the playhead was far (see near): opened again, then drawn; one that will not open is the
@@ -3509,7 +3510,7 @@ window.__filmEditor = {
       if (c.kind === 'page' && !c.own) { const s = size ?? c.row.size ?? stage; c.nw = s.w; c.nh = s.h; }
       place(c, box ?? c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
-      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c);
+      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c, stage);
     },
     /** Show a clip in CSS of its own not kept yet (null: its own again), as an inspector's value is dragged. */
     look(id, css) {
@@ -3520,7 +3521,7 @@ window.__filmEditor = {
       moving(c);
       place(c, c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
-      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c);
+      if ((c.kind === 'video' || c.kind === 'still') && c.shown) drawFill(c, stage);
     },
     updated: null,
     woke: null,

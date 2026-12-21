@@ -81,8 +81,9 @@ where, and CSS that says how each looks. A page draws a shot.
     default to the picture's own size (a page's `width × height` (§2), a video's or still's pixels); with one of them,
     the other follows the picture's proportions. A video or still is its box, the picture in it as its CSS says
     (`object-fit: contain` unless the film says otherwise: `cover` crops it to the box); without a box it is the
-    stage. With `--of-fill: blur`, a video or still shown whole (`contain`) fills the rest of its box, its bars, with
-    itself scaled to cover the box and blurred (as far as 5% of the box's long side), drawn under it with its look.
+    stage. With `--of-fill: blur`, a video or still fills the stage behind it with itself scaled to cover the stage and
+    blurred (as far as 5% of the stage's long side), drawn under it with its opacity, blend mode and filter, even when
+    the clip's box is smaller than the stage.
     A page is fitted whole inside its box, centered; without one it is its own size, centered, so a page without a
     size covers the stage.
   - How a picture looks is CSS: its `class` and the rest of its `style` (`border-radius`, `clip-path`, `mask`,
