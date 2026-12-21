@@ -80,29 +80,35 @@ async function source(/** @type {string} */ root, /** @type {string} */ rel) {
   return { abs, key: keyOf(rel, info.size, info.mtimeMs) };
 }
 
-/** A cached result: the file in `.openfilm/cache/<kind>/`, made by `make` (written whole, through a temporary name). */
+/** @type {Map<string, Promise<Buffer>>} A single reader or writer per project, source revision and output. */
+const deriving = new Map();
+/**
+ * The bin, timeline and background scans can request an uncached result at
+ * once. Join before reading the cache or taking a decoder slot. Keep the
+ * entry until the atomic write finishes, including on errors, then release
+ * the bytes so failed work can retry and a disk eviction is respected.
+ */
 async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
   const dir = join(root, TOOL_DIR, 'cache', kind);
   const file = join(dir, name);
-  if (existsSync(file)) return readFile(file);
-  const bytes = await make();
-  await mkdir(dir, { recursive: true });
-  await writeAtomic(file, bytes);
-  return bytes;
-}
-
-/* The bin, timeline and proxy scan can all get here before the first ffprobe has written the file. Share
-   that read only for the same project and source revision. Failed probes can be tried again. */
-/** @type {Map<string, Promise<Buffer>>} */
-const probing = new Map();
-function cachedProbe(/** @type {string} */ root, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
-  const id = join(root, TOOL_DIR, 'cache', 'probe', name);
-  let pending = probing.get(id);
-  if (!pending) {
-    pending = cached(root, 'probe', name, make).finally(() => probing.delete(id));
-    probing.set(id, pending);
+  const pending = deriving.get(file);
+  if (pending) {
+    // Images escape as mutable buffers. JSON consumers parse their own objects.
+    return kind === 'posters' || kind === 'frames' ? Buffer.from(await pending) : pending;
   }
-  return pending;
+  const making = (async () => {
+    try { return await readFile(file); }
+    catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+    }
+    const bytes = await make();
+    await mkdir(dir, { recursive: true });
+    await writeAtomic(file, bytes);
+    return bytes;
+  })();
+  deriving.set(file, making);
+  try { return await making; }
+  finally { deriving.delete(file); }
 }
 
 /**
@@ -157,7 +163,7 @@ export async function probe(root, rel) {
   /* a photograph a phone took upright has its pixels on their side and an Exif that says so, which ffprobe does not
      say: its size is as it is shown, like a turned video's (kept under a name of its own: one read before was not) */
   const photo = /\.jpe?g$/i.test(rel);
-  const bytes = await cachedProbe(root, probeFileName(root, rel, key), async () => {
+  const bytes = await cached(root, 'probe', probeFileName(root, rel, key), async () => {
     if (macHeic(rel)) {
       const picture = await open(await heicPicture(root, abs), 'r');
       try {
@@ -256,12 +262,9 @@ export function soundsOfVideoFiles(root, listing) {
  */
 export async function keyGap(root, rel) {
   const { abs, key } = await source(root, rel);
-  const bytes = await cachedProbe(root, `${key}.gop.json`, async () => Buffer.from(JSON.stringify({ gap: await keyFrameGap(abs) })));
+  const bytes = await cached(root, 'probe', `${key}.gop.json`, async () => Buffer.from(JSON.stringify({ gap: await keyFrameGap(abs) })));
   return JSON.parse(bytes.toString()).gap ?? null;
 }
-
-/** @type {Map<string, Promise<Buffer>>} A bin and a timeline may request the same camera frame before it is cached. */
-const cameraPosters = new Map();
 
 /**
  * A video's or a picture's poster: one frame a second in (or its first), 480 px wide, as JPEG; as PNG when it has an
@@ -280,21 +283,12 @@ export async function poster(/** @type {string} */ root, /** @type {string} */ r
   const camera = process.platform === 'darwin' && !still && facts?.codec === 'hevc';
   const revision = camera ? cameraRevision(root, rel, key) : key;
   const name = `${revision}${still ? '.p' : nonSquare ? '.display' : ''}.${clear ? 'png' : 'jpg'}`;
-  const make = () => cached(root, 'posters', name, async () => {
+  return cached(root, 'posters', name, async () => {
     if (still) return stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, 480, as);
     const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', nonSquare ? 'scale=480:2*round(240/dar),setsar=1' : 'scale=480:-2', '-f', 'image2pipe', ...as, '-']);
     const frame = await grab(['-ss', '1']).catch(() => Buffer.alloc(0));
     return frame.length ? frame : grab(['-ss', '0']);
   });
-  if (!camera) return make();
-  // Never share between project roots or file revisions, or retain a failed decode.
-  const id = join(root, TOOL_DIR, 'cache', 'posters', name);
-  const pending = cameraPosters.get(id);
-  if (pending) return Buffer.from(await pending);
-  const made = make();
-  cameraPosters.set(id, made);
-  try { return await made; }
-  finally { cameraPosters.delete(id); }
 }
 
 /** What turns a JPEG upright, by the orientation its Exif says (2 to 8), as ffmpeg filters before the next. */
@@ -373,7 +367,17 @@ export async function frame(/** @type {string} */ root, /** @type {string} */ re
   /* `lighter`: a copy of the file with the same frames at the same times, smaller and with key frames close together
      (the preview's proxy): a frame is cut from it several times sooner (a seek decodes from the key frame before it),
      and is the same picture at a thumbnail's size; from the file itself when that fails */
-  return cached(root, 'frames', `${key}-${Math.round(ms)}-${w}.jpg`, () => (lighter ? cut(lighter).catch(own) : own()));
+  // Opposite sides of a frame boundary can round to the same millisecond.
+  // A proxy request must also never provide pixels to an original-only caller.
+  const variant = lighter ? `.${createHash('sha1').update(lighter).digest('hex').slice(0, 20)}` : '';
+  return cached(root, 'frames', `${key}-${ms}-${w}${variant}.jpg`, async () => {
+    if (lighter) {
+      const picture = await cut(lighter).catch(() => null);
+      // FFmpeg can exit successfully with zero frames at a truncated proxy's tail.
+      if (picture?.length) return picture;
+    }
+    return own();
+  });
 }
 
 /*
@@ -592,30 +596,24 @@ export async function waveform(root, rel, stream = 1, { soon = false, chunk = nu
   const id = join(root, TOOL_DIR, 'cache', 'waves', name);
   /* asked for now: one to be made ahead and still waiting its turn (soundAhead) is made now instead */
   if (!soon) ahead.waiting = ahead.waiting.filter((w) => w.id !== id);
-  let making = makingWaves.get(id);
-  if (!making) {
-    making = cached(root, 'waves', name, async () => {
-      if (index && index >= ((await probe(root, rel)).sounds ?? 1)) throw new MediaError(`${rel} has no sound ${stream}`, 404);
-      /* read as ffmpeg writes it: a two-hour recording is never held in memory whole. The file's first sound (or its
-         numbered one), as the film plays it: ffmpeg would otherwise take the one of most channels */
-      // MP3 and AAC frames can depend on earlier frames. Decode a second of lead-in, then trim it on output.
-      const start = (chunk ?? 0) * WAVE_CHUNK_SECONDS;
-      const seek = start ? ['-ss', String(start - 1)] : [];
-      const trim = chunk == null ? [] : ['-ss', start ? '1' : '0', '-t', String(WAVE_CHUNK_SECONDS)];
-      // Match playback's source clock, including silence before a delayed audio track.
-      // With input seeking FFmpeg already rebases timestamps to the start of the lead-in.
-      const align = audioDirection({ from: 0, reverse: false });
-      const wave = await streamedPeaks(['-v', 'error', '-nostdin', ...seek, '-i', abs, ...trim, '-map', `0:a:${index}`, '-vn', '-af', align, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
-        soon ? SOON_SLOTS : SLOTS, soon, chunk == null ? PEAKS_PER_SECOND : DETAIL_PEAKS_PER_SECOND);
-      return Buffer.from(JSON.stringify(chunk == null ? { ...wave, chunkSeconds: WAVE_CHUNK_SECONDS } : wave));
-    }).finally(() => makingWaves.delete(id));
-    makingWaves.set(id, making);
-  }
-  return JSON.parse((await making).toString());
+  const bytes = await cached(root, 'waves', name, async () => {
+    if (index && index >= ((await probe(root, rel)).sounds ?? 1)) throw new MediaError(`${rel} has no sound ${stream}`, 404);
+    /* read as ffmpeg writes it: a two-hour recording is never held in memory whole. The file's first sound (or its
+       numbered one), as the film plays it: ffmpeg would otherwise take the one of most channels */
+    // MP3 and AAC frames can depend on earlier frames. Decode a second of lead-in, then trim it on output.
+    const start = (chunk ?? 0) * WAVE_CHUNK_SECONDS;
+    const seek = start ? ['-ss', String(start - 1)] : [];
+    const trim = chunk == null ? [] : ['-ss', start ? '1' : '0', '-t', String(WAVE_CHUNK_SECONDS)];
+    // Match playback's source clock, including silence before a delayed audio track.
+    // With input seeking FFmpeg already rebases timestamps to the start of the lead-in.
+    const align = audioDirection({ from: 0, reverse: false });
+    const wave = await streamedPeaks(['-v', 'error', '-nostdin', ...seek, '-i', abs, ...trim, '-map', `0:a:${index}`, '-vn', '-af', align, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
+      soon ? SOON_SLOTS : SLOTS, soon, chunk == null ? PEAKS_PER_SECOND : DETAIL_PEAKS_PER_SECOND);
+    return Buffer.from(JSON.stringify(chunk == null ? { ...wave, chunkSeconds: WAVE_CHUNK_SECONDS } : wave));
+  });
+  return JSON.parse(bytes.toString());
 }
 
-/** Waveforms being made, by their cache file: one asked for twice (the timeline, and ahead by soundAhead) is made once. @type {Map<string, Promise<Buffer>>} */
-const makingWaves = new Map();
 /** The lane of the waveforms made ahead: one at a time, behind the editor's own work and the person's other apps. @type {Slots} */
 const SOON_SLOTS = { size: 1, busy: 0, waiting: [] };
 /** The files whose sound is made ready ahead, smallest first, and whether one is being made. @type {{ waiting: { root: string, rel: string, id: string, size: number }[], busy: boolean }} */
@@ -633,7 +631,7 @@ export function soundAhead(root, rel) {
   try { info = statSync(readable(root, rel)); } catch { return; }
   if (!info.isFile()) return;
   const id = join(root, TOOL_DIR, 'cache', 'waves', waveName(keyOf(rel, info.size, info.mtimeMs)));
-  if (existsSync(id) || makingWaves.has(id) || ahead.waiting.some((w) => w.id === id)) return;
+  if (existsSync(id) || deriving.has(id) || ahead.waiting.some((w) => w.id === id)) return;
   const entry = { root, rel, id, size: info.size };
   const at = ahead.waiting.findIndex((w) => w.size > entry.size);
   if (at < 0) ahead.waiting.push(entry);
@@ -657,9 +655,6 @@ async function nextAhead() {
 /** Sounds of a mix are named from the project's top (a page there names them so). */
 const TOP = '';
 
-/** @type {Map<string, Promise<Buffer>>} */
-const mixingWaves = new Map();
-
 /**
  * A compound clip's waveform, mixed on the source timeline so every use can trim its own slice.
  * @param {string} root @param {MixedSound[]} sounds @param {number} duration
@@ -673,29 +668,21 @@ export async function mixedWaveform(root, sounds, duration) {
   }));
   const key = createHash('sha256').update(JSON.stringify([duration, clips, versions])).digest('hex').slice(0, 24);
   const name = waveName(`mix-${key}`);
-  const id = join(root, name);
-  let pending = mixingWaves.get(id);
-  if (!pending) {
-    pending = cached(root, 'waves', name, async () => {
-      const scratch = await mkdtemp(join(tmpdir(), 'openfilm-wave-'));
-      const pcm = join(scratch, 'mix.pcm');
-      try {
-        await mix(clips, duration, pcm, ['-ac', '1', '-ar', String(RATE), '-f', 's16le']);
-        // A mix is rendered as a whole. Keep fine peaks for short mixes without scaling long mixes up unboundedly.
-        const peaks = peakCounter(duration <= 60 ? DETAIL_PEAKS_PER_SECOND : duration <= 300 ? 200 : PEAKS_PER_SECOND);
-        for await (const piece of createReadStream(pcm)) peaks.add(piece);
-        return Buffer.from(JSON.stringify(peaks.done()));
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
-    }).finally(() => mixingWaves.delete(id));
-    mixingWaves.set(id, pending);
-  }
-  return JSON.parse((await pending).toString());
+  const bytes = await cached(root, 'waves', name, async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'openfilm-wave-'));
+    const pcm = join(scratch, 'mix.pcm');
+    try {
+      await mix(clips, duration, pcm, ['-ac', '1', '-ar', String(RATE), '-f', 's16le']);
+      // A mix is rendered as a whole. Keep fine peaks for short mixes without scaling long mixes up unboundedly.
+      const peaks = peakCounter(duration <= 60 ? DETAIL_PEAKS_PER_SECOND : duration <= 300 ? 200 : PEAKS_PER_SECOND);
+      for await (const piece of createReadStream(pcm)) peaks.add(piece);
+      return Buffer.from(JSON.stringify(peaks.done()));
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+  return JSON.parse(bytes.toString());
 }
-
-/** @type {Map<string, Promise<Buffer>>} */
-const measuringMixes = new Map();
 
 /**
  * How loud the film's sound is as mixed (EBU R128): `{ lufs, peak }` of the sounds the preview plays, added together
@@ -713,24 +700,19 @@ export async function mixLoudness(root, sounds, duration) {
     return [file, info.size, info.mtimeMs];
   }));
   const name = `mix-${createHash('sha256').update(JSON.stringify([duration, clips, versions])).digest('hex').slice(0, 24)}.json`;
-  const id = join(root, name);
-  let pending = measuringMixes.get(id);
-  if (!pending) {
-    pending = cached(root, 'loudness', name, async () => {
-      const scratch = await mkdtemp(join(tmpdir(), 'openfilm-mix-'));
-      const wav = join(scratch, 'mix.wav');
-      try {
-        /* 32-bit float: sounds added together pass full scale, and are measured as they are */
-        await mix(clips, duration, wav, ['-c:a', 'pcm_f32le']);
-        const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
-        return Buffer.from(JSON.stringify(loudnessOf(log)));
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
-    }).finally(() => measuringMixes.delete(id));
-    measuringMixes.set(id, pending);
-  }
-  return JSON.parse((await pending).toString());
+  const bytes = await cached(root, 'loudness', name, async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'openfilm-mix-'));
+    const wav = join(scratch, 'mix.wav');
+    try {
+      /* 32-bit float: sounds added together pass full scale, and are measured as they are */
+      await mix(clips, duration, wav, ['-c:a', 'pcm_f32le']);
+      const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
+      return Buffer.from(JSON.stringify(loudnessOf(log)));
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+  return JSON.parse(bytes.toString());
 }
 
 /**
@@ -941,7 +923,10 @@ export async function loudness(root, rel, from = 0, to, stream = 1) {
   if (!(Number.isFinite(from) && from >= 0) || (to != null && !(Number.isFinite(to) && to > from))) throw new MediaError('which part? from < to, in seconds', 400);
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
-  const span = `${Math.round(from * 1000)}-${to == null ? 'end' : Math.round(to * 1000)}`;
+  // Retain the old cache names for exact milliseconds. Sub-ms cuts can
+  // include different audio samples, so keep the full precision there.
+  const tick = (/** @type {number} */ s) => Math.round(s * 1000) / 1000 === s ? Math.round(s * 1000) : `${s}s`;
+  const span = `${tick(from)}-${to == null ? 'end' : tick(to)}`;
   const bytes = await cached(root, 'loudness', `${key}${index ? `.a${index}` : ''}-${span}.json`, async () => {
     const facts = await probe(root, rel);
     if (!facts.audio || index >= (facts.sounds ?? 1)) return Buffer.from(JSON.stringify({ lufs: null, peak: null }));
