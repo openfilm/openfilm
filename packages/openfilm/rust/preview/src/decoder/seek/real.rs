@@ -150,7 +150,7 @@ fn sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
             const SIZE: usize = 3840 * 2160 * 3;
             assert_eq!(reference.len(), count * SIZE);
             let mut seen = vec![false; count];
-            decoder.run(job, |i, (texture, slice)| {
+            decoder.run(job, Default::default(), |i, (texture, slice)| {
                 assert!(!seen[i]);
                 seen[i] = true;
                 gpu.copy(&texture, slice, &mut slot)?;
@@ -182,6 +182,79 @@ fn sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 decoder.sparse.reused, reused,
                 "camera {camera}, frame {first}"
             );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn interrupted_sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let mut decoder = Decoder::new(&gpu.device, 3840, 2160)?;
+    let mut slot = None;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                "trim=start_frame=5",
+                "-frames:v",
+                "4",
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        const SIZE: usize = 3840 * 2160 * 3;
+        assert_eq!(reference.len(), 4 * SIZE);
+        // A sibling may still be decoding when this lane has finished.
+        // A cancel in either state invalidates even a reusable live cursor.
+        for stop_after in [1, 4] {
+            let token = Cancel::default();
+            let mut emitted = 0;
+            let job = source.burst(camera, 1, 4, &[0, 1, 2, 3, 4, 5, 6]);
+            let result = decoder.run(job, token.clone(), |_, _| {
+                emitted += 1;
+                if emitted == stop_after {
+                    token.stop();
+                }
+                Ok(())
+            });
+            assert_eq!(emitted, stop_after);
+            assert_eq!(decoder.held.iter().flatten().count(), stop_after);
+            if stop_after == 1 {
+                assert_eq!(
+                    result.unwrap_err().code(),
+                    windows::Win32::Foundation::ERROR_CANCELLED.to_hresult()
+                );
+            } else {
+                result?;
+                assert!(decoder.sparse.active.is_some());
+            }
+            let next = source.burst(camera, 5, 4, &[0, 1, 5, 6, 7, 8, 9, 10]);
+            let mut seen = [false; 4];
+            decoder.run(next, Default::default(), |i, (texture, slice)| {
+                assert!(!seen[i]);
+                seen[i] = true;
+                gpu.copy(&texture, slice, &mut slot)?;
+                let bytes = slot.as_ref().unwrap().readback(&gpu)?;
+                assert!(
+                    bytes == reference[i * SIZE..(i + 1) * SIZE],
+                    "camera {camera}, interrupted after {stop_after}, frame {}",
+                    i + 5
+                );
+                Ok(())
+            })?;
+            assert!(seen.into_iter().all(|v| v));
+            assert_eq!(decoder.sparse.reused, 0);
         }
     }
     Ok(())

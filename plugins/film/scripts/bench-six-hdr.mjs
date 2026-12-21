@@ -5,6 +5,7 @@
 // the project texture bridge. Run sharedCheck separately from timed cases.
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
 // node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native redirect
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
@@ -364,6 +365,11 @@ try {
         (process.env.OPENFILM_GPU_EFFECTS === "1" ||
           (!result.displayHigh && result.displaySrgb)) &&
         !result.previewStats.composedGroups) ||
+      (native &&
+        (result.previewStats?.composedFailures ||
+          result.previewStats?.nativeFailures ||
+          result.previewStats?.sceneErrors ||
+          result.previewStats?.planarFailures)) ||
       errors.length ||
       result.rendered ||
       manifest.tracks.some((t) => !originals.has("/" + t.src))
@@ -505,7 +511,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
   }
   function verify(t, stats) {
     const sample =
-      dragging || kind === "interrupt"
+      dragging || kind === "interrupt" || kind === "redirect"
         ? { expectedPtsUs: [], actualPtsUs: [], exact: true }
         : null;
     for (const [i, c] of clips.entries()) {
@@ -1020,6 +1026,76 @@ async function exercise({ kind, tracks, duration, desktop }) {
       distinctFps: fps(distinct.size),
       distinctIntervals: q(distinctIntervals),
       release: { target, ms: +releaseMs.toFixed(2), ...sample },
+    };
+  } else if (kind === "redirect") {
+    // Preempt one moving draw with another, then land on a third frame.
+    // Unlike interrupt, keep the six-source composite alive between trials.
+    const rows = [];
+    const moving = (t) => watch(t, null, { scrub: true, moving: true });
+    for (const t of [0.4, 0.62, 0.87, 1.13]) {
+      editor.prepareScrub(t - 0.1);
+      if (!(await moving(t))) throw Error("Failed native warm-up");
+      if (surface(clips[0]).hasAttribute("data-film-composite")) break;
+    }
+    if (!surface(clips[0]).hasAttribute("data-film-composite"))
+      throw Error(
+        "Could not arm native composition " +
+          JSON.stringify(editor.previewStats())
+      );
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    for (let i = 0; i < 20; i++) {
+      const forward = i % 2 === 0;
+      const from = duration * (forward ? 0.83 : 0.12);
+      const turn = duration * (forward ? 0.19 : 0.76);
+      const to = duration * (0.3 + ((i * 7) % 19) / 52);
+      const delay = [8, 20, 44, 75, 110][i % 5];
+      editor.prepareScrub(from + (forward ? -0.1 : 0.1));
+      const a = moving(from);
+      await wait(delay);
+      const b = moving(turn);
+      await wait(14);
+      const at = now();
+      const landed = await settle(to);
+      const ms = now() - at;
+      const completed = await Promise.all([a, b]);
+      await next();
+      await next();
+      const held = verify(to, final);
+      const video = surface(clips[0]);
+      if (
+        !landed?.exact ||
+        !held?.exact ||
+        !video.hasAttribute("data-film-composite") ||
+        clips.some((c) => surface(c) !== video)
+      )
+        throw Error(
+          "Unexpected redirect result " +
+            JSON.stringify({
+              i,
+              landed,
+              held,
+              composite: video.hasAttribute("data-film-composite"),
+              stats: editor.previewStats(),
+            })
+        );
+      rows.push({
+        delay,
+        superseded: completed.filter((v) => v === false).length,
+        ms: +ms.toFixed(1),
+      });
+    }
+    const previewStats = editor.previewStats();
+    if (!previewStats.preemptions || !rows.some((r) => r.superseded))
+      throw Error("No moving draws were superseded");
+    return {
+      rows,
+      displayHigh,
+      displaySrgb,
+      rendered,
+      releaseMs: q(rows.map((r) => r.ms)),
+      final,
+      failures,
+      previewStats,
     };
   } else if (kind === "interrupt") {
     // Commit a different time while the previous moving request is still

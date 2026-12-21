@@ -225,45 +225,40 @@ for (const reason of [
   );
 }
 
-test("preemption immediately frees the exact seek for WebCodecs while stale textures drain", async (t) => {
+test("preemption closes partial output and admits a replacement before stale replies", async (t) => {
   const { receiver, emit, begin, deliver, delivered, sent } = fixture(t);
   emit({ type: "ready" });
-  const { stop, done, pictures, batch } = begin();
-  for (const p of pictures.slice(0, 8)) deliver(p);
-  stop.abort();
+  const old = begin();
+  for (const p of old.pictures.slice(0, 8)) deliver(p);
+  old.stop.abort();
   assert.ok(delivered.every((f) => f.closed === 1));
-  // No new picture, timer or IPC acknowledgment is needed to unblock the caller.
-  assert.equal(await done, false);
-  assert.equal(receiver.available(), false);
-  const fallback = tracks();
-  assert.equal(
-    receiver.decode(fallback, 0.001, new AbortController().signal),
-    false
-  );
-  assert.ok(fallback.every(([l]) => l.decoder.state === "configured"));
-  assert.equal(sent.length, 2);
-  unpublished(batch);
-  // A new WebCodecs seek may already have put its own targets on these lanes.
-  const replacements = batch.map(
-    ([lane]) => (lane.pending = new VideoFrame(pts[5]))
-  );
-  for (const p of pictures.slice(8)) assert.equal(deliver(p).closed, 1);
-  for (const [i, [lane]] of batch.entries()) {
-    assert.equal(lane.pending, replacements[i]);
+  assert.equal(await old.done, false);
+  assert.deepEqual(sent.at(-1), {
+    source: "openfilm-film",
+    type: "gpu-cancel",
+    id: old.id,
+  });
+  assert.equal(receiver.available(), true);
+  unpublished(old.batch);
+  const fresh = begin();
+  for (const p of old.pictures.slice(8)) assert.equal(deliver(p).closed, 1);
+  emit({ type: "failed", id: old.id });
+  for (const p of fresh.pictures) deliver(p);
+  assert.ok(await fresh.done);
+  for (const [lane] of fresh.batch) {
     assert.equal(lane.pending.closed, 0);
-    assert.deepEqual(lane.refs, []);
     lane.pending.close();
+    for (const f of lane.refs) f.close();
   }
   assert.ok(delivered.every((f) => f.closed === 1));
-  assert.equal(receiver.stats.nativeFailures, 0);
-  assert.equal(receiver.available(), true);
   const retry = begin();
-  assert.equal(deliver(pictures.at(-1)).closed, 1);
+  assert.equal(deliver(old.pictures.at(-1)).closed, 1);
   retry.stop.abort();
   assert.equal(await retry.done, false);
   t.mock.timers.tick(5000);
   assert.equal(receiver.available(), true);
   assert.equal(receiver.stats.nativeFailures, 0);
+  assert.equal(receiver.stats.nativeCancelled, 2);
   unpublished(retry.batch);
 });
 
@@ -385,4 +380,78 @@ test("a wrong transfer function never replaces the original scene", async (t) =>
   assert.equal(receiver.stats.composedFailures, 1);
   assert.equal(receiver.canCompose(), false);
   assert.equal(receiver.available(), true);
+});
+
+for (const failure of ["cancel", "duplicate", "bad-hlg", "success"])
+  test(
+    "a verified early scene has a single owner during " + failure,
+    async (t) => {
+      const { receiver, emit, sent } = fixture(t);
+      emit({ type: "ready", gpuEffects: true });
+      const c = new AbortController(),
+        early = [];
+      const done = receiver.compose(
+        [],
+        [],
+        [100, 101, 102, 103],
+        c.signal,
+        undefined,
+        undefined,
+        (f) => early.push(f)
+      );
+      assert.equal(sent.at(-1).early, true);
+      const id = sent.at(-1).id;
+      const post = (slot, bad = false) => {
+        const frame = composedFrame(100 + slot);
+        if (bad) frame.colorSpace.transfer = "bt709";
+        emit({
+          type: "picture",
+          id,
+          lane: 0,
+          slot,
+          composite: true,
+          frame,
+          early: slot === 0,
+        });
+        return frame;
+      };
+      const one = post(0),
+        two = post(1);
+      assert.deepEqual(early, [one]);
+      assert.equal(receiver.available(), false);
+      if (failure === "cancel") c.abort();
+      if (failure === "duplicate") assert.equal(post(0).closed, 1);
+      const three = post(2, failure === "bad-hlg"),
+        four = post(3);
+      const rest = await done;
+      if (failure === "success") {
+        assert.equal(rest[0], undefined);
+        assert.deepEqual(rest.slice(1), [two, three, four]);
+        for (const f of rest) f?.close();
+      } else assert.equal(rest, null);
+      assert.equal(one.closed, 0);
+      assert.equal(early.length, 1);
+      one.close();
+      assert.ok([one, two, three, four].every((f) => f.closed === 1));
+    }
+  );
+
+test("terminal-only GPU batches stay atomic even with a target listener", async (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const done = receiver.compose(
+    [],
+    [],
+    [100, 101, 102, 103],
+    new AbortController().signal,
+    undefined,
+    undefined,
+    () => assert.fail("terminal batch was split")
+  );
+  const id = sent.at(-1).id;
+  const expected = [0, 1, 2, 3].map((slot) => composedFrame(100 + slot));
+  for (const [slot, frame] of expected.entries())
+    emit({ type: "picture", id, lane: 0, slot, composite: true, frame });
+  assert.deepEqual(await done, expected);
+  for (const frame of expected) frame.close();
 });

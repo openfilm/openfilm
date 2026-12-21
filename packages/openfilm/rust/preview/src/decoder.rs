@@ -1,6 +1,7 @@
 //! Synchronous Media Foundation HEVC decoder. Keep the decoder sample alive
 //! until the renderer fences its GPU reads. Never fall back to CPU pixels.
 pub(super) mod seek;
+use crate::control::Cancel;
 use std::mem::ManuallyDrop;
 use std::ptr::{copy_nonoverlapping, null_mut};
 use windows::{
@@ -106,6 +107,7 @@ struct Rolling {
     last: Option<i64>,
 }
 pub struct Decoder {
+    cancel: Cancel,
     sparse: seek::Cursor,
     rolling: Rolling,
     held: [Option<IMFSample>; MAX_OUTPUTS],
@@ -187,6 +189,7 @@ impl Decoder {
             match attempt {
                 Ok(mft) => {
                     return Ok(Self {
+                        cancel: Cancel::default(),
                         held: Default::default(),
                         rolling: Default::default(),
                         sparse: Default::default(),
@@ -223,8 +226,18 @@ impl Decoder {
     pub fn run(
         &mut self,
         job: crate::input::Job,
+        cancel: Cancel,
         mut send: impl FnMut(usize, Picture) -> Result<()>,
     ) -> Result<()> {
+        // A sibling may have observed cancellation after we delivered
+        // the last picture. Never continue that batch's DPB. Keep the MFT
+        // itself hot: each fresh seek or stream start flushes it below.
+        if self.cancel.stopped() {
+            self.sparse = Default::default();
+            self.rolling = Default::default();
+        }
+        self.cancel = cancel;
+        self.cancel.check()?;
         let prior = std::mem::take(&mut self.sparse);
         if job.sparse.is_some() {
             return self.sparse_each(job, prior, &mut send);
@@ -249,12 +262,14 @@ impl Decoder {
         sample: IMFSample,
         send: &mut impl FnMut(usize, Picture) -> Result<()>,
     ) -> Result<()> {
+        self.cancel.check()?;
         let picture = self.texture(&sample)?;
         let held = self.held.get_mut(slot).ok_or(E_INVALIDARG)?;
         if held.is_some() {
             return Err(MF_E_INVALID_TIMESTAMP.into());
         }
         *held = Some(sample);
+        self.cancel.check()?;
         send(slot, picture)
     }
 
@@ -287,16 +302,18 @@ impl Decoder {
             self.mft
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
             for (i, &(time, bytes)) in packets.iter().enumerate() {
+                self.cancel.check()?;
                 let sample = make_sample(time, bytes, i == 0)?;
-                match self.mft.ProcessInput(0, &sample, 0) {
+                match self.feed(&sample) {
                     Ok(()) => {}
                     Err(e) if e.code() == MF_E_NOTACCEPTING => {
                         self.pull(ticks, send)?;
-                        self.mft.ProcessInput(0, &sample, 0)?;
+                        self.feed(&sample)?;
                     }
                     Err(e) => return Err(e),
                 }
             }
+            self.cancel.check()?;
             // A B picture can be displayed before both of the references
             // that produced it. Keep draining until the final slot is full.
             self.mft
@@ -379,9 +396,10 @@ impl Decoder {
                     self.rolling.last = Some(pts);
                     break;
                 }
+                self.cancel.check()?;
                 if let Some((pts, data)) = self.rolling.packets.pop_front() {
                     let sample = make_sample(pts, &data, self.rolling.first)?;
-                    unsafe { self.mft.ProcessInput(0, &sample, 0)? };
+                    self.feed(&sample)?;
                     self.rolling.first = false;
                 } else if self.rolling.end && !self.rolling.draining {
                     unsafe {
@@ -422,9 +440,16 @@ impl Decoder {
         Err(E_UNEXPECTED.into())
     }
 
+    #[inline]
+    fn feed(&self, sample: &IMFSample) -> Result<()> {
+        self.cancel.check()?;
+        unsafe { self.mft.ProcessInput(0, sample, 0) }
+    }
+
     fn output(&self) -> Result<Option<IMFSample>> {
         unsafe {
             for _ in 0..256 {
+                self.cancel.check()?;
                 let mut out = MFT_OUTPUT_DATA_BUFFER::default();
                 let mut flags = 0;
                 let status = self
@@ -434,6 +459,7 @@ impl Decoder {
                 // stream change. The bindings declare both fields ManuallyDrop.
                 let sample = ManuallyDrop::into_inner(out.pSample);
                 drop(ManuallyDrop::into_inner(out.pEvents));
+                self.cancel.check()?;
                 match status {
                     Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                     Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {

@@ -193,6 +193,36 @@ enum Batch {
     Waiting,
 }
 
+/// A read-only marker on the compositor's monotonic timeline. The final
+/// batch fence can pass it before the publisher wakes.
+pub struct Checkpoint {
+    fence: ID3D11Fence,
+    serial: u64,
+}
+impl Checkpoint {
+    pub fn wait(self) -> Result<()> {
+        unsafe {
+            let device = self.fence.GetDevice()?;
+            if self.fence.GetCompletedValue() < self.serial {
+                // A per-target event cannot consume the batch event or
+                // accidentally satisfy another frame after a timeout.
+                let event = Owned::new(CreateEventW(None, false, false, PCWSTR::null())?);
+                self.fence.SetEventOnCompletion(self.serial, *event)?;
+                if WaitForSingleObject(*event, 800) != WAIT_OBJECT_0 {
+                    device.GetDeviceRemovedReason()?;
+                    return Err(DXGI_ERROR_WAIT_TIMEOUT.into());
+                }
+            }
+            let done = self.fence.GetCompletedValue();
+            device.GetDeviceRemovedReason()?;
+            if done < self.serial || done == u64::MAX {
+                return Err(E_FAIL.into());
+            }
+            Ok(())
+        }
+    }
+}
+
 pub struct Compositor {
     shader: ID3D11ComputeShader,
     constants: ID3D11Buffer,
@@ -371,6 +401,26 @@ impl Compositor {
         Ok(())
     }
 
+    fn signal(&mut self) -> Result<()> {
+        self.serial = self.serial.checked_add(1).ok_or(E_FAIL)?;
+        unsafe {
+            self.context.Signal(&self.fence, self.serial)?;
+            self.context.Flush();
+        }
+        Ok(())
+    }
+
+    /// Submit the target without closing this batch. finish() is still
+    /// required, even when the target's consumer cancels before delivery.
+    pub fn checkpoint(&mut self) -> Result<Checkpoint> {
+        require(self.batch == Batch::Queued)?;
+        self.signal()?;
+        Ok(Checkpoint {
+            fence: self.fence.clone(),
+            serial: self.serial,
+        })
+    }
+
     /// Fence all queued work once. Always call this before releasing decoder
     /// samples, even if a caller-side error aborts frame preparation.
     pub fn finish(&mut self, gpu: &Gpu) -> Result<()> {
@@ -381,9 +431,7 @@ impl Compositor {
             require(self.context.GetDevice()? == gpu.device)?;
             if self.batch != Batch::Waiting {
                 self.batch = Batch::Sealed;
-                self.serial = self.serial.checked_add(1).ok_or(E_FAIL)?;
-                self.context.Signal(&self.fence, self.serial)?;
-                self.context.Flush();
+                self.signal()?;
                 self.fence.SetEventOnCompletion(self.serial, *self.event)?;
                 self.batch = Batch::Waiting;
             }

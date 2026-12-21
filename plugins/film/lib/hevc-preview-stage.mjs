@@ -47,11 +47,18 @@ export function motionWindow(
   const distance = Math.abs(goal - from);
   // A pointer event carries seconds. Packet times and horizons use µs.
   const stride = Number.isFinite(step) ? Math.abs(step) * 1e6 : 0;
-  if (distance < 100000 && stride < 1e6 / 30)
-    return nearFrames(batch, goal, from, packetFor, allow, fallback);
+
   // Use the latest input direction even if the prior draw is still
   // catching up. crossed() checks the live pointer again at display.
   const direction = stride ? Math.sign(step) : Math.sign(goal - from);
+  const advancing = direction === Math.sign(goal - from);
+  const turning =
+    stride > 0 &&
+    advancing &&
+    ((stride < 1e6 / 30 && distance > 4 * stride) ||
+      (!targets?.size && (stride < 1e6 / 60 || distance > 12 * stride)));
+  if (advancing && distance < 100000 && stride <= distance + 2)
+    return nearFrames(batch, goal, from, packetFor, allow, fallback);
   const rows = batch.map(([{ index }]) => {
     const i = packetFor(index, goal);
     const p = index.packets[i];
@@ -60,7 +67,7 @@ export function motionWindow(
   const first = rows[0].index;
   // A short pointer step following a large jump is often the turn of
   // the gesture. Keep reference pictures on both sides of the goal.
-  if (stride > 0 && stride < 1e6 / 30 && distance > 4 * stride) {
+  if (turning) {
     const references = [];
     for (const id of rows[0].steps) {
       const t = first.packets[id]?.pts;
@@ -78,11 +85,10 @@ export function motionWindow(
       )
         references.push(t);
     }
-    return references.length >= 3
-      ? references
-          .sort((a, b) => Math.abs(a - goal) - Math.abs(b - goal))
-          .slice(0, 7)
-      : fallback;
+    if (references.length >= 3)
+      return references
+        .sort((a, b) => Math.abs(a - goal) - Math.abs(b - goal))
+        .slice(0, 7);
   }
   // Without a steady projection, a jump spanning more than the entire
   // twelve-event prediction window can mean the pointer is braking.
@@ -90,14 +96,26 @@ export function motionWindow(
   const braking =
     direction > 0 && stride > 0 && distance > stride * 12 && !targets?.size;
   const anchor = first.order.indexOf(packetFor(first, goal));
+  const steady = !!targets?.size && stride <= 66667;
   const horizon = Math.max(
     200000,
-    Math.min(direction > 0 ? 350000 : 500000, distance + 166667)
+    Math.min(
+      direction > 0 ? 350000 : steady ? 500000 : 800000,
+      distance + 166667
+    )
   );
   // Bound incremental decode work per lane, not just output textures.
   // Forward seeks have fewer future references in their existing chains.
-  const extra = direction > 0 ? 5 : 3;
-  const budget = rows.map((r) => Math.min(120, r.steps.size + extra));
+  // Fast reversals can already use leading references. Spending
+  // extra input slots on B pictures delays the requested picture.
+  const extra = direction > 0 ? 5 : stride > 66667 ? 1 : 3;
+  // Permit at most one additional access unit on already deep chains.
+  const budget = rows.map((r) =>
+    Math.min(
+      120,
+      r.steps.size + Math.min(extra, Math.max(1, 14 - r.steps.size))
+    )
+  );
   const candidates = [];
   for (let d = 1; d <= (braking ? 4 : 24); d++) {
     const t = first.packets[first.order[anchor + d * direction]]?.pts;
@@ -142,6 +160,7 @@ export function motionWindow(
       const rank =
         cost * (direction > 0 ? 1.35 : 2.4) -
         Math.min(4, spacing / (direction > 0 ? 66667 : 100000)) -
+        (direction < 0 && !steady ? Math.abs(item.t - goal) / 500000 : 0) -
         (targets?.has(item.t) ? 0.8 : 0);
       if (rank < score) {
         score = rank;
@@ -183,6 +202,10 @@ export function stagePreview({
     sequence = 0;
   const stats = {
     sceneShared: 0,
+    sceneEarlyTargets: 0,
+    sceneEarlyComplete: 0,
+    sceneEarlyLeadMs: 0,
+    sceneDiscardedTails: 0,
     scenePromoted: 0,
     sceneHeld: 0,
     sceneDropped: 0,
@@ -192,6 +215,56 @@ export function stagePreview({
     sceneTargets: 0,
     sceneMotionHints: 0,
   };
+  // A fenced target belongs to the writer. Speculative textures can arrive
+  // after its presentation. Only their own cut may claim that remainder.
+  function discardTail(s) {
+    const tail = s.tail;
+    if (!tail) return;
+    s.tail = null;
+    tail.controller.abort();
+    stats.sceneDiscardedTails++;
+  }
+  function collect(s, tail) {
+    s.tail = tail;
+    tail.done = tail.result.then((rest) => {
+      const own = s.tail === tail;
+      if (own) s.tail = null;
+      if (!rest) return;
+      const live =
+        own && stage === s && !s.invalid && !tail.controller.signal.aborted;
+      for (const f of rest) {
+        if (!f) continue;
+        if (live) s.bank.set(f.timestamp, f);
+        else f.close();
+      }
+    });
+  }
+  async function settleTail(s, goal, allow, signal) {
+    const tail = s.tail;
+    if (!tail) return;
+    const cancel = () => {
+      if (s.tail === tail) discardTail(s);
+    };
+    // A direction change or a cut supersedes all future references. A
+    // stationary release may still need an exact frame in this batch.
+    if (
+      signal.aborted ||
+      !tail.times.some(
+        (pts) =>
+          pts === goal ||
+          (allow && (pts - tail.goal) * (goal - tail.goal) > 0 && allow(pts))
+      )
+    ) {
+      cancel();
+      return;
+    }
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await tail.done;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
   function invalidate(lane) {
     let hit = false;
     if (candidate?.batch.some(([l]) => l === lane)) {
@@ -200,6 +273,8 @@ export function stagePreview({
     }
     if (stage?.members.includes(lane)) {
       stage.invalid = true;
+      discardTail(stage);
+      closeAll(stage.bank);
       stopStream(stage);
       hit = true;
     }
@@ -219,6 +294,7 @@ export function stagePreview({
     if (!stage) return [];
     const s = stage;
     stage = null;
+    discardTail(s);
     stopStream(s);
     s.cancel?.();
     closeAll(s.bank);
@@ -246,9 +322,16 @@ export function stagePreview({
   }
 
   async function seek(batch, nudge, allow, signal, current) {
-    if (stage) stopStream(stage);
+    const previous = stage;
+    if (previous) stopStream(previous);
+    const decline = () => {
+      if (previous) discardTail(previous);
+      return false;
+    };
     if (
-      !textures.canCompose() ||
+      signal.aborted ||
+      !current() ||
+      (!previous?.tail && !textures.canCompose()) ||
       batch.some(
         ([l]) =>
           !l.index?.selective ||
@@ -257,23 +340,34 @@ export function stagePreview({
           (!l.parked && l.src !== l.c.el.currentSrc)
       )
     )
-      return false;
+      return decline();
     const scene = scenePlan(batch);
-    if (!scene) return false;
+    if (!scene) return decline();
     const goals = batch.map(
       ([l, t]) =>
         l.index.packets[packetFor(l.index, Math.round((t + nudge) * 1e6))]
     );
     const goal = goals[0]?.pts;
-    if (goals.some((p) => !p?.seek || p.pts !== goal)) return false;
-    const previous = stage;
+    if (goals.some((p) => !p?.seek || p.pts !== goal)) return decline();
     if (
       previous &&
       (previous.members.length !== batch.length ||
         batch.some(([l], i) => previous.members[i] !== l))
     )
-      return false;
+      return decline();
     const reuse = previous && !previous.invalid && same(previous.scene, scene);
+    if (previous?.tail) {
+      if (reuse) await settleTail(previous, goal, allow, signal);
+      else discardTail(previous);
+      if (
+        stage !== previous ||
+        signal.aborted ||
+        !current() ||
+        !textures.canCompose() ||
+        (reuse && previous.invalid)
+      )
+        return false;
+    }
     const s = previous ?? {
       members: batch.map(([l]) => l),
       bank: new Map(),
@@ -283,6 +377,7 @@ export function stagePreview({
     const valid = () =>
       candidate === attempt && !attempt.invalid && !signal.aborted && current();
     let frames,
+      tail,
       closed = false;
     const take = (pts) => {
       const f = s.bank.get(pts);
@@ -290,24 +385,26 @@ export function stagePreview({
       return f;
     };
     const plan =
-      reuse &&
-      allow &&
-      planMotion(
-        batch.map(([l, t]) => [
-          {
-            index: l.index,
-            shown: s.shown,
-            visible: true,
-            parked: true,
-            bank: s.bank,
-          },
-          t,
-        ]),
-        nudge,
-        packetFor,
-        allow,
-        true
-      );
+      reuse && !allow && s.bank.has(goal)
+        ? { exact: goal }
+        : reuse &&
+          allow &&
+          planMotion(
+            batch.map(([l, t]) => [
+              {
+                index: l.index,
+                shown: s.shown,
+                visible: true,
+                parked: true,
+                bank: s.bank,
+              },
+              t,
+            ]),
+            nudge,
+            packetFor,
+            allow,
+            true
+          );
     // Prioritize a single exact frame when the scene changes. Allocating a
     // complete float window here would delay the very first visible picture.
     const from = reuse ? s.shown : null;
@@ -345,6 +442,26 @@ export function stagePreview({
           s.bank.delete(pts);
         }
     }
+    // A long jump can land exactly on a retained picture. While the
+    // originals are revalidated, use at most one already crossed neighbour.
+    // The target cancels its callback immediately on verification.
+    if (
+      plan?.exact != null &&
+      fresh &&
+      allow &&
+      hint?.step &&
+      Math.abs(goal - from) > 100000
+    ) {
+      const dir = Math.sign(goal - from);
+      if (dir === Math.sign(hint.step)) {
+        const nearest = [...s.bank.keys()]
+          .filter(
+            (t) => (t - from) * dir > 0 && (goal - t) * dir > 0 && allow(t)
+          )
+          .sort((a, b) => (b - a) * dir)[0];
+        if (nearest != null) plan.use = [nearest];
+      }
+    }
     const optional = async () => {
       for (const pts of plan?.use ?? []) {
         if (closed || !valid()) break;
@@ -363,7 +480,12 @@ export function stagePreview({
     const abort = () => {
       if (candidate !== attempt) return;
       unloaded.resolve();
-      s.cancel?.();
+      // The writer may have accepted a new texture before its presentation
+      // callback. Even a return to the previous PTS must write it again.
+      if (s.cancel) {
+        s.shown = null;
+        s.cancel();
+      }
     };
     signal.addEventListener("abort", abort, { once: true });
     const pending = optional();
@@ -375,6 +497,7 @@ export function stagePreview({
       }
       if (plan?.exact != null) {
         await Promise.all(batch.map(([l], i) => verify(l, goals[i], signal)));
+        if (!valid()) return false;
         frames = [take(goal)];
         stats.scenePromoted++;
       } else {
@@ -382,7 +505,38 @@ export function stagePreview({
         const tracks = tracksFor(batch, pts);
         if (!tracks) return false;
         const began = wallNow();
-        frames = await textures.compose(tracks, scene, pts, signal);
+        // Short, steady moves are more likely to consume the entire window.
+        // Split longer jumps and reversals so the first picture need not
+        // wait for references intended for a different pointer position.
+        if (
+          keep.length >= 3 &&
+          (!hint?.steady || Math.abs(goal - from) > 500000)
+        ) {
+          const controller = new AbortController();
+          const early = Promise.withResolvers();
+          const result = textures.compose(
+            tracks,
+            scene,
+            pts,
+            AbortSignal.any([signal, controller.signal]),
+            undefined,
+            undefined,
+            (frame) => early.resolve([frame])
+          );
+          frames = await Promise.race([early.promise, result]);
+          if (frames?.length === 1) {
+            const received = wallNow();
+            result.then((rest) => {
+              if (!rest) return;
+              stats.sceneEarlyComplete++;
+              stats.sceneEarlyLeadMs += Math.round(wallNow() - received);
+            });
+            tail = { controller, result, times: keep, goal };
+            stats.sceneEarlyTargets++;
+          }
+        } else {
+          frames = await textures.compose(tracks, scene, pts, signal);
+        }
         stats.sceneDecodeMs += Math.round(wallNow() - began);
       }
       closed = true;
@@ -392,7 +546,7 @@ export function stagePreview({
       else {
         const dir = Math.sign(goal - from);
         for (const [pts, f] of s.bank)
-          if ((pts - goal) * dir <= 0 || !allow(pts)) {
+          if (!allow || (pts - goal) * dir <= 0 || !allow(pts)) {
             f.close();
             s.bank.delete(pts);
           }
@@ -425,6 +579,10 @@ export function stagePreview({
       }
       s.video.style.setProperty("visibility", "visible", "important");
       for (const f of frames.splice(0)) s.bank.set(f.timestamp, f);
+      if (tail) {
+        collect(s, tail);
+        tail = null;
+      }
       return true;
     } catch {
       if (!signal.aborted) stats.sceneErrors++;
@@ -436,6 +594,12 @@ export function stagePreview({
         s.cancelMotion?.();
       }
       closed = true;
+      if (tail) {
+        tail.controller.abort();
+        tail.result.then((rest) => {
+          for (const f of rest ?? []) f?.close();
+        });
+      }
       for (const f of frames ?? []) f?.close();
       if (!previous && s.video && s !== stage) disposeTrack(s);
     }
@@ -550,6 +714,7 @@ export function stagePreview({
     )
       return false;
     if (s.playing) return s.playing.ready;
+    discardTail(s);
     closeAll(s.bank);
     const first = s.members[0].index;
     const p = (s.playing = {

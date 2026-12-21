@@ -533,7 +533,11 @@ fn padded_array_direct_and_copy() -> Result<()> {
         for index in [7, 8, 13, 18, 63] {
             identity[0].0[index] = 1.;
         }
-        comp.render(&gpu, &[(source.clone(), 0)], &identity, &mut slot)?;
+        comp.queue(&gpu, &[(source.clone(), 0)], &identity, &mut slot)?;
+        let target = comp.checkpoint()?;
+        comp.finish(&gpu)?;
+        // A delayed publisher sees the final fence's higher serial.
+        target.wait()?;
         let hdr = received(slot.as_mut().unwrap())?;
         slot.as_mut().unwrap().release()?;
         for value in &hdr[..3] {

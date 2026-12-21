@@ -1,9 +1,13 @@
 //! Separate-process decoder. A command contains only bounded, host-verified
 //! access units. The parent acknowledges texture releases by batch id and output ordinal.
 mod composite;
+mod control;
+use control::{Action, Cancel, Reader};
+mod publish;
+use publish::Publisher;
 mod gather;
 mod schedule;
-use composite::{Compositor, Layer};
+use composite::{Checkpoint, Compositor, Layer};
 use schedule::Clock;
 mod decoder;
 mod gpu;
@@ -11,7 +15,7 @@ mod input;
 use decoder::{Decoder, Picture};
 use gather::{Arrival, gather};
 use gpu::{Gpu, Surface};
-use input::{Command, Job, LANES, SLOTS};
+use input::{Job, LANES, SLOTS};
 use std::{
     io::{self, Write},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -20,7 +24,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{E_FAIL, ERROR_BUSY},
+        Foundation::{E_FAIL, ERROR_BUSY, ERROR_CANCELLED},
         Graphics::Direct3D11::ID3D11Device,
     },
     core::Result,
@@ -28,6 +32,7 @@ use windows::{
 
 struct Work {
     job: Job,
+    cancel: Cancel,
     reply: Sender<Result<Arrival<Picture>>>,
 }
 struct Lane {
@@ -39,7 +44,7 @@ fn start(device: ID3D11Device, lane: usize) -> Lane {
     let worker = thread::spawn(move || {
         let mut decoder = Decoder::new(&device, 3840, 2160).ok();
         let mut reset = false;
-        while let Ok(Work { job, reply }) = jobs.recv() {
+        while let Ok(Work { job, reply, cancel }) = jobs.recv() {
             // A new job is sent only after finish() succeeded. A failed
             // decode can still own earlier slices used by a queued dispatch.
             if reset {
@@ -48,21 +53,27 @@ fn start(device: ID3D11Device, lane: usize) -> Lane {
             // Keep the owner of any already submitted samples outside
             // the unwind boundary. Discard a failed decoder before reuse.
             let status = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
+                cancel.check()?;
                 if decoder.is_none() {
                     decoder = Some(Decoder::new(&device, 3840, 2160)?);
                 }
-                decoder.as_mut().ok_or(E_FAIL)?.run(job, |slot, picture| {
-                    reply
-                        .send(Ok(Arrival {
-                            lane,
-                            slot,
-                            picture,
-                        }))
-                        .map_err(|_| E_FAIL.into())
-                })
+                decoder
+                    .as_mut()
+                    .ok_or(E_FAIL)?
+                    .run(job, cancel, |slot, picture| {
+                        reply
+                            .send(Ok(Arrival {
+                                lane,
+                                slot,
+                                picture,
+                            }))
+                            .map_err(|_| E_FAIL.into())
+                    })
             }))
             .unwrap_or_else(|_| Err(E_FAIL.into()));
-            reset = status.is_err();
+            reset = status
+                .as_ref()
+                .is_err_and(|e| e.code() != ERROR_CANCELLED.to_hresult());
             if let Err(e) = status {
                 let _ = reply.send(Err(e));
             }
@@ -70,34 +81,81 @@ fn start(device: ID3D11Device, lane: usize) -> Lane {
     });
     Lane { send, worker }
 }
+/// A PART is a real presentation lease. Its terminal OK repeats the same
+/// handle; an ERR rolls back only the handles the parent has never seen.
 #[derive(Default)]
-struct Slot {
+struct Lease {
     batch: u32,
     ordinal: usize,
+    handle: u64,
+    early: bool,
+}
+impl Lease {
+    fn claim(
+        &mut self,
+        id: u32,
+        ordinal: usize,
+        duplicate: impl FnOnce() -> Result<u64>,
+    ) -> Result<u64> {
+        // Slot zero can be reserved even if the checkpoint failed before
+        // PART. Keep it rollback-eligible and reuse its handle for OK.
+        if self.batch == 0 {
+            let handle = duplicate()?;
+            *self = Self {
+                batch: id,
+                ordinal,
+                handle,
+                early: false,
+            };
+        } else if ordinal != 0 || self.batch != id || self.ordinal != ordinal {
+            return Err(E_FAIL.into());
+        }
+        Ok(self.handle)
+    }
+
+    fn releasable(&self, id: u32, ordinal: Option<usize>) -> bool {
+        self.batch == id && ordinal.map_or(!self.early, |i| i == self.ordinal)
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    lease: Lease,
     composed: bool,
     surface: Option<Surface>,
 }
+impl Slot {
+    fn share(&mut self, id: u32, ordinal: usize, parent: u32) -> Result<u64> {
+        self.lease.claim(id, ordinal, || {
+            self.surface.as_mut().ok_or(E_FAIL)?.share(parent)
+        })
+    }
+}
 fn release(pool: &mut [Slot], id: u32, ordinal: Option<usize>) -> Result<()> {
-    for slot in pool
-        .iter_mut()
-        .filter(|s| s.batch == id && ordinal.is_none_or(|i| i == s.ordinal))
-    {
+    for slot in pool.iter_mut().filter(|s| s.lease.releasable(id, ordinal)) {
         if let Some(s) = slot.surface.as_mut() {
             s.release()?;
         }
-        slot.batch = 0;
+        slot.lease = Lease::default();
     }
     Ok(())
+}
+
+fn early_target(enabled: bool, ordinal: usize, outstanding: usize) -> bool {
+    enabled && ordinal == 0 && outstanding >= 2
 }
 #[derive(Default)]
 struct Stage {
     compositor: Option<Compositor>,
     clock: Clock,
+    phase: &'static str,
 }
 struct Request {
     id: u32,
     jobs: Vec<Job>,
     layers: Option<Vec<Layer>>,
+    progressive: bool,
+    cancel: Cancel,
 }
 impl Stage {
     fn render(
@@ -107,13 +165,23 @@ impl Stage {
         pool: &mut [Slot],
         parent: u32,
         request: Request,
+        publisher: &Publisher<Checkpoint>,
     ) -> Result<String> {
-        let Request { id, jobs, layers } = request;
+        let Request {
+            id,
+            jobs,
+            layers,
+            progressive,
+            cancel,
+        } = request;
+        cancel.check()?;
         // A previous fence may have timed out. Do not retire even idle
         // surfaces or send another job until those reads have completed.
+        self.phase = "fence";
         if let Some(c) = self.compositor.as_mut() {
             c.finish(gpu)?;
         }
+        self.phase = "setup";
         let n = jobs.len();
         let (plan, next) = if layers.is_some() || jobs[0].stream.is_some() {
             self.clock.plan(&jobs)?
@@ -130,18 +198,23 @@ impl Stage {
         // Each RGB16F surface is ~63 MiB. Allow the sink and a bounded
         // motion window, never the much larger planar lease budget.
         if layers.is_some()
-            && stamps.len() + pool.iter().filter(|s| s.composed && s.batch != 0).count() > 18
+            && stamps.len()
+                + pool
+                    .iter()
+                    .filter(|s| s.composed && s.lease.batch != 0)
+                    .count()
+                > 18
         {
             return Err(ERROR_BUSY.to_hresult().into());
         }
         for slot in pool
             .iter_mut()
-            .filter(|s| s.batch == 0 && s.composed != layers.is_some())
+            .filter(|s| s.lease.batch == 0 && s.composed != layers.is_some())
         {
             slot.surface = None;
             slot.composed = layers.is_some();
         }
-        if pool.iter().filter(|s| s.batch == 0).count() < stamps.len() {
+        if pool.iter().filter(|s| s.lease.batch == 0).count() < stamps.len() {
             return Err(ERROR_BUSY.to_hresult().into());
         }
         // A busy retry cannot advance the decode cursor. Once work starts
@@ -149,7 +222,7 @@ impl Stage {
         self.clock = Clock::default();
         let mut slots = pool
             .iter_mut()
-            .filter(|s| s.batch == 0)
+            .filter(|s| s.lease.batch == 0)
             .take(stamps.len())
             .collect::<Vec<_>>();
         let mut counts = [0usize; LANES];
@@ -159,11 +232,13 @@ impl Stage {
             .zip(jobs)
             .enumerate()
             .try_for_each(|(i, (lane, job))| {
+                cancel.check()?;
                 counts[i] = job.wanted.len();
                 lane.send
                     .send(Work {
                         job,
                         reply: reply.clone(),
+                        cancel: cancel.clone(),
                     })
                     .map_err(|_| windows::core::Error::from(E_FAIL))
             });
@@ -171,6 +246,7 @@ impl Stage {
         // the end of this batch, never the beginning of the next one.
         drop(reply);
         let setup = submitted.and_then(|()| {
+            cancel.check()?;
             if layers.is_some() && self.compositor.is_none() {
                 self.compositor = Some(Compositor::new(gpu)?);
             }
@@ -181,35 +257,66 @@ impl Stage {
         } else {
             &[]
         };
-        let mut first = true;
+        let mut pending = None;
+        let mut outstanding = scene_plan.len();
+        if setup.is_ok() {
+            self.phase = "decode";
+        }
         let gathered = gather(
             &counts[..n],
             scene_plan,
             replies,
             setup,
             |ordinal, sources| {
-                self.compositor.as_mut().ok_or(E_FAIL)?.queue(
+                cancel.check()?;
+                self.phase = "queue";
+                let compositor = self.compositor.as_mut().ok_or(E_FAIL)?;
+                compositor.queue(
                     gpu,
                     sources,
                     layers.as_deref().ok_or(E_FAIL)?,
                     &mut slots[ordinal].surface,
                 )?;
-                // Submit the first ready row without waiting for completion.
-                // Later dispatches and all decoder reads share a single fence.
-                if first && scene_plan.len() > 1 {
+                outstanding -= 1;
+                if early_target(progressive, ordinal, outstanding) {
+                    cancel.check()?;
+                    self.phase = "publish";
+                    let marker = compositor.checkpoint()?;
+                    let target = &mut slots[ordinal];
+                    target.share(id, ordinal, parent)?;
+                    cancel.check()?;
+                    pending =
+                        Some(publisher.submit(marker, &cancel, &target.lease, stamps[ordinal])?);
+                } else if outstanding > 0 && outstanding + 1 == scene_plan.len() {
+                    // Start the first row without an additional wait.
                     unsafe { gpu.context.Flush() };
-                    first = false;
                 }
+                self.phase = "decode";
                 Ok(())
             },
         );
         // This includes failed partial batches. The worker pins each MFT
         // sample until its next job, even if a later picture was corrupt.
-        if let Some(c) = self.compositor.as_mut() {
-            c.finish(gpu)?;
+        let finished = self.compositor.as_mut().map_or(Ok(()), |c| c.finish(gpu));
+        // Do not return (or reuse a lease) until *both* completion paths
+        // have settled. The marker may have passed even on a later error.
+        let phase = if finished.is_err() {
+            "fence"
+        } else {
+            "publish"
+        };
+        let synced = match pending {
+            Some(p) => p.complete(&mut slots[0].lease, finished),
+            None => finished,
+        };
+        if synced.is_err() {
+            self.phase = phase;
         }
+        synced?;
+        cancel.check()?;
         let planar = gathered?;
         if layers.is_none() {
+            self.phase = "copy";
             // Preserve the keyed P010 path's single submit, in wire order.
             if planar.len() == 1 {
                 gpu.copy(&planar[0].0, planar[0].1, &mut slots[0].surface)?;
@@ -222,11 +329,11 @@ impl Stage {
                 )?;
             }
         }
+        self.phase = "share";
         let mut response = format!("OK {id}");
         for (ordinal, (slot, pts)) in slots.into_iter().zip(stamps).enumerate() {
-            slot.batch = id;
-            slot.ordinal = ordinal;
-            let handle = slot.surface.as_mut().ok_or(E_FAIL)?.share(parent)?;
+            cancel.check()?;
+            let handle = slot.share(id, ordinal, parent)?;
             response.push_str(&format!(" {handle} {pts}"));
         }
         self.clock = next;
@@ -239,14 +346,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .ok_or("missing recipient")?
         .parse::<u32>()?;
     let gpu = Gpu::new()?;
-    let mut pool = [const {
-        Slot {
-            batch: 0,
-            ordinal: 0,
-            composed: false,
-            surface: None,
-        }
-    }; SLOTS];
+    let mut pool: [Slot; SLOTS] = std::array::from_fn(|_| Slot::default());
     let workers = (0..LANES)
         .map(|lane| start(gpu.device.clone(), lane))
         .collect::<Vec<_>>();
@@ -257,48 +357,51 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     ) {
         stage.compositor = Compositor::new(&gpu).ok();
     }
-    let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
-    loop {
-        match input::receive(&mut input) {
-            Ok(Command::Release(id, ordinal)) => release(&mut pool, id, Some(ordinal))?,
-            Ok(cmd) => {
-                let request = match cmd {
-                    Command::Batch(id, jobs) => Request {
-                        id,
-                        jobs,
-                        layers: None,
-                    },
-                    Command::Composite(id, jobs, layers) => Request {
-                        id,
-                        jobs,
-                        layers: Some(layers),
-                    },
-                    Command::Release(..) => unreachable!(),
-                };
-                let id = request.id;
-                if pool.iter().any(|s| s.batch == id) {
-                    writeln!(output, "ERR {id} {:08x}", E_FAIL.0)?;
-                    output.flush()?;
-                    continue;
-                }
-                match stage.render(&gpu, &workers, &mut pool, pid, request) {
-                    Ok(line) => writeln!(output, "{line}")?,
-                    Err(e) => {
-                        release(&mut pool, id, None)?;
-                        writeln!(output, "ERR {id} {:08x}", e.code().0)?;
+    let input = Reader::start(io::stdin());
+    let publisher = Publisher::start(io::stdout(), Checkpoint::wait)?;
+    // The publishing thread flushes before we acquire stdout for OK or ERR.
+    let mut output = io::stdout();
+    let run = (|| -> std::result::Result<(), Box<dyn std::error::Error>> {
+        while let Some(command) = input.next() {
+            match command {
+                Action::Release(id, ordinal) => release(&mut pool, id, Some(ordinal))?,
+                Action::Render(request) => {
+                    let id = request.id;
+                    let cancel = request.cancel.clone();
+                    let duplicate = pool.iter().any(|s| s.lease.batch == id);
+                    let result = if duplicate {
+                        stage.phase = "duplicate";
+                        Err(E_FAIL.into())
+                    } else {
+                        stage.render(&gpu, &workers, &mut pool, pid, request, &publisher)
+                    };
+                    match cancel.close().and(result) {
+                        Ok(line) => writeln!(output, "{line}")?,
+                        Err(e) => {
+                            if !duplicate {
+                                if cancel.stopped() {
+                                    stage.clock = Clock::default();
+                                }
+                                release(&mut pool, id, None)?;
+                            }
+                            if e.code() == E_FAIL {
+                                writeln!(output, "ERR {id} 80004005:{}", stage.phase)?;
+                            } else {
+                                writeln!(output, "ERR {id} {:08x}", e.code().0)?;
+                            }
+                        }
                     }
+                    output.flush()?;
                 }
-                output.flush()?;
             }
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-            Err(e) => return Err(e.into()),
         }
-    }
+        input.finish()?;
+        Ok(())
+    })();
     // Balance COM/MF on each decode thread before the process exits.
     for lane in workers {
         drop(lane.send);
         let _ = lane.worker.join();
     }
-    Ok(())
+    run
 }

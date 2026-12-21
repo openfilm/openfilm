@@ -114,7 +114,11 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
       try {
         const engine = await session.engine;
         if (controller.signal.aborted || sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
-        await engine.request(frame, msg.id, tracks, folder, msg.scene, controller.signal, msg.stream);
+        // An extra GPU fence is worthwhile only when the editor has an
+        // immediate consumer for this drag target. Never split planar lanes.
+        const progressive = msg.early === true && !!msg.scene &&
+          msg.stream === undefined && tracks[0].refs.length >= 3;
+        await engine.request(frame, msg.id, tracks, folder, msg.scene, controller.signal, msg.stream, progressive);
         return !controller.signal.aborted && sessions.get(frame) === session && live(contents, frame, session.url);
       } catch (err) {
         if (controller.signal.aborted || msg.scene || msg.stream) return false;

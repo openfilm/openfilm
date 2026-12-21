@@ -1,11 +1,12 @@
-// A document can own one in-flight group. Never publish a partial group,
-// even when an earlier drag ends while IPC or the GPU is still busy.
+// One in-flight group per document. Planar output is atomic across
+// cameras. A complete, verified composite can precede its references.
 export function textureReceiver({ packetFor, validPicture, captureReference }) {
   const stats = {
     nativeGroups: 0,
     nativeFrames: 0,
     nativeRefs: 0,
     nativeFailures: 0,
+    nativeCancelled: 0,
     composedGroups: 0,
     composedFrames: 0,
     composedCancelled: 0,
@@ -129,14 +130,14 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     return new Promise((resolve) => {
       const id = ++serial;
       const timer = setTimeout(() => finish(false), 800);
-      // Resolve immediately on preemption but leave the stale IPC slot
-      // occupied until its reply. The precise release can run on WebCodecs.
       const abort = () => {
-        for (const row of rows)
-          for (const f of row.frames.splice(0)) f?.close();
-        resolve(false);
+        if (pending?.id !== id) return;
+        stats.nativeCancelled++;
+        finish(false);
+        send({ type: "gpu-cancel", id });
       };
       function finish(ok) {
+        if (pending?.id !== id) return;
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
         pending = null;
@@ -171,7 +172,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
   }
   let enabled = false;
   let planarEnabled = true;
-  function compose(tracks, scene, pts, signal, stream, lanes) {
+  function compose(tracks, scene, pts, signal, stream, lanes, onTarget) {
     const planar = lanes != null;
     if (
       !ready ||
@@ -183,6 +184,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     return new Promise((resolve) => {
       const id = ++serial,
         frames = [];
+      let transferred = false;
       let remaining = pts.length * (lanes?.length ?? 1);
       const timer = setTimeout(() => finish(false), 950);
       const abort = () => finish(false);
@@ -215,7 +217,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
         resolve(null);
         send({ type: "gpu-cancel", id });
       }
-      function accept({ type, slot, lane, frame, composite }) {
+      function accept({ type, slot, lane, frame, composite, early }) {
         if (planar) {
           if (
             type !== "picture" ||
@@ -252,6 +254,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
           slot < 0 ||
           slot >= pts.length ||
           frames[slot] ||
+          (slot === 0 && transferred) ||
           !(frame instanceof VideoFrame) ||
           frame.timestamp !== pts[slot] ||
           frame.codedWidth !== 3840 ||
@@ -266,13 +269,32 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
           finish(false);
           return;
         }
-        frames[slot] = frame;
+        if (
+          early === true &&
+          slot === 0 &&
+          onTarget &&
+          remaining > 1 &&
+          !stream &&
+          pts.length >= 4
+        ) {
+          // Transfer ownership exactly once. A later abort must close only
+          // reference pictures, even before the sink finishes its write.
+          transferred = true;
+          onTarget(frame);
+        } else frames[slot] = frame;
         if (!--remaining) finish(true);
       }
       pending = { id, accept };
       signal.addEventListener("abort", abort, { once: true });
       try {
-        send({ type: "gpu-decode", id, tracks, scene, stream });
+        send({
+          type: "gpu-decode",
+          id,
+          tracks,
+          scene,
+          stream,
+          ...(onTarget && { early: true }),
+        });
       } catch {
         finish(false);
       }

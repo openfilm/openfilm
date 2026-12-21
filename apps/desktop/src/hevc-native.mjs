@@ -509,6 +509,20 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
 // Electron's last-reference callback returns a slot to the native helper.
 const SURFACE_SLOTS = 6 * 3 * 3;
 const COMPOSITE_SLOTS = 18;
+function validOutput(picture, handle, pts) {
+  return /^[1-9]\d{0,19}$/.test(handle) && BigInt(handle) < (1n << 64n) &&
+    pts === String(picture.pts);
+}
+// Both a previous native reply and a renderer transfer can finish after
+// their caller has been superseded. Their own cleanup must still run.
+async function untilAborted(promise, signal) {
+  const waiting = Promise.withResolvers();
+  const cancel = () => waiting.reject(signal.reason);
+  if (signal.aborted) cancel();
+  else signal.addEventListener("abort", cancel, { once: true });
+  try { await Promise.race([promise, waiting.promise]); }
+  finally { signal.removeEventListener("abort", cancel); }
+}
 function helper(executable) {
   const child = spawn(executable, [String(process.pid)], {
     windowsHide: true,
@@ -543,59 +557,81 @@ function helper(executable) {
   child.on("exit", close);
   child.stdin.on("error", close);
   child.stdout.on("error", close);
+  // Grant only newly published ordinals. An early target can have already
+  // been returned to Rust by the time the rest of the batch arrives.
+  function grant(item, start, end) {
+    const prior = leases.get(item.serial)?.mask ?? 0;
+    const mask = prior | ((1 << end) - (1 << start));
+    leases.set(item.serial, { mask, composite: item.composite });
+    inUse += end - start;
+    if (item.composite) composed += end - start;
+  }
   replies.on("line", (line) => {
     if (closed) return;
     const item = pending;
     if (!item || line.length > 1024) return close();
     const [status, id, ...values] = line.split(" ");
     if (id !== String(item.serial)) return close();
+    if (status === "PART") {
+      const [ordinal, handle, pts] = values;
+      if (!item.onPart || item.part || values.length !== 3 || ordinal !== "0" ||
+          !validOutput(item.pictures[0], handle, pts)) return close();
+      grant(item, 0, 1);
+      item.part = handle;
+      if (item.signal.aborted) release(item.serial, 0);
+      else item.onPart(item.serial, handle);
+      return;
+    }
     pending = null;
     item.finish();
     if (
       status === "OK" &&
       values.length === 2 * item.n &&
-      values.every((x) => /^\d{1,20}$/.test(x))
+      (!item.part || item.part === values[0]) &&
+      item.pictures.every((p, i) => validOutput(p, values[2 * i], values[2 * i + 1]))
     ) {
-      // A batch has at most eighteen output ordinals. A bit is cleared
-      // once, even if a stale or repeated release callback reaches us.
-      leases.set(item.serial, { mask: (1 << item.n) - 1, composite: item.composite });
-      inUse += item.n;
-      if (item.composite) composed += item.n;
+      const start = item.part ? 1 : 0;
+      grant(item, start, item.n);
       if (item.signal.aborted) {
-        for (let i = 0; i < item.n; i++) release(item.serial, i);
+        for (let i = start; i < item.n; i++) release(item.serial, i);
       } else item.resolve({ batch: item.serial, values });
-    } else if (status === "ERR" && values.length === 1 && /^800700aa$/i.test(values[0])) {
+    } else if (status === "ERR" && values.length === 1 && /^800704c7$/i.test(values[0]) && item.signal.aborted) {
+      // The abort listener already settled the caller. Rust discarded
+      // unpublished slots, but an imported PART still belongs to Electron.
+      return;
+    } else if (status === "ERR" && values.length === 1 && values[0] === "80004005:decode" &&
+        item.seek && !item.part) {
+      // The helper has drained every worker and fenced all GPU reads.
+      // A full, independent seek can restart against the verified bytes.
+      item.resolve({ retryDecode: true });
+    } else if (!item.part && status === "ERR" && values.length === 1 && /^800700aa$/i.test(values[0])) {
       // ERROR_BUSY is returned before any decoder consumes this batch.
       item.resolve({ busy: true, since: item.since, n: item.n, composite: item.composite });
     } else {
       item.reject(Error("HEVC output failed: " + values[0]));
-      close();
+      if (!item.part || status !== "ERR" || values.length !== 1) close();
     }
   });
-  async function decode(lanes, scene, stream, signal) {
+  async function decode(lanes, scene, stream, signal, pictures, onPart) {
     // A cancelled request may still own a native reply. Let its successor
     // fetch samples immediately but never interleave writes to the helper.
-    if (pending) {
-      // A second preemption must release the waiting compressed group now,
-      // even if the first decode has not finished or the device has stalled.
-      signal.throwIfAborted();
-      const waiting = Promise.withResolvers();
-      const cancel = () => waiting.reject(signal.reason);
-      signal.addEventListener("abort", cancel, { once: true });
-      try { await Promise.race([pending.finished, waiting.promise]); }
-      finally { signal.removeEventListener("abort", cancel); }
-    }
+    if (pending) await untilAborted(pending.finished, signal);
     signal.throwIfAborted();
     check(!pending && !closed);
     const batch = (serial = serial === 0xffffffff ? 1 : serial + 1);
     return new Promise((resolve, reject) => {
       const { promise: finished, resolve: done } = Promise.withResolvers();
-      const abort = () => reject(signal.reason);
+      const abort = () => {
+        // Only submitted work has a serial. This command follows the
+        // compressed payload and never applies to a queued successor.
+        if (!closed && pending?.serial === batch) child.stdin.write(header(batch, 0x90000000));
+        reject(signal.reason);
+      };
       signal.addEventListener("abort", abort, { once: true });
       const timer = setTimeout(close, 1800);
       pending = {
-        serial: batch, since: released, composite: !!scene,
-        n: scene ? lanes[0].pictures.length : lanes.reduce((n, l) => n + l.pictures.length, 0),
+        serial: batch, since: released, composite: !!scene, seek: !!scene && !stream,
+        n: pictures.length, pictures, onPart,
         signal, resolve, reject, finished,
         finish() {
           clearTimeout(timer);
@@ -606,7 +642,8 @@ function helper(executable) {
       child.stdin.cork();
       const mode = stream
         ? (scene ? 0x60000000 : 0x20000000)
-        : !scene ? 0 : lanes[0].indexed || lanes[0].pictures.length > 3 ? 0x50000000 : 0x40000000;
+        : !scene ? 0 : onPart ? 0x70000000
+        : lanes[0].indexed || pictures.length > 3 ? 0x50000000 : 0x40000000;
       child.stdin.write(header(batch, lanes.length | mode));
       if (scene) child.stdin.write(layers(scene));
       for (const lane of lanes)
@@ -677,7 +714,7 @@ export function createNativePreview({ sharedTexture }) {
     cursor = null;
     tables.clear();
   }
-  async function request(frame, id, tracks, folder, scene, cancel, stream) {
+  async function request(frame, id, tracks, folder, scene, cancel, stream, progressive = false) {
     check(
       (!active || active.signal.aborted) &&
         !closed &&
@@ -712,6 +749,7 @@ export function createNativePreview({ sharedTexture }) {
     clearTimeout(idle);
     const controller = (active = new AbortController());
     const abort = () => controller.abort();
+    let target;
     cancel?.addEventListener("abort", abort, { once: true });
     const deadline = setTimeout(() => controller.abort(), 2000);
     try {
@@ -731,46 +769,20 @@ export function createNativePreview({ sharedTexture }) {
         check(new Set(bySlot).size === first.length && data.every(({ pictures }) =>
           pictures.length === first.length && pictures.every(p => p.pts === bySlot[p.slot])));
       }
-      let result = await engine.decode(data, scene, stream, controller.signal);
-      if (result.busy) {
-        // Keep the seek latency budget short. Playback can wait for real
-        // capacity and replay this exact batch once without advancing time.
-        if (stream) await engine.waitForSlots(result, controller.signal);
-        else await delay(10, undefined, { signal: controller.signal });
-        check(!closed && frame.url === base.href);
-        result = await engine.decode(data, scene, stream, controller.signal);
-        check(!result.busy);
-      }
-      const { batch, values } = result;
-      if (controller.signal.aborted) {
-        for (let i = 0; i < values.length / 2; i++) engine.release(batch, i);
-        controller.signal.throwIfAborted();
-      }
-      check(!closed && frame.url === base.href);
-      if (drag && !follow && data.every(lane => lane.indexed))
-        burst = tracks.map(t => t.identity);
-      // Release each picture independently. A displayed target must not
-      // pin every unused reference of the same six-camera group.
       const pictures = scene ? first.map(p => ({ ...p, lane: 0, rotation: 0 })) : data.flatMap(({ pictures }, lane) =>
         pictures.map((p) => ({ ...p, lane }))
       );
-      check(
-        pictures.every(({ pts }, i) => {
-          const handle = BigInt(values[2 * i]);
-          return (
-            handle > 0n &&
-            handle <= (1n << 64n) - 1n &&
-            Number(values[2 * i + 1]) === pts
-          );
-        })
-      );
-
-      await Promise.all(
-        pictures.map(async ({ pts, rotation, lane, slot }, i) => {
+      // A published target can outlive the rest of its request. Only an
+      // import failure or a stale destination can return a slot directly.
+      async function send(batch, i, handle, early = false) {
+        const { pts, rotation, lane, slot } = pictures[i];
+        let texture;
+        try {
+          controller.signal.throwIfAborted();
+          check(!closed && frame.url === base.href);
           const ntHandle = Buffer.alloc(8);
-          ntHandle.writeBigUInt64LE(BigInt(values[2 * i]));
-
-          const texture = sharedTexture.importSharedTexture({
+          ntHandle.writeBigUInt64LE(BigInt(handle));
+          texture = sharedTexture.importSharedTexture({
             textureInfo: {
               pixelFormat: scene ? "rgbaf16" : "p010le",
               handle: { ntHandle },
@@ -778,28 +790,54 @@ export function createNativePreview({ sharedTexture }) {
               colorSpace: scene ? RGB_HLG : HLG,
               timestamp: pts,
             },
-            allReferencesReleased: () => {
-              engine.release(batch, i);
-            },
+            // A renderer-held reference must not pin the compressed input
+            // buffers or the associated frame through the request closure.
+            allReferencesReleased: engine.release.bind(null, batch, i),
           });
-          try {
-            await sharedTexture.sendSharedTexture(
-              { frame, importedSharedTexture: texture },
-              { id, lane, slot, pts, rotation, ...(scene && { composite: true }) }
-            );
-          } finally {
-            texture.release();
+          await sharedTexture.sendSharedTexture(
+            { frame, importedSharedTexture: texture },
+            { id, lane, slot, pts, rotation, ...(scene && { composite: true }), ...(early && { early }) }
+          );
+        } finally {
+          if (texture) texture.release();
+          else engine.release(batch, i);
+        }
+      }
+      const onPart = progressive === true && scene && !stream && first.length >= 4 && first.length <= 8
+        ? (batch, handle) => {
+            // Observe failure immediately even if the job is cancelled or
+            // Rust returns ERR before sendSharedTexture settles.
+            target = send(batch, 0, handle, true).catch(err => controller.abort(err));
           }
-        })
-      );
+        : undefined;
+      let result = await engine.decode(data, scene, stream, controller.signal, pictures, onPart);
+      if (result.busy || result.retryDecode) {
+        // Keep the seek latency budget short. Playback can wait for real
+        // capacity and replay this exact batch once without advancing time.
+        if (result.retryDecode) {
+          controller.signal.throwIfAborted();
+          console.warn("HEVC seek decode failed (80004005:decode), retrying once");
+        } else if (stream) await engine.waitForSlots(result, controller.signal);
+        else await delay(10, undefined, { signal: controller.signal });
+        check(!closed && frame.url === base.href);
+        result = await engine.decode(data, scene, stream, controller.signal, pictures, onPart);
+        check(!result.busy && !result.retryDecode);
+      }
+      const { batch, values } = result;
+      const sent = pictures.map((_, i) => i === 0 && target ? target : send(batch, i, values[2 * i]));
+      await untilAborted(Promise.all(sent), controller.signal);
       controller.signal.throwIfAborted();
+      if (drag && !follow && data.every(lane => lane.indexed))
+        burst = tracks.map(t => t.identity);
       if (stream) cursor = { id: stream, composite: !!scene, lanes: data.map(l => l.cursor) };
     } catch (e) {
       controller.abort();
       // A renderer preemption is normal control flow. The bridge observes
       // the aborted signal and deliberately does not publish this group.
       if (cancel?.aborted) return false;
-      if (active === controller) {
+      // Keep the native target lease alive across a later decode error.
+      // Corrupt replies and process failures close the helper themselves.
+      if (active === controller && !target) {
         // A driver that cannot import fp16 must still be able to use P010.
         if (scene || stream) { worker?.close(); worker = null; }
         else close();

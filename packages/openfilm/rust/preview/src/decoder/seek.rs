@@ -106,10 +106,11 @@ impl Decoder {
         // Drivers have different reorder depths. Feed only as far as needed.
         // When the verified tail runs out, drain once and leave no live cursor.
         for _ in 0..512 {
+            self.cancel.check()?;
             if consumed < end && retry.is_none() {
                 let (pts, bytes) = &packets[consumed];
                 let sample = make_sample(*pts, bytes, consumed == 0)?;
-                match unsafe { self.mft.ProcessInput(0, &sample, 0) } {
+                match self.feed(&sample) {
                     Ok(()) => {
                         active.ids.push(next.ids[consumed]);
                         consumed += 1;
@@ -142,12 +143,11 @@ impl Decoder {
                     Some(sample) => sample,
                     None => make_sample(*pts, bytes, consumed == 0)?,
                 };
-                unsafe {
-                    self.mft.ProcessInput(0, &sample, 0)?;
-                }
+                self.feed(&sample)?;
                 active.ids.push(next.ids[consumed]);
                 consumed += 1;
             } else if !draining {
+                self.cancel.check()?;
                 unsafe {
                     self.mft
                         .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;

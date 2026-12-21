@@ -97,7 +97,7 @@ test('a native request passes only bounded, same-project camera metadata and per
   assert.equal(calls.length, 1);
   const signal = calls[0][5];
   assert.ok(signal instanceof AbortSignal && !signal.aborted);
-  assert.deepEqual(calls[0], [frame, 1, [{ ...track, refs: [] }, { ...track, refs: [0, 4095] }], folder, undefined, signal, undefined]);
+  assert.deepEqual(calls[0], [frame, 1, [{ ...track, refs: [] }, { ...track, refs: [0, 4095] }], folder, undefined, signal, undefined, false]);
   await send('close');
   assert.equal(await send('decode'), false);
   assert.equal(counts.closed, 1);
@@ -362,7 +362,8 @@ test('P010 streaming admits only 3–6 matching one or two-frame cameras without
 });
 
 test('only non-stream compositing can use slots 3–7, and lane 1 cannot alias lane 0 slot 3', async t => {
-  const { send, track } = desktop(t, undefined, true);
+  const calls = [];
+  const { send, track } = desktop(t, (...args) => calls.push(args), true);
   const tracks = Array(3).fill({ ...track, refs: [3, 2, 4, 1, 5, 0, 6] });
   const { post, replies, sent, sharedTexture } = child({ allowed: { gpuEffects: true } });
   await send('probe');
@@ -375,6 +376,7 @@ test('only non-stream compositing can use slots 3–7, and lane 1 cannot alias l
   }
   assert.equal(sent.length, 1);
   assert.equal(await send('decode', tracks, 2, { scene }), true);
+  assert.equal(calls[0][7], false);
   await post('gpu-decode', { id: 2, tracks, scene });
   const receive = (id, lane, slot) => sharedTexture.receive({
     importedSharedTexture: { getVideoFrame: () => ({ close() {} }), release() {} },
@@ -385,4 +387,65 @@ test('only non-stream compositing can use slots 3–7, and lane 1 cannot alias l
   const slots = [7, 3, 2, 1, 0, 4, 5, 6];
   for (const slot of slots) await receive(3, 0, slot);
   assert.deepEqual(replies.slice(-8).map(r => r.msg.slot), slots);
+  assert.ok(replies.slice(-8).every(r => !('early' in r.msg)));
+});
+
+test('only an explicit early target consumer enables a checkpoint on a 4–8 picture drag', async t => {
+  const calls = [];
+  const { send, track } = desktop(t, (...args) => calls.push(args), true);
+  const { post, sent } = child({ allowed: { gpuEffects: true } });
+  await send('probe');
+  await post('gpu-probe');
+  for (const [n, options, enabled] of [
+    [4, { scene }, false],
+    [4, { scene, early: false }, false],
+    [4, { scene, early: 'true' }, false],
+    [4, { scene, early: 1 }, false],
+    [3, { scene, early: true }, false],
+    [3, { scene, stream: 1, early: true }, false],
+    [2, { early: true }, false],
+    [4, { scene, early: true }, true],
+    [8, { scene, early: true }, true],
+  ]) {
+    const id = calls.length + 1;
+    const tracks = Array(3).fill({ ...track, refs: Array.from({ length: n - 1 }, (_, i) => i) });
+    assert.equal(await send('decode', tracks, id, options), true);
+    assert.equal(calls.at(-1)[7], enabled);
+    await post('gpu-decode', { id, tracks, ...options });
+    assert.equal(sent.at(-1).msg.type, 'decode');
+    assert.equal(sent.at(-1).msg.early, enabled || undefined);
+    await post('gpu-cancel', { id });
+  }
+});
+
+test('early metadata is valid only for the active opted-in composite target', async () => {
+  const { post, replies, sharedTexture } = child({ allowed: { gpuEffects: true } });
+  const tracks = Array(3).fill({ of: '/p/test/clip.mov', identity, index: 7, refs: [3, 2, 1] });
+  await post('gpu-probe');
+  let releases = 0, frames = 0;
+  const receive = (id, slot, early) => sharedTexture.receive({
+    importedSharedTexture: {
+      getVideoFrame() { frames++; return { close() {} }; },
+      release() { releases++; },
+    },
+  }, { id, lane: 0, slot, pts: 1000 + slot, composite: true, rotation: 0, early });
+  await post('gpu-decode', { id: 1, tracks, scene, early: true });
+  await post('gpu-cancel', { id: 1 });
+  await post('gpu-decode', { id: 2, tracks, scene, early: true });
+  await receive(1, 0, true);
+  assert.equal(replies.length, 1);
+  await receive(2, 0, true);
+  for (const slot of [3, 1, 2]) await receive(2, slot);
+  assert.deepEqual(replies.slice(1).map(({ msg }) => [msg.id, msg.slot, msg.early]), [
+    [2, 0, true], [2, 3, undefined], [2, 1, undefined], [2, 2, undefined],
+  ]);
+  for (const [id, optIn, slot, marker] of [
+    [3, undefined, 0, true], [4, true, 1, true], [5, true, 0, 1], [6, true, undefined, true],
+  ]) {
+    await post('gpu-decode', { id, tracks, scene, early: optIn });
+    await receive(id, slot, marker);
+    assert.deepEqual([replies.at(-1).msg.type, replies.at(-1).msg.id], ['failed', id]);
+  }
+  assert.equal(frames, 4);
+  assert.equal(releases, 9);
 });

@@ -48,14 +48,15 @@ function receivePictures() {
     let input, frame;
     try {
       if (!group || meta?.id !== group.id) return;
-      const { id, lane, slot = 0, pts, rotation } = meta;
+      const { id, lane, slot = 0, pts, rotation, early = false } = meta;
       if (!Number.isInteger(lane) || lane < 0 || lane >= 6 || !Number.isInteger(slot) || slot < 0 ||
           slot > (group.drag ? 7 : 2) || (group.composite && lane !== 0) ||
           (meta.composite ?? false) !== group.composite || (group.composite && rotation !== 0) ||
+          typeof early !== 'boolean' || (early && (!group.early || meta.slot !== 0)) ||
           !group.left.has(lane * 3 + slot) || !Number.isSafeInteger(pts) || ![0, 90, 180, 270].includes(rotation)) return fail(group);
       input = texture.getVideoFrame();
       frame = new VideoFrame(input, { timestamp: pts, rotation });
-      post('picture', { id, lane, slot, frame, ...(group.composite && { composite: true }) });
+      post('picture', { id, lane, slot, frame, ...(group.composite && { composite: true }), ...(early && { early }) });
       group.left.delete(lane * 3 + slot);
       if (!group.left.size) { clearTimeout(group.timer); pending = null; }
     } catch { fail(group); }
@@ -111,13 +112,17 @@ function receivePictures() {
       }
       batch.push({ of, identity, index, refs });
     }
-    const group = pending = { id, left, composite: !!scene, drag };
+    const early = event.data.early === true && drag && batch[0].refs.length >= 3;
+    const group = pending = { id, left, composite: !!scene, drag, early };
     // A lost IPC reply or missing lane must not wedge the next request.
     group.timer = setTimeout(() => {
       fail(group);
       void send({ type: 'cancel', id }).catch(() => {});
     }, 3000);
-    try { if (!(await send({ type: 'decode', id, tracks: batch, ...(scene && { scene }), ...(stream && { stream }) }))) fail(group); }
+    try {
+      if (!(await send({ type: 'decode', id, tracks: batch, ...(scene && { scene }),
+        ...(stream && { stream }), ...(early && { early }) }))) fail(group);
+    }
     catch { fail(group); }
   });
   window.addEventListener('pagehide', () => {

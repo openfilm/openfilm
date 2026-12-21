@@ -925,7 +925,9 @@ export async function seekPreviews(
   share = false
 ) {
   while (flight) {
-    if (!moving) preempt?.(targets);
+    // Each preemption closure rechecks its owner's live draw token.
+    // A newer moving draw supersedes old work just like a final commit.
+    if (current()) preempt?.(targets);
     await flight;
     if (!current()) return null;
   }
@@ -1055,9 +1057,8 @@ async function runBatch(targets, current, nudge, moving, share) {
         if (lane.busy !== stop) release(lane);
       }
     }
-    // A hardware MFT drain cannot be reset from the browser. Once the
-    // pointer interrupts a group, stay on resettable decoders for this
-    // gesture, until the next idle handoff. Avoid alternating GPU pools.
+    // Keep using the same decoder pool after a native cancellation.
+    // Only an interrupted WebCodecs group stays on WebCodecs until idle.
     const interrupted = batch.some(([l]) => l.interrupted);
     const useNative = textures.available() && !interrupted;
     if (interrupted && batch.length >= 3) transferStats.interruptibleGroups++;
@@ -1078,7 +1079,7 @@ async function runBatch(targets, current, nudge, moving, share) {
         )
           return;
         transferStats.preemptions++;
-        for (const [lane] of batch) lane.interrupted = true;
+        if (!native) for (const [lane] of batch) lane.interrupted = true;
         work.abort();
         motion.close();
         for (const [lane] of batch) {

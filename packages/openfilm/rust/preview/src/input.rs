@@ -89,7 +89,7 @@ impl Job {
     }
     pub(crate) fn read(r: &mut impl Read, mode: usize) -> io::Result<Self> {
         let sequential = matches!(mode, 0x60000000 | 0x20000000);
-        let burst = mode == 0x50000000;
+        let burst = matches!(mode, 0x50000000 | 0x70000000);
         let mut indexed = false;
         let mut wanted = Vec::with_capacity(BURST);
         if burst {
@@ -196,7 +196,8 @@ impl Job {
 }
 pub enum Command {
     Batch(u32, Vec<Job>),
-    Composite(u32, Vec<Job>, Vec<crate::composite::Layer>),
+    Composite(u32, Vec<Job>, Vec<crate::composite::Layer>, bool),
+    Cancel(u32),
     Release(u32, usize),
 }
 pub fn receive(r: &mut impl Read) -> io::Result<Command> {
@@ -206,13 +207,16 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
     let id = u32le(r)?;
     let n = u32le(r)? as usize;
     require(id != 0)?;
+    if n == 0x90000000 {
+        return Ok(Command::Cancel(id));
+    }
     if (0x80000000..0x80000000 + LANES * 3).contains(&n) {
         return Ok(Command::Release(id, n - 0x80000000));
     }
     let mode = n & 0xf0000000;
     require(matches!(
         mode,
-        0 | 0x20000000 | 0x40000000 | 0x50000000 | 0x60000000
+        0 | 0x20000000 | 0x40000000 | 0x50000000 | 0x60000000 | 0x70000000
     ))?;
     let n = n & 0x0fffffff;
     require((1..=LANES).contains(&n))?;
@@ -246,7 +250,7 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
     if mode == 0 || mode == 0x20000000 {
         Ok(Command::Batch(id, jobs))
     } else {
-        Ok(Command::Composite(id, jobs, layers))
+        Ok(Command::Composite(id, jobs, layers, mode == 0x70000000))
     }
 }
 #[cfg(test)]

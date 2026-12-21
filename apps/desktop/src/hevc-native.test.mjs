@@ -108,6 +108,7 @@ function fixture(t) {
       assert.equal(frame, h.frame);
       assert.equal(importedSharedTexture, h.imports[h.sends.length]);
       h.sends.push(meta);
+      if (h.pauseTarget && meta.slot === 0) await h.pauseTarget.promise;
       if (h.failSend) throw Error('renderer disconnected');
     },
   };
@@ -123,8 +124,8 @@ function fixture(t) {
     Object.defineProperty(process, 'platform', platform);
     Object.defineProperty(process, 'arch', arch);
   }
-  h.request = (tracks = [track], id = 91, scene, signal, stream) =>
-    h.engine.request(h.frame, id, tracks, folder, scene, signal, stream);
+  h.request = (tracks = [track], id = 91, scene, signal, stream, progressive) =>
+    h.engine.request(h.frame, id, tracks, folder, scene, signal, stream, progressive);
   h.answer = line => {
     h.child.stdout.write(line.slice(0, 4));
     h.child.stdout.write(line.slice(4) + '\r\n');
@@ -368,8 +369,11 @@ test('cancel frees the caller immediately, drains all stale slots, then reuses t
   const pending = h.request(cameras(4, [1, 3]), 40, scene, abort.signal);
   await h.decoding.promise;
   const original = h.child;
+  const submitted = h.writes.length;
+  abort.abort();
   abort.abort();
   assert.equal(await pending, false);
+  assert.deepEqual(h.writes.slice(submitted), [Buffer.from('4f4650310100000000000090', 'hex')]);
   h.decoding = Promise.withResolvers();
   h.writes.length = 0;
   const preempt = new AbortController();
@@ -548,6 +552,198 @@ test('an eight-frame backward drag reads one verified range per track and sends 
   await pending;
   assert.deepEqual(h.sends.map(m => [m.slot, m.pts]), stamps.map((pts, slot) => [slot, pts]));
   assert.ok(h.sends.every(m => m.composite && m.lane === 0));
+});
+
+const burstPts = [1000, 2000, 3000, 4000];
+const part = 'PART 1 0 ' + handle(0) + ' 1000';
+const commands = h => h.writes.map(b => [b.readUInt32LE(4), b.readUInt32LE(8)]);
+async function progressiveBurst(h, stop, enabled = true) {
+  const pending = h.request(cameras(2, [3, 4, 1]), 91, scene, stop?.signal, undefined, enabled);
+  await h.decoding.promise;
+  assert.equal(h.writes[0].readUInt32LE(8), enabled === true ? 0x70000003 : 0x50000003);
+  h.writes.length = 0;
+  return { pending };
+}
+
+test('the target is published before OK and an early release is never re-granted', async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h);
+  h.answer(part);
+  assert.deepEqual(h.sends, [{ id: 91, lane: 0, slot: 0, pts: 1000, rotation: 0, composite: true, early: true }]);
+  assert.equal(h.imports[0].textureInfo.handle.ntHandle.readBigUInt64LE(), handle(0));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.imports[0].releases, 1);
+  assert.equal(h.writes.length, 0);
+  h.imports[0].allReferencesReleased();
+  assert.deepEqual(commands(h), [[1, 0x80000000]]);
+  h.answer(reply(1, burstPts));
+  await pending;
+  assert.deepEqual(h.sends.map(m => m.pts), burstPts);
+  for (const texture of h.imports) {
+    assert.equal(texture.releases, 1);
+    texture.allReferencesReleased();
+  }
+  assert.deepEqual(commands(h), burstPts.map((_, i) => [1, 0x80000000 + i]));
+});
+
+test('progressive requests also accept an ordinary complete OK', async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h);
+  h.answer(reply(1, burstPts));
+  await pending;
+  assert.deepEqual(h.sends.map(m => m.pts), burstPts);
+});
+
+for (const terminal of [reply(1, burstPts), 'ERR 1 800704C7', 'ERR 1 80004005']) {
+  test('a cancelled PART stays leased to the renderer across ' + terminal.split(' ').slice(0, 3).join(' '), async t => {
+    const h = streaming(t);
+    h.pauseTarget = Promise.withResolvers();
+    const stop = new AbortController();
+    const { pending } = await progressiveBurst(h, stop);
+    const worker = h.child;
+    h.answer(part);
+    stop.abort();
+    assert.equal(await pending, false);
+    assert.deepEqual(commands(h), [[1, 0x90000000]]);
+    h.answer(terminal);
+    const expected = [[1, 0x90000000]];
+    if (terminal.startsWith('OK')) for (let i = 1; i < 4; i++) expected.push([1, 0x80000000 + i]);
+    assert.deepEqual(commands(h), expected);
+    assert.equal(h.imports.length, 1);
+    assert.equal(h.imports[0].releases, 0);
+    assert.equal(worker.stdin.writableEnded, false);
+    h.pauseTarget.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.imports[0].releases, 1);
+    h.imports[0].allReferencesReleased();
+    h.imports[0].allReferencesReleased();
+    assert.deepEqual(commands(h), [...expected, [1, 0x80000000]]);
+    h.decoding = Promise.withResolvers();
+    const next = h.request(cameras(2, [3, 4, 1]), 92, scene);
+    await h.decoding.promise;
+    assert.equal(h.child, worker);
+    h.answer(reply(2, burstPts));
+    await next;
+    assert.deepEqual(h.sends.map(m => m.id), [91, 92, 92, 92, 92]);
+  });
+}
+
+test('a PART racing behind cancellation is acknowledged once without importing it', async t => {
+  const h = streaming(t);
+  const stop = new AbortController();
+  const { pending } = await progressiveBurst(h, stop);
+  stop.abort();
+  h.answer(part);
+  h.answer(reply(1, burstPts));
+  assert.equal(await pending, false);
+  assert.equal(h.imports.length, 0);
+  assert.deepEqual(commands(h), [[1, 0x90000000], ...burstPts.map((_, i) => [1, 0x80000000 + i])]);
+});
+
+test('cancelling after OK does not wait for or revoke an in-flight renderer transfer', async t => {
+  const h = streaming(t);
+  const stop = new AbortController();
+  const { pending } = await progressiveBurst(h, stop);
+  h.pauseTarget = Promise.withResolvers();
+  h.answer(part);
+  h.answer(reply(1, burstPts));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.sends.length, 4);
+  stop.abort();
+  assert.equal(await pending, false);
+  assert.equal(h.writes.length, 0, 'a completed native job cannot be cancelled');
+  assert.deepEqual(h.imports.map(tex => tex.releases), [0, 1, 1, 1]);
+  h.failSend = true;
+  h.pauseTarget.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.imports[0].releases, 1);
+  h.imports[0].allReferencesReleased();
+  assert.deepEqual(commands(h), [[1, 0x80000000]]);
+});
+
+test('only the active native retry gets a cancel, with its own serial', async t => {
+  const h = streaming(t);
+  const stop = new AbortController();
+  const { pending } = await progressiveBurst(h, stop);
+  h.decoding = Promise.withResolvers();
+  h.answer('ERR 1 800700aa');
+  await h.decoding.promise;
+  assert.equal(h.writes[0].readUInt32LE(8), 0x70000003);
+  h.writes.length = 0;
+  stop.abort();
+  h.answer('ERR 2 800704c7');
+  assert.equal(await pending, false);
+  assert.deepEqual(commands(h), [[2, 0x90000000]]);
+  assert.equal(h.child.stdin.writableEnded, false);
+});
+
+test('closing after PART cancels the submitted job and ignores late renderer ACKs', async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h);
+  h.answer(part);
+  h.engine.close();
+  await assert.rejects(pending);
+  assert.equal(h.child.stdin.writableEnded, true);
+  assert.equal(h.imports[0].releases, 1);
+  h.imports[0].allReferencesReleased();
+  assert.deepEqual(commands(h), [[1, 0x90000000]]);
+});
+
+test('a navigated frame cannot receive a valid PART', async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h);
+  h.frame.url += '&reloaded=1';
+  h.answer(part);
+  await assert.rejects(pending);
+  h.answer('ERR 1 800704c7');
+  assert.equal(h.imports.length, 0);
+  assert.deepEqual(commands(h), [[1, 0x80000000], [1, 0x90000000]]);
+});
+
+test('a decoder error after PART fails the group without replaying or reclaiming the target', async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h);
+  h.answer(part);
+  h.answer('ERR 1 800700aa');
+  await assert.rejects(pending, /800700aa/);
+  assert.equal(h.child.stdin.writableEnded, false);
+  assert.equal(h.writes.length, 0);
+  h.imports[0].allReferencesReleased();
+  assert.deepEqual(commands(h), [[1, 0x80000000]]);
+});
+
+for (const fail of ['rejectF16', 'failSend']) test('failed PART delivery cancels Rust safely at ' + fail, async t => {
+  const h = streaming(t);
+  h[fail] = true;
+  const { pending } = await progressiveBurst(h);
+  h.answer(part);
+  await assert.rejects(pending, /F16 unavailable|renderer disconnected/);
+  h.answer('ERR 1 800704c7');
+  if (h.imports.length) {
+    assert.equal(h.imports[0].releases, 1);
+    assert.deepEqual(commands(h), [[1, 0x90000000]]);
+    h.imports[0].allReferencesReleased();
+  }
+  assert.deepEqual(commands(h).sort(), [[1, 0x80000000], [1, 0x90000000]]);
+});
+
+for (const [name, lines, allowed = 0, enabled = true] of [
+  ['no explicit opt-in', [part], 0, 1],
+  ['incorrect ordinal', ['PART 1 1 1 1000']],
+  ['incorrect serial', ['PART 91 0 1 1000']],
+  ['null handle', ['PART 1 0 0 1000']],
+  ['oversized handle', ['PART 1 0 18446744073709551616 1000']],
+  ['wrong target timestamp', ['PART 1 0 1 2000']],
+  ['duplicate target', [part, part], 1],
+  ['different final handle', [part, reply(1, burstPts).replace(String(handle(0)), '1')], 1],
+  ['different final timestamp', [part, reply(1, [123, 2000, 3000, 4000])], 1],
+]) test('PART protocol fails closed on ' + name, async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h, undefined, enabled);
+  for (const line of lines) h.answer(line);
+  await assert.rejects(pending);
+  assert.equal(h.child.stdin.writableEnded, true);
+  assert.equal(h.imports.length, allowed);
 });
 
 for (const [reason, change] of [
@@ -1044,7 +1240,7 @@ test('the next single composite can consume a queued picture without starting a 
   await first;
   h.decoding = Promise.withResolvers();
   h.writes.length = 0;
-  const pending = h.request(cameras(5), 12, scene);
+  const pending = h.request(cameras(5), 12, scene, undefined, undefined, true);
   await h.decoding.promise;
   const wire = Buffer.concat(h.writes);
   assert.equal(wire.readUInt32LE(8), 0x50000003);
@@ -1073,3 +1269,37 @@ test('a trailing CRA may prime a release only when its leading picture needs it'
   h.answer(reply(1, [1000, 2000, 3000, 4000]));
   await pending;
 });
+
+for (const failAgain of [false, true]) test('only one retry of an unpublished composite seek on a drained decoder error, persistent=' + failAgain, async t => {
+  const h = streaming(t);
+  const { pending } = await progressiveBurst(h);
+  const reads = h.fetches.length;
+  h.decoding = Promise.withResolvers();
+  h.answer('ERR 1 80004005:decode');
+  await h.decoding.promise;
+  assert.equal(h.writes[0].readUInt32LE(4), 2);
+  assert.equal(h.imports.length, 0);
+  assert.equal(h.fetches.length, reads);
+  if (failAgain) {
+    h.answer('ERR 2 80004005:decode');
+    await assert.rejects(pending);
+    assert.equal(h.imports.length, 0);
+    assert.equal(h.writes.filter(buf => buf.toString('ascii', 0, 4) === 'OFP1').length, 1);
+  } else {
+    h.answer(reply(2, burstPts));
+    await pending;
+    assert.deepEqual(h.sends.map(m => m.pts), burstPts);
+  }
+});
+
+for (const [code, published] of [['80004005:decode', true], ['80004005:fence', false], ['80004005', false]]) {
+  test('never replay a published or unconfirmed failed seek ' + code, async t => {
+    const h = streaming(t);
+    const { pending } = await progressiveBurst(h);
+    if (published) h.answer(part);
+    h.answer('ERR 1 ' + code);
+    await assert.rejects(pending);
+    assert.equal(h.writes.length, 0);
+    assert.equal(h.imports.length, Number(published));
+  });
+}
