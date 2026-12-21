@@ -22,28 +22,30 @@ const MODELS = {
     { id: 'doubao-seedance-2-0-260128', name: 'Seedance 2.0' },
     { id: 'doubao-seedance-2-5-flash-261115', name: 'Seedance 2.5 Flash' },
     { id: 'doubao-seedance-2-5-260628', name: 'Seedance 2.5' },
+    { id: 'doubao-seedance-2-6-261215', name: 'Seedance 2.6' },
   ],
   image: [{ id: 'doubao-seedream-5-5-261028', name: 'Seedream 5.5' }],
 };
 
 const RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
-/** The shortest reference clip Seedance takes, 2.0 and 2.5 alike (https://docs.volcengine.com/docs/ark/create-video-generation-task-api). */
+/** The shortest reference clip Seedance takes (https://docs.volcengine.com/docs/ark/create-video-generation-task-api). */
 const MIN_CLIP_SECONDS = 2;
 const SEEDANCE_20 = { seconds: /** @type {[number, number]} */ ([4, 15]), refs: 9, clips: 3, voice: 3, voiceNeedsVisual: /** @type {const} */ (true), maxClipSeconds: 15 };
+const SEEDANCE_25_26 = { seconds: /** @type {[number, number]} */ ([4, 30]), refs: 30, clips: 10, voice: 10, maxClipSeconds: 30, keepsShape: /** @type {const} */ (true) };
 
 /**
  * Each model's lengths, the most reference pictures, clips and recordings it takes, and its sizes. Seedance 2.0 takes
- * a recording only beside a picture or a clip; 2.5 makes up to 30 s, from up to 30 pictures and 10 clips and recordings
- * (2.5 Flash: 10 pictures, 5 of each; 30 s of them in all), and keeps the shape of a first frame or of a clip it edits
- * or continues.
+ * a recording only beside a picture or a clip. The 2.5 and 2.6 models keep the shape of the first frame or of a
+ * clip they edit or continue. Ark's own sizes here are independent of the ones OpenFilm offers for credits.
  * @type {Record<string, { seconds: [number, number], refs: number, clips: number, voice: number, voiceNeedsVisual?: true, maxClipSeconds: number, sizes: string[], keepsShape?: true }>}
  */
 const VIDEO = {
   'doubao-seedance-2-0-fast-260128': { ...SEEDANCE_20, sizes: ['480p', '720p'] },
   'doubao-seedance-2-0-mini-260615': { ...SEEDANCE_20, sizes: ['480p', '720p'] },
   'doubao-seedance-2-0-260128': { ...SEEDANCE_20, sizes: ['480p', '720p', '1080p', '4K'] },
-  'doubao-seedance-2-5-flash-261115': { seconds: [4, 30], refs: 10, clips: 5, voice: 5, maxClipSeconds: 30, sizes: ['480p', '720p'], keepsShape: true },
-  'doubao-seedance-2-5-260628': { seconds: [4, 30], refs: 30, clips: 10, voice: 10, maxClipSeconds: 30, sizes: ['480p', '720p', '1080p'], keepsShape: true },
+  'doubao-seedance-2-5-flash-261115': { ...SEEDANCE_25_26, refs: 10, clips: 5, voice: 5, sizes: ['480p', '720p'] },
+  'doubao-seedance-2-5-260628': { ...SEEDANCE_25_26, sizes: ['480p', '720p', '1080p'] },
+  'doubao-seedance-2-6-261215': { ...SEEDANCE_25_26, sizes: ['720p', '1080p', '4K'] },
 };
 
 /** What a model makes, as the canvas offers it; recordings and clips only where the run can give them an address. */
@@ -151,7 +153,7 @@ async function video(args, ctx) {
   if (short >= 0) throw new Error(`--video: Seedance takes clips of at least ${MIN_CLIP_SECONDS} s, and ${clips[short]} is ${Math.round(/** @type {number} */ (durations[short]) * 100) / 100} s: give a longer part of it.`);
   if (total > spec.maxClipSeconds + 0.05) throw new Error(`--video: Seedance takes up to ${spec.maxClipSeconds} s of clips in all, and these are ${Math.round(total * 10) / 10} s: trim them to the parts to follow.`);
 
-  /* a clip of its own length when a reference clip may be edited or continued (2.5 decides from the prompt) */
+  /* A clip of its own length when the prompt asks to edit or continue a reference clip. */
   const askedSeconds = number(args.duration);
   const ownLength = spec.keepsShape && clips.length && askedSeconds === null;
   const seconds = ownLength ? -1 : clamp(Math.round(askedSeconds ?? 5), ...spec.seconds);
@@ -159,7 +161,7 @@ async function video(args, ctx) {
   const asked = text(args['aspect-ratio']);
   const keep = spec.keepsShape && (Boolean(first) || clips.length > 0);
   const ratio = keep || !asked || asked === 'adaptive' ? 'adaptive' : RATIOS.includes(asked) ? asked : ['9:21', '2:3', '9:16'].includes(asked) ? '9:16' : '16:9';
-  if (keep && asked && asked !== 'adaptive') said.push(`--aspect-ratio: Seedance 2.5 keeps the shape of ${first ? 'the first frame' : 'the clip'}`);
+  if (keep && asked && asked !== 'adaptive') said.push(`--aspect-ratio: ${MODELS.video.find(m => m.id === model)?.name} keeps the shape of ${first ? 'the first frame' : 'the clip'}`);
   else if (asked && ratio !== asked) said.push(`Seedance makes ${RATIOS.join(', ')} clips: ${ratio}`);
   const askedSize = text(args.resolution);
   const resolution = sizeOf(spec.sizes, askedSize);
