@@ -2344,7 +2344,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* `track`: which of its sounds (film.html's #track=), the first without one */
       const track = Number(url.searchParams.get('track') ?? 1);
       const stream = Number.isInteger(track) && track > 1 ? track : 1;
-      if (what === 'wave') return json(res, 200, await waveform(project.path, at, stream));
+      if (what === 'wave') {
+        const chunk = url.searchParams.get('waveChunk');
+        return json(res, 200, await waveform(project.path, at, stream, { chunk: chunk == null ? null : Number(chunk) }));
+      }
       /* a video's strip (derived.mjs): its index, and its picture. The address names the file's version (the page adds
          its mtime), so the browser keeps both */
       if (what === 'strip' || what === 'strip-picture') {

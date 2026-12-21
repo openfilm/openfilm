@@ -566,19 +566,29 @@ export async function stripPicture(/** @type {string} */ root, /** @type {string
   return existsSync(picture) ? picture : null;
 }
 
-/** Peaks per second of waveform: enough to see a word, few enough to send for an hour of sound. */
+/** Keep a compact overview for long files. At close zoom, read only the chunks on screen. */
 const PEAKS_PER_SECOND = 40;
-const RATE = 8000;
+const DETAIL_PEAKS_PER_SECOND = 1000;
+const WAVE_CHUNK_SECONDS = 15;
+const RATE = 24000;
+
+/** Version the on-disk format together with the ahead queue and mixes. */
+const waveName = (/** @type {string} */ key, index = 0, /** @type {number | null} */ chunk = null) =>
+  `v4-${key}${index ? `.a${index}` : ''}${chunk == null ? '' : `.chunk${chunk}`}.json`;
 
 /**
- * A sound's waveform (or a video's sound): `{ duration (s), peaks }`, `peaks` between 0 and 1, PEAKS_PER_SECOND of them
- * a second. `stream`: which of the file's sounds, from 1 (film.html's #track=).
+ * A sound's waveform (or a video's sound). `stream`: which of the file's sounds, from 1 (film.html's #track=).
+ * `chunk`: a zero-based slice in source time. Without it the overview tells the client how to ask for detail.
  * @param {string} root @param {string} rel @param {number} [stream]
+ * @param {{ soon?: boolean, chunk?: number | null }} [options]
  */
-export async function waveform(root, rel, stream = 1, { soon = false } = {}) {
+export async function waveform(root, rel, stream = 1, { soon = false, chunk = null } = {}) {
+  if (chunk != null && (!Number.isSafeInteger(chunk) || chunk < 0 || !Number.isSafeInteger(chunk * WAVE_CHUNK_SECONDS))) {
+    throw new MediaError('Invalid waveform chunk', 400);
+  }
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
-  const name = `${key}${index ? `.a${index}` : ''}.json`;
+  const name = waveName(key, index, chunk);
   const id = join(root, TOOL_DIR, 'cache', 'waves', name);
   /* asked for now: one to be made ahead and still waiting its turn (soundAhead) is made now instead */
   if (!soon) ahead.waiting = ahead.waiting.filter((w) => w.id !== id);
@@ -588,9 +598,16 @@ export async function waveform(root, rel, stream = 1, { soon = false } = {}) {
       if (index && index >= ((await probe(root, rel)).sounds ?? 1)) throw new MediaError(`${rel} has no sound ${stream}`, 404);
       /* read as ffmpeg writes it: a two-hour recording is never held in memory whole. The file's first sound (or its
          numbered one), as the film plays it: ffmpeg would otherwise take the one of most channels */
-      const wave = await streamedPeaks(['-v', 'error', '-nostdin', '-i', abs, '-map', `0:a:${index}`, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
-        soon ? SOON_SLOTS : SLOTS, soon);
-      return Buffer.from(JSON.stringify(wave));
+      // MP3 and AAC frames can depend on earlier frames. Decode a second of lead-in, then trim it on output.
+      const start = (chunk ?? 0) * WAVE_CHUNK_SECONDS;
+      const seek = start ? ['-ss', String(start - 1)] : [];
+      const trim = chunk == null ? [] : ['-ss', start ? '1' : '0', '-t', String(WAVE_CHUNK_SECONDS)];
+      // Match playback's source clock, including silence before a delayed audio track.
+      // With input seeking FFmpeg already rebases timestamps to the start of the lead-in.
+      const align = audioDirection({ from: 0, reverse: false });
+      const wave = await streamedPeaks(['-v', 'error', '-nostdin', ...seek, '-i', abs, ...trim, '-map', `0:a:${index}`, '-vn', '-af', align, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
+        soon ? SOON_SLOTS : SLOTS, soon, chunk == null ? PEAKS_PER_SECOND : DETAIL_PEAKS_PER_SECOND);
+      return Buffer.from(JSON.stringify(chunk == null ? { ...wave, chunkSeconds: WAVE_CHUNK_SECONDS } : wave));
     }).finally(() => makingWaves.delete(id));
     makingWaves.set(id, making);
   }
@@ -615,7 +632,7 @@ export function soundAhead(root, rel) {
   let info;
   try { info = statSync(readable(root, rel)); } catch { return; }
   if (!info.isFile()) return;
-  const id = join(root, TOOL_DIR, 'cache', 'waves', `${keyOf(rel, info.size, info.mtimeMs)}.json`);
+  const id = join(root, TOOL_DIR, 'cache', 'waves', waveName(keyOf(rel, info.size, info.mtimeMs)));
   if (existsSync(id) || makingWaves.has(id) || ahead.waiting.some((w) => w.id === id)) return;
   const entry = { root, rel, id, size: info.size };
   const at = ahead.waiting.findIndex((w) => w.size > entry.size);
@@ -655,7 +672,7 @@ export async function mixedWaveform(root, sounds, duration) {
     return [file, info.size, info.mtimeMs];
   }));
   const key = createHash('sha256').update(JSON.stringify([duration, clips, versions])).digest('hex').slice(0, 24);
-  const name = `mix-${key}.json`;
+  const name = waveName(`mix-${key}`);
   const id = join(root, name);
   let pending = mixingWaves.get(id);
   if (!pending) {
@@ -664,7 +681,8 @@ export async function mixedWaveform(root, sounds, duration) {
       const pcm = join(scratch, 'mix.pcm');
       try {
         await mix(clips, duration, pcm, ['-ac', '1', '-ar', String(RATE), '-f', 's16le']);
-        const peaks = peakCounter();
+        // A mix is rendered as a whole. Keep fine peaks for short mixes without scaling long mixes up unboundedly.
+        const peaks = peakCounter(duration <= 60 ? DETAIL_PEAKS_PER_SECOND : duration <= 300 ? 200 : PEAKS_PER_SECOND);
         for await (const piece of createReadStream(pcm)) peaks.add(piece);
         return Buffer.from(JSON.stringify(peaks.done()));
       } finally {
@@ -719,17 +737,17 @@ export async function mixLoudness(root, sounds, duration) {
  * ffmpeg's mono 16-bit samples at RATE, made into `{ duration (s), peaks }` as they come out of it (peakCounter), in
  * one of `slots`: any length of sound in the memory of one window of samples. `low`: work nobody waits on yet, behind
  * the editor and the person's other apps.
- * @param {string[]} args @param {Slots} [slots] @param {boolean} [low]
- * @returns {Promise<{ duration: number, peaks: number[] }>}
+ * @param {string[]} args @param {Slots} [slots] @param {boolean} [low] @param {number} [peaksPerSecond]
+ * @returns {Promise<{ duration: number, peaks: number[], peakMs: number }>}
  */
-async function streamedPeaks(args, slots = SLOTS, low = false) {
+async function streamedPeaks(args, slots = SLOTS, low = false, peaksPerSecond = PEAKS_PER_SECOND) {
   if (slots.busy >= slots.size) await new Promise((r) => slots.waiting.push(() => r(undefined)));
   slots.busy++;
   try {
     return await new Promise((resolve, reject) => {
       const child = spawn('ffmpeg', ['-hide_banner', ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       if (low) try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
-      const counter = peakCounter();
+      const counter = peakCounter(peaksPerSecond);
       let err = '';
       child.stdout.on('data', counter.add);
       child.stderr.on('data', (/** @type {Buffer} */ d) => { err = (err + d.toString()).slice(-4000); });
@@ -749,15 +767,15 @@ async function streamedPeaks(args, slots = SLOTS, low = false) {
 
 /**
  * Mono 16-bit samples at RATE, taken a piece at a time (`add`) → `{ duration (s), peaks }` (`done`): the loudest
- * sample of each 1/PEAKS_PER_SECOND s, between 0 and 1. A piece may end inside a sample: its byte waits for the next.
+ * sample of each window, between 0 and 1. A piece may end inside a sample: its byte waits for the next.
  */
-export function peakCounter() {
-  return simdPeakCounter(RATE, PEAKS_PER_SECOND) ?? scalarPeakCounter();
+export function peakCounter(peaksPerSecond = PEAKS_PER_SECOND) {
+  return simdPeakCounter(RATE, peaksPerSecond) ?? scalarPeakCounter(peaksPerSecond);
 }
 
-/** Compatibility path for runtimes that cannot compile WebAssembly SIMD. */
-export function scalarPeakCounter() {
-  const per = RATE / PEAKS_PER_SECOND;
+/** Fine detail windows and runtimes without WebAssembly SIMD. */
+export function scalarPeakCounter(peaksPerSecond = PEAKS_PER_SECOND) {
+  const per = RATE / peaksPerSecond;
   /** @type {number[]} */
   const peaks = [];
   let max = 0;
@@ -765,7 +783,8 @@ export function scalarPeakCounter() {
   let count = 0;
   /** @type {Buffer | null} */
   let half = null;
-  const peak = () => peaks.push(Math.round((max / 32768) * 1000) / 1000);
+  // Five decimals distinguish every 16-bit sample from silence, including the quietest click.
+  const peak = () => peaks.push(Math.round((max / 32768) * 100000) / 100000);
   return {
     add: (/** @type {Buffer} */ piece) => {
       const bytes = half ? Buffer.concat([half, piece]) : piece;
@@ -780,7 +799,7 @@ export function scalarPeakCounter() {
     },
     done: () => {
       if (inWindow) peak();
-      return { duration: count / RATE, peaks };
+      return { duration: count / RATE, peaks, peakMs: 1000 / peaksPerSecond };
     },
   };
 }

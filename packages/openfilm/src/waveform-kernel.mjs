@@ -21,7 +21,10 @@ let shared;
 
 /** @param {number} rate @param {number} hz */
 export function simdPeakCounter(rate, hz) {
-  if (rate / hz * 2 !== WINDOW) return null;
+  // The 24 kHz overview uses three consecutive 200-sample SIMD blocks per peak.
+  // A detail window can be shorter than a single block and uses the scalar path.
+  const blocks = rate / hz * 2 / WINDOW;
+  if (!Number.isSafeInteger(blocks) || blocks < 1) return null;
   if (shared === undefined) {
     try { shared = load(); } catch { shared = null; } // e.g. a Node runtime without WASM SIMD
   }
@@ -30,10 +33,17 @@ export function simdPeakCounter(rate, hz) {
   const tail = new Uint8Array(WINDOW);
   /** @type {number[]} */
   const result = [];
-  let bytes = 0, kept = 0;
+  let bytes = 0, kept = 0, peak = 0, count = 0;
+  const emit = () => {
+    result.push(Math.round((peak / 32768) * 100000) / 100000);
+    peak = count = 0;
+  };
   const consume = (/** @type {number} */ windows) => {
     peaks(windows);
-    for (let i = 0; i < windows; i++) result.push(Math.round((output[i] / 32768) * 1000) / 1000);
+    for (let i = 0; i < windows; i++) {
+      peak = Math.max(peak, output[i]);
+      if (++count === blocks) emit();
+    }
   };
   return {
     add(/** @type {Buffer} */ piece) {
@@ -68,7 +78,8 @@ export function simdPeakCounter(rate, hz) {
         consume(1);
         kept = 0;
       }
-      return { duration: Math.floor(bytes / 2) / rate, peaks: result };
+      if (count) emit();
+      return { duration: Math.floor(bytes / 2) / rate, peaks: result, peakMs: 1000 / hz };
     },
   };
 }

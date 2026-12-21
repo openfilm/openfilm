@@ -6,7 +6,7 @@
  * A skyline still reads when low. On a canvas, not hundreds of divs: dozens of clips with
  * hundreds of peaks each would be tens of thousands of nodes.
  *
- * Peaks come from the server: GET media?what=wave&path= → `{ duration (s), peaks }`, 40 peaks a second, 0..1;
+ * Peaks come from the server: GET media?what=wave&path= → `{ duration (s), peaks }`, 0..1, with finer detail on zoom;
  * 503 while the file is still being written. Drawn as loud as the clip plays: the file's own level times the clip's
  * volume, the band's top full scale (lib/waveform-columns `waveBarPx`). A volume that pushes a peak past it caps the
  * peak at the top and tints its clipped part; a silent clip is a line. A clip with points on its volume line (`levels`,
@@ -19,11 +19,14 @@ import { frameQueue, mediaFetch, waveBarPx, waveformColumns } from 'openfilm/stu
 import { useThemeChanges } from 'openfilm/studio/react';
 import { levelAt } from '@openfilm/film/page';
 import type { ClipKey } from '../lib/clip-volume';
+import { joinWaveDetail, waveDetailRange } from '../lib/wave-detail';
 
-/** A sound's envelope: the whole file's peaks and its length (to turn peak indexes into ms). */
+/** A sound's envelope. Only seekable overviews advertise detail chunks. */
 interface Wave {
   peaks: number[];
   durationMs: number;
+  peakMs?: number;
+  chunkMs?: number;
 }
 
 /** Peaks per second the server sends; the length when the answer has none. */
@@ -58,6 +61,7 @@ function colorOf(el: HTMLCanvasElement, color: string, theme: unknown): string {
 
 /** Waveforms already fetched: the same sound is drawn again on every drag and zoom. */
 const CACHE = new Map<string, Wave>();
+const DETAIL = new Map<string, Wave>();
 const PENDING = new Map<string, Promise<Wave | null>>();
 
 /**
@@ -73,31 +77,60 @@ async function fetchWhenReady(url: string, tries = 30): Promise<Response> {
   return fetchWhenReady(url, tries - 1);
 }
 
-async function loadWave(url: string): Promise<Wave | null> {
-  if (CACHE.has(url)) return CACHE.get(url) ?? null;
+async function loadWave(url: string, detail = false): Promise<Wave | null> {
+  const cache = detail ? DETAIL : CACHE;
+  if (cache.has(url)) return cache.get(url) ?? null;
   const already = PENDING.get(url);
   if (already) return already;
-  const task = fetchWhenReady(url)
+  const task = (detail ? mediaFetch(url, undefined, 'background') : fetchWhenReady(url))
     .then(async (r) => {
       if (!r.ok) return null;
-      const body = (await r.json()) as { peaks?: number[]; duration?: number; durationMs?: number };
+      const body = (await r.json()) as { peaks?: number[]; duration?: number; durationMs?: number; peakMs?: number; chunkSeconds?: number };
       if (!body.peaks?.length) return null;
       const durationMs = typeof body.durationMs === 'number' ? body.durationMs
         : typeof body.duration === 'number' ? body.duration * 1000
           : (body.peaks.length / PEAKS_PER_SECOND) * 1000;
-      return { peaks: body.peaks.map((v) => Math.max(0, Math.min(1, Number(v) || 0))), durationMs };
+      return {
+        peaks: body.peaks.map((v) => Math.max(0, Math.min(1, Number(v) || 0))),
+        durationMs, peakMs: body.peakMs, chunkMs: (body.chunkSeconds ?? 0) * 1000,
+      };
     })
     .catch(() => null)
     .then((wave) => {
       if (wave) {
-        CACHE.set(url, wave);
-        while (CACHE.size > 256) CACHE.delete(CACHE.keys().next().value!);
+        cache.set(url, wave);
+        while (cache.size > (detail ? 32 : 256)) cache.delete(cache.keys().next().value!);
       }
       PENDING.delete(url);
       return wave;
     });
   PENDING.set(url, task);
   return task;
+}
+
+/** Keep the overview until every visible chunk is ready. Moving within a chunk reuses the same peaks. */
+function useWaveDetail(url: string, overview: Wave | null, start: number, span: number, pixels: number) {
+  const chunkMs = overview?.chunkMs ?? 0;
+  const range = waveDetailRange(start, span, pixels, overview?.durationMs ?? 0, chunkMs);
+  const first = range?.first;
+  const last = range?.last;
+  const [loaded, setLoaded] = React.useState<{ url: string; first: number; last: number; wave: Wave } | null>(null);
+  React.useEffect(() => {
+    if (first == null || last == null) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      const requests = Array.from({ length: last - first + 1 }, (_, i) => loadWave(`${url}&waveChunk=${first + i}`, true));
+      void Promise.all(requests).then((parts) => {
+        if (alive && parts.every((p): p is Wave => p != null)) {
+          setLoaded({ url, first, last, wave: joinWaveDetail(parts, chunkMs) });
+        }
+      });
+    }, BURST_MS);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [url, first, last, chunkMs]);
+  return loaded?.url === url && loaded.first === first && loaded.last === last
+    ? { wave: loaded.wave, start: start - loaded.first * chunkMs }
+    : { wave: overview, start };
 }
 
 /** A clip's volume points as the waveform takes them: as the clip shows them, where its drawn left edge is, and its scale. */
@@ -143,9 +176,9 @@ export function BlockWaveform({
   const ref = React.useRef<HTMLCanvasElement | null>(null);
   const [loaded, setLoaded] = React.useState<{ url: string; wave: Wave | null; answered?: boolean }>(() => ({ url, wave: CACHE.get(url) ?? null, answered: CACHE.has(url) }));
   // A new edit must never display the previous arrangement while its request is in flight.
-  const wave = loaded.url === url ? loaded.wave : CACHE.get(url) ?? null;
+  const overview = loaded.url === url ? loaded.wave : CACHE.get(url) ?? null;
   /* asked for and not answered yet (a sound just put on, its waveform still being worked out) */
-  const unanswered = !wave && !(loaded.url === url && loaded.answered);
+  const unanswered = !overview && !(loaded.url === url && loaded.answered);
 
   React.useEffect(() => {
     let alive = true;
@@ -160,6 +193,11 @@ export function BlockWaveform({
   const from = Math.max(0, Math.min(width, Math.floor(visiblePx?.from ?? 0)));
   const to = Math.max(from, Math.min(width, Math.ceil(visiblePx?.to ?? width)));
   const sliceW = to - from;
+  const drawW = Math.min(Math.round(sliceW), MAX_CANVAS_PX);
+  const sourceOffset = reverse ? width - to : from;
+  const sliceIn = inMs + (width > 0 ? (sourceOffset / width) * durMs : 0);
+  const sliceDur = width > 0 ? (sliceW / width) * durMs : durMs;
+  const { wave, start } = useWaveDetail(url, overview, sliceIn, sliceDur, drawW);
 
   /* when it was last drawn: a change soon after is part of a burst (a zoom, a scroll) */
   const drawnAt = React.useRef(-Infinity);
@@ -185,7 +223,6 @@ export function BlockWaveform({
       drawnSize.current = `${shape}:${height}`;
       /* capped in device pixels, not CSS pixels: capping CSS pixels would also drop Retina's 2×, and this layer is
          thin enough that blur makes it useless. Full ratio while it fits, down to 1× at the cap. */
-      const drawW = Math.min(Math.round(sliceW), MAX_CANVAS_PX);
       const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, MAX_CANVAS_PX / drawW));
       el.width = Math.max(1, Math.round(drawW * dpr));
       el.height = Math.max(1, Math.round(height * dpr));
@@ -198,10 +235,7 @@ export function BlockWaveform({
          silence); fewer peaks than pixels interpolates (nearest-peak steps are the sampling grid, not the sound) */
       let columns = columnsOf.current?.wave === wave && columnsOf.current.shape === shape ? columnsOf.current.columns : null;
       if (!columns) {
-        const sourceOffset = reverse ? width - to : from;
-        const sliceIn = inMs + (width > 0 ? (sourceOffset / width) * durMs : 0);
-        const sliceDur = width > 0 ? (sliceW / width) * durMs : durMs;
-        columns = waveformColumns(wave, sliceIn, sliceDur, drawW);
+        columns = waveformColumns(wave, start, sliceDur, drawW);
         if (reverse) columns.reverse();
         columnsOf.current = { wave, shape, columns };
       }
@@ -229,7 +263,7 @@ export function BlockWaveform({
     };
     const timer = window.setTimeout(() => drawSoon(el, draw), !repaint && performance.now() - drawnAt.current < BURST_MS ? BURST_MS : 0);
     return () => { window.clearTimeout(timer); frameQueue.cancel(el); };
-  }, [wave, width, height, color, clipColor, volume, levelsKey, inMs, durMs, from, to, sliceW, shape, theme, reverse]);
+  }, [wave, drawW, height, color, clipColor, volume, levelsKey, start, sliceDur, from, sliceW, shape, theme, reverse]);
 
   /* while its waveform is worked out, a faint pulse where it will be: the clip has a sound, coming */
   if (unanswered && sliceW > 0) {

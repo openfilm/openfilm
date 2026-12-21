@@ -8,8 +8,8 @@ test('Rust SIMD peaks match the scalar stream, even across partial samples and i
   for (let i = 0; i + 1 < bytes.length; i += 2) bytes.writeInt16LE(Math.round(28000 * Math.sin(i / 33) * (i % 853) / 853), i);
   bytes.writeInt16LE(-32768, 398);
   bytes.writeInt16LE(32767, 64000);
-  const counts = [0, 1, 2, 399, 400, 401, 12800, 64000, 64001, bytes.length];
-  const pairs = counts.map((length) => ({ fast: simdPeakCounter(8000, 40), old: scalarPeakCounter(), length }));
+  const counts = [0, 1, 2, 399, 400, 401, 1199, 1200, 1201, 1202, 12800, 64000, 64001, bytes.length];
+  const pairs = counts.map((length) => ({ fast: simdPeakCounter(24000, 40), old: scalarPeakCounter(), length }));
   let at = 0;
   for (const n of [1, 4, 12, 382, 1, 917, 64000, 77330]) {
     for (const { fast, old, length } of pairs) {
@@ -20,5 +20,8 @@ test('Rust SIMD peaks match the scalar stream, even across partial samples and i
     at += n;
   }
   for (const { fast, old } of pairs) assert.deepEqual(fast.done(), old.done());
-  assert.equal(simdPeakCounter(48000, 40), null);
+  for (const hz of [200, 1000]) assert.equal(simdPeakCounter(24000, hz), null);
+  const quiet = simdPeakCounter(24000, 40);
+  quiet.add(Buffer.from([1, 0]));
+  assert.deepEqual(quiet.done(), { peaks: [0.00003], peakMs: 25, duration: 1 / 24000 });
 });
