@@ -133,14 +133,23 @@ test('exact frames and key sliders reuse only the matching picture, even across 
       const edit = await draw(a, 1.2, red);
       const next = await draw(a, 1.2, grade([0,1,0]));
       const exact = await draw(a, 1.2);
+      // A second adjustment can arrive before the first bitmap has been captured.
+      // Waiting for the last edit must show its own keyed pixels.
+      const stale = drawVideoEffects(a, 1.2, false, { lut: grade([1,0,0]) });
+      const newest = await draw(a, 1.2, grade([0,1,0]));
+      const { refining, preview } = videoEffectsState(a);
+      await stale;
       globalThis.VideoFrame = undefined;
       const fallback = await draw(a, 1.2);
       const again = await draw(a, 1.2);
       clearVideoEffects(a); clearVideoEffects(b);
-      return { first, held, key, other, heldAfterOther, replaced, evicted, changed, reload, live, edit, next, exact, fallback, again };
+      return { first, held, key, other, heldAfterOther, replaced, evicted, changed, reload, live, edit, next, exact, newest, refining, preview, fallback, again };
     });
     const red = p => p[0] > 230 && p[2] < 30 && p[3] === 255;
     const blue = p => p[2] > 230 && p[0] < 30 && p[3] === 255;
+    assert.equal(result.newest.rgba[3], 0, 'the latest paused edit has finished');
+    assert.equal(result.preview, 'quality');
+    assert.equal(result.refining, false, 'a full-size key has no second pass');
     for (const name of ['first','other','replaced','changed','reload','live','next','fallback','again']) assert.deepEqual(result[name].sent, ['pixels'], name);
     for (const name of ['held','heldAfterOther']) assert.deepEqual(result[name].sent, [], name);
     for (const name of ['key','edit','exact']) assert.deepEqual(result[name].sent, ['controls'], name);

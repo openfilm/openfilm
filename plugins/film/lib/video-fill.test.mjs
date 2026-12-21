@@ -181,7 +181,7 @@ test('a shaped clip and its backdrop fade once, and a 3D turn exposes blur acros
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
     await page.goto(site.url + '/film.html');
-    await page.evaluate(() => window.film.ready);
+    await page.waitForFunction(() => window.film?.ready);
     for (const at of [0.5, 1.25, 1.5, 2.5, 0.5]) {
       await page.evaluate(t => window.film.frame(t), at);
       const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: await page.screenshot() });

@@ -241,7 +241,8 @@ async function run(c, s, request) {
     const completed = now();
     if (s.completed && s.playing) { const fps = 1000 / Math.max(1, completed - s.completed); s.fps = s.fps == null ? fps : s.fps * .8 + fps * .2; }
     s.completed = completed; s.frames++; s.time = pts; s.phase = 'ready'; s.error = null; s.download = null;
-    s.profile = result.meta?.profile ?? (exact ? 'export' : draft ? 'draft' : 'quality'); s.backend = result.meta?.backend; s.cache = result.meta?.cache; s.ms = Math.round(elapsed);
+    s.profile = request.fullKey ? 'quality' : result.meta?.profile ?? (exact ? 'export' : draft ? 'draft' : 'quality');
+    s.backend = result.meta?.backend; s.cache = result.meta?.cache; s.ms = Math.round(elapsed);
     s.faceCount = result.meta?.faceCount ?? 0; s.faceBox = result.meta?.faceBox ?? null;
     sync(c, s);
   } catch (error) {
@@ -304,7 +305,12 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   if (key !== s.requestKey) {
     s.requestKey = key;
     // Paused scrubbing gets a lightweight frame first, followed by the selected precise effect.
-    s.desired = { ...request, draft: playing ? previewMode !== 'quality' : true, policy: playing ? previewMode : 'smooth' };
+    // Pure chroma key has no analysis pass. If the source already fits the
+    // interactive texture, the second worker would repeat the same shader.
+    const fullKey = !playing && keyOnly(settings) &&
+      Math.max(c.el.videoWidth, c.el.videoHeight) <= previewPlan(settings, { playing: true, mode: 'smooth' }).side;
+    s.desired = { ...request, fullKey, draft: playing ? previewMode !== 'quality' : true, policy: playing ? previewMode : 'smooth' };
+    if (fullKey) { clearTimeout(s.stillTimer); s.lastPaused = key; s.refining = false; }
     pump(c, s);
   }
   if (!playing && s.lastPaused !== key) {
@@ -317,6 +323,12 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
     };
     s.stillTimer = setTimeout(refine, 180);
   }
-  if (!playing && s.job) await s.job;
+  if (!playing && s.job) {
+    // A previous edit can still be capturing its bitmap. Its completion
+    // starts the queued edit, but does not mean that edit is on the canvas.
+    const queued = Boolean(s.desired);
+    await s.job;
+    if (queued && s.requestKey === key && s.generation === request.generation && s.job) await s.job;
+  }
 }
 window.addEventListener('pagehide', () => { for (const c of states.keys()) clearVideoEffects(c); rejectAll(new DOMException('The film was closed.', 'AbortError')); });
