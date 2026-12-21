@@ -9,6 +9,8 @@ import { AudioLines, GalleryHorizontal, HardDriveUpload, Replace, Rewind, Snowfl
 
 import { useKeyHint, useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '../lib/clip-replace';
+import { isBeat, musicBeats, withBeats } from '../lib/music-beats';
+import { loadWave } from './BlockWaveform';
 import { reselectable } from '../lib/clip-reselect';
 import { freezeSourceMs, planFreeze } from '../lib/freeze-frame';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '../lib/loudness';
@@ -44,8 +46,10 @@ const sounding = (b: TimelineBlock) => Boolean(b.clipId && b.loc && b.src) && (
 ) && b.volume !== 0;
 
 export function useEditorTools({
+  waveUrl,
   projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile, onChangeVoice, onReselect,
 }: {
+  waveUrl: (src: string, stream?: number) => string;
   projectId: string;
   tracks: readonly TimelineTrack[];
   heights: ReadonlyMap<number, number>;
@@ -110,7 +114,7 @@ export function useEditorTools({
     load();
     const stopHistory = projectEvents(projectId, (event) => { if (historyMoved(event)) load(); });
     const stopChanges = filmApi.markerChanges(projectId, take);
-    return () => { live = false; stopHistory(); stopChanges(); };
+    return () => { live = false; unanswered.current = { count: 0, missed: false }; stopHistory(); stopChanges(); };
   }, [projectId, showMarkers]);
   /** `base` made into `next`: shown at once on the markers as they are, written, then shown as the server kept them. */
   const writeMarkers = React.useCallback((next: Marker[], base: Marker[]): Promise<string | null> => {
@@ -266,6 +270,31 @@ export function useEditorTools({
       },
     ];
   }, [heights, setHeights, patchSettings, t]);
+
+  /* Reuse the clip waveform, including its audio stream. Keep marker edits scoped to this project and clip. */
+  const [findingBeats, setFindingBeats] = React.useState(false);
+  const findBeats = React.useCallback(async (block: TimelineBlock) => {
+    const id = block.clipId;
+    if (!id || !block.src) return;
+    const scope = unanswered.current;
+    setFindingBeats(true);
+    try {
+      const wave = await loadWave(waveUrl(block.src, block.stream));
+      if (scope !== unanswered.current || !tracksRef.current.some(tr => !tr.locked && tr.blocks.some(b =>
+        b.clipId === id && b.src === block.src && b.stream === block.stream && b.inMs === block.inMs &&
+        b.speed === block.speed && b.endMs - b.startMs === block.endMs - block.startMs))) return;
+      if (!wave) { toast.showError(t('plugin.cut.editorTools.beatsFailed')); return; }
+      const { from, to } = measuredSpan(block);
+      const hits = musicBeats(wave.peaks, wave.peakMs ?? wave.durationMs / wave.peaks.length, from * 1000, to * 1000);
+      const was = markersRef.current;
+      const next = withBeats(was, id, hits);
+      if (!next) { toast.showError(t('plugin.cut.editorTools.beatsFull')); return; }
+      if (next.length === was.length) { toast.show(t('plugin.cut.editorTools.beatsNone')); return; }
+      saveMarkers(next);
+    } finally {
+      setFindingBeats(false);
+    }
+  }, [saveMarkers, t, toast, waveUrl]);
 
   /* ── loudness ── */
   const [measuring, setMeasuring] = React.useState(false);
@@ -433,6 +462,19 @@ export function useEditorTools({
           disabled: locked, hint: t('plugin.cut.timeline.trackLocked'), onSelect: () => { void reverse(one); } });
       }
     }
+    if (one?.clipId && one.src && one.loc && ['music', 'voice', 'sfx'].includes(one.kind)) {
+      const id = one.clipId;
+      const hasBeats = markers.some(m => isBeat(m, id));
+      const locked = tracksRef.current.some(tr => tr.locked && tr.blocks.some(b => b.id === one.id));
+      out.push({
+        id: 'clip-beats', label: t(hasBeats ? 'plugin.cut.editorTools.beatsClear' : 'plugin.cut.editorTools.beatsFind'),
+        icon: <AudioLines size={14} />, disabled: findingBeats || locked,
+        onSelect: () => {
+          if (hasBeats) saveMarkers(markersRef.current.filter(m => !isBeat(m, id)));
+          else void findBeats(one);
+        },
+      });
+    }
     if (one?.clipId) {
       const choices = replaceEntries(one);
       out.push({
@@ -459,7 +501,7 @@ export function useEditorTools({
       out.splice(at >= 0 ? at + 1 : out.length, 0, entry);
     }
     return out;
-  }, [measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
+  }, [markers, findingBeats, findBeats, saveMarkers, measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
 
   /* ── what the timeline draws ── */
   const clipMarkersByTrack = React.useMemo(() => {
