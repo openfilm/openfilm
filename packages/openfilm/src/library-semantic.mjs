@@ -61,6 +61,8 @@ export function passageOf(item, vocab, group) {
 export const SEARCH_TIMEOUT_MS = 2500;
 /** What was asked lately, and what the service said (a Studio running asks the same again as the person types). */
 const asked = new Map();
+/** @type {Map<string, Promise<[string, number][] | null>>} Searches still waiting for the service. */
+const asking = new Map();
 
 /**
  * The things of the category `cat` nearest in meaning to what was asked, the nearest first, at most `limit`: [id,
@@ -73,6 +75,15 @@ export async function nearest(query, cat, limit = 50) {
   if ((await readSettings()).libraryOff) return null;
   const key = `${cat}\n${limit}\n${query}`;
   if (asked.has(key)) return asked.get(key);
+  const pending = asking.get(key);
+  if (pending) return pending;
+  const job = ask(query, cat, limit, key).finally(() => asking.delete(key));
+  asking.set(key, job);
+  return job;
+}
+
+/** @param {string} query @param {string} cat @param {number} limit @param {string} key */
+async function ask(query, cat, limit, key) {
   try {
     const res = await fetch(`${serviceUrl('API', 'https://openfilm.dev')}/v1/library/search`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: query, cat, limit }),
