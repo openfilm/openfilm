@@ -9,7 +9,7 @@ import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, rea
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, gradeForEffects, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 import { clearFill, drawFill, fillLook, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
-import { cuePreviews, needsPlayerCue, rollPreview, indexPreview, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
+import { cuePreviews, previewStats, needsPlayerCue, rollPreviews, indexPreview, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -2849,6 +2849,22 @@ const loading = (async () => {
 loading.catch(() => {});
 
 /** the latest frame drawn for a person watching: an earlier one that finishes after it does not change what shows */
+// A reference texture can pass through the current effects only when all
+// visible sources follow one clock and the rest of the picture stays still.
+// Check each crossed PTS as a short overlay may be absent at both ends.
+function sharedCut(targets, t) {
+  if (targets.size < 3 || captionLayers.length || pageClips.length) return false;
+  const first = targets.keys().next().value;
+  const offset = first.span.from - first.at;
+  for (const c of targets.keys()) {
+    if (c.span.speed !== 1 || c.row.reverse || c.span.from - c.at !== offset) return false;
+  }
+  const visual = clips.filter(c => c.kind !== 'sound');
+  if (visual.some(c => c.moves || c.fade || c.anim || (c.kind === 'video' && c.seen && !targets.has(c)))) return false;
+  const unchanged = time => visual.every(c => Boolean(c.seen) === activeAt(c, time));
+  return unchanged(t) && (pts => unchanged(pts / 1e6 - offset));
+}
+
 let watched = 0;
 /** how many frames were drawn, watched or exact: a page drawn exactly in the frame before this one was not moved since */
 let draws = 0;
@@ -2902,7 +2918,8 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
         targets.set(c,sourceAt(c.span,t-c.at,c.row));
       }
       if (targets.size) {
-        surfaces = await seekPreviews(targets,()=>turn===watched,window.filmHost.seekNudge ?? 0,scrub && how.moving);
+        const share = scrub && how.moving && sharedCut(targets, t);
+        surfaces = await seekPreviews(targets, () => turn === watched, window.filmHost.seekNudge ?? 0, scrub && how.moving, share);
         if (turn !== watched) return false;
       }
     }
@@ -2917,6 +2934,9 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
       }
       if (pending.length && (!(await Promise.all(pending)).every(Boolean) || turn !== watched)) return false;
     }
+    const rolling = playing && !renderOn && play.rate === 1
+      ? rollPreviews(c => activeAt(c,t) && !videoEffectsOn(c) && !clipLut(c) && !fillsBlurred(c)
+        ? cutFrame(c, t) : null, window.filmHost.seekNudge ?? 0) : null;
     drawCaptions(t);
     /* the clips with a part in this frame: those on at t, those in sight (going off) or said to be shown, and the
        videos that hold a file (coming up, or to be stopped). One that is off, out of sight and holds nothing has none,
@@ -2924,7 +2944,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
     const parts = [];
     for (const c of clips) {
       if (c.kind === 'sound' || !(c.seen || c.shown || (c.kind === 'video' && c.awake) || activeAt(c, t))) continue;
-      parts.push(drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling, prepared?.get(c), surfaces?.get(c)));
+      parts.push(drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling, prepared?.get(c), surfaces?.get(c), rolling?.has(c)));
     }
     const drawn = await Promise.all(parts);
     complete = live && turn === watched && drawn.every((ready) => ready !== false);
@@ -2979,7 +2999,7 @@ function pageDrawError(c, reason, message) {
 }
 
 /** One clip's part of a frame (see draw): a page coming on while watched is put in `coming`, a picture going off in `going`. */
-async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW, prepared = undefined, surfaceTime = undefined) {
+async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW, prepared = undefined, surfaceTime = undefined, rolling = false) {
   if (c.kind === 'sound') return;
   let on = activeAt(c, t);
   let clock;
@@ -2999,17 +3019,13 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   if (c.kind === 'video' && surfaceTime === undefined) {
     if (!on || !play) leavePreview(c);
     else {
-      const want = cutFrame(c, t);
-      if (live && !renderOn && play.rate === 1 && previewSurface(c) !== c.el &&
-          !videoEffectsOn(c) && !clipLut(c) && !fillsBlurred(c) &&
-          rollPreview(c, want, window.filmHost.seekNudge ?? 0)) {
-        c.lastWant = want;
+      if (rolling) {
         show(c, true);
         hold(c, t, appears);
         fadeAt(c, t);
         return showPreview(c);
       }
-      if (!resumePlayer(c, want)) return false;
+      if (!resumePlayer(c, cutFrame(c, t))) return false;
     }
   }
   if (live && on && c.kind === 'video' && (play || scrub) && soundOnly(c.el)) {
@@ -3817,6 +3833,7 @@ window.__filmEditor = {
    */
   watch: (t, play = null, how = null) => draw(t, true, play, how),
   previewSurface,
+  previewStats,
   cuePreviews,
   needsPlayerCue,
   seekingNative,

@@ -161,11 +161,29 @@ function fixture(t, get, defer = false) {
   };
 }
 
+test("one source picture per refresh through boundary jitter, then catch up after a stall", async (t) => {
+  const { session, write, sent, notify } = fixture(t);
+  await session.ready;
+  write.resolve();
+  for (const time of [32900, 67200, 99600, 133600, 166200, 200100]) {
+    assert.equal(session.tick(time), true);
+    await turn();
+    if (sent.length) notify(sent.at(-1));
+    assert.ok(!sent.length || sent.at(-1) <= time);
+  }
+  assert.deepEqual(sent, [33333, 66666, 99999, 133332, 166665]);
+  assert.equal(session.tick(284000), true);
+  assert.equal(sent.at(-1), 266664);
+});
+
 test("a stalled writer cannot build an unbounded queue or advance the visible clock", async (t) => {
   const { lane, session, frames, sent, write, notify } = fixture(t);
   assert.equal(await session.ready, true);
   assert.equal(frames.length, 7); // One past reference plus six future pictures.
   assert.equal(frames[0].closed, 1);
+  assert.equal(session.canTick(100000), true);
+  assert.equal(session.canTick(450000), false);
+  assert.deepEqual(sent, []);
   assert.equal(session.tick(100000), true);
   assert.deepEqual(sent, [99999]);
   assert.equal(lane.shown, 0);

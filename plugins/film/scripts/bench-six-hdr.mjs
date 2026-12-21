@@ -2,6 +2,7 @@
 // transparent labels. See make-six-hdr.mjs. No capture in timed cases.
 //
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
+// node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
@@ -210,6 +211,7 @@ async function exercise({ kind, tracks, duration }) {
   const nudge = window.filmHost.seekNudge ?? 0;
   const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const surface = (c) => editor.previewSurface?.(c) ?? c.el;
+  const dragging = kind === "drag" || kind === "drag60" || kind === "dragVar";
   const q = (values) => {
     if (!values.length) return null;
     const a = values.slice().sort((a, b) => a - b);
@@ -257,28 +259,42 @@ async function exercise({ kind, tracks, duration }) {
   });
   const accuracy = fresh(),
     final = fresh();
+  const targetPts = (i, t) =>
+    tracks[i].pts.findLast((pts) => pts <= Math.round((t + nudge) * 1e6));
+  // Stream surfaces are exposed only after present() matched the frame
+  // callback. For the native player a seek can finish before that callback.
+  const presented = (c, v, pts) =>
+    c.seen &&
+    c.shown &&
+    v.style.visibility === "visible" &&
+    !v.error &&
+    v.readyState >= 2 &&
+    (v !== c.el ||
+      (Number.isFinite(c.presented) && Math.abs(c.presented * 1e6 - pts) <= 2));
   function verify(t, stats) {
+    const sample = dragging
+      ? { expectedPtsUs: [], actualPtsUs: [], exact: true }
+      : null;
     for (const [i, c] of clips.entries()) {
       const v = surface(c);
       if (v !== c.el) alternate++;
-      const expected = tracks[i].pts.findLast(
-        (pts) => pts <= Math.round((t + nudge) * 1e6)
-      );
+      const expected = targetPts(i, t);
+      sample?.expectedPtsUs.push(expected);
       stats.checked++;
       let frame;
       try {
         // Native surfaces expose timing and color metadata without downloading pixels.
         frame = new VideoFrame(v);
         const { primaries, transfer, matrix } = frame.colorSpace;
-        if (
-          frame.codedWidth !== 3840 ||
-          frame.codedHeight !== 2160 ||
-          primaries !== "bt2020" ||
-          transfer !== "hlg" ||
-          matrix !== "bt2020-ncl"
-        )
-          stats.invalidHdr++;
-        if (Math.abs(frame.timestamp - expected) > 2) {
+        const validHdr =
+          frame.codedWidth === 3840 &&
+          frame.codedHeight === 2160 &&
+          primaries === "bt2020" &&
+          transfer === "hlg" &&
+          matrix === "bt2020-ncl";
+        if (!validHdr) stats.invalidHdr++;
+        const correct = Math.abs(frame.timestamp - expected) <= 2;
+        if (!correct) {
           stats.wrongPts++;
           if (failures.length < 6)
             failures.push({
@@ -289,14 +305,100 @@ async function exercise({ kind, tracks, duration }) {
               commit: stats === final,
             });
         }
+        if (sample) {
+          sample.actualPtsUs.push(frame.timestamp);
+          sample.exact &&=
+            correct &&
+            validHdr &&
+            frame.rotation === 90 &&
+            frame.colorSpace.fullRange === false &&
+            presented(c, v, expected);
+        }
       } catch {
         stats.unavailable++;
+        if (sample) {
+          sample.actualPtsUs.push(null);
+          sample.exact = false;
+        }
       } finally {
         frame?.close();
       }
     }
+    return sample;
   }
-  verify(0.01, final);
+  // Independent of watch() completions. Observe the displayed video tracks
+  // themselves, including real reference pictures presented between requests.
+  // This fixture uses six cameras on a single aligned source clock.
+  const watched = new Map(),
+    latest = Array(clips.length).fill(null);
+  const common = [],
+    clocked = [];
+  let observing = true,
+    invalidSurface = 0;
+  const sourceTimes = tracks.map((track) => new Set(track.pts));
+  function observe(c, i) {
+    const video = surface(c);
+    if (watched.get(c)?.video === video) return;
+    const previous = watched.get(c);
+    if (previous) previous.video.cancelVideoFrameCallback(previous.id);
+    latest[i] = null;
+    const entry = { video };
+    const note = (_, meta) => {
+      if (!observing || watched.get(c) !== entry || video !== surface(c))
+        return;
+      entry.id = video.requestVideoFrameCallback(note);
+      if (
+        !c.seen ||
+        !c.shown ||
+        video.readyState < 2 ||
+        video.style.visibility !== "visible"
+      )
+        return;
+      let f;
+      try {
+        f = new VideoFrame(video);
+        const { transfer, primaries, matrix, fullRange } = f.colorSpace;
+        const pts = Math.round(meta.mediaTime * 1e6);
+        if (
+          Math.abs(f.timestamp - pts) > 2 ||
+          !sourceTimes[i].has(f.timestamp) ||
+          transfer !== "hlg" ||
+          primaries !== "bt2020" ||
+          matrix !== "bt2020-ncl" ||
+          fullRange !== false ||
+          f.rotation !== 90 ||
+          f.codedWidth !== 3840 ||
+          f.codedHeight !== 2160
+        ) {
+          latest[i] = null;
+          invalidSurface++;
+          return;
+        }
+        latest[i] = f.timestamp;
+        if (
+          latest.every((p) => p === f.timestamp) &&
+          common.at(-1) !== f.timestamp
+        ) {
+          common.push(f.timestamp);
+          clocked.push(now());
+        }
+      } catch {
+        latest[i] = null;
+        invalidSurface++;
+      } finally {
+        f?.close();
+      }
+    };
+    entry.id = video.requestVideoFrameCallback(note);
+    watched.set(c, entry);
+  }
+  function stopObserving() {
+    observing = false;
+    for (const { video, id } of watched.values())
+      video.cancelVideoFrameCallback(id);
+    watched.clear();
+  }
+  const initialSample = verify(0.01, final);
   for (const [i, c] of clips.entries()) {
     const v = surface(c),
       style = getComputedStyle(v);
@@ -373,6 +475,9 @@ async function exercise({ kind, tracks, duration }) {
           maxSampleGapMs: 0,
         };
       });
+      let mixedSamples = 0,
+        maxSkewUs = 0,
+        refreshes = 0;
       let reverse = 0,
         wrong = 0,
         samples = 0,
@@ -384,6 +489,8 @@ async function exercise({ kind, tracks, duration }) {
         if (time >= end) break;
         if (!(await watch(time, { now: time, rate: 1 }))) late++;
         if (editor.rendering()) rendered++;
+        let earliest = Infinity,
+          latest = -Infinity;
         for (const [i, c] of clips.entries()) {
           const v = surface(c);
           const lane = lanes[i];
@@ -402,6 +509,8 @@ async function exercise({ kind, tracks, duration }) {
           try {
             const color = f.colorSpace;
             const stamp = f.timestamp;
+            earliest = Math.min(earliest, stamp);
+            latest = Math.max(latest, stamp);
             const source = tracks[i].pts.find((p) => Math.abs(p - stamp) <= 2);
             if (
               f.codedWidth !== 3840 ||
@@ -440,6 +549,9 @@ async function exercise({ kind, tracks, duration }) {
             f.close();
           }
         }
+        refreshes++;
+        if (latest - earliest > 2) mixedSamples++;
+        maxSkewUs = Math.max(maxSkewUs, latest - earliest);
       }
       errors.push(...deltas);
       rows.push({
@@ -450,6 +562,9 @@ async function exercise({ kind, tracks, duration }) {
         samples,
         stream,
         reverse,
+        mixedSamples,
+        maxSkewUs,
+        refreshes,
         wrong,
         frames: seen.map((x) => x.size),
         errorMs: q(deltas),
@@ -490,8 +605,18 @@ async function exercise({ kind, tracks, duration }) {
       rendered,
       final,
       failures,
+      previewStats: editor.previewStats?.(),
     };
   }
+  // One picture means all six sources advanced to the requested, verified
+  // PTS. A return trip counts for cadence, but not as a new unique tuple.
+  const distinct = new Set(),
+    distinctIntervals = [],
+    presentedIntervals = [];
+  let previous = initialSample?.expectedPtsUs,
+    lastDistinct,
+    lastPresented,
+    dragMetrics;
   const start = now();
   let last = start;
   async function draw(t, at) {
@@ -500,7 +625,7 @@ async function exercise({ kind, tracks, duration }) {
         ? await watch(t, { now: t, rate: 1 })
         : await watch(t, null, {
             scrub: true,
-            moving: kind === "drag" || kind === "drag60" || kind === "shots",
+            moving: dragging || kind === "shots",
           });
     const finish = now();
     draws++;
@@ -513,7 +638,8 @@ async function exercise({ kind, tracks, duration }) {
     latency.push(finish - at);
     last = finish;
     let all = true;
-    if (editor.rendering()) rendered++;
+    const cached = editor.rendering();
+    if (cached) rendered++;
     for (const c of clips) {
       const v = surface(c);
       if (!c.seen || v.error || v.readyState < 2) {
@@ -525,15 +651,43 @@ async function exercise({ kind, tracks, duration }) {
       quality(v);
     }
     if (all) active++;
-    if (kind !== "play") verify(t, accuracy);
+    if (kind === "play") return;
+    if (dragging) clips.forEach(observe);
+    const sample = verify(t, accuracy);
+    if (!all || cached || !sample?.exact) return;
+    const stamps = sample.expectedPtsUs;
+    const changed = stamps.every((pts, i) => pts !== previous[i]);
+    previous = stamps;
+    if (!changed) return;
+    if (lastPresented != null) presentedIntervals.push(finish - lastPresented);
+    lastPresented = finish;
+    const key = stamps.join(",");
+    if (distinct.has(key)) return;
+    distinct.add(key);
+    if (lastDistinct != null) distinctIntervals.push(finish - lastDistinct);
+    lastDistinct = finish;
   }
   async function settle(t) {
     const at = now();
     if (!(await watch(t))) throw Error("Commit failed");
     commit.push(now() - at);
-    if (editor.rendering()) rendered++;
+    const cached = editor.rendering();
+    if (cached) rendered++;
     commitPoints.push(t);
-    verify(t, final);
+    if (dragging) {
+      // A native player's final frame callback can lag the decoded frame.
+      // Keep the old commit timer and bound this separate release check.
+      const expected = clips.map((_, i) => targetPts(i, t));
+      const deadline = now() + 500;
+      while (
+        now() < deadline &&
+        !clips.every((c, i) => presented(c, surface(c), expected[i]))
+      )
+        await next();
+    }
+    const sample = verify(t, final);
+    if (cached && sample) sample.exact = false;
+    return sample;
   }
   if (kind === "play") {
     for (;;) {
@@ -544,8 +698,28 @@ async function exercise({ kind, tracks, duration }) {
       submitted++;
       await draw(t, at);
     }
-  } else if (kind === "drag" || kind === "drag60") {
-    let pending, drawing, target;
+  } else if (dragging) {
+    let pending, drawing, target, releasedAt;
+    // Wall-clock waypoints in milliseconds and fractions of the timeline.
+    // Cosine easing slows into each reversal and accelerates out of it.
+    const turns = [
+      [0, 0.02],
+      [550, 0.88],
+      [770, 0.58],
+      [1370, 0.97],
+      [2150, 0.06],
+      [2420, 0.37],
+      [2680, 0.15],
+      [3000, 0.68],
+    ];
+    const variable = (ms) => {
+      if (ms >= 3000) return duration * turns.at(-1)[1];
+      const i = turns.findIndex(([at]) => at > ms);
+      const [a, x] = turns[i - 1],
+        [b, y] = turns[i];
+      const u = (1 - Math.cos((Math.PI * (ms - a)) / (b - a))) / 2;
+      return duration * (x + u * (y - x));
+    };
     const drain = async () => {
       while (pending) {
         const { t, at } = pending;
@@ -556,14 +730,18 @@ async function exercise({ kind, tracks, duration }) {
     for (let i = 0; i < 180; i++) {
       // A live video stream can move Chromium to a 30 Hz presentation
       // cadence. Drive an independent 60 Hz input trace for a fair A/B.
-      if (kind === "drag60")
+      if (kind !== "drag")
         await new Promise((done) =>
           setTimeout(done, Math.max(0, start + ((i + 1) * 1000) / 60 - now()))
         );
       else await next();
-      target = ((i < 90 ? i + 0.5 : 179.5 - i) * duration) / 90;
+      releasedAt = now();
+      target =
+        kind === "dragVar"
+          ? variable(i === 179 ? 3000 : releasedAt - start)
+          : ((i < 90 ? i + 0.5 : 179.5 - i) * duration) / 90;
       submitted++;
-      pending = { t: target, at: now() };
+      pending = { t: target, at: releasedAt };
       if (!drawing)
         drawing = drain().finally(() => {
           drawing = null;
@@ -574,7 +752,31 @@ async function exercise({ kind, tracks, duration }) {
       }
     }
     await drawing;
-    await settle(target);
+    const dragMs = now() - start;
+    stopObserving();
+    const sample = await settle(target);
+    const releaseMs = now() - releasedAt;
+    const presentedFrames =
+      lastPresented == null ? 0 : presentedIntervals.length + 1;
+    const fps = (n) => +((1000 * n) / dragMs).toFixed(2);
+    dragMetrics = {
+      dragMs: +dragMs.toFixed(2),
+      surfaces: {
+        frames: common.length,
+        fps: fps(common.length),
+        distinct: new Set(common).size,
+        invalidSurface,
+        intervals: q(clocked.slice(1).map((t, i) => t - clocked[i])),
+        pts: common,
+      },
+      presentedFrames,
+      presentedFps: fps(presentedFrames),
+      presentedIntervals: q(presentedIntervals),
+      distinctFrames: distinct.size,
+      distinctFps: fps(distinct.size),
+      distinctIntervals: q(distinctIntervals),
+      release: { target, ms: +releaseMs.toFixed(2), ...sample },
+    };
   } else if (kind === "seek") {
     for (let i = 0; i < 20; i++) {
       const t = ((((i * 11 + 3) % 20) + 0.5) * duration) / 20;
@@ -616,6 +818,8 @@ async function exercise({ kind, tracks, duration }) {
     dropped,
     nudge,
     displayHigh,
+    ...dragMetrics,
+    previewStats: editor.previewStats?.(),
     ...(kind === "play"
       ? { presented: seen.map((s) => s.size), clockErrorMs: q(lag) }
       : { accuracy }),

@@ -97,6 +97,7 @@ export function playback(lane, { feed, visible }, valid) {
     decoded = 0,
     cursor = 0;
   let clock = shown,
+    through = shown,
     sent = shown;
   lane.prefix = null;
   let presented;
@@ -168,18 +169,36 @@ export function playback(lane, { feed, visible }, valid) {
     ready.resolve(true);
     drain();
   }
-  function tick(time) {
+  function canTick(time) {
     // A resolved write doesn't guarantee that Chromium is displaying
     // pictures. Fall back if the compositor stalls even as writes succeed.
-    if (
+    return !(
       signal.aborted ||
       time < clock - 2000 ||
       time - sent > 180000 ||
       (sent > lane.shown && time - lane.shown > 180000)
-    )
-      return false;
+    );
+  }
+  function tick(time) {
+    if (!canTick(time)) return false;
     if (presented === undefined)
       presented = video.requestVideoFrameCallback(note);
+    // Near a source boundary a 30 Hz refresh can alternate between
+    // zero and two eligible frames. Deliver the earlier one when clocks
+    // are in step and the second has only just become due. No future PTS,
+    // accumulated drift, or waiting for a late decoder/writer.
+    const one = visible[consumed],
+      two = visible[consumed + 1];
+    const period = two - one;
+    const steady =
+      !writing &&
+      period >= 16000 &&
+      period <= 42000 &&
+      Math.abs(period - (one - sent)) <= 2 &&
+      Math.abs(time - clock - period) <= 3000 &&
+      time >= two &&
+      time - two <= 2000;
+    through = steady ? one : time;
     clock = time;
     drain();
     return true;
@@ -190,7 +209,7 @@ export function playback(lane, { feed, visible }, valid) {
     if (signal.aborted || writing || presented === undefined) return;
     // Select by PTS. A refresh may cover multiple source frames.
     let frame;
-    while (queue.length && queue[0].timestamp <= clock) {
+    while (queue.length && queue[0].timestamp <= through) {
       frame?.close();
       frame = queue.shift();
       consumed++;
@@ -212,5 +231,5 @@ export function playback(lane, { feed, visible }, valid) {
     }
   }
   void pump();
-  return { ready: ready.promise, tick, output, close, signal };
+  return { ready: ready.promise, canTick, tick, output, close, signal };
 }

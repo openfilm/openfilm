@@ -126,9 +126,14 @@ test(
         }),
         rendered: editor.rendering(),
         studio: window.filmHost.studioPreview,
+        stats: editor.previewStats(),
       };
     });
     assert.ok(info.studio && !info.rendered);
+    t.diagnostic(JSON.stringify(info.stats));
+    assert.equal(info.stats.held, 0);
+    assert.ok(info.stats.highWater <= 12);
+    assert.ok(info.stats.shared > 0);
     assert.deepEqual(
       info.stamps,
       Array(6).fill([2533333, "hlg", "bt2020", 90])
@@ -482,6 +487,10 @@ test(
         });
     });
     assert.ok(stopped);
+    assert.equal(
+      await frame.evaluate(() => window.__filmEditor.previewStats().held),
+      0
+    );
     assert.deepEqual(errors, []);
   }
 );

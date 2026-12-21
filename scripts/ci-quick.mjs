@@ -19,6 +19,7 @@ const groups = {
     'e2e/src/vision-assets.test.mjs',
     'packages/openfilm/src/library-words.test.mjs',
     'packages/openfilm/src/webvtt.test.mjs',
+    'packages/openfilm/src/hevc-index.test.mjs',
   ],
   'packages/openfilm/studio/ui/': [
     'packages/openfilm/studio/ui/src/lib/*.test.ts',
@@ -33,6 +34,8 @@ const groups = {
   'plugins/film/': [
     'plugins/film/src/lib/*.test.ts',
     'plugins/film/lib/film-doc.test.mjs',
+    'plugins/film/lib/hevc-preview-playback.test.mjs',
+    'plugins/film/lib/hevc-preview-surfaces.test.mjs',
     'plugins/film/lib/vision-track.test.mjs',
     'plugins/film/lib/clip-motion.test.mjs',
     'plugins/film/server/nle-fractional-cut.test.mjs',

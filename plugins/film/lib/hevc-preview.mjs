@@ -1,6 +1,6 @@
 // Original HEVC -> hardware decoder -> native video track. Keep the film's
 // ordinary player for playback, audio, unsupported effects and exact exports.
-// Only the current presentation surface survives a seek. No pixel readback,
+// Retain at most two transient references per moving source. No pixel readback,
 // rendered proxies, GOP cache or canvas color conversion.
 import {
   commonSamples,
@@ -8,6 +8,7 @@ import {
   playbackPlan,
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
+import { surfacePool } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
 
 export { commonSamples };
@@ -16,6 +17,14 @@ const lanes = new WeakMap();
 const live = new Set();
 const busy = new Set();
 export const seekingNative = () => busy.size > 0;
+const {
+  beginMotion,
+  captureReference,
+  clearReference,
+  noteIndex,
+  previewStats,
+} = surfacePool({ packetFor, validPicture, present });
+export { previewStats };
 const MAX_LANES = 6;
 const MAX_SPAN = 12 * 1024 * 1024;
 let style;
@@ -112,6 +121,7 @@ export function indexPreview(c, signal) {
       }
       c.el.setAttribute("data-film-hlg", "");
       lane.index = index;
+      noteIndex(index.engine);
       return true;
     })
     .catch(() => false)
@@ -146,6 +156,7 @@ function restore(lane) {
 }
 
 function stopDecoder(lane) {
+  clearReference(lane);
   clearTimeout(lane.idle);
   lane.playing?.close();
   lane.playing = null;
@@ -215,6 +226,7 @@ function openDecoder(lane) {
     output(frame) {
       if (lane.decoder === decoder && lane.playing)
         return lane.playing.output(frame);
+      if (lane.decoder === decoder && captureReference(lane, frame)) return;
       if (
         lane.decoder !== decoder ||
         frame.timestamp !== lane.wanted ||
@@ -454,32 +466,43 @@ function validPicture(f, index, pts) {
   );
 }
 
-async function present(lane) {
-  const { pending: frame, video } = lane;
+async function present(lane, frame = lane.pending, optional = false) {
+  const { video } = lane;
   if (!frame) return;
   const stamp = frame.timestamp;
   const visible = new Promise((resolve, reject) => {
     const note = (_now, meta) => {
       if (Math.abs(meta.mediaTime * 1e6 - stamp) <= 2) {
-        lane.cancel = null;
-        resolve();
+        lane.cancel = lane.cancelMotion = null;
+        resolve(true);
       } else id = video.requestVideoFrameCallback(note);
     };
     let id = video.requestVideoFrameCallback(note);
+    // The exact target wins immediately. Drain only an outstanding write,
+    // never wait a refresh for an optional frame the compositor may skip.
+    if (optional)
+      lane.cancelMotion = () => {
+        video.cancelVideoFrameCallback(id);
+        lane.cancel = lane.cancelMotion = null;
+        lane.shown = null;
+        resolve(false);
+      };
     lane.cancel = () => {
       video.cancelVideoFrameCallback(id);
-      lane.cancel = null;
+      lane.cancel = lane.cancelMotion = null;
       reject(new Error("Presentation cancelled"));
     };
   });
   try {
-    await Promise.all([lane.writer.write(frame), visible]);
+    const [, seen] = await Promise.all([lane.writer.write(frame), visible]);
+    if (!seen) return false;
   } finally {
     frame.close();
     if (lane.pending === frame) lane.pending = null;
   }
   check(video === lane.video && !lane.failed);
   lane.shown = stamp;
+  return true;
 }
 
 // Commit only complete multi-camera batches. Re-evaluate the CSS at the
@@ -535,6 +558,7 @@ async function continueGroup() {
   }
   const sessions = new Map();
   for (const [lane, plan] of plans) {
+    clearReference(lane);
     clearTimeout(lane.idle);
     lane.playing ??= playback(lane, plan, validPicture);
     sessions.set(lane, lane.playing);
@@ -569,11 +593,27 @@ async function continueGroup() {
   return true;
 }
 
-export function rollPreview(c, want, nudge) {
-  const lane = lanes.get(c);
-  if (!lane?.playing || !lane.visible) return false;
-  clearTimeout(lane.idle);
-  return lane.playing.tick(Math.round((want + nudge) * 1e6));
+// Submit the ready video textures together, before per-layer style work.
+export function rollPreviews(choose, nudge) {
+  if (!live.size) return;
+  const selected = new Map();
+  for (const lane of live) {
+    if (!lane.playing || !lane.visible) continue;
+    const want = choose(lane.c);
+    if (want == null) return;
+    const time = Math.round((want + nudge) * 1e6);
+    if (!lane.playing.canTick(time)) return;
+    selected.set(lane, { want, time });
+  }
+  const rolling = new Set();
+  for (const [lane, { want, time }] of selected) {
+    clearTimeout(lane.idle);
+    if (lane.playing.tick(time)) {
+      lane.c.lastWant = want;
+      rolling.add(lane.c);
+    }
+  }
+  return rolling;
 }
 
 // Studio calls this before starting the audio clock. Reuse any idle cue
@@ -656,12 +696,18 @@ function cuePlayer(lane, want) {
 // point while a drag is decoding. Drain the in-flight work, skip stale
 // presentation and use the same six decoders for only the newest request.
 let flight;
-export async function seekPreviews(targets, current, nudge, moving = false) {
+export async function seekPreviews(
+  targets,
+  current,
+  nudge,
+  moving = false,
+  share = false
+) {
   while (flight) {
     await flight;
     if (!current()) return null;
   }
-  flight = runBatch(targets, current, nudge, moving);
+  flight = runBatch(targets, current, nudge, moving, share);
   try {
     return await flight;
   } finally {
@@ -669,7 +715,7 @@ export async function seekPreviews(targets, current, nudge, moving = false) {
   }
 }
 
-async function runBatch(targets, current, nudge, moving) {
+async function runBatch(targets, current, nudge, moving, share) {
   const batch = [];
   for (const [c, want] of targets) {
     const lane = lanes.get(c);
@@ -714,7 +760,14 @@ async function runBatch(targets, current, nudge, moving) {
     clearTimeout(lane.idle);
     lane.cueAbort?.abort();
   }
+  let motion;
   try {
+    motion = beginMotion(
+      batch,
+      nudge,
+      moving && batch.length === targets.size && share,
+      () => valid() && current()
+    );
     await Promise.race([
       cancelled,
       Promise.all(
@@ -731,9 +784,12 @@ async function runBatch(targets, current, nudge, moving) {
         )
       ),
     ]);
+    motion.close();
+    if (motion.done) await Promise.race([cancelled, motion.done]);
     check(valid());
     if (!current()) {
       for (const [lane] of batch) {
+        clearReference(lane);
         lane.pending?.close();
         lane.pending = null;
       }
@@ -744,7 +800,10 @@ async function runBatch(targets, current, nudge, moving) {
       Promise.all(batch.map(([lane]) => present(lane))),
     ]);
     check(valid());
-    if (!current()) return null;
+    if (!current()) {
+      for (const [lane] of batch) clearReference(lane);
+      return null;
+    }
     const prepared = new Map();
     for (const [lane, want] of batch) {
       prepared.set(lane.c, want);
@@ -761,6 +820,7 @@ async function runBatch(targets, current, nudge, moving) {
     for (const [lane] of batch) if (lane.busy === stop) release(lane);
     return null;
   } finally {
+    motion?.close();
     clearTimeout(deadline);
     busy.delete(stop);
     for (const [lane] of batch) if (lane.busy === stop) lane.busy = null;

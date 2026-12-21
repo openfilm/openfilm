@@ -94,6 +94,10 @@ try {
     for (const file of pointedAt(manifest)) if (!listed.has(file)) problem(name, `package.json points at ${file}, which is not in the package`);
 
     if (name === 'openfilm') {
+      // These are loaded dynamically. The JS fallback can mask a broken package.
+      for (const file of ['src/hevc-index.wasm', 'src/hevc-index.win32-x64.node', 'plugins/film/lib/hevc-preview-surfaces.mjs']) {
+        if (!listed.has(file)) problem(name, `missing HEVC preview dependency ${file}`);
+      }
       const packed = JSON.parse(read('product.json'));
       const official = JSON.parse(readFileSync(join(pkgDir, 'product.official.json'), 'utf8'));
       if (!isDeepStrictEqual(packed, official)) problem(name, 'product.json in the package is not product.official.json');
