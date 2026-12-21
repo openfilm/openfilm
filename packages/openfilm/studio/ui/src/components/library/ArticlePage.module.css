@@ -17,6 +17,8 @@
 .whoWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.3; }
 .whoName { overflow: hidden; color: var(--text); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .who:hover .whoName { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent); }
+.authorMeta { display: flex; align-items: baseline; gap: 5px; color: var(--text-faint); font-size: 13px; }
+.authorMeta time { flex: none; white-space: nowrap; }
 .whoMeta { color: var(--text-faint); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Follow at the right of who wrote it (nothing on one's own), ⋯ after it */
 .bylineFollow { display: flex; margin-left: auto; }

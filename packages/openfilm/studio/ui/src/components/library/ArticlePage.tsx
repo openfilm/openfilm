@@ -21,6 +21,7 @@ import { ReplyIcon } from '../ReplyIcon';
 import { openSettings } from '@/studio';
 import type { Token } from 'marked';
 import { useLanguage, useT } from '@/i18n';
+import { publicationDay } from '@/lib/community-date';
 import { languageName, sameLanguage, useTranslateTo } from '@/lib/translate-to';
 import { useAlwaysTranslate, usePageTranslated, usePostTranslation } from '@/lib/community-translate';
 import { studioHost } from '@/lib/host';
@@ -413,7 +414,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
       const e = list.find((x) => x.id === filmId);
       if (!e || !live) return;
       setFilm(e);
-      const video = e.video ?? await sourcesApi.exampleVideo(e.id).catch(() => null);
+      const video = e.video ?? (e.videoOnly ? null : await sourcesApi.exampleVideo(e.id).catch(() => null));
       if (live && video) setFilm({ ...e, video });
     });
     return () => { live = false; };
@@ -431,7 +432,8 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   /* its line, unless it is only its first words (a post with no line of its own is listed by them): not said twice */
   const letters = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
   const lede = about && got && !letters(got.body).slice(0, 600).includes(letters(about.replace(/…$/, '')).slice(0, 40)) ? about : '';
-  const when = got?.at ?? listed?.at ?? null;
+  const when = [got?.at, listed?.at].find(at => at && !Number.isNaN(Date.parse(at)));
+  const day = publicationDay(when, language);
   const writtenIn = got && got.language !== language ? new Intl.DisplayNames([language], { type: 'language' }).of(got.language) ?? got.language : null;
   /* put in the person's own language (Settings › Services › Translate to: the system's unless they chose one) by their
      own agent (Settings › Services › Translate): its title, its line, its words piece by piece (code and pictures as
@@ -479,7 +481,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const share = () => { void navigator.clipboard?.writeText(link).then(() => toast.show(t('articles.linkCopied')), () => {}); };
   const toComments = () => document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const toAuthor = () => showPluginsLine(`author:${owner}`);
-  const openFilmProject = film ? () => { if (film.url) setGetting(true); else openExample(film.id); } : null;
+  const openFilmProject = film && !film.videoOnly ? () => { if (film.url) setGetting(true); else openExample(film.id); } : null;
   const avatar = (size: number) => <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />;
   const picture = React.useCallback((path: string) => pictures.get(path.toLowerCase()) ?? null, [pictures]);
   const documentLink = React.useCallback((href: string) => {
@@ -645,7 +647,13 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
               <div className={styles.xAuthor}>
                 <button type="button" className={styles.who} onClick={toAuthor} data-article-author={owner}>
                   {avatar(40)}
-                  <span className={styles.whoWords}><span className={styles.whoName}>{shownName}</span><span className={styles.whoMeta}>@{owner}</span></span>
+                  <span className={styles.whoWords}>
+                    <span className={styles.whoName}>{shownName}</span>
+                    <span className={styles.authorMeta}>
+                      <span className={styles.whoMeta}>@{owner}</span>
+                      {when && day ? <><span aria-hidden>·</span><time dateTime={when} title={new Date(when).toLocaleString(language)}>{day}</time></> : null}
+                    </span>
+                  </span>
                 </button>
                 <span className={styles.bylineFollow}><FollowButton name={owner} say={toast.show} solid /></span>
                 {/* put in the reader's language by their own agent, where X has its own AI's mark */}
@@ -671,7 +679,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
               {license ? <p className={styles.license}>{t('articles.license').replace('{license}', license === 'CC-BY-4.0' ? 'CC BY 4.0' : license === 'CC0-1.0' ? 'CC0' : license)}</p> : null}
               {/* when, and how many saw it, at its end, as X says it */}
               <p className={`${styles.xWhen} ${styles.articleWhen}`} data-article-when="">
-                {when ? <time dateTime={when}>{new Date(when).toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' })} · {new Date(when).toLocaleDateString(language, { year: 'numeric', month: 'short', day: 'numeric' })}</time> : null}
+                {when ? <time dateTime={when}>{new Date(when).toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' })} · {day}</time> : null}
                 {counts?.views ? <span className={styles.xViews} data-post-views="">{when ? '· ' : ''}{t('articles.viewCount').replace('{n}', compactCount(counts.views, language))}</span> : null}
                 {writtenIn ? <span>· {t('articles.writtenIn').replace('{lang}', writtenIn)}</span> : null}
               </p>

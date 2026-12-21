@@ -21,6 +21,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ListVideo, Loader2, Pencil, Play, Plus, Repeat, Shuffle, Trash2, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { usePublicMaker, useMyName } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
@@ -260,7 +261,7 @@ export function CollectionPage({ id }: { id: string }) {
                 <span className={styles.pagePicture}><FilmThumb film={film} radius={8} /></span>
                 <span className={styles.rowWords}>
                   <b>{wordIn(film.words, 'title', language, film.title)}</b>
-                  <small>{[maker, film.at ? ago(film.at, language) : null].filter(Boolean).join(' · ')}</small>
+                  <small>{[maker, publicationDay(film.at, language)].filter(Boolean).join(' · ')}</small>
                 </span>
               </button>
             </li>

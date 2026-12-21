@@ -32,6 +32,7 @@ import { useSocial } from '@/lib/community-social';
 import { dropCached, useCached } from '@/lib/community-cache';
 import { usePart } from '@/studio/parts';
 import { useMyName } from '@/lib/community-profiles';
+import { FilmReview } from './FilmReview';
 
 type State = 'all' | 'listed' | 'reviewing' | 'changes' | 'rejected' | 'drafts' | 'withdrawn';
 type Kind = 'all' | 'pack' | 'film' | 'tutorial' | 'workbench' | 'skill';
@@ -159,7 +160,7 @@ export function MyWorksPage({ stamp, focus, look, ownSkills, onShareSkill, onFoc
   if (focus && read === null) return <p className="py-10"><Loader2 size={16} className="animate-spin text-[var(--text-faint)]" aria-hidden /></p>;
 
   const ofKind = (w: Work) => kind === 'all' || kindOf(w) === kind;
-  const inState = (w: Work, s: State) => s === 'all' || w.state === s || (s === 'reviewing' && w.state === 'uploading');
+  const inState = (w: Work, s: State) => s === 'all' || w.state === s || (s === 'reviewing' && awaitingReview(w));
   const matches = (title: string) => !query.trim() || title.toLowerCase().includes(query.trim().toLowerCase());
   const draftsOf = (k: Kind) => drafts.filter((d) => k === 'all' || d.kind === k);
   const kindCount = (k: Kind) => works.filter((w) => k === 'all' || kindOf(w) === k).length + draftsOf(k).length;
@@ -347,6 +348,7 @@ function useAgain(work: Work, ownSkills: Array<{ uid: string; name: string; titl
 
 /** Whether a work's upload stopped before the Community had all its files, and nothing sends it any more. */
 export const stoppedOf = (w: Pick<Work, 'state' | 'pending'>): boolean => w.state === 'interrupted' || w.pending === 'interrupted';
+export const awaitingReview = (w: Work) => w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading';
 
 /**
  * A work whose upload stopped (the app quit, or its share failed, and it was not begun again; River, 2026-12-11: such a
@@ -617,6 +619,8 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
             <button type="button" disabled={busy} onClick={() => busyWith(stop.drop)} className={studio.ghost} data-work-drop="">{t('works.dropUpload')}</button>
           </div>
         </div>
+      ) : work.kind === 'film' && (work.state === 'reviewing' || work.pending === 'reviewing') ? (
+        <FilmReview key={work.latest} film={work.key} submission={work.latest} at={work.versions.find((v) => v.id === work.latest)?.at} title={work.title} />
       ) : work.state === 'changes' || work.pending === 'changes' ? (
         <div className={studio.changes} data-work-changes="">
           <b>{t('works.changesTitle')}</b>

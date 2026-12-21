@@ -169,11 +169,13 @@ const SKILL_SAY = new Set(['installed', 'update', 'replace', 'rollback', 'auto-u
  * - a voice made from a recording (POST voices), which says they may use whoever speaks in it
  * - money: those services, a service's billing page (providers/<id>/billing), the answer to a question about spending
  *   (get/asks/<id>), and an action that spends said yes to (the actions' route)
- * Reading is anyone's. A plugin's own route (plugins/<id>/…, plugin-servers.mjs) is judged as Studio's own at the same
+ * - private submission previews, including reads
+ * A plugin's own route (plugins/<id>/…, plugin-servers.mjs) is judged as Studio's own at the same
  * path, so no plugin opens one of these to an agent.
  * @param {string[]} parts the path after /api/ @param {string} method @returns {boolean}
  */
 export function personsSay(parts, method) {
+  if (parts[0] === 'plugins' && parts[1] === 'film' && parts[2] === 'community' && parts[3] === 'preview') return true;
   if (method === 'GET' || method === 'HEAD') return false;
   const [head, second] = parts;
   if (head === 'providers' || head === 'local-models') return true;
@@ -1191,6 +1193,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the shelves the Community opens on and the makers it puts forward (examples.mjs listFeatured): its first page */
     if (parts[0] === 'community' && parts[1] === 'refresh' && parts.length === 2 && req.method === 'GET') return json(res, 200, await refreshIndex());
     if (parts[0] === 'community' && parts[1] === 'featured' && parts.length === 2 && req.method === 'GET') return json(res, 200, { featured: await listFeatured() });
+    /* Do not serve a stale project or light copy for a video-only listing. */
+    if (parts[0] === 'examples' && parts.length >= 3 && ['folder', 'video', 'readme', 'kept', 'files'].includes(parts[2])) {
+      const id = decodeURIComponent(parts[1]);
+      if ((await listExamples()).some((e) => e.id === id && e.videoOnly)) throw new HttpError(404, 'This film has no shared project.');
+    }
     /* an example's folder on this computer, to point an agent at (examples.mjs exampleFolder) */
     if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'folder' && req.method === 'POST') {
       return json(res, 200, { folder: await exampleFolderHere(decodeURIComponent(parts[1])) });

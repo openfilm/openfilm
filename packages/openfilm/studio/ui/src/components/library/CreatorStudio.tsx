@@ -27,7 +27,7 @@ import { MenuSelect } from '../MenuSelect';
 import { ago } from './CommunitySocial';
 import { Card, CommentThreads, Metrics, answered, compact, useCommentsOn } from './StudioParts';
 import { Toast, useToast } from '../Toast';
-import { FirstWork, TONE, kindOf, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
+import { FirstWork, TONE, awaitingReview, kindOf, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
 import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
@@ -165,12 +165,12 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
 
   const likes = live.reduce((n, w) => n + counts(w).likes, 0);
   const comments = live.reduce((n, w) => n + counts(w).comments, 0);
-  const inReview = works.filter((w) => w.state === 'reviewing' || w.state === 'uploading').length;
+  const inReview = works.filter(awaitingReview).length;
   /* what needs the person first: an upload that stopped, changes asked for, then reviews under way (the longest
      waiting first), then drafts */
   const stopped = works.filter(stoppedOf);
   const asked = works.filter((w) => !stopped.includes(w) && (w.state === 'changes' || w.pending === 'changes'));
-  const waiting = works.filter((w) => !stopped.includes(w) && !asked.includes(w) && (w.state === 'reviewing' || w.state === 'uploading' || w.pending === 'reviewing' || w.pending === 'uploading'))
+  const waiting = works.filter((w) => !stopped.includes(w) && !asked.includes(w) && awaitingReview(w))
     .sort((a, b) => ((a.versions[0]?.at ?? a.at) < (b.versions[0]?.at ?? b.at) ? -1 : 1));
   const todo: Array<{ key: string; row: React.ReactNode; title: string }> = [
     ...stopped.map((w) => {

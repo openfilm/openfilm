@@ -63,7 +63,7 @@ test('agent setup guides desktop-only installs, folder selection and model failu
       const zh = locale === 'zh-CN';
       await page.evaluate((dark) => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, zh);
       const row = (name) => page.locator('div.py-4').filter({ has: page.getByText(name, { exact: true }) });
-      const helpButton = (name) => row(name).getByRole('button', { name: zh ? `${name} 的连接帮助` : `Connection help for ${name}`, exact: true });
+      const helpButton = (name) => row(name).getByRole('button', { name: zh ? `${name} 账号与模型` : `${name} account and models`, exact: true });
       const helpDialog = () => page.getByRole('dialog');
       const closeHelp = () => helpDialog().getByRole('button', { name: zh ? '知道了' : 'Got it', exact: true }).click();
       const manual = () => helpDialog().getByRole('button', { name: zh ? '手动选择安装文件夹…' : 'Choose installation folder…', exact: true });

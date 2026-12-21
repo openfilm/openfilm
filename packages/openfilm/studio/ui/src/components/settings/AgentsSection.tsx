@@ -26,10 +26,8 @@ import { useLanguage, useT } from '@/i18n';
 import { BYOK_EFFORTS, studioHost, type HostAgent, type HostAgentDiagnosis, type HostAgentId, type HostAgentUsage, type HostByokEffort, type HostByokEffortLevel, type HostByokFormat, type HostOwnModel } from '@/lib/host';
 import { parseContextLength } from '@/lib/context-length';
 import { PROVIDER_SITES } from '@/lib/providers';
-import { accountOrg, missingActions, ownModelError, ownNetwork, switchOffer } from '@/lib/agent-row';
+import { accountOrg, maskedAgentEmail, missingActions, ownModelError, ownNetwork, switchOffer } from '@/lib/agent-row';
 
-/** What is left of the plan: what Codex can say (the app's agent-usage.mjs; Claude Code's own report is wrong for Team accounts). */
-const PLAN_AGENTS: readonly HostAgentId[] = ['codex'];
 /** The words under an agent waiting for its sign-in, for those whose sign-in needs more than the usual hint. */
 const WAITING_HINTS: Partial<Record<HostAgentId, string>> = { minimax: 'settings.agents.waitingHintMinimax', codebuddy: 'settings.agents.waitingHintCodebuddy' };
 import { ProviderMark } from './ProviderMark';
@@ -69,27 +67,32 @@ function AgentMark({ id }: { id: HostAgentId }) {
   return id === 'byok' ? <KeyRound size={16} /> : <ProviderMark id={agentMark(id)} size={17} />;
 }
 
-/**
- * What is left of Codex's plan, when it is ready: asked as it becomes ready and when the window comes back into focus
- * (the app keeps an answer a minute). `undefined`: being asked; null: it can't say.
- */
-function useAgentUsage(agents: HostAgent[] | null): Partial<Record<HostAgentId, HostAgentUsage | null | undefined>> {
-  const [usage, setUsage] = React.useState<Partial<Record<HostAgentId, HostAgentUsage | null | undefined>>>({});
-  const ready = (agents ?? []).filter((a) => PLAN_AGENTS.includes(a.id) && a.status === 'ready').map((a) => a.id).join(',');
+/** Codex reports its account and plan together. A reconnect can change both while status stays ready. */
+function useCodexUsage(agents: HostAgent[] | null): HostAgentUsage | null | undefined {
+  const agent = agents?.find((a) => a.id === 'codex');
+  const email = agent?.account?.email?.trim().toLowerCase();
+  const method = agent?.account?.method;
+  const connection = agent?.status === 'ready' && method !== 'api-key'
+    ? JSON.stringify([agent.configurationRevision, method, email, agent.path]) : null;
+  const [report, setReport] = React.useState<{ connection: string; value: HostAgentUsage | null }>();
   React.useEffect(() => {
     const ask = studioHost?.agents?.usage;
-    if (!ask || !ready) return undefined;
-    let live = true;
-    const look = () => {
-      for (const id of ready.split(',') as HostAgentId[]) {
-        void ask(id).then((u) => { if (live) setUsage((was) => ({ ...was, [id]: u })); }).catch(() => { if (live) setUsage((was) => ({ ...was, [id]: null })); });
-      }
+    if (!ask || !connection) { setReport(undefined); return; }
+    let latest = 0;
+    const read = async (fresh: boolean) => {
+      const request = ++latest;
+      const value = await ask('codex', fresh).catch(() => null);
+      if (request === latest) setReport({ connection, value });
     };
-    look();
-    window.addEventListener('focus', look);
-    return () => { live = false; window.removeEventListener('focus', look); };
-  }, [ready]);
-  return usage;
+    void read(true);
+    const onFocus = () => void read(false);
+    window.addEventListener('focus', onFocus);
+    return () => { latest++; window.removeEventListener('focus', onFocus); };
+  }, [connection]);
+  if (!connection) return null;
+  if (report?.connection !== connection) return undefined;
+  const reportedEmail = report.value?.account?.email?.trim().toLowerCase();
+  return email && reportedEmail && reportedEmail !== email ? null : report.value;
 }
 
 /** One window of a plan: what it is, a bar of its share used, and when it resets. */
@@ -122,7 +125,7 @@ function UsageBar({ window: w }: { window: HostAgentUsage['windows'][number] }) 
 export function AgentsSection() {
   const t = useT();
   const agents = useHostAgents();
-  const usage = useAgentUsage(agents);
+  const codexUsage = useCodexUsage(agents);
   const host = studioHost?.agents;
   const [busy, setBusy] = React.useState<HostAgentId | null>(null);
   const [error, setError] = React.useState<{ id: HostAgentId; text: string } | null>(null);
@@ -237,13 +240,14 @@ export function AgentsSection() {
   /* whose sign-in it is: an account's organization, email and plan as the program says them, or how it signs in */
   const accountLine = (agent: HostAgent) => {
     /* Codex says its email and plan only to its app server: the usage's answer, when it has come */
-    const told = usage[agent.id]?.account;
-    const a = agent.account ? { ...agent.account, ...(told?.email ? { email: told.email } : {}), ...(told?.plan && !agent.account.plan ? { plan: told.plan } : {}) } : null;
-    if (!a) return null;
-    const how = a.method === 'chatgpt' ? t('settings.agents.accountChatgpt') : a.method === 'api-key' ? t('settings.agents.accountApiKey')
-      : a.method === 'console' ? t('settings.agents.accountConsole') : null;
-    const plan = a.plan ? a.plan.charAt(0).toUpperCase() + a.plan.slice(1) : null;
-    const parts = [accountOrg(a), a.email, plan, a.email || a.org ? null : how].filter(Boolean);
+    const told = agent.id === 'codex' ? codexUsage?.account : undefined;
+    const a = agent.account;
+    const how = a?.method === 'chatgpt' ? t('settings.agents.accountChatgpt') : a?.method === 'api-key' ? t('settings.agents.accountApiKey')
+      : a?.method === 'console' ? t('settings.agents.accountConsole') : null;
+    const org = a && accountOrg(a);
+    const email = maskedAgentEmail(a?.email ?? told?.email);
+    const plan = a?.plan ?? told?.plan;
+    const parts = [org, email, plan && plan.charAt(0).toUpperCase() + plan.slice(1), email || org ? null : how].filter(Boolean);
     return parts.length ? parts.join(' · ') : null;
   };
 
@@ -309,8 +313,8 @@ export function AgentsSection() {
     const connectedStatus = agent.status === 'ready' && chosen && !problem && !agent.connectionIssue
       ? <SettingsStatus>{t('settings.agents.ready')}</SettingsStatus> : null;
     /* what is left of its plan: while being asked, and once told (an agent that can't say shows nothing) */
-    const plan = usage[agent.id];
-    const meter = chosen && agent.status === 'ready' && PLAN_AGENTS.includes(agent.id) && Boolean(host.usage) && (plan === undefined || Boolean(plan?.windows.length));
+    const plan = agent.id === 'codex' ? codexUsage : null;
+    const meter = chosen && Boolean(host.usage) && (plan === undefined || Boolean(plan?.windows.length));
     const asking = confirming === agent.id && agent.status === 'missing' && agent.installer && host.install ? agent.installer : null;
     /* Switch account: here, once the person agrees to the sign-out; elsewhere, where (in its maker's app or itself) */
     const switchHow = chosen && switching === agent.id ? offerSwitch(agent) : null;
@@ -450,6 +454,9 @@ export function AgentsSection() {
         </SettingsButton> : null}
         <SettingsButton variant="quiet" disabled={refreshing} aria-busy={refreshing} onClick={refreshAgents}><RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />{t('settings.agents.refreshCheck')}</SettingsButton>
       </div>
+      {host.refresh ? <p className="mb-3 text-[13px] text-[var(--text-muted)]">
+        {t('settings.agents.accountRefreshHint').replace('{refresh}', t('settings.agents.refreshCheck'))}
+      </p> : null}
       {refreshError ? <p role="alert" className={settingsError}>{refreshError}</p> : null}
       <SettingsGroup title={t('settings.agents.groupYours')} footnote={t('settings.agents.showHint')}>
         {[...always, ...others.filter((a) => a.shown)].map((a) => row(a))}

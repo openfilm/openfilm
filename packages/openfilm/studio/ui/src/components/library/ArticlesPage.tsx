@@ -22,6 +22,7 @@ import { useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-pr
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { ReportDialog } from './ReportDialog';
 import { StoreTools } from '../CommunityFrame';
+import { workScore } from '@/lib/community-search';
 import { StoreSearch } from './StoreSearch';
 import { askPublishKind, shareApi } from '@/lib/community-share';
 import { ensureOwnProfile } from '@/lib/community-start';
@@ -273,7 +274,7 @@ export function ArticleMark({ className }: { className: string }) {
  * its foot, a film's with its play mark); one of words alone fills it with a quiet panel, its title and words as large
  * as fit (useSayFit), an article marked so over them. No board, no date and no reading time. The whole of it opens it.
  */
-export function ArticleTile({ article }: { article: CommunityTutorial }) {
+export function ArticleTile({ article, onOpen = open }: { article: CommunityTutorial; onOpen?: (a: CommunityTutorial) => void }) {
   const language = useLanguage();
   const t = useT();
   const social = useSocial();
@@ -300,7 +301,7 @@ export function ArticleTile({ article }: { article: CommunityTutorial }) {
   const shown = (n: number | undefined) => (n ? compactCount(n, language) : null);
   return (
     <article ref={seen} className={styles.tile} data-kind={kind} data-media={media} data-community-article-tile={articleSub(article)}>
-      <button type="button" className={styles.tileHit} onClick={() => open(article)} onPointerEnter={ahead} onFocus={ahead} aria-label={title} />
+      <button type="button" className={styles.tileHit} onClick={() => onOpen(article)} onPointerEnter={ahead} onFocus={ahead} aria-label={title} />
       <span className={styles.tileHead}>
         <MakerPicture name={article.owner} size={36} avatar={profile?.avatar ?? null} fallback={<MakerMark name={article.owner} size={36} />} />
         <span className={styles.tileWho}>
@@ -967,10 +968,10 @@ function PostsFeed() {
   const forYou = paged ? pages.posts ?? [] : postsInOrder(articles ?? [], 'hot', social.counts);
   /* 关注: the posts of those followed, newest first */
   const followed = following.names ? postsInOrder((articles ?? []).filter((a) => following.names!.has(a.owner.toLowerCase())), 'new', social.counts) : [];
-  /* a search over the posts read: their titles, what they say and whose they are */
+  /* Search the same public post metadata as Community search, plus the author's handle. */
   const asked = query.trim().toLowerCase();
-  const found = (a: CommunityTutorial) => !asked || [articleTitle(a, language), articleAbout(a, language), a.owner].some((w) => w.toLowerCase().includes(asked));
-  const list = (feed === 'forYou' ? forYou : followed).filter(found);
+  const found = (a: CommunityTutorial, term: string) => !term || workScore(term, a) >= 0 || a.owner.toLowerCase().includes(term);
+  const list = (feed === 'forYou' ? forYou : followed).filter(a => found(a, asked));
   const nearEnd = useNearEnd(pages.more, paged && !pages.done, list.length);
   const waiting = articles === null || (paged && pages.posts === null) || (feed === 'following' && !following.signedOut && !following.names);
   return (
@@ -1027,8 +1028,8 @@ function PostsFeed() {
                 is typed, the feed narrowed to them on Enter or 查看全部结果 */}
             <StoreTools field={<StoreSearch asked={query} onAsk={setQuery} placeholder={t('articles.searchPosts')}
               local={{ title: t('articles.title'), rows: (words) => {
-                const w = words.toLowerCase();
-                return (articles ?? []).filter((a) => [articleTitle(a, language), articleAbout(a, language), a.owner].some((s) => s.toLowerCase().includes(w)))
+                const w = words.trim().toLowerCase();
+                return (articles ?? []).filter(a => found(a, w))
                   .map((a) => ({ key: articleSub(a), shape: 'round' as const, title: articleTitle(a, language) || articleAbout(a, language),
                     by: <PostBy owner={a.owner} />, picture: <PostByPicture owner={a.owner} />, onOpen: () => open(a) }));
               } }} />} />

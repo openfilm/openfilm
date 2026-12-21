@@ -31,7 +31,7 @@ export function useRemix(): { remix: (film: Example) => void; dialog: React.Reac
       onMinimize={(job) => { keepRemix({ id: job.id, title: getting.title, url: getting.url }); setGetting(null); }}
       onClose={() => setGetting(null)} />
   ) : null;
-  return { remix: setGetting, dialog };
+  return { remix: (film) => { if (!film.videoOnly && film.url) setGetting(film); }, dialog };
 }
 
 export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: string | null; onBack: () => void }) {
@@ -67,7 +67,7 @@ export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: 
     <>
       {film ? (
         <FilmPage key={film.id} film={film} films={films ?? []} onRemix={remix} {...(inPage ? {} : { onBack })}
-          onReference={refer} onExplain={explain} onUseKept={useKept} />
+          {...(!film.videoOnly ? { onReference: refer, onExplain: explain, onUseKept: useKept } : {})} />
       ) : films ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 py-24 text-center" data-community-example-page={id}>
           <p role="status" className="text-[14px] text-[var(--text-muted)]">{t('film.missing')}</p>

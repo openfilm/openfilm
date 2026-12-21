@@ -9,6 +9,7 @@
 import * as React from 'react';
 import { Clapperboard, Heart, VolumeX } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { commentsApi, useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
@@ -16,7 +17,6 @@ import { wordIn } from '@/lib/community-words';
 import { openExample } from '@/lib/plugins-window';
 import { filmEntry, lengthOf, readFilmReadme, spokenMark, spokenName, useFilmKind, type FilmExample } from '@/lib/film-pages';
 import { preconnect, warmStream } from '@/lib/film-stream';
-import { ago } from './CommunitySocial';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
 import { CardPicture } from './CardPicture';
@@ -54,10 +54,7 @@ export function makerShown(owner: string, displayName: string | undefined): stri
   return displayName || (byOpenFilm(owner) ? 'OpenFilm' : makerName(owner));
 }
 
-/**
- * How many times it was played and how long ago it was listed, as YouTube says it beside a video ("1.2万次观看 · 3天前");
- * its sort when neither is known.
- */
+/** Show the publication date first in the narrow sidebar, then plays. Fall back to the film's category. */
 function useSeen(film: FilmExample): string[] {
   const t = useT();
   const language = useLanguage();
@@ -65,7 +62,7 @@ function useSeen(film: FilmExample): string[] {
   const kind = useFilmKind()(film.category);
   const entry = filmEntry(film);
   const views = entry ? social.counts[entry]?.views ?? 0 : 0;
-  const said = [views ? t('film.viewCount').replace('{n}', compactCount(views, language)) : null, film.at ? ago(film.at, language) : null].filter((w): w is string => Boolean(w));
+  const said = [publicationDay(film.at, language), views ? t('film.viewCount').replace('{n}', compactCount(views, language)) : null].filter((w): w is string => Boolean(w));
   return said.length ? said : kind ? [kind] : [];
 }
 
@@ -120,7 +117,10 @@ function readAhead(film: FilmExample, language: string) {
   if (entry) commentsApi.readAhead(entry);
   preconnect(film.playback?.master);
   window.clearTimeout(resting);
-  resting = window.setTimeout(() => { void readFilmReadme(film.id, language).catch(() => {}); warmStream(film.playback?.master); }, 120);
+  resting = window.setTimeout(() => {
+    if (!film.videoOnly) void readFilmReadme(film.id, language).catch(() => {});
+    warmStream(film.playback?.master);
+  }, 120);
 }
 /* the pointer gone, or the film opened: what was to be read once it rested is not (its page asks for what it needs,
    and a preview read now would share the connection with the film's start) */

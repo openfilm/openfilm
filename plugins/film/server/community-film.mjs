@@ -11,6 +11,7 @@ import { copyFile, mkdir, readFile, rename, rm, stat, utimes, writeFile } from '
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { filmPlayback, playbackMade, playbackMaking, probe, smallerRender } from './community-playback.mjs';
+import { rememberPreview } from './review-preview.mjs';
 import { filmClosure, folderView } from './closure.mjs';
 import { keptLoads, remixProblem } from './remix-check.mjs';
 import { kindOf, readFilmFile } from '../lib/film-doc.mjs';
@@ -669,6 +670,7 @@ async function sendWords(job, { key, name, words, picture, send, signal }) {
   goOn(signal);
   job.state = 'handing';
   job.submission = (await ask('POST', `/v1/community/submissions/${made.submission.id}/commit`, { key, fetch: send, timeoutMs: 180_000 })).submission;
+  await rememberPreview(key, job.submission, 'listed').catch(() => {});
   jobDone(job);
   forgetIndex();
 }
@@ -813,8 +815,10 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     const bytes = chosen.reduce((n, file) => n + file.size, 0) - (rendered?.size ?? 0);
     if (bytes > FILM_LIMITS.bytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big', item: largest(chosen.filter((f) => f !== rendered)) });
     /* a render larger than the Community takes goes made smaller, by its name; the person's own is left as it is (#679) */
+    let originalSha;
     if (rendered && rendered.size > FILM_LIMITS.renderBytes) {
       const own = rendered;
+      originalSha = await sha256OfFile(own.file);
       Object.assign(job, { doing: 'shrinking', shrinking: 0 });
       const smaller = await unlessCancelled(smallerRender(root, own.file, FILM_LIMITS.renderBytes, { onProgress: (p) => { if (job.state === 'preparing') job.shrinking = p; } }), signal)
         .catch((e) => { throw e?.code === 'render-long' ? new HttpError(422, e.message, { code: 'render-long' }) : e; });
@@ -911,6 +915,10 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
        that film's next version; a copy of the project is not that film */
     const owner = /^films\/([^/]+)\//.exec(String(job.submission?.film?.id ?? ''))?.[1];
     const project = (await readFile(join(root, PROJECT_ID), 'utf8').catch(() => '')).trim();
+    const sha256 = originalSha ?? files.find((f) => f.path === rendered?.name)?.sha256;
+    if (rendered && project && sha256) {
+      await rememberPreview(key, job.submission, { project, name: rendered.name, sha256 }).catch(() => {});
+    }
     await keepShared(root, { name: asked.name, ...(owner && OWNER.test(owner) ? { owner } : {}), ...(project ? { project } : {}), at: new Date().toISOString() });
     jobDone(job);
     /* the Community's index read anew: what went out shows in the next list once it is listed (examples.mjs) */

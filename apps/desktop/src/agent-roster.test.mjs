@@ -482,6 +482,23 @@ test('a kept path for something that is not one of the agents is dropped', () =>
   assert.deepEqual(readChoices(dir).paths, { codex: '/opt/codex' });
 });
 
+test('reconnecting a ready agent publishes a new revision even when both accounts use ChatGPT', async () => {
+  const codex = { id: 'codex', cli: { path: '/bin/codex' }, signedIn: true, account: { method: 'chatgpt' } };
+  let published;
+  const r = roster(mkdtempSync(join(tmpdir(), 'of-reconnect-')), undefined, {
+    localAgents: async () => [codex],
+    localAgent: async () => codex,
+    onChange: (list) => { published = list.find((a) => a.id === 'codex'); },
+  });
+  await r.refresh();
+  assert.equal(published.status, 'ready');
+  assert.deepEqual(await r.connect('codex'), { ok: true });
+  assert.equal(published.status, 'ready');
+  assert.equal(published.configurationRevision, 1);
+  await r.refresh();
+  assert.equal(published.configurationRevision, 1, 'a background scan does not invalidate the account again');
+});
+
 test('disconnecting only stops OpenFilm using an agent; connecting again uses the account signed in then', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-roster-'));
   let account = { method: 'claude.ai', email: 'a@b.test' };

@@ -23,13 +23,17 @@ export function switchOffer(agent: Pick<HostAgent, 'id' | 'status' | 'signOut' |
   return agent.signOut ? 'here' : agent.switchIn ? 'terminal' : 'elsewhere';
 }
 
-/**
- * The organization an account's line names, unless it only says the email again: a personal Claude account's
- * organization is "<email>'s Organization".
- */
+/** Keep a sign-in recognizable in Settings without showing a whole address or an unexpected credential. */
+export function maskedAgentEmail(email?: string): string | null {
+  const match = /^([^@\s]+)@([^@\s]+)$/.exec(email?.trim() ?? '');
+  if (!match) return null;
+  const name = Array.from(match[1]);
+  return `${name.length > 1 ? name[0] : ''}•••${name.length > 3 ? name.at(-1) : ''}@${match[2]}`;
+}
+
+/** A personal Claude organization may contain the full email, even if the account omitted its email field. */
 export function accountOrg(account: { org?: string | null; email?: string | null }): string | null {
-  if (!account.org) return null;
-  return account.email && account.org === `${account.email}'s Organization` ? null : account.org;
+  return account.org && !account.org.includes('@') ? account.org : null;
 }
 
 /**
