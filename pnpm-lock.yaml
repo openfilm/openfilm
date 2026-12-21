@@ -529,6 +529,18 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  plugins/fishaudio:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   plugins/google:
     devDependencies:
       '@types/node':

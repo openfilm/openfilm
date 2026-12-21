@@ -1660,6 +1660,8 @@
     "menuUnmute": "取消静音",
     "modeSelect": "选择",
     "modeSplit": "分割",
+    "selectLeft": "向左全选",
+    "selectRight": "向右全选",
     "muteSoundTrack": "轨道静音",
     "muteTrack": "关闭原声",
     "noLength": "无时长",

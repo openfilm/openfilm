@@ -18,6 +18,7 @@ const BRAND: Record<string, { bg: string; fg: string }> = {
   dashscope: { bg: '#ff6a00', fg: '#ffffff' },
   brave: { bg: '#fb542b', fg: '#ffffff' },
   cartesia: { bg: '#111111', fg: '#ffffff' },
+  fishaudio: { bg: '#ffffff', fg: '#9b90e8' },
   fal: { bg: '#111111', fg: '#ffffff' },
   groq: { bg: '#f55036', fg: '#ffffff' },
   inworld: { bg: '#111111', fg: '#ffffff' },

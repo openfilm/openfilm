@@ -1659,6 +1659,8 @@
     "menuUnmute": "음소거 해제",
     "modeSelect": "선택",
     "modeSplit": "분할",
+    "selectLeft": "왼쪽 모두 선택",
+    "selectRight": "오른쪽 모두 선택",
     "muteSoundTrack": "트랙 음소거",
     "muteTrack": "원본 소리 끄기",
     "noLength": "길이 없음",

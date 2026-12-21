@@ -729,6 +729,58 @@ test('an editor\'s preview is up without opening a page whose time is its length
   }
 });
 
+test('a preview replaces an evicted 3D page on demand and redraws a restored one in place', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-lost-page-'));
+  writeFileSync(join(dir, 'scene.html'), `<!doctype html><canvas></canvas><script>
+    window.film = { duration: 2, frame(t) { document.body.dataset.at = String(t) } }
+  </script>`);
+  writeFileSync(join(dir, 'late.html'), `<!doctype html><script>
+    // Simulate the main thread being busy with other scenes for 11 seconds.
+    (parent.filmHost ??= {}).now = () => parent.performance.now() + 11000;
+  </script><script src="late.js"></script>`);
+  writeFileSync(join(dir, 'late.js'), 'window.film = { duration: 1, frame() {} }');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { id: 'a', src: 'scene.html' }, { id: 'b', at: 2, src: 'scene.html' },
+    { id: 'late', at: 8, time: [0, 1], src: 'late.html' },
+  ] }] }));
+  const site = await serve(dir);
+  const browser = await launch();
+  try {
+    const p = await browser.newPage();
+    await p.goto(`${site.url}/film.html?film-missing=skip`);
+    await p.waitForFunction(() => Boolean(window.film));
+    await p.evaluate(async () => {
+      await window.film.ready;
+      window.redraws = 0;
+      window.__filmEditor.redraw = () => { window.redraws++; };
+      await window.__filmEditor.watch(0.5);
+      window.scene = id => document.getElementById(id).contentDocument;
+      window.loss = id => scene(id).querySelector('canvas').dispatchEvent(new Event('webglcontextlost'));
+      window.original = scene('a');
+      loss('a');
+      scene('a').querySelector('canvas').dispatchEvent(new Event('webglcontextrestored'));
+      loss('b');
+    });
+    await p.waitForFunction(() => !scene('b')?.querySelector('canvas'));
+    assert.deepEqual(await p.evaluate(() => [scene('a') === original, redraws]), [true, 1]);
+    assert.equal(await p.evaluate(() => window.__filmEditor.watch(3.25)), true);
+    assert.equal(await p.evaluate(() => scene('b').body.dataset.at), '1.25');
+    await p.evaluate(() => { window.previous = scene('b'); loss('b'); });
+    await p.waitForFunction(() => redraws === 2);
+    await p.evaluate(() => window.__filmEditor.watch(3.5));
+    assert.deepEqual(await p.evaluate(() => [scene('b') !== previous, scene('b').body.dataset.at]), [true, '1.5']);
+    await p.route('**/late.js', async route => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await route.continue();
+    });
+    assert.equal(await p.evaluate(() => window.__filmEditor.watch(8.5)), true, 'an incoming script gets time to finish under graphics pressure');
+  } finally {
+    await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
 /** A folder with two short videos (a numbered test picture, `seconds` long at 10 fps) and a sound. */
