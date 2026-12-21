@@ -1,60 +1,30 @@
 // @ts-check
+import { normalize, score, titleScore, workScore } from '../../src/community-match.mjs';
 import { isPlugin, revocationOf, revokedNow } from '../../src/skills.mjs';
 import { ask, publicProfile } from './community-share.mjs';
-import { listExamples } from './examples.mjs';
+import { listExamples, listTutorials } from './examples.mjs';
 import { libraryIndex } from './library.mjs';
 import { catalogSkills } from './skill-catalog.mjs';
 
 /** @typedef {{ name: string, displayName: string, avatar: string | null }} Creator */
-/** @typedef {{ films: string[], skills: string[], plugins: string[], packs: string[], assets: string[], creators: Creator[] }} Matches */
+/** @typedef {{ films: string[], posts: string[], skills: string[], plugins: string[], packs: string[], assets: string[], creators: Creator[] }} Matches */
 /** @typedef {{ id: string, name: unknown, by?: string, words?: { title?: unknown } }} Listing */
-/** @typedef {{ id: string, title: string, description?: string, owner?: string, shared?: boolean, tags?: string[], models?: string[], words?: { title?: unknown, description?: unknown } }} Film */
 /** @typedef {{ items: { by?: string }[], packs: (Listing & { lone?: boolean, retired?: boolean })[] }} Library */
-const normalize = (/** @type {string} */ value) => value.normalize('NFKC').toLowerCase();
-const titleWords = (/** @type {string} */ value) => normalize(value).replace(/[\s_-]+/g, ' ').trim();
-
-/** @returns {string[]} */
-function words(/** @type {unknown} */ value) {
-  if (typeof value === 'string') return [value];
-  return value && typeof value === 'object' ? Object.values(value).flatMap(words) : [];
-}
-
-/** @param {string} term @param {string[]} names */
-function score(term, names) {
-  if (!term) return -1;
-  if (names.includes(term)) return 0;
-  if (names.some(name => name.startsWith(term))) return 1;
-  if (names.some(name => name.includes(term))) return 2;
-  return -1;
-}
-
-/** A tag or a model's name as one word, however it is spaced: "MiniMax-M4", "minimax m4" and "#MiniMaxM4" are the same. */
-const label = (/** @type {string} */ value) => normalize(value).replace(/^\s*#/, '').replace(/[\s_\p{Pd}]+/gu, '');
-
-/**
- * Where a film says the words searched: its title first (0 to 2, as any title), then a tag or a model it was made
- * with (3 the whole of one, 4 part of one), then its description (5), in any language it is written in. -1: nowhere.
- * Past the title, the words searched hold a letter or a digit, and two characters or more to be part of a name or
- * in a description: a comma or one letter typed is in nearly every film's.
- * @param {string} query @param {Film} film
- */
-export function filmScore(query, film) {
-  const term = titleWords(query);
-  const title = score(term, [film.title, film.words?.title].flatMap(words).map(titleWords));
-  if (title >= 0) return title;
-  const named = label(query);
-  if (!/[\p{L}\p{N}]/u.test(named)) return -1;
-  const labels = [...(film.tags ?? []), ...(film.models ?? [])].map(label);
-  if (labels.includes(named)) return 3;
-  if ([...named].length < 2) return -1;
-  if (labels.some(name => name.includes(named))) return 4;
-  return score(term, [film.description, film.words?.description].flatMap(words).map(titleWords)) >= 0 ? 5 : -1;
-}
 
 /** @template T @param {readonly T[]} items @param {(item: T) => number} rank @param {(item: T) => string} id */
 function matching(items, rank, id) {
   return items.map(item => ({ item, score: rank(item) })).filter(hit => hit.score >= 0)
     .sort((a, b) => a.score - b.score).slice(0, 200).map(({ item }) => id(item).toLowerCase());
+}
+
+const merge = (/** @type {string[]} */ local, /** @type {string[] | undefined} */ online) => [...new Set([...(online ?? []), ...local])];
+
+/** Older services don't return posts. Search the public index without fetching individual articles.
+ * @param {string} term @param {import('./examples.mjs').Tutorial[]} posts @param {unknown} [online]
+ */
+export function postMatches(term, posts, online) {
+  const local = matching(posts, post => workScore(term, post), post => `tutorial:${post.owner}/${post.name}`);
+  return merge(local, Array.isArray(online) ? online.filter(id => typeof id === 'string' && id.startsWith('tutorial:')) : []);
 }
 
 let retryAt = 0;
@@ -75,18 +45,19 @@ export async function searchCommunity(/** @type {string} */ query, /** @type {Re
   const input = normalize(query.trim());
   const handleOnly = input.startsWith('@');
   const term = handleOnly ? input.slice(1).trim() : input;
-  const byTitle = (/** @type {unknown[]} */ titles) => score(titleWords(term), titles.flatMap(words).map(titleWords));
+  const byTitle = (/** @type {unknown[]} */ titles) => titleScore(term, titles);
   /** @type {Matches} */
-  const empty = { films: [], skills: [], plugins: [], packs: [], assets: [], creators: [] };
+  const empty = { films: [], posts: [], skills: [], plugins: [], packs: [], assets: [], creators: [] };
   if (!term) return empty;
-  const [remote, films] = await Promise.all([cloudSearch(query), listExamples().catch(() => [])]);
+  const [remote, films, posts] = await Promise.all([
+    cloudSearch(query), listExamples().catch(() => []), handleOnly ? [] : listTutorials().catch(() => []),
+  ]);
   const library = /** @type {Library} */ (libraryIndex());
   const packs = library.packs.filter(p => !p.lone && !p.retired);
   const withdrawn = revokedNow();
   const code = catalogSkills().filter(skill => !revocationOf(skill, withdrawn));
   const skillScore = (/** @type {typeof code[number]} */ skill) =>
     byTitle([skill.shown?.title, skill.name]);
-  const merge = (/** @type {string[]} */ local, /** @type {string[] | undefined} */ online) => [...new Set([...(online ?? []), ...local])];
   const names = new Set([
     ...films.map(e => e.owner), ...code.map(skill => skill.uid.split('/')[0]), ...packs.map(p => p.by),
     ...library.items.map(item => item.by), 'openfilm',
@@ -111,8 +82,9 @@ export async function searchCommunity(/** @type {string} */ query, /** @type {Re
   }
   if (handleOnly) return { ...empty, creators };
   return {
-    films: merge(matching(films, e => filmScore(term, e),
+    films: merge(matching(films, e => workScore(term, e),
       e => `example:${e.owner ?? ''}/${e.shared ? e.id.slice((e.owner?.length ?? 0) + 1) : e.id}`), remote?.films),
+    posts: postMatches(term, posts, remote?.posts),
     skills: merge(matching(code.filter(p => !isPlugin(p)), skillScore, p => `skill:${p.uid}`), remote?.skills),
     plugins: merge([
       ...matching(own.filter(p => !p.soon && (p.workbench || p.tab || p.mcpServers)), p => byTitle([p.title, p.id]), p => `plugin:${p.id}`),

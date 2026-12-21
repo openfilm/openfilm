@@ -73,6 +73,7 @@ import {
 } from 'openfilm/plugin-server';
 import { cutoutRequest, stopTracking } from './server/cutout.mjs';
 import { recentExports, rememberExport } from './server/export-history.mjs';
+import { reviewPreview } from './server/review-preview.mjs';
 import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
@@ -610,6 +611,13 @@ export default (studio) => {
         if (shared?.name === name && (!shared.owner || !owner || shared.owner === owner)) return { project: { id: project.id, name: project.name, ...(shared.at ? { at: shared.at } : {}) } };
       }
       return { project: null };
+    },
+    /* Only a verified local export or a submission that kept the listed video. */
+    'GET /community/preview': async ({ url }) => {
+      const source = await reviewPreview(url.searchParams.get('film') ?? '', url.searchParams.get('submission') ?? '', projectById);
+      if (!source || source === 'listed') return { source };
+      const folder = await studio.folderOf(await studio.project(source.project));
+      return { source: `${folder}${encodeURIComponent(source.name)}?of-original=1&v=${source.sha256}` };
     },
     /* a film the Community lists changed in its words alone, with no project (community-film.mjs startFilmEdit): its
        files, render and playback stay as listed, its poster too unless a new one is sent → { job }, followed as any share */

@@ -23,6 +23,7 @@ import { hasModel, modelsAmong, onFilmsMadeWith, takeAskedModel } from '@/lib/fi
 import { filmsLeft, moreFilms, useNearEnd } from '@/lib/community-feed';
 import { SidePageMenuButton } from '../SidePage';
 import { StoreBar } from './StoreBar';
+import { workScore } from '@/lib/community-search';
 import { StoreSearch } from './StoreSearch';
 import { FilmCard } from './FilmCard';
 import { CollectionGrid } from './FilmCollections';
@@ -88,7 +89,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
     .filter((f) => choice.source === 'all' || byOpenFilm(f.owner) === (choice.source === 'official'))
     .filter((f) => spoken === ALL || (f.spoken ?? '') === spoken)
     .filter((f) => model === ALL || hasModel(f.models ?? [], model))
-    .filter((f) => !q || [f.title, f.description, kindOf(f.category) ?? '', f.owner ?? '', ...(f.models ?? [])].some((w) => w.toLowerCase().includes(q)))
+    .filter((f) => !q || workScore(q, f) >= 0 || [kindOf(f.category) ?? '', f.owner ?? ''].some((w) => w.toLowerCase().includes(q)))
     .sort((a, b) => (choice.order === 'title' ? a.title.localeCompare(b.title, language)
       : choice.order === 'newest' || choice.order === 'featured' ? (Date.parse(b.at ?? '') || 0) - (Date.parse(a.at ?? '') || 0) || a.title.localeCompare(b.title, language)
       : choice.order === 'length' ? (b.duration ?? 0) - (a.duration ?? 0)

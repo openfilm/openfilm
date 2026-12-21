@@ -181,6 +181,7 @@ export function filmOf(projectId: string): {
  */
 const communityFilm: Parts['community.film'] = {
   read: (projectId) => film().get(`${p(projectId)}/community`),
+  preview: (filmId, submission) => film().get<{ source: string | null }>(`community/preview?film=${encodeURIComponent(filmId)}&submission=${encodeURIComponent(submission)}`).then((r) => r.source),
   bound: (owner, name, all) => film().get<{ project: { id: string; name: string } | null }>(`community/bound?owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}${all ? '&all=1' : ''}`).then((r) => r.project),
   render: async (projectId, onProgress, signal) => {
     const made = await film().post<{ export?: { id: string } }>(`${p(projectId)}/community/render`);

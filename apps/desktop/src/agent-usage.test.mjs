@@ -21,7 +21,8 @@ test('Codex\'s rate limits as windows, each as long as it says; its account\'s e
     ],
     account: { email: 'a@b.test', plan: 'plus' },
   });
-  assert.deepEqual(readCodexUsage({ account: { type: 'apiKey' } }, null), null, 'an API key: nothing to show');
+  assert.equal(readCodexUsage({ account: { type: 'apiKey' } }, limits), null, 'a key must not inherit plan usage');
+  assert.deepEqual(readCodexUsage(account, null)?.account, { email: 'a@b.test', plan: 'plus' });
   assert.deepEqual(readCodexUsage(null, { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: null } } }),
     { plan: null, windows: [{ kind: 'five_hour', minutes: 300, usedPercent: 10, resetsAt: null }] });
 });

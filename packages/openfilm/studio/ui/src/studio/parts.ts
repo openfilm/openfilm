@@ -50,6 +50,8 @@ export interface Parts {
     /** the project on this computer a film of the Community was shared from, of those the Projects list shows (`all`:
      *  one taken off it too); null: none here */
     bound?: (owner: string, name: string, all?: boolean) => Promise<{ id: string; name: string } | null>;
+    /** Local export for this submission, 'listed' for a metadata edit, or null if unavailable. */
+    preview?: (film: string, submission: string) => Promise<string | null>;
     /** its render made, told how far; `signal` aborted, the export stops and its end is waited for (rejecting with code
      *  `stopped`; the render it had is there again by then) */
     render: (projectId: string, onProgress: (progress: number) => void, signal?: AbortSignal) => Promise<void>;

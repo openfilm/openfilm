@@ -155,6 +155,10 @@
 .banner span { flex: 1; min-width: 200px; }
 .banner button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 13px; white-space: nowrap; }
 .banner button:hover { background: var(--bg-hover); }
+.review { margin: 16px 0 22px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.reviewVideo { max-width: 640px; margin: 0 auto; }
+.reviewVideo p { margin: 8px 0 0; text-align: center; }
+.reviewPage { max-width: 900px; width: 100%; margin: 0 auto; padding: 28px 32px; overflow-wrap: anywhere; }
 
 /* (last, over the rules above) */
 /* narrow: one column, the page's name, the film beside where it stands, the cards, then the checks and Publish last */

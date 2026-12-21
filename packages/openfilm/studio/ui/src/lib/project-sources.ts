@@ -171,6 +171,8 @@ export type SkillEntry = {
 /** an example film's part, as its index names it (`S2-Hook`), from and to in seconds */
 export type ExampleSegment = { title: string; from: number; to: number };
 export type Example = {
+  /** Playback only. No project, source files or remix URL. */
+  videoOnly?: true;
   id: string; title: string; description: string; poster: string | null; video: string | null; duration: number | null; url: string;
   category: string | null; segments: ExampleSegment[]; at?: string;
   /** its publisher in the Community (`openfilm`: OpenFilm's own) */

@@ -80,6 +80,7 @@ import { MyWorksPage, type WorkLook } from './MyWorks';
 import { PublishWindow } from './PublishFlows';
 import { shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
 import { articleAbout, articleEntry, articleTitle, hasPicture, postsForHome, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
+import { ArticleTile } from './ArticlesPage';
 import { ArticleWritePage } from './ArticleWritePage';
 import { FilmEditPage, FilmPublishPage } from './FilmPublishPage';
 import { CodePublishPage } from './CodePublishPage';
@@ -1250,6 +1251,8 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const result = searchResults.term === query.trim() ? searchResults.matches : null;
     const matchedCode = [...(result?.plugins ?? []), ...(result?.skills ?? [])];
     const films = searchHits(result?.films ?? [], examples, filmKey);
+    const posts = searchHits(result?.posts ?? [], articles ?? [], articleEntry);
+    const openPost = (a: CommunityTutorial) => { onQuery?.(''); openTutorial(a.owner, a.name); };
     const skillsFound = searchHits(matchedCode, catalogSkills, k => skillEntry(k.uid));
     const pluginsFound = [...searchHits(result?.plugins ?? [], ownPlugins.filter(p => !p.soon), p => `${PLUGIN_PAGE}${p.id}`).map(pluginCard),
       ...searchHits(matchedCode, catalogPlugins, k => skillEntry(k.uid)).map(catalogCard)];
@@ -1271,6 +1274,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const person = (m: SearchCreator) => <CreatorCard key={m.name} name={m.name} identity={m} onOpen={() => { onQuery?.(''); showPluginsLine(`author:${m.name}`); }} />;
     const sections: { key: SearchKind; label: string; count: number; render: () => React.ReactNode }[] = [
       { key: 'films', label: t('communityHome.films'), count: films.length, render: () => <div className={home.gridFilms}>{films.map(filmTile)}</div> },
+      { key: 'posts', label: t('articles.title'), count: posts.length, render: () => <div className={home.gridPosts}>
+        {posts.map(a => <ArticleTile key={articleEntry(a)} article={a} onOpen={openPost} />)}
+      </div> },
       { key: 'collections', label: t('collection.many'), count: collectionsFound.length, render: () => <CollectionGrid collections={collectionsFound} /> },
       { key: 'plugins', label: t('assetDrawer.tab_plugins'), count: pluginsFound.length, render: () => <div className={STORE_GRID}>{pluginsFound}</div> },
       { key: 'skills', label: t('assetDrawer.tab_skills'), count: skillsFound.length,
@@ -1646,7 +1652,7 @@ function ExampleCover({ example, playing }: { example: Example; playing: boolean
 }
 
 /** The kinds of what a search finds in the Community. */
-export type SearchKind = 'films' | 'collections' | 'skills' | 'plugins' | 'assets' | 'creators';
+export type SearchKind = 'films' | 'posts' | 'collections' | 'skills' | 'plugins' | 'assets' | 'creators';
 
 /** Examples side by side, as wide as the window allows. */
 const EXAMPLE_GRID = 'example-grid grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 gap-y-8';
@@ -2350,6 +2356,7 @@ export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose, onl
   only?: QuickKind | undefined;
 }) {
   const most = only ? 6 : 3;
+  const { articles } = useArticles();
   const t = useT();
   const lang = useLanguage();
   const words = useSkillWords();
@@ -2369,6 +2376,7 @@ export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose, onl
   const matchedCode = [...(matches?.plugins ?? []), ...(matches?.skills ?? [])];
   const catalog = searchHits(matchedCode, skills.filter(skill => !skill.core && skill.source === 'official'), k => skillEntry(k.uid));
   const films = searchHits(matches?.films ?? [], examples, filmKey).slice(0, most);
+  const posts = searchHits(matches?.posts ?? [], articles ?? [], articleEntry).slice(0, most);
   const plugins = searchHits(matches?.plugins ?? [], own, p => `${PLUGIN_PAGE}${p.id}`);
   const packs = searchHits(matches?.packs ?? [], (library?.packs ?? []).filter(p => !p.lone && !p.retired), p => packEntry(p) ?? '').slice(0, most);
   const by = (name?: string | null) => <SearchCredit name={name ?? 'openfilm'} />;
@@ -2376,6 +2384,10 @@ export function QuickSearch({ anchor, results, projectId, onSeeAll, onClose, onl
     { key: 'films', title: t('communityHome.films'), rows: films.map(e => ({ key: e.id, shape: 'wide' as const,
       title: wordIn(e.words, 'title', lang, e.title), by: by(e.owner),
       picture: e.poster ? <img src={e.poster} alt="" draggable={false} /> : <Clapperboard size={18} strokeWidth={1.6} />, onOpen: () => openExample(e.id) })) },
+    { key: 'posts', title: t('articles.title'), rows: posts.map(a => ({ key: articleEntry(a), shape: 'wide' as const,
+      title: articleTitle(a, lang), by: by(a.owner),
+      picture: hasPicture(a) ? <img src={tutorialsApi.cover(a)} alt="" draggable={false} /> : <BookOpenText size={18} strokeWidth={1.6} />,
+      onOpen: () => openTutorial(a.owner, a.name) })) },
     { key: 'plugins', title: t('assetDrawer.tab_plugins'), rows: [
       ...plugins.map(p => ({ key: p.id, shape: 'square' as const, title: pluginWords(p).title, by: by(),
         picture: <WorkbenchMark plugin={p} size={32} />, onOpen: () => showPluginsPage(`${PLUGIN_PAGE}${p.id}`) })),

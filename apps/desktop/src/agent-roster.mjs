@@ -462,6 +462,10 @@ export function createRoster(deps) {
       if (!isAgentId(id)) return { ok: false, error: `No agent ${id}` };
       delete live.errors[id];
       const wasDisconnected = choices.disconnected.includes(id);
+      // "Done" after an external switch reconnects a ready agent. Its status and login method can be unchanged.
+      if (isOwn(id) && stateOf(id).status === 'ready') {
+        configurationRevision.set(id, (configurationRevision.get(id) ?? 0) + 1);
+      }
       /* connecting one is choosing it: it is shown in the chat (and among the person's agents in Settings) */
       save({ ...choices, shown: { ...choices.shown, [id]: true }, disconnected: choices.disconnected.filter((a) => a !== id) });
       if (id === 'openfilm') return deps.openfilm?.connect() ?? { ok: false, error: 'The OpenFilm agent is unavailable.' };

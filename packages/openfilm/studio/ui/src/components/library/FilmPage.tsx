@@ -16,6 +16,7 @@
 import * as React from 'react';
 import { ArrowLeft, Bookmark, ChevronDown, ChevronUp, Clapperboard, CopyPlus, Ellipsis, Flag, Heart, LayoutGrid, Loader2, MessageCircleQuestion, MessageSquareText, Scissors, Workflow, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useFilmPlays } from '@/lib/community-views';
@@ -35,7 +36,7 @@ import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { FilePreview, previewTag, previewerOf } from '../surfaces';
 import { Toast, useToast } from '../Toast';
 import { ArticleBody, parseDoc } from './Article';
-import { SaidIn, ago, useSocialSaid } from './CommunitySocial';
+import { SaidIn, useSocialSaid } from './CommunitySocial';
 import { CommentsSection } from './WorkComments';
 import { MakerMark } from './CommunityHome';
 import { FilmRow } from './FilmCard';
@@ -282,7 +283,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const length = lengthOf(film.duration);
   /* its 说明 in the person's language when it was written in it too, else its own; the person may read either */
   const [readmeIn, setReadmeIn] = React.useState<string | null>(language);
-  const { readme, reading, more: readmeMore } = useFilmReadme(film.id, film.title, pending ? pending.readme : undefined, readmeIn, film.readme);
+  const { readme, reading, more: readmeMore } = useFilmReadme(film.id, film.title, film.videoOnly ? null : pending?.readme, readmeIn, film.readme);
 
   /* what plugins kept of it beside its pages (a board it was made on), each drawn by the plugin whose workbench opens that file */
   const plugins = usePlugins();
@@ -290,9 +291,10 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   React.useEffect(() => {
     let live = true;
     setKept(undefined);
+    if (film.videoOnly) return undefined;
     sourcesApi.exampleKept(film.id).then((list) => { if (live) setKept(list); }, () => { if (live) setKept([]); });
     return () => { live = false; };
-  }, [film.id]);
+  }, [film.id, film.videoOnly]);
   const views = React.useMemo(() => (kept ?? []).flatMap((k) => {
     const element = previewerOf(plugins, k.path);
     const plugin = plugins.find((p) => p.id === k.plugin);
@@ -428,7 +430,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     ...(reportable ? [{ id: 'rule-more', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={16} aria-hidden />, onSelect: () => setReporting(true) }] : []),
   ] : [];
   const hasMore = Boolean((own && entry) || (onUseKept && views.length) || reportable);
-  const canAsk = Boolean(onReference || onExplain);
+  const canAsk = !film.videoOnly && Boolean(onReference || onExplain);
 
   const switcher = views.length ? (
     <div className={styles.views} role="tablist" aria-label={t('film.views')}>
@@ -442,7 +444,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   ) : (
     <>
       <p>{t('film.noVideo')}</p>
-      <button type="button" onClick={remix}><CopyPlus size={14} aria-hidden />{t('film.remix')}</button>
+      {!film.videoOnly ? <button type="button" onClick={remix}><CopyPlus size={14} aria-hidden />{t('film.remix')}</button> : null}
     </>
   );
   const avatar = (size: number) => <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />;
@@ -452,16 +454,16 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
       <Heart size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{counts?.likes ? compactCount(counts.likes, language) : null}
     </button>
   );
-  /* its first line: how many times it was played, how long ago it was listed, how many made it their own; then what it
+  /* its first line: how many times it was played, when it was published, how many made it their own; then what it
      is, how long, what is spoken, its licence */
   const played = counts?.views ?? 0;
   const headline = [
     played ? t('film.viewCount').replace('{n}', compactCount(played, language)) : null,
-    film.at ? ago(film.at, language) : null,
-    counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
+    publicationDay(film.at, language),
+    !film.videoOnly && counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
   ].filter(Boolean);
   const spoken = film.spoken === 'none' ? t('film.noDialogue') : spokenName(film.spoken, language);
-  const facts = [kind, length, spoken ? (film.spoken === 'none' ? spoken : t('film.spoken').replace('{language}', spoken)) : null, 'CC BY 4.0'].filter(Boolean);
+  const facts = [film.videoOnly ? t('film.videoOnly') : null, kind, length, spoken ? (film.spoken === 'none' ? spoken : t('film.spoken').replace('{language}', spoken)) : null, 'CC BY 4.0'].filter(Boolean);
 
   return (
     <div ref={scroller} className={styles.page} data-community-scroll="" data-film-page={film.id} data-community-example-page={film.id}>
@@ -470,7 +472,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           {poster ? <img className={styles.barPicture} src={poster} alt="" /> : null}
           <span className={styles.barWords}><b>{title}</b><span>{shownName}</span></span>
           <span className={styles.barActs}>
-            <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
+            {!film.videoOnly ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
             {entry ? likeButton(true) : null}
           </span>
         </div>
@@ -507,7 +509,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
             {owner ? <FollowButton name={owner} say={toast.show} /> : null}
             <div ref={actions} className={styles.acts} data-film-actions="">
-              <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button>
+              {!film.videoOnly ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
               {canAsk ? (
                 <button type="button" className={styles.pill} onClick={(e) => openMenu('ask', e)} aria-haspopup="menu" aria-expanded={menu?.kind === 'ask'} data-film-ask="">
                   <MessageSquareText size={16} aria-hidden />{t('film.askAi')}<ChevronDown size={14} aria-hidden />
