@@ -932,24 +932,14 @@ const ROLL_NUDGE = 0.03;  // how much faster or slower a nudged video plays
 const CUE_AHEAD = 1.5;    // s: how long before its clip starts a video is sought, ready
 const START_LAG = 0.08;   // s: how long play() takes to get a video going
 const CUT_GUARD = 0.1;    // real s: time for the last few preview draws before continuous playback could cross an out point
-// Keep a moving native video surface until the last two display intervals.
-// A seek flushes the hardware decoder. Avoid repeated flushes over the last
-// 100 ms, but retain the full margin after a stall or on a slow display.
-function trimGuard(c) {
-  const elapsed = (watchedAt - c.rollingAt) / 1000;
-  c.rollingAt = watchedAt;
-  if (!(elapsed > 0 && elapsed < CUT_GUARD) || c.el.paused || c.el.seeking ||
-      c.el.readyState < 2 || c.presented == null || !Number.isFinite(c.presented)) return CUT_GUARD;
-  return Math.min(CUT_GUARD, Math.max(1 / 30, 2 * elapsed));
-}
 function disarmTrim(c) {
   if (!c.trimTimer) return;
   clearTimeout(c.trimTimer);
   c.trimTimer=0;
 }
-// A batch of camera seeks in the last two refreshes flushes all six
-// decoders together. If the packet clock is known, let the player reach
-// the final in-range picture and pause inside that picture instead.
+// Keep the full guard even after fast draws. The next draw can arrive
+// after the cut. Only a known final packet lets us avoid a decoder flush
+// by scheduling a pause inside the last in-range picture.
 function finishRolling(c, edge, want, pace) {
   const v=c.el;
   if (v.paused || v.seeking || v.readyState<2 || pace<.5 || pace>1.5 ||
@@ -1016,7 +1006,7 @@ function playClip(c, t, play) {
   const want = sourceAt(c.span, Math.min(Math.max(0, play.now - c.at), length), c.row);
   const pace = v.paused ? speed * play.rate : Math.max(v.playbackRate, speed * play.rate);
   const edge = c.span.lastSeek ?? to;
-  const atTrim = (to < c.native || c.span.lastSeek != null) && Math.max(v.currentTime, want) + trimGuard(c) * pace >= edge;
+  const atTrim = (to < c.native || c.span.lastSeek != null) && Math.max(v.currentTime, want) + CUT_GUARD * pace >= edge;
   if (atTrim && !c.row.reverse && finishRolling(c,edge,want,pace)) return;
   disarmTrim(c);
   if (c.row.reverse || atTrim) {
@@ -1214,7 +1204,6 @@ function stopRolling() {
   for (const c of videoClips) {
     if (!c.awake) continue;
     disarmTrim(c);
-    c.rollingAt = undefined;
     if (!c.el.paused) c.el.pause();
     c.steer = 0; c.off = 0;
   }
@@ -1650,7 +1639,7 @@ function rest(c) {
   if (!v.paused) v.pause();
   v.preload = 'none';
   if (v.hasAttribute('src')) { v.removeAttribute('src'); v.load(); }
-  c.lastWant = c.cued = c.presented = c.rollingAt = undefined;
+  c.lastWant = c.cued = c.presented = undefined;
   c.held = false;
 }
 
