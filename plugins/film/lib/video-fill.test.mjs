@@ -91,3 +91,112 @@ test('a fill is drawn under its clip, in its bars alone, and goes when it is tak
   await page.evaluate(() => { window.__filmEditor.stage.look('tall', 'object-fit: contain'); });
   assert.equal(await page.evaluate(() => document.querySelector('canvas[data-film-fill]') == null), true, 'no fill left');
 });
+
+test('a clip in a smaller or aspect-matched box fills the whole stage behind it (#720)', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-video-fill-stage-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x00c000:s=128x72', '-frames:v', '1', join(dir, 'wide.png')]);
+  /* 16:9 still inside an aspect-matched 180 × 102 box centered on a 9:16 (180 × 320) stage */
+  writeFileSync(join(dir, 'film.html'), filmHtml({
+    stage: { w: 180, h: 320 },
+    tracks: [{
+      clips: [{
+        id: 'wide',
+        src: 'wide.png',
+        at: 0,
+        time: [0, 1],
+        box: { x: 0, y: 109, w: 180, h: 102 },
+        style: 'object-fit: contain; --of-fill: blur',
+      }],
+    }],
+  }));
+  const site = await serve(dir);
+  const browser = await chromium.launch({ headless: true });
+  t.after(async () => {
+    await browser.close();
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const page = await browser.newPage();
+  await page.goto(`${site.url}/film.html`);
+  await page.waitForFunction(() => window.film?.ready);
+  await page.evaluate(() => window.film.frame(0.5));
+  const seen = await page.evaluate(() => {
+    const canvas = /** @type {HTMLCanvasElement | null} */ (document.querySelector('canvas[data-film-fill="wide"]'));
+    if (!canvas) return null;
+    const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    const alpha = (/** @type {number} */ x, /** @type {number} */ y) => g.getImageData(x, y, 1, 1).data[3];
+    return {
+      width: canvas.style.width,
+      height: canvas.style.height,
+      before: canvas.nextElementSibling?.matches('img') ?? false,
+      visible: getComputedStyle(canvas).visibility,
+      topBar: alpha(Math.floor(canvas.width / 2), 2),
+      bottomBar: alpha(Math.floor(canvas.width / 2), canvas.height - 2),
+      middle: alpha(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2)),
+    };
+  });
+  assert.ok(seen, 'a stage-filling blur canvas is drawn even when the clip box matches the picture aspect ratio');
+  assert.equal(seen.width, '180px');
+  assert.equal(seen.height, '320px');
+  assert.equal(seen.before, true, 'drawn under the clip');
+  assert.equal(seen.visible, 'visible');
+  assert.equal(seen.topBar, 255, 'top stage bar is filled');
+  assert.equal(seen.bottomBar, 255, 'bottom stage bar is filled');
+  assert.equal(seen.middle, 0, 'the clip\'s own area is left clear');
+
+  /* switching away from blur (e.g. to fill/stretch) removes the blur canvas on still frames too */
+  await page.evaluate(() => {
+    const img = document.querySelector('img');
+    img?.style.setProperty('object-fit', 'fill');
+    img?.style.removeProperty('--of-fill');
+    return window.film.frame(0.5);
+  });
+  assert.equal(await page.evaluate(() => document.querySelector('canvas[data-film-fill="wide"]') == null), true, 'blur canvas cleared when switched to fill');
+
+  /* export also renders the stage-filling blur in the top and bottom bars */
+  const out = await render([dir], { fps: 25, workers: 1, hardware: false, compose: false, onProgress() {}, out: join(dir, 'cut.mp4') });
+  const px = (x, y) => {
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', out.out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    const at = (y * 180 + x) * 3;
+    return [raw[at], raw[at + 1], raw[at + 2]];
+  };
+  assert.ok(green(px(90, 20)), `top stage bar exported filled: ${px(90, 20)}`);
+  assert.ok(green(px(90, 160)), `clip center exported: ${px(90, 160)}`);
+  assert.ok(green(px(90, 300)), `bottom stage bar exported filled: ${px(90, 300)}`);
+});
+
+test('a shaped clip and its backdrop fade once, and a 3D turn exposes blur across the old box', { skip: !hasFfmpeg, timeout: 120_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-fill-composite-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x00c000:s=160x90', '-frames:v', '1', join(dir, 'wide.png')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x00c000:s=160x90:r=24:d=1', '-c:v', 'libx264', join(dir, 'wide.mp4')]);
+  const clips = ['border-radius: 12px', 'clip-path: inset(10%)', '--fx-ry: 60deg'].map((shape, at) => ({
+    id: 'clip' + at, at, src: at === 1 ? 'wide.mp4' : 'wide.png', time: [0, 1], box: { x: 80, y: 45, w: 160, h: 90 },
+    style: 'object-fit: contain; --of-fill: blur; ' + (at === 1 ? '' : 'opacity: 0.5; ') + shape,
+    ...(at === 1 ? { overrides: [{ fade: [1, 0] }] } : {}),
+  }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const site = await serve(dir);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(site.url + '/film.html');
+    await page.evaluate(() => window.film.ready);
+    for (const at of [0.5, 1.25, 1.5, 2.5, 0.5]) {
+      await page.evaluate(t => window.film.frame(t), at);
+      const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: await page.screenshot() });
+      for (const x of [10, 95, 160]) {
+        const g = raw[(90 * 320 + x) * 3 + 1];
+        assert.ok(Math.abs(g - (at === 1.25 ? 48 : 96)) < 6, `preview at ${at}, x=${x}, green=${g}`);
+      }
+    }
+    await page.evaluate(() => window.__filmEditor.stage.look('clip0', 'opacity: 0.5'));
+    assert.equal(await page.locator('canvas[data-film-fill="clip0"]').count(), 0);
+    assert.equal(await page.locator('section > img').count(), 1);
+  } finally { await browser.close(); await site.close(); }
+  const { out } = await render([dir], { fps: 24, workers: 1, hardware: false, compose: true, onProgress() {}, out: join(dir, 'out.mp4') });
+  for (const at of [0.5, 1.5, 2.5]) for (const x of [10, 95, 160]) {
+    const g = pixel(out, at, x, 90)[1];
+    assert.ok(Math.abs(g - 96) < 8, `export at ${at}, x=${x}, green=${g}`);
+  }
+});

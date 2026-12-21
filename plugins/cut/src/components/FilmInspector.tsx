@@ -2489,6 +2489,9 @@ function MultiClipPanel({
       {onEdit && blocks.every((b) => b.clipId && b.loc && parseFilmDocLoc(b.loc) != null) ? <FadeSection t={t} blocks={blocks} fades={fades} commit={commit} /> : null}
       {look ? (
         <>
+          {blocks.every((b) => b.kind === 'video') ? (
+            <CropSection look={look} t={t} fit blurFill framing />
+          ) : null}
           <AppearanceSection look={look} t={t} radius />
           <StrokeSection look={look} t={t} />
           <EffectsSection look={look} t={t} />
