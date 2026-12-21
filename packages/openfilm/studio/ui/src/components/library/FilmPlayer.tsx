@@ -62,7 +62,7 @@ type HlsLike = import('hls.js').default;
 
 /* a key pressed where words are typed, or on a button or link, is theirs */
 const theirs = (target: EventTarget | null) => target instanceof HTMLElement
-  && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(target.tagName) || Boolean(target.closest('[role="menu"],[role="dialog"]')));
+  && (target.isContentEditable || Boolean(target.closest('input,textarea,select,button,a,[role="button"],[role="textbox"],[role="menu"]')));
 
 /** The film's stretches on the bar: its chapters from start to end, or the whole of it as one. */
 function stretchesOf(chapters: readonly FilmChapter[], duration: number): FilmChapter[] {
@@ -277,15 +277,18 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
   React.useEffect(() => {
     if (!src) return undefined;
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !root.current?.getClientRects().length) return;
-      if (theirs(e.target) && !root.current.contains(e.target as Node)) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
+      const player = root.current;
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || menu || !player?.getClientRects().length) return;
+      if (player.closest('[inert],[aria-hidden="true"]') || theirs(e.target)) return;
+      // The Community itself can be a dialog. Only a different window above the player owns the keys.
+      if ([...document.querySelectorAll('[aria-modal="true"],[role="dialog"],[data-popover-panel]')]
+        .some(d => !d.contains(player) && d.getClientRects().length)) return;
       const v = video.current;
       if (!v) return;
       const end = Number.isFinite(v.duration) ? v.duration : length;
       const by = (s: number) => seek(v.currentTime + s);
       const k = e.key;
-      if (k === ' ' || k === 'k' || k === 'K') toggle();
+      if (k === ' ' || k === 'k' || k === 'K') { if (!e.repeat) toggle(); }
       else if (k === 'ArrowLeft') by(-5);
       else if (k === 'ArrowRight') by(5);
       else if (k === 'j' || k === 'J') by(-10);
@@ -297,10 +300,12 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
       else if (k === 'End' && end) seek(end);
       else return;
       e.preventDefault();
+      e.stopPropagation();
       poke();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    // A click on the picture can leave focus on body. Handle playback before the timeline underneath.
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
   });
 
   /* the bar: where the pointer is, as a moment */

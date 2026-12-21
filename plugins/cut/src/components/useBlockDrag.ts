@@ -17,7 +17,7 @@
  */
 import * as React from 'react';
 
-import { applyDrag, dragCompanions, dragLifted, textTrimCompanions, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
+import { applyDrag, dragCompanions, dragLifted, textTrimCompanions, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, MOVE_SNAP_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
 import { type Op } from '@openfilm/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
@@ -521,7 +521,7 @@ export function useBlockDrag(opts: {
        */
       const destLane = drop.action === 'move' ? singleLanes.find((l) => l.docIndex === drop.trackIndex) : singleLanes[homeLaneIndex];
       const flush = !beforeStart && !grouped && snapping && drop.action !== 'insert'
-        ? flushShiftMs({ startMs: out.startMs, endMs: out.endMs }, destLane?.occupied ?? [], SNAP_THRESHOLD_PX / pxPerMs)
+        ? flushShiftMs({ startMs: out.startMs, endMs: out.endMs }, destLane?.occupied ?? [], MOVE_SNAP_PX / pxPerMs)
         : null;
       /* a copy (⌥ at the press, often still held) is always put down: ⌥ inserts only a move */
       const editMode: MoveMode = insertAtMs != null ? 'insert' : copy || explicit ? 'place' : moveEditMode(altNow);

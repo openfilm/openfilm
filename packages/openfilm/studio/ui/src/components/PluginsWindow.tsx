@@ -19,7 +19,7 @@ import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { useSidePageHost } from '@/lib/side-page';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, openPlugins, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
+import { closePlugins, EXAMPLE_PAGE, openPlugins, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
 import { CATEGORIES } from '@/lib/plugin-profile';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
@@ -213,7 +213,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
       </LargeDialog>, host);
   }
   const community = (
-    <LargeDialog label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins} focusFirst={search}
+    <LargeDialog label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
+      {...(page?.startsWith(EXAMPLE_PAGE) ? {} : { focusFirst: search })}
       onEscape={() => { if (!page) return false; showPluginsPage(null); return true; }}
       side={(
         <>

@@ -24,6 +24,8 @@ export function dragLifted(mode: DragMode, dx: number, dy: number): boolean {
 
 /** Snap reach, in screen pixels (converted to ms with the current zoom). */
 export const SNAP_THRESHOLD_PX = 8;
+/** Moving or dropping a whole clip has more reach than trimming an edge or aiming the playhead. */
+export const MOVE_SNAP_PX = 12;
 
 /** The shortest a clip can be. A zero-length clip cannot be seen, and usually means a negative number got written. */
 export const MIN_BLOCK_MS = 100;
@@ -39,9 +41,10 @@ export function snapMs(
   ms: number,
   targets: readonly SnapTarget[],
   pxPerMs: number,
+  reachPx = SNAP_THRESHOLD_PX,
 ): { ms: number; target: SnapTarget | null } {
   if (!(pxPerMs > 0)) return { ms, target: null };
-  const withinMs = SNAP_THRESHOLD_PX / pxPerMs;
+  const withinMs = reachPx / pxPerMs;
   let best: SnapTarget | null = null;
   let bestDist = Infinity;
   for (const t of targets) {
@@ -227,8 +230,8 @@ export function applyDrag(
   if (mode === 'move') {
     const rawStart = block.startMs + deltaMs;
     const rawEnd = block.endMs + deltaMs;
-    const head = snapMs(rawStart, targets, pxPerMs);
-    const tail = snapMs(rawEnd, targets, pxPerMs);
+    const head = snapMs(rawStart, targets, pxPerMs, MOVE_SNAP_PX);
+    const tail = snapMs(rawEnd, targets, pxPerMs, MOVE_SNAP_PX);
     const headDist = head.target ? Math.abs(rawStart - head.ms) : Infinity;
     const tailDist = tail.target ? Math.abs(rawEnd - tail.ms) : Infinity;
     let shift = snapToFrame(rawStart) - block.startMs;
