@@ -603,7 +603,7 @@ export async function waveform(root, rel, stream = 1, { soon = false, chunk = nu
       const trim = chunk == null ? [] : ['-ss', start ? '1' : '0', '-t', String(WAVE_CHUNK_SECONDS)];
       // Match playback's source clock, including silence before a delayed audio track.
       // With input seeking FFmpeg already rebases timestamps to the start of the lead-in.
-      const align = audioDirection({ from: 0, to: null, reverse: false });
+      const align = audioDirection({ from: 0, reverse: false });
       const wave = await streamedPeaks(['-v', 'error', '-nostdin', ...seek, '-i', abs, ...trim, '-map', `0:a:${index}`, '-vn', '-af', align, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
         soon ? SOON_SLOTS : SLOTS, soon, chunk == null ? PEAKS_PER_SECOND : DETAIL_PEAKS_PER_SECOND);
       return Buffer.from(JSON.stringify(chunk == null ? { ...wave, chunkSeconds: WAVE_CHUNK_SECONDS } : wave));
