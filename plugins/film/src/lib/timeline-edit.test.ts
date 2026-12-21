@@ -29,6 +29,7 @@ import {
   planSpeed,
   slowestSpeed,
   planUnlink,
+  ridesOf,
   ridesOn,
   soundTrackFor,
   sourceLeftMs,
@@ -343,7 +344,7 @@ test('a move in overwrite mode lands where it was let go and cuts what is under 
   const m = model([['a', 0, 2]], [['x', 0, 5]]);
   const plan = planMove(m, { ids: ['a'], deltaMs: 1000, pointerMs: 2000, to: new Map([['a', 1]]), mode: 'overwrite' })!;
   const out = after(m, plan);
-  assert.deepEqual(out, [[['a', 1, 3], ['x', 0, 1], ['x-b', 3, 5]]].map((t) => t.sort((p, q) => p[1] - q[1])));
+  assert.deepEqual(out, [[['x', 0, 1], ['a', 1, 3], ['x-b', 3, 5]]]);
   apart(out);
 });
 
@@ -643,6 +644,57 @@ test('the main track is the lowest picture track; what rides on it starts over o
   assert.ok(ridesOn(main, { startMs: 5000, endMs: 7000 }), 'a title over b');
   assert.ok(!ridesOn(main, { startMs: 0, endMs: 12_000 }), 'a music bed under several shots stays put');
   assert.equal(hostOf(main, { startMs: 12_500 }), null, 'past the end of the main track nothing rides');
+});
+
+test('batched linkage matches the single-clip rule at cuts, overlaps and gaps, including unsorted tracks', () => {
+  const m = model([], [['long', 0, 4], ['over', 1, 2], ['next', 4, 5], ['last', 6, 8]]);
+  const overlay = m[0]!;
+  const main = m[1]!;
+  for (const start of [0, 500, 998.9, 999, 1000, 2001, 3998.9, 3999, 4000, 5000, 5999, 6001]) {
+    for (const length of [500, 1001, 1001.5, 3000]) {
+      overlay.clips.push({ ...clip([String(overlay.clips.length), 0, 1]), startMs: start, endMs: start + length });
+    }
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const expected = overlay.clips.filter((c) => ridesOn(main, c)).map((c) => {
+      const host = hostOf(main, c)!;
+      return [c.id, { host: host.id, at: c.startMs - host.startMs }];
+    });
+    assert.deepEqual([...ridesOf(m, main.index)], expected);
+    main.clips.reverse();
+  }
+});
+
+test('a linked group follows its longest clip unless locked or partly in hand', () => {
+  const m = model(
+    [['head', 0, 1, { link: 'pair' }], ['part', 4, 5, { link: 'pair' }]],
+    [['lead', 2, 4, { link: 'pair' }]],
+    [['a', 0, 2], ['b', 2, 4], ['c', 4, 6]],
+  );
+  assert.deepEqual([...ridesOf(m, 2)], [
+    ['head', { host: 'b', at: 0, lead: 'lead' }],
+    ['part', { host: 'b', at: 0, lead: 'lead' }],
+    ['lead', { host: 'b', at: 0 }],
+  ]);
+  assert.deepEqual([...ridesOf(m, 2, new Set(['lead']))], [
+    ['head', { host: 'a', at: 0 }],
+    ['part', { host: 'c', at: 0 }],
+  ]);
+  m[1]!.locked = true;
+  assert.equal(ridesOf(m, 2).size, 0);
+});
+
+test('a stationary overlay displaces an earlier rider, keeping other riders on the original track', () => {
+  const m = model(
+    [['early', 0.2, 0.5], ['title', 2.5, 3.9], ['bed', 4, 9]],
+    [['a', 0, 2], ['b', 2, 4], ['c', 4, 6], ['d', 6, 8], ['e', 8, 10]],
+  );
+  const plan = planRippleTrim(m, ['a'], 'end', 1200, ON);
+  assert.deepEqual(after(m, plan), [
+    [['title', 3.7, 5.1]],
+    [['early', 0.2, 0.5], ['bed', 4, 9]],
+    [['a', 0, 3.2], ['b', 3.2, 5.2], ['c', 5.2, 7.2], ['d', 7.2, 9.2], ['e', 9.2, 11.2]],
+  ]);
 });
 
 test('with the magnet a delete on the main track closes up; with linkage the pictures riding on it go too, a sound stays', () => {
