@@ -43,10 +43,7 @@ Object.assign(document.body.style, { width: stage.w + 'px', height: stage.h + 'p
 const CLIP_TAGS = new Set(['iframe', 'video', 'img', 'audio']);
 /* the film as it is exported, in SDR: a screen that shows HDR (a Mac's XDR display, Windows with HDR on) would show an
    iPhone's HDR footage and photos brighter than everything beside them, as no export of the film is */
-document.head.append(Object.assign(document.createElement('style'), { textContent: `
-  video, img { dynamic-range-limit: standard; }
-  [data-film-fill-group] > * { --film-fill-opacity: 1; opacity: 1 !important; mix-blend-mode: normal !important; }
-` }));
+document.head.append(Object.assign(document.createElement('style'), { textContent: 'video, img { dynamic-range-limit: standard; }' }));
 const sections = [...document.body.children].filter((el) => el.localName === 'section');
 const elements = sections.map((s) => { s.style.display = 'contents'; return [...s.children].filter((el) => CLIP_TAGS.has(el.localName)); });
 /* the file written again while this page loaded (an editor's edit lands in a few writes): the page as it came and the
