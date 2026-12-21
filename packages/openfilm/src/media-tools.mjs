@@ -179,7 +179,7 @@ export const soundIndex = (stream) => (stream > 1 ? stream - 1 : 0);
 
 const audioStreams = new Map();
 const audioProbeLimit = process.platform === 'win32' ? { timeout: 20_000, killSignal: 'SIGKILL' } : {};
-const macAacContainer = (file) => process.platform === 'darwin' && /\.(?:mov|mp4|m4a|m4v)$/i.test(file);
+const aacContainer = (file) => /\.(?:mov|mp4|m4a|m4v)$/i.test(file);
 const audioTrack = (file, stream) => file + "\0" + soundIndex(stream);
 function audioVersion(file, stream, facts) {
   if (facts === undefined) {
@@ -192,14 +192,34 @@ function audioVersion(file, stream, facts) {
 
 function channelArgs(file, stream) {
   const select = ['-v', 'error', '-select_streams', `a:${soundIndex(stream)}`];
-  if (!macAacContainer(file)) return [...select, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file];
-  // The first two packets also distinguish the native decoder's skipped AAC priming packet from an authored audio delay.
-  return [...select, '-read_intervals', '%+#2', '-show_packets', '-show_frames', '-show_entries',
-    'stream=channels,codec_name,sample_rate,time_base,start_time:packet=pts_time,duration_time:packet_side_data=side_data_type:frame=pts_time,nb_samples', '-of', 'json', file];
+  if (!aacContainer(file)) return [...select, '-show_entries', 'stream=channels', '-of', 'csv=p=0', file];
+  // Keep the sample bounded. The first two packets also identify a skipped priming packet on macOS.
+  return [...select, '-read_intervals', '%+#24', '-show_packets', '-show_frames', '-show_entries',
+    'stream=channels,codec_name,sample_rate,time_base,start_time:packet=pts_time,duration_time:packet_side_data=side_data_type:frame=pts,pts_time,nb_samples', '-of', 'json', file];
+}
+
+// Some screen recorders round AAC timestamps to 10 ms despite advertising a sample clock.
+// Require a sustained 20/30 ms cadence with bounded error against decoded samples. A single
+// missing packet or a small edit on an otherwise accurate clock must not turn this on.
+function roundedAacClock(stream, rows, rate) {
+  if (stream?.codec_name !== 'aac' || ![44100, 48000].includes(rate) || stream.time_base !== `1/${rate}`) return false;
+  const tick = rate / 100;
+  let first, previous, steps = 0;
+  for (const frame of rows) {
+    if (frame.type !== 'frame') continue;
+    const pts = frame.pts;
+    if (!Number.isInteger(pts) || frame.nb_samples !== 1024) { previous = undefined; continue; }
+    const delta = pts - previous;
+    if ((delta === 2 * tick || delta === 3 * tick) && Math.abs(pts - first - (steps + 1) * 1024) < tick) {
+      if (++steps >= 8) return true;
+    } else { first = pts; steps = 0; }
+    previous = pts;
+  }
+  return false;
 }
 
 function readChannels(file, out) {
-  if (!macAacContainer(file)) return { channels: out ? Number.parseInt(out, 10) || 2 : 0, lead: 0 };
+  if (!aacContainer(file)) return { channels: out ? Number.parseInt(out, 10) || 2 : 0, lead: 0 };
   const data = JSON.parse(out);
   const stream = data.streams?.[0];
   const rows = data.packets_and_frames ?? [];
@@ -208,12 +228,12 @@ function readChannels(file, out) {
   const decoded = rows[2];
   const duration = Number(first?.duration_time);
   const rate = Number(stream?.sample_rate);
-  const skipped = stream?.codec_name === 'aac' && Number(stream.start_time) === 0 && first?.type === 'packet'
+  const skipped = process.platform === 'darwin' && stream?.codec_name === 'aac' && Number(stream.start_time) === 0 && first?.type === 'packet'
     && Number(first.pts_time) === 0 && !first.side_data_list?.length && next?.type === 'packet' && decoded?.type === 'frame'
     && Number(decoded.pts_time) === Number(next.pts_time) && Number(decoded.nb_samples) === 1024
     && Math.abs(Number(decoded.pts_time) * rate - 1024) < 0.5 && Math.abs(duration * rate - 1024) < 0.5;
-  const sampleClock = !skipped && stream?.codec_name === 'aac' && rate === 48000 && stream.time_base === '1/48000';
-  return { channels: Number(stream?.channels) || 0, lead: skipped ? 1024 / rate : 0, sampleClock };
+  const sampleClock = process.platform === 'darwin' && !skipped && stream?.codec_name === 'aac' && rate === 48000 && stream.time_base === '1/48000';
+  return { channels: Number(stream?.channels) || 0, lead: skipped ? 1024 / rate : 0, sampleClock, rounded: roundedAacClock(stream, rows, rate) };
 }
 
 /** How many channels the selected sound has. Keep the decoder clock with the same versioned probe. */
@@ -254,12 +274,18 @@ async function windowsAudioFacts(file, signal) {
  * @param {(string | { file: string, stream?: number })[]} files @param {AbortSignal} [signal]
  */
 export async function knowAudioChannels(files, signal) {
+  await probeAudioChannels(files, signal);
+}
+
+async function probeAudioChannels(files, signal) {
+  const tracks = new Map();
   const unique = [...new Map(files.map((f) => (typeof f === 'string' ? { file: f, stream: 1 } : { file: f.file, stream: f.stream ?? 1 }))
     .map((f) => [audioTrack(f.file, f.stream), f])).values()];
   const probe = async ({ file, stream, facts }) => {
     signal?.throwIfAborted();
     const key = audioVersion(file, stream, facts);
-    if (audioStreams.has(key)) return;
+    const track = audioTrack(file, stream);
+    if (audioStreams.has(key)) { tracks.set(track, audioStreams.get(key)); return; }
     const said = await new Promise((done, fail) => execFile('ffprobe', channelArgs(file, stream),
       { signal, windowsHide: true, ...audioProbeLimit }, (error, out) => {
         // A timed out network read must not be repeated synchronously by audioChannels.
@@ -267,7 +293,11 @@ export async function knowAudioChannels(files, signal) {
         else done(error ? null : out.trim());
       }));
     if (said != null) {
-      try { audioStreams.set(key, readChannels(file, said)); } catch { /* retried by audioChannels */ }
+      try {
+        const info = readChannels(file, said);
+        audioStreams.set(key, info);
+        tracks.set(track, info);
+      } catch { /* retried by audioChannels */ }
     }
   };
   if (process.platform === 'win32') {
@@ -284,20 +314,20 @@ export async function knowAudioChannels(files, signal) {
     }, probe);
   } else for (let i = 0; i < unique.length; i += 4) await Promise.all(unique.slice(i, i + 4).map(probe));
   signal?.throwIfAborted();
+  return tracks;
 }
 
-/** Some AAC decoders discard a priming packet even though its MP4 timestamp starts at zero.
- * Check the decoder's own skip annotation before shifting a source cut. Ordinary packet loss stays on its original clock. */
-async function macSourceLeads(clips, signal) {
+/** Get the clock once per track. For a possible macOS AAC priming packet at zero,
+ * confirm the decoder's skip annotation before shifting the source cut. */
+async function sourceClocks(clips, signal) {
   const tracks = new Map();
   for (const clip of clips) {
-    if (macAacContainer(clip.file)) tracks.set(audioTrack(clip.file, clip.stream), clip);
+    if (aacContainer(clip.file)) tracks.set(audioTrack(clip.file, clip.stream), clip);
   }
-  const leads = new Map();
-  if (!tracks.size) return leads;
-  await knowAudioChannels([...tracks.values()], signal);
+  if (!tracks.size) return new Map();
+  const clocks = await probeAudioChannels([...tracks.values()], signal);
   for (const [track, clip] of tracks) {
-    const info = audioStreams.get(audioVersion(clip.file, clip.stream));
+    const info = clocks.get(track);
     if (!info?.lead) continue;
     if (info.confirmed == null) {
       const text = await new Promise((done) => execFile('ffprobe', ['-v', 'error', '-flags2', '+skip_manual',
@@ -312,9 +342,8 @@ async function macSourceLeads(clips, signal) {
           && f.side_data_list?.some((item) => item.side_data_type === 'Skip samples') === true;
       } catch { continue; }
     }
-    if (info.confirmed) leads.set(track, info.lead);
   }
-  return leads;
+  return clocks;
 }
 
 /** Whether a file has its `stream`th sound (the first without one; a video clip may be silent). */
@@ -460,16 +489,17 @@ export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a',
   signal?.throwIfAborted();
   // Bound the samples areverse buffers to the part the export actually uses.
   const used = clips.filter((c) => !c.reverse || c.at < duration);
-  const leads = await macSourceLeads(used, signal);
+  const clocks = await sourceClocks(used, signal);
   const channels = new Map();
   const all = used.map((c) => {
     const from = c.reverse ? Math.max(c.from, c.to - (duration - c.at) * (c.speed ?? 1)) : c.from;
     const track = audioTrack(c.file, c.stream);
-    const lead = leads.get(track) || 0;
-    const count = c.channels ?? channels.get(track) ?? audioChannels(c.file, c.stream);
+    const clock = clocks.get(track);
+    const lead = clock?.confirmed ? clock.lead : 0;
+    const count = c.channels ?? clock?.channels ?? channels.get(track) ?? audioChannels(c.file, c.stream);
     if (process.platform === 'win32' && c.channels == null) channels.set(track, count);
     return { ...c, from: (from ?? 0) + lead, ...(c.to == null ? {} : { to: c.to + lead }),
-      channels: count };
+      channels: count, ...(clock?.rounded ? { roundedAac: true } : {}) };
   });
   const tempoDir = await prepareTempoTails(all, { signal, audioDirection, soundIndex, audioInput });
   try {
@@ -644,7 +674,7 @@ async function repeatedPeriod(clips, duration, signal) {
   if (clips.length < 8 || clips.length > 4096) return;
   const first = clips[0];
   const size = Math.round(first.to * RATE);
-  if (!macAacContainer(first.file) || !(size >= 1024 && size <= 16 * RATE)
+  if (!aacContainer(first.file) || !(size >= 1024 && size <= 16 * RATE)
       || size / RATE !== first.to || Math.round(duration * RATE) !== size * clips.length
       || (first.channels !== 1 && first.channels !== 2)) return;
   if (!clips.every((c, i) => c.file === first.file && soundIndex(c.stream) === soundIndex(first.stream)
@@ -713,13 +743,19 @@ async function mixPrepared(all, duration, file, codec, { limit, signal }) {
 /** @param {string} file */
 const rawMacDv = (file) => process.platform === 'darwin' && /\.dv$/i.test(file);
 
+// In sample units, PTS - N is the offset of the current continuous recording. Keep that
+// offset in register 0 while the clock only wobbles within one tick. Anchor again at a
+// real discontinuity, leaving audioDirection to preserve the gap. Correct *before* splitting
+// and trimming so multiple cuts of the same recording use the same samples at their edges.
+const alignRoundedAac = "asettb=1/sr,asetpts='N+if(eq(N,0)+gte(abs(PTS-N-ld(0)),SR/100),st(0,PTS-N),ld(0))',";
+
 function audioInput(c) {
   if (rawMacDv(c.file) && c.from > 0) {
     const start = Math.round(c.from * RATE);
     const stop = c.to == null ? '' : ':end_sample=' + Math.round(c.to * RATE);
     return { seek: [], trim: `aresample=${RATE},atrim=start_sample=${start}${stop},asetpts=N/SR/TB,` };
   }
-  return { seek: [...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to == null ? [] : ['-t', num(c.to - (c.from ?? 0))])], trim: '' };
+  return { seek: [...(c.from > 0 ? ['-ss', num(c.from)] : []), ...(c.to == null ? [] : ['-t', num(c.to - (c.from ?? 0))])], trim: c.roundedAac ? alignRoundedAac : '' };
 }
 
 /**
@@ -899,7 +935,7 @@ function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
   for (const at of uses.values()) {
     const n = inputIndex++;
     const first = clips[at[0]];
-    if (at.length === 1 && !first.reverse && (first.speed ?? 1) === 1 && macAacContainer(first.file)
+    if (process.platform === 'darwin' && at.length === 1 && !first.reverse && (first.speed ?? 1) === 1 && aacContainer(first.file)
         && audioStreams.get(audioVersion(first.file, first.stream))?.sampleClock) sampleClocks.add(at[0]);
     const path = first.file;
     /* its sound: `[n:a]` is the file's first, `[n:a:1]` its second */
@@ -923,7 +959,7 @@ function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
       inputs.push('-vn', '-i', path);
       const takes = tempoInputs(clips, at, repeats);
       const prefix = earliest > 0 ? `atrim=start=${num(earliest)},` : '';
-      const clock = rawMacDv(path) && at.some(i => clips[i].from > 0) ? `aresample=${RATE},` : '';
+      const clock = first.roundedAac ? alignRoundedAac : rawMacDv(path) && at.some(i => clips[i].from > 0) ? `aresample=${RATE},` : '';
       splits.push(`[${sound}]${clock}${prefix}${sparseAudio(clips, takes)}asplit=${takes.length}${takes.map((i) => `[s${i}]`).join('')}`);
       for (const i of takes) {
         const c = clips[i];

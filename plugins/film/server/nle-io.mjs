@@ -44,14 +44,22 @@ export async function draftCaches(version = draftEngineVersion, platform = proce
 /**
  * The plan gives each staged file a distinct name. Overlap consecutive copies on Windows, leaving room for
  * other I/O even with large footage. Finish all in-flight writes before another kind of job or stage cleanup.
- * @param {NleFile[]} files @param {AbortSignal} signal @param {(file: NleFile) => Promise<void>} write
+ * Serial conversions can report a fraction of the current file. Only a successful write earns the whole file.
+ * @param {NleFile[]} files @param {AbortSignal} signal @param {(file: NleFile, partial: (fraction: number) => void) => Promise<void>} write
  * @param {(completed: number) => void} progress @param {NodeJS.Platform} [platform]
  */
 export async function writeNleMedia(files, signal, write, progress, platform = process.platform) {
   let completed = 0;
   const run = async (/** @type {NleFile} */ file) => {
     if (signal.aborted) throw new Error('cancelled');
-    await write(file);
+    const start = completed;
+    let high = 0;
+    await write(file, (fraction) => {
+      if (signal.aborted || completed !== start || !Number.isFinite(fraction)) return;
+      // A hardware encode can be retried from zero. FFmpeg also reports its final timestamp before closing.
+      const next = Math.min(0.999, fraction);
+      if (next > high) { high = next; progress(start + high); }
+    });
     if (signal.aborted) throw new Error('cancelled');
     progress(++completed);
   };

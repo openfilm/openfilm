@@ -10,6 +10,24 @@ import { draftCaches, openWithStills, writeNleMedia } from './nle-io.mjs';
 
 const jobs = (...kinds) => kinds.map((kind, id) => ({ id, job: { kind } }));
 
+test('draft conversion advances within a file, ignoring duplicate times and retries until the write finishes (#730)', async () => {
+  const seen = [];
+  const controller = new AbortController();
+  await writeNleMedia(jobs('copy', 'copy', 'transcode', 'remux'), controller.signal, async ({ job }, partial) => {
+    if (job.kind === 'transcode') {
+      for (const fraction of [0, 0.25, 0.25, NaN, 0.1, 0.5, 1.02]) partial(fraction);
+      assert.ok(seen.at(-1) < 3, 'finishing the container still belongs to the current file');
+    } else if (job.kind === 'remux') partial(0.5);
+  }, n => seen.push(n), 'win32');
+  assert.deepEqual(seen, [1, 2, 2.25, 2.5, 2.999, 3, 3.5, 4]);
+  await assert.rejects(writeNleMedia(jobs('transcode'), controller.signal, async (_, partial) => {
+    partial(0.1);
+    controller.abort();
+    partial(0.4);
+  }, n => seen.push(n)), /cancelled/);
+  assert.equal(seen.at(-1), 0.1);
+});
+
 test('still facts overlap opening, at most four at a time, closing on cancellation and draining on error', async () => {
   for (const outcome of ['ok', 'cancel', 'open error', 'probe error']) {
     const controller = new AbortController();

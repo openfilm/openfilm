@@ -66,7 +66,10 @@ test('a 剪映 draft of a Matroska clip carries its H.264 and AAC as they are, a
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
     { clips: [{ id: 'cut', src: 'rec.mkv', at: 0, time: [1, 2] }] },
   ] }));
-  const exports = createExports({ drafts: () => null, onChange() {} });
+  const progress = [];
+  const exports = createExports({ drafts: () => null, onChange: j => {
+    if (j.phase === 'copying' && j.progress >= 0.9) progress.push(j.progress);
+  } });
   const job = exports.start({ id: 'p', name: 'Remux', path: root }, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
   let state;
   for (const deadline = Date.now() + 150_000; ; await new Promise((done) => setTimeout(done, 50))) {
@@ -75,6 +78,8 @@ test('a 剪映 draft of a Matroska clip carries its H.264 and AAC as they are, a
     assert.ok(Date.now() < deadline, 'export timed out');
   }
   assert.equal(state.status, 'done', state.error);
+  assert.ok(progress.some(n => n > 0.9 && n < 0.98), 'FFmpeg reports media time before the file is complete');
+  assert.ok(progress.every((n, i) => !i || n >= progress[i - 1]), 'the draft progress never goes backwards');
   const folder = dirname(state.out);
   const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
   const material = info.materials.videos.find((m) => m.path.endsWith('rec.mp4'));
