@@ -1,19 +1,14 @@
 // @ts-check
 /**
- * A clip whose bars are filled with its own picture blurred (`--of-fill: blur`, SPEC.md; #674, as CapCut's 背景模糊):
- * the clip is drawn contained in its box as ever, and a canvas just before it in its track, in the same box with the
- * same look (followVideo, filling the box), paints the same picture scaled to cover the box and blurred, in the bars
- * alone. The picture itself stays the clip's own (not under it twice, so a fade or a blend of the clip is one of the two
- * together), and an export draws it as the preview does: the faster ways of exporting leave a clip with an `--of-`
- * property to the page (compose.mjs, direct.mjs, metal-layers.mjs).
+ * Blur a copy under the clip across the stage. For a plain picture, cut its rectangle out of the
+ * backdrop. For a transformed or masked one, let the browser composite both as one layer so its
+ * actual silhouette, including soft edges, is respected at every point of a fade.
  */
-import { followVideo } from './video-effects.mjs';
-
 /** The canvas is drawn at this part of the stage: a picture blurred needs no more, and a 4K film stays light. */
 const SCALE = 0.25;
 /** How far the blur reaches, as a part of the filled surface's long side. */
 export const FILL_REACH = 0.05;
-const STAGE_FILL_INHERIT = ['opacity', 'mix-blend-mode', 'filter', 'z-index', 'backface-visibility'];
+const STAGE_FILL_INHERIT = ['opacity', 'mix-blend-mode', 'filter', 'z-index'];
 
 /** @type {WeakMap<object, HTMLCanvasElement>} each clip's canvas */
 const canvases = new WeakMap();
@@ -49,13 +44,8 @@ function along(at, room) {
  * @param {{ w: number, h: number }} pic @param {number} bw @param {number} bh @param {string} fit @param {string} position
  */
 export function fillBars(pic, bw, bh, fit, position) {
-  if (fit !== 'contain' && fit !== 'scale-down') return null;
-  let k = Math.min(bw / pic.w, bh / pic.h);
-  if (fit === 'scale-down') k = Math.min(1, k);
-  const w = pic.w * k, h = pic.h * k;
-  if (w >= bw - 0.5 && h >= bh - 0.5) return null;
-  const [px = '50%', py = '50%'] = position.trim().split(/\s+/);
-  return { x: along(px, bw - w), y: along(py, bh - h), w, h };
+  const box = pictureInBox(pic, bw, bh, fit, position);
+  return box.w >= bw - 0.5 && box.h >= bh - 0.5 ? null : box;
 }
 
 /**
@@ -76,7 +66,8 @@ function pictureInBox(pic, bw, bh, fit, position) {
  * @param {{ r?: number }} placed @param {CSSStyleDeclaration} css
  */
 function plainAlignedRect(placed, css) {
-  if (Math.abs(placed.r ?? 0) >= 0.01) return false;
+  // The camera applies --fx-z, --fx-rx and --fx-ry through transform, separately from CSS rotate.
+  if (placed.r || css.transform.startsWith('matrix3d(')) return false;
   if (css.translate !== 'none' || css.rotate !== 'none' || css.scale !== 'none') return false;
   if (css.clipPath !== 'none' || css.maskImage !== 'none') return false;
   const radius = parseFloat(css.borderTopLeftRadius) || parseFloat(css.borderTopRightRadius)
@@ -84,10 +75,67 @@ function plainAlignedRect(placed, css) {
   return !(radius > 0);
 }
 
+/** @typedef {{ el: HTMLElement, node?: HTMLElement, shown?: boolean }} Clip */
+/** @type {WeakMap<object, HTMLElement>} */
+const groups = new WeakMap();
+
+/** Read the authored (possibly animated) look before the group takes over compositing.
+ * @param {Clip} c */
+export function fillLook(c) {
+  const group = groups.get(c);
+  group?.removeAttribute('data-film-fill-group');
+  const css = getComputedStyle(c.el);
+  const look = { opacity: css.opacity, blend: css.mixBlendMode };
+  group?.setAttribute('data-film-fill-group', '');
+  return look;
+}
+
+/** Move the existing video without restarting playback. @param {HTMLElement} parent @param {Element} child @param {Element | null} before */
+function move(parent, child, before) {
+  if ('moveBefore' in parent && typeof parent.moveBefore === 'function' && child.isConnected && parent.isConnected) parent.moveBefore(child, before);
+  else parent.insertBefore(child, before);
+}
+
+/** @param {Clip} c @param {HTMLCanvasElement} canvas @param {boolean} plain */
+function composite(c, canvas, plain) {
+  let group = groups.get(c);
+  const { opacity, blend } = fillLook(c);
+  if (!group && (plain || (opacity === '1' && blend === 'normal'))) return;
+  if (!group) {
+    group = document.createElement('div');
+    group.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+    const surface = c.el.nextElementSibling;
+    canvas.before(group);
+    group.append(canvas);
+    move(group, c.el, null);
+    if (surface?.matches('canvas[data-film-vision],canvas[data-film-lut]')) move(group, surface, null);
+    groups.set(c, group);
+    c.node = group;
+    group.setAttribute('data-film-fill-group', '');
+  }
+  // The group spans the same viewport as the stage. Keep its camera when a clip turns in 3D.
+  group.style.perspective = getComputedStyle(document.body).perspective;
+  group.style.zIndex = canvas.style.zIndex;
+  group.style.opacity = opacity;
+  group.style.mixBlendMode = blend;
+}
+
+/** @param {object} c */
+function ungroup(c) {
+  const group = groups.get(c);
+  if (!group) return;
+  const parent = group.parentElement;
+  if (parent) while (group.firstElementChild) move(parent, group.firstElementChild, group);
+  const clip = /** @type {Clip} */ (c);
+  clip.node = clip.el;
+  group.remove();
+  groups.delete(c);
+}
+
 /**
  * Position the blurred stage-filling canvas right before `c.el`, covering the full stage (`sw` × `sh`) and inheriting
  * the clip's compositing look (opacity, blend mode, filter, z-index, visibility) without its box transform or crop.
- * @param {{ el: HTMLElement, shown?: boolean }} c @param {HTMLCanvasElement} canvas @param {number} sw @param {number} sh
+ * @param {Clip} c @param {HTMLCanvasElement} canvas @param {number} sw @param {number} sh
  */
 function placeStageFill(c, canvas, sw, sh) {
   const css = getComputedStyle(c.el);
@@ -112,7 +160,7 @@ function placeStageFill(c, canvas, sw, sh) {
  * fill covers the whole stage (`stage.w` × `stage.h`) so a clip in a smaller or aspect-matched box still fills the
  * stage behind it without manually stretching the clip box.
  * @param {{ el: HTMLVideoElement | HTMLImageElement, id: string, shown?: boolean, placed?: { x: number, y: number, w: number, h: number, r?: number } }} c
- * @param {{ w: number, h: number }} [stage]
+ * @param {{ w: number, h: number }} stage
  */
 export function drawFill(c, stage) {
   if (!fillsBlurred(c)) { clearFill(c); return; }
@@ -123,8 +171,7 @@ export function drawFill(c, stage) {
     el.addEventListener('load', () => { loading.delete(el); if (c.shown) drawFill(c, stage); }, { once: true });
   }
   const bw = el.offsetWidth, bh = el.offsetHeight;
-  const sw = stage && stage.w > 0 ? stage.w : bw;
-  const sh = stage && stage.h > 0 ? stage.h : bh;
+  const { w: sw, h: sh } = stage;
   if (!pic || sw <= 0 || sh <= 0 || bw <= 0 || bh <= 0) { hideFill(c); return; }
   const css = getComputedStyle(el);
   const placed = c.placed ?? { x: 0, y: 0, w: bw, h: bh, r: 0 };
@@ -134,7 +181,7 @@ export function drawFill(c, stage) {
   const coversStage = plain
     && picRect.x <= 0.5 && picRect.y <= 0.5
     && picRect.x + picRect.w >= sw - 0.5 && picRect.y + picRect.h >= sh - 0.5;
-  if (coversStage) { hideFill(c); return; }
+  if (coversStage) { clearFill(c); return; }
   let canvas = canvases.get(c);
   if (!canvas) {
     canvas = document.createElement('canvas');
@@ -166,8 +213,8 @@ export function drawFill(c, stage) {
     const x1 = Math.min(w, Math.floor((picRect.x + picRect.w) * SCALE)), y1 = Math.min(h, Math.floor((picRect.y + picRect.h) * SCALE));
     if (x1 > x0 && y1 > y0) g.clearRect(x0, y0, x1 - x0, y1 - y0);
   }
-  if (stage && stage.w > 0 && stage.h > 0) placeStageFill(c, canvas, sw, sh);
-  else followVideo(c, canvas, { before: true, fill: true });
+  placeStageFill(c, canvas, sw, sh);
+  composite(c, canvas, plain);
 }
 
 /** Clip `c` off screen: its canvas hidden. @param {object} c */
@@ -185,4 +232,5 @@ export function fillShown(c) {
 export function clearFill(c) {
   canvases.get(c)?.remove();
   canvases.delete(c);
+  ungroup(c);
 }

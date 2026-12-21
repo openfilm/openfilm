@@ -8,7 +8,7 @@ import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, readVtt, regionBox, subtitleLayout } from './captions.mjs';
 import { captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
-import { clearFill, drawFill, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
+import { clearFill, drawFill, fillLook, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -42,7 +42,10 @@ Object.assign(document.body.style, { width: stage.w + 'px', height: stage.h + 'p
 const CLIP_TAGS = new Set(['iframe', 'video', 'img', 'audio']);
 /* the film as it is exported, in SDR: a screen that shows HDR (a Mac's XDR display, Windows with HDR on) would show an
    iPhone's HDR footage and photos brighter than everything beside them, as no export of the film is */
-document.head.append(Object.assign(document.createElement('style'), { textContent: 'video, img { dynamic-range-limit: standard; }' }));
+document.head.append(Object.assign(document.createElement('style'), { textContent: `
+  video, img { dynamic-range-limit: standard; }
+  [data-film-fill-group] > * { --film-fill-opacity: 1; opacity: 1 !important; mix-blend-mode: normal !important; }
+` }));
 const sections = [...document.body.children].filter((el) => el.localName === 'section');
 const elements = sections.map((s) => { s.style.display = 'contents'; return [...s.children].filter((el) => CLIP_TAGS.has(el.localName)); });
 /* the file written again while this page loaded (an editor's edit lands in a few writes): the page as it came and the
@@ -403,8 +406,9 @@ function fadeAt(c, t) {
   const k = c.fade ? fadeGain(t - c.at, c.span.length, c.fade) : 1;
   if (k >= 1) { unfade(c); return; }
   /* an animated opacity is read as it is at this moment (the clip's animation already held at t) */
-  if (c.base == null || c.moves) { unfade(c); c.base = Number(getComputedStyle(c.el).opacity); }
-  c.el.style.setProperty('opacity', String(c.base * k), 'important');
+  if (c.base == null || c.moves) { unfade(c); c.base = Number(fillLook(c).opacity); }
+  // A blur group fades the picture and the backdrop together.
+  c.el.style.setProperty('opacity', `var(--film-fill-opacity, ${c.base * k})`, 'important');
   c.faded = true;
 }
 /** The fade of a clip on screen, as at the moment it was last drawn (its look or its fades changed since). */
@@ -3253,10 +3257,11 @@ window.__filmSpans = () => clips.map((c) => ({
  * Its opacity is its own, not as a fade has it now.
  */
 function lookOf(c) {
+  const { opacity, blend } = fillLook(c);
   const css = getComputedStyle(c.el);
   return {
-    fit: css.objectFit, position: css.objectPosition, radius: css.borderTopLeftRadius, opacity: c.faded && c.base != null ? String(c.base) : css.opacity,
-    blend: css.mixBlendMode, clip: css.clipPath, filter: css.filter,
+    fit: css.objectFit, position: css.objectPosition, radius: css.borderTopLeftRadius, opacity: c.faded && c.base != null ? String(c.base) : opacity,
+    blend, clip: css.clipPath, filter: css.filter,
   };
 }
 /* for `look`: the person's tweaks inside pages, whether each still finds its element in the frames drawn, and fades */

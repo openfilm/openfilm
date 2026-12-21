@@ -164,3 +164,39 @@ test('a clip in a smaller or aspect-matched box fills the whole stage behind it 
   assert.ok(green(px(90, 160)), `clip center exported: ${px(90, 160)}`);
   assert.ok(green(px(90, 300)), `bottom stage bar exported filled: ${px(90, 300)}`);
 });
+
+test('a shaped clip and its backdrop fade once, and a 3D turn exposes blur across the old box', { skip: !hasFfmpeg, timeout: 120_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-fill-composite-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x00c000:s=160x90', '-frames:v', '1', join(dir, 'wide.png')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x00c000:s=160x90:r=24:d=1', '-c:v', 'libx264', join(dir, 'wide.mp4')]);
+  const clips = ['border-radius: 12px', 'clip-path: inset(10%)', '--fx-ry: 60deg'].map((shape, at) => ({
+    id: 'clip' + at, at, src: at === 1 ? 'wide.mp4' : 'wide.png', time: [0, 1], box: { x: 80, y: 45, w: 160, h: 90 },
+    style: 'object-fit: contain; --of-fill: blur; ' + (at === 1 ? '' : 'opacity: 0.5; ') + shape,
+    ...(at === 1 ? { overrides: [{ fade: [1, 0] }] } : {}),
+  }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const site = await serve(dir);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(site.url + '/film.html');
+    await page.evaluate(() => window.film.ready);
+    for (const at of [0.5, 1.25, 1.5, 2.5, 0.5]) {
+      await page.evaluate(t => window.film.frame(t), at);
+      const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: await page.screenshot() });
+      for (const x of [10, 95, 160]) {
+        const g = raw[(90 * 320 + x) * 3 + 1];
+        assert.ok(Math.abs(g - (at === 1.25 ? 48 : 96)) < 6, `preview at ${at}, x=${x}, green=${g}`);
+      }
+    }
+    await page.evaluate(() => window.__filmEditor.stage.look('clip0', 'opacity: 0.5'));
+    assert.equal(await page.locator('canvas[data-film-fill="clip0"]').count(), 0);
+    assert.equal(await page.locator('section > img').count(), 1);
+  } finally { await browser.close(); await site.close(); }
+  const { out } = await render([dir], { fps: 24, workers: 1, hardware: false, compose: true, onProgress() {}, out: join(dir, 'out.mp4') });
+  for (const at of [0.5, 1.5, 2.5]) for (const x of [10, 95, 160]) {
+    const g = pixel(out, at, x, 90)[1];
+    assert.ok(Math.abs(g - 96) < 8, `export at ${at}, x=${x}, green=${g}`);
+  }
+});
