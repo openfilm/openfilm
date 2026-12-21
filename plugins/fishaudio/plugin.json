@@ -1,0 +1,71 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fishaudio",
+  "description": "Search Fish Audio voices or use a voice ID to narrate your project with your own API key.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fishaudio",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 119,
+      "title": {
+        "en": "Fish Audio",
+        "zh-CN": "Fish Audio",
+        "ja": "Fish Audio",
+        "ko": "Fish Audio",
+        "es": "Fish Audio"
+      },
+      "summary": {
+        "en": "Search Fish Audio voices or use a voice ID to narrate your project with your own API key.",
+        "zh-CN": "使用自己的 API 密钥搜索 Fish Audio 音色，或指定音色 ID 为项目配音。",
+        "ja": "自分の API キーで Fish Audio の音声を検索したり、音声 ID を指定してナレーションを作成したりできます。",
+        "ko": "내 API 키로 Fish Audio 음성을 검색하거나 음성 ID를 지정해 프로젝트에 내레이션을 추가하세요.",
+        "es": "Busca voces de Fish Audio o usa un ID de voz para narrar tu proyecto con tu propia clave de API."
+      },
+      "about": "Fish Audio, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Fish Audio",
+        "verbs": [
+          "voice",
+          "tts"
+        ],
+        "models": {
+          "tts": [
+            {
+              "id": "s3-pro",
+              "name": "S3 Pro"
+            },
+            {
+              "id": "s2.1-pro",
+              "name": "S2.1 Pro"
+            },
+            {
+              "id": "s2-pro",
+              "name": "S2 Pro"
+            }
+          ]
+        },
+        "key": {
+          "env": "FISH_API_KEY",
+          "hosts": [
+            "api.fish.audio"
+          ],
+          "urls": [
+            "OPENFILM_FISHAUDIO_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://fish.audio/app/api-keys",
+          "billing": "https://fish.audio/app/developers/billing/",
+          "pricing": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
+        },
+        "site": "fish.audio"
+      }
+    }
+  }
+}

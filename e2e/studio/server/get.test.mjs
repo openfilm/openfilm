@@ -90,7 +90,7 @@ before(async () => {
   Object.assign(process.env, {
     OPENFILM_HOME: join(scratch, 'home'), OPENFILM_LIBRARY: join(scratch, 'library'),
     OPENFILM_ELEVENLABS_URL: base, OPENFILM_FAL_URL: base, OPENFILM_OPENAI_URL: base, OPENFILM_MIMO_URL: base, OPENFILM_GROQ_URL: base, OPENFILM_CARTESIA_URL: base,
-    OPENFILM_BRAVE_URL: base, OPENFILM_KEENABLE_URL: base,
+    OPENFILM_BRAVE_URL: base, OPENFILM_KEENABLE_URL: base, OPENFILM_FISHAUDIO_URL: base,
   });
   for (const p of [...listProviders(), { env: 'GOOGLE_API_KEY' }]) delete process.env[p.env];
   /* the services' code runs in Studio's plugin host, as in the app: one Studio for every run here */
@@ -196,6 +196,26 @@ test('tts: the file lands, its timed words a WebVTT beside it, and the receipt s
   const voices = JSON.parse(await runGet(root, 'voice', {}));
   assert.deepEqual(voices.voices.map((v) => v.voiceId), ['v-1']);
   assert.equal(calls.at(-1).path, '/v2/voices');
+});
+
+test('Fish Audio searches voices and saves a chosen voice through the Studio plugin host', async () => {
+  const root = project();
+  const voice = '0123456789abcdef0123456789abcdef';
+  const audio = Buffer.from(wav(new Uint8Array(48000), 24000));
+  refuse = (call) => call.path === '/model'
+    ? [200, { items: [{ _id: voice, title: 'Narrator', languages: ['zh'] }] }]
+    : [200, audio];
+  const found = JSON.parse(await runGet(root, 'voice', { language: 'zh' }, { via: 'fishaudio' }));
+  assert.equal(found.voices[0].voiceId, voice);
+  const receipt = JSON.parse(await runGet(root, 'tts', { out: 'opening', text: '你好。', voice }, { via: 'fishaudio' }));
+  assert.deepEqual(calls.map(c => c.path), ['/model', '/v1/tts']);
+  assert.equal(calls[1].headers.authorization, 'Bearer fishaudio-test-0123456789');
+  assert.equal(calls[1].headers.model, 's3-pro');
+  assert.equal(receipt.voiceId, voice);
+  assert.equal(receipt.src, 'assets/audio/vo/opening.wav');
+  assert.equal(receipt.dur, 1);
+  assert.deepEqual(readFileSync(join(root, receipt.src)), audio);
+  assert.match(receipt.transcript, /^none: .*get asr/);
 });
 
 test('tts sends the performance tags to the voice provider and saves only the timed dialogue in WebVTT', async () => {
