@@ -27,7 +27,7 @@ import { execFile, spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
-import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, soundAhead, waveform } from './derived.mjs';
+import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, sceneCuts, soundsOfVideoFiles, strip, stripPicture, soundAhead, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
@@ -2363,6 +2363,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return res.end(picture);
       }
       if (what === 'probe') return json(res, 200, await probe(project.path, at));
+      if (what === 'scene-cuts') {
+        const from = Number(url.searchParams.get('from') ?? 0);
+        const to = Number(url.searchParams.get('to'));
+        return json(res, 200, await sceneCuts(project.path, at, from, to));
+      }
       /* `track`: which of its sounds (film.html's #track=), the first without one */
       const track = Number(url.searchParams.get('track') ?? 1);
       const stream = Number.isInteger(track) && track > 1 ? track : 1;
@@ -2397,7 +2402,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         : what === 'frame' ? await frame(project.path, at, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')),
           clipKind(at) === 'video' ? [readyProxy(project.path, at, readPrefs().proxies.height)].find((copy) => copy?.endsWith('.mp4')) ?? null : null)
         : null;
-      if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, wave or loudness');
+      if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, wave, scene-cuts or loudness');
       /* a media file's frame: the address names the file's version (the page adds its mtime), so the browser keeps it */
       res.writeHead(200, { 'content-type': pictureType(jpeg), 'cache-control': 'private, max-age=86400', 'content-length': jpeg.length });
       return res.end(jpeg);

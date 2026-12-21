@@ -2840,7 +2840,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=wave&path=${encodeURIComponent(src)}${track}&v=${version}`;
   }, [projectId, mtimeOf, pageFilesTick]);
   const tools = useEditorTools({
-    waveUrl,
+    waveUrl, fps: exactRate(projectFps),
     projectId, tracks: timelineTracks, heights: trackHeights, film: film.film, settings, patchSettings, player, timeRef, seek: scrubCommit, edit: editOps, record: film.record,
     editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement, onChangeVoice: changeVoice, onReselect: reselect,
   });

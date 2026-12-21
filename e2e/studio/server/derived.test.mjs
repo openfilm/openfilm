@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MediaError, frame, loudness, loudnessOf, mixedWaveform, mixLoudness, peakCounter, poster, probe, probedBefore, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from '../../../packages/openfilm/studio/server/derived.mjs';
+import { MediaError, frame, loudness, loudnessOf, mixedWaveform, mixLoudness, peakCounter, poster, probe, probedBefore, sceneCuts, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from '../../../packages/openfilm/studio/server/derived.mjs';
 import { soundOnly } from '../../../plugins/film/lib/film-doc.mjs';
 
 let root;
@@ -411,4 +411,16 @@ test('a recording with several sounds: probe counts them, and each has its own w
   const level = (/** @type {string} */ file) => Number(/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
   assert.ok(level(copies[0]) > level(copies[1]) + 10, `${level(copies[0])} against ${level(copies[1])}`);
   assert.equal(await soundOf(root, 'assets/obs.mp4', 4), null, 'a sound it does not hold');
+});
+
+test('hard cuts come back in source time and stay inside the trim', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  const file = 'assets/scenes.mp4';
+  execFileSync('ffmpeg', ['-v', 'error', ...['red', 'blue', 'white'].flatMap(color =>
+    ['-f', 'lavfi', '-i', `color=${color}:s=160x90:d=2:r=25`]),
+    '-filter_complex', '[0][1][2]concat=n=3:v=1:a=0', '-pix_fmt', 'yuv420p', join(root, file)]);
+  assert.deepEqual(await sceneCuts(root, file, 0.57, 5.5), [2, 4]);
+  assert.deepEqual(await sceneCuts(root, file, 2.5, 4.5), [4]);
+  assert.deepEqual(await sceneCuts(root, file, 2.5, 3.9), []);
+  await assert.rejects(sceneCuts(root, file, 1, 0), MediaError);
+  await assert.rejects(sceneCuts(root, file, 0, Infinity), MediaError);
 });

@@ -5,10 +5,11 @@
  * here; the edits go through the page's own edit, one write and one undo step each.
  */
 import * as React from 'react';
-import { AudioLines, GalleryHorizontal, HardDriveUpload, Replace, Rewind, Snowflake, Speech } from 'lucide-react';
+import { AudioLines, GalleryHorizontal, HardDriveUpload, Replace, Rewind, Scissors, Snowflake, Speech } from 'lucide-react';
 
 import { useKeyHint, useT } from 'openfilm/studio/react';
 import { canReplace, familyOfClip, replaceClip, type ReplaceFamily, type ReplaceFile } from '../lib/clip-replace';
+import { sceneFrames, sceneSplitOps } from '../lib/scene-cuts';
 import { isBeat, musicBeats, withBeats } from '../lib/music-beats';
 import { loadWave } from './BlockWaveform';
 import { reselectable } from '../lib/clip-reselect';
@@ -46,9 +47,10 @@ const sounding = (b: TimelineBlock) => Boolean(b.clipId && b.loc && b.src) && (
 ) && b.volume !== 0;
 
 export function useEditorTools({
-  waveUrl,
+  waveUrl, fps,
   projectId, tracks, heights, film, settings, patchSettings, player, timeRef, seek, edit, record, editModel, selectedClipIds, listing, toast, pickFile, onChangeVoice, onReselect,
 }: {
+  fps: number;
   waveUrl: (src: string, stream?: number) => string;
   projectId: string;
   tracks: readonly TimelineTrack[];
@@ -114,7 +116,7 @@ export function useEditorTools({
     load();
     const stopHistory = projectEvents(projectId, (event) => { if (historyMoved(event)) load(); });
     const stopChanges = filmApi.markerChanges(projectId, take);
-    return () => { live = false; unanswered.current = { count: 0, missed: false }; stopHistory(); stopChanges(); };
+    return () => { live = false; stopHistory(); stopChanges(); };
   }, [projectId, showMarkers]);
   /** `base` made into `next`: shown at once on the markers as they are, written, then shown as the server kept them. */
   const writeMarkers = React.useCallback((next: Marker[], base: Marker[]): Promise<string | null> => {
@@ -271,16 +273,56 @@ export function useEditorTools({
     ];
   }, [heights, setHeights, patchSettings, t]);
 
+  // An analysis can finish after the editor has closed or switched projects.
+  const analysisScope = React.useRef(0);
+  React.useEffect(() => () => { analysisScope.current++; }, [projectId]);
+
+  const [detecting, setDetecting] = React.useState(false);
+  const splitScenes = React.useCallback(async (video: TimelineBlock) => {
+    const original = filmRef.current;
+    if (!video.clipId || !video.src || !original) return;
+    const scope = analysisScope.current;
+    setDetecting(true);
+    toast.show(t('plugin.cut.editorTools.scenesWorking'));
+    try {
+      const { from, to } = measuredSpan(video);
+      const seconds = await filmApi.sceneCuts(projectId, video.src, from, to);
+      if (scope !== analysisScope.current) return;
+      // Do not commit an analysis of an older version over an edit made while it was running.
+      const model = editModel();
+      const ids = linkedIds(model, [video.clipId]);
+      const clips = new Map(original.tracks.flatMap(tr => tr.clips.map(c => [c.id, c] as const)));
+      const group = ids.flatMap(id => {
+        const clip = clips.get(id);
+        const block = tracksRef.current.flatMap(tr => tr.locked ? [] : tr.blocks).find(b => b.clipId === id);
+        return clip && block?.anchor?.move && !block.cue ? [{ clip, block }] : [];
+      });
+      if (original !== filmRef.current || group.length !== ids.length) {
+        toast.show(t('plugin.cut.editorTools.scenesChanged'));
+        return;
+      }
+      const cuts = sceneFrames(video, seconds, fps);
+      const ops = sceneSplitOps(model, group, cuts, fps);
+      if (!ops.length) { toast.show(t('plugin.cut.editorTools.scenesNone')); return; }
+      const error = await edit(ops, 'plugin.cut.history.stepSplit|' + video.clipId);
+      if (error) toast.showError(error);
+    } catch {
+      if (scope === analysisScope.current) toast.showError(t('plugin.cut.editorTools.scenesFailed'));
+    } finally {
+      setDetecting(false);
+    }
+  }, [edit, editModel, fps, projectId, t, toast]);
+
   /* Reuse the clip waveform, including its audio stream. Keep marker edits scoped to this project and clip. */
   const [findingBeats, setFindingBeats] = React.useState(false);
   const findBeats = React.useCallback(async (block: TimelineBlock) => {
     const id = block.clipId;
     if (!id || !block.src) return;
-    const scope = unanswered.current;
+    const scope = analysisScope.current;
     setFindingBeats(true);
     try {
       const wave = await loadWave(waveUrl(block.src, block.stream));
-      if (scope !== unanswered.current || !tracksRef.current.some(tr => !tr.locked && tr.blocks.some(b =>
+      if (scope !== analysisScope.current || !tracksRef.current.some(tr => !tr.locked && tr.blocks.some(b =>
         b.clipId === id && b.src === block.src && b.stream === block.stream && b.inMs === block.inMs &&
         b.speed === block.speed && b.endMs - b.startMs === block.endMs - block.startMs))) return;
       if (!wave) { toast.showError(t('plugin.cut.editorTools.beatsFailed')); return; }
@@ -451,6 +493,16 @@ export function useEditorTools({
       out.push({ id: 'change-voice', label: t('plugin.cut.voiceChange.menu'), icon: <Speech size={14} />, disabled: !canChangeVoice(one),
         hint: t('plugin.cut.voiceChange.menuHint'), onSelect: () => onChangeVoice(one) });
     }
+    if (lead?.kind === 'video' && lead.src && lead.clipId && lead.anchor?.move && !lead.anchor.still &&
+      parseFilmDocLoc(lead.loc ?? '') != null && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(lead.src)) {
+      const locked = tracksRef.current.some(tr => tr.locked && tr.blocks.some(b => b.clipId && linkedTo.includes(b.clipId)));
+      out.push({
+        id: 'split-scenes', icon: <Scissors size={14} />, disabled: detecting || locked,
+        label: t(detecting ? 'plugin.cut.editorTools.scenesWorking' : 'plugin.cut.editorTools.scenesSplit'),
+        hint: locked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.editorTools.scenesHint'),
+        onSelect: () => { void splitScenes(lead); },
+      });
+    }
     if (one?.kind === 'video' && one.clipId && one.src && !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(one.src)) {
       const inside = freezeSourceMs(one, atMs) != null;
       out.push({ id: 'freeze', label: t('plugin.cut.editorTools.freeze'), icon: <Snowflake size={14} />, disabled: !inside, hint: t('plugin.cut.editorTools.freezeOutside'), onSelect: () => { void freeze(one); } });
@@ -501,7 +553,7 @@ export function useEditorTools({
       out.splice(at >= 0 ? at + 1 : out.length, 0, entry);
     }
     return out;
-  }, [markers, findingBeats, findBeats, saveMarkers, measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
+  }, [detecting, splitScenes, markers, findingBeats, findBeats, saveMarkers, measuring, media, normalize, freeze, reverse, replaceEntries, addMarkerHere, onChangeVoice, onReselect, editModel, timeRef, t, keyHint]);
 
   /* ── what the timeline draws ── */
   const clipMarkersByTrack = React.useMemo(() => {
