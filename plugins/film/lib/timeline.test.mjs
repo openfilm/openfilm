@@ -734,8 +734,14 @@ test('a preview replaces an evicted 3D page on demand and redraws a restored one
   writeFileSync(join(dir, 'scene.html'), `<!doctype html><canvas></canvas><script>
     window.film = { duration: 2, frame(t) { document.body.dataset.at = String(t) } }
   </script>`);
+  writeFileSync(join(dir, 'late.html'), `<!doctype html><script>
+    // Simulate the main thread being busy with other scenes for 11 seconds.
+    (parent.filmHost ??= {}).now = () => parent.performance.now() + 11000;
+  </script><script src="late.js"></script>`);
+  writeFileSync(join(dir, 'late.js'), 'window.film = { duration: 1, frame() {} }');
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
     { id: 'a', src: 'scene.html' }, { id: 'b', at: 2, src: 'scene.html' },
+    { id: 'late', at: 8, time: [0, 1], src: 'late.html' },
   ] }] }));
   const site = await serve(dir);
   const browser = await launch();
@@ -763,6 +769,11 @@ test('a preview replaces an evicted 3D page on demand and redraws a restored one
     await p.waitForFunction(() => redraws === 2);
     await p.evaluate(() => window.__filmEditor.watch(3.5));
     assert.deepEqual(await p.evaluate(() => [scene('b') !== previous, scene('b').body.dataset.at]), [true, '1.5']);
+    await p.route('**/late.js', async route => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await route.continue();
+    });
+    assert.equal(await p.evaluate(() => window.__filmEditor.watch(8.5)), true, 'an incoming script gets time to finish under graphics pressure');
   } finally {
     await browser.close();
     await site.close();

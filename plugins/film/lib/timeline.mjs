@@ -1828,7 +1828,11 @@ function wakePage(c) {
           return;
         }
       }
-      if (realNow() - t0 > 10000) throw new Error(`${c.row.src}: window.film with a frame() function did not appear`);
+      // Rebuilding 3D scenes on the same thread can delay another document's scripts.
+      // Allow a bounded grace period only while that preview document is still loading.
+      const loadingPage = el.contentDocument === before || el.contentDocument?.readyState !== 'complete';
+      const limit = previewLostGL && loadingPage ? 30000 : 10000;
+      if (realNow() - t0 > limit) throw new Error(`${c.row.src}: window.film with a frame() function did not appear`);
       await new Promise((r) => setTimeout(r, 20));
     }
     const win = el.contentWindow;
