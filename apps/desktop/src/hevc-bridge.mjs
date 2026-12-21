@@ -1,4 +1,5 @@
 import { pagesToken } from 'openfilm/pages-token';
+import { validScene } from './hevc-native.mjs';
 
 const CHANNEL = 'desktop:hevc-preview';
 
@@ -25,7 +26,7 @@ function filmFrame(contents, frame, folder) {
     /^(?:(?:timelines|parts)\/[^/]+\/)?film\.html$/.test(url.pathname.slice(root.pathname.length));
 }
 
-function checkedTracks(tracks, folder) {
+function checkedTracks(tracks, folder, maxRefs) {
   if (!Array.isArray(tracks) || !tracks.length || tracks.length > 6) return null;
   const root = new URL(folder);
   const result = [];
@@ -35,7 +36,7 @@ function checkedTracks(tracks, folder) {
         !/\.(mov|mp4|m4v)$/i.test(of) || /%2f|%5c|%00/i.test(of) ||
         typeof identity !== 'string' || !/^[a-f0-9]{64}$/.test(identity) ||
         !Number.isInteger(index) || index < 0 || index >= 4096 ||
-        !Array.isArray(refs) || refs.length > 2 || new Set(refs).size !== refs.length) return null;
+        !Array.isArray(refs) || refs.length > maxRefs || new Set(refs).size !== refs.length) return null;
     for (const ref of refs) if (!Number.isInteger(ref) || ref < 0 || ref >= 4096 || ref === index) return null;
     const media = new URL(of, root);
     if (media.origin !== root.origin || media.pathname !== of) return null;
@@ -47,11 +48,15 @@ function checkedTracks(tracks, folder) {
 /** The renderer can only ask for indexed packets within its Film document.
  * Authorize again on every request so reusing a tab never reuses its grant. */
 export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview, authorize }) {
+  // Until compositor color parity is proven, keep production on per-track
+  // P010 surfaces. Project messages cannot turn on experimental effects.
+  const gpuEffects = process.env.OPENFILM_GPU_EFFECTS === '1';
   const sessions = new Map();
   let sweep;
   function drop(frame, session) {
     if (!session || sessions.get(frame) !== session) return;
     sessions.delete(frame);
+    session.active?.controller.abort();
     if (!sessions.size) { clearInterval(sweep); sweep = null; }
     void session.engine.then(engine => engine?.close()).catch(() => {});
   }
@@ -79,24 +84,41 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
         if (!session) {
           session = { contents, folder, url: frame.url, engine: Promise.resolve(createNativePreview({ sharedTexture })) };
           sessions.set(frame, session);
-          const prepared=await session.engine;
-          if(sessions.get(frame)===session)prepared?.warm?.();
+          const prepared = await session.engine;
+          if (sessions.get(frame) !== session) return false;
+          prepared?.warm?.();
           sweep ??= setInterval(prune, 1000).unref();
         }
         const engine = await session.engine;
         if (typeof engine?.request !== 'function') { drop(frame, session); return false; }
-        return sessions.get(frame) === session && live(contents, frame, session.url);
+        if (sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
+        return gpuEffects ? { gpuEffects: true } : true;
       }
-      if (msg?.type !== 'decode' || !session || session.busy || !Number.isSafeInteger(msg.id) || msg.id < 0) return false;
-      const tracks = checkedTracks(msg.tracks, folder);
-      if (!tracks) return false;
-      session.busy = true;
+      if (!session || !Number.isSafeInteger(msg?.id) || msg.id < 0) return false;
+      if (msg.type === 'cancel') {
+        if (session.active?.id !== msg.id) return false;
+        session.active.controller.abort();
+        session.active = null;
+        return true;
+      }
+      if (msg.type !== 'decode' || session.active) return false;
+      if (msg.scene !== undefined && !gpuEffects) return false;
+      const maxRefs = msg.scene ? (msg.stream === undefined ? 7 : 2) : (msg.stream === undefined ? 2 : 1);
+      const tracks = checkedTracks(msg.tracks, folder, maxRefs);
+      if (!tracks || !validScene(tracks, msg.scene, msg.stream)) return false;
+      const controller = new AbortController();
+      session.active = { id: msg.id, controller };
       try {
         const engine = await session.engine;
-        if (sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
-        await engine.request(frame, msg.id, tracks, folder);
-        return sessions.get(frame) === session && live(contents, frame, session.url);
-      } finally { session.busy = false; }
+        if (controller.signal.aborted || sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
+        await engine.request(frame, msg.id, tracks, folder, msg.scene, controller.signal, msg.stream);
+        return !controller.signal.aborted && sessions.get(frame) === session && live(contents, frame, session.url);
+      } catch (err) {
+        if (controller.signal.aborted || msg.scene || msg.stream) return false;
+        throw err;
+      } finally {
+        if (session.active?.controller === controller) session.active = null;
+      }
     } catch {
       drop(frame, session);
       return false;

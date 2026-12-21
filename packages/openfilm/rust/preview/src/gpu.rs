@@ -11,7 +11,7 @@ use windows::{
             Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
             Direct3D11::*,
             Dxgi::{
-                Common::{DXGI_FORMAT_P010, DXGI_SAMPLE_DESC},
+                Common::{DXGI_FORMAT_P010, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC},
                 CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_ACCESS_LOST,
                 DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_ERROR_WAS_STILL_DRAWING,
                 DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_SHARED_RESOURCE_READ,
@@ -24,17 +24,22 @@ use windows::{
     core::{Error, Interface, Owned, PCWSTR, Result},
 };
 
-const WIDTH: u32 = 3840;
-const HEIGHT: u32 = 2160;
+pub(crate) const WIDTH: u32 = 3840;
+pub(crate) const HEIGHT: u32 = 2160;
 
 pub struct Gpu {
     pub device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    pub(crate) context: ID3D11DeviceContext,
+}
+
+enum Access {
+    Planar(IDXGIKeyedMutex),
+    Composite(ID3D11UnorderedAccessView),
 }
 
 pub struct Surface {
     texture: ID3D11Texture2D,
-    mutex: IDXGIKeyedMutex,
+    access: Access,
     handle: Owned<HANDLE>,
     // Keep the same process object alive, even if its PID is later recycled.
     // Only the handle returned by our own DuplicateHandle may be reclaimed.
@@ -119,7 +124,7 @@ impl Gpu {
         }
     }
 
-    fn texture(&self, desc: &D3D11_TEXTURE2D_DESC) -> Result<ID3D11Texture2D> {
+    pub(crate) fn texture(&self, desc: &D3D11_TEXTURE2D_DESC) -> Result<ID3D11Texture2D> {
         let mut texture = None;
         unsafe {
             self.device
@@ -151,14 +156,11 @@ impl Gpu {
                 "Expected a local 4K P010 decoder slice",
             ));
         }
-        if slot.is_none() {
-            *slot = Some(Surface::new(self)?);
-        }
-        let dst = slot.as_ref().unwrap();
-        if dst.remote.is_some() {
-            return Err(Error::from(DXGI_ERROR_WAS_STILL_DRAWING));
-        }
-        if unsafe { dst.texture.GetDevice()? } != self.device || source == &dst.texture {
+        let dst = Surface::available(self, slot, false)?;
+        let Access::Planar(mutex) = &dst.access else {
+            return Err(E_INVALIDARG.into());
+        };
+        if source == &dst.texture {
             return Err(Error::from(E_INVALIDARG));
         }
         // Decoders may pad 2160 rows to 2176. Bound both planes to the
@@ -169,7 +171,7 @@ impl Gpu {
             back: 1,
             ..Default::default()
         };
-        acquire(&dst.mutex)?;
+        acquire(mutex)?;
         unsafe {
             self.context.CopySubresourceRegion(
                 &dst.texture,
@@ -182,7 +184,7 @@ impl Gpu {
                 Some(&rect),
             );
             self.context.Flush();
-            dst.mutex.ReleaseSync(0)?;
+            mutex.ReleaseSync(0)?;
             self.device.GetDeviceRemovedReason()
         }
     }
@@ -202,14 +204,61 @@ fn acquire(mutex: &IDXGIKeyedMutex) -> Result<()> {
 }
 
 impl Surface {
-    fn new(gpu: &Gpu) -> Result<Self> {
-        let texture = gpu.texture(&D3D11_TEXTURE2D_DESC {
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            MiscFlags: (D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
-                .0 as u32,
-            ..description()
-        })?;
-        let mutex = texture.cast()?;
+    fn available<'a>(gpu: &Gpu, slot: &'a mut Option<Self>, rgb: bool) -> Result<&'a Self> {
+        if let Some(s) = slot {
+            if s.remote.is_some() {
+                return Err(DXGI_ERROR_WAS_STILL_DRAWING.into());
+            }
+            if unsafe { s.texture.GetDevice()? } != gpu.device {
+                return Err(E_INVALIDARG.into());
+            }
+        }
+        if slot
+            .as_ref()
+            .is_none_or(|s| matches!(s.access, Access::Composite(_)) != rgb)
+        {
+            *slot = Some(Self::new(gpu, rgb)?);
+        }
+        slot.as_ref().ok_or(E_FAIL.into())
+    }
+
+    pub(crate) fn composite_target<'a>(
+        gpu: &Gpu,
+        slot: &'a mut Option<Self>,
+    ) -> Result<&'a ID3D11UnorderedAccessView> {
+        match &Self::available(gpu, slot, true)?.access {
+            Access::Composite(view) => Ok(view),
+            Access::Planar(_) => Err(E_INVALIDARG.into()),
+        }
+    }
+
+    fn new(gpu: &Gpu, rgb: bool) -> Result<Self> {
+        // Electron imports RGB with a plain shared NT handle. Wait for
+        // the compute fence before publishing it (see composite.rs).
+        let mut desc = description();
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+        if rgb {
+            desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS.0 as u32;
+            desc.MiscFlags =
+                (D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED).0 as u32;
+        } else {
+            desc.MiscFlags = (D3D11_RESOURCE_MISC_SHARED_NTHANDLE
+                | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
+                .0 as u32;
+        }
+        let texture = gpu.texture(&desc)?;
+        let access = if rgb {
+            let mut uav = None;
+            unsafe {
+                gpu.device
+                    .CreateUnorderedAccessView(&texture, None, Some(&mut uav))?;
+            }
+            Access::Composite(uav.ok_or(E_POINTER)?)
+        } else {
+            Access::Planar(texture.cast()?)
+        };
+
         let resource: IDXGIResource1 = texture.cast()?;
         // CreateSharedHandle may be called only once per texture.
         let handle = unsafe {
@@ -221,7 +270,7 @@ impl Surface {
         };
         Ok(Self {
             texture,
-            mutex,
+            access,
             handle,
             remote: None,
         })

@@ -1,0 +1,586 @@
+// One editor sink for an entire cut. The native clock returns a picture
+// only after matching every camera by PTS. Never fan it out to six writers.
+import { scenePlan } from "./hevc-preview-scene.mjs";
+import { planMotion } from "./hevc-preview-surfaces.mjs";
+
+function same(a, b) {
+  return (
+    !!b &&
+    a.length === b.length &&
+    a.every((row, i) => row.every((v, j) => v === b[i][j]))
+  );
+}
+function closeAll(frames) {
+  for (const f of frames.values()) f?.close();
+  frames.clear();
+}
+
+// Select real shared display times from the same random access group. For
+// fast motion the next request can cross several P and B pictures. Never
+// extend the packet budget across a keyframe, an edit, or a source change.
+export function motionWindow(
+  batch,
+  goal,
+  from,
+  packetFor,
+  allow,
+  fallback,
+  cold = false
+) {
+  const distance = Math.max(
+    Math.abs(goal - from),
+    cold && goal > from ? 300000 : 0
+  );
+  if (from == null || distance < 100000) return fallback;
+  const direction = Math.sign(goal - from);
+  const rows = batch.map(([{ index }]) => {
+    const i = packetFor(index, goal);
+    const p = index.packets[i];
+    return { index, start: p.seek[0], steps: new Set(p.seek) };
+  });
+  const first = rows[0].index;
+  const anchor = first.order.indexOf(packetFor(first, goal));
+  const horizon = Math.max(200000, Math.min(450000, distance + 66000));
+  const candidates = [];
+  for (let d = 1; d <= 20; d++) {
+    const t = first.packets[first.order[anchor + d * direction]]?.pts;
+    if (t == null || Math.abs(t - goal) > horizon || !allow(t)) break;
+    const sample = rows.map(({ index }) => index.packets[packetFor(index, t)]);
+    if (sample.some((p, j) => p?.pts !== t || p.seek?.[0] !== rows[j].start))
+      break;
+    candidates.push({ t, sample });
+  }
+  const keep = [];
+  // Prefer existing references, then the cheapest midpoint. This avoids
+  // decoding every disposable B-picture to travel several times normal speed.
+  while (
+    candidates.length &&
+    keep.length < (direction > 0 && distance < 300000 ? 5 : 7)
+  ) {
+    let best,
+      score = Infinity;
+    for (const item of candidates) {
+      let cost = 0;
+      for (const [i, p] of item.sample.entries()) {
+        let extra = 0;
+        for (const step of p.seek) if (!rows[i].steps.has(step)) extra++;
+        cost = Math.max(cost, extra);
+      }
+      const spacing = Math.min(
+        Math.abs(item.t - goal),
+        ...keep.map((t) => Math.abs(item.t - t))
+      );
+      const rank = cost * 1.2 - Math.min(4, spacing / 66667);
+      if (rank < score) {
+        score = rank;
+        best = item;
+      }
+    }
+    candidates.splice(candidates.indexOf(best), 1);
+    if (
+      best.sample.some((p, j) => {
+        const { steps, index } = rows[j];
+        const plan = new Set([...steps, ...p.seek]);
+        if (plan.size > 120) return true;
+        const first = index.packets[Math.min(...plan)],
+          last = index.packets[Math.max(...plan)];
+        return last.offset + last.size - first.offset > 12 * 1024 ** 2;
+      })
+    )
+      continue;
+    best.sample.forEach((p, j) => p.seek.forEach((i) => rows[j].steps.add(i)));
+    keep.push(best.t);
+  }
+  return keep.length >= 3 ? keep.sort((a, b) => direction * (a - b)) : fallback;
+}
+
+export function stagePreview({
+  textures,
+  packetFor,
+  present,
+  openTrack,
+  disposeTrack,
+  cuePlayer,
+  activate,
+  verify,
+}) {
+  let stage,
+    planar,
+    candidate,
+    sequence = 0;
+  const stats = {
+    sceneShared: 0,
+    scenePromoted: 0,
+    sceneHeld: 0,
+    sceneDropped: 0,
+    sceneErrors: 0,
+  };
+  function invalidate(lane) {
+    let hit = false;
+    if (candidate?.batch.some(([l]) => l === lane)) {
+      candidate.invalid = true;
+      hit = true;
+    }
+    if (stage?.members.includes(lane)) {
+      stage.invalid = true;
+      stopStream(stage);
+      hit = true;
+    }
+    return hit;
+  }
+  function stopStream(s) {
+    const p = s.playing;
+    if (!p) return;
+    s.playing = null;
+    clearTimeout(p.firstTick);
+    p.controller.abort();
+    closeAll(p.queue);
+    if (p.callback) s.video.cancelVideoFrameCallback(p.callback);
+    if (p.writing || p.submitted !== s.shown) s.shown = null;
+  }
+  function detach() {
+    if (!stage) return [];
+    const s = stage;
+    stage = null;
+    stopStream(s);
+    s.cancel?.();
+    closeAll(s.bank);
+    if (s.video) disposeTrack(s);
+    for (const l of s.members) {
+      l.stage = null;
+      l.shown = null;
+      l.visible = false;
+    }
+    return s.members;
+  }
+  function tracksFor(batch, pts) {
+    const tracks = [];
+    for (const [l] of batch) {
+      const ids = pts.map((t) => packetFor(l.index, t));
+      if (ids.some((id, k) => l.index.packets[id]?.pts !== pts[k])) return null;
+      tracks.push({
+        of: l.path.searchParams.get("of"),
+        identity: l.index.identity,
+        index: ids[0],
+        refs: ids.slice(1),
+      });
+    }
+    return tracks;
+  }
+
+  async function seek(batch, nudge, allow, signal, current) {
+    if (stage) stopStream(stage);
+    if (
+      !textures.canCompose() ||
+      batch.some(
+        ([l]) =>
+          !l.index?.selective ||
+          l.failed ||
+          l.pending ||
+          (!l.parked && l.src !== l.c.el.currentSrc)
+      )
+    )
+      return false;
+    const scene = scenePlan(batch);
+    if (!scene) return false;
+    const goals = batch.map(
+      ([l, t]) =>
+        l.index.packets[packetFor(l.index, Math.round((t + nudge) * 1e6))]
+    );
+    const goal = goals[0]?.pts;
+    if (goals.some((p) => !p?.seek || p.pts !== goal)) return false;
+    const previous = stage;
+    if (
+      previous &&
+      (previous.members.length !== batch.length ||
+        batch.some(([l], i) => previous.members[i] !== l))
+    )
+      return false;
+    const reuse = previous && !previous.invalid && same(previous.scene, scene);
+    const s = previous ?? {
+      members: batch.map(([l]) => l),
+      bank: new Map(),
+      shown: null,
+    };
+    const attempt = (candidate = { batch, invalid: false });
+    const valid = () =>
+      candidate === attempt && !attempt.invalid && !signal.aborted && current();
+    let frames,
+      closed = false;
+    const take = (pts) => {
+      const f = s.bank.get(pts);
+      s.bank.delete(pts);
+      return f;
+    };
+    const plan =
+      reuse &&
+      allow &&
+      planMotion(
+        batch.map(([l, t]) => [
+          {
+            index: l.index,
+            shown: s.shown,
+            visible: true,
+            parked: true,
+            bank: s.bank,
+          },
+          t,
+        ]),
+        nudge,
+        packetFor,
+        allow,
+        true
+      );
+    const from = reuse
+      ? s.shown
+      : Math.round(
+          (batch[0][0].c.lastWant ?? batch[0][0].c.el.currentTime) * 1e6
+        );
+    // A cold sink can spend several display periods on its first write.
+    // Admit the same bounded forward window on that first move.
+    const keep =
+      allow && plan?.exact == null && Number.isFinite(from)
+        ? motionWindow(
+            batch,
+            goal,
+            from,
+            packetFor,
+            allow,
+            plan?.keep ?? [],
+            !previous
+          )
+        : [];
+    if (plan?.exact == null) {
+      for (const [pts, f] of s.bank)
+        if (!plan?.use?.includes(pts)) {
+          f.close();
+          s.bank.delete(pts);
+        }
+    }
+    const optional = async () => {
+      for (const pts of plan?.use ?? []) {
+        if (closed || !valid()) break;
+        if (await present(s, take(pts), true)) stats.sceneShared++;
+      }
+    };
+    // The first sink does not yet belong to any visible lane. A seek
+    // deadline must still release it if loadstart or rVFC never arrives.
+    const unloaded = Promise.withResolvers();
+    const abort = () => {
+      if (candidate !== attempt) return;
+      unloaded.resolve();
+      s.cancel?.();
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    const pending = optional();
+    pending.catch(() => {});
+    try {
+      if (reuse && s.shown === goal) {
+        if (!allow) closeAll(s.bank);
+        return true;
+      }
+      if (plan?.exact != null) {
+        await Promise.all(batch.map(([l], i) => verify(l, goals[i], signal)));
+        frames = [take(goal)];
+        stats.scenePromoted++;
+      } else {
+        const pts = [goal, ...keep];
+        const tracks = tracksFor(batch, pts);
+        if (!tracks) return false;
+        frames = await textures.compose(tracks, scene, pts, signal);
+      }
+      closed = true;
+      s.cancelMotion?.();
+      await pending;
+      if (plan?.exact == null) closeAll(s.bank);
+      else {
+        const dir = Math.sign(goal - from);
+        for (const [pts, f] of s.bank)
+          if ((pts - goal) * dir <= 0 || !allow(pts)) {
+            f.close();
+            s.bank.delete(pts);
+          }
+      }
+      if (!frames || !valid()) return false;
+      if (!s.video) {
+        openTrack(s, batch[0][0]);
+        s.video.setAttribute("data-film-composite", "");
+        s.video.style.cssText =
+          "all:initial;position:absolute;left:0;top:0;width:3840px;height:2160px;object-fit:fill;pointer-events:none;z-index:1;visibility:hidden";
+        document.body.appendChild(s.video);
+        await Promise.race([s.loaded, unloaded.promise]);
+      }
+      if (!valid() || !same(scene, scenePlan(batch))) return false;
+      await present(s, frames.shift());
+      if (!valid() || !same(scene, scenePlan(batch))) {
+        s.invalid = true;
+        return false;
+      }
+      s.scene = scene;
+      s.invalid = false;
+      s.batch = batch;
+      stage = s;
+      for (const [l] of batch) {
+        if (!l.stage) activate(l);
+        l.stage = s;
+      }
+      s.video.style.visibility = "visible";
+      for (const f of frames.splice(0)) s.bank.set(f.timestamp, f);
+      return true;
+    } catch {
+      if (!signal.aborted) stats.sceneErrors++;
+      return false;
+    } finally {
+      signal.removeEventListener("abort", abort);
+      if (candidate === attempt) {
+        candidate = null;
+        s.cancelMotion?.();
+      }
+      closed = true;
+      for (const f of frames ?? []) f?.close();
+      if (!previous && s.video && s !== stage) disposeTrack(s);
+    }
+  }
+
+  // One bounded queue and one in-flight request. The compressed cursor and
+  // MFTs live on the host. The audio clock selects the last due surface.
+  function fill(s, p) {
+    const size = s.planar ? 2 : 3;
+    if (
+      s.playing !== p ||
+      p.done ||
+      p.failed ||
+      p.pending ||
+      p.queue.size > size
+    )
+      return;
+    const { order, packets } = s.members[0].index;
+    const pts = order
+      .slice(p.at, p.at + size)
+      .map((i) => packets[i].pts)
+      .filter((t) => t < p.end);
+    if (!pts.length) {
+      p.done = true;
+      return;
+    }
+    p.pending = (async () => {
+      const tracks = tracksFor(s.batch, pts);
+      const frames =
+        tracks &&
+        (await textures.compose(
+          tracks,
+          s.scene,
+          pts,
+          p.controller.signal,
+          p.id,
+          s.planar ? s.members : undefined
+        ));
+      if (s.playing !== p) {
+        for (const f of frames ?? []) f.close();
+        return;
+      }
+      if (!frames) {
+        p.failed = true;
+        return;
+      }
+      for (const f of frames) p.queue.set(f.timestamp, f);
+      p.at += frames.length;
+    })()
+      .catch(() => {
+        p.failed = true;
+      })
+      .finally(() => {
+        p.pending = null;
+        fill(s, p);
+      });
+    return p.pending;
+  }
+  function stopPlanar(lane) {
+    if (!planar || (lane && !planar.members.includes(lane))) return;
+    const s = planar;
+    planar = null;
+    stopStream(s);
+    // An outstanding stream write cannot satisfy a later exact still.
+    for (const l of s.members) l.shown = null;
+  }
+  async function rollPlanar(members) {
+    if (planar) return planar.playing?.ready ?? false;
+    if (!textures.available() || members.length < 3) return false;
+    const shown = members[0].shown;
+    if (
+      shown == null ||
+      members.some(
+        (l) =>
+          !l.index?.selective ||
+          l.shown !== shown ||
+          l.index.width !== 3840 ||
+          l.index.height !== 2160 ||
+          !l.video ||
+          l.c.span.from - l.c.at !== members[0].c.span.from - members[0].c.at
+      )
+    )
+      return false;
+    const s = (planar = {
+      planar: true,
+      members,
+      shown,
+      bank: new Map(),
+      batch: members.map((l) => [l, l.c.lastWant]),
+    });
+    if (await cue(s)) return true;
+    if (s === planar) {
+      stopStream(s);
+      planar = null;
+    }
+    return false;
+  }
+  async function cue(s = stage) {
+    if (
+      !s ||
+      s.invalid ||
+      s.shown == null ||
+      (!s.planar && !same(s.scene, scenePlan(s.batch))) ||
+      s.members.some(
+        (l) =>
+          l.busy ||
+          l.failed ||
+          l.c.row.reverse ||
+          l.c.span.speed !== 1 ||
+          !l.c.el.muted
+      )
+    )
+      return false;
+    if (s.playing) return s.playing.ready;
+    closeAll(s.bank);
+    const first = s.members[0].index;
+    const p = (s.playing = {
+      id: (sequence = (sequence % 0x7fffffff) + 1),
+      controller: new AbortController(),
+      queue: new Map(),
+      at: first.order.indexOf(packetFor(first, s.shown)) + 1,
+      end: Math.min(...s.members.map((l) => Math.round(l.c.span.to * 1e6))),
+      submitted: s.shown,
+    });
+    const deadline = setTimeout(() => p.controller.abort(), 420);
+    p.ready = Promise.resolve(fill(s, p)).then(() => {
+      clearTimeout(deadline);
+      if (s.playing !== p || p.failed || !p.queue.size) return false;
+      // Studio can abandon a play command before starting the audio clock.
+      p.firstTick = setTimeout(() => {
+        if (s.playing !== p) return;
+        stopStream(s);
+        if (s === planar) planar = null;
+        for (const l of s.members) cuePlayer(l, l.c.lastWant);
+      }, 1600);
+      return true;
+    });
+    return p.ready;
+  }
+  function tick(choose, nudge) {
+    const s = stage ?? planar;
+    const p = s?.playing;
+    if (
+      !p ||
+      p.failed ||
+      s.invalid ||
+      (!s.planar && !same(s.scene, scenePlan(s.batch)))
+    )
+      return;
+    let time = null;
+    const rolling = new Set();
+    for (const l of s.members) {
+      const want = choose(l.c);
+      if (want == null) return;
+      const next = Math.round((want + nudge) * 1e6);
+      if (time != null && next !== time) return;
+      time = next;
+      l.c.lastWant = want;
+      rolling.add(l.c);
+    }
+    if (
+      time < p.submitted - 50000 ||
+      time >= p.end ||
+      time - p.submitted > 350000
+    )
+      return;
+    clearTimeout(p.firstTick);
+    if (p.writing) return rolling;
+    // Refresh jitter can make two adjacent timestamps eligible at once.
+    // Honour the first if the second has only just become due at 1x.
+    const [one, two] = p.queue.keys();
+    const period = two - one;
+    const steady =
+      period >= 16000 &&
+      period <= 42000 &&
+      Math.abs(period - (one - p.submitted)) <= 2 &&
+      Math.abs(time - p.clock - period) <= Math.min(6000, period / 5) &&
+      time >= two &&
+      time - two <= Math.min(4500, period / 6);
+    p.clock = time;
+    let frame;
+    for (const [pts, f] of p.queue) {
+      if (pts > (steady ? one : time)) break;
+      p.queue.delete(pts);
+      if (frame) {
+        frame.close();
+        stats.sceneDropped++;
+      }
+      frame = f;
+    }
+    fill(s, p);
+    if (!frame) {
+      if (!p.done && !p.queue.size && time - p.submitted >= 33333)
+        stats.sceneHeld++;
+      return rolling;
+    }
+    p.writing = true;
+    p.submitted = frame.timestamp;
+    if (s.planar) {
+      Promise.allSettled(
+        s.members.map((l, i) => l.writer.write(frame.frames[i]))
+      ).then((results) => {
+        if (results.some((r) => r.status !== "fulfilled")) p.failed = true;
+        frame.close();
+        p.writing = false;
+      });
+      return rolling;
+    }
+    if (!p.callback) {
+      const observe = (_, meta) => {
+        if (s.playing !== p) return;
+        const ts = Math.round(meta.mediaTime * 1e6);
+        if (Math.abs(ts - p.submitted) <= 2) {
+          p.callback = null;
+          s.shown = p.submitted;
+        } else p.callback = s.video.requestVideoFrameCallback(observe);
+      };
+      p.callback = s.video.requestVideoFrameCallback(observe);
+    }
+    s.writer
+      .write(frame)
+      .catch(() => {
+        p.failed = true;
+      })
+      .finally(() => {
+        frame.close();
+        p.writing = false;
+      });
+    return rolling;
+  }
+  return {
+    seek,
+    cue,
+    tick,
+    detach,
+    invalidate,
+    stats,
+    stopPlanar,
+    rollPlanar,
+    get planar() {
+      return planar;
+    },
+    get active() {
+      return stage;
+    },
+  };
+}

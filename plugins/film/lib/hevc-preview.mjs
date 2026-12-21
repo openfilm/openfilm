@@ -10,6 +10,7 @@ import {
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
 import { textureReceiver } from "./hevc-preview-native.mjs";
+import { stagePreview } from "./hevc-preview-stage.mjs";
 import { surfacePool } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
 
@@ -28,6 +29,45 @@ const {
   previewStats: surfaceStats,
 } = surfacePool({ packetFor, validPicture, present });
 const textures = textureReceiver({ packetFor, validPicture, captureReference });
+const composition = stagePreview({
+  textures,
+  packetFor,
+  present,
+  openTrack,
+  disposeTrack,
+  cuePlayer,
+  activate(lane) {
+    stopDecoder(lane);
+    if (lane.video) disposeTrack(lane);
+    live.add(lane);
+    lane.visible = true;
+    lane.native = true;
+    lane.c.el.setAttribute("data-film-stream-source", "");
+    parkSource(lane);
+  },
+  async verify(lane, p, signal) {
+    const i = packetFor(lane.index, p.pts);
+    const { r, expected } = await request(
+      lane,
+      signal,
+      i,
+      [i],
+      p,
+      p.offset + p.size,
+      p.seek.length - 1
+    );
+    check((await r.arrayBuffer()).byteLength === expected && !signal.aborted);
+  },
+});
+function parkSource(lane) {
+  if (lane.parked) return;
+  const v = lane.c.el;
+  lane.cue = null;
+  lane.parked = true;
+  v.preload = "none";
+  v.removeAttribute("src");
+  v.load();
+}
 const transferStats = {
   direct: 0,
   assembled: 0,
@@ -41,6 +81,7 @@ export const previewStats = () => ({
   ...surfaceStats(),
   ...transferStats,
   ...textures.stats,
+  ...composition.stats,
 });
 const MAX_LANES = 6;
 const MAX_SPAN = 12 * 1024 * 1024;
@@ -155,9 +196,13 @@ export function indexPreview(c, signal) {
     });
 }
 
+export function invalidateComposite(c) {
+  const lane = lanes.get(c);
+  return !!lane && composition.invalidate(lane);
+}
 export function previewSurface(c) {
   const lane = lanes.get(c);
-  return lane?.visible ? lane.video : c.el;
+  return lane?.stage?.video ?? (lane?.visible ? lane.video : c.el);
 }
 
 // Known inclusive start of the last picture before an exclusive trim.
@@ -180,6 +225,7 @@ function restore(lane) {
 }
 
 function stopDecoder(lane) {
+  composition.stopPlanar(lane);
   clearReference(lane);
   clearTimeout(lane.idle);
   lane.playing?.close();
@@ -199,6 +245,10 @@ function stopDecoder(lane) {
 }
 
 function release(lane) {
+  if (lane.stage) {
+    for (const member of composition.detach()) release(member);
+    return;
+  }
   lane.busy?.abort();
   lane.busy = null;
   stopDecoder(lane);
@@ -225,6 +275,31 @@ export function leavePreview(c) {
 // Stop writing instead, until the player's own first picture is ready.
 export function resumePlayer(c, want) {
   const lane = lanes.get(c);
+  if (lane?.stage) {
+    const s = lane.stage;
+    if (!s.resuming) {
+      composition.invalidate(lane);
+      s.resuming = true;
+      // Keep the last complete picture until the underlying HTML players
+      // have all resumed at the cut, including seeks within the first 0.5 s.
+      for (const member of s.members) {
+        member.busy?.abort();
+        stopDecoder(member);
+        member.resuming = true;
+        restore(member);
+        const start = member === lane ? want : member.c.lastWant;
+        if (Number.isFinite(start)) member.c.el.currentTime = start;
+      }
+    }
+    if (
+      s.members.some(
+        ({ c: { el } }) => !el.error && (el.seeking || el.readyState < 2)
+      )
+    )
+      return false;
+    release(lane);
+    return true;
+  }
   if (lane?.busy) {
     lane.busy.abort();
     lane.busy = null;
@@ -586,6 +661,7 @@ async function present(lane, frame = lane.pending, optional = false) {
 // requested film time, including transforms, masks, blend mode and filters.
 export function showPreview(c, park = false) {
   const lane = lanes.get(c);
+  if (lane?.stage) return !lane.stage.invalid;
   if (!lane?.video || lane.shown == null || lane.failed) return false;
   lane.visible = true;
   if (!c.el.hasAttribute("data-film-stream-source"))
@@ -593,18 +669,15 @@ export function showPreview(c, park = false) {
   followVideo(c, lane.video);
   // Avoid retaining two complete 4K decode pools per camera. Keep only
   // the stream after handoff. Playback restores the original behind it.
-  if (!lane.parked && (park || live.size >= 3)) {
-    lane.cue = null;
-    lane.parked = true;
-    c.el.preload = "none";
-    c.el.removeAttribute("src");
-    c.el.load();
-  }
+  if (park || live.size >= 3) parkSource(lane);
   return true;
 }
 
 export const needsPlayerCue = () =>
-  [...live].some((lane) => lane.visible && !lane.playing);
+  !composition.planar &&
+  [...live].some(
+    (lane) => lane.visible && !lane.playing && !lane.stage?.playing
+  );
 
 // Only an explicit play cue can continue a group of parked, muted,
 // forward-playing sources. A normal pause still returns the HTML players.
@@ -632,6 +705,28 @@ async function continueGroup() {
     );
     if (!plan) return false;
     plans.set(lane, plan);
+  }
+  if (textures.available() && plans.size >= 3) {
+    const members = [...plans.keys()];
+    for (const l of members) {
+      clearTimeout(l.idle);
+      clearReference(l);
+    }
+    if (await composition.rollPlanar(members)) {
+      for (const l of members) {
+        if (l.decoder && l.decoder.state !== "closed") l.decoder.close();
+        l.decoder = l.prefix = null;
+        if (l.back) {
+          l.back.cancel?.();
+          if (l.back.video) disposeTrack(l.back);
+          l.back = null;
+        }
+        l.native = true;
+      }
+      return true;
+    }
+    if (members.some((l) => l.busy || !l.visible || l.shown == null))
+      return false;
   }
   try {
     for (const lane of plans.keys()) if (lane.native) openDecoder(lane);
@@ -678,6 +773,8 @@ async function continueGroup() {
 
 // Submit the ready video textures together, before per-layer style work.
 export function rollPreviews(choose, nudge) {
+  if (composition.active || composition.planar)
+    return composition.tick(choose, nudge);
   if (!live.size) return;
   const selected = new Map();
   for (const lane of live) {
@@ -711,7 +808,21 @@ export function rollPreviews(choose, nudge) {
 // already in progress. A new seek, tab close or decoder failure must never
 // leave an old play request waiting for a player which no longer exists.
 export async function cuePreviews() {
-  if (live.size >= 3 && (await continueGroup())) return true;
+  // Keep the fallback within Studio's 1.5 s delegation timeout, including
+  // a cancelled native cue and a WebCodecs retry.
+  const finishBy = performance.now() + 1350;
+  if (composition.planar) return composition.planar.playing.ready;
+  if (composition.active) {
+    const s = composition.active;
+    for (const l of s.members) {
+      clearTimeout(l.idle);
+      l.cueAbort?.abort();
+      parkSource(l);
+    }
+    if (await composition.cue()) return true;
+    if (s !== composition.active || s.members.some((l) => l.busy)) return false;
+    composition.invalidate(s.members[0]);
+  } else if (live.size >= 3 && (await continueGroup())) return true;
   const waiting = [];
   for (const lane of [...live]) {
     if (
@@ -732,7 +843,10 @@ export async function cuePreviews() {
           signal.removeEventListener("abort", finish);
           resolve();
         };
-        const deadline = setTimeout(finish, 1000);
+        const deadline = setTimeout(
+          finish,
+          Math.min(1000, Math.max(0, finishBy - performance.now()))
+        );
         signal.addEventListener("abort", finish, { once: true });
       })
     );
@@ -774,6 +888,19 @@ function cuePlayer(lane, want) {
       }
     } catch {
       return;
+    }
+    if (lane.stage) {
+      lane.cued = lane.stage.shown;
+      if (
+        lane.stage.members.some(
+          (l) =>
+            l.cued !== lane.stage.shown ||
+            l.busy ||
+            !l.cueAbort ||
+            l.cueAbort.signal.aborted
+        )
+      )
+        return;
     }
     release(lane);
   };
@@ -825,6 +952,7 @@ async function runBatch(targets, current, nudge, moving, share) {
     if (batch.length === MAX_LANES) break;
   }
   if (!batch.length) return null;
+  composition.stopPlanar();
   const stop = new AbortController();
   busy.add(stop);
   // A newer commit may invalidate a moving seek while a read/flush is
@@ -862,7 +990,60 @@ async function runBatch(targets, current, nudge, moving, share) {
   }
   let motion;
   try {
-    if (batch.length >= 3) textures.connect();
+    if (batch.length >= 3) {
+      textures.connect();
+      if (moving && !batch.some(([l]) => l.visible)) {
+        await Promise.race([
+          cancelled,
+          Promise.all([textures.probed(), ...batch.map(([l]) => l.ready)]),
+        ]);
+        check(valid());
+        if (!current()) return null;
+      }
+    }
+    if (
+      batch.length >= 3 &&
+      batch.length === targets.size &&
+      (composition.active || textures.canCompose())
+    ) {
+      if (moving)
+        preempt = () => {
+          if (!current() && valid() && !signal.aborted) {
+            transferStats.preemptions++;
+            work.abort();
+          }
+        };
+      const drawn = await Promise.race([
+        cancelled,
+        composition.seek(
+          batch,
+          nudge,
+          moving && share,
+          signal,
+          () => valid() && current()
+        ),
+      ]);
+      preempt = null;
+      check(valid());
+      if (signal.aborted || !current()) return null;
+      if (drawn) {
+        const result = new Map();
+        for (const [lane, want] of batch) {
+          lane.c.lastWant = want;
+          lane.cued = null;
+          lane.shown = lane.stage.shown;
+          parkSource(lane);
+          lane.idle = setTimeout(() => cuePlayer(lane, want), 180);
+          result.set(lane.c, want);
+        }
+        return result;
+      }
+    }
+    if (composition.active) {
+      for (const lane of composition.detach()) {
+        if (lane.busy !== stop) release(lane);
+      }
+    }
     // A hardware MFT drain cannot be reset from the browser. Once the
     // pointer interrupts a group, stay on resettable decoders for this
     // gesture, until the next idle handoff. Avoid alternating GPU pools.

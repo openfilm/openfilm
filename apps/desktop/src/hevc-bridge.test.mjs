@@ -9,8 +9,17 @@ const studio = { origin: 'http://127.0.0.1:4000', pagesOrigin: 'http://localhost
 const project = { projectId: 'test' };
 const identity = 'a'.repeat(64);
 const invalidRefs = [null, '3', [7], [-1], [4096], [1.5], [null], [1, 2, 3], [3, 3], Array(1)];
+const layer = lane => Object.assign(Array(64).fill(0), { 60: lane });
+const scene = [2, 0, 1].map(layer);
+const badOptions = [
+  { scene: null }, { scene: [] }, { scene: scene.slice(1) }, { scene: [layer(0), ...scene.slice(1)] },
+  ...[3, -1, 2.5, NaN].map(lane => ({ scene: [layer(lane), ...scene.slice(1)] })),
+  ...[Array(64), Array(63).fill(0), Array(65).fill(0),
+    ...[Infinity, 1e40, null, '1'].map(x => Object.assign(layer(2), { 3: x }))].map(row => ({ scene: [row, ...scene.slice(1)] })),
+  ...[0, 1.5, -1, 0x80000000, '1', null].flatMap(stream => [{ stream }, { scene, stream }]),
+];
 
-function desktop(t, request = async () => {}) {
+function desktop(t, request = async () => {}, effects = false) {
   const mainFrame = { origin: studio.origin };
   const sender = { mainFrame, isDestroyed: () => false };
   const folder = studioFilmFolder(studio, project, sender);
@@ -19,17 +28,26 @@ function desktop(t, request = async () => {}) {
   const handlers = new Map();
   const ipcMain = { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) };
   const counts = { opened: 0, closed: 0 };
-  const close = registerHevcBridge({
-    ipcMain, sharedTexture: { sendSharedTexture() {} },
-    authorize: event => studioFilmFolder(studio, project, event.sender),
-    createNativePreview() {
-      counts.opened++;
-      return { request, close: () => { counts.closed++; } };
-    },
-  });
+  const previous = process.env.OPENFILM_GPU_EFFECTS;
+  if (effects) process.env.OPENFILM_GPU_EFFECTS = '1';
+  else delete process.env.OPENFILM_GPU_EFFECTS;
+  let close;
+  try {
+    close = registerHevcBridge({
+      ipcMain, sharedTexture: { sendSharedTexture() {} },
+      authorize: event => studioFilmFolder(studio, project, event.sender),
+      createNativePreview() {
+        counts.opened++;
+        return { request, close: () => { counts.closed++; } };
+      },
+    });
+  } finally {
+    if (previous === undefined) delete process.env.OPENFILM_GPU_EFFECTS;
+    else process.env.OPENFILM_GPU_EFFECTS = previous;
+  }
   t.after(close);
-  const send = (type, tracks = [track], id = 1) =>
-    handlers.get('desktop:hevc-preview')({ senderFrame: frame, sender }, { type, tracks, id });
+  const send = (type, tracks = [track], id = 1, options) =>
+    handlers.get('desktop:hevc-preview')({ senderFrame: frame, sender }, { type, tracks, id, ...options });
   return { mainFrame, sender, frame, folder, track, counts, send };
 }
 
@@ -76,7 +94,10 @@ test('a native request passes only bounded, same-project camera metadata and per
   assert.equal(await send('decode', [track], 2), false);
   gate.resolve();
   assert.equal(await first, true);
-  assert.deepEqual(calls, [[frame, 1, [{ ...track, refs: [] }, { ...track, refs: [0, 4095] }], folder]]);
+  assert.equal(calls.length, 1);
+  const signal = calls[0][5];
+  assert.ok(signal instanceof AbortSignal && !signal.aborted);
+  assert.deepEqual(calls[0], [frame, 1, [{ ...track, refs: [] }, { ...track, refs: [0, 4095] }], folder, undefined, signal, undefined]);
   await send('close');
   assert.equal(await send('decode'), false);
   assert.equal(counts.closed, 1);
@@ -88,6 +109,35 @@ test('native failures release the session and report fallback without exposing t
   assert.equal(await send('decode'), false);
   assert.equal(await send('decode'), false);
   assert.equal(counts.closed, 1);
+});
+
+test('main validates scene and playback bounds, cancels only the matching request, and retains plain decode on F16 failure', async t => {
+  const gate = Promise.withResolvers();
+  const calls = [];
+  const { send, track, counts } = desktop(t, (...args) => {
+    calls.push(args);
+    if (args[1] === 8) return gate.promise;
+    if (args[1] === 9) throw Error('fp16 unsupported');
+  }, true);
+  assert.deepEqual(await send('probe'), { gpuEffects: true });
+  const tracks = Array(3).fill(track);
+  for (const options of badOptions) assert.equal(await send('decode', tracks, 5, options), false);
+  assert.equal(await send('decode', tracks.slice(1), 5, { scene: [layer(0), layer(1)] }), false);
+  assert.equal(await send('decode', [{ ...track, refs: [1] }, track, track], 5, { scene }), false);
+  assert.equal(calls.length, 0);
+  const first = send('decode', tracks, 8, { scene, stream: 12 });
+  assert.equal(await send('cancel', [], 7), false);
+  const [, , , , layers, signal, stream] = calls[0];
+  assert.deepEqual(layers, scene);
+  assert.equal(stream, 12);
+  assert.equal(signal.aborted, false);
+  assert.equal(await send('cancel', [], 8), true);
+  assert.ok(signal.aborted);
+  assert.equal(await send('decode', tracks, 9, { scene }), false);
+  gate.reject(Error('stale IPC'));
+  assert.equal(await first, false);
+  assert.equal(await send('decode', tracks, 10), true);
+  assert.deepEqual(counts, { opened: 1, closed: 0 });
 });
 
 function child({ nested = false, path = '/p/test/film.html', allowed = true } = {}) {
@@ -196,4 +246,121 @@ test('reference slots stay with their lane across out-of-order delivery and reje
   await receive(4, 2, 2);
   assert.equal(replies.at(-1).msg.type, 'failed');
   assert.equal(released, 13);
+});
+
+test('sandbox transfers only lane zero for composite groups, releases cancelled imports and rejects the wrong mode or rotation', async () => {
+  const { post, sharedTexture, replies, sent } = child({ allowed: { gpuEffects: true } });
+  const tracks = Array(3).fill({ of: '/p/test/clip.mov', identity, index: 2, refs: [1, 0] });
+  await post('gpu-probe');
+  assert.equal(replies[0].msg.gpuEffects, true);
+  for (const options of badOptions) {
+    await post('gpu-decode', { id: 1, tracks, ...options });
+    assert.equal(replies.at(-1).msg.type, 'failed');
+  }
+  assert.equal(sent.length, 1);
+  const run = id => post('gpu-decode', { id, tracks, scene, stream: 7 });
+  await run(2);
+  assert.deepEqual(sent.at(-1).msg.scene, scene);
+  assert.equal(sent.at(-1).msg.stream, 7);
+  await post('gpu-cancel', { id: 99 });
+  assert.equal(sent.length, 2);
+  await post('gpu-cancel', { id: 2 });
+  assert.equal(sent.at(-1).msg.type, 'cancel');
+  let releases = 0, frames = 0;
+  const receive = (id, slot, overrides) => sharedTexture.receive({
+    importedSharedTexture: {
+      getVideoFrame() { frames++; return { close() {} }; },
+      release() { releases++; },
+    },
+  }, { id, lane: 0, slot, pts: slot + 1, composite: true, rotation: 0, ...overrides });
+  await run(3);
+  await receive(2, 1);
+  for (const slot of [1, 2, 0]) await receive(3, slot);
+  assert.deepEqual(replies.slice(-3).map(({ msg }) => [msg.id, msg.lane, msg.slot, msg.composite, msg.frame.rotation]),
+    [[3, 0, 1, true, 0], [3, 0, 2, true, 0], [3, 0, 0, true, 0]]);
+  for (const overrides of [{ lane: 1 }, { rotation: 90 }, { composite: false }]) {
+    await run(4);
+    await receive(4, 0, overrides);
+    assert.equal(replies.at(-1).msg.type, 'failed');
+  }
+  await post('gpu-decode', { id: 5, tracks });
+  await receive(5, 0);
+  assert.equal(replies.at(-1).msg.type, 'failed');
+  assert.equal(frames, 3);
+  assert.equal(releases, 8);
+});
+
+test('production defaults keep per-camera sharing and reject compositor requests at both boundaries', async t => {
+  const { send, track } = desktop(t);
+  const tracks = Array(3).fill(track);
+  assert.equal(await send('probe'), true);
+  assert.equal(await send('decode', tracks, 1, { scene, gpuEffects: true }), false);
+  assert.equal(await send('decode', tracks, 2, { scene, stream: 1 }), false);
+  assert.equal(await send('decode', tracks, 3), true);
+  const { post, replies, sent } = child();
+  await post('gpu-probe', { gpuEffects: true });
+  assert.equal(replies[0].msg.gpuEffects, false);
+  await post('gpu-decode', { id: 4, tracks, scene, gpuEffects: true });
+  assert.equal(replies.at(-1).msg.type, 'failed');
+  assert.equal(sent.length, 1);
+});
+
+test('default P010 streaming admits only 3–6 matching one or two-frame cameras without enabling effects', async t => {
+  const calls = [];
+  const { send, track } = desktop(t, (...args) => { calls.push(args); });
+  const { post, sent, replies, sharedTexture } = child();
+  await send('probe');
+  await post('gpu-probe');
+  const pair = { ...track, refs: [8] };
+  for (const tracks of [Array(2).fill(pair), [track, pair, pair], Array(3).fill({ ...track, refs: [8, 9] })]) {
+    assert.equal(await send('decode', tracks, 1, { stream: 2 }), false);
+    await post('gpu-decode', { id: 1, tracks, stream: 2 });
+    assert.equal(replies.at(-1).msg.type, 'failed');
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(sent.length, 1);
+  const tracks = Array(6).fill(pair);
+  assert.equal(await send('decode', tracks, 2, { stream: 2 }), true);
+  assert.equal(calls[0][4], undefined);
+  assert.equal(calls[0][6], 2);
+  await post('gpu-decode', { id: 2, tracks, stream: 2 });
+  assert.equal(sent.at(-1).msg.stream, 2);
+  assert.ok(!('scene' in sent.at(-1).msg));
+  for (let lane = 5; lane >= 0; lane--) for (const slot of [1, 0]) {
+    await sharedTexture.receive({
+      importedSharedTexture: { getVideoFrame: () => ({ close() {} }), release() {} },
+    }, { id: 2, lane, slot, pts: 500 + slot, rotation: 90 });
+    const msg = replies.at(-1).msg;
+    assert.deepEqual([msg.type, msg.lane, msg.slot, msg.composite, msg.frame.rotation],
+      ['picture', lane, slot, undefined, 90]);
+  }
+  await post('gpu-decode', { id: 3, tracks: Array(3).fill(track), stream: 2 });
+  assert.equal(sent.at(-1).msg.id, 3);
+  await post('gpu-cancel', { id: 3 });
+});
+
+test('only non-stream compositing can use slots 3–7, and lane 1 cannot alias lane 0 slot 3', async t => {
+  const { send, track } = desktop(t, undefined, true);
+  const tracks = Array(3).fill({ ...track, refs: [3, 2, 4, 1, 5, 0, 6] });
+  const { post, replies, sent, sharedTexture } = child({ allowed: { gpuEffects: true } });
+  await send('probe');
+  await post('gpu-probe');
+  const tooMany = tracks.map(t => ({ ...t, refs: [...t.refs, 8] }));
+  for (const [rows, options] of [[tracks, {}], [tracks, { scene, stream: 1 }], [tooMany, { scene }]]) {
+    assert.equal(await send('decode', rows, 1, options), false);
+    await post('gpu-decode', { id: 1, tracks: rows, ...options });
+    assert.equal(replies.at(-1).msg.type, 'failed');
+  }
+  assert.equal(sent.length, 1);
+  assert.equal(await send('decode', tracks, 2, { scene }), true);
+  await post('gpu-decode', { id: 2, tracks, scene });
+  const receive = (id, lane, slot) => sharedTexture.receive({
+    importedSharedTexture: { getVideoFrame: () => ({ close() {} }), release() {} },
+  }, { id, lane, slot, pts: slot, composite: true, rotation: 0 });
+  await receive(2, 1, 0);
+  assert.equal(replies.at(-1).msg.type, 'failed');
+  await post('gpu-decode', { id: 3, tracks, scene });
+  const slots = [7, 3, 2, 1, 0, 4, 5, 6];
+  for (const slot of slots) await receive(3, 0, slot);
+  assert.deepEqual(replies.slice(-8).map(r => r.msg.slot), slots);
 });

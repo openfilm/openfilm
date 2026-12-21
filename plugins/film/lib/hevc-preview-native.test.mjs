@@ -301,3 +301,88 @@ test("an ineligible camera or an aborted request leaves every existing decoder i
   assert.ok(batch.every(([l]) => l.decoder.state === "configured" && l.prefix));
   assert.equal(sent.length, 1);
 });
+
+function composedFrame(timestamp) {
+  return Object.assign(new VideoFrame(timestamp), {
+    codedWidth: 3840,
+    codedHeight: 2160,
+    rotation: 0,
+    colorSpace: {
+      primaries: "bt2020",
+      transfer: "hlg",
+      matrix: "rgb",
+      fullRange: true,
+    },
+  });
+}
+test("a document must opt in and receive all distinct positions of a native timeline window", async (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready" });
+  assert.equal(receiver.canCompose(), false);
+  emit({ type: "ready", gpuEffects: true });
+  const pts = Array.from({ length: 8 }, (_, i) => i * 33333);
+  const pending = receiver.compose([], [], pts, new AbortController().signal);
+  const { id } = sent.at(-1);
+  for (let slot = 7; slot >= 0; slot--) {
+    assert.equal(receiver.canCompose(), false);
+    emit({
+      type: "picture",
+      id,
+      slot,
+      lane: 0,
+      composite: true,
+      frame: composedFrame(pts[slot]),
+    });
+  }
+  const frames = await pending;
+  assert.deepEqual(
+    frames.map((f) => f.timestamp),
+    pts
+  );
+  assert.equal(receiver.stats.composedFrames, 8);
+  frames.forEach((f) => f.close());
+  assert.ok(receiver.canCompose());
+});
+test("cancelled GPU scenes close partial and late frames without touching a new seek", async (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const controller = new AbortController();
+  const first = receiver.compose([], [], [0, 42], controller.signal, 1);
+  const { id } = sent.at(-1);
+  const event = { type: "picture", id, lane: 0, composite: true };
+  const f = composedFrame(0);
+  emit({ ...event, slot: 0, frame: f });
+  controller.abort();
+  assert.equal(await first, null);
+  assert.equal(f.closed, 1);
+  assert.equal(sent.at(-1).type, "gpu-cancel");
+  const next = receiver.compose([], [], [36], new AbortController().signal);
+  const stale = composedFrame(42);
+  emit({ ...event, slot: 1, frame: stale });
+  assert.equal(stale.closed, 1);
+  const fresh = composedFrame(36);
+  emit({ ...event, id: sent.at(-1).id, slot: 0, frame: fresh });
+  assert.deepEqual(await next, [fresh]);
+  fresh.close();
+  assert.equal(receiver.stats.composedFailures, 0);
+});
+test("a wrong transfer function never replaces the original scene", async (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const pending = receiver.compose([], [], [42], new AbortController().signal);
+  const frame = composedFrame(42);
+  frame.colorSpace.transfer = "bt709";
+  emit({
+    id: sent.at(-1).id,
+    type: "picture",
+    slot: 0,
+    lane: 0,
+    composite: true,
+    frame,
+  });
+  assert.equal(await pending, null);
+  assert.equal(frame.closed, 1);
+  assert.equal(receiver.stats.composedFailures, 1);
+  assert.equal(receiver.canCompose(), false);
+  assert.equal(receiver.available(), true);
+});

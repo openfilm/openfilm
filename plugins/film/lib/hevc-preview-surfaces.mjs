@@ -5,7 +5,7 @@
 const LIMIT = 2;
 const HORIZON_US = 300000;
 
-function planMotion(batch, nudge, packetFor, allow, extend) {
+export function planMotion(batch, nudge, packetFor, allow, extend) {
   const rows = batch.map(([lane, t]) => {
     const { index } = lane;
     const i = packetFor(index, Math.round((t + nudge) * 1e6));
@@ -67,71 +67,90 @@ function planMotion(batch, nudge, packetFor, allow, extend) {
   const keep = possible
     .sort((a, b) => priority(a) - priority(b))
     .slice(0, LIMIT);
-  if (extend && dir > 0 && goal.pts - from >= 100000) {
-    // The end of a B-frame tree often contains no future reference.
-    // Merge one nearby dependency chain only while a fast forward drag
-    // crosses this cut. Prefer short plans shared by every active source.
-    const first = rows[0];
-    const ahead = new Set(keep.filter((t) => distance(t) > 0));
-    const until = goal.pts + Math.min(220000, horizon);
-    const candidates = [];
-    for (let j = first.i + 1; j <= first.i + 12; j++) {
-      const p = first.index.packets[j];
-      if (!p || p.seek?.[0] !== first.goal.seek[0]) break;
-      if (p.pts <= goal.pts || p.pts > until || !allow(p.pts)) continue;
-      const plans = rows.map((row) => {
-        const k = packetFor(row.index, p.pts);
-        const next = row.index.packets[k];
-        if (
-          k <= row.i ||
-          k - row.i > 12 ||
-          next?.pts !== p.pts ||
-          next.seek?.[0] !== row.goal.seek[0]
+  if (!extend || Math.abs(goal.pts - from) < 65000) return { use, exact, keep };
+  // A B picture can follow its future reference in decode order. Enumerate
+  // the bounded second chains in decode order for both drag directions.
+  // Include the chain's endpoint in each proposal: the native bridge uses
+  // the largest selected sample number to rebuild the dependency union.
+  const first = rows[0];
+  const ahead = keep.filter((t) => distance(t) > 0);
+  // If the shared references already cover the direction,
+  // don't delay a precise target just to move a reference a little closer.
+  if (ahead.length === LIMIT && ahead.every((t) => distance(t) <= 150000))
+    return { use, exact, keep };
+  const until = Math.min(220000, horizon);
+  // Prefer close pictures that a short move can still cross. A second
+  // distinct picture beats an empty slot. Charge a small penalty per
+  // additional sample to avoid extending for a marginally closer pair.
+  const score = (times, extra) =>
+    times.reduce((cost, ts, i) => {
+      const spacing =
+        dir > 0 && ahead.length < LIMIT && Math.abs(goal.pts - from) >= 150000
+          ? i === 0
+            ? 65000
+            : 150000
+          : 0;
+      return cost + Math.abs(distance(ts) - spacing);
+    }, extra * 12000) +
+    (LIMIT - times.length) * HORIZON_US;
+  let best = score(ahead, 0),
+    selected = keep;
+  for (let j = first.i + 1; j <= first.i + 12; j++) {
+    const p = first.index.packets[j];
+    if (!p || p.seek?.[0] !== first.goal.seek[0]) break;
+    if (distance(p.pts) <= 0 || distance(p.pts) > until || !allow(p.pts))
+      continue;
+    let extra = 0;
+    const plans = [];
+    for (const row of rows) {
+      const k = packetFor(row.index, p.pts);
+      const next = row.index.packets[k];
+      if (
+        k <= row.i ||
+        k - row.i > 12 ||
+        next?.pts !== p.pts ||
+        next.seek?.[0] !== row.goal.seek[0] ||
+        next.seek.at(-1) !== k
+      )
+        break;
+      const ids = new Set([...row.goal.seek, ...next.seek]);
+      extra = Math.max(extra, ids.size - row.goal.seek.length);
+      if (
+        ids.size > 120 ||
+        extra > 2 ||
+        !(
+          [...ids].reduce((n, i) => n + row.index.packets[i].size, 0) <=
+          12 * 1024 ** 2
         )
-          return null;
-        const ids = new Set([...row.goal.seek, ...next.seek]);
-        if (
-          ids.size > 120 ||
-          ids.size - row.goal.seek.length > 2 ||
-          [...ids].reduce((n, i) => n + row.index.packets[i].size, 0) >
-            12 * 1024 ** 2
-        )
-          return null;
-        return ids;
-      });
-      if (plans.some((p) => !p)) continue;
-      const times = [...ahead, p.pts];
-      for (const k of p.seek) {
-        const ts = first.index.packets[k].pts;
-        if (
-          ts > goal.pts &&
-          ts < p.pts &&
-          allow(ts) &&
-          rows.every((r, i) => {
-            const ref = packetFor(r.index, ts);
-            return plans[i].has(ref) && r.index.packets[ref].pts === ts;
-          })
-        )
-          times.push(ts);
-      }
-      const pick = [...new Set(times)].sort(inOrder);
-      // Aim for two well-spaced pictures before the next exact target.
-      const near = pick[0],
-        far = pick.at(-1);
-      const cost =
-        Math.abs(near - goal.pts - 65000) +
-        Math.abs(far - goal.pts - 150000) +
-        (near === far ? 150000 : 0);
-      candidates.push({ cost, keep: near === far ? [near] : [near, far] });
+      )
+        break;
+      plans.push(ids);
     }
-    if (candidates.length && ahead.size < 2)
-      return {
-        use,
-        exact,
-        keep: candidates.sort((a, b) => a.cost - b.cost)[0].keep,
-      };
+    if (plans.length !== rows.length) continue;
+    let other = ahead[0];
+    for (const k of p.seek) {
+      const ts = first.index.packets[k].pts;
+      if (
+        ts !== p.pts &&
+        distance(ts) > 0 &&
+        distance(ts) <= until &&
+        (other == null || distance(ts) < distance(other)) &&
+        allow(ts) &&
+        rows.every((r, i) => {
+          const ref = packetFor(r.index, ts);
+          return plans[i].has(ref) && r.index.packets[ref].pts === ts;
+        })
+      )
+        other = ts;
+    }
+    const pair = other == null ? [p.pts] : [other, p.pts].sort(inOrder);
+    const cost = score(pair, extra);
+    if (cost < best) {
+      selected = pair;
+      best = cost;
+    }
   }
-  return { use, exact, keep };
+  return { use, exact, keep: selected };
 }
 
 export function surfacePool({ packetFor, validPicture, present }) {

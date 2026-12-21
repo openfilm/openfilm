@@ -9,7 +9,7 @@ import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, rea
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, gradeForEffects, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 import { clearFill, drawFill, fillLook, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
-import { cuePreviews, previewStats, needsPlayerCue, rollPreviews, indexPreview, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
+import { cuePreviews, previewStats, needsPlayerCue, rollPreviews, indexPreview, invalidateComposite, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -2464,6 +2464,13 @@ const liveEffects = (c, when, playing = false, scrub = false) => drawVideoEffect
 function refreshLook(c) {
   if (!c.shown) return;
   if (c.kind === 'video') {
+    // A live inspector edit can arrive between submission and presentation,
+    // without a new watch(). Keep a shared picture out of followVideo,
+    // which would move it into this clip's section and apply its CSS twice.
+    if (invalidateComposite(c)) {
+      window.__filmEditor.redraw?.();
+      return;
+    }
     const surface = previewSurface(c);
     const want = c.lastWant ?? c.el.currentTime;
     if (surface !== c.el) {
@@ -3684,6 +3691,9 @@ async function change(value, look) {
     await Promise.race([ready, late]);
     clearTimeout(timer);
   }
+  // The bridge redraws after the document update. Invalidate before changing
+  // the stack so a pending frame cannot publish the old track order.
+  for (const c of videoClips) if (c.shown) invalidateComposite(c);
   try { reshape(next.stage); doc = next; rows.forEach(({ row, track, ti }, i) => settle(records[i], row, track, ti)); await syncCaptions(next); }
   catch { return false; }
   if (shownT != null) drawCaptions(shownT);
@@ -3941,6 +3951,7 @@ window.__filmEditor = {
       if (!lut) c.drafting = (c.drafting ?? 0) + 1;
       const had = c.draft;
       c.draft = lut ?? null;
+      invalidateComposite(c);
       /* to the file as it is (or back to its copy): woken again */
       if (c.awake && (Boolean(had) !== Boolean(c.draft)) && (c.draft ? c.gradedSrc : true)) rest(c);
       window.__filmEditor.redraw?.();

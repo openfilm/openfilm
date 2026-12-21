@@ -3,6 +3,7 @@
 use std::io::{self, ErrorKind::InvalidData, Read};
 
 pub const LANES: usize = 6;
+pub const BURST: usize = 8;
 pub const SLOTS: usize = LANES * 3 * 3;
 const MAX: usize = 12 << 20;
 const CONFIG: usize = 65536;
@@ -64,7 +65,13 @@ fn annex_b(mut bytes: &mut [u8]) -> io::Result<()> {
     }
     Ok(())
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Stream {
+    pub start: bool,
+    pub end: bool,
+}
 pub struct Job {
+    pub stream: Option<Stream>,
     pub packets: Vec<(i64, Vec<u8>)>,
     pub wanted: Vec<i64>,
 }
@@ -73,14 +80,53 @@ impl Job {
     pub fn target(&self) -> i64 {
         self.packets.last().unwrap().0
     }
-    fn read(r: &mut impl Read) -> io::Result<Self> {
+    fn read(r: &mut impl Read, mode: usize) -> io::Result<Self> {
+        let sequential = matches!(mode, 0x60000000 | 0x20000000);
+        let burst = mode == 0x50000000;
+        let mut wanted = Vec::with_capacity(BURST);
+        if burst {
+            let n = u32le(r)? as usize;
+            require((4..=BURST).contains(&n))?;
+            for _ in 0..n {
+                let mut b = [0; 8];
+                r.read_exact(&mut b)?;
+                let pts = i64::from_le_bytes(b);
+                require((0..=86_400_000_000).contains(&pts) && !wanted.contains(&pts))?;
+                wanted.push(pts);
+            }
+        }
+        let stream = if sequential {
+            let flags = u32le(r)?;
+            let output = u32le(r)?;
+            require(flags <= 3 && (1..=3).contains(&output))?;
+            for _ in 0..output {
+                let mut b = [0; 8];
+                r.read_exact(&mut b)?;
+                let pts = i64::from_le_bytes(b);
+                require(
+                    (0..=86_400_000_000).contains(&pts) && wanted.last().is_none_or(|&t| pts > t),
+                )?;
+                wanted.push(pts);
+            }
+            Some(Stream {
+                start: flags & 1 != 0,
+                end: flags & 2 != 0,
+            })
+        } else {
+            None
+        };
         let n = u32le(r)? as usize;
         let word = u32le(r)?;
         let count = (word & 65535) as usize;
-        require((23..=CONFIG).contains(&n) && (1..=PACKETS).contains(&count))?;
+        require((23..=CONFIG).contains(&n) && count <= PACKETS)?;
+        require(count > 0 || stream.is_some_and(|s| !s.start))?;
+        require(!(sequential || burst) || word >> 16 == 0)?;
         let mut bytes = vec![0; n];
         r.read_exact(&mut bytes)?;
         let mut prefix = config(&bytes)?;
+        if stream.is_some_and(|s| !s.start) {
+            prefix.clear();
+        }
         let mut packets = Vec::with_capacity(count);
         let mut left = MAX;
         for _ in 0..count {
@@ -97,8 +143,15 @@ impl Job {
             annex_b(&mut data[start..])?;
             packets.push((pts, data));
         }
+        if sequential || burst {
+            return Ok(Self {
+                packets,
+                wanted,
+                stream,
+            });
+        }
         // Two optional one-based positions in this exact decode plan.
-        let mut wanted = vec![packets.last().unwrap().0];
+        wanted.push(packets.last().unwrap().0);
         for at in [(word >> 16) & 255, word >> 24] {
             if at > 0 {
                 require((at as usize) < count)?;
@@ -107,11 +160,16 @@ impl Job {
                 wanted.push(pts);
             }
         }
-        Ok(Self { packets, wanted })
+        Ok(Self {
+            packets,
+            wanted,
+            stream,
+        })
     }
 }
 pub enum Command {
     Batch(u32, Vec<Job>),
+    Composite(u32, Vec<Job>, Vec<crate::composite::Layer>),
     Release(u32, usize),
 }
 pub fn receive(r: &mut impl Read) -> io::Result<Command> {
@@ -124,12 +182,45 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
     if (0x80000000..0x80000000 + LANES * 3).contains(&n) {
         return Ok(Command::Release(id, n - 0x80000000));
     }
+    let mode = n & 0xf0000000;
+    require(matches!(
+        mode,
+        0 | 0x20000000 | 0x40000000 | 0x50000000 | 0x60000000
+    ))?;
+    let n = n & 0x0fffffff;
     require((1..=LANES).contains(&n))?;
+    let mut layers = Vec::new();
+    if mode != 0 {
+        require(n >= 3)?;
+    }
+    if mode >= 0x40000000 {
+        let mut seen = [false; LANES];
+        for _ in 0..n {
+            let mut params = [0f32; 64];
+            for v in &mut params {
+                *v = f32::from_bits(u32le(r)?);
+                require(v.is_finite())?;
+            }
+            let layer = crate::composite::Layer::new(params).map_err(|_| InvalidData)?;
+            layer.validate(n).map_err(|_| InvalidData)?;
+            let at = params[60] as usize;
+            require(at < n && at as f32 == params[60] && !seen[at])?;
+            seen[at] = true;
+            layers.push(layer);
+        }
+    }
     let mut jobs = Vec::with_capacity(n);
     for _ in 0..n {
-        jobs.push(Job::read(r)?);
+        jobs.push(Job::read(r, mode)?);
     }
-    Ok(Command::Batch(id, jobs))
+    if mode == 0x20000000 {
+        require(jobs.iter().all(|j| j.wanted.len() <= 2))?;
+    }
+    if mode == 0 || mode == 0x20000000 {
+        Ok(Command::Batch(id, jobs))
+    } else {
+        Ok(Command::Composite(id, jobs, layers))
+    }
 }
 #[cfg(test)]
 mod tests {

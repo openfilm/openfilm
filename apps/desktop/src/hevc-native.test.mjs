@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import childProcess, { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import http, { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
@@ -20,6 +21,14 @@ const handle = (i) => (1n << 63n) + BigInt(i);
 function reply(id, stamps) {
   return ['OK', id, ...stamps.flatMap((stamp, i) => [handle(i), stamp])].join(' ');
 }
+const scene = [2, 0, 1].map(lane => {
+  const row = Array(64).fill(0);
+  row[2] = (lane - 1) / 7;
+  row[60] = lane;
+  return row;
+});
+const cameras = (index = 4, refs = [], count = 3) =>
+  Array.from({ length: count }, (_, i) => ({ ...track, of: '/p/test/' + i + '.mov', index, refs }));
 
 function fixture(t) {
   const table = {
@@ -29,17 +38,42 @@ function fixture(t) {
   };
   const h = {
     table, frame: { url: folder + 'film.html?load=1' }, fetches: [], writes: [], imports: [], sends: [],
-    decoding: Promise.withResolvers(), packets: () => new Response(packed, { headers: { 'content-length': String(packed.length) } }),
+    decoding: Promise.withResolvers(),
+    packets(url) {
+      const skip = Number(url.searchParams.get('skip'));
+      const data = packed.subarray(samples[0].length * skip);
+      return new Response(data, { headers: { 'content-length': String(data.length) } });
+    },
   };
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
+  function response(url, options) {
     assert.equal(url.origin, new URL(folder).origin);
-    assert.equal(options.redirect, 'error');
-    assert.equal(options.cache, 'no-store');
+    assert.equal(options.headers['Cache-Control'], 'no-store');
+    assert.equal(options.headers['Accept-Encoding'], 'identity');
+    assert.equal(options.agent.options.keepAlive, true);
     assert.ok(options.signal instanceof AbortSignal);
     h.fetches.push(url);
-    if (url.pathname === '/p/test/__film/hevc-index') return Response.json(table);
+    if (url.pathname === '/p/test/__film/hevc-index') return Response.json(h.index?.(url) ?? table);
+    if (options.headers?.Range) return h.range(url, options);
     assert.equal(url.pathname, '/p/test/__film/hevc-packets');
-    return h.packets();
+    return h.packets(url, options);
+  }
+  const request = t.mock.method(http, 'get', (url, options, onResponse) => {
+    const socket = new EventEmitter();
+    queueMicrotask(async () => {
+      try {
+        const r = await response(url, options);
+        const input = Object.assign(new PassThrough(), {
+          statusCode: r.status, headers: Object.fromEntries(r.headers), complete: !h.truncated,
+        });
+        onResponse(input);
+        const bytes = Buffer.from(await r.arrayBuffer());
+        if (input.destroyed) return;
+        const n = h.split ?? bytes.length;
+        for (let at = 0; at < bytes.length; at += n) input.write(bytes.subarray(at, at + n));
+        input.end();
+      } catch (e) { socket.emit('error', e); }
+    });
+    return socket;
   });
   const mock = t.mock.method(childProcess, 'spawn', (file, args, opts) => {
     assert.match(file, /openfilm-preview\.exe$/);
@@ -50,7 +84,7 @@ function fixture(t) {
     });
     child.stdin.on('data', bytes => {
       h.writes.push(bytes);
-      if (bytes.toString('ascii', 0, 4) === 'OFP1' && bytes.readUInt32LE(8)) h.decoding.resolve();
+      if (bytes.toString('ascii', 0, 4) === 'OFP1' && bytes.readUInt32LE(8) < 0x80000000) h.decoding.resolve();
     });
     child.stdin.on('finish', () => {
       child.exitCode = 0;
@@ -59,11 +93,13 @@ function fixture(t) {
     });
     return child;
   });
-  t.after(() => { h.engine?.close(); mock.mock.restore(); syncBuiltinESMExports(); });
+  t.after(() => { h.engine?.close(); mock.mock.restore(); request.mock.restore(); syncBuiltinESMExports(); });
   syncBuiltinESMExports();
   assert.equal(spawn, mock, 'the native launcher must be replaced before any request');
+  assert.equal(get, request, 'the loopback transport must be replaced before any request');
   const sharedTexture = {
     importSharedTexture(options) {
+      if (h.rejectF16 && options.textureInfo.pixelFormat === 'rgbaf16') throw Error('F16 unavailable');
       const texture = { ...options, releases: 0, release() { this.releases++; } };
       h.imports.push(texture);
       return texture;
@@ -87,7 +123,8 @@ function fixture(t) {
     Object.defineProperty(process, 'platform', platform);
     Object.defineProperty(process, 'arch', arch);
   }
-  h.request = (tracks = [track], id = 91) => h.engine.request(h.frame, id, tracks, folder);
+  h.request = (tracks = [track], id = 91, scene, signal, stream) =>
+    h.engine.request(h.frame, id, tracks, folder, scene, signal, stream);
   h.answer = line => {
     h.child.stdout.write(line.slice(0, 4));
     h.child.stdout.write(line.slice(4) + '\r\n');
@@ -161,18 +198,24 @@ test('six lanes can return all eighteen 64-bit handles, including long timeline 
   assert.deepEqual(h.sends.at(-1), { id: 91, lane: 5, slot: 2, pts: long[3], rotation: 90 });
 });
 
-test('only metadata can be reused across seeks and a new file revision reloads the table', async t => {
+test('only the common prefix is reused, the target is always fetched and a new revision resets both samples and table', async t => {
   const h = fixture(t);
+  h.split = 4;
+  let wire;
   for (const id of [1, 2, 3]) {
     if (id === 3) h.table.identity = 'b'.repeat(64);
     h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
     const pending = h.request([{ ...track, identity: h.table.identity }], 100 + id);
     await h.decoding.promise;
+    const body = Buffer.concat(h.writes).subarray(12);
+    wire ??= body;
+    assert.deepEqual(body, wire);
     h.answer(reply(id, [pts[4]]));
     await pending;
     h.imports.at(-1).allReferencesReleased();
     assert.deepEqual(Object.fromEntries(h.fetches.at(-1).searchParams), {
-      of: track.of, identity: h.table.identity, frame: '4',
+      of: track.of, identity: h.table.identity, frame: '4', ...(id === 2 && { skip: '3' }),
     });
   }
   assert.deepEqual(h.fetches.map(u => u.pathname.split('-').at(-1)), ['index', 'packets', 'packets', 'index', 'packets']);
@@ -262,3 +305,410 @@ test('join two checked plans and map the last decoded picture back to its reques
   await pending;
   assert.deepEqual(h.sends.map(m => [m.slot, m.pts]), [[1, pts[4]], [0, pts[2]], [2, pts[1]]]);
 });
+
+test('OFP1 composite serializes paint order before the cameras and returns only first-lane F16 HLG slots', async t => {
+  const h = fixture(t);
+  h.table.packets[2].seek = [0, 1, 2];
+  const all = Buffer.concat(samples);
+  h.packets = () => new Response(all, { headers: { 'content-length': String(all.length) } });
+  const pending = h.request(cameras(2, [4, 1]), 15, scene);
+  await h.decoding.promise;
+  const wire = Buffer.concat(h.writes);
+  assert.equal(wire.readUInt32LE(8), 0x40000003);
+  let pos = 12;
+  for (const row of scene) for (const value of row) {
+    assert.equal(wire.readFloatLE(pos), Math.fround(value));
+    pos += 4;
+  }
+  assert.equal(wire.readUInt32LE(pos), config.length);
+  assert.deepEqual([...wire.subarray(pos + 4, pos + 8)], [5, 0, 3, 2]);
+  h.answer(reply(1, [pts[4], pts[2], pts[1]]));
+  await pending;
+  assert.deepEqual(h.sends, [[1, 4], [0, 2], [2, 1]].map(([slot, i]) =>
+    ({ id: 15, lane: 0, slot, composite: true, rotation: 0, pts: pts[i] })));
+  for (const [i, { textureInfo, releases }] of h.imports.entries()) {
+    assert.equal(textureInfo.pixelFormat, 'rgbaf16');
+    assert.equal(textureInfo.timestamp, h.sends[i].pts);
+    assert.deepEqual(textureInfo.codedSize, { width: 3840, height: 2160 });
+    assert.deepEqual(textureInfo.colorSpace, { matrix: 'rgb', primaries: 'bt2020', transfer: 'hlg', range: 'full' });
+    assert.equal(releases, 1);
+  }
+  for (const i of [2, 0, 1]) h.imports[i].allReferencesReleased();
+  assert.deepEqual(h.writes.slice(-3).map(buf => buf.readUInt32LE(8)), [0x80000002, 0x80000000, 0x80000001]);
+});
+
+for (const i of [4, 1]) test('composite rejects mismatched input PTS for packet ' + i + ' before native decode', async t => {
+  const h = fixture(t);
+  const wrong = structuredClone(h.table);
+  wrong.packets[i].pts++;
+  h.index = url => url.searchParams.get('of') === '/p/test/1.mov' ? wrong : h.table;
+  await assert.rejects(h.request(cameras(4, [1]), 4, scene));
+  assert.equal(h.writes.length, 0);
+});
+
+test('an unsupported fp16 import cannot disable ordinary P010 sharing', async t => {
+  const h = fixture(t);
+  h.rejectF16 = true;
+  const first = h.request(cameras(), 1, scene);
+  await h.decoding.promise;
+  h.answer(reply(1, [pts[4]]));
+  await assert.rejects(first, /F16 unavailable/);
+  assert.equal(h.sends.length, 0);
+  h.decoding = Promise.withResolvers();
+  const retry = h.request(cameras(), 2);
+  await h.decoding.promise;
+  h.answer(reply(1, cameras().map(() => pts[4])));
+  await retry;
+  assert.deepEqual(h.imports.map(t => t.textureInfo.pixelFormat), Array(3).fill('p010le'));
+});
+
+test('cancel frees the caller immediately, drains all stale slots, then reuses the same worker', async t => {
+  const h = fixture(t);
+  const abort = new AbortController();
+  const pending = h.request(cameras(4, [1, 3]), 40, scene, abort.signal);
+  await h.decoding.promise;
+  const original = h.child;
+  abort.abort();
+  assert.equal(await pending, false);
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  const preempt = new AbortController();
+  const waiting = h.request(cameras(), 42, scene, preempt.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  preempt.abort();
+  assert.equal(await waiting, false);
+  const next = h.request(cameras(), 41, scene);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.writes.length, 0);
+  h.answer(reply(1, [pts[4], pts[1], pts[3]]));
+  await h.decoding.promise;
+  assert.equal(h.child, original);
+  assert.deepEqual(h.writes.slice(0, 4).map(b => [b.readUInt32LE(4), b.readUInt32LE(8)]),
+    [[1, 0x80000000], [1, 0x80000001], [1, 0x80000002], [2, 0x40000003]]);
+  assert.equal(h.imports.length, 0);
+  h.answer(reply(2, [pts[4]]));
+  await next;
+  assert.deepEqual(h.sends.map(m => m.id), [41]);
+});
+
+test('different camera decode orders can produce the same target and reference timestamps', async t => {
+  const h = fixture(t);
+  const reordered = structuredClone(h.table);
+  reordered.packets[3].pts = pts[4];
+  reordered.packets[4].pts = pts[3];
+  reordered.packets[3].seek = [0, 1, 3];
+  const tracks = cameras(4, [3, 1]);
+  tracks[1] = { ...tracks[1], index: 3, refs: [4, 1] };
+  h.index = url => url.searchParams.get('of') === tracks[1].of ? reordered : h.table;
+  const request = h.request(tracks, 8, scene);
+  await h.decoding.promise;
+  h.answer(reply(1, [pts[4], pts[3], pts[1]]));
+  await request;
+  assert.deepEqual(h.sends.map(m => [m.slot, m.pts]), [[0, pts[4]], [1, pts[3]], [2, pts[1]]]);
+});
+
+// The source contains gaps between samples and B-frames are displayed out of
+// decode order. Neither the gaps nor previously-fed samples may reach Rust.
+function streaming(t) {
+  const h = fixture(t);
+  const media = Buffer.alloc(176, 255);
+  const order = [0, 2, 3, 4, 1, ...Array.from({ length: 11 }, (_, i) => i + 5)];
+  const packets = order.map((_, i) => {
+    const offset = 16 + i * 9;
+    media[offset] = i;
+    return { offset, size: 7, pts: order.indexOf(i) * 1000, key: !i, seek: i ? [0, i] : [0] };
+  });
+  Object.assign(h.table, { order, packets, bytes: media.length });
+  h.ranges = [];
+  h.range = (url, options) => {
+    assert.match(url.pathname, /^\/p\/test\/[0-5]\.mov$/);
+    const [lo, hi] = options.headers.Range.slice(6).split('-').map(Number);
+    h.ranges.push([lo, hi]);
+    const data = media.subarray(lo, hi + 1);
+    return new Response(data, { status: 206, headers: {
+      'content-range': 'bytes ' + lo + '-' + hi + '/' + media.length,
+      'content-length': String(data.length), 'x-openfilm-media-id': track.identity,
+    } });
+  };
+  h.stream = (at, n, token = 12) => h.request(cameras(order[at], order.slice(at + 1, at + n)), at, scene, undefined, token);
+  return h;
+}
+
+test('sequential OFP1 advances the decode and display cursors separately and checks even empty end batches', async t => {
+  const h = streaming(t);
+  h.split = 5;
+  let id = 0;
+  for (const [at, n, flags, from, to] of [[0, 2, 1, 0, 11], [2, 3, 0, 11, 13], [5, 3, 2, 13, 16], [8, 2, 2, 16, 16]]) {
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const pending = h.stream(at, n);
+    await h.decoding.promise;
+    const expectedRange = from === to ? [0, 0] : [16 + from * 9, 16 + (to - 1) * 9 + 6];
+    assert.deepEqual(h.ranges.slice(-3), Array(3).fill(expectedRange));
+    const wire = Buffer.concat(h.writes);
+    assert.equal(wire.readUInt32LE(8), 0x60000003);
+    const wanted = Array.from({ length: n }, (_, i) => (at + i) * 1000);
+    let pos = 12 + 3 * 64 * 4;
+    for (let lane = 0; lane < 3; lane++) {
+      assert.equal(wire.readUInt32LE(pos), flags);
+      assert.equal(wire.readUInt32LE(pos + 4), n);
+      pos += 8;
+      for (const value of wanted) {
+        assert.equal(wire.readBigInt64LE(pos), BigInt(value));
+        pos += 8;
+      }
+      assert.equal(wire.readUInt32LE(pos), config.length);
+      assert.equal(wire.readUInt32LE(pos + 4), to - from);
+      pos += 8;
+      assert.deepEqual(wire.subarray(pos, pos + config.length), config);
+      pos += config.length;
+      for (let i = from; i < to; i++) {
+        assert.equal(wire.readBigInt64LE(pos), BigInt(h.table.packets[i].pts));
+        assert.equal(wire.readUInt32LE(pos + 8), 7);
+        assert.equal(wire[pos + 12], i);
+        pos += 19;
+      }
+    }
+    assert.equal(pos, wire.length);
+    h.answer(reply(++id, wanted));
+    await pending;
+    assert.deepEqual(h.sends.slice(-n).map(m => [m.slot, m.pts]), wanted.map((pts, i) => [i, pts]));
+  }
+  assert.equal(h.ranges.length, 12);
+});
+
+for (const [name, change] of [
+  ['stale revision', r => r.headers.set('x-openfilm-media-id', 'b'.repeat(64))],
+  ['unexpected file length', r => r.headers.set('content-range', 'bytes 16-112/177')],
+  ['wrong length', r => r.headers.set('content-length', '1')],
+  ['non-range response', r => Object.defineProperty(r, 'status', { value: 200 })],
+]) test('never forwards a stream range with ' + name, async t => {
+  const h = streaming(t);
+  const range = h.range;
+  h.range = (...args) => { const r = range(...args); change(r); return r; };
+  await assert.rejects(h.stream(0, 2), /Unverified HEVC response/);
+  assert.equal(h.writes.length, 0);
+});
+
+for (const [name, mutate] of [
+  ['camera order', tracks => tracks.reverse()],
+  ['revision', tracks => { tracks[0].identity = 'b'.repeat(64); }],
+  ['display position', tracks => { tracks[0].index = 3; }],
+  ['nonconsecutive references', tracks => { tracks[0].refs = [1]; }],
+]) test('rejects a stream discontinuity in ' + name + ' and resets the cursor on failure', async t => {
+  const h = streaming(t);
+  const first = h.stream(0, 1);
+  await h.decoding.promise;
+  h.answer(reply(1, [0]));
+  await first;
+  h.writes.length = 0;
+  const tracks = cameras(2);
+  mutate(tracks);
+  await assert.rejects(h.request(tracks, 2, scene, undefined, 12));
+  assert.equal(h.writes.length, 0);
+  h.decoding = Promise.withResolvers();
+  const restarted = h.stream(4, 1);
+  await h.decoding.promise;
+  const wire = Buffer.concat(h.writes);
+  assert.equal(wire.readUInt32LE(12 + 3 * 64 * 4), 1);
+  h.answer(reply(wire.readUInt32LE(4), [4000]));
+  await restarted;
+});
+
+test('an eight-frame backward drag reads one verified range per track and sends only the dependency union', async t => {
+  const h = streaming(t);
+  h.split = 3;
+  const wanted = [9, 8, 7, 6, 5, 1, 4, 3];
+  const stamps = wanted.map(i => h.table.packets[i].pts);
+  h.table.packets[7].seek = [0, 1, 6, 7];
+  const pending = h.request(cameras(wanted[0], wanted.slice(1)), 25, scene);
+  await h.decoding.promise;
+  const wire = Buffer.concat(h.writes);
+  assert.equal(wire.readUInt32LE(8), 0x50000003);
+  assert.deepEqual(h.ranges, Array(3).fill([16, 103]));
+  let pos = 12 + 3 * 64 * 4;
+  for (let lane = 0; lane < 3; lane++) {
+    assert.equal(wire.readUInt32LE(pos), wanted.length);
+    pos += 4;
+    for (const pts of stamps) {
+      assert.equal(wire.readBigInt64LE(pos), BigInt(pts));
+      pos += 8;
+    }
+    assert.equal(wire.readUInt32LE(pos), config.length);
+    assert.equal(wire.readUInt32LE(pos + 4), 9);
+    pos += 8 + config.length;
+    for (const i of [0, 1, 3, 4, 5, 6, 7, 8, 9]) {
+      assert.equal(wire.readBigInt64LE(pos), BigInt(h.table.packets[i].pts));
+      assert.equal(wire[pos + 12], i);
+      pos += 19;
+    }
+  }
+  assert.equal(pos, wire.length);
+  h.answer(reply(1, stamps));
+  await pending;
+  assert.deepEqual(h.sends.map(m => [m.slot, m.pts]), stamps.map((pts, slot) => [slot, pts]));
+  assert.ok(h.sends.every(m => m.composite && m.lane === 0));
+});
+
+for (const [reason, change] of [
+  ['different keys', h => { h.table.packets[3].seek = [2, 3]; }],
+  ['oversized interval', h => { h.table.packets[4].offset = 14 << 20; h.table.bytes = 18 << 20; }],
+  ['overlap', h => { h.table.packets[4].offset = 17; }],
+  ['invalid dependency', h => { h.table.packets[4].seek = [0, 6, 4]; }],
+]) test('multi-frame drag never reads an unverified sample range with ' + reason, async t => {
+  const h = streaming(t);
+  change(h);
+  await assert.rejects(h.request(cameras(4, [3, 2, 1]), 1, scene));
+  assert.equal(h.ranges.length, 0);
+  assert.equal(h.writes.length, 0);
+});
+
+test('a multi-frame drag with even one incorrect reference timestamp imports no textures', async t => {
+  const h = streaming(t);
+  const pending = h.request(cameras(4, [3, 2, 1]), 1, scene);
+  await h.decoding.promise;
+  h.answer(reply(1, [3000, 2000, 1000, 4001]));
+  await assert.rejects(pending);
+  assert.equal(h.imports.length, 0);
+});
+
+test('a truncated HTTP transfer cannot bootstrap a decoder even when its JSON parses', async t => {
+  const h = fixture(t);
+  h.truncated = true;
+  await assert.rejects(h.request(), /Unverified HEVC response/);
+  assert.equal(h.fetches.length, 1);
+  assert.equal(h.writes.length, 0);
+});
+
+for (const scenario of ['verified graph', 'missing future proof', 'CRA boundary']) {
+  test('stream startup keeps hvcC on the RAP and all future dependencies with ' + scenario, async t => {
+    const h = streaming(t);
+    // Display order is 0,2,3,4,1,5,... . At target 4, packet 1 is needed
+    // next and packet 3 is needed beyond the initial eight-picture window.
+    h.table.packets[15].seek = [0, 3, 15];
+    if (scenario === 'missing future proof') delete h.table.packets[15].seek;
+    if (scenario === 'CRA boundary') h.table.packets[1].key = true;
+    const pending = h.stream(3, 1);
+    await h.decoding.promise;
+    assert.deepEqual(h.ranges, Array(3).fill([16, 130]));
+    const wire = Buffer.concat(h.writes);
+    let pos = 12 + scene.length * 64 * 4;
+    const expected = h.table.packets.slice(0, 13).map((_, i) => i);
+    if (scenario === 'verified graph') expected.splice(2, 1);
+    for (let lane = 0; lane < 3; lane++) {
+      assert.equal(wire.readUInt32LE(pos), 1);
+      assert.equal(wire.readUInt32LE(pos + 16), config.length);
+      assert.equal(wire.readUInt32LE(pos + 20), expected.length);
+      pos += 24;
+      assert.deepEqual(wire.subarray(pos, pos + config.length), config);
+      pos += config.length;
+      for (const index of expected) {
+        assert.equal(wire[pos + 12], index);
+        pos += 19;
+      }
+    }
+    assert.equal(pos, wire.length);
+    h.answer(reply(1, [3000]));
+    await pending;
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const next = h.stream(4, 1);
+    await h.decoding.promise;
+    assert.deepEqual(h.ranges.slice(-3), Array(3).fill([0, 0]));
+    h.answer(reply(2, [4000]));
+    await next;
+  });
+}
+
+test('P010 playback retries busy once with the identical decode plan and advances all six cursors once', async t => {
+  const h = streaming(t);
+  const rotations = [0, 90, 180, 270, 90, 0];
+  h.index = url => ({ ...h.table, rotation: rotations[Number(url.searchParams.get('of').split('/').at(-1)[0])] });
+  const first = h.request(cameras(0, [2], 6), 7, undefined, undefined, 14);
+  await h.decoding.promise;
+  const wire = Buffer.concat(h.writes);
+  assert.equal(wire.readUInt32LE(8), 0x20000006);
+  assert.equal(wire.readUInt32LE(12), 1);
+  assert.equal(wire.readUInt32LE(16), 2);
+  assert.equal(wire.readBigInt64LE(20), 0n);
+  assert.equal(wire.readBigInt64LE(28), 1000n);
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  h.answer('ERR 1 800700aa');
+  await h.decoding.promise;
+  const retry = Buffer.concat(h.writes);
+  assert.equal(retry.readUInt32LE(4), 2);
+  assert.deepEqual(retry.subarray(8), wire.subarray(8));
+  assert.equal(h.ranges.length, 6);
+  const stamps = rotations.flatMap(() => [0, 1000]);
+  h.answer(reply(2, stamps));
+  await first;
+  assert.deepEqual(h.sends, stamps.map((pts, i) => ({
+    id: 7, lane: i >> 1, slot: i % 2, pts, rotation: rotations[i >> 1],
+  })));
+  assert.ok(h.imports.every(t => t.textureInfo.pixelFormat === 'p010le' && t.releases === 1));
+  h.imports[11].allReferencesReleased();
+  assert.equal(h.writes.at(-1).readUInt32LE(4), 2);
+  assert.equal(h.writes.at(-1).readUInt32LE(8), 0x8000000b);
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  const next = h.request(cameras(3, [], 6), 8, undefined, undefined, 14);
+  await h.decoding.promise;
+  assert.equal(Buffer.concat(h.writes).readUInt32LE(12), 0);
+  assert.deepEqual(h.ranges.slice(-6), Array(6).fill([115, 121]));
+  h.answer(reply(3, Array(6).fill(2000)));
+  await next;
+  assert.equal(h.imports.length, 18);
+});
+
+test('P010 streaming refuses unmatched timestamps and three pictures per camera', async t => {
+  const h = streaming(t);
+  await assert.rejects(h.request(cameras(0, [2, 3]), 1, undefined, undefined, 1));
+  assert.equal(h.fetches.length, 0);
+  const wrong = structuredClone(h.table);
+  wrong.packets[2].pts++;
+  h.index = url => url.searchParams.get('of') === '/p/test/2.mov' ? wrong : h.table;
+  await assert.rejects(h.request(cameras(0, [2]), 2, undefined, undefined, 1));
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.imports.length, 0);
+});
+
+test('preempting a busy group cancels its retry timer and transfers no texture', async t => {
+  const h = streaming(t), stop = new AbortController();
+  const first = h.request(cameras(0), 1, undefined, stop.signal, 5);
+  await h.decoding.promise;
+  const writes = h.writes.length;
+  h.answer('ERR 1 800700aa');
+  await Promise.resolve();
+  stop.abort();
+  assert.equal(await first, false);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.imports.length, 0);
+});
+
+test('a second busy response falls back without retrying a third time', async t => {
+  const h = streaming(t);
+  const first = h.request(cameras(0), 1, undefined, undefined, 6);
+  await h.decoding.promise;
+  h.decoding = Promise.withResolvers();
+  h.answer('ERR 1 800700aa');
+  await h.decoding.promise;
+  h.answer('ERR 2 800700aa');
+  await assert.rejects(first);
+  assert.equal(h.writes.filter(buf => buf.toString('ascii', 0, 4) === 'OFP1').length, 2);
+  assert.equal(h.ranges.length, 3);
+});
+
+for (const line of ['ERR 1 800700ab', 'ERR 1 800700aa detail', 'OK 1 800700aa']) {
+  test('only an unambiguous busy HRESULT permits replay, rejecting ' + line, async t => {
+    const h = fixture(t);
+    const first = h.request();
+    await h.decoding.promise;
+    const n = h.writes.length;
+    h.answer(line);
+    await assert.rejects(first);
+    assert.equal(h.writes.length, n);
+    assert.equal(h.imports.length, 0);
+  });
+}

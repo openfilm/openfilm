@@ -79,7 +79,8 @@ if (baseline) {
 }
 const { launch, serve } = await import("../lib/host.mjs");
 const desktop = args.includes("--desktop"),
-  native = args.includes("--native");
+  native = args.includes("--native"),
+  effects = native && process.env.OPENFILM_GPU_EFFECTS === "1";
 if (
   (native && (!desktop || process.platform !== "win32")) ||
   (!native && args.includes("sharedCheck"))
@@ -210,6 +211,9 @@ try {
     browser: browser.version(),
     desktop,
     native,
+    effects,
+    stageSha: sha(new URL("../lib/hevc-preview-stage.mjs", import.meta.url)),
+    sceneSha: sha(new URL("../lib/hevc-preview-scene.mjs", import.meta.url)),
     baseline: !!baseline,
   };
   for (const kind of cases) {
@@ -305,7 +309,7 @@ try {
             { tracks: manifest.tracks, displayed: kind === "surfaceCheck" }
           )
         : await target.evaluate(exercise, { kind, desktop, ...manifest });
-    if (kind === "shots" && desktop) {
+    if (kind === "shots" && desktop && !result.previewStats?.composedGroups) {
       result.pixelCheck = await target.evaluate(
         (
           await import("./check-six-hdr-shared.mjs")
@@ -340,12 +344,18 @@ try {
           (native &&
             result.previewStats &&
             !result.previewStats.nativeGroups &&
+            !result.previewStats.composedGroups &&
+            !result.previewStats.planarGroups &&
             !(
               kind === "interrupt" &&
               result.previewStats.preemptions > 0 &&
               result.previewStats.interruptibleGroups > 0
             ) &&
             kind !== "play"))) ||
+      (effects &&
+        result.previewStats &&
+        kind !== "play" &&
+        !result.previewStats.composedGroups) ||
       errors.length ||
       result.rendered ||
       manifest.tracks.some((t) => !originals.has("/" + t.src))
@@ -469,6 +479,18 @@ async function exercise({ kind, tracks, duration, desktop }) {
     v.readyState >= 2 &&
     (v !== c.el ||
       (Number.isFinite(c.presented) && Math.abs(c.presented * 1e6 - pts) <= 2));
+  function validSurface(v, f) {
+    const { transfer, primaries, matrix, fullRange } = f.colorSpace;
+    return (
+      f.codedWidth === 3840 &&
+      f.codedHeight === 2160 &&
+      primaries === "bt2020" &&
+      transfer === "hlg" &&
+      (v.hasAttribute("data-film-composite")
+        ? matrix === "rgb" && fullRange === true && f.rotation === 0
+        : matrix === "bt2020-ncl" && fullRange === false && f.rotation === 90)
+    );
+  }
   function verify(t, stats) {
     const sample =
       dragging || kind === "interrupt"
@@ -484,13 +506,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
       try {
         // Native surfaces expose timing and color metadata without downloading pixels.
         frame = new VideoFrame(v);
-        const { primaries, transfer, matrix } = frame.colorSpace;
-        const validHdr =
-          frame.codedWidth === 3840 &&
-          frame.codedHeight === 2160 &&
-          primaries === "bt2020" &&
-          transfer === "hlg" &&
-          matrix === "bt2020-ncl";
+        const validHdr = validSurface(v, frame);
         if (!validHdr) stats.invalidHdr++;
         const correct = Math.abs(frame.timestamp - expected) <= 2;
         if (!correct) {
@@ -506,12 +522,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
         }
         if (sample) {
           sample.actualPtsUs.push(frame.timestamp);
-          sample.exact &&=
-            correct &&
-            validHdr &&
-            frame.rotation === 90 &&
-            frame.colorSpace.fullRange === false &&
-            presented(c, v, expected);
+          sample.exact &&= correct && validHdr && presented(c, v, expected);
         }
       } catch {
         stats.unavailable++;
@@ -557,18 +568,10 @@ async function exercise({ kind, tracks, duration, desktop }) {
       let f;
       try {
         f = new VideoFrame(video);
-        const { transfer, primaries, matrix, fullRange } = f.colorSpace;
         const pts = Math.round(meta.mediaTime * 1e6);
         const callbackSkew = Math.abs(f.timestamp - pts) > 2;
         const unknownPts = !sourceTimes[i].has(f.timestamp);
-        const format =
-          transfer !== "hlg" ||
-          primaries !== "bt2020" ||
-          matrix !== "bt2020-ncl" ||
-          fullRange !== false ||
-          f.rotation !== 90 ||
-          f.codedWidth !== 3840 ||
-          f.codedHeight !== 2160;
+        const format = !validSurface(video, f);
         if (callbackSkew || unknownPts || format) {
           if (callbackSkew) issues.callbackSkew++;
           if (unknownPts) issues.unknownPts++;
@@ -695,38 +698,32 @@ async function exercise({ kind, tracks, duration, desktop }) {
         if (editor.rendering()) rendered++;
         let earliest = Infinity,
           latest = -Infinity;
-        for (const [i, c] of clips.entries()) {
-          const v = surface(c);
-          const lane = lanes[i];
-          if (v !== lane.initial) lane.stable = false;
-          if (v !== c.el) stream++;
-          if (
-            !c.seen ||
-            v.readyState < 2 ||
-            getComputedStyle(v).visibility !== "visible"
-          ) {
-            missing++;
-            lane.last = null;
-            continue;
-          }
-          const f = new VideoFrame(v);
-          try {
-            const color = f.colorSpace;
+        // A composed cut has one sink. Sample a given physical surface
+        // once per refresh, then compare that PTS to each camera's index.
+        // A second read of the same sink can straddle the next GPU swap.
+        const acquired = new Map();
+        try {
+          for (const [i, c] of clips.entries()) {
+            const v = surface(c);
+            const lane = lanes[i];
+            if (v !== lane.initial) lane.stable = false;
+            if (v !== c.el) stream++;
+            if (
+              !c.seen ||
+              v.readyState < 2 ||
+              getComputedStyle(v).visibility !== "visible"
+            ) {
+              missing++;
+              lane.last = null;
+              continue;
+            }
+            if (!acquired.has(v)) acquired.set(v, new VideoFrame(v));
+            const f = acquired.get(v);
             const stamp = f.timestamp;
             earliest = Math.min(earliest, stamp);
             latest = Math.max(latest, stamp);
             const source = tracks[i].pts.find((p) => Math.abs(p - stamp) <= 2);
-            if (
-              f.codedWidth !== 3840 ||
-              f.codedHeight !== 2160 ||
-              f.rotation !== 90 ||
-              color.transfer !== "hlg" ||
-              color.primaries !== "bt2020" ||
-              color.matrix !== "bt2020-ncl" ||
-              color.fullRange !== false ||
-              source === undefined
-            )
-              wrong++;
+            if (!validSurface(v, f) || source === undefined) wrong++;
             if (stamp < before[i] - 2) reverse++;
             seen[i].add(stamp);
             before[i] = stamp;
@@ -749,9 +746,9 @@ async function exercise({ kind, tracks, duration, desktop }) {
             );
             lane.previousMs = elapsed;
             samples++;
-          } finally {
-            f.close();
           }
+        } finally {
+          for (const f of acquired.values()) f.close();
         }
         refreshes++;
         if (latest - earliest > 2) mixedSamples++;
@@ -769,6 +766,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
         mixedSamples,
         maxSkewUs,
         refreshes,
+        initialSinks: new Set(lanes.map((l) => l.initial)).size,
         wrong,
         frames: seen.map((x) => x.size),
         errorMs: q(deltas),
@@ -1042,7 +1040,11 @@ async function exercise({ kind, tracks, duration, desktop }) {
   } else if (kind === "shots") {
     const promotedShots = [];
     const snapshot = (rank) => {
-      if (!desktop) return;
+      if (
+        !desktop ||
+        clips.some((c) => surface(c).hasAttribute("data-film-composite"))
+      )
+        return;
       (window.__filmBenchSnapshots ??= new Map()).set(
         rank,
         clips.map((c) => new VideoFrame(surface(c)))

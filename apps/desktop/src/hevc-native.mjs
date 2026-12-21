@@ -2,16 +2,48 @@
 // a texture handle. The project frame supplies local track IDs and ordinals.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { Agent, get } from "node:http";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 
 const MAX = 12 * 1024 ** 2;
+const HEADER = Symbol("packet header");
+const LAST_USE = Symbol("last dependent presentation rank");
 const HLG = {
   matrix: "bt2020-ncl",
   primaries: "bt2020",
   range: "limited",
   transfer: "hlg",
 };
+const RGB_HLG = { ...HLG, matrix: "rgb", range: "full" };
+
+// Layers are in paint order. Element 60 selects a texture in batch order.
+export function validScene(tracks, scene, stream) {
+  if (scene === undefined && stream === undefined) return true;
+  if (stream !== undefined && (!Number.isInteger(stream) || stream < 1 || stream > 0x7fffffff))
+    return false;
+  if (tracks.length < 3 || tracks.length > 6) return false;
+  const refs = tracks[0].refs?.length ?? 0;
+  if (!tracks.every(t => (t.refs?.length ?? 0) === refs)) return false;
+  if (scene === undefined) return refs <= 1;
+  if (!Array.isArray(scene) || scene.length !== tracks.length) return false;
+  const seen = new Set();
+  for (const row of scene) {
+    if (!Array.isArray(row) || row.length !== 64) return false;
+    for (const v of row) if (!Number.isFinite(v) || !Number.isFinite(Math.fround(v))) return false;
+    const lane = row[60];
+    if (!Number.isInteger(lane) || lane < 0 || lane >= tracks.length || seen.has(lane)) return false;
+    seen.add(lane);
+  }
+  return true;
+}
+function layers(scene) {
+  const buf = Buffer.alloc(scene.length * 64 * 4);
+  let pos = 0;
+  for (const row of scene) for (const x of row) pos = buf.writeFloatLE(x, pos);
+  return buf;
+}
 function check(ok) {
   if (!ok) throw Error("Native HEVC preview unavailable");
 }
@@ -22,40 +54,186 @@ function header(id, n) {
   buf.writeUInt32LE(n, 8);
   return buf;
 }
-async function body(url, signal, limit, exact, retry = false) {
-  const r = await fetch(url, { signal, redirect: "error", cache: "no-store" });
-  if (r.status === 204 && retry) {
-    await new Promise((r) => setTimeout(r, 8));
-    signal.throwIfAborted();
-    return body(url, signal, limit, exact);
-  }
-  const length = r.headers.get("content-length");
-  const size = Number(length);
-  if (
-    r.status !== 200 ||
-    (length !== null && !(size > 0 && size <= limit)) ||
-    (exact != null && size !== exact)
-  ) {
-    await r.body?.cancel();
-    throw Error("Unverified HEVC response");
-  }
-  const parts = [];
-  let total = 0;
-  for await (const chunk of r.body) {
-    total += chunk.length;
-    check(total <= limit);
-    parts.push(chunk);
-  }
-  check(total > 0 && (length === null || total === size));
-  const bytes =
-    parts.length === 1
-      ? Buffer.from(parts[0].buffer, parts[0].byteOffset, total)
-      : Buffer.concat(parts, total);
-  return bytes;
+// Only loopback HTTP is admitted by the bridge. Use a bounded pool of idle
+// sockets and keep compressed response chunks as Buffers all the way to
+// writev. http.get never follows a redirect or decodes a response body.
+const agent = new Agent({ keepAlive: true, maxFreeSockets: 6, timeout: 4000 });
+async function body(url, signal, limit, exact, retry = false, range) {
+  const parts = await new Promise((resolve, reject) => {
+    const headers = { "Cache-Control": "no-store", "Accept-Encoding": "identity" };
+    if (range) headers.Range = "bytes=" + range.span;
+    get(url, { signal, headers, agent }, (r) => {
+      r.once("error", reject);
+      if (r.statusCode === 204 && retry) {
+        r.resume();
+        return resolve(null);
+      }
+      const length = r.headers["content-length"];
+      const size = Number(length);
+      function invalid() {
+        reject(Error("Unverified HEVC response"));
+        r.destroy();
+      }
+      if (
+        r.statusCode !== (range ? 206 : 200) ||
+        (range && (r.headers["x-openfilm-media-id"] !== range.identity ||
+          r.headers["content-range"] !== "bytes " + range.span + "/" + range.bytes)) ||
+        (length !== undefined && !(size > 0 && size <= limit)) ||
+        (exact != null && size !== exact)
+      ) return invalid();
+      const chunks = [];
+      let total = 0;
+      r.on("data", chunk => {
+        total += chunk.length;
+        if (total > limit) return invalid();
+        chunks.push(chunk);
+      });
+      r.once("end", () => {
+        if (!r.complete || total <= 0 || (length !== undefined && total !== size)) return invalid();
+        resolve(chunks);
+      });
+    }).once("error", reject);
+  });
+  if (parts) return parts;
+  await new Promise(r => setTimeout(r, 8));
+  signal.throwIfAborted();
+  return body(url, signal, limit, exact);
 }
-// Only metadata is retained. Every seek, including a repeated time, reads
-// its samples through the same file revision and bounds checks as WebCodecs.
-async function packets(info, base, cache, signal) {
+
+// Samples are monotonic within a response. Skip interleaved audio without
+// flattening (or copying) the whole HTTP range. Retained prefixes alone
+// get a private copy so a small sample cannot pin a large response.
+function compressed(parts) {
+  let j = 0, offset = 0;
+  return (buffers, start, length) => {
+    const end = start + length;
+    while (start < end) {
+      const chunk = parts[j];
+      const next = offset + chunk.length;
+      if (start < next) {
+        buffers.push(chunk.subarray(start - offset, Math.min(next,end) - offset));
+        start = Math.min(next, end);
+      }
+      if (start >= next) { j++; offset = next; }
+    }
+  };
+}
+function sampleHeader(p) {
+  if (p[HEADER]) return p[HEADER];
+  const part = Buffer.allocUnsafe(12);
+  part.writeBigInt64LE(BigInt(p.pts));
+  part.writeUInt32LE(p.size, 8);
+  return p[HEADER] = part;
+}
+
+// The verified seek graph already includes transitive dependencies. Walk in
+// presentation order so a B-frame needed even far beyond the initial window
+// keeps every one of its references. An incomplete graph disables pruning.
+function lastUses({ packets, order }) {
+  const last = new Int16Array(packets.length).fill(-1);
+  let key = -1, time = -1;
+  for (let rank = 0; rank < order.length; rank++) {
+    const i = order[rank], p = packets[i];
+    if (!Number.isInteger(i) || !Number.isSafeInteger(p?.pts) || p.pts <= time) return null;
+    time = p.pts;
+    if (p.key) key = i;
+    const list = p.seek;
+    if (!Array.isArray(list) || list.length > 128 || list[0] !== key || list.at(-1) !== i ||
+        (p.start !== undefined && p.start !== key)) return null;
+    let previous = -1;
+    for (const j of list) {
+      if (!Number.isInteger(j) || j <= previous || j > i) return null;
+      last[j] = rank;
+      previous = j;
+    }
+  }
+  return last;
+}
+
+function startupSamples(table, samples, start, target, at) {
+  // CRA leading pictures can put a second key in this decode interval.
+  // Keep the original interval whenever it crosses a GOP boundary.
+  if (target <= start + 1) return samples;
+  for (let i = start + 1; i <= target; i++) if (table.packets[i].key) return samples;
+  if (table[LAST_USE] === undefined) table[LAST_USE] = lastUses(table);
+  const last = table[LAST_USE];
+  if (!last) return samples;
+  // The RAP is the first input carrying hvcC. Never remove it, the target
+  // itself, leading pictures assigned to the prior GOP or any input
+  // at/after the target in decode order.
+  return samples.filter((p, offset) =>
+    !offset || start + offset >= target || p.seek[0] !== start || last[start + offset] >= at);
+}
+
+// A playback cursor has two independent positions. B-pictures can advance
+// display order without advancing the sample range already fed to the codec.
+async function rangePackets(info, base, table, requested, previous, signal, stream) {
+  const { packets, order, bytes, identity, config } = table;
+  check(Number.isSafeInteger(bytes) && bytes > 0);
+  if (stream) check(Array.isArray(order) && order.length === packets.length);
+  const at = previous ? previous.display : stream ? order.indexOf(info.index) : 0;
+  const pictures = requested.map((i, slot) => {
+    if (stream) check(at >= 0 && order[at + slot] === i);
+    const pts = packets[i].pts;
+    check(Number.isSafeInteger(pts) && pts >= 0 && (!stream || !slot || pts > packets[requested[slot - 1]].pts));
+    return { slot, pts, rotation: table.rotation };
+  });
+  let samples, cursor;
+  if (stream) {
+    const start = previous ? previous.next : packets[info.index].seek[0];
+    const next = Math.max(start, Math.min(packets.length, Math.max(...requested) + 9));
+    check(Number.isInteger(start) && start >= 0 && start <= packets.length &&
+      next - start <= 120 && (previous || Math.min(...requested) >= start));
+    samples = packets.slice(start, next);
+    if (!previous) samples = startupSamples(table, samples, start, info.index, at);
+    cursor = { of: info.of, identity, next, display: at + requested.length };
+  } else {
+    // Adjacent drag targets may run backwards. Decode the union of their
+    // proven dependencies once, retaining requested presentation order.
+    const key = packets[info.index].seek[0], ids = new Set();
+    for (const i of requested) {
+      const plan = packets[i].seek;
+      check(Array.isArray(plan) && plan.length <= 120 && plan[0] === key && plan.at(-1) === i);
+      for (const j of plan) {
+        check(Number.isInteger(j) && j >= key && j <= i);
+        ids.add(j);
+      }
+      check(ids.size <= 120);
+    }
+    samples = [...ids].sort((a, b) => a - b).map(i => packets[i]);
+  }
+  let lo = samples[0]?.offset ?? 0, end = lo;
+  for (const p of samples) {
+    check(Number.isSafeInteger(p.offset) && p.offset >= end && p.offset >= 0 &&
+      Number.isSafeInteger(p.size) && p.size > 0 && p.offset + p.size <= bytes &&
+      Number.isSafeInteger(p.pts) && p.pts >= 0);
+    end = p.offset + p.size;
+  }
+  // Even an empty tail must verify the exact revision before showing
+  // already-decoded frames. A one-byte range also checks the file length.
+  if (!samples.length) end = 1;
+  check(end - lo <= MAX);
+  const url = new URL(info.of, base);
+  check(url.origin === base.origin && url.pathname === info.of && !url.search && !url.hash);
+  const append = compressed(await body(url, signal, end - lo, end - lo, false, {
+    span: lo + "-" + (end - 1), bytes, identity,
+  }));
+  const offset = stream ? 4 : 0;
+  const setup = Buffer.alloc(offset + 12 + 8 * pictures.length);
+  if (stream) setup.writeUInt32LE((previous ? 0 : 1) | (cursor.next === packets.length ? 2 : 0));
+  setup.writeUInt32LE(pictures.length, offset);
+  for (const { slot, pts } of pictures) setup.writeBigInt64LE(BigInt(pts), offset + 4 + 8 * slot);
+  setup.writeUInt32LE(config.length, setup.length - 8);
+  setup.writeUInt32LE(samples.length, setup.length - 4);
+  const buffers = [setup, config];
+  for (const p of samples) {
+    buffers.push(sampleHeader(p));
+    append(buffers, p.offset - lo, p.size);
+  }
+  return { buffers, pictures, cursor };
+}
+
+async function packets(info, base, cache, signal, stream, previous, drag) {
   const { of, identity, index } = info;
   check(
     typeof of === "string" &&
@@ -66,11 +244,11 @@ async function packets(info, base, cache, signal) {
       Number.isInteger(index) &&
       index >= 0
   );
-  const url = new URL("__film/hevc-index", base);
-  url.searchParams.set("of", of);
   let table = cache.get(of);
   if (!table || table.identity !== identity) {
-    table = JSON.parse((await body(url, signal, 2 << 20)).toString());
+    const url = new URL("__film/hevc-index", base);
+    url.searchParams.set("of", of);
+    table = JSON.parse(Buffer.concat(await body(url, signal, 2 << 20)).toString());
     check(
       table.selective &&
         table.identity === identity &&
@@ -79,7 +257,10 @@ async function packets(info, base, cache, signal) {
         [0, 90, 180, 270].includes(table.rotation) &&
         table.packets?.length <= 4096
     );
-    if (cache.size >= 6) cache.delete(cache.keys().next().value);
+    table.config = Buffer.from(table.description, "base64");
+    check(table.config.length >= 23 && table.config.length <= 65536);
+    table.prefix = [];
+    if (cache.size >= 6 && !cache.has(of)) cache.delete(cache.keys().next().value);
     cache.set(of, table);
   }
   let list = table.packets[index]?.seek;
@@ -90,16 +271,16 @@ async function packets(info, base, cache, signal) {
       list.at(-1) === index &&
       table.packets[list[0]].key
   );
-  const config = Buffer.from(table.description, "base64");
-  check(config.length >= 23 && config.length <= 65536);
+  const { config, prefix } = table;
   const refs = info.refs ?? [];
   check(
     Array.isArray(refs) &&
-      refs.length <= 2 &&
+      refs.length <= (drag ? 7 : 2) &&
       new Set(refs).size === refs.length
   );
   const requested = [index, ...refs];
   check(refs.every((i) => Number.isInteger(i) && i >= 0 && i !== index));
+  if (stream || drag) return rangePackets(info, base, table, requested, previous, signal, stream);
   const through = Math.max(...requested);
   if (through !== index) {
     const extra = table.packets[through]?.seek;
@@ -137,19 +318,36 @@ async function packets(info, base, cache, signal) {
   route.searchParams.set("of", of);
   route.searchParams.set("identity", identity);
   route.searchParams.set("frame", String(index));
+  // Reuse only the exact common dependency prefix. Always fetch the
+  // target with its revision. Paired plans do not support a skip offset.
+  let skip = 0;
   if (through !== index) route.searchParams.set("through", String(through));
+  else {
+    while (skip < list.length - 1 && prefix[skip]?.index === list[skip]) {
+      length -= samples[skip].size;
+      skip++;
+    }
+    if (skip) route.searchParams.set("skip", String(skip));
+  }
   // A preempted WebCodecs request can briefly occupy the last bounded
   // server slot. Retry busy/empty replies once, never unverified bytes.
-  const data = await body(route, signal, MAX, length, true);
+  const append = compressed(await body(route, signal, length, length, true));
   const buffers = [setup, config];
-  let pos = 0;
-  for (const p of samples) {
-    const part = Buffer.alloc(12);
-    part.writeBigInt64LE(BigInt(p.pts));
-    part.writeUInt32LE(p.size, 8);
-    buffers.push(part, data.subarray(pos, pos + p.size));
-    pos += p.size;
+  const saved = [];
+  let pos = 0, held = 0;
+  for (const [j, p] of samples.entries()) {
+    buffers.push(sampleHeader(p));
+    const first = buffers.length;
+    if (j < skip) buffers.push(prefix[j].bytes);
+    else {
+      append(buffers, pos, p.size);
+      pos += p.size;
+    }
+    if (j < 8 && (held += p.size) <= 2 * 1024 ** 2) {
+      saved.push(j < skip ? prefix[j] : { index: list[j], bytes: Buffer.concat(buffers.slice(first), p.size) });
+    }
   }
+  table.prefix = saved;
   return {
     buffers,
     pictures: wire.map((i) => ({
@@ -173,7 +371,7 @@ function helper(executable) {
     if (closed) return;
     closed = true;
     if (pending) {
-      clearTimeout(pending.timer);
+      pending.finish();
       pending.reject(Error("HEVC decoder stopped"));
       pending = null;
     }
@@ -197,43 +395,70 @@ function helper(executable) {
     const [status, id, ...values] = line.split(" ");
     if (id !== String(item.serial)) return close();
     pending = null;
-    clearTimeout(item.timer);
+    item.finish();
     if (
       status === "OK" &&
       values.length === 2 * item.n &&
       values.every((x) => /^\d{1,20}$/.test(x))
-    )
-      item.resolve({ batch: item.serial, values });
-    else {
+    ) {
+      if (item.signal.aborted) {
+        for (let i = 0; i < item.n; i++) release(item.serial, i);
+      } else item.resolve({ batch: item.serial, values });
+    }
+    else if (status === "ERR" && values.length === 1 && /^800700aa$/i.test(values[0])) {
+      // ERROR_BUSY is returned before any decoder consumes this batch.
+      item.resolve(null);
+    } else {
       item.reject(Error("HEVC output failed: " + values[0]));
       close();
     }
   });
-  function decode(lanes) {
+  async function decode(lanes, scene, stream, signal) {
+    // A cancelled request may still own a native reply. Let its successor
+    // fetch samples immediately but never interleave writes to the helper.
+    if (pending) {
+      // A second preemption must release the waiting compressed group now,
+      // even if the first decode has not finished or the device has stalled.
+      signal.throwIfAborted();
+      const waiting = Promise.withResolvers();
+      const cancel = () => waiting.reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+      try { await Promise.race([pending.finished, waiting.promise]); }
+      finally { signal.removeEventListener("abort", cancel); }
+    }
+    signal.throwIfAborted();
     check(!pending && !closed);
     const batch = (serial = serial === 0xffffffff ? 1 : serial + 1);
     return new Promise((resolve, reject) => {
+      const { promise: finished, resolve: done } = Promise.withResolvers();
+      const abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(close, 1800);
       pending = {
         serial: batch,
-        n: lanes.reduce((n, l) => n + l.pictures.length, 0),
-        resolve,
-        reject,
-        timer: setTimeout(close, 1800),
+        n: scene ? lanes[0].pictures.length : lanes.reduce((n, l) => n + l.pictures.length, 0),
+        signal, resolve, reject, finished,
+        finish() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+          done();
+        },
       };
       child.stdin.cork();
-      child.stdin.write(header(batch, lanes.length));
+      const mode = stream
+        ? (scene ? 0x60000000 : 0x20000000)
+        : !scene ? 0 : lanes[0].pictures.length > 3 ? 0x50000000 : 0x40000000;
+      child.stdin.write(header(batch, lanes.length | mode));
+      if (scene) child.stdin.write(layers(scene));
       for (const lane of lanes)
         for (const buffer of lane.buffers) child.stdin.write(buffer);
       child.stdin.uncork();
     });
   }
-  return {
-    decode,
-    close,
-    release(batch, i) {
-      if (!closed) child.stdin.write(header(batch, 0x80000000 + i));
-    },
-  };
+  function release(batch, i) {
+    if (!closed) child.stdin.write(header(batch, 0x80000000 + i));
+  }
+  return { decode, close, release, get closed() { return closed; } };
 }
 
 export function createNativePreview({ sharedTexture }) {
@@ -249,7 +474,7 @@ export function createNativePreview({ sharedTexture }) {
   check(existsSync(exe));
   const tables = new Map();
   let worker = null,
-    busy = false,
+    cursor,
     closed = false,
     active,
     idle;
@@ -259,11 +484,12 @@ export function createNativePreview({ sharedTexture }) {
     active?.abort();
     worker?.close();
     worker = null;
+    cursor = null;
     tables.clear();
   }
-  async function request(frame, id, tracks, folder) {
+  async function request(frame, id, tracks, folder, scene, cancel, stream) {
     check(
-      !busy &&
+      (!active || active.signal.aborted) &&
         !closed &&
         Array.isArray(tracks) &&
         tracks.length >= 1 &&
@@ -278,21 +504,54 @@ export function createNativePreview({ sharedTexture }) {
         base.href.startsWith(folder) &&
         folder.endsWith("/")
     );
-    busy = true;
+    const previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
+    cursor = null;
+    check(validScene(tracks, scene, stream));
+    const drag = scene && !stream && tracks[0].refs?.length > 2;
+    if (stream || drag) {
+      check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
+      if (previous) check(previous.length === tracks.length && tracks.every((t, i) =>
+        t.of === previous[i].of && t.identity === previous[i].identity));
+    }
     clearTimeout(idle);
     const controller = (active = new AbortController());
+    const abort = () => controller.abort();
+    cancel?.addEventListener("abort", abort, { once: true });
     const deadline = setTimeout(() => controller.abort(), 2000);
     try {
+      cancel?.throwIfAborted();
+      if (worker?.closed) worker = null;
       worker ??= helper(exe);
       const engine = worker;
       const data = await Promise.all(
-        tracks.map((t) => packets(t, base, tables, controller.signal))
+        tracks.map((t, i) => packets(t, base, tables, controller.signal, stream, previous?.[i], drag))
       );
-      const { batch, values } = await engine.decode(data);
-      check(!closed && !controller.signal.aborted && frame.url === base.href);
+      const first = data[0].pictures;
+      if (scene || stream) {
+        // Each decoder can emit a different reference first. Rust pairs
+        // textures by PTS; the editor assigns them by the first camera's slot.
+        const bySlot = [];
+        for (const p of first) bySlot[p.slot] = p.pts;
+        check(new Set(bySlot).size === first.length && data.every(({ pictures }) =>
+          pictures.length === first.length && pictures.every(p => p.pts === bySlot[p.slot])));
+      }
+      let result = await engine.decode(data, scene, stream, controller.signal);
+      if (!result) {
+        // Let a pending texture release arrive, then retry the exact same
+        // compressed data once, with a fresh serial and unchanged cursors.
+        await delay(10, undefined, { signal: controller.signal });
+        result = await engine.decode(data, scene, stream, controller.signal);
+        check(result);
+      }
+      const { batch, values } = result;
+      if (controller.signal.aborted) {
+        for (let i = 0; i < values.length / 2; i++) engine.release(batch, i);
+        controller.signal.throwIfAborted();
+      }
+      check(!closed && frame.url === base.href);
       // Release each picture independently. A displayed target must not
       // pin every unused reference of the same six-camera group.
-      const pictures = data.flatMap(({ pictures }, lane) =>
+      const pictures = scene ? first.map(p => ({ ...p, lane: 0, rotation: 0 })) : data.flatMap(({ pictures }, lane) =>
         pictures.map((p) => ({ ...p, lane }))
       );
       check(
@@ -313,10 +572,10 @@ export function createNativePreview({ sharedTexture }) {
 
           const texture = sharedTexture.importSharedTexture({
             textureInfo: {
-              pixelFormat: "p010le",
+              pixelFormat: scene ? "rgbaf16" : "p010le",
               handle: { ntHandle },
               codedSize: { width: 3840, height: 2160 },
-              colorSpace: HLG,
+              colorSpace: scene ? RGB_HLG : HLG,
               timestamp: pts,
             },
             allReferencesReleased: () => {
@@ -326,26 +585,39 @@ export function createNativePreview({ sharedTexture }) {
           try {
             await sharedTexture.sendSharedTexture(
               { frame, importedSharedTexture: texture },
-              { id, lane, slot, pts, rotation }
+              { id, lane, slot, pts, rotation, ...(scene && { composite: true }) }
             );
           } finally {
             texture.release();
           }
         })
       );
+      controller.signal.throwIfAborted();
+      if (stream) cursor = { id: stream, composite: !!scene, lanes: data.map(l => l.cursor) };
     } catch (e) {
-      close();
+      controller.abort();
+      // A renderer preemption is normal control flow. The bridge observes
+      // the aborted signal and deliberately does not publish this group.
+      if (cancel?.aborted) return false;
+      if (active === controller) {
+        // A driver that cannot import fp16 must still be able to use P010.
+        if (scene || stream) { worker?.close(); worker = null; }
+        else close();
+      }
       throw e;
     } finally {
       clearTimeout(deadline);
-      busy = false;
-      active = null;
-      if (!closed)
+      cancel?.removeEventListener("abort", abort);
+      if (active === controller) {
+        active = null;
+        if (!closed)
         idle = setTimeout(() => {
           worker?.close();
           worker = null;
+          cursor = null;
           tables.clear();
         }, 1800);
+      }
     }
   }
   function warm() {

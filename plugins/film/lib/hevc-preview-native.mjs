@@ -6,7 +6,16 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     nativeFrames: 0,
     nativeRefs: 0,
     nativeFailures: 0,
+    composedGroups: 0,
+    composedFrames: 0,
+    composedCancelled: 0,
+    composedFailures: 0,
+    streamGroups: 0,
+    planarGroups: 0,
+    planarFailures: 0,
+    streamCancelled: 0,
   };
+  let probe;
   let ready = false,
     started = false,
     pending,
@@ -24,6 +33,8 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       return;
     if (m.id === undefined) {
       ready = m.type === "ready";
+      enabled = ready && m.gpuEffects === true;
+      probe?.resolve();
       return;
     }
     if (!Number.isSafeInteger(m.id) || m.id <= 100000) return;
@@ -33,7 +44,9 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       frame?.close?.();
       return;
     }
+    if (group.accept) return group.accept(m);
     if (
+      m.composite ||
       m.type !== "picture" ||
       !(frame instanceof VideoFrame) ||
       !Number.isInteger(lane) ||
@@ -65,6 +78,8 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     )
       return;
     started = true;
+    probe = Promise.withResolvers();
+    setTimeout(probe.resolve, 36);
     window.addEventListener("message", receive);
     send({ type: "gpu-probe" });
   }
@@ -154,5 +169,122 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       }
     });
   }
-  return { connect, decode, stats, available: () => ready && !pending };
+  let enabled = false;
+  let planarEnabled = true;
+  function compose(tracks, scene, pts, signal, stream, lanes) {
+    const planar = lanes != null;
+    if (
+      !ready ||
+      pending ||
+      (planar ? !stream || !planarEnabled : !enabled) ||
+      signal.aborted
+    )
+      return null;
+    return new Promise((resolve) => {
+      const id = ++serial,
+        frames = [];
+      let remaining = pts.length * (lanes?.length ?? 1);
+      const timer = setTimeout(() => finish(false), 950);
+      const abort = () => finish(false);
+      function finish(ok) {
+        if (pending?.id !== id) return;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        pending = null;
+        if (ok) {
+          if (planar) stats.planarGroups++;
+          else {
+            stats.composedGroups++;
+            stats.composedFrames += pts.length;
+          }
+          if (stream) stats.streamGroups++;
+          resolve(frames);
+          return;
+        }
+        for (const frame of frames) frame?.close();
+        if (signal.aborted) {
+          if (stream) stats.streamCancelled++;
+          else stats.composedCancelled++;
+        } else if (planar) {
+          stats.planarFailures++;
+          planarEnabled = false;
+        } else {
+          stats.composedFailures++;
+          enabled = false;
+        }
+        resolve(null);
+        send({ type: "gpu-cancel", id });
+      }
+      function accept({ type, slot, lane, frame, composite }) {
+        if (planar) {
+          if (
+            type !== "picture" ||
+            composite ||
+            !Number.isInteger(lane) ||
+            !lanes[lane] ||
+            !Number.isInteger(slot) ||
+            slot < 0 ||
+            slot >= pts.length ||
+            frames[slot]?.frames[lane] ||
+            !(frame instanceof VideoFrame) ||
+            !validPicture(frame, lanes[lane].index, pts[slot])
+          ) {
+            frame?.close?.();
+            finish(false);
+            return;
+          }
+          const picture = (frames[slot] ??= {
+            timestamp: pts[slot],
+            frames: [],
+            close() {
+              for (const f of this.frames) f?.close();
+            },
+          });
+          picture.frames[lane] = frame;
+          if (!--remaining) finish(true);
+          return;
+        }
+        if (
+          type !== "picture" ||
+          !composite ||
+          lane !== 0 ||
+          !Number.isInteger(slot) ||
+          slot < 0 ||
+          slot >= pts.length ||
+          frames[slot] ||
+          !(frame instanceof VideoFrame) ||
+          frame.timestamp !== pts[slot] ||
+          frame.codedWidth !== 3840 ||
+          frame.codedHeight !== 2160 ||
+          frame.rotation !== 0 ||
+          frame.colorSpace.primaries !== "bt2020" ||
+          frame.colorSpace.transfer !== "hlg" ||
+          frame.colorSpace.matrix !== "rgb" ||
+          frame.colorSpace.fullRange !== true
+        ) {
+          frame?.close?.();
+          finish(false);
+          return;
+        }
+        frames[slot] = frame;
+        if (!--remaining) finish(true);
+      }
+      pending = { id, accept };
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        send({ type: "gpu-decode", id, tracks, scene, stream });
+      } catch {
+        finish(false);
+      }
+    });
+  }
+  return {
+    connect,
+    decode,
+    stats,
+    compose,
+    probed: () => probe?.promise,
+    canCompose: () => enabled && ready && !pending,
+    available: () => ready && !pending,
+  };
 }

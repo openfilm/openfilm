@@ -16,7 +16,24 @@ function receivePictures() {
   const origin = location.origin;
   const send = (msg) => ipcRenderer.invoke(channel, msg);
   const post = (type, data = {}) => window.postMessage({ source: 'openfilm-gpu', type, ...data }, origin, data.frame ? [data.frame] : []);
-  let probe, ready = false, pending;
+  let probe, ready = false, gpuEffects = false, pending;
+  // Sandbox preloads cannot import our main-process validator. Bound and
+  // validate the layer uniforms here too, before they cross the IPC boundary.
+  function validScene(scene, stream, count) {
+    if (scene === undefined && stream === undefined) return true;
+    if (stream !== undefined && (!Number.isInteger(stream) || stream < 1 || stream > 0x7fffffff)) return false;
+    if (scene === undefined) return count >= 3;
+    if (!gpuEffects || !Array.isArray(scene) || count < 3 || scene.length !== count) return false;
+    const seen = new Set();
+    for (const row of scene) {
+      if (!Array.isArray(row) || row.length !== 64) return false;
+      for (const v of row) if (!Number.isFinite(v) || !Number.isFinite(Math.fround(v))) return false;
+      const lane = row[60];
+      if (!Number.isInteger(lane) || lane < 0 || lane >= count || seen.has(lane)) return false;
+      seen.add(lane);
+    }
+    return true;
+  }
   function fail(group) {
     if (!group || pending !== group) return;
     clearTimeout(group.timer);
@@ -29,11 +46,13 @@ function receivePictures() {
     try {
       if (!group || meta?.id !== group.id) return;
       const { id, lane, slot = 0, pts, rotation } = meta;
-      if (!Number.isInteger(lane) || lane < 0 || lane >= 6 || !Number.isInteger(slot) || slot < 0 || slot > 2 ||
+      if (!Number.isInteger(lane) || lane < 0 || lane >= 6 || !Number.isInteger(slot) || slot < 0 ||
+          slot > (group.drag ? 7 : 2) || (group.composite && lane !== 0) ||
+          (meta.composite ?? false) !== group.composite || (group.composite && rotation !== 0) ||
           !group.left.has(lane * 3 + slot) || !Number.isSafeInteger(pts) || ![0, 90, 180, 270].includes(rotation)) return fail(group);
       input = texture.getVideoFrame();
       frame = new VideoFrame(input, { timestamp: pts, rotation });
-      post('picture', { id, lane, slot, frame });
+      post('picture', { id, lane, slot, frame, ...(group.composite && { composite: true }) });
       group.left.delete(lane * 3 + slot);
       if (!group.left.size) { clearTimeout(group.timer); pending = null; }
     } catch { fail(group); }
@@ -44,45 +63,64 @@ function receivePictures() {
     }
   }
   async function connect() {
-    if (!sharedTexture?.setSharedTextureReceiver || !(await send({ type: 'probe' }))) return false;
+    if (!sharedTexture?.setSharedTextureReceiver) return false;
+    const result = await send({ type: 'probe' });
+    if (!result) return false;
+    gpuEffects = result.gpuEffects === true;
     sharedTexture.setSharedTextureReceiver(receive);
     return true;
   }
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.origin !== origin || event.data?.source !== 'openfilm-film') return;
-    const { type, id, tracks } = event.data;
+    const { type, id, tracks, scene, stream } = event.data;
     if (type === 'gpu-probe') {
       probe ??= connect().catch(() => false);
       ready = await probe;
-      post(ready ? 'ready' : 'failed');
+      if (ready) post('ready', { gpuEffects });
+      else post('failed');
       return;
     }
-    if (type !== 'gpu-decode' || !Number.isSafeInteger(id) || id < 0) return;
-    if (!ready || pending || !Array.isArray(tracks) || !tracks.length || tracks.length > 6)
+    if (!Number.isSafeInteger(id) || id < 0) return;
+    if (type === 'gpu-cancel' && pending?.id === id) {
+      clearTimeout(pending.timer);
+      pending = null;
+      void send({ type: 'cancel', id }).catch(() => {});
+      return;
+    }
+    if (type !== 'gpu-decode') return;
+    if (!ready || pending || !Array.isArray(tracks) || !tracks.length || tracks.length > 6 ||
+        !validScene(scene, stream, tracks.length))
       return post('failed', { id });
-    const batch = [], left = new Set();
+    const batch = [], left = new Set(), drag = !!scene && stream === undefined;
+    const maxRefs = drag ? 7 : stream && !scene ? 1 : 2;
     for (const track of tracks) {
       const { of, identity, index, refs = [] } = track ?? {};
       if (typeof of !== 'string' || of.length > 4096 || typeof identity !== 'string' ||
           identity.length !== 64 || !Number.isInteger(index) || index < 0 || index >= 4096 ||
-          !Array.isArray(refs) || refs.length > 2 || new Set(refs).size !== refs.length) return post('failed', { id });
+          !Array.isArray(refs) || refs.length > maxRefs || new Set(refs).size !== refs.length) return post('failed', { id });
       for (const ref of refs) {
         if (!Number.isInteger(ref) || ref < 0 || ref >= 4096 || ref === index) return post('failed', { id });
       }
-      for (let slot = 0; slot <= refs.length; slot++) left.add(batch.length * 3 + slot);
+      if ((scene || stream) && batch.length && refs.length !== batch[0].refs.length) return post('failed', { id });
+      if (!scene || !batch.length) {
+        for (let slot = 0; slot <= refs.length; slot++) left.add(batch.length * 3 + slot);
+      }
       batch.push({ of, identity, index, refs });
     }
-    const group = pending = { id, left };
+    const group = pending = { id, left, composite: !!scene, drag };
     // A lost IPC reply or missing lane must not wedge the next request.
-    group.timer = setTimeout(() => fail(group), 3000);
-    try { if (!(await send({ type: 'decode', id, tracks: batch }))) fail(group); }
+    group.timer = setTimeout(() => {
+      fail(group);
+      void send({ type: 'cancel', id }).catch(() => {});
+    }, 3000);
+    try { if (!(await send({ type: 'decode', id, tracks: batch, ...(scene && { scene }), ...(stream && { stream }) }))) fail(group); }
     catch { fail(group); }
   });
   window.addEventListener('pagehide', () => {
     if (probe) void send({ type: 'close' }).catch(() => {});
     clearTimeout(pending?.timer);
     probe = pending = null;
-    ready = false;
+    ready = gpuEffects = false;
   });
 }
 

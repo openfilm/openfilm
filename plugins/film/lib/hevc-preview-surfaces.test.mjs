@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { surfacePool } from "./hevc-preview-surfaces.mjs";
+import { planMotion, surfacePool } from "./hevc-preview-surfaces.mjs";
 const packetFor = (index, time) =>
   index.packets.findLastIndex((p) => p.pts <= time);
 
@@ -253,4 +253,68 @@ test("a short forward extension stays inside one checked GOP and cut on every la
   assert.ok(testMove(true).every((keep) => !keep.includes(300000)));
   lanes[5].index.packets[5].seek = [5];
   assert.ok(testMove(true).every((keep) => keep.every((x) => x < 200000)));
+});
+
+test("reverse motion can cross two B pictures decoded after the reference", () => {
+  // Decode order 0,4,2,1,3. A reverse drag onto picture 4 can extend to
+  // picture 3, whose dependency chain contains both pictures 2 and 3.
+  const index = {
+    selective: true,
+    shared: { 1: [0] },
+    packets: [0, 4, 2, 1, 3, 8].map((t, i) => ({
+      pts: t * 50000,
+      size: 256,
+      seek: [[0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [0, 1, 2, 4], [5]][i],
+    })),
+  };
+  const batch = Array.from({ length: 6 }, () => [
+    { index, shown: 450000, parked: true, visible: true },
+    0.2,
+  ]);
+  const find = (idx, pts) => idx.packets.findIndex((p) => p.pts === pts);
+  const plan = (allow = yes, extend = true) =>
+    planMotion(batch, 0, find, allow, extend).keep;
+  assert.deepEqual(plan(), [150000, 100000]);
+  assert.deepEqual(plan(yes, false), [0]);
+  assert.deepEqual(
+    plan((t) => t !== 150000),
+    [100000, 50000]
+  );
+  const sixth = (batch[5][0].index = structuredClone(index));
+  sixth.packets[4].pts++;
+  assert.deepEqual(plan(), [100000, 50000]);
+  sixth.packets[4].pts--;
+  sixth.packets[4].seek = [4];
+  assert.deepEqual(plan(), [100000, 50000]);
+  sixth.packets[3].seek = [0, 1, 2, 4, 3];
+  assert.deepEqual(plan(), [100000, 0]);
+});
+
+test("a closer forward pair must fit a single second dependency chain", () => {
+  // Two later anchors at 4 and 8 are already decoded. The next forward
+  // move may only reach 4. Samples 2 and 3 cannot be requested together
+  // because neither of their chains contains the other.
+  const index = {
+    selective: true,
+    shared: { 3: [0, 1, 2] },
+    packets: [0, 8, 4, 1, 2, 3].map((t, i) => ({
+      pts: t * 30000,
+      size: 256,
+      seek: [[0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [0, 1, 2, 4], [0, 1, 2, 5]][
+        i
+      ],
+    })),
+  };
+  const batch = Array.from({ length: 6 }, () => [
+    { index, shown: 0, parked: true, visible: true },
+    0.03,
+  ]);
+  const find = (idx, pts) => idx.packets.findIndex((p) => p.pts === pts);
+  const plan = () => planMotion(batch, 0, find, yes, true).keep;
+  assert.deepEqual(plan(), [0]); // A small move does not extend the decode.
+  for (const p of index.packets) p.pts += 200000;
+  for (const row of batch) row[1] = 0.23;
+  assert.deepEqual(plan(), [260000, 320000]);
+  index.packets[5].seek = [0, 1, 2, 4, 5];
+  assert.deepEqual(plan(), [260000, 290000]);
 });

@@ -74,7 +74,7 @@ fn transforms() -> Result<Vec<IMFActivate>> {
     }
 }
 
-const MAX_OUTPUTS: usize = 3;
+const MAX_OUTPUTS: usize = crate::input::BURST;
 
 // A queue slot describes one real, unambiguous input picture. Never ask
 // the transform for pictures outside this seek or infer adjacent PTS.
@@ -94,7 +94,17 @@ fn requested_times(packets: &[(i64, &[u8])], wanted: &[i64]) -> Result<[i64; MAX
     Ok(times)
 }
 
+#[derive(Default)]
+struct Rolling {
+    packets: std::collections::VecDeque<(i64, Vec<u8>)>,
+    active: bool,
+    first: bool,
+    end: bool,
+    draining: bool,
+    last: Option<i64>,
+}
 pub struct Decoder {
+    rolling: Rolling,
     held: [Option<IMFSample>; MAX_OUTPUTS],
     mft: IMFTransform,
     activation: IMFActivate,
@@ -175,6 +185,7 @@ impl Decoder {
                 Ok(mft) => {
                     return Ok(Self {
                         held: Default::default(),
+                        rolling: Default::default(),
                         mft,
                         activation,
                         _manager: manager,
@@ -203,7 +214,7 @@ impl Decoder {
             .ok_or(E_UNEXPECTED.into())
     }
 
-    /// Obtain the target and up to two references from the same access
+    /// Obtain the target and a bounded set of references from the same access
     /// units. Order follows the caller, not decode or presentation order.
     /// Keep every sample pinned until all GPU copies have been submitted.
     pub fn decode_group(
@@ -212,6 +223,7 @@ impl Decoder {
         wanted: &[i64],
     ) -> Result<Vec<(ID3D11Texture2D, u32)>> {
         self.held = Default::default();
+        self.rolling = Rolling::default();
         let ticks = requested_times(packets, wanted)?;
         let mut samples: [Option<IMFSample>; MAX_OUTPUTS] = Default::default();
         let ticks = &ticks[..wanted.len()];
@@ -246,7 +258,106 @@ impl Decoder {
         Ok(outputs)
     }
 
+    // Keep the HEVC DPB alive between playback batches. The host sends
+    // decode order, while the clock and every output are in display order.
+    // Stop pulling at the requested boundary: extra input remains compressed.
+    pub fn advance(&mut self, job: crate::input::Job) -> Result<Vec<(ID3D11Texture2D, u32)>> {
+        let stream = job.stream.ok_or(E_INVALIDARG)?;
+        self.held = Default::default();
+        if stream.start {
+            self.rolling = Rolling {
+                active: true,
+                first: true,
+                ..Default::default()
+            };
+            unsafe {
+                self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0)?;
+                self.mft
+                    .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
+            }
+        }
+        if !self.rolling.active
+            || (self.rolling.end && !job.packets.is_empty())
+            || self.rolling.packets.len() + job.packets.len() > 144
+            || self
+                .rolling
+                .packets
+                .iter()
+                .chain(job.packets.iter())
+                .map(|(_, b)| b.len())
+                .sum::<usize>()
+                > 24 << 20
+            || !(1..=MAX_OUTPUTS).contains(&job.wanted.len())
+        {
+            return Err(E_INVALIDARG.into());
+        }
+        self.rolling.packets.extend(job.packets);
+        self.rolling.end |= stream.end;
+        let mut out = Vec::with_capacity(job.wanted.len());
+        for (slot, pts) in job.wanted.into_iter().enumerate() {
+            if self.rolling.last.is_some_and(|t| t >= pts) {
+                return Err(MF_E_INVALID_TIMESTAMP.into());
+            }
+            let ticks = pts.checked_mul(10).ok_or(E_INVALIDARG)?;
+            // At most the initial RAP and a bounded reordering window
+            // may precede a batch. Later gaps are stream errors.
+            for _ in 0..320 {
+                if let Some(sample) = self.output()? {
+                    let time = unsafe { sample.GetSampleTime()? };
+                    if time < ticks && self.rolling.last.is_none() {
+                        continue;
+                    }
+                    if time != ticks {
+                        return Err(MF_E_INVALID_TIMESTAMP.into());
+                    }
+                    out.push(self.texture(&sample)?);
+                    self.held[slot] = Some(sample);
+                    self.rolling.last = Some(pts);
+                    break;
+                }
+                if let Some((pts, data)) = self.rolling.packets.pop_front() {
+                    let sample = make_sample(pts, &data, self.rolling.first)?;
+                    unsafe { self.mft.ProcessInput(0, &sample, 0)? };
+                    self.rolling.first = false;
+                } else if self.rolling.end && !self.rolling.draining {
+                    unsafe {
+                        self.mft
+                            .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;
+                        self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
+                    }
+                    self.rolling.draining = true;
+                } else {
+                    return Err(MF_E_INVALID_TIMESTAMP.into());
+                }
+            }
+            if self.held[slot].is_none() {
+                return Err(E_UNEXPECTED.into());
+            }
+        }
+        Ok(out)
+    }
+
     fn pull(&self, ticks: &[i64], slots: &mut [Option<IMFSample>]) -> Result<()> {
+        for _ in 0..256 {
+            let Some(sample) = self.output()? else {
+                return Ok(());
+            };
+            let pts = unsafe { sample.GetSampleTime()? };
+            let Some(id) = ticks.iter().position(|&t| t == pts) else {
+                continue;
+            };
+            if slots[id].is_some() {
+                return Err(MF_E_INVALID_TIMESTAMP.into());
+            }
+            slots[id] = Some(sample);
+            if slots.iter().all(Option::is_some) {
+                return Ok(());
+            }
+        }
+        Err(E_UNEXPECTED.into())
+    }
+
+    fn output(&self) -> Result<Option<IMFSample>> {
         unsafe {
             for _ in 0..256 {
                 let mut out = MFT_OUTPUT_DATA_BUFFER::default();
@@ -259,7 +370,7 @@ impl Decoder {
                 let sample = ManuallyDrop::into_inner(out.pSample);
                 drop(ManuallyDrop::into_inner(out.pEvents));
                 match status {
-                    Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(()),
+                    Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                     Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
                         select_p010(&self.mft)?;
                         continue;
@@ -270,13 +381,6 @@ impl Decoder {
                 let Some(sample) = sample else {
                     continue;
                 };
-                let pts = sample.GetSampleTime()?;
-                let Some(id) = ticks.iter().position(|&t| t == pts) else {
-                    continue;
-                };
-                if slots[id].is_some() {
-                    return Err(MF_E_INVALID_TIMESTAMP.into());
-                }
                 if sample
                     .GetUINT32(&MFSampleExtension_FrameCorruption)
                     .unwrap_or(0)
@@ -285,10 +389,7 @@ impl Decoder {
                     return Err(MF_E_INVALIDMEDIATYPE.into());
                 }
 
-                slots[id] = Some(sample);
-                if slots.iter().all(Option::is_some) {
-                    return Ok(());
-                }
+                return Ok(Some(sample));
             }
             Err(E_UNEXPECTED.into())
         }
@@ -370,9 +471,15 @@ mod group_tests {
     fn requested_pictures_are_unique_and_present() {
         let packets: &[(i64, &[u8])] =
             &[(0, &[]), (4, &[]), (2, &[]), (1, &[]), (8, &[]), (8, &[])];
-        assert_eq!(requested_times(packets, &[1, 4, 2]).unwrap(), [10, 40, 20]);
-        assert_eq!(requested_times(packets, &[1]).unwrap(), [10, 0, 0]);
-        for invalid in [&[][..], &[1, 1], &[1, 3], &[8], &[1, 0, 2, 4]] {
+        assert_eq!(
+            requested_times(packets, &[1, 4, 2]).unwrap()[..3],
+            [10, 40, 20]
+        );
+        assert_eq!(
+            requested_times(packets, &[1, 0, 2, 4]).unwrap()[..4],
+            [10, 0, 20, 40]
+        );
+        for invalid in [&[][..], &[1, 1], &[1, 3], &[8], &[0; MAX_OUTPUTS + 1]] {
             assert!(requested_times(packets, invalid).is_err());
         }
         assert!(requested_times(&[(i64::MAX, &[])], &[i64::MAX]).is_err());
@@ -419,7 +526,7 @@ mod group_tests {
             // independently of the host's HEVC dependency implementation.
             let mut prefix = Vec::new();
             let mut units = Vec::new();
-            for count in 1..=4 {
+            for count in 1..=13 {
                 let bytes = extract(
                     &file,
                     &[
@@ -467,6 +574,47 @@ mod group_tests {
                     bytes == reference[rank * size..(rank + 1) * size],
                     "camera {camera}, rank {rank}"
                 );
+            }
+
+            // Exercise the persistent MFT cursor across an IPC boundary,
+            // a zero-packet tail and an explicit drain, then reset on
+            // the next camera. These are independently demuxed original
+            // pictures, including B pictures on each side of a P picture.
+            let pts = |n: i64| (n * 1_000_000 + 15) / 30;
+            let mut packets = [0, 4, 2, 1, 3, 8, 6, 5, 7, 12, 10, 9, 11]
+                .into_iter()
+                .map(pts)
+                .zip(units)
+                .collect::<Vec<_>>();
+            let rest = packets.split_off(9);
+            for (batch, packets) in [packets, rest, vec![], vec![], vec![], vec![]]
+                .into_iter()
+                .enumerate()
+            {
+                let first = batch * 2 + 1;
+                let output = decoder.advance(crate::input::Job {
+                    stream: Some(crate::input::Stream {
+                        start: batch == 0,
+                        end: batch != 0,
+                    }),
+                    wanted: vec![pts(first as i64), pts(first as i64 + 1)],
+                    packets,
+                })?;
+                assert_eq!(output.len(), 2);
+                for (i, (texture, slice)) in output.into_iter().enumerate() {
+                    let rank = match first + i {
+                        1 => 0,
+                        2 => 1,
+                        4 => 2,
+                        _ => continue,
+                    };
+                    gpu.copy(&texture, slice, &mut slot)?;
+                    let bytes = slot.as_ref().unwrap().readback(&gpu)?;
+                    assert!(
+                        bytes == reference[rank * size..(rank + 1) * size],
+                        "stream camera {camera}, rank {rank}"
+                    );
+                }
             }
         }
         Ok(())

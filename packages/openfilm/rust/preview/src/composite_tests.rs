@@ -1,0 +1,400 @@
+//! $env:OPENFILM_SIX_HDR_PROJECT=(Resolve-Path 'path/to/project').Path
+//! cargo test --locked composite::tests::original_six -- --ignored --nocapture
+//! Requires the six original cam01.mov … cam06.mov files in project/assets.
+//! Readback and FFmpeg are strictly test-only.
+use super::*;
+use crate::decoder::Decoder;
+use std::{path::Path, process::Command};
+
+// Snapshot of the six-camera scene at frame zero, indexed by source.
+// Each row contains the first three rows of the CSS affine color matrix.
+#[rustfmt::skip]
+const MATRICES: [[f32; 12]; 6] = [
+    [1.1918175, -0.10049754, -0.010120032, -0.03, -0.029938428, 1.1212585, -0.010120032, -0.03, -0.029938428, -0.10049754, 1.211636, -0.03],
+    [1.2429771, -0.016022353, -0.17695475, -0.025, -0.06718816, 1.0817842, 0.035403926, -0.025, 0.09589488, -0.26678446, 1.2208896, -0.025],
+    [1.0250971, 0.053549115, 0.020746306, -0.025, 0.032030657, 1.0278933, 0.017650485, -0.025, 0.020679317, 0.018905414, 0.99877596, -0.025],
+    [0.93770736, 0.0888459, 0.00894672, -0.045, 0.02646738, 1.000086, 0.00894672, -0.045, 0.02646738, 0.0888459, 0.9201867, -0.045],
+    [1.103863, -0.08031102, 0.11044801, -0.042, 0.018273737, 1.1488245, -0.033098206, -0.042, -0.09196407, 0.089194424, 1.1367697, -0.042],
+    [0.86397696, 0.26433793, 0.02668512, -0.0525, 0.07857696, 1.0497379, 0.02668512, -0.0525, 0.07857696, 0.26433793, 0.8120851, -0.0525],
+];
+
+fn scene() -> [Layer; 6] {
+    std::array::from_fn(|i| {
+        let lane = 5 - i;
+        let mut a = [0.; 64];
+        a[0] = (lane % 3) as f32 * 1280. - 96.;
+        a[1] = (lane / 3) as f32 * 1080. - 64.;
+        a[2..8].copy_from_slice(&[1472., 1208., 0.5, 0.17, 90., 1.]);
+        a[8..20].copy_from_slice(&MATRICES[lane]);
+        a[23] = 1.;
+        a[60] = lane as f32;
+        match lane {
+            0 => {
+                a[26] = 2.;
+                a[27] = 4.;
+                a[44..52].copy_from_slice(&[0., 0., 1., 0., 0.91, 1., 0., 1.]);
+            }
+            1 => {
+                a[25] = 1.;
+                a[28..40].copy_from_slice(&[0., 0.5, 1., 0.5, 0., 0.11, 0.89, 1., 0., 1., 1., 0.]);
+            }
+            2 => {
+                a[26] = 1.;
+                a[40..44].copy_from_slice(&[0.5, 0.4, 0.67, 0.75]);
+            }
+            3 => a[24] = 1.,
+            4 => {
+                a[25] = 2.;
+                let r = std::f32::consts::FRAC_1_SQRT_2;
+                a[28..40].copy_from_slice(&[0.5, 0.5, r, r, 0., 0.61, 0.98, 1., 1., 1., 0., 0.]);
+            }
+            _ => {}
+        }
+        Layer::new(a).unwrap()
+    })
+}
+
+#[test]
+fn reject_malformed_uniforms() {
+    let layers = scene();
+    for (layer, index, invalid) in [
+        (0, 1, f32::NAN),
+        (0, 2, 0.),
+        (0, 6, 45.),
+        (0, 7, 1.1),
+        (0, 8, f32::INFINITY),
+        (0, 20, 1.),
+        (1, 30, 0.),
+        (3, 42, -1.),
+        (4, 33, 0.),
+        (4, 30, 0.),
+        (5, 27, 9.),
+        (0, 60, 6.),
+        (0, 60, 1.5),
+        (0, 63, 1.),
+    ] {
+        let mut data = layers[layer].0;
+        data[index] = invalid;
+        assert!(
+            Layer::new(data).is_err(),
+            "index {index} accepted {invalid}"
+        );
+    }
+    assert!(layers[0].validate(5).is_err());
+    let constants = layers[0].constants();
+    let visible = 1208. / (1472. * 3840. / 2160.);
+    assert!((constants[7] - visible).abs() < 1e-6);
+    assert!((constants[5] - 0.17 * (1. - visible)).abs() < 1e-6);
+}
+
+// Consumer opens the same NT handle as Electron on its own D3D11 device.
+fn received(surface: &mut Surface) -> Result<Vec<u16>> {
+    let consumer = Gpu::new()?;
+    let handle = HANDLE(surface.share(std::process::id())? as usize as _);
+    let device: ID3D11Device1 = consumer.device.cast()?;
+    let shared: ID3D11Texture2D = unsafe { device.OpenSharedResource1(handle)? };
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    unsafe { shared.GetDesc(&mut desc) };
+    assert_eq!(
+        (desc.Width, desc.Height, desc.Format),
+        (WIDTH, HEIGHT, DXGI_FORMAT_R16G16B16A16_FLOAT)
+    );
+    assert_eq!(
+        desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0 as u32,
+        0
+    );
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.MiscFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+    let staging = consumer.texture(&desc)?;
+    let ctx = &consumer.context;
+    let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+    let stride = WIDTH as usize * 4;
+    let mut output = Vec::with_capacity(stride * HEIGHT as usize);
+    unsafe {
+        ctx.CopyResource(&staging, &shared);
+        ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+        if !map.pData.is_null() && map.RowPitch >= WIDTH * 8 {
+            for row in 0..HEIGHT as usize {
+                let ptr = map.pData.cast::<u8>().add(row * map.RowPitch as usize);
+                output.extend_from_slice(std::slice::from_raw_parts(ptr.cast::<u16>(), stride));
+            }
+        }
+        ctx.Unmap(&staging, 0);
+    }
+    assert_eq!(output.len(), stride * HEIGHT as usize);
+    Ok(output)
+}
+
+fn half(h: u16) -> f64 {
+    let e = ((h >> 10) & 31) as i32;
+    let m = (h & 1023) as f64;
+    let sign = if h & 32768 == 0 { 1. } else { -1. };
+    assert_ne!(e, 31, "unexpected NaN or infinity");
+    sign * if e == 0 {
+        m * 2f64.powi(-24)
+    } else {
+        (1. + m / 1024.) * 2f64.powi(e - 15)
+    }
+}
+
+fn first_frame(path: &Path, software: bool) -> Vec<u8> {
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-hwaccel",
+            "none",
+            "-noautorotate",
+            "-i",
+        ])
+        .arg(path)
+        .args(["-map", "0:v:0", "-frames:v", "1"]);
+    if software {
+        ffmpeg.args(["-pix_fmt", "p010le", "-f", "rawvideo"]);
+    } else {
+        ffmpeg.args(["-c:v", "copy", "-bsf:v", "hevc_mp4toannexb", "-f", "hevc"]);
+    }
+    let output = ffmpeg.arg("pipe:1").output().expect("run FFmpeg");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if software {
+        assert_eq!(output.stdout.len(), (WIDTH * HEIGHT * 3) as usize);
+    }
+    output.stdout
+}
+
+fn code(image: &[u8], u: f64, v: f64, component: usize) -> f64 {
+    let pitch = WIDTH as usize;
+    let step = if component == 0 { 1 } else { 2 };
+    let start = if component == 0 {
+        0
+    } else {
+        pitch * HEIGHT as usize + component - 1
+    };
+    let pos = |p: f64, size: usize| {
+        let x = (p * size as f64 - 0.5).clamp(0., (size - 1) as f64);
+        let i = x as usize;
+        (i, (i + 1).min(size - 1), x.fract())
+    };
+    // All six MOVs declare left-sited 4:2:0 chroma.
+    let u = if component == 0 {
+        u
+    } else {
+        u + 0.5 / WIDTH as f64
+    };
+    let (x0, x1, tx) = pos(u, pitch / step);
+    let (y0, y1, ty) = pos(v, HEIGHT as usize / step);
+    let read = |x, y| {
+        let i: usize = 2 * (start + y * pitch + x * step);
+        (u16::from_le_bytes([image[i], image[i + 1]]) >> 6) as f64
+    };
+    let row = |y| read(x0, y) * (1. - tx) + read(x1, y) * tx;
+    row(y0) * (1. - ty) + row(y1) * ty
+}
+
+// Independent double-precision evaluation of this fixture, including its
+// sloping polygon edge, ellipse coverage and both CSS gradients.
+fn reference(images: &[Vec<u8>], x: usize, y: usize) -> [f64; 3] {
+    let mut rgb = [0.; 3];
+    let sat = |v: f64| v.clamp(0., 1.);
+    for lane in (0..6).rev() {
+        let px = (x as f64 + 0.5 + 96. - (lane % 3) as f64 * 1280.) / 1472.;
+        let py = (y as f64 + 0.5 + 64. - (lane / 3) as f64 * 1080.) / 1208.;
+        if !(0.0..1.0).contains(&px) || !(0.0..1.0).contains(&py) {
+            continue;
+        }
+        let alpha = match lane {
+            0 => sat(0.5 + (1. - 0.09 * py - px) * 1472. / 1f64.hypot(0.09 * 1472. / 1208.)),
+            1 => sat(px.min(1. - px) / 0.11),
+            2 => {
+                let ax = (px - 0.5) / 0.67;
+                let ay = (py - 0.4) / 0.75;
+                let d = ax.hypot(ay);
+                if d == 0. {
+                    1.
+                } else {
+                    sat(0.5 + (1. - d) * d / (ax / (1472. * 0.67)).hypot(ay / (1208. * 0.75)))
+                }
+            }
+            4 => 1. - sat(((px - 0.5).hypot(py - 0.5) * std::f64::consts::SQRT_2 - 0.61) / 0.37),
+            _ => 1.,
+        };
+        let full = 1472. * 3840. / 2160.;
+        let u = (py * 1208. + (full - 1208.) * 0.17) / full;
+        let read = |component| code(&images[lane], u, 1. - px, component);
+        let luma = (read(0) - 64.) / 876.;
+        let cb = (read(1) - 512.) / 896.;
+        let cr = (read(2) - 512.) / 896.;
+        let r = luma + 1.4746 * cr;
+        let b = luma + 1.8814 * cb;
+        let g = (luma - 0.2627 * r - 0.0593 * b) / 0.6780;
+        for (out, row) in rgb.iter_mut().zip(MATRICES[lane].as_chunks::<4>().0) {
+            let [mr, mg, mb, k] = row.map(f64::from);
+            let c = mr * r + mg * g + mb * b + k;
+            let blend = if lane == 3 {
+                1. - (1. - c) * (1. - *out)
+            } else {
+                c
+            };
+            *out += alpha * (blend - *out);
+        }
+    }
+    rgb
+}
+
+#[test]
+#[ignore = "requires Windows HEVC hardware, six original MOVs and FFmpeg"]
+fn original_six() -> Result<()> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT")
+        .expect("Set OPENFILM_SIX_HDR_PROJECT to the six-camera project directory");
+    let gpu = Gpu::new()?;
+    let mut comp = Compositor::new(&gpu)?;
+    let layers = scene();
+    let mut inputs = Vec::new();
+    let mut decoders = Vec::new();
+    let mut images = Vec::new();
+    for i in 1..=6 {
+        let path = Path::new(&root).join(format!("assets/cam{i:02}.mov"));
+        let mut decoder = Decoder::new(&gpu.device, WIDTH, HEIGHT)?;
+        let packet = first_frame(&path, false);
+        inputs.push(decoder.decode(&[(0, &packet)], 0)?);
+        decoders.push(decoder);
+        images.push(first_frame(&path, true));
+    }
+    let mut slot = None;
+    assert!(
+        comp.render(&gpu, &inputs, &[layers[0]; 6], &mut slot)
+            .is_err()
+    );
+    comp.render(&gpu, &inputs, &layers, &mut slot)?;
+    eprintln!(
+        "GPU scratch lanes={}",
+        comp.temporary.iter().flatten().count()
+    );
+    let output = received(slot.as_mut().unwrap())?;
+    assert!(comp.render(&gpu, &inputs, &layers, &mut slot).is_err());
+    slot.as_mut().unwrap().release()?;
+    let mut errors = Vec::new();
+    let mut above = 0;
+    for y in (0..HEIGHT as usize).step_by(7) {
+        for x in (0..WIDTH as usize).step_by(7) {
+            let pixel = 4 * (x + y * WIDTH as usize);
+            assert_eq!(output[pixel + 3], 0x3c00);
+            let cpu = reference(&images, x, y);
+            for c in 0..3 {
+                let gpu = half(output[pixel + c]);
+                let error = (gpu - cpu[c]).abs();
+                if gpu > 1. {
+                    above += 1;
+                }
+                errors.push(error);
+            }
+        }
+    }
+    errors.sort_unstable_by(f64::total_cmp);
+    let n = errors.len();
+    let over = errors.iter().filter(|&&e| e > 1. / 1023.).count();
+    eprintln!(
+        "HLG RGB samples={n} p50={} p95={} p99={} max={} superwhite={above} over_1_1023={over}",
+        errors[n / 2],
+        errors[95 * n / 100],
+        errors[99 * n / 100],
+        errors[n - 1]
+    );
+    assert_eq!(over, 0);
+    assert!(above > 0, "highlight clipping");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Windows hardware with P010 arrays and shared NT handles"]
+fn padded_array_direct_and_copy() -> Result<()> {
+    let gpu = Gpu::new()?;
+    let mut comp = Compositor::new(&gpu)?;
+    let mut layer = [0.; 64];
+    layer[2] = WIDTH as f32;
+    layer[3] = HEIGHT as f32;
+    layer[7] = 0.75;
+    // Limited-range Y=940 becomes white. Double brightness with 75%
+    // opacity over black should yield 1.5 even for the final visible row.
+    layer[8] = 2.;
+    layer[13] = 2.;
+    layer[18] = 2.;
+    layer[23] = 1.;
+    let layers = [Layer::new(layer)?];
+    let pitch = WIDTH as usize;
+    let uv = pitch * (HEIGHT as usize + 16);
+    let visible = pitch * HEIGHT as usize;
+    let blank = vec![0u16; uv * 3 / 2];
+    let mut white = blank.clone();
+    white[..visible].fill(940 << 6);
+    white[uv..uv + visible / 2].fill(512 << 6);
+    let slices = [&blank, &white].map(|words| D3D11_SUBRESOURCE_DATA {
+        pSysMem: words.as_ptr().cast(),
+        SysMemPitch: WIDTH * 2,
+        SysMemSlicePitch: words.len() as u32 * 2,
+    });
+    let mut slot = None;
+    for bind in [0, D3D11_BIND_SHADER_RESOURCE.0 as u32] {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: WIDTH,
+            Height: HEIGHT + 16,
+            MipLevels: 1,
+            ArraySize: 2,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Format: DXGI_FORMAT_P010,
+            BindFlags: bind,
+            ..Default::default()
+        };
+        let mut source = None;
+        unsafe {
+            gpu.device
+                .CreateTexture2D(&desc, Some(slices.as_ptr()), Some(&mut source))?
+        };
+        let source = source.unwrap();
+        let inputs = [(source.clone(), 1)];
+        let invalid = [(source.clone(), 2)];
+        let before = comp.serial;
+        let mut other = None;
+        comp.queue(&gpu, &inputs, &layers, &mut slot)?;
+        assert!(comp.queue(&gpu, &invalid, &layers, &mut other).is_err());
+        assert!(comp.batch == Batch::Idle);
+        assert_eq!(comp.serial, before + 1);
+        assert_eq!(unsafe { comp.fence.GetCompletedValue() }, comp.serial);
+
+        // Multiple dispatches can reuse the constant buffer and the
+        // per-lane fallback. Each output must see its own constants.
+        let mut dim = layers;
+        dim[0].0[7] = 0.25;
+        comp.queue(&gpu, &inputs, &layers, &mut slot)?;
+        comp.queue(&gpu, &inputs, &dim, &mut other)?;
+        assert_eq!(comp.serial, before + 1);
+        comp.finish(&gpu)?;
+        comp.finish(&gpu)?;
+        assert_eq!(comp.serial, before + 2);
+        let second = received(other.as_mut().unwrap())?;
+        assert_eq!(&second[..4], &[0x3800, 0x3800, 0x3800, 0x3c00]);
+        other.as_mut().unwrap().release()?;
+        drop(second);
+        drop(other);
+        assert_eq!(comp.temporary[0].is_some(), bind == 0);
+        let output = received(slot.as_mut().unwrap())?;
+        assert!(gpu.copy(&source, 1, &mut slot).is_err());
+        slot.as_mut().unwrap().release()?;
+        for i in [0, visible / 2, visible - 1] {
+            assert_eq!(&output[i * 4..i * 4 + 4], &[0x3e00, 0x3e00, 0x3e00, 0x3c00]);
+        }
+        gpu.copy(&source, 1, &mut slot)?;
+    }
+    Ok(())
+}
