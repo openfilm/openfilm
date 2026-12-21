@@ -43,6 +43,7 @@ function scene() {
       padding: "0px",
       borderWidth: "0px",
       display: "block",
+      visibility: "visible",
       position: "absolute",
       zIndex: String(z),
       boxShadow: "none",
@@ -184,6 +185,7 @@ test("normalize polygons, ellipses, linear and radial alpha ramps to the video r
 test("a single unsupported edit, animation or intervening layer rejects the complete stack", () => {
   for (const patch of [
     { filter: "blur(1px)" },
+    { visibility: "hidden" },
     { filter: "brightness(17)" },
     { transform: "matrix(1, 1, 0, 1, 4, 2)" },
     { objectFit: "contain" },

@@ -80,7 +80,7 @@ if (baseline) {
 const { launch, serve } = await import("../lib/host.mjs");
 const desktop = args.includes("--desktop"),
   native = args.includes("--native"),
-  effects = native && process.env.OPENFILM_GPU_EFFECTS === "1";
+  effects = native && process.env.OPENFILM_GPU_EFFECTS !== "0";
 if (
   (native && (!desktop || process.platform !== "win32")) ||
   (!native && args.includes("sharedCheck"))
@@ -210,6 +210,7 @@ try {
     ),
     browser: browser.version(),
     desktop,
+    deviceScaleFactor: 1,
     native,
     effects,
     stageSha: sha(new URL("../lib/hevc-preview-stage.mjs", import.meta.url)),
@@ -283,6 +284,9 @@ try {
       desktop &&
       !(await target.evaluate(
         () =>
+          window.devicePixelRatio === 1 &&
+          window.innerWidth === 3840 &&
+          window.innerHeight === 2160 &&
           !document.hidden &&
           isSecureContext &&
           typeof VideoDecoder === "function" &&
@@ -355,6 +359,10 @@ try {
       (effects &&
         result.previewStats &&
         kind !== "play" &&
+        kind !== "seek" &&
+        kind !== "interrupt" &&
+        (process.env.OPENFILM_GPU_EFFECTS === "1" ||
+          (!result.displayHigh && result.displaySrgb)) &&
         !result.previewStats.composedGroups) ||
       errors.length ||
       result.rendered ||
@@ -438,6 +446,10 @@ async function exercise({ kind, tracks, duration, desktop }) {
   if (!(await watch(0.01))) throw Error("First frame failed");
   const firstMs = Math.round(now() - initial);
   const displayHigh = matchMedia("(dynamic-range: high)").matches;
+  const displaySrgb =
+    matchMedia("(dynamic-range: standard)").matches &&
+    matchMedia("(color-gamut: srgb)").matches &&
+    !matchMedia("(color-gamut: p3)").matches;
   const seen = clips.map(() => new Set());
   const counts = new Map();
   let dropped = 0,
@@ -799,6 +811,8 @@ async function exercise({ kind, tracks, duration, desktop }) {
     }
     return {
       rows,
+      displayHigh,
+      displaySrgb,
       cueMs: q(rows.map((x) => x.cueMs)),
       seekMs: q(rows.map((x) => x.seekMs)),
       errorMs: q(errors),
@@ -902,6 +916,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
     }
   } else if (dragging) {
     let pending, drawing, target, releasedAt;
+    const inputs = [];
     // Wall-clock waypoints in milliseconds and fractions of the timeline.
     // Cosine easing slows into each reversal and accelerates out of it.
     const turns = [
@@ -943,6 +958,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
           ? variable(i === 179 ? 3000 : releasedAt - start)
           : ((i < 90 ? i + 0.5 : 179.5 - i) * duration) / 90;
       submitted++;
+      inputs.push({ t: target, at: releasedAt });
       pending = { t: target, at: releasedAt };
       if (!drawing)
         drawing = drain().finally(() => {
@@ -961,7 +977,32 @@ async function exercise({ kind, tracks, duration, desktop }) {
     const presentedFrames =
       lastPresented == null ? 0 : presentedIntervals.length + 1;
     const fps = (n) => +((1000 * n) / dragMs).toFixed(2);
+    // A callback can represent an intermediate reference. Compare it to
+    // the latest real pointer event at that instant, independently of the
+    // completion of watch(). Score the same timestamp once per visible cut.
+    const events = inputs.map(({ at, t }) => ({ at, pts: targetPts(0, t) }));
+    const offsets = [],
+      ages = [];
+    let latestHits = 0;
+    for (const [j, pts] of common.entries()) {
+      const stamp = clocked[j];
+      const current = events.findLast((event) => event.at <= stamp);
+      if (!current) continue;
+      offsets.push(Math.abs(pts - current.pts) / 1000);
+      if (current.pts === pts) latestHits++;
+      const match = events.findLast(
+        (event) => event.at <= stamp && event.pts === pts
+      );
+      if (match && stamp - match.at <= 500) ages.push(stamp - match.at);
+    }
     dragMetrics = {
+      pointer: {
+        samples: offsets.length,
+        latestHits,
+        sourceErrorMs: q(offsets),
+        matchedIn500ms: ages.length,
+        matchedAgeMs: q(ages),
+      },
       dragMs: +dragMs.toFixed(2),
       surfaces: {
         frames: common.length,
@@ -1015,6 +1056,8 @@ async function exercise({ kind, tracks, duration, desktop }) {
     }
     return {
       rows,
+      displayHigh,
+      displaySrgb,
       rendered,
       releaseMs: q(rows.map((r) => r.ms)),
       final,
@@ -1050,7 +1093,18 @@ async function exercise({ kind, tracks, duration, desktop }) {
         clips.map((c) => new VideoFrame(surface(c)))
       );
     };
-    dragMetrics = { promotedShots };
+    const sinks = {};
+    const identify = (name) => {
+      const outputs = new Set(clips.map(surface));
+      sinks[name] =
+        outputs.size === 1 &&
+        [...outputs][0].hasAttribute("data-film-composite")
+          ? "composite"
+          : clips.every((c) => surface(c) === c.el)
+          ? "player"
+          : "per-track";
+    };
+    dragMetrics = { promotedShots, sinks };
     for (const [i, t] of [1.42, 3.73, 0.39, 14 / 30, 20 / 30].entries()) {
       // Approach adjacent goals from both directions. These are first
       // decoded as non-target HEVC reference pictures in this fixture.
@@ -1071,10 +1125,12 @@ async function exercise({ kind, tracks, duration, desktop }) {
       await next();
       await next();
       if (i >= 3) snapshot(i === 3 ? 14 : 20);
+      identify("scrub-" + i);
       await window.saveShot("scrub-" + i);
       await settle(t);
       await next();
       await next();
+      identify("commit-" + i);
       await window.saveShot("commit-" + i);
     }
   } else throw Error("Unknown benchmark");
@@ -1100,6 +1156,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
     dropped,
     nudge,
     displayHigh,
+    displaySrgb,
     ...dragMetrics,
     previewStats: editor.previewStats?.(),
     ...(kind === "play"

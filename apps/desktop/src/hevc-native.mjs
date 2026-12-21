@@ -8,6 +8,8 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
 const MAX = 12 * 1024 ** 2;
+const WINDOW = 4 * 1024 ** 2;
+const CONTINUOUS_US = 350_000; // Same forward continuity window as the Film stage.
 const HEADER = Symbol("packet header");
 const LAST_USE = Symbol("last dependent presentation rank");
 const HLG = {
@@ -101,8 +103,7 @@ async function body(url, signal, limit, exact, retry = false, range) {
 }
 
 // Samples are monotonic within a response. Skip interleaved audio without
-// flattening (or copying) the whole HTTP range. Retained prefixes alone
-// get a private copy so a small sample cannot pin a large response.
+// flattening the whole HTTP range or keeping audio, padding or gaps.
 function compressed(parts) {
   let j = 0, offset = 0;
   return (buffers, start, length) => {
@@ -124,6 +125,94 @@ function sampleHeader(p) {
   part.writeBigInt64LE(BigInt(p.pts));
   part.writeUInt32LE(p.size, 8);
   return p[HEADER] = part;
+}
+
+// A random seek often reuses the key and early reference pictures of a
+// previous GOP. Count their uses once per revision, using only the verified
+// index. Missing or oversized dependency graphs keep ordinary LRU eviction.
+function referenceCounts(packets) {
+  const counts = new Map();
+  let budget = 65536;
+  for (const [i, p] of packets.entries()) {
+    if (!Array.isArray(p?.seek) || p.seek.at(-1) !== i ||
+        p.seek.length > 128 || (budget -= p.seek.length) < 0) return null;
+    for (const index of p.seek) {
+      if (!Number.isInteger(index) || index < 0 || index > i) return null;
+      const ref = packets[index];
+      counts.set(ref, (counts.get(ref) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function evictSample(table, jump) {
+  const window = table.window;
+  let victim = window.keys().next().value;
+  if (jump) {
+    if (table.uses === undefined) table.uses = referenceCounts(table.packets);
+    // Protect the newest fifth against immediate reversals. Limit work
+    // even for thousands of tiny packets, breaking ties in LRU order.
+    if (table.uses) {
+      let remaining = Math.min(64, Math.floor(window.size * 0.8));
+      for (const p of window.keys()) {
+        if (remaining-- <= 0 || table.uses.get(victim) <= 1) break;
+        if (table.uses.get(p) < table.uses.get(victim)) victim = p;
+      }
+    }
+  }
+  window.delete(victim);
+  table.held -= victim.size;
+}
+
+// Per verified table, keyed by the exact packet object. Keep only payloads
+// used by the decoder. Six tables at most, discarded on idle or revision
+// change. Own each sample's storage so a slice cannot pin a larger response.
+function emitSample(table, buffers, p, hit, append, offset, jump) {
+  buffers.push(sampleHeader(p));
+  if (!hit) {
+    const first = buffers.length;
+    append(buffers, offset, p.size);
+    if (p.size > WINDOW) return;
+    const part = buffers[first];
+    if (part.length === p.size && part.buffer.byteLength === p.size) hit = part;
+    else {
+      hit = Buffer.allocUnsafeSlow(p.size);
+      let at = 0;
+      for (let i = first; i < buffers.length; i++) at += buffers[i].copy(hit, at);
+      check(at === p.size);
+    }
+    buffers.length = first;
+  }
+  buffers.push(hit);
+  const window = table.window;
+  if (!window.delete(p)) table.held += p.size;
+  window.set(p, hit);
+  while (table.held > WINDOW) evictSample(table, jump);
+}
+
+// Snapshot hits before awaiting I/O. A concurrent lane using the same
+// source may evict them, but cannot change these immutable bytes.
+function missing(samples, hits) {
+  let lo, end;
+  for (let i = 0; i < samples.length; i++) {
+    if (hits[i]) continue;
+    const p = samples[i];
+    lo ??= p.offset;
+    end = p.offset + p.size;
+  }
+  // An empty tail or full hit still requires a fresh media revision check.
+  return { lo: lo ?? 0, end: end ?? 1 };
+}
+
+async function originalRange(of, base, table, signal, lo, end) {
+  const { bytes, identity } = table;
+  check(Number.isSafeInteger(lo) && Number.isSafeInteger(end) && lo >= 0 &&
+    end > lo && end <= bytes && end - lo <= MAX);
+  const url = new URL(of, base);
+  check(url.origin === base.origin && url.pathname === of && !url.search && !url.hash);
+  return compressed(await body(url, signal, end - lo, end - lo, false, {
+    span: lo + "-" + (end - 1), bytes, identity,
+  }));
 }
 
 // The verified seek graph already includes transitive dependencies. Walk in
@@ -202,22 +291,19 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     }
     samples = [...ids].sort((a, b) => a - b).map(i => packets[i]);
   }
-  let lo = samples[0]?.offset ?? 0, end = lo;
+  const start = samples[0]?.offset ?? 0;
+  let limit = start;
   for (const p of samples) {
-    check(Number.isSafeInteger(p.offset) && p.offset >= end && p.offset >= 0 &&
+    check(Number.isSafeInteger(p.offset) && p.offset >= limit && p.offset >= 0 &&
       Number.isSafeInteger(p.size) && p.size > 0 && p.offset + p.size <= bytes &&
       Number.isSafeInteger(p.pts) && p.pts >= 0);
-    end = p.offset + p.size;
+    limit = p.offset + p.size;
   }
-  // Even an empty tail must verify the exact revision before showing
-  // already-decoded frames. A one-byte range also checks the file length.
-  if (!samples.length) end = 1;
-  check(end - lo <= MAX);
-  const url = new URL(info.of, base);
-  check(url.origin === base.origin && url.pathname === info.of && !url.search && !url.hash);
-  const append = compressed(await body(url, signal, end - lo, end - lo, false, {
-    span: lo + "-" + (end - 1), bytes, identity,
-  }));
+  check(limit - start <= MAX);
+  const hits = samples.map(p => table.window.get(p));
+  const { lo, end } = missing(samples, hits);
+  const append = await originalRange(info.of, base, table, signal, lo, end);
+  signal.throwIfAborted();
   const offset = stream ? 4 : 0;
   const setup = Buffer.alloc(offset + 12 + 8 * pictures.length);
   if (stream) setup.writeUInt32LE((previous ? 0 : 1) | (cursor.next === packets.length ? 2 : 0));
@@ -226,10 +312,9 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   setup.writeUInt32LE(config.length, setup.length - 8);
   setup.writeUInt32LE(samples.length, setup.length - 4);
   const buffers = [setup, config];
-  for (const p of samples) {
-    buffers.push(sampleHeader(p));
-    append(buffers, p.offset - lo, p.size);
-  }
+  const jump = !stream && Math.abs(pictures[0].pts - table.lastPts) > CONTINUOUS_US;
+  for (const [i, p] of samples.entries()) emitSample(table, buffers, p, hits[i], append, p.offset - lo, jump);
+  table.lastPts = (stream ? pictures.at(-1) : pictures[0]).pts;
   return { buffers, pictures, cursor };
 }
 
@@ -249,6 +334,7 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
     const url = new URL("__film/hevc-index", base);
     url.searchParams.set("of", of);
     table = JSON.parse(Buffer.concat(await body(url, signal, 2 << 20)).toString());
+    signal.throwIfAborted();
     check(
       table.selective &&
         table.identity === identity &&
@@ -259,7 +345,9 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
     );
     table.config = Buffer.from(table.description, "base64");
     check(table.config.length >= 23 && table.config.length <= 65536);
-    table.prefix = [];
+    table.window = new Map();
+    table.held = 0;
+    table.lastPts = table.uses = undefined;
     if (cache.size >= 6 && !cache.has(of)) cache.delete(cache.keys().next().value);
     cache.set(of, table);
   }
@@ -271,7 +359,7 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
       list.at(-1) === index &&
       table.packets[list[0]].key
   );
-  const { config, prefix } = table;
+  const { config } = table;
   const refs = info.refs ?? [];
   check(
     Array.isArray(refs) &&
@@ -318,12 +406,14 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
   route.searchParams.set("of", of);
   route.searchParams.set("identity", identity);
   route.searchParams.set("frame", String(index));
-  // Reuse only the exact common dependency prefix. Always fetch the
-  // target with its revision. Paired plans do not support a skip offset.
+  // Keep the host's packed endpoint for cold and sparse seeks, including
+  // its validation of paired plans. On a hit use a single verified original
+  // range only when that transfers less than the packed response.
+  const hits = samples.map(p => table.window.get(p));
   let skip = 0;
   if (through !== index) route.searchParams.set("through", String(through));
   else {
-    while (skip < list.length - 1 && prefix[skip]?.index === list[skip]) {
+    while (skip < list.length - 1 && hits[skip]) {
       length -= samples[skip].size;
       skip++;
     }
@@ -331,23 +421,26 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
   }
   // A preempted WebCodecs request can briefly occupy the last bounded
   // server slot. Retry busy/empty replies once, never unverified bytes.
-  const append = compressed(await body(route, signal, length, length, true));
-  const buffers = [setup, config];
-  const saved = [];
-  let pos = 0, held = 0;
-  for (const [j, p] of samples.entries()) {
-    buffers.push(sampleHeader(p));
-    const first = buffers.length;
-    if (j < skip) buffers.push(prefix[j].bytes);
-    else {
-      append(buffers, pos, p.size);
-      pos += p.size;
-    }
-    if (j < 8 && (held += p.size) <= 2 * 1024 ** 2) {
-      saved.push(j < skip ? prefix[j] : { index: list[j], bytes: Buffer.concat(buffers.slice(first), p.size) });
+  let append, lo;
+  if (hits.some(Boolean) && Number.isSafeInteger(table.bytes) && table.bytes > 0 &&
+      samples.every((p, i) => Number.isSafeInteger(p.offset) && p.offset >= 0 &&
+        p.offset + p.size <= table.bytes && (!i || p.offset >= samples[i-1].offset + samples[i-1].size))) {
+    const span = missing(samples, hits);
+    if (span.end - span.lo < length) {
+      lo = span.lo;
+      append = await originalRange(of, base, table, signal, lo, span.end);
     }
   }
-  table.prefix = saved;
+  append ??= compressed(await body(route, signal, length, length, true));
+  signal.throwIfAborted();
+  const buffers = [setup, config];
+  const jump = Math.abs(table.packets[index].pts - table.lastPts) > CONTINUOUS_US;
+  let pos = 0;
+  for (const [j, p] of samples.entries()) {
+    emitSample(table, buffers, p, hits[j], append, lo === undefined ? pos : p.offset - lo, jump);
+    if (j >= skip) pos += p.size;
+  }
+  table.lastPts = table.packets[index].pts;
   return {
     buffers,
     pictures: wire.map((i) => ({
@@ -358,6 +451,10 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
   };
 }
 
+// Keep these in sync with preview/src/input.rs and Stage::render. Only
+// Electron's last-reference callback returns a slot to the native helper.
+const SURFACE_SLOTS = 6 * 3 * 3;
+const COMPOSITE_SLOTS = 18;
 function helper(executable) {
   const child = spawn(executable, [String(process.pid)], {
     windowsHide: true,
@@ -366,10 +463,14 @@ function helper(executable) {
   let pending = null,
     closed = false,
     serial = 0;
+  const leases = new Map();
+  let inUse = 0, composed = 0, released = 0, waiter;
   const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
   function close() {
     if (closed) return;
     closed = true;
+    waiter?.stop(Error("HEVC decoder stopped"));
+    leases.clear();
     if (pending) {
       pending.finish();
       pending.reject(Error("HEVC decoder stopped"));
@@ -401,13 +502,17 @@ function helper(executable) {
       values.length === 2 * item.n &&
       values.every((x) => /^\d{1,20}$/.test(x))
     ) {
+      // A batch has at most eighteen output ordinals. A bit is cleared
+      // once, even if a stale or repeated release callback reaches us.
+      leases.set(item.serial, { mask: (1 << item.n) - 1, composite: item.composite });
+      inUse += item.n;
+      if (item.composite) composed += item.n;
       if (item.signal.aborted) {
         for (let i = 0; i < item.n; i++) release(item.serial, i);
       } else item.resolve({ batch: item.serial, values });
-    }
-    else if (status === "ERR" && values.length === 1 && /^800700aa$/i.test(values[0])) {
+    } else if (status === "ERR" && values.length === 1 && /^800700aa$/i.test(values[0])) {
       // ERROR_BUSY is returned before any decoder consumes this batch.
-      item.resolve(null);
+      item.resolve({ busy: true, since: item.since, n: item.n, composite: item.composite });
     } else {
       item.reject(Error("HEVC output failed: " + values[0]));
       close();
@@ -435,7 +540,7 @@ function helper(executable) {
       signal.addEventListener("abort", abort, { once: true });
       const timer = setTimeout(close, 1800);
       pending = {
-        serial: batch,
+        serial: batch, since: released, composite: !!scene,
         n: scene ? lanes[0].pictures.length : lanes.reduce((n, l) => n + l.pictures.length, 0),
         signal, resolve, reject, finished,
         finish() {
@@ -456,9 +561,39 @@ function helper(executable) {
     });
   }
   function release(batch, i) {
-    if (!closed) child.stdin.write(header(batch, 0x80000000 + i));
+    const lease = leases.get(batch), bit = 1 << i;
+    if (closed || !lease || !(lease.mask & bit)) return;
+    lease.mask &= ~bit;
+    if (!lease.mask) leases.delete(batch);
+    inUse--;
+    if (lease.composite) composed--;
+    // The release must precede the retry in the helper's input pipe.
+    child.stdin.write(header(batch, 0x80000000 + i));
+    released++;
+    waiter?.check();
   }
-  return { decode, close, release, get closed() { return closed; } };
+  function waitForSlots({ since, n, composite }, signal) {
+    signal.throwIfAborted();
+    check(!closed && !waiter);
+    const enough = () => released > since && inUse + n <= SURFACE_SLOTS &&
+      (!composite || composed + n <= COMPOSITE_SLOTS);
+    // An ACK can be written after the command but before its BUSY reply.
+    if (enough()) return;
+    return new Promise((resolve, reject) => {
+      const abort = () => stop(signal.reason);
+      const timer = setTimeout(() => stop(Error("HEVC surface release timeout")), 320);
+      function stop(error) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        waiter = null;
+        if (error) reject(error);
+        else resolve();
+      }
+      waiter = { stop, check() { if (enough()) stop(); } };
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+  return { decode, close, release, waitForSlots, get closed() { return closed; } };
 }
 
 export function createNativePreview({ sharedTexture }) {
@@ -508,8 +643,8 @@ export function createNativePreview({ sharedTexture }) {
     cursor = null;
     check(validScene(tracks, scene, stream));
     const drag = scene && !stream && tracks[0].refs?.length > 2;
+    check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
     if (stream || drag) {
-      check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
       if (previous) check(previous.length === tracks.length && tracks.every((t, i) =>
         t.of === previous[i].of && t.identity === previous[i].identity));
     }
@@ -536,12 +671,14 @@ export function createNativePreview({ sharedTexture }) {
           pictures.length === first.length && pictures.every(p => p.pts === bySlot[p.slot])));
       }
       let result = await engine.decode(data, scene, stream, controller.signal);
-      if (!result) {
-        // Let a pending texture release arrive, then retry the exact same
-        // compressed data once, with a fresh serial and unchanged cursors.
-        await delay(10, undefined, { signal: controller.signal });
+      if (result.busy) {
+        // Keep the seek latency budget short. Playback can wait for real
+        // capacity and replay this exact batch once without advancing time.
+        if (stream) await engine.waitForSlots(result, controller.signal);
+        else await delay(10, undefined, { signal: controller.signal });
+        check(!closed && frame.url === base.href);
         result = await engine.decode(data, scene, stream, controller.signal);
-        check(result);
+        check(!result.busy);
       }
       const { batch, values } = result;
       if (controller.signal.aborted) {

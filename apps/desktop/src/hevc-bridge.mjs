@@ -48,9 +48,11 @@ function checkedTracks(tracks, folder, maxRefs) {
 /** The renderer can only ask for indexed packets within its Film document.
  * Authorize again on every request so reusing a tab never reuses its grant. */
 export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview, authorize }) {
-  // Until compositor color parity is proven, keep production on per-track
-  // P010 surfaces. Project messages cannot turn on experimental effects.
-  const gpuEffects = process.env.OPENFILM_GPU_EFFECTS === '1';
+  // Automatic composition is only for the verified desktop display curve.
+  // 0 keeps P010, 1 also allows the original native HLG path on HDR displays.
+  const choice = process.env.OPENFILM_GPU_EFFECTS;
+  const automatic = choice == null;
+  const gpuEffects = automatic || choice === '1';
   const sessions = new Map();
   let sweep;
   function drop(frame, session) {
@@ -92,6 +94,7 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
         const engine = await session.engine;
         if (typeof engine?.request !== 'function') { drop(frame, session); return false; }
         if (sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
+        if (automatic) return { gpuEffects: true, standardDisplayOnly: true };
         return gpuEffects ? { gpuEffects: true } : true;
       }
       if (!session || !Number.isSafeInteger(msg?.id) || msg.id < 0) return false;
@@ -102,7 +105,7 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
         return true;
       }
       if (msg.type !== 'decode' || session.active) return false;
-      if (msg.scene !== undefined && !gpuEffects) return false;
+      if (msg.scene !== undefined && (!gpuEffects || (automatic && msg.scene?.[0]?.[63] !== 1))) return false;
       const maxRefs = msg.scene ? (msg.stream === undefined ? 7 : 2) : (msg.stream === undefined ? 2 : 1);
       const tracks = checkedTracks(msg.tracks, folder, maxRefs);
       if (!tracks || !validScene(tracks, msg.scene, msg.stream)) return false;

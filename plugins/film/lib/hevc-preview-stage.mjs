@@ -1,7 +1,22 @@
 // One editor sink for an entire cut. The native clock returns a picture
 // only after matching every camera by PTS. Never fan it out to six writers.
-import { scenePlan } from "./hevc-preview-scene.mjs";
+import { scenePlan as layersFor } from "./hevc-preview-scene.mjs";
+import { priorities, crossed, wallNow } from "./hevc-preview-motion.mjs";
 import { planMotion } from "./hevc-preview-surfaces.mjs";
+
+// The host's automatic mode only accepts the verified display transform.
+// Re-evaluate on reuse so dragging a window across displays invalidates it.
+function scenePlan(batch) {
+  const layers = layersFor(batch);
+  if (
+    layers &&
+    typeof matchMedia === "function" &&
+    matchMedia("(dynamic-range: standard)").matches &&
+    !matchMedia("(dynamic-range: high)").matches
+  )
+    layers[0][63] = 1;
+  return layers;
+}
 
 function same(a, b) {
   return (
@@ -25,12 +40,9 @@ export function motionWindow(
   packetFor,
   allow,
   fallback,
-  cold = false
+  targets
 ) {
-  const distance = Math.max(
-    Math.abs(goal - from),
-    cold && goal > from ? 300000 : 0
-  );
+  const distance = Math.abs(goal - from);
   if (from == null || distance < 100000) return fallback;
   const direction = Math.sign(goal - from);
   const rows = batch.map(([{ index }]) => {
@@ -41,6 +53,10 @@ export function motionWindow(
   const first = rows[0].index;
   const anchor = first.order.indexOf(packetFor(first, goal));
   const horizon = Math.max(200000, Math.min(450000, distance + 66000));
+  // Bound incremental decode work per lane, not just output textures.
+  // Forward seeks have fewer future references in their existing chains.
+  const extra = direction > 0 ? 5 : 4;
+  const budget = rows.map((r) => Math.min(120, r.steps.size + extra));
   const candidates = [];
   for (let d = 1; d <= 20; d++) {
     const t = first.packets[first.order[anchor + d * direction]]?.pts;
@@ -70,7 +86,10 @@ export function motionWindow(
         Math.abs(item.t - goal),
         ...keep.map((t) => Math.abs(item.t - t))
       );
-      const rank = cost * 1.2 - Math.min(4, spacing / 66667);
+      const rank =
+        cost * 1.35 -
+        Math.min(4, spacing / 66667) -
+        (targets?.has(item.t) ? 0.8 : 0);
       if (rank < score) {
         score = rank;
         best = item;
@@ -81,7 +100,7 @@ export function motionWindow(
       best.sample.some((p, j) => {
         const { steps, index } = rows[j];
         const plan = new Set([...steps, ...p.seek]);
-        if (plan.size > 120) return true;
+        if (plan.size > budget[j]) return true;
         const first = index.packets[Math.min(...plan)],
           last = index.packets[Math.max(...plan)];
         return last.offset + last.size - first.offset > 12 * 1024 ** 2;
@@ -95,6 +114,7 @@ export function motionWindow(
 }
 
 export function stagePreview({
+  pointerClock,
   textures,
   packetFor,
   present,
@@ -114,6 +134,10 @@ export function stagePreview({
     sceneHeld: 0,
     sceneDropped: 0,
     sceneErrors: 0,
+    sceneDecodeMs: 0,
+    scenePresentMs: 0,
+    sceneTargets: 0,
+    sceneMotionHints: 0,
   };
   function invalidate(lane) {
     let hit = false;
@@ -231,15 +255,25 @@ export function stagePreview({
         allow,
         true
       );
-    const from = reuse
-      ? s.shown
-      : Math.round(
-          (batch[0][0].c.lastWant ?? batch[0][0].c.el.currentTime) * 1e6
-        );
-    // A cold sink can spend several display periods on its first write.
-    // Admit the same bounded forward window on that first move.
+    // Prioritize a single exact frame when the scene changes. Allocating a
+    // complete float window here would delay the very first visible picture.
+    const from = reuse ? s.shown : null;
+    const hint = pointerClock?.current();
+    const fresh = !pointerClock || (hint && hint.age < 40);
+    const targets =
+      fresh && allow && plan && plan.exact == null
+        ? priorities(
+            batch[0][0].index,
+            packetFor,
+            batch[0][1] + nudge,
+            goal,
+            from,
+            hint
+          )
+        : undefined;
+    if (targets?.size) stats.sceneMotionHints++;
     const keep =
-      allow && plan?.exact == null && Number.isFinite(from)
+      fresh && allow && plan?.exact == null && Number.isFinite(from)
         ? motionWindow(
             batch,
             goal,
@@ -247,7 +281,7 @@ export function stagePreview({
             packetFor,
             allow,
             plan?.keep ?? [],
-            !previous
+            targets
           )
         : [];
     if (plan?.exact == null) {
@@ -260,6 +294,12 @@ export function stagePreview({
     const optional = async () => {
       for (const pts of plan?.use ?? []) {
         if (closed || !valid()) break;
+        const live = pointerClock?.current();
+        if (
+          pointerClock &&
+          (!live || !crossed(batch[0][0], live, from, pts, nudge, packetFor))
+        )
+          break;
         if (await present(s, take(pts), true)) stats.sceneShared++;
       }
     };
@@ -287,7 +327,9 @@ export function stagePreview({
         const pts = [goal, ...keep];
         const tracks = tracksFor(batch, pts);
         if (!tracks) return false;
+        const began = wallNow();
         frames = await textures.compose(tracks, scene, pts, signal);
+        stats.sceneDecodeMs += Math.round(wallNow() - began);
       }
       closed = true;
       s.cancelMotion?.();
@@ -306,12 +348,15 @@ export function stagePreview({
         openTrack(s, batch[0][0]);
         s.video.setAttribute("data-film-composite", "");
         s.video.style.cssText =
-          "all:initial;position:absolute;left:0;top:0;width:3840px;height:2160px;object-fit:fill;pointer-events:none;z-index:1;visibility:hidden";
+          "all:initial!important;position:absolute!important;left:0!important;top:0!important;width:3840px!important;height:2160px!important;object-fit:fill!important;pointer-events:none!important;z-index:1!important;visibility:hidden!important";
         document.body.appendChild(s.video);
         await Promise.race([s.loaded, unloaded.promise]);
       }
       if (!valid() || !same(scene, scenePlan(batch))) return false;
+      const submitted = wallNow();
       await present(s, frames.shift());
+      stats.sceneTargets++;
+      stats.scenePresentMs += Math.round(wallNow() - submitted);
       if (!valid() || !same(scene, scenePlan(batch))) {
         s.invalid = true;
         return false;
@@ -324,7 +369,7 @@ export function stagePreview({
         if (!l.stage) activate(l);
         l.stage = s;
       }
-      s.video.style.visibility = "visible";
+      s.video.style.setProperty("visibility", "visible", "important");
       for (const f of frames.splice(0)) s.bank.set(f.timestamp, f);
       return true;
     } catch {

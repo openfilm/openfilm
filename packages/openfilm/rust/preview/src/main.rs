@@ -157,7 +157,25 @@ impl Stage {
             .collect::<Vec<_>>();
         setup?;
         let outputs = outputs.into_iter().collect::<Result<Vec<_>>>()?;
-        let mut slices = outputs.iter().flatten();
+        if layers.is_none() {
+            // Use the same free-slot order for copying and publishing. No
+            // remote handle is issued until all P010 keys have been returned.
+            if outputs.iter().map(Vec::len).sum::<usize>() != stamps.len() {
+                return Err(E_FAIL.into());
+            }
+            let slots = pool.iter_mut().filter(|s| s.batch == 0);
+            let mut copies = outputs
+                .iter()
+                .flatten()
+                .zip(slots)
+                .map(|((texture, slice), slot)| (texture, *slice, &mut slot.surface));
+            if stamps.len() == 1 {
+                let (source, slice, slot) = copies.next().ok_or(E_FAIL)?;
+                gpu.copy(source, slice, slot)?;
+            } else {
+                gpu.copy_batch(copies)?;
+            }
+        }
         let mut response = format!("OK {id}");
         let mut sources = Vec::with_capacity(n);
         let queued = (|| -> Result<()> {
@@ -178,9 +196,6 @@ impl Stage {
                         scene,
                         &mut slot.surface,
                     )?;
-                } else {
-                    let (texture, subresource) = slices.next().ok_or(E_FAIL)?;
-                    gpu.copy(texture, *subresource, &mut slot.surface)?;
                 }
                 slot.batch = id;
                 slot.ordinal = ordinal;
@@ -189,7 +204,7 @@ impl Stage {
             }
             Ok(())
         })();
-        // Flush once per window, including an aborted partial batch. A
+        // Finish the RGB window, including an aborted partial batch. A
         // decoder cannot recycle its inputs while the GPU can read them.
         if let Some(c) = self.compositor.as_mut() {
             c.finish(gpu)?;
@@ -217,7 +232,10 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .map(|_| start(gpu.device.clone()))
         .collect::<Vec<_>>();
     let mut stage = Stage::default();
-    if std::env::var("OPENFILM_GPU_EFFECTS").as_deref() == Ok("1") {
+    if matches!(
+        std::env::var("OPENFILM_GPU_EFFECTS").as_deref(),
+        Ok("1") | Err(std::env::VarError::NotPresent)
+    ) {
         stage.compositor = Compositor::new(&gpu).ok();
     }
     let mut input = io::stdin().lock();

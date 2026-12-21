@@ -198,6 +198,8 @@ function videoLayer({ c, index }, css, i) {
       c.seen &&
       c.shown &&
       c.el.style.visibility === "visible" &&
+      (c.el.hasAttribute("data-film-stream-source") ||
+        css.visibility === "visible") &&
       !c.moves &&
       !c.anim &&
       !c.fade &&

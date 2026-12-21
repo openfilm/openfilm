@@ -16,14 +16,17 @@ function receivePictures() {
   const origin = location.origin;
   const send = (msg) => ipcRenderer.invoke(channel, msg);
   const post = (type, data = {}) => window.postMessage({ source: 'openfilm-gpu', type, ...data }, origin, data.frame ? [data.frame] : []);
-  let probe, ready = false, gpuEffects = false, pending;
+  let probe, ready = false, gpuEffects = false, standardDisplayOnly = false, pending;
+  const supportedDisplay = () => !standardDisplayOnly || (typeof window.matchMedia === 'function' &&
+    window.matchMedia('(dynamic-range: standard)').matches && !window.matchMedia('(dynamic-range: high)').matches &&
+    window.matchMedia('(color-gamut: srgb)').matches && !window.matchMedia('(color-gamut: p3)').matches);
   // Sandbox preloads cannot import our main-process validator. Bound and
   // validate the layer uniforms here too, before they cross the IPC boundary.
   function validScene(scene, stream, count) {
     if (scene === undefined && stream === undefined) return true;
     if (stream !== undefined && (!Number.isInteger(stream) || stream < 1 || stream > 0x7fffffff)) return false;
     if (scene === undefined) return count >= 3;
-    if (!gpuEffects || !Array.isArray(scene) || count < 3 || scene.length !== count) return false;
+    if (!gpuEffects || !supportedDisplay() || (standardDisplayOnly && scene?.[0]?.[63] !== 1) || !Array.isArray(scene) || count < 3 || scene.length !== count) return false;
     const seen = new Set();
     for (const row of scene) {
       if (!Array.isArray(row) || row.length !== 64) return false;
@@ -67,6 +70,7 @@ function receivePictures() {
     const result = await send({ type: 'probe' });
     if (!result) return false;
     gpuEffects = result.gpuEffects === true;
+    standardDisplayOnly = result.standardDisplayOnly === true;
     sharedTexture.setSharedTextureReceiver(receive);
     return true;
   }
@@ -76,7 +80,7 @@ function receivePictures() {
     if (type === 'gpu-probe') {
       probe ??= connect().catch(() => false);
       ready = await probe;
-      if (ready) post('ready', { gpuEffects });
+      if (ready) post('ready', { gpuEffects: gpuEffects && supportedDisplay() });
       else post('failed');
       return;
     }
@@ -120,7 +124,7 @@ function receivePictures() {
     if (probe) void send({ type: 'close' }).catch(() => {});
     clearTimeout(pending?.timer);
     probe = pending = null;
-    ready = gpuEffects = false;
+    ready = gpuEffects = standardDisplayOnly = false;
   });
 }
 

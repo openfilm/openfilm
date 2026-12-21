@@ -10,6 +10,7 @@ import {
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
 import { textureReceiver } from "./hevc-preview-native.mjs";
+import { motionClock } from "./hevc-preview-motion.mjs";
 import { stagePreview } from "./hevc-preview-stage.mjs";
 import { surfacePool } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
@@ -29,7 +30,9 @@ const {
   previewStats: surfaceStats,
 } = surfacePool({ packetFor, validPicture, present });
 const textures = textureReceiver({ packetFor, validPicture, captureReference });
+export const pointerClock = motionClock();
 const composition = stagePreview({
+  pointerClock,
   textures,
   packetFor,
   present,
@@ -1001,10 +1004,18 @@ async function runBatch(targets, current, nudge, moving, share) {
         if (!current()) return null;
       }
     }
+    // Isolated random seeks keep six P010 surfaces. Start a composition
+    // for a drag or reuse the one already visible for an exact release.
+    // A still-to-still interruption must not churn both decoder pools.
     if (
       batch.length >= 3 &&
       batch.length === targets.size &&
-      (composition.active || textures.canCompose())
+      (composition.active ||
+        (moving &&
+          textures.canCompose() &&
+          !batch.some(([l]) => l.interrupted) &&
+          (!batch.some(([l]) => l.visible) ||
+            pointerClock.current()?.step != null)))
     ) {
       if (moving)
         preempt = () => {

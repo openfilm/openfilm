@@ -624,6 +624,17 @@ test('P010 playback retries busy once with the identical decode plan and advance
   const h = streaming(t);
   const rotations = [0, 90, 180, 270, 90, 0];
   h.index = url => ({ ...h.table, rotation: rotations[Number(url.searchParams.get('of').split('/').at(-1)[0])] });
+  // 4 pairs and 1 single per camera fill all 54 physical texture slots.
+  for (let i = 1; i <= 5; i++) {
+    h.decoding = Promise.withResolvers();
+    const held = h.request(cameras(0, i < 5 ? [2] : [], 6), i, undefined, undefined, i);
+    await h.decoding.promise;
+    h.answer(reply(i, rotations.flatMap(() => i < 5 ? [0, 1000] : [0])));
+    await held;
+  }
+  assert.equal(h.imports.length, 54);
+  h.decoding = Promise.withResolvers();
+  h.writes.length = h.ranges.length = 0;
   const first = h.request(cameras(0, [2], 6), 7, undefined, undefined, 14);
   await h.decoding.promise;
   const wire = Buffer.concat(h.writes);
@@ -634,21 +645,29 @@ test('P010 playback retries busy once with the identical decode plan and advance
   assert.equal(wire.readBigInt64LE(28), 1000n);
   h.decoding = Promise.withResolvers();
   h.writes.length = 0;
-  h.answer('ERR 1 800700aa');
+  h.answer('ERR 6 800700aa');
+  await new Promise(r => setTimeout(r, 25));
+  assert.equal(h.writes.length, 0, 'no speculative retry after the old 10ms timer');
+  for (let i = 0; i < 11; i++) h.imports[i].allReferencesReleased();
+  h.imports[0].allReferencesReleased();
+  await new Promise(r => setImmediate(r));
+  assert.equal(h.writes.length, 11, 'duplicate release cannot wake the next group');
+  h.imports[11].allReferencesReleased();
   await h.decoding.promise;
-  const retry = Buffer.concat(h.writes);
-  assert.equal(retry.readUInt32LE(4), 2);
+  assert.equal(h.writes[11].readUInt32LE(8), 0x8000000b);
+  const retry = Buffer.concat(h.writes.slice(12));
+  assert.equal(retry.readUInt32LE(4), 7);
   assert.deepEqual(retry.subarray(8), wire.subarray(8));
   assert.equal(h.ranges.length, 6);
   const stamps = rotations.flatMap(() => [0, 1000]);
-  h.answer(reply(2, stamps));
+  h.answer(reply(7, stamps));
   await first;
-  assert.deepEqual(h.sends, stamps.map((pts, i) => ({
+  assert.deepEqual(h.sends.slice(-12), stamps.map((pts, i) => ({
     id: 7, lane: i >> 1, slot: i % 2, pts, rotation: rotations[i >> 1],
   })));
   assert.ok(h.imports.every(t => t.textureInfo.pixelFormat === 'p010le' && t.releases === 1));
-  h.imports[11].allReferencesReleased();
-  assert.equal(h.writes.at(-1).readUInt32LE(4), 2);
+  for (const texture of h.imports.slice(-6)) texture.allReferencesReleased();
+  assert.equal(h.writes.at(-1).readUInt32LE(4), 7);
   assert.equal(h.writes.at(-1).readUInt32LE(8), 0x8000000b);
   h.decoding = Promise.withResolvers();
   h.writes.length = 0;
@@ -656,9 +675,9 @@ test('P010 playback retries busy once with the identical decode plan and advance
   await h.decoding.promise;
   assert.equal(Buffer.concat(h.writes).readUInt32LE(12), 0);
   assert.deepEqual(h.ranges.slice(-6), Array(6).fill([115, 121]));
-  h.answer(reply(3, Array(6).fill(2000)));
+  h.answer(reply(8, Array(6).fill(2000)));
   await next;
-  assert.equal(h.imports.length, 18);
+  assert.equal(h.imports.length, 72);
 });
 
 test('P010 streaming refuses unmatched timestamps and three pictures per camera', async t => {
@@ -673,23 +692,37 @@ test('P010 streaming refuses unmatched timestamps and three pictures per camera'
   assert.equal(h.imports.length, 0);
 });
 
-test('preempting a busy group cancels its retry timer and transfers no texture', async t => {
+test('a late release after preemption cannot replay a stale group or advance the stream', async t => {
   const h = streaming(t), stop = new AbortController();
-  const first = h.request(cameras(0), 1, undefined, stop.signal, 5);
+  const first = h.stream(0, 1, 5);
+  await h.decoding.promise;
+  h.answer(reply(1, [0]));
+  await first;
+  h.decoding = Promise.withResolvers();
+  const pending = h.request(cameras(2), 2, scene, stop.signal, 5);
   await h.decoding.promise;
   const writes = h.writes.length;
-  h.answer('ERR 1 800700aa');
-  await Promise.resolve();
+  h.answer('ERR 2 800700aa');
+  await new Promise(r => setImmediate(r));
   stop.abort();
-  assert.equal(await first, false);
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(h.writes.length, writes);
-  assert.equal(h.imports.length, 0);
+  assert.equal(await pending, false);
+  h.imports[0].allReferencesReleased();
+  await new Promise(r => setImmediate(r));
+  assert.equal(h.writes.length, writes + 1);
+  assert.equal(h.writes.at(-1).readUInt32LE(8), 0x80000000);
+  assert.equal(h.imports.length, 1);
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  const restarted = h.stream(4, 1, 5);
+  await h.decoding.promise;
+  assert.equal(Buffer.concat(h.writes).readUInt32LE(12 + 3 * 64 * 4), 1);
+  h.answer(reply(3, [4000]));
+  await restarted;
 });
 
 test('a second busy response falls back without retrying a third time', async t => {
-  const h = streaming(t);
-  const first = h.request(cameras(0), 1, undefined, undefined, 6);
+  const h = fixture(t);
+  const first = h.request();
   await h.decoding.promise;
   h.decoding = Promise.withResolvers();
   h.answer('ERR 1 800700aa');
@@ -697,7 +730,7 @@ test('a second busy response falls back without retrying a third time', async t 
   h.answer('ERR 2 800700aa');
   await assert.rejects(first);
   assert.equal(h.writes.filter(buf => buf.toString('ascii', 0, 4) === 'OFP1').length, 2);
-  assert.equal(h.ranges.length, 3);
+  assert.equal(h.fetches.length, 2);
 });
 
 for (const line of ['ERR 1 800700ab', 'ERR 1 800700aa detail', 'OK 1 800700aa']) {
@@ -712,3 +745,223 @@ for (const line of ['ERR 1 800700ab', 'ERR 1 800700aa detail', 'OK 1 800700aa'])
     assert.equal(h.imports.length, 0);
   });
 }
+
+test('a release queued before BUSY counts toward capacity and never retries more than once', async t => {
+  const h = streaming(t);
+  const held = h.stream(0, 1);
+  await h.decoding.promise;
+  h.answer(reply(1, [0]));
+  await held;
+  h.decoding = Promise.withResolvers();
+  const pending = h.stream(1, 1);
+  await h.decoding.promise;
+  h.decoding = Promise.withResolvers();
+  h.imports[0].allReferencesReleased();
+  h.answer('ERR 2 800700aa');
+  await h.decoding.promise;
+  h.answer('ERR 3 800700aa');
+  await assert.rejects(pending);
+  assert.equal(h.ranges.length, 6);
+  assert.equal(h.sends.length, 1);
+});
+
+test('the 18-surface RGB limit is independent of the larger P010 pool', async t => {
+  const h = streaming(t);
+  for (let i = 1; i <= 6; i++) {
+    h.decoding = Promise.withResolvers();
+    const held = h.stream(0, 3, i);
+    await h.decoding.promise;
+    h.answer(reply(i, [0, 1000, 2000]));
+    await held;
+  }
+  h.decoding = Promise.withResolvers();
+  const pending = h.stream(3, 3, 6);
+  await h.decoding.promise;
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  h.answer('ERR 7 800700aa');
+  h.imports[0].allReferencesReleased();
+  h.imports[1].allReferencesReleased();
+  await new Promise(r => setImmediate(r));
+  assert.equal(h.writes.length, 2);
+  h.imports[2].allReferencesReleased();
+  await h.decoding.promise;
+  h.answer(reply(8, [3000, 4000, 5000]));
+  await pending;
+  assert.equal(h.sends.length, 21);
+});
+
+test('waiting for a texture release is bounded, with no cursor advance or blind retry on timeout', async t => {
+  const h = streaming(t);
+  const pending = h.stream(0, 1);
+  await h.decoding.promise;
+  const count = h.writes.length;
+  h.answer('ERR 1 800700aa');
+  await assert.rejects(pending, /surface release timeout/);
+  assert.equal(h.writes.length, count);
+  assert.equal(h.sends.length, 0);
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  const restart = h.stream(4, 1);
+  await h.decoding.promise;
+  assert.equal(Buffer.concat(h.writes).readUInt32LE(12 + 3 * 64 * 4), 1);
+  h.answer(reply(1, [4000]));
+  await restart;
+});
+
+test('one verified range per lane reuses samples across playback, seek and drag but never a stale revision', async t => {
+  const h = streaming(t);
+  let serial = 0;
+  async function run(start, stamps, expected) {
+    h.decoding = Promise.withResolvers();
+    const n = h.ranges.length;
+    const pending = start();
+    await h.decoding.promise;
+    assert.deepEqual(h.ranges.slice(n), Array(3).fill(expected));
+    h.answer(reply(++serial, stamps));
+    await pending;
+  }
+  await run(() => h.stream(0, 2), [0, 1000], [16, 112]);
+  await run(() => h.request(cameras(4)), [3000, 3000, 3000], [0, 0]);
+  await run(() => h.request(cameras(5, [4, 3, 2]), 3, scene), [5000, 3000, 2000, 1000], [0, 0]);
+  await run(() => h.stream(0, 2, 13), [0, 1000], [0, 0]);
+  await run(() => h.stream(2, 3, 14), [2000, 3000, 4000], [115, 130]);
+  assert.equal(h.fetches.length, 3 + 5 * 3);
+  const range = h.range;
+  h.range = (...args) => {
+    const response = range(...args);
+    response.headers.set('x-openfilm-media-id', 'c'.repeat(64));
+    return response;
+  };
+  const writes = h.writes.length;
+  await assert.rejects(h.request(cameras(4)), /Unverified HEVC response/);
+  assert.equal(h.writes.length, writes);
+});
+
+test('paired seek reads only the missing sample and preserves exact decode order across non-prefix hits', async t => {
+  const h = streaming(t);
+  h.table.packets[5].seek = [0, 1, 3, 5];
+  const encoded = Buffer.concat([0, 1, 3, 5].map(i => Buffer.from([i, 255, 255, 255, 255, 255, 255])));
+  h.packets = () => new Response(encoded, { headers: { 'content-length': String(encoded.length) } });
+  h.split = 4;
+  const first = h.request(cameras(5));
+  await h.decoding.promise;
+  assert.equal(h.ranges.length, 0);
+  h.answer(reply(1, Array(3).fill(5000)));
+  await first;
+  h.decoding = Promise.withResolvers();
+  h.writes.length = 0;
+  const second = h.request(cameras(2, [5, 1]));
+  await h.decoding.promise;
+  assert.deepEqual(h.ranges, Array(3).fill([34, 40]));
+  assert.equal(h.fetches.length, 9);
+  const wire = Buffer.concat(h.writes);
+  let pos = 12;
+  for (let lane = 0; lane < 3; lane++) {
+    pos += 8 + config.length;
+    for (const i of [0, 1, 2, 3, 5]) {
+      assert.equal(wire.readBigInt64LE(pos), BigInt(h.table.packets[i].pts));
+      assert.equal(wire[pos + 12], i);
+      pos += 19;
+    }
+  }
+  assert.equal(wire.length, pos);
+  h.answer(reply(2, Array(3).fill([5000, 1000, 4000]).flat()));
+  await second;
+});
+
+test('the 4 MiB camera window evicts by last use and never skips a fresh server check', async t => {
+  const h = fixture(t);
+  const size = 1024 ** 2;
+  h.table.bytes = 5 * size;
+  h.table.packets = Array.from({ length: 5 }, (_, i) => ({
+    pts: i, offset: i * size, size, key: true, seek: [i],
+  }));
+  h.packets = url => new Response(Buffer.alloc(size, Number(url.searchParams.get('frame'))),
+    { headers: { 'content-length': String(size) } });
+  h.range = (url, options) => {
+    assert.equal(options.headers.Range, 'bytes=0-0');
+    return new Response(Buffer.alloc(1), { status: 206, headers: {
+      'content-length': '1', 'x-openfilm-media-id': track.identity,
+      'content-range': 'bytes 0-0/' + h.table.bytes,
+    } });
+  };
+  const routes = [];
+  let serial = 0;
+  for (const index of [0, 1, 2, 3, 0, 4, 0, 1]) {
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const pending = h.request([{ ...track, index }]);
+    await h.decoding.promise;
+    assert.equal(h.writes.at(-1)[0], index);
+    routes.push(h.fetches.at(-1).pathname === track.of ? 'check' : 'read');
+    h.answer(reply(++serial, [index]));
+    await pending;
+  }
+  assert.deepEqual(routes, ['read', 'read', 'read', 'read', 'check', 'read', 'check', 'read']);
+  assert.equal(h.fetches.length, routes.length + 1);
+});
+
+for (const scenario of ['jump', 'continuous', 'incomplete']) {
+  test('compressed dependency retention, eviction and revision checks on ' + scenario + ' seeks', async t => {
+    const h = fixture(t), size = 1024 ** 2;
+    h.table.bytes = 6 * size;
+    h.table.packets = [[0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [4], [4, 5]].map((seek, i) => ({
+      pts: i * 33333 + (i >= 4 && scenario !== 'continuous' ? 500000 : 0),
+      offset: i * size, size, key: seek.length === 1, seek,
+    }));
+    if (scenario === 'incomplete') delete h.table.packets[5].seek;
+    let revision = 0;
+    h.packets = url => {
+      const plan = h.table.packets[Number(url.searchParams.get('frame'))].seek;
+      const tail = plan.slice(Number(url.searchParams.get('skip')));
+      const bytes = Buffer.concat(tail.map(i => Buffer.alloc(size, i + revision)));
+      return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
+    };
+    h.range = (url, options) => {
+      // Without dependency priority the first packet is evicted.
+      assert.equal(options.headers.Range, 'bytes=0-' + (size - 1));
+      return new Response(Buffer.alloc(size, revision), { status: 206, headers: {
+        'content-length': String(size), 'x-openfilm-media-id': h.table.identity,
+        'content-range': 'bytes 0-' + (size - 1) + '/' + h.table.bytes,
+      } });
+    };
+    let serial = 0;
+    const load = async index => {
+      h.decoding = Promise.withResolvers();
+      h.writes.length = 0;
+      const pending = h.request([{ ...track, index, identity: h.table.identity }]);
+      await h.decoding.promise;
+      const payloads = h.writes.filter(b => b.length === size);
+      assert.deepEqual(payloads.map(b => b[0]), h.table.packets[index].seek.map(i => i + revision));
+      h.answer(reply(++serial, [h.table.packets[index].pts]));
+      await pending;
+      return h.fetches.at(-1);
+    };
+    await load(3);
+    await load(4);
+    const back = await load(3);
+    if (scenario === 'jump') assert.equal(back.searchParams.get('skip'), '3');
+    else assert.equal(back.pathname, track.of);
+    revision = 20;
+    h.table.identity = 'b'.repeat(64);
+    const changed = await load(3);
+    assert.equal(changed.pathname, '/p/test/__film/hevc-packets');
+    assert.equal(changed.searchParams.has('skip'), false);
+    assert.equal(h.fetches.length, 6, 'each revision indexes once and each seek reads once');
+  });
+}
+
+test('a completed HTTP body after preemption does not populate the compressed window', async t => {
+  const h = fixture(t), stop = new AbortController();
+  const response = h.packets;
+  h.packets = url => { stop.abort(); return response(url); };
+  assert.equal(await h.request([track], 1, undefined, stop.signal), false);
+  assert.equal(h.writes.length, 0);
+  h.packets = response;
+  const pending = h.request();
+  await h.decoding.promise;
+  assert.equal(h.fetches.at(-1).searchParams.has('skip'), false);
+  h.answer(reply(1, [pts[4]]));
+  await pending;
+});

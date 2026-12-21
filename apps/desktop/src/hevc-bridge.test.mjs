@@ -29,8 +29,8 @@ function desktop(t, request = async () => {}, effects = false) {
   const ipcMain = { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) };
   const counts = { opened: 0, closed: 0 };
   const previous = process.env.OPENFILM_GPU_EFFECTS;
-  if (effects) process.env.OPENFILM_GPU_EFFECTS = '1';
-  else delete process.env.OPENFILM_GPU_EFFECTS;
+  if (effects === 'auto') delete process.env.OPENFILM_GPU_EFFECTS;
+  else process.env.OPENFILM_GPU_EFFECTS = effects ? '1' : '0';
   let close;
   try {
     close = registerHevcBridge({
@@ -290,7 +290,29 @@ test('sandbox transfers only lane zero for composite groups, releases cancelled 
   assert.equal(releases, 8);
 });
 
-test('production defaults keep per-camera sharing and reject compositor requests at both boundaries', async t => {
+test('automatic GPU composition requires a supported display and a marked float scene', async t => {
+  const { send, track } = desktop(t, async () => {}, 'auto');
+  const tracks = Array(3).fill(track);
+  const allowed = await send('probe');
+  assert.deepEqual(allowed, { gpuEffects: true, standardDisplayOnly: true });
+  assert.equal(await send('decode', tracks, 1, { scene }), false);
+  const desktopScene = scene.map(row => row.slice());
+  desktopScene[0][63] = 1;
+  assert.equal(await send('decode', tracks, 2, { scene: desktopScene }), true);
+  for (const [high, wide] of [[false, false], [true, false], [false, true]]) {
+    const { post, window, replies, sent } = child({ allowed });
+    window.matchMedia = query => ({ matches: query.includes('standard') || query.includes('srgb') || (query.includes('high') ? high : wide) });
+    await post('gpu-probe');
+    assert.equal(replies[0].msg.gpuEffects, !(high || wide));
+    await post('gpu-decode', { id: 5, tracks, scene });
+    assert.equal(replies.at(-1).msg.type, 'failed');
+    await post('gpu-decode', { id: 6, tracks, scene: desktopScene });
+    assert.equal(sent.length, high || wide ? 1 : 2);
+    if (!high && !wide) await post('gpu-cancel', { id: 6 });
+  }
+});
+
+test('an explicit P010 preference rejects compositor requests at both boundaries', async t => {
   const { send, track } = desktop(t);
   const tracks = Array(3).fill(track);
   assert.equal(await send('probe'), true);
@@ -305,7 +327,7 @@ test('production defaults keep per-camera sharing and reject compositor requests
   assert.equal(sent.length, 1);
 });
 
-test('default P010 streaming admits only 3–6 matching one or two-frame cameras without enabling effects', async t => {
+test('P010 streaming admits only 3–6 matching one or two-frame cameras without enabling effects', async t => {
   const calls = [];
   const { send, track } = desktop(t, (...args) => { calls.push(args); });
   const { post, sent, replies, sharedTexture } = child();

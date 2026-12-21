@@ -73,8 +73,12 @@ function checkSps(nal, w, h) {
     height = ue();
   check(width <= 4096 && height <= 4096);
   if (read()) {
-    width -= 2 * (ue() + ue());
-    height -= 2 * (ue() + ue());
+    // Both the P010 copy and the compositor read from pixel (0, 0).
+    // Keep right/bottom decoder padding, but never shift the visible crop.
+    const left = ue(), right = ue(), top = ue(), bottom = ue();
+    check(left === 0 && top === 0);
+    width -= 2 * right;
+    height -= 2 * bottom;
   }
   check(width === w && height === h && ue() === 2 && ue() === 2);
   const pocBits = ue() + 4;
@@ -102,10 +106,9 @@ function checkSps(nal, w, h) {
   check(read());
   read(3);
   check(!read() && read() && read(8) === 9 && read(8) === 18 && read(8) === 9);
-  if (read()) {
-    ue();
-    ue();
-  }
+  // Unspecified 4:2:0 chroma and explicit type 0 use the same left
+  // siting. Other phases require different sampling in source space.
+  if (read()) check(ue() === 0 && ue() === 0);
   read();
   check(!read()); // progressive
   return { id, pocBits };

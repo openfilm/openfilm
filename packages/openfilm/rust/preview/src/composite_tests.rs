@@ -71,7 +71,8 @@ fn reject_malformed_uniforms() {
         (5, 27, 9.),
         (0, 60, 6.),
         (0, 60, 1.5),
-        (0, 63, 1.),
+        (0, 61, 1.),
+        (0, 63, 2.),
     ] {
         let mut data = layers[layer].0;
         data[index] = invalid;
@@ -81,10 +82,15 @@ fn reject_malformed_uniforms() {
         );
     }
     assert!(layers[0].validate(5).is_err());
-    let constants = layers[0].constants();
+    let constants = layers[0].constants(false);
     let visible = 1208. / (1472. * 3840. / 2160.);
     assert!((constants[7] - visible).abs() < 1e-6);
     assert!((constants[5] - 0.17 * (1. - visible)).abs() < 1e-6);
+    // At a 17% crop the negative offset lands exactly on a half-pixel
+    // LayoutUnit boundary. Rounding towards -infinity shifts the picture.
+    let css = layers[0].constants(true);
+    assert!((css[5] - 239.).abs() < 1e-6);
+    assert!((css[7] - 2617.).abs() < 1e-6);
 }
 
 // Consumer opens the same NT handle as Electron on its own D3D11 device.
@@ -199,9 +205,119 @@ fn code(image: &[u8], u: f64, v: f64, component: usize) -> f64 {
     row(y0) * (1. - ty) + row(y1) * ty
 }
 
+// Independent f64 reference. Evaluate both axes of the reference-white
+// curve by subdivision, without the shader's quadratic inversion.
+const HEADROOM: f64 = 1000. / 203.;
+fn gain(peak: f64, inverse: bool) -> f64 {
+    let (lo, hi) = if inverse { (0.5, 1.) } else { (1., HEADROOM) };
+    if peak <= lo {
+        return if inverse { 2. } else { 0.5 };
+    }
+    if peak >= hi {
+        return if inverse { HEADROOM } else { 1. / HEADROOM };
+    }
+    let (mut a, mut b) = (0., 1.);
+    let mut ratio = 1.;
+    for _ in 0..48 {
+        let t = (a + b) * 0.5;
+        let u = 1. - t;
+        let x = u * u + 2. * u * t * 1.65 + t * t * HEADROOM;
+        let y = u * u * 0.5 + 2. * u * t * 0.825 + t * t;
+        let (input, output) = if inverse { (y, x) } else { (x, y) };
+        ratio = output / input;
+        if input < peak { a = t } else { b = t }
+    }
+    ratio
+}
+
+fn luminance(rgb: [f64; 3]) -> f64 {
+    let [r, g, b] = rgb.map(f64::abs);
+    0.2627 * r + 0.678 * g + 0.0593 * b
+}
+
+fn to_css(code: [f64; 3]) -> [f64; 3] {
+    let scene = code.map(|c| {
+        let v = c.abs();
+        c.signum()
+            * if v <= 0.5 {
+                v * v / 3.
+            } else {
+                (((v - 0.55991073) / 0.17883277).exp() + 0.28466892) / 12.
+            }
+    });
+    let s = HEADROOM * luminance(scene).powf(0.2);
+    let k = s * gain(scene.into_iter().fold(0., f64::max) * s, false);
+    let [r, g, b] = scene.map(|c| c * k);
+    [
+        1.660491002108436 * r - 0.587641138788549 * g - 0.072849863319885 * b,
+        -0.124550474521591 * r + 1.13289989712596 * g - 0.00834942260437 * b,
+        -0.018150763354905 * r - 0.100578898008007 * g + 1.11872966136291 * b,
+    ]
+    .map(|v| {
+        v.signum()
+            * if v.abs() <= 0.0031308 {
+                12.92 * v.abs()
+            } else {
+                1.055 * v.abs().powf(1. / 2.4) - 0.055
+            }
+    })
+}
+
+fn from_css(rgb: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = rgb.map(|v| {
+        v.signum()
+            * if v.abs() <= 0.04045 {
+                v.abs() / 12.92
+            } else {
+                ((v.abs() + 0.055) / 1.055).powf(2.4)
+            }
+    });
+    let [r, g, b] =
+        if 0.21263897797222311 * r + 0.7151702312001507 * g + 0.0721907908276263 * b <= 0. {
+            [r.max(0.), g.max(0.), b.max(0.)]
+        } else {
+            [r, g, b]
+        };
+    let mut hdr = [
+        0.627403895934699 * r + 0.329283038377883 * g + 0.043313065687418 * b,
+        0.069097289358232 * r + 0.919540395075459 * g + 0.011362315566309 * b,
+        0.01639143887515 * r + 0.088013307877226 * g + 0.895595253247624 * b,
+    ];
+    let scale = gain(hdr.into_iter().fold(0., f64::max), true) / HEADROOM;
+    hdr = hdr.map(|v| scale * v);
+    let scene_y = luminance(hdr).powf(1. / 1.2);
+    hdr.map(|v| {
+        let x = v.abs() / scene_y.max(1e-24).powf(0.2);
+        v.signum()
+            * if x <= 1. / 12. {
+                (3. * x).sqrt()
+            } else {
+                0.17883277 * (12. * x - 0.28466892).ln() + 0.55991073
+            }
+    })
+}
+
+#[test]
+fn extended_css_roundtrip() {
+    assert_eq!(from_css([-0.02, -0.03, -0.01]), [0.; 3]);
+    assert_eq!(from_css([0.08, -0.09, -0.09]), from_css([0.08, 0., 0.]));
+    for x in [
+        [0.; 3],
+        [0.75; 3],
+        [1.2, 1.1, 1.05],
+        [0.95, -0.1, 0.2],
+        [0.01, 0.01, -0.02],
+    ] {
+        let roundtrip = from_css(to_css(x));
+        for (a, b) in x.into_iter().zip(roundtrip) {
+            assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        }
+    }
+}
+
 // Independent double-precision evaluation of this fixture, including its
 // sloping polygon edge, ellipse coverage and both CSS gradients.
-fn reference(images: &[Vec<u8>], x: usize, y: usize) -> [f64; 3] {
+fn reference(images: &[Vec<u8>], x: usize, y: usize, css: bool) -> [f64; 3] {
     let mut rgb = [0.; 3];
     let sat = |v: f64| v.clamp(0., 1.);
     for lane in (0..6).rev() {
@@ -226,8 +342,14 @@ fn reference(images: &[Vec<u8>], x: usize, y: usize) -> [f64; 3] {
             4 => 1. - sat(((px - 0.5).hypot(py - 0.5) * std::f64::consts::SQRT_2 - 0.61) / 0.37),
             _ => 1.,
         };
-        let full = 1472. * 3840. / 2160.;
-        let u = (py * 1208. + (full - 1208.) * 0.17) / full;
+        let u = if css {
+            // Blink snaps the 17% crop at 1:1 to 239 px in a 2617 px
+            // video box. The source HLG path retains the continuous crop.
+            (py * 1208. + 239.) / 2617.
+        } else {
+            let full = 1472. * 3840. / 2160.;
+            (py * 1208. + (full - 1208.) * 0.17) / full
+        };
         let read = |component| code(&images[lane], u, 1. - px, component);
         let luma = (read(0) - 64.) / 876.;
         let cb = (read(1) - 512.) / 896.;
@@ -235,6 +357,7 @@ fn reference(images: &[Vec<u8>], x: usize, y: usize) -> [f64; 3] {
         let r = luma + 1.4746 * cr;
         let b = luma + 1.8814 * cb;
         let g = (luma - 0.2627 * r - 0.0593 * b) / 0.6780;
+        let [r, g, b] = if css { to_css([r, g, b]) } else { [r, g, b] };
         for (out, row) in rgb.iter_mut().zip(MATRICES[lane].as_chunks::<4>().0) {
             let [mr, mg, mb, k] = row.map(f64::from);
             let c = mr * r + mg * g + mb * b + k;
@@ -246,7 +369,7 @@ fn reference(images: &[Vec<u8>], x: usize, y: usize) -> [f64; 3] {
             *out += alpha * (blend - *out);
         }
     }
-    rgb
+    if css { from_css(rgb) } else { rgb }
 }
 
 #[test]
@@ -273,43 +396,51 @@ fn original_six() -> Result<()> {
         comp.render(&gpu, &inputs, &[layers[0]; 6], &mut slot)
             .is_err()
     );
-    comp.render(&gpu, &inputs, &layers, &mut slot)?;
-    eprintln!(
-        "GPU scratch lanes={}",
-        comp.temporary.iter().flatten().count()
-    );
-    let output = received(slot.as_mut().unwrap())?;
-    assert!(comp.render(&gpu, &inputs, &layers, &mut slot).is_err());
-    slot.as_mut().unwrap().release()?;
-    let mut errors = Vec::new();
-    let mut above = 0;
-    for y in (0..HEIGHT as usize).step_by(7) {
-        for x in (0..WIDTH as usize).step_by(7) {
-            let pixel = 4 * (x + y * WIDTH as usize);
-            assert_eq!(output[pixel + 3], 0x3c00);
-            let cpu = reference(&images, x, y);
-            for c in 0..3 {
-                let gpu = half(output[pixel + c]);
-                let error = (gpu - cpu[c]).abs();
-                if gpu > 1. {
-                    above += 1;
+    let mut misplaced = layers;
+    misplaced[1].0[63] = 1.;
+    assert!(comp.render(&gpu, &inputs, &misplaced, &mut slot).is_err());
+    for css in [false, true] {
+        let mut layers = layers;
+        layers[0].0[63] = if css { 1. } else { 0. };
+        comp.render(&gpu, &inputs, &layers, &mut slot)?;
+        eprintln!(
+            "GPU scratch lanes={}",
+            comp.temporary.iter().flatten().count()
+        );
+        let output = received(slot.as_mut().unwrap())?;
+        assert!(comp.render(&gpu, &inputs, &layers, &mut slot).is_err());
+        slot.as_mut().unwrap().release()?;
+        let mut errors = Vec::new();
+        let mut above = 0;
+        for y in (0..HEIGHT as usize).step_by(7) {
+            for x in (0..WIDTH as usize).step_by(7) {
+                let pixel = 4 * (x + y * WIDTH as usize);
+                assert_eq!(output[pixel + 3], 0x3c00);
+                let cpu = reference(&images, x, y, css);
+                for c in 0..3 {
+                    let gpu = half(output[pixel + c]);
+                    let error = (gpu - cpu[c]).abs();
+                    if gpu > 1. {
+                        above += 1;
+                    }
+                    assert!(error.is_finite(), "invalid channel at ({x}, {y})");
+                    errors.push(error);
                 }
-                errors.push(error);
             }
         }
+        errors.sort_unstable_by(f64::total_cmp);
+        let n = errors.len();
+        let over = errors.iter().filter(|&&e| e > 1. / 1023.).count();
+        eprintln!(
+            "HLG css={css} RGB samples={n} p50={} p95={} p99={} max={} superwhite={above} over_1_1023={over}",
+            errors[n / 2],
+            errors[95 * n / 100],
+            errors[99 * n / 100],
+            errors[n - 1]
+        );
+        assert_eq!(over, 0);
+        assert!(above > 0, "highlight clipping");
     }
-    errors.sort_unstable_by(f64::total_cmp);
-    let n = errors.len();
-    let over = errors.iter().filter(|&&e| e > 1. / 1023.).count();
-    eprintln!(
-        "HLG RGB samples={n} p50={} p95={} p99={} max={} superwhite={above} over_1_1023={over}",
-        errors[n / 2],
-        errors[95 * n / 100],
-        errors[99 * n / 100],
-        errors[n - 1]
-    );
-    assert_eq!(over, 0);
-    assert!(above > 0, "highlight clipping");
     Ok(())
 }
 
@@ -332,11 +463,13 @@ fn padded_array_direct_and_copy() -> Result<()> {
     let pitch = WIDTH as usize;
     let uv = pitch * (HEIGHT as usize + 16);
     let visible = pitch * HEIGHT as usize;
-    let blank = vec![0u16; uv * 3 / 2];
-    let mut white = blank.clone();
+    let mut superwhite = vec![0u16; uv * 3 / 2];
+    superwhite[..visible].fill(1000 << 6);
+    superwhite[uv..uv + visible / 2].fill(512 << 6);
+    let mut white = superwhite.clone();
     white[..visible].fill(940 << 6);
     white[uv..uv + visible / 2].fill(512 << 6);
-    let slices = [&blank, &white].map(|words| D3D11_SUBRESOURCE_DATA {
+    let slices = [&superwhite, &white].map(|words| D3D11_SUBRESOURCE_DATA {
         pSysMem: words.as_ptr().cast(),
         SysMemPitch: WIDTH * 2,
         SysMemSlicePitch: words.len() as u32 * 2,
@@ -394,6 +527,31 @@ fn padded_array_direct_and_copy() -> Result<()> {
         for i in [0, visible / 2, visible - 1] {
             assert_eq!(&output[i * 4..i * 4 + 4], &[0x3e00, 0x3e00, 0x3e00, 0x3c00]);
         }
+        // An identity desktop CSS pass must return the above-range
+        // HLG signal, even though the final SDR monitor cannot show it.
+        let mut identity = layers;
+        for index in [7, 8, 13, 18, 63] {
+            identity[0].0[index] = 1.;
+        }
+        comp.render(&gpu, &[(source.clone(), 0)], &identity, &mut slot)?;
+        let hdr = received(slot.as_mut().unwrap())?;
+        slot.as_mut().unwrap().release()?;
+        for value in &hdr[..3] {
+            assert!((half(*value) - (1000. - 64.) / 876.).abs() < 1. / 2048.);
+        }
+        // A colour filter below black must not turn dark red into cyan
+        // on a desktop whose HLG OOTF multiplies by the luminance sign.
+        let mut red = identity;
+        red[0].0[8..20].fill(0.);
+        red[0].0[11] = 0.08;
+        red[0].0[15] = -0.09;
+        red[0].0[19] = -0.09;
+        comp.render(&gpu, &inputs, &red, &mut slot)?;
+        let dark = received(slot.as_mut().unwrap())?;
+        slot.as_mut().unwrap().release()?;
+        let shown = to_css([half(dark[0]), half(dark[1]), half(dark[2])]);
+        assert!((shown[0] - 0.08).abs() < 1. / 1023.);
+        assert!(shown[1].abs() < 1. / 1023. && shown[2].abs() < 1. / 1023.);
         gpu.copy(&source, 1, &mut slot)?;
     }
     Ok(())

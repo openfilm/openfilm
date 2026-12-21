@@ -9,7 +9,7 @@ import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, rea
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, gradeForEffects, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 import { clearFill, drawFill, fillLook, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
-import { cuePreviews, previewStats, needsPlayerCue, rollPreviews, indexPreview, invalidateComposite, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
+import { pointerClock, cuePreviews, previewStats, needsPlayerCue, rollPreviews, indexPreview, invalidateComposite, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -2893,8 +2893,13 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   if (!playing) stopRolling();
   clearTimeout(settleNear);
   if (live && !playing) { near(t, { only: true, scrub }); settleNear = setTimeout(() => near(t), 250); } else near(t, { playing, exact: !live });
-  if (scrub && how.moving) anticipateCut(t);
-  else dragMotion = null;
+  if (scrub && how.moving) {
+    pointerClock.sample(t);
+    anticipateCut(t);
+  } else {
+    pointerClock.reset();
+    dragMotion = null;
+  }
   /* watched, a page coming on shows once its frame is drawn, and the pictures going off stay until then: shown first,
      it showed what it held before (its own first state, or the frame it drew the last time it was on) for as long as
      its frame took, a flash at the cut. An exact frame is taken when all of it is drawn, so it shows each at once. */
@@ -3834,7 +3839,10 @@ function describe(c, el) {
 
 window.__filmEditor = {
   canScrub,
-  prepareScrub,
+  prepareScrub(t) {
+    pointerClock.sample(t);
+    prepareScrub(t);
+  },
   showCachedSeek,
   prepareSeekPages,
   /**

@@ -139,6 +139,54 @@ impl Gpu {
         subresource: u32,
         slot: &mut Option<Surface>,
     ) -> Result<()> {
+        self.copy_batch([(source, subresource, slot)])
+    }
+
+    // Acquire all destination keys before issuing the first GPU command.
+    // A busy texture or invalid decoder slice leaves the whole batch unwritten.
+    pub fn copy_batch<'src, 'dst>(
+        &self,
+        copies: impl IntoIterator<Item = (&'src ID3D11Texture2D, u32, &'dst mut Option<Surface>)>,
+    ) -> Result<()> {
+        let locked = copies
+            .into_iter()
+            .map(|(source, slice, slot)| {
+                let (texture, key) = self.lock_destination(source, slice, slot)?;
+                Ok((source, slice, texture, key))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if locked.is_empty() {
+            return Err(E_INVALIDARG.into());
+        }
+        // Decoders may pad 2160 rows to 2176. Bound both planes to the
+        // visible rectangle, keeping the original ten-bit values unchanged.
+        let rect = D3D11_BOX {
+            right: WIDTH,
+            bottom: HEIGHT,
+            back: 1,
+            ..Default::default()
+        };
+        unsafe {
+            for &(source, slice, texture, _) in &locked {
+                self.context
+                    .CopySubresourceRegion(texture, 0, 0, 0, 0, source, slice, Some(&rect));
+            }
+            // One submission for all cameras and references. The keyed
+            // mutex still orders each individual import in the consumer.
+            self.context.Flush();
+        }
+        for (_, _, _, mut key) in locked {
+            key.release()?;
+        }
+        unsafe { self.device.GetDeviceRemovedReason() }
+    }
+
+    fn lock_destination<'dst>(
+        &self,
+        source: &ID3D11Texture2D,
+        subresource: u32,
+        slot: &'dst mut Option<Surface>,
+    ) -> Result<(&'dst ID3D11Texture2D, WriteKey<'dst>)> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { source.GetDesc(&mut desc) };
         // CopySubresourceRegion has no HRESULT. Reject wrong input before
@@ -163,30 +211,26 @@ impl Gpu {
         if source == &dst.texture {
             return Err(Error::from(E_INVALIDARG));
         }
-        // Decoders may pad 2160 rows to 2176. Bound both planes to the
-        // visible rectangle, keeping the original ten-bit values unchanged.
-        let rect = D3D11_BOX {
-            right: WIDTH,
-            bottom: HEIGHT,
-            back: 1,
-            ..Default::default()
-        };
         acquire(mutex)?;
-        unsafe {
-            self.context.CopySubresourceRegion(
-                &dst.texture,
-                0,
-                0,
-                0,
-                0,
-                source,
-                subresource,
-                Some(&rect),
-            );
-            self.context.Flush();
-            mutex.ReleaseSync(0)?;
-            self.device.GetDeviceRemovedReason()
+        Ok((&dst.texture, WriteKey(Some(mutex))))
+    }
+}
+
+// On failed acquisition of a later key, or a failed ReleaseSync, drop
+// returns every remaining key. Never release the same acquisition twice.
+struct WriteKey<'a>(Option<&'a IDXGIKeyedMutex>);
+
+impl WriteKey<'_> {
+    fn release(&mut self) -> Result<()> {
+        if let Some(key) = self.0.take() {
+            unsafe { key.ReleaseSync(0)? };
         }
+        Ok(())
+    }
+}
+impl Drop for WriteKey<'_> {
+    fn drop(&mut self) {
+        let _ = self.release();
     }
 }
 
@@ -380,11 +424,7 @@ fn read_p010(gpu: &Gpu, texture: &ID3D11Texture2D) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    #[test]
-    #[ignore = "requires Windows hardware with 4K P010 and shared NT handles"]
-    fn p010_array_slice_round_trip() -> Result<()> {
-        let gpu = Gpu::new()?;
-        let consumer = Gpu::new()?;
+    fn array_fixture(gpu: &Gpu) -> Result<(ID3D11Texture2D, Vec<u8>)> {
         let desc = D3D11_TEXTURE2D_DESC {
             Height: HEIGHT + 16,
             ArraySize: 2,
@@ -410,7 +450,19 @@ mod tests {
             gpu.device
                 .CreateTexture2D(&desc, Some(slices.as_ptr()), Some(&mut source))?
         };
-        let source = source.unwrap();
+        let uv = desc.Height as usize * row;
+        let y = HEIGHT as usize * row;
+        pattern.copy_within(uv..uv + y / 2, y);
+        pattern.truncate(y + y / 2);
+        Ok((source.unwrap(), pattern))
+    }
+
+    #[test]
+    #[ignore = "requires Windows hardware with 4K P010 and shared NT handles"]
+    fn p010_array_slice_round_trip() -> Result<()> {
+        let gpu = Gpu::new()?;
+        let consumer = Gpu::new()?;
+        let (source, pattern) = array_fixture(&gpu)?;
         let mut slot = None;
         assert!(gpu.copy(&source, 2, &mut slot).is_err());
         assert!(consumer.copy(&source, 1, &mut slot).is_err());
@@ -423,11 +475,7 @@ mod tests {
         let device: ID3D11Device1 = consumer.device.cast()?;
         let opened: ID3D11Texture2D = unsafe { device.OpenSharedResource1(handle)? };
         let received = read_p010(&consumer, &opened)?;
-        let uv = desc.Height as usize * row;
-        let y = HEIGHT as usize * row;
-        assert_eq!(received.len(), y + y / 2);
-        assert!(received[..y] == pattern[..y], "luma mismatch");
-        assert!(received[y..] == pattern[uv..uv + y / 2], "chroma mismatch");
+        assert!(received == pattern, "P010 luma or chroma mismatch");
         let dst = slot.as_mut().unwrap();
         dst.release()?;
         dst.release()?;
@@ -440,6 +488,39 @@ mod tests {
         gpu.copy(&source, 0, &mut slot)?;
         let second = slot.as_ref().unwrap().readback(&gpu)?;
         assert!(second.iter().all(|byte| *byte == 0));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires Windows hardware with 4K P010 and shared NT handles"]
+    fn p010_batch_releases_keys_before_retry() -> Result<()> {
+        let gpu = Gpu::new()?;
+        let consumer = Gpu::new()?;
+        let (source, pattern) = array_fixture(&gpu)?;
+        let (mut a, mut b) = (None, None);
+        gpu.copy_batch([(&source, 1, &mut a), (&source, 0, &mut b)])?;
+        let handle = HANDLE(b.as_mut().unwrap().share(std::process::id())? as usize as _);
+        let device: ID3D11Device1 = consumer.device.cast()?;
+        let opened: ID3D11Texture2D = unsafe { device.OpenSharedResource1(handle)? };
+        assert!(read_p010(&consumer, &opened)?.iter().all(|v| *v == 0));
+
+        // Neither a still leased second slot nor a busy second key may
+        // overwrite the first slot. Readback also reacquires its key.
+        let leased = gpu
+            .copy_batch([(&source, 0, &mut a), (&source, 1, &mut b)])
+            .unwrap_err();
+        assert_eq!(leased.code(), DXGI_ERROR_WAS_STILL_DRAWING);
+        b.as_mut().unwrap().release()?;
+        let mutex: IDXGIKeyedMutex = opened.cast()?;
+        acquire(&mutex)?;
+        let blocked = gpu.copy_batch([(&source, 0, &mut a), (&source, 1, &mut b)]);
+        unsafe { mutex.ReleaseSync(0)? };
+        assert_eq!(blocked.unwrap_err().code(), DXGI_ERROR_WAIT_TIMEOUT);
+        assert!(a.as_ref().unwrap().readback(&gpu)? == pattern);
+
+        gpu.copy_batch([(&source, 0, &mut a), (&source, 1, &mut b)])?;
+        assert!(a.as_ref().unwrap().readback(&gpu)?.iter().all(|v| *v == 0));
+        assert!(read_p010(&consumer, &opened)? == pattern);
         Ok(())
     }
 }

@@ -15,7 +15,7 @@ const skip = !x265.stdout?.includes('yuv420p10le') && 'requires 10-bit libx265';
 const ff = (args, input) =>
   execFileSync('ffmpeg', ['-v', 'error', '-threads', '2', '-filter_threads', '1', ...args], { input, windowsHide: true });
 
-function fixture(t) {
+function fixture(t, size = '256x144') {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-hevc-index-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'open.mp4');
@@ -23,7 +23,7 @@ function fixture(t) {
     '-f',
     'lavfi',
     '-i',
-    'testsrc2=size=256x144:rate=30:duration=1,format=yuv420p10le,' +
+    `testsrc2=size=${size}:rate=30:duration=1,format=yuv420p10le,` +
       'setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc',
     '-frames:v',
     '30',
@@ -208,6 +208,27 @@ test(
     assert.deepEqual(camera.order, iso.order);
   }
 );
+
+test('only origin-aligned P010 crops and default chroma siting use the preview index', { skip }, async (t) => {
+  // x265 pads this stream to 256 x 144. Move padding to another edge
+  // without changing the visible dimensions or the compressed pictures.
+  const { file } = fixture(t, '250x142');
+  const remux = (params) => {
+    const out = join(dirname(file), 'sps.mp4');
+    ff(['-y', '-i', file, '-c:v', 'copy', '-tag:v', 'hvc1', '-bsf:v', 'hevc_metadata=' + params, out]);
+    return hevcPreviewIndex(out);
+  };
+  const original = await hevcPreviewIndex(file);
+  assert.deepEqual([original.width, original.height], [250, 142]);
+  const valid = await remux('crop_right=6:crop_bottom=2:chroma_sample_loc_type=0');
+  assert.deepEqual(valid.order, original.order);
+  for (const params of [
+    'crop_left=2:crop_right=4',
+    'crop_top=2:crop_bottom=0',
+    'chroma_sample_loc_type=1',
+    'chroma_sample_loc_type=2',
+  ]) assert.equal(await remux(params), null, params);
+});
 
 test('unsupported HDR metadata, edits, bad sample ranges and corrupt key frames fail closed', { skip }, async (t) => {
   const { file, data, save } = fixture(t);

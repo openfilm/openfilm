@@ -8,6 +8,9 @@ import { engineSwitches, engineFeatures } from "openfilm/engine";
 const origin = process.env.OPENFILM_BENCH_SITE;
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))
   throw Error("Local benchmark only");
+// A 3840-pixel capture must include all 3840 film CSS pixels even on a
+// Windows desktop configured at 125% or 150% scaling.
+app.commandLine.appendSwitch("force-device-scale-factor", "1");
 app.commandLine.appendSwitch("force_high_performance_gpu");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");

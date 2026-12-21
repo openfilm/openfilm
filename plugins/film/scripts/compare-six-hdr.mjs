@@ -32,6 +32,7 @@ if (
       )
   ) ||
   runs[0].shots.displayHigh !== runs[1].shots.displayHigh ||
+  runs[0].deviceScaleFactor !== runs[1].deviceScaleFactor ||
   runs[0].browser !== runs[1].browser
 ) {
   throw Error("Use two complete screenshot runs made with the same browser");

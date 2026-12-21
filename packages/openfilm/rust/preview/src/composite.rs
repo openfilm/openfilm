@@ -21,7 +21,8 @@ const PROGRAM: &[u8] = include_bytes!("composite.hlsl");
 
 /// Sixteen float4s: bounds, object position/rotation/opacity, RGB matrix,
 /// blend/mask/clip/vertex count, gradient geometry/stops/alpha, ellipse,
-/// eight xy vertices, original input index and three reserved zeros.
+/// eight xy vertices, input index, two reserved zeros and a first-row-only
+/// flag for the desktop CSS working space.
 #[derive(Clone, Copy, Debug)]
 pub struct Layer(pub [f32; DATA]);
 
@@ -57,7 +58,8 @@ impl Layer {
                 && integer(v[27], 8)
                 && v[28..60].iter().all(|x| x.abs() <= 8.0)
                 && integer(v[60], count - 1)
-                && v[61..] == [0.; 3],
+                && v[61..63] == [0.; 2]
+                && integer(v[63], 1),
         )?;
         if v[25] != 0.0 {
             require(
@@ -79,7 +81,7 @@ impl Layer {
         })
     }
 
-    fn constants(&self) -> [f32; DATA] {
+    fn constants(&self, desktop_css: bool) -> [f32; DATA] {
         let mut v = self.0;
         let (w, h) = if matches!(v[6], 90.0 | 270.0) {
             (HEIGHT, WIDTH)
@@ -87,9 +89,24 @@ impl Layer {
             (WIDTH, HEIGHT)
         };
         let scale = (v[2] / w as f32).max(v[3] / h as f32);
-        let sx = v[2] / (w as f32 * scale);
-        let sy = v[3] / (h as f32 * scale);
-        let crop = [v[4] * (1.0 - sx), v[5] * (1.0 - sy), sx, sy];
+        let axis = |extent: f32, full: f32, position: f32| {
+            if !desktop_css {
+                let visible = extent / full;
+                return (position * (1. - visible), visible);
+            }
+            // Blink's object-fit length and percentage offsets are fixed
+            // point LayoutUnits. LayoutVideo pre-rounds the size, then
+            // VideoPainter snaps the origin separately (ties toward +inf).
+            // Work at the backing texture's native pixel density.
+            let layout = |v: f32| (v * 64.).trunc() / 64.;
+            let size = layout(full);
+            let origin = layout((layout(extent) - size) * position);
+            let snapped = size.round().max(1.);
+            (-(origin + 0.5).floor(), snapped)
+        };
+        let (x, sx) = axis(v[2], w as f32 * scale, v[4]);
+        let (y, sy) = axis(v[3], h as f32 * scale, v[5]);
+        let crop = [x, y, sx, sy];
         let source = [v[6], v[7], WIDTH as f32, HEIGHT as f32];
         v[4..8].copy_from_slice(&crop);
         v[60..].copy_from_slice(&source);
@@ -292,8 +309,9 @@ impl Compositor {
                 && unsafe { self.context.GetDevice()? } == gpu.device,
         )?;
         let mut seen = 0u32;
-        for layer in layers {
+        for (i, layer) in layers.iter().enumerate() {
             layer.validate(n)?;
+            require(i == 0 || layer.0[63] == 0.)?;
             let bit = 1u32 << (layer.0[60] as u32);
             require(seen & bit == 0)?;
             seen |= bit;
@@ -301,6 +319,7 @@ impl Compositor {
         // Refuse a slot still in use by Chromium before queuing any GPU copies.
         let target = Some(Surface::composite_target(gpu, out)?.clone());
         self.temporary[n..].fill_with(|| None);
+        let desktop_css = layers[0].0[63] == 1.;
         let mut words = [0f32; WORDS];
         let mut views: [Option<View>; LANES * 2] = Default::default();
         for (i, layer) in layers.iter().enumerate() {
@@ -309,9 +328,10 @@ impl Compositor {
             let [y, uv] = self.prepare(gpu, lane, src, *slice)?;
             views[i] = Some(y);
             views[LANES + i] = Some(uv);
-            words[i * DATA..(i + 1) * DATA].copy_from_slice(&layer.constants());
+            words[i * DATA..(i + 1) * DATA].copy_from_slice(&layer.constants(desktop_css));
         }
         words[LANES * DATA] = n as f32;
+        words[LANES * DATA + 1] = layers[0].0[63];
         let ctx = &self.context;
         unsafe {
             self.batch = Batch::Queued;
