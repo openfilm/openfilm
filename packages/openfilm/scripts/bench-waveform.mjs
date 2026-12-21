@@ -9,7 +9,7 @@ assert.ok(bytes.length > 400);
 const expected = scalarPeakCounter();
 expected.add(bytes);
 const reference = expected.done();
-for (const make of [scalarPeakCounter, () => simdPeakCounter(24000, 40)]) {
+for (const [name, make] of Object.entries({ scalarPeakCounter, simdPeakCounter: () => simdPeakCounter(24000, 40) })) {
   const samples = [];
   for (let n = -3; n < 15; n++) {
     const start = performance.now();
@@ -21,5 +21,5 @@ for (const make of [scalarPeakCounter, () => simdPeakCounter(24000, 40)]) {
     if (n >= 0) samples.push(ms);
   }
   samples.sort((a, b) => a - b);
-  console.log(make.name || 'simdPeakCounter', { seconds: reference.duration, peaks: reference.peaks.length, medianMs: +samples[7].toFixed(4) });
+  console.log(name, { seconds: reference.duration, peaks: reference.peaks.length, medianMs: +samples[7].toFixed(4) });
 }
