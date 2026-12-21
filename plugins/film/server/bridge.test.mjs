@@ -87,6 +87,23 @@ test('a video the timeline could not play is told to the editor, those from befo
   assert.deepEqual(page.said.filter((m) => m.type === 'undecoded').map((m) => m.src), ['media/a.mov', 'media/b.mp4']);
 });
 
+test('a pending background redraw cannot hold a drag or release behind the previous picture', async () => {
+  for (const scrub of [true, false]) {
+    const page = filmPage();
+    await page.settle();
+    page.window.__filmEditor.redraw();
+    await page.refresh();
+    assert.deepEqual(page.drawn.map(d => d.t), [0]);
+    page.send({ type: 'seek', t: 2, seq: 1, scrub });
+    await page.settle();
+    assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[0, false], [2, scrub]]);
+    page.drawn[1].done(true);
+    page.drawn[0].done(false);
+    await page.settle();
+    assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => [m.seq, m.drawn]), [[1, true]]);
+  }
+});
+
 test('only waiting scrubs can pre-open the new cut, the committed seek still interrupts', async () => {
   const page = filmPage();
   await page.settle();
@@ -104,6 +121,89 @@ test('only waiting scrubs can pre-open the new cut, the committed seek still int
   assert.deepEqual(page.drawn.map(d => d.t), [2,9]);
   assert.deepEqual(ahead, [5,7]);
   for (const d of page.drawn) d.done();
+});
+
+test('releasing on the in-flight native target keeps its decode and still requires a whole committed draw', async () => {
+  const page = filmPage();
+  await page.settle();
+  const editor = page.window.__filmEditor;
+  let decoding = true;
+  editor.seekingNative = () => decoding;
+  editor.needsPlayerCue = () => true;
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 4, seq: 2, scrub: true });
+  page.send({ type: 'seek', t: 2, seq: 3 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [2], 'starting another watch would invalidate the native decode');
+  decoding = false;
+  page.drawn[0].done('partial');
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[2, true], [2, false]]);
+  assert.equal(page.said.some(m => m.type === 'seeked'), false);
+  page.drawn[1].done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => [m.seq, m.seekSeq, m.drawn, m.playerCue]), [[3, 3, true, true]]);
+});
+
+test('a new release at a different time preempts a native draw even after a same-time release', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.window.__filmEditor.seekingNative = () => true;
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 2, seq: 2 });
+  await page.settle();
+  page.send({ type: 'seek', t: 2.001, seq: 3 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [2, 2.001]);
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => m.seq), [3]);
+});
+
+test('a same-time release interrupts a scrub waiting on other work once native decoding ends', async () => {
+  const page = filmPage();
+  await page.settle();
+  let decoding = true;
+  page.window.__filmEditor.seekingNative = () => decoding;
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  await page.settle();
+  decoding = false;
+  page.send({ type: 'seek', t: 2, seq: 2 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[2, true], [2, false]]);
+  for (const d of page.drawn) d.done(true);
+});
+
+test('an edit invalidates an in-flight native screen even at the same release time', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.window.__filmEditor.seekingNative = () => true;
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  await page.settle();
+  await page.send({ type: 'update', film: {}, seq: 2 });
+  page.send({ type: 'seek', t: 2, seq: 3 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[2, true], [2, false]]);
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => [m.seq, m.drew]), [[3, 2]]);
+});
+
+test('a stuck native decode cannot hold a release past the frame deadline or acknowledge it late', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.window.__filmEditor.seekingNative = () => true;
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 2, seq: 2 });
+  await new Promise(done => setTimeout(done, 1100));
+  assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[2, true], [2, false]]);
+  page.drawn[1].done(true);
+  page.drawn[0].done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type.startsWith('seek')).map(m => [m.seq, m.drawn]), [[2, true]]);
 });
 
 test('a native seek spanning the scrub timeout keeps only the latest pending position', async () => {

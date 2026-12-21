@@ -24,14 +24,17 @@ test(
       return "http://127.0.0.1:" + server.address().port;
     }
     let files,
+      pausePackets,
+      requested = 0,
       packed = 0,
       rangeOnly = false,
       tails = 0,
       missedTails = 0,
       skipped = 0;
-    const origin = await listen((req, res) => {
+    const origin = await listen(async (req, res) => {
       const { pathname, searchParams } = new URL(req.url, "http://local");
       if (pathname.endsWith("/hevc-packets")) {
+        requested++;
         const tail = Number(searchParams.get("skip")) > 0;
         if (rangeOnly) {
           if (tail) missedTails++;
@@ -39,6 +42,7 @@ test(
           res.writeHead(204).end();
           return;
         }
+        if (pausePackets) await pausePackets;
         res.once("finish", () => {
           if (res.statusCode === 200) {
             packed++;
@@ -107,7 +111,7 @@ test(
         throw Error("Missing held-player acknowledgement");
     }, origin);
     const frame = page.frames().find((f) => f.url().startsWith(origin + "/"));
-    const info = await frame.evaluate(() => {
+    function picture() {
       const editor = window.__filmEditor;
       const clips = editor.stage.clips().filter((c) => c.kind === "video");
       return {
@@ -128,7 +132,8 @@ test(
         studio: window.filmHost.studioPreview,
         stats: editor.previewStats(),
       };
-    });
+    }
+    const info = await frame.evaluate(picture);
     assert.ok(info.studio && !info.rendered);
     t.diagnostic(JSON.stringify(info.stats));
     assert.equal(info.stats.held, 0);
@@ -153,6 +158,62 @@ test(
       return ok;
     });
     assert.ok(synced, "live inspector CSS reaches the stream");
+    // Release the pointer on the same timestamp during a real native seek.
+    // Hold the packet responses until a clock reply proves that the bridge
+    // received the commit. An interrupted batch would fetch all six twice.
+    const sendRelease = (scrub) =>
+      page.evaluate(
+        ({ origin, scrub }) => {
+          const send = (message) =>
+            frames[0].postMessage(
+              { source: "openfilm-studio", ...message },
+              origin
+            );
+          send({ type: "seek", t: 1.15, seq: scrub ? 183 : 184, scrub });
+          if (!scrub) send({ type: "clock", ping: 184 });
+        },
+        { origin, scrub }
+      );
+    const gate = Promise.withResolvers();
+    const beforeRequests = requested;
+    const beforeRelease = packed;
+    pausePackets = gate.promise;
+    try {
+      await Promise.all([
+        page.waitForRequest(
+          (req) => new URL(req.url()).pathname.endsWith("/hevc-packets"),
+          { timeout: 2000 }
+        ),
+        sendRelease(true),
+      ]);
+      await sendRelease(false);
+      await page.waitForFunction(
+        () => events.some((e) => e.type === "clock" && e.ping === 184),
+        null,
+        { timeout: 1500 }
+      );
+    } finally {
+      pausePackets = null;
+      gate.resolve();
+    }
+    await page.waitForFunction(
+      () =>
+        events.some(
+          (e) =>
+            e.type === "seeked" && e.seekSeq === 184 && e.drawn && e.playerCue
+        ),
+      null,
+      { timeout: 3000 }
+    );
+    const release = await frame.evaluate(picture);
+    assert.equal(requested - beforeRequests, 6);
+    assert.equal(packed - beforeRelease, 6);
+    assert.equal(release.stats.held, 0);
+    assert.ok(!release.rendered);
+    assert.deepEqual(
+      release.stamps,
+      Array(6).fill([1133333, "hlg", "bt2020", 90])
+    );
     // The second and third seeks share a GOP. Force the last request
     // through the ordinary media range after its compact route misses.
     const previous = tails;
@@ -185,6 +246,17 @@ test(
     rangeOnly = true;
     assert.ok(await move(0.61));
     assert.ok(missedTails >= 6);
+    // The ordinary range path must revalidate the target, even on a
+    // one-shot handoff of an already decoded reference picture.
+    const stats = () =>
+      frame.evaluate(() => window.__filmEditor.previewStats());
+    const beforeStep = await stats();
+    assert.ok(await move(21 / 30));
+    assert.ok(await move(22 / 30));
+    const afterStep = await stats();
+    assert.ok(afterStep.promoted > beforeStep.promoted);
+    assert.ok(afterStep.verified > beforeStep.verified);
+    assert.ok(afterStep.direct + afterStep.assembled > 0);
     const rows = await frame.evaluate(async () => {
       const { stage, watch } = window.__filmEditor,
         clips = stage.clips().filter((c) => c.kind === "video"),
@@ -235,6 +307,9 @@ test(
       []
     );
     assert.ok(skipped >= 6);
+    const afterInterrupt = await stats();
+    assert.ok(afterInterrupt.preemptions > 0);
+    assert.equal(afterInterrupt.held, 0);
     rangeOnly = false;
     await frame.waitForFunction(
       () => {
@@ -285,7 +360,7 @@ test(
             type: "stage",
             source: "openfilm-studio",
             op: "cuePlayers",
-            seq: 183,
+            seq: 185,
           },
           origin
         ),
@@ -294,7 +369,7 @@ test(
     await page.waitForFunction(
       () =>
         events.some(
-          (e) => e.type === "stage" && e.seq === 183 && e.result === true
+          (e) => e.type === "stage" && e.seq === 185 && e.result === true
         ),
       null,
       { timeout: 1600 }

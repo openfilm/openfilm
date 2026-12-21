@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,6 +25,55 @@ function fixture(t) {
   const revision = sampleRevision(statSync(file));
   return { dir, file, bytes, index: { packets, revision } };
 }
+
+async function adjacentFixture(t) {
+  const { file, bytes, index } = fixture(t);
+  const packets = index.packets;
+  let offset = 128;
+  for (const [i, p] of packets.entries()) {
+    if (i === 3) offset++; // Even a one-byte gap separates reads.
+    p.offset = offset;
+    bytes.fill(i + 1, offset, offset + p.size);
+    offset += p.size;
+  }
+  packets[8].seek = [0, 1, 2, 3, 4, 6, 7, 8]; // Packet five is not a dependency.
+  writeFileSync(file, bytes);
+  index.revision = sampleRevision(statSync(file));
+  const handle = await open(file);
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const queue = previewPackets();
+  assert.ok(queue.remember(file, index, 'id'));
+  return { file, bytes, packets, queue, prototype };
+}
+
+test('one read per adjacent run stops at gaps, omitted packets and the requested target', async (t) => {
+  const { file, bytes, packets, queue, prototype } = await adjacentFixture(t);
+  const reads = t.mock.method(prototype, 'read');
+  for (const [skip, starts] of [[0, [0, 3, 6]], [1, [1, 3, 6]], [3, [3, 6]], [5, [6]], [7, [8]]]) {
+    const ids = packets[8].seek.slice(skip);
+    const expected = Buffer.concat(ids.map(i => bytes.subarray(packets[i].offset, packets[i].offset + packets[i].size)));
+    assert.deepEqual(await queue.read(file, 'id', 8, undefined, skip), expected);
+    assert.deepEqual(reads.mock.calls.map(c => c.arguments[3]), starts.map(i => packets[i].offset));
+    assert.equal(reads.mock.calls.reduce((len, c) => len + c.arguments[2], 0), expected.length);
+    reads.mock.resetCalls();
+  }
+});
+
+test('short reads discard the entire group and bounds are checked before the first read', async (t) => {
+  const { file, queue, prototype } = await adjacentFixture(t);
+  const read = prototype.read;
+  const reads = t.mock.method(prototype, 'read', function (out, dest, size, offset) {
+    return read.call(this, out, dest, size - (dest === 0 ? 1 : 0), offset);
+  });
+  assert.equal(await queue.read(file, 'id', 8, undefined, 8), null);
+  assert.equal(reads.mock.callCount(), 0);
+  assert.equal(await queue.read(file, 'id', 8), null);
+  assert.equal(reads.mock.callCount(), 3);
+  assert.ok(reads.mock.calls.every(c => c.this.fd === -1));
+  reads.mock.restore();
+  assert.ok(await queue.read(file, 'id', 8));
+});
 
 test('gathers only the required access units in decode order and isolates each folder', async (t) => {
   const { file, bytes, index } = fixture(t);

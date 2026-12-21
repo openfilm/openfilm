@@ -2,7 +2,7 @@
 // transparent labels. See make-six-hdr.mjs. No capture in timed cases.
 //
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
-// node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar
+// node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
@@ -27,17 +27,27 @@ if (
 const baseline = args.find((a) => a.startsWith("--baseline="))?.slice(11);
 const preview = args.find((a) => a.startsWith("--preview="))?.slice(10);
 const playback = args.find((a) => a.startsWith("--playback="))?.slice(11);
+const surfaces = args.find((a) => a.startsWith("--surfaces="))?.slice(11);
+const packetsModule = args.find((a) => a.startsWith("--packets="))?.slice(10);
+if ((surfaces || packetsModule) && !preview)
+  throw Error("Supply the preview baseline with its dependencies");
 if ((preview && !baseline) || (playback && !preview))
   throw Error(
     "Specify the baseline timeline, preview and optionally playback together"
   );
 if (baseline) {
-  // Swap only the timed page's script. Network routing/interception can
+  // Swap the selected modules at loading time. Network interception can
   // otherwise perturb every camera range request during the baseline run.
   const file = resolve(baseline);
   registerHooks({
     load(url, ctx, next) {
       const r = next(url, ctx);
+      if (
+        packetsModule &&
+        url === new URL("../lib/hevc-preview-packets.mjs", import.meta.url).href
+      ) {
+        return { ...r, source: readFileSync(resolve(packetsModule)) };
+      }
       if (url !== new URL("../lib/host.mjs", import.meta.url).href) return r;
       let source = String(r.source);
       if (preview) {
@@ -52,6 +62,10 @@ if (baseline) {
               ? ':module==="hevc-preview-playback.mjs"?' +
                 JSON.stringify(resolve(playback))
               : "") +
+            (surfaces
+              ? ':module==="hevc-preview-surfaces.mjs"?' +
+                JSON.stringify(resolve(surfaces))
+              : "") +
             ":new URL(module, import.meta.url))"
         );
       }
@@ -62,7 +76,9 @@ if (baseline) {
   });
 }
 const { launch, serve } = await import("../lib/host.mjs");
-const cases = args.filter((a) => !/^--(baseline|preview|playback)=/.test(a));
+const cases = args.filter(
+  (a) => !/^--(baseline|preview|playback|surfaces|packets)=/.test(a)
+);
 if (!cases.length) cases.push("play", "drag60", "seek");
 if (cases.includes("shots") && cases.length !== 1)
   throw Error("Run screenshots separately from timed tests");
@@ -87,11 +103,23 @@ try {
     .digest("hex");
   if (playback && playbackSha !== sha(playback))
     throw Error("Served a different playback module");
+  const surfacesSha = createHash("sha256")
+    .update(
+      await (await fetch(site.url + "/__film/hevc-preview-surfaces.mjs")).text()
+    )
+    .digest("hex");
+  if (surfaces && surfacesSha !== sha(surfaces))
+    throw Error("Served a different surface policy");
   browser = await launch();
   const results = {
     timelineSha,
     previewSha,
     playbackSha,
+    surfacesSha,
+    packetsSha: sha(
+      packetsModule ||
+        new URL("../lib/hevc-preview-packets.mjs", import.meta.url)
+    ),
     browser: browser.version(),
     baseline: !!baseline,
   };
@@ -272,9 +300,10 @@ async function exercise({ kind, tracks, duration }) {
     (v !== c.el ||
       (Number.isFinite(c.presented) && Math.abs(c.presented * 1e6 - pts) <= 2));
   function verify(t, stats) {
-    const sample = dragging
-      ? { expectedPtsUs: [], actualPtsUs: [], exact: true }
-      : null;
+    const sample =
+      dragging || kind === "interrupt"
+        ? { expectedPtsUs: [], actualPtsUs: [], exact: true }
+        : null;
     for (const [i, c] of clips.entries()) {
       const v = surface(c);
       if (v !== c.el) alternate++;
@@ -335,6 +364,7 @@ async function exercise({ kind, tracks, duration }) {
     clocked = [];
   let observing = true,
     invalidSurface = 0;
+  const issues = { callbackSkew: 0, unknownPts: 0, format: 0, unreadable: 0 };
   const sourceTimes = tracks.map((track) => new Set(track.pts));
   function observe(c, i) {
     const video = surface(c);
@@ -359,17 +389,20 @@ async function exercise({ kind, tracks, duration }) {
         f = new VideoFrame(video);
         const { transfer, primaries, matrix, fullRange } = f.colorSpace;
         const pts = Math.round(meta.mediaTime * 1e6);
-        if (
-          Math.abs(f.timestamp - pts) > 2 ||
-          !sourceTimes[i].has(f.timestamp) ||
+        const callbackSkew = Math.abs(f.timestamp - pts) > 2;
+        const unknownPts = !sourceTimes[i].has(f.timestamp);
+        const format =
           transfer !== "hlg" ||
           primaries !== "bt2020" ||
           matrix !== "bt2020-ncl" ||
           fullRange !== false ||
           f.rotation !== 90 ||
           f.codedWidth !== 3840 ||
-          f.codedHeight !== 2160
-        ) {
+          f.codedHeight !== 2160;
+        if (callbackSkew || unknownPts || format) {
+          if (callbackSkew) issues.callbackSkew++;
+          if (unknownPts) issues.unknownPts++;
+          if (format) issues.format++;
           latest[i] = null;
           invalidSurface++;
           return;
@@ -383,6 +416,7 @@ async function exercise({ kind, tracks, duration }) {
           clocked.push(now());
         }
       } catch {
+        issues.unreadable++;
         latest[i] = null;
         invalidSurface++;
       } finally {
@@ -625,7 +659,7 @@ async function exercise({ kind, tracks, duration }) {
         ? await watch(t, { now: t, rate: 1 })
         : await watch(t, null, {
             scrub: true,
-            moving: dragging || kind === "shots",
+            moving: dragging || kind === "step" || kind === "shots",
           });
     const finish = now();
     draws++;
@@ -766,6 +800,7 @@ async function exercise({ kind, tracks, duration }) {
         fps: fps(common.length),
         distinct: new Set(common).size,
         invalidSurface,
+        issues,
         intervals: q(clocked.slice(1).map((t, i) => t - clocked[i])),
         pts: common,
       },
@@ -777,6 +812,56 @@ async function exercise({ kind, tracks, duration }) {
       distinctIntervals: q(distinctIntervals),
       release: { target, ms: +releaseMs.toFixed(2), ...sample },
     };
+  } else if (kind === "interrupt") {
+    // Commit a different time while the previous moving request is still
+    // reading, decoding or awaiting presentation. Do not drain it first.
+    const rows = [];
+    await settle(0.61);
+    for (let i = 0; i < 24; i++) {
+      const from = ((((i * 7) % 19) + 0.5) * duration) / 20;
+      const nextIndex = (i * 11 + 3) % 20;
+      const to =
+        (((nextIndex === (i * 7) % 19 ? (nextIndex + 1) % 20 : nextIndex) +
+          0.5) *
+          duration) /
+        20;
+      if (from === to) throw Error("Expected distinct release");
+      const delay = [1, 9, 26, 52][i % 4];
+      const began = now();
+      const old = watch(from, null, { scrub: true, moving: true });
+      await new Promise((done) => setTimeout(done, delay));
+      const at = now();
+      const busy = editor.seekingNative();
+      const sample = await settle(to);
+      const ms = now() - at;
+      const superseded = (await old) === false;
+      if (!sample?.exact || clips.some((c) => surface(c) === c.el))
+        throw Error("Missed precise release");
+      rows.push({
+        delay,
+        actualDelay: +(at - began).toFixed(1),
+        busy,
+        superseded,
+        ms: +ms.toFixed(1),
+      });
+    }
+    return {
+      rows,
+      rendered,
+      releaseMs: q(rows.map((r) => r.ms)),
+      final,
+      failures,
+      previewStats: editor.previewStats(),
+    };
+  } else if (kind === "step") {
+    // No coalescing. Demand each successive camera frame in both directions.
+    // Even a picture the decoder needed for another target must be verified.
+    for (let i = 0; i < 64; i++) {
+      const t = (i < 32 ? i + 2 : 64 - i) / 30;
+      submitted++;
+      await draw(t, now());
+    }
+    await settle(1 / 30);
   } else if (kind === "seek") {
     for (let i = 0; i < 20; i++) {
       const t = ((((i * 11 + 3) % 20) + 0.5) * duration) / 20;
@@ -785,8 +870,23 @@ async function exercise({ kind, tracks, duration }) {
       await settle(t);
     }
   } else if (kind === "shots") {
-    for (const [i, t] of [1.42, 3.73, 0.39].entries()) {
+    const promotedShots = [];
+    dragMetrics = { promotedShots };
+    for (const [i, t] of [1.42, 3.73, 0.39, 14 / 30, 20 / 30].entries()) {
+      // Approach adjacent goals from both directions. These are first
+      // decoded as non-target HEVC reference pictures in this fixture.
+      if (i === 3) {
+        await draw(8 / 30, now());
+        await draw(13 / 30, now());
+      }
+      if (i === 4) {
+        await draw(27 / 30, now());
+        await draw(24 / 30, now());
+        await draw(21 / 30, now());
+      }
+      const before = editor.previewStats?.().promoted;
       await draw(t, now());
+      if (editor.previewStats?.().promoted > before) promotedShots.push(i);
       await next();
       await next();
       await window.saveShot("scrub-" + i);

@@ -225,8 +225,8 @@
       try {
         // A multi-camera decode can exceed the cold-page scrub timeout.
         // Let one batch present and keep just the latest pending pointer.
-        // A commit still interrupts through yieldScrubDraw immediately.
-        const wait = behind ? BEHIND_WAIT_MS : seek?.scrub && watch && !editor()?.seekingNative?.() ? SCRUB_DRAW_MS : FRAME_WAIT_MS;
+        const native = !behind && seek?.scrub && watch && editor()?.seekingNative?.();
+        const wait = behind ? BEHIND_WAIT_MS : seek?.scrub && watch && !native ? SCRUB_DRAW_MS : FRAME_WAIT_MS;
         const waiting = [
           drawingFrame.then((ready) => (ready === 'partial' ? partialFrame : ready !== false)),
           /* behind the picture, the page may be out of sight: its wait is of the page drawn (whileDrawn) */
@@ -235,12 +235,21 @@
             else timer = setTimeout(() => done(pendingFrame), wait);
           }),
         ];
-        if (watch && seek && !behind) {
-          cacheTimer = setTimeout(() => { tryCachedSeek(seek); }, SCRUB_DRAW_MS);
-          /* a drag's frame is let finish when the drag moves on (given up for each next moment, none would ever be
-             drawn), but not when the position is chosen: that seek is drawn at once */
-          if (!seek.scrub) waiting.push(new Promise((done) => { yieldLiveDraw = () => done(supersededFrame); }));
-          else waiting.push(new Promise((done) => { yieldScrubDraw = () => done(supersededFrame); }));
+        if (watch && !behind) {
+          // A background redraw has no seek of its own. Let the next input preempt it too.
+          if (seek) cacheTimer = setTimeout(() => { tryCachedSeek(seek); }, SCRUB_DRAW_MS);
+          /* Keep one drag frame in flight as the pointer moves. A release normally preempts it. Starting another
+             watch at the very same time invalidates the pending native pictures, then waits for their decoders
+             before decoding them again. Let that batch finish under the existing deadline. The release stays
+             in next and still runs a full watch, including any pages the drag left out. */
+          if (!seek?.scrub) waiting.push(new Promise((done) => { yieldLiveDraw = () => done(supersededFrame); }));
+          else waiting.push(new Promise((done) => {
+            yieldScrubDraw = (commit) => {
+              if (native && commit.t === t && !commit.behind && !commit.publish &&
+                  applied === seek.drew && editor()?.seekingNative?.()) return;
+              done(supersededFrame);
+            };
+          }));
         }
         completed = await Promise.race(waiting);
         if (completed !== true && completed !== partialFrame && seek?.publish) throw new Error('The new film did not draw its first frame in time.');
@@ -300,10 +309,9 @@
     const seek = currentSeek = next = { ...message, seekSeq: message.seq };
     asked = seek.t;
     yieldLiveDraw?.();
-    if (!seek.scrub) yieldScrubDraw?.();
+    if (!seek.scrub) yieldScrubDraw?.(seek);
     if (!seek.scrub || !up) { prepareSeek(seek); return; }
-    // Only overlap an in-flight scrub. A committed seek still interrupts
-    // immediately, and a pending playback frame cannot be disturbed.
+    // Only overlap an in-flight scrub. A pending playback frame cannot be disturbed.
     if (yieldScrubDraw) editor()?.prepareScrub?.(seek.t);
     if (editor()?.canScrub?.(seek.t) === false) {
       /* a render of this stretch has the whole picture: shown while the pages are not open */

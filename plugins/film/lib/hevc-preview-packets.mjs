@@ -82,7 +82,7 @@ async function gather(file, table, from, to, len, signal) {
   try {
     if (!same(await fd.stat())) return null;
     signal?.throwIfAborted();
-    // Write each sample directly into its disjoint part of a single output.
+    // Write adjacent samples directly into their part of a single output.
     // A partial read or cancellation discards the whole buffer. Settle all
     // submitted reads before closing the handle or releasing the slot.
     const out = Buffer.allocUnsafeSlow(len);
@@ -92,18 +92,26 @@ async function gather(file, table, from, to, len, signal) {
     const worker = async () => {
       while (cursor < to && !failed && !signal?.aborted) {
         const j = table.steps[cursor++],
-          size = table.sizes[j],
+          offset = table.offsets[j],
           dest = written;
+        // Claim only consecutive bytes of this validated dependency list.
+        // Never read through an omitted sample, padding or interleaved audio.
+        let size = table.sizes[j];
+        while (cursor < to && table.offsets[table.steps[cursor]] === offset + size) {
+          size += table.sizes[table.steps[cursor++]];
+        }
         written += size;
         try {
-          const { bytesRead } = await fd.read(out, dest, size, table.offsets[j]);
+          const { bytesRead } = await fd.read(out, dest, size, offset);
           if (bytesRead !== size) failed = true;
         } catch {
           failed = true;
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(to - from, MAX_READS) }, worker));
+    const reads = [];
+    while (cursor < to && reads.length < MAX_READS) reads.push(worker());
+    await Promise.all(reads);
     signal?.throwIfAborted();
     if (failed || written !== len) return null;
     // A replaced file can leave the open descriptor pointing to the old inode.

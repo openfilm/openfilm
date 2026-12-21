@@ -4,6 +4,7 @@
 // rendered proxies, GOP cache or canvas color conversion.
 import {
   commonSamples,
+  feedPackets,
   playback,
   playbackPlan,
   seekScheduler,
@@ -22,9 +23,10 @@ const {
   captureReference,
   clearReference,
   noteIndex,
-  previewStats,
+  previewStats: surfaceStats,
 } = surfacePool({ packetFor, validPicture, present });
-export { previewStats };
+const transferStats = { direct: 0, assembled: 0, verified: 0, preemptions: 0 };
+export const previewStats = () => ({ ...surfaceStats(), ...transferStats });
 const MAX_LANES = 6;
 const MAX_SPAN = 12 * 1024 * 1024;
 let style;
@@ -220,9 +222,9 @@ export function resumePlayer(c, want) {
 }
 
 function openDecoder(lane) {
-  if (lane.decoder) return;
+  if (lane.decoder?.state === "configured") return;
   const { index } = lane;
-  const decoder = (lane.decoder = new VideoDecoder({
+  const decoder = (lane.decoder ??= new VideoDecoder({
     output(frame) {
       if (lane.decoder === decoder && lane.playing)
         return lane.playing.output(frame);
@@ -347,11 +349,52 @@ async function decode(lane, time, signal, park, current, moving, submit) {
       (lane.parked || src === lane.c.el.currentSrc || src === lane.c.el.src)
   );
   const p = index.packets[i];
-  if (lane.visible && lane.shown === p.pts) return;
+  if (lane.visible && lane.shown === p.pts) {
+    // A superseded flush may have been reset even though the next cut
+    // wants the still on screen. Keep that lane ready to resume playback.
+    if (lane.decoder?.state === "unconfigured") openDecoder(lane);
+    return;
+  }
   const list = references(index, i);
   const first = index.packets[list[0]],
     end = p.offset + p.size;
   check(first.key && list.length <= 120 && end > first.offset);
+  // A previous batch may already have decoded exactly this dependency.
+  // Revalidate against the live source before using it. The host still
+  // checks the entire dependency budget and rereads the target bytes.
+  if (lane.pending) {
+    check(
+      moving &&
+        lane.visible &&
+        lane.parked &&
+        p.seek &&
+        validPicture(lane.pending, index, p.pts)
+    );
+    const { r, expected } = await request(
+      lane,
+      signal,
+      i,
+      [i],
+      p,
+      end,
+      list.length - 1
+    );
+    const reader = r.body.getReader();
+    let length = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        check(length <= expected && !signal.aborted);
+      }
+      check(length === expected && !signal.aborted && !lane.signal.aborted);
+      transferStats.verified += length;
+    } finally {
+      reader.releaseLock();
+    }
+    return;
+  }
   openTrack(lane);
   // Start the transfer immediately, but never allocate the second 4K
   // reference pool until the original picture has reached the stream.
@@ -376,17 +419,22 @@ async function decode(lane, time, signal, park, current, moving, submit) {
       return;
     }
     openDecoder(lane);
-    await feedSeek(
-      lane,
-      p,
-      tail,
-      start,
-      response,
-      chunks,
-      held,
-      moving,
-      signal
-    );
+    lane.feeding = signal;
+    try {
+      await feedSeek(
+        lane,
+        p,
+        tail,
+        start,
+        response,
+        chunks,
+        held,
+        moving,
+        signal
+      );
+    } finally {
+      if (lane.feeding === signal) lane.feeding = null;
+    }
   });
   await lane.loaded;
   if (
@@ -411,39 +459,37 @@ async function feedSeek(
   signal
 ) {
   const { index, decoder } = lane;
-  const reader = r.body.getReader();
-  const bytes = new Uint8Array(expected);
-  let filled = 0,
-    pos = 0;
   lane.wanted = p.pts;
   for (const chunk of chunks) decoder.decode(chunk);
-  // Feed complete samples while the rest of the six responses are still
-  // arriving. Do not present anything until every byte and frame checks out.
-  for (const j of tail) {
-    const packet = index.packets[j],
-      at = packed ? pos : packet.offset - start.offset;
-    pos += packet.size;
-    check(at >= 0 && at + packet.size <= expected);
-    while (filled < at + packet.size) {
-      const { value, done } = await reader.read();
-      check(!done && !signal.aborted && lane.decoder === decoder);
-      bytes.set(value, filled);
-      filled += value.length;
+  // Only complete samples enter the decoder. The group still waits for
+  // exact lengths, flush and valid pictures from every source.
+  await feedPackets(
+    r.body.getReader(),
+    { expected, packed },
+    index.packets,
+    tail,
+    start.offset,
+    signal,
+    (packet, data, owned) => {
+      check(lane.decoder === decoder && !signal.aborted);
+      if (owned) transferStats.assembled += data.byteLength;
+      else transferStats.direct += data.byteLength;
+      const chunk = new EncodedVideoChunk({
+        type: packet.key ? "key" : "delta",
+        timestamp: packet.pts,
+        data,
+        ...(owned ? { transfer: [data.buffer] } : {}),
+      });
+      decoder.decode(chunk);
+      if (
+        moving &&
+        chunks.length < START_COUNT &&
+        (held += chunk.byteLength) <= START_BYTES
+      )
+        chunks.push(chunk);
     }
-    const chunk = new EncodedVideoChunk({
-      type: packet.key ? "key" : "delta",
-      timestamp: packet.pts,
-      data: bytes.subarray(at, at + packet.size),
-    });
-    decoder.decode(chunk);
-    if (
-      moving &&
-      chunks.length < START_COUNT &&
-      (held += chunk.byteLength) <= START_BYTES
-    )
-      chunks.push(chunk);
-  }
-  check(filled === expected && (await reader.read()).done);
+  );
+  check(lane.decoder === decoder);
   await decoder.flush();
   check(
     !signal.aborted &&
@@ -695,7 +741,7 @@ function cuePlayer(lane, want) {
 // Only one set of reference pools may be in flight. A user can commit a
 // point while a drag is decoding. Drain the in-flight work, skip stale
 // presentation and use the same six decoders for only the newest request.
-let flight;
+let flight, preempt;
 export async function seekPreviews(
   targets,
   current,
@@ -704,6 +750,7 @@ export async function seekPreviews(
   share = false
 ) {
   while (flight) {
+    if (!moving) preempt?.(targets);
     await flight;
     if (!current()) return null;
   }
@@ -735,7 +782,12 @@ async function runBatch(targets, current, nudge, moving, share) {
   if (!batch.length) return null;
   const stop = new AbortController();
   busy.add(stop);
-  const submit = seekScheduler(stop.signal);
+  // A newer commit may invalidate a moving seek while a read/flush is
+  // pending. Cancel only that work. The track and presentation deadline
+  // remain live until any optional write has drained.
+  const work = new AbortController();
+  const { signal } = work;
+  const submit = seekScheduler(signal);
   const deadline = setTimeout(() => stop.abort(), 1200);
   const valid = () =>
     !stop.signal.aborted &&
@@ -743,7 +795,10 @@ async function runBatch(targets, current, nudge, moving, share) {
   const cancelled = new Promise((_, reject) =>
     stop.signal.addEventListener(
       "abort",
-      () => reject(new Error("Seek cancelled")),
+      () => {
+        work.abort();
+        reject(new Error("Seek cancelled"));
+      },
       { once: true }
     )
   );
@@ -768,26 +823,54 @@ async function runBatch(targets, current, nudge, moving, share) {
       moving && batch.length === targets.size && share,
       () => valid() && current()
     );
+    if (moving && batch.every(([l]) => l.visible && l.parked)) {
+      preempt = (next) => {
+        if (
+          current() ||
+          !valid() ||
+          signal.aborted ||
+          batch.some(([lane]) => !next.has(lane.c))
+        )
+          return;
+        transferStats.preemptions++;
+        work.abort();
+        motion.close();
+        for (const [lane] of batch) {
+          // The new seek always starts from a verified random-access
+          // point. Reset drops pending output without destroying the track.
+          if (lane.feeding === signal && lane.decoder?.state === "configured")
+            lane.decoder.reset();
+        }
+      };
+    }
     await Promise.race([
       cancelled,
       Promise.all(
-        batch.map(([lane, t]) =>
-          decode(
-            lane,
-            Math.round((t + nudge) * 1e6),
-            stop.signal,
-            batch.length >= 3,
-            current,
-            moving,
-            submit
-          )
-        )
+        batch.map(async ([lane, t]) => {
+          try {
+            await decode(
+              lane,
+              Math.round((t + nudge) * 1e6),
+              signal,
+              batch.length >= 3,
+              current,
+              moving,
+              submit
+            );
+          } catch (error) {
+            // A reset rejects flush. Drain every cancelled read before
+            // another operation can claim this decoder or its pending frame.
+            if (stop.signal.aborted || !signal.aborted || lane.failed)
+              throw error;
+          }
+        })
       ),
     ]);
+    preempt = null;
     motion.close();
     if (motion.done) await Promise.race([cancelled, motion.done]);
     check(valid());
-    if (!current()) {
+    if (signal.aborted || !current()) {
       for (const [lane] of batch) {
         clearReference(lane);
         lane.pending?.close();
@@ -820,6 +903,7 @@ async function runBatch(targets, current, nudge, moving, share) {
     for (const [lane] of batch) if (lane.busy === stop) release(lane);
     return null;
   } finally {
+    preempt = null;
     motion?.close();
     clearTimeout(deadline);
     busy.delete(stop);

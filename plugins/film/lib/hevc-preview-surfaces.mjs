@@ -1,7 +1,7 @@
 // During a drag a reference picture can be the next picture the pointer
 // crosses. Transfer ownership directly from the decoder to the video track.
 // A reference can only be used on the immediately following moving request,
-// never as its exact result. No speculative decode, readback or pixel copies.
+// subject to a fresh target read on exact hits. No speculative decode or readback.
 const LIMIT = 2;
 const HORIZON_US = 300000;
 
@@ -44,18 +44,42 @@ function planMotion(batch, nudge, packetFor, allow) {
   const times = rows.map(
     ({ index, i }) => index.shared?.[i]?.map((k) => index.packets[k].pts) ?? []
   );
+  // Use a spare slot for a possible reversal. Prefer the closest pictures
+  // ahead, then behind. A change of direction still has to pass the strict
+  // open-interval test above before anything can be displayed.
+  const distance = (pts) => inOrder(pts, goal.pts);
   const possible = times[0].filter(
     (pts) =>
-      inOrder(pts, goal.pts) > 0 &&
+      pts !== goal.pts &&
+      Math.abs(distance(pts)) <= horizon &&
       allow(pts) &&
-      inOrder(pts, goal.pts) <= horizon &&
       times.every((t) => t.includes(pts))
   );
-  return { use, keep: possible.sort(inOrder).slice(0, LIMIT) };
+  const priority = (pts) =>
+    distance(pts) > 0 ? distance(pts) : horizon - distance(pts);
+  const exact =
+    allow(goal.pts) &&
+    rows.every(({ lane }) => !lane.pending && lane.bank?.has(goal.pts))
+      ? goal.pts
+      : null;
+  // With no decode to hide, an optional write could race target presentation.
+  if (exact != null) return { use: [], exact, keep: [] };
+  return {
+    use,
+    exact,
+    keep: possible.sort((a, b) => priority(a) - priority(b)).slice(0, LIMIT),
+  };
 }
 
 export function surfacePool({ packetFor, validPicture, present }) {
-  const stats = { held: 0, highWater: 0, shared: 0, skipped: 0, engines: {} };
+  const stats = {
+    held: 0,
+    highWater: 0,
+    promoted: 0,
+    shared: 0,
+    skipped: 0,
+    engines: {},
+  };
   function previewStats() {
     return { ...stats, engines: { ...stats.engines } };
   }
@@ -94,6 +118,7 @@ export function surfacePool({ packetFor, validPicture, present }) {
   function beginMotion(batch, nudge, allow, valid) {
     const plan =
       allow &&
+      valid() &&
       batch.length >= 3 &&
       batch.every(([l]) => l.index && !l.playing && !l.resuming)
         ? planMotion(batch, nudge, packetFor, allow)
@@ -107,6 +132,14 @@ export function surfacePool({ packetFor, validPicture, present }) {
           return [l, frame];
         })
       );
+    }
+    if (plan?.exact != null) {
+      for (const [lane] of batch) {
+        lane.pending = lane.bank.get(plan.exact);
+        lane.bank.delete(plan.exact);
+        take(lane);
+      }
+      stats.promoted++;
     }
     for (const [lane] of batch) {
       if (lane.bank) stats.skipped += lane.bank.size;

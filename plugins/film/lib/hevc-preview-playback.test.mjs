@@ -3,10 +3,99 @@ import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import {
   commonSamples,
+  feedPackets,
   seekScheduler,
   playback,
   playbackPlan,
 } from "./hevc-preview-playback.mjs";
+
+const samples = [
+  { offset: 20, size: 2 },
+  { offset: 28, size: 4 },
+  { offset: 32, size: 1 },
+];
+function source(parts) {
+  return new ReadableStream({
+    start(ctrl) {
+      for (const part of parts) ctrl.enqueue(Uint8Array.from(part));
+      ctrl.close();
+    },
+  });
+}
+
+test("packed and sparse responses yield the same samples across every chunk boundary", async () => {
+  for (const packed of [false, true]) {
+    const content = [
+      1,
+      2,
+      ...(packed ? [] : [0, 0, 0, 0, 0, 0]),
+      3,
+      4,
+      5,
+      6,
+      7,
+    ];
+    for (let width = 1; width <= content.length; width++) {
+      const parts = [];
+      for (let pos = 0; pos < content.length; pos += width)
+        parts.push(content.slice(pos, pos + width));
+      const body = source(parts),
+        sent = [];
+      await feedPackets(
+        body.getReader(),
+        { packed, expected: content.length },
+        samples,
+        [0, 1, 2],
+        20,
+        new AbortController().signal,
+        (packet, data, owned) => {
+          assert.equal(samples[sent.length], packet);
+          if (width === content.length) assert.ok(!owned);
+          if (width === 1 && packet.size > 1) assert.ok(owned);
+          sent.push([...data]);
+          if (owned) structuredClone(data.buffer, { transfer: [data.buffer] });
+        }
+      );
+      assert.deepEqual(sent, [[1, 2], [3, 4, 5, 6], [7]]);
+      assert.equal(body.locked, false);
+    }
+  }
+});
+
+test("reject incomplete, excess and cancelled responses without retaining the stream", async () => {
+  for (const parts of [[[1]], [[1, 2, 3]], [[1, 2], [3]], [[]]]) {
+    const body = source(parts);
+    await assert.rejects(
+      feedPackets(
+        body.getReader(),
+        { packed: true, expected: 2 },
+        samples,
+        [0],
+        20,
+        new AbortController().signal,
+        () => {}
+      ),
+      /Invalid HEVC/
+    );
+    assert.equal(body.locked, false);
+  }
+  const body = source([[1], [2]]);
+  const stop = new AbortController();
+  const sent = [];
+  const reading = feedPackets(
+    body.getReader(),
+    { packed: true, expected: 2 },
+    samples,
+    [0],
+    20,
+    stop.signal,
+    (p) => sent.push(p)
+  );
+  stop.abort();
+  await assert.rejects(reading, { name: "AbortError" });
+  assert.deepEqual(sent, []);
+  assert.equal(body.locked, false);
+});
 
 test("continuation uses display time for the cut and decode order for references", () => {
   // The picture at 30 depends on both the old key and the next CRA.

@@ -25,6 +25,72 @@ export function seekScheduler(signal) {
   };
 }
 
+// Keep at most one network chunk and one incomplete sample. A contiguous
+// sample can go straight to EncodedVideoChunk. A split sample gets a private
+// buffer suitable for transfer. Range responses may contain bytes to skip.
+export async function feedPackets(
+  reader,
+  { expected, packed },
+  packets,
+  tail,
+  offset,
+  signal,
+  emit
+) {
+  let block,
+    received = 0,
+    end = 0;
+  try {
+    for (const id of tail) {
+      const packet = packets[id];
+      const at = packed ? end : packet.offset - offset;
+      if (at < end || !(packet.size > 0) || at + packet.size > expected)
+        throw Error("Invalid HEVC sample");
+      end = at + packet.size;
+      let pos = at,
+        data;
+      while (pos < end) {
+        if (pos >= received) {
+          const { value, done } = await reader.read();
+          signal.throwIfAborted();
+          if (
+            done ||
+            !value.byteLength ||
+            received + value.byteLength > expected
+          )
+            throw Error("Invalid HEVC response");
+          block = value;
+          received += value.byteLength;
+          if (pos >= received) continue;
+        }
+        const start = block.byteLength - (received - pos);
+        const n = Math.min(received, end) - pos;
+        const part = block.subarray(start, start + n);
+        if (n === packet.size) {
+          emit(packet, part, false);
+        } else {
+          data ??= new Uint8Array(packet.size);
+          data.set(part, pos - at);
+          if (pos + n === end) emit(packet, data, true);
+        }
+        pos += n;
+      }
+    }
+    if (
+      end !== expected ||
+      received !== expected ||
+      !(await reader.read()).done
+    )
+      throw Error("Invalid HEVC length");
+    signal.throwIfAborted();
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export function commonSamples(ids, list) {
   let n = 0;
   // The last packet must come from a fresh, revision-checked response.

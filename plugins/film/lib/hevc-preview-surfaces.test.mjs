@@ -102,7 +102,7 @@ for (const backwards of [false, true]) {
   );
 }
 
-test("missing cameras, non-HLG surfaces, duplicate PTS and the exact goal are excluded", (t) => {
+test("missing cameras, non-HLG surfaces and duplicate PTS cannot supply an exact goal", (t) => {
   const { move, output, lanes, pool } = scene(t);
   const first = move(4);
   for (const l of lanes) {
@@ -113,7 +113,66 @@ test("missing cameras, non-HLG surfaces, duplicate PTS and the exact goal are ex
     l.shown = 200000;
   }
   first.close();
-  assert.equal(move(6).done, null);
+  const next = move(5);
+  assert.equal(next.done, null);
+  next.close();
+  assert.ok(lanes.every((l) => !l.pending));
+  assert.equal(pool.previewStats().promoted, 0);
+  assert.equal(pool.previewStats().held, 0);
+});
+
+for (const backwards of [false, true]) {
+  test(
+    "only the full group can transfer a target to the exact read, backwards=" +
+      backwards,
+    async (t) => {
+      const { lanes, move, prepare, pool, sent } = scene(t);
+      prepare(backwards);
+      const goal = backwards ? 2 : 6;
+      const m = move(goal);
+      await m.done;
+      m.close();
+      assert.deepEqual(sent, []);
+      assert.equal(pool.previewStats().promoted, 1);
+      assert.equal(pool.previewStats().held, 0);
+      for (const lane of lanes) {
+        assert.equal(lane.pending.timestamp, goal * 50000);
+        assert.equal(lane.pending.closed, 0);
+        lane.pending.close();
+        lane.pending = null;
+        assert.ok(!lane.bank);
+      }
+      const again = move(goal);
+      again.close();
+      assert.equal(pool.previewStats().promoted, 1);
+    }
+  );
+}
+
+test("a spare reference can serve a reversal only when the next pointer crosses it", async (t) => {
+  const { lanes, move, output, sent, pool } = scene(t);
+  for (const l of lanes) l.index.shared[4] = [2, 3, 5];
+  const first = move(4);
+  for (const l of lanes) {
+    assert.equal(output(l, 2), false);
+    assert.equal(output(l, 3), true);
+    assert.equal(output(l, 5), true);
+    l.shown = 200000;
+  }
+  first.close();
+  const m = move(1);
+  await m.done;
+  m.close();
+  assert.deepEqual(sent, Array(6).fill(150000));
+  assert.equal(pool.previewStats().held, 0);
+});
+
+test("a stale move cannot claim even a matching group", (t) => {
+  const { move, prepare, lanes, pool } = scene(t);
+  prepare();
+  const stale = move(5, yes, () => false);
+  stale.close();
+  assert.ok(lanes.every((l) => !l.pending));
   assert.equal(pool.previewStats().held, 0);
 });
 
