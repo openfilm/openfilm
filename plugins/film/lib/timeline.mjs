@@ -1004,12 +1004,25 @@ function playClip(c, t, play) {
   const pace = v.paused ? speed * play.rate : Math.max(v.playbackRate, speed * play.rate);
   const edge = c.span.lastSeek ?? to;
   const atTrim = (to < c.native || c.span.lastSeek != null) && Math.max(v.currentTime, want) + CUT_GUARD * pace >= edge;
-  if (atTrim && !c.row.reverse && finishRolling(c,edge,want,pace)) return;
+  // Compare consecutive film times. The playback clock trails the requested
+  // picture, and even a one-frame jump back can be the start of a loop.
+  const forward = !c.row.reverse && c.lastPlayT != null && t >= c.lastPlayT;
+  c.lastPlayT = t;
+  if (atTrim && forward && finishRolling(c, edge, want, pace)) return;
   disarmTrim(c);
   if (c.row.reverse || atTrim) {
-    if (!v.paused) v.pause();
+    const rolling = !v.paused;
+    if (rolling) v.pause();
     c.steer = c.off = 0;
-    const frame = cutFrame(c, t);
+    let frame = cutFrame(c, t);
+    if (forward) {
+      // Sample the rolling picture only at handoff. Hold it until the film
+      // catches up, without reusing a late frame callback after a loop.
+      const shown = rolling ? Math.max(c.presented ?? -Infinity, heldAt(v) ?? -Infinity) : c.lastWant;
+      if (shown != null && frame < shown && shown - frame <= ROLL_STEER) {
+        frame = Math.max(frame, Math.min(shown, edge - SEEK_IN - SAME_TIME));
+      }
+    }
     c.lastWant = frame;
     if (!v.seeking && !landed(v, frame) && previewPacket(c, frame) == null) v.currentTime = frame;
   } else if (c.held) step(c, want);
@@ -1201,6 +1214,7 @@ function stopRolling() {
   for (const c of videoClips) {
     if (!c.awake) continue;
     disarmTrim(c);
+    c.lastPlayT = undefined;
     if (!c.el.paused) c.el.pause();
     c.steer = 0; c.off = 0;
   }
@@ -1636,7 +1650,7 @@ function rest(c) {
   if (!v.paused) v.pause();
   v.preload = 'none';
   if (v.hasAttribute('src')) { v.removeAttribute('src'); v.load(); }
-  c.lastWant = c.cued = c.presented = undefined;
+  c.lastPlayT = c.lastWant = c.cued = c.presented = undefined;
   c.held = false;
 }
 
@@ -3037,6 +3051,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   if (on && !live && c.gradePending) await c.gradePending;
   if (!on) {
     disarmTrim(c);
+    c.lastPlayT = undefined;
     hideVideoEffects(c);
     hideFill(c);
     if (c.kind !== 'video') return;
