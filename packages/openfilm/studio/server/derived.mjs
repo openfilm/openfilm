@@ -573,7 +573,7 @@ const RATE = 24000;
 
 /** Version the on-disk format together with the ahead queue and mixes. */
 const waveName = (/** @type {string} */ key, index = 0, /** @type {number | null} */ chunk = null) =>
-  `v3-${key}${index ? `.a${index}` : ''}${chunk == null ? '' : `.chunk${chunk}`}.json`;
+  `v4-${key}${index ? `.a${index}` : ''}${chunk == null ? '' : `.chunk${chunk}`}.json`;
 
 /**
  * A sound's waveform (or a video's sound). `stream`: which of the file's sounds, from 1 (film.html's #track=).
@@ -601,7 +601,10 @@ export async function waveform(root, rel, stream = 1, { soon = false, chunk = nu
       const start = (chunk ?? 0) * WAVE_CHUNK_SECONDS;
       const seek = start ? ['-ss', String(start - 1)] : [];
       const trim = chunk == null ? [] : ['-ss', start ? '1' : '0', '-t', String(WAVE_CHUNK_SECONDS)];
-      const wave = await streamedPeaks(['-v', 'error', '-nostdin', ...seek, '-i', abs, ...trim, '-map', `0:a:${index}`, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
+      // Match playback's source clock, including silence before a delayed audio track.
+      // With input seeking FFmpeg already rebases timestamps to the start of the lead-in.
+      const align = audioDirection({ from: 0, to: null, reverse: false });
+      const wave = await streamedPeaks(['-v', 'error', '-nostdin', ...seek, '-i', abs, ...trim, '-map', `0:a:${index}`, '-vn', '-af', align, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
         soon ? SOON_SLOTS : SLOTS, soon, chunk == null ? PEAKS_PER_SECOND : DETAIL_PEAKS_PER_SECOND);
       return Buffer.from(JSON.stringify(chunk == null ? { ...wave, chunkSeconds: WAVE_CHUNK_SECONDS } : wave));
     }).finally(() => makingWaves.delete(id));

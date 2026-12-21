@@ -237,6 +237,22 @@ test('waveform: detailed chunks seek in source time and keep adjacent clicks sep
   }
 });
 
+test('waveform: delayed sound stays on the video clock across the first detail boundary', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  const rel = 'assets/delayed.mov';
+  const samples = new Int16Array(16 * 24000);
+  for (const ms of [2200, 14800, 15250]) samples[ms * 24] = 24000;
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x64:r=10:d=17',
+    '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', '-', '-af', 'asetpts=PTS+0.5/TB',
+    '-c:v', 'libx264', '-c:a', 'pcm_s16le', join(root, rel)], { input: Buffer.from(samples.buffer) });
+  const [overview, first, second] = await Promise.all([null, 0, 1].map((chunk) => waveform(root, rel, 1, { chunk })));
+  const clicks = (wave) => wave.peaks.flatMap((p, i) => p > 0.1 ? [i * wave.peakMs] : []);
+  assert.deepEqual(clicks(overview), [2700, 15300, 15750]);
+  assert.equal(overview.duration, 16.5);
+  assert.equal(first.duration, 15);
+  assert.deepEqual(clicks(first), [2700]);
+  assert.deepEqual(clicks(second), [300, 750]);
+});
+
 test('waveform: a click just after a compressed chunk boundary survives seeking', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
   const samples = new Int16Array(16 * 48000);
   samples[15001 * 48 + 12] = 30000;
