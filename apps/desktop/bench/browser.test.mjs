@@ -159,6 +159,29 @@ try {
   assert.deepEqual(cookies, { browser: 1, studio: 0 });
   check('what a site keeps is in the browser\'s own session, not Studio\'s');
 
+  /* A second listener can attach and detach without losing the workbench's feed. */
+  await studio.evaluate(() => {
+    const native = globalThis.openfilmNative.browser;
+    globalThis.browserUpdates = [];
+    globalThis.stopChanges = native.onUpdates((update) => globalThis.browserUpdates.push(update));
+  });
+  await until('initial snapshot', async () => studio.evaluate(() => globalThis.browserUpdates.some((s) => s.tabs?.length && !s.partial)));
+  await web.evaluate(() => { document.title = 'Updated'; });
+  await until('title patch', async () => studio.evaluate(() => globalThis.browserUpdates.some((s) => s.partial && !s.bookmarks && s.tabs?.[0]?.title === 'Updated')));
+  await studio.evaluate(() => {
+    globalThis.stopChanges();
+    globalThis.stopFull = globalThis.openfilmNative.browser.onState((s) => { globalThis.fullSnapshot = s; });
+  });
+  await web.evaluate(() => { document.title = 'Legacy'; });
+  await until('complete state for legacy listeners', async () => studio.evaluate(() => {
+    const s = globalThis.fullSnapshot;
+    return s?.tabs?.[0]?.title === 'Legacy' && Array.isArray(s.bookmarks) && !s.partial;
+  }));
+  await studio.evaluate(() => globalThis.stopFull());
+  await web.evaluate(() => { document.title = 'Resumed'; });
+  await until('workbench still subscribed', async () => (await bench.locator('.tab .title').first().textContent()) === 'Resumed');
+  check('a full-state listener can join and leave the incremental workbench subscription');
+
   /* ── where it is drawn: the room the workbench leaves, and out of the way of anything over it ── */
   const viewOf = () => app.evaluate(({ BaseWindow }, part) => {
     const view = BaseWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL().includes(part));
@@ -167,7 +190,8 @@ try {
   const room = await bench.locator('.room').boundingBox();
   await until('the page to be placed', async () => (await viewOf())?.visible);
   const placed = await viewOf();
-  assert.deepEqual([placed.x, placed.y, placed.width, placed.height], [room.x, room.y, room.width, room.height].map(Math.round));
+  assert.deepEqual([placed.x, placed.y, placed.x + placed.width, placed.y + placed.height],
+    [room.x, room.y, room.x + room.width, room.y + room.height].map(Math.round));
   await studio.evaluate(() => { const over = document.createElement('div'); over.id = 'over-room'; over.style.cssText = 'position:fixed;right:40px;bottom:40px;width:200px;height:120px;z-index:99999;background:#333'; document.body.append(over); });
   await until('the page to step aside', async () => !(await viewOf())?.visible);
   await studio.evaluate(() => document.getElementById('over-room').remove());

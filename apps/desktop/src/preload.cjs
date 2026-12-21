@@ -15,6 +15,30 @@ const on = (channel) => (listener) => {
 };
 const invoke = (channel) => (opts) => ipcRenderer.invoke(channel, opts);
 
+// One subscription per editor page. Multiple mounted workbenches in the
+// same page can share it. A legacy onState listener always gets complete
+// snapshots. Each new listener starts with a full snapshot, even on remount.
+const browserListeners = new Map();
+const browserMode = () => !browserListeners.size ? null : [...browserListeners.values()].every(Boolean) ? 'changes' : 'full';
+const watchBrowser = (listener, partial) => {
+  if (typeof listener !== 'function') return () => {};
+  let primed = false;
+  const handler = (_event, value) => {
+    if (value.partial && (!partial || !primed)) return;
+    primed = true;
+    listener(value);
+  };
+  browserListeners.set(handler, partial);
+  ipcRenderer.on('desktop:browser', handler);
+  ipcRenderer.send('desktop:browser:watch', browserMode());
+  return () => {
+    const mode = browserMode();
+    if (!browserListeners.delete(handler)) return;
+    ipcRenderer.removeListener('desktop:browser', handler);
+    if (mode !== browserMode()) ipcRenderer.send('desktop:browser:watch', browserMode());
+  };
+};
+
 /* this page's own window, when it shows one workbench of a project's alone (src/workbench-windows.mjs): told by the
    app as it made the page, so it is known before Studio's modules run */
 const ownWindow = (() => {
@@ -200,7 +224,8 @@ contextBridge.exposeInMainWorld('openfilmNative', {
      reading of the tab. */
   browser: {
     state: () => ipcRenderer.invoke('desktop:browser:state'),
-    onState: on('desktop:browser'),
+    onState: (listener) => watchBrowser(listener, false),
+    onUpdates: (listener) => watchBrowser(listener, true),
     onFocusAddress: on('desktop:browser:focus-address'),
     open: (text) => ipcRenderer.invoke('desktop:browser:open', { text: typeof text === 'string' ? text : null }),
     go: (id, text) => ipcRenderer.invoke('desktop:browser:go', { id, text: String(text) }),

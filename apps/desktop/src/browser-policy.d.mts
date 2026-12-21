@@ -1,2 +1,26 @@
 export function typedAddress(text: string, options?: { search?: (query: string) => string }): string | null;
 export function isLocalHost(hostname: string): boolean;
+export function navigation(address: string): 'load' | 'outside' | 'refuse';
+export function searchAddress(query: string): string;
+export function siteOf(address: string): string | null;
+export function shownAddress(address: string): { text: string; host: string; state: 'secure' | 'insecure' | 'local' | 'none' };
+export function request(options: { url: string; type?: string; top?: string | null; own?: Iterable<string> }): 'allow' | 'block';
+export function permission(name: string, page: { site: string | null; mainFrame?: boolean; secure?: boolean }): 'allow' | 'ask' | 'deny';
+export function permissionKeys(name: string, details?: { mediaTypes?: string[]; mediaType?: string }): string[];
+export function readAnswers(raw: unknown): Record<string, Record<string, 'allow' | 'deny'>>;
+
+type Bookmark = { url: string; title: string; icon: string | null };
+export const BOOKMARKS_KEPT: number;
+export const TILE_ICON: number;
+export function readBookmarks(raw: unknown): Bookmark[];
+export function bookmarkable(url: string): boolean;
+export function bookmarkIcon(icon: unknown): string | null;
+export function withBookmark(list: Bookmark[], page: { url: string; title?: string; icon?: string | null }, on: boolean): Bookmark[];
+export function withBookmarkIcon(list: Bookmark[], url: string, icon: unknown): Bookmark[];
+export function iconSize(bytes: Uint8Array, type?: string): number;
+export function pageIcons(html: string, base: string): { icons: { url: string; size: number; square?: true }[]; manifest: string | null };
+export function manifestIcons(manifest: unknown, base: string): { url: string; size: number }[];
+export function riskyDownload(name: string): boolean;
+export function downloadName(name: string): string;
+export function popupGate(opts?: { burst?: number; withinMs?: number; most?: number; now?: () => number }): (tabsNow: number) => boolean;
+export function plainUserAgent(userAgent: string): string;

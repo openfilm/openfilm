@@ -12,6 +12,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { McpClient, StreamableHttpTransport } from '@earendil-works/pi-mcp';
+import { BROWSER_WORDS } from '../src/i18n/browser.mjs';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
@@ -51,7 +52,7 @@ const home = `http://web.test:${port}/`;
 
 const { PATH } = await loginShellEnvironment();
 const app = await electron.launch({
-  executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
+  executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
   env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
 });
 const until = async (what, find, ms = 15_000) => {
@@ -113,7 +114,8 @@ try {
   assert.match(words(opened), new RegExp(`Opened a tab[\\s\\S]*${home.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
   const bench = studio.locator('[plugin="browser"]');
   await bench.waitFor({ timeout: 10_000 });
-  await until('the agent to be named', async () => /Bench Agent is using this tab/.test(await bench.locator('.agent').innerText().catch(() => '')));
+  await until('the agent to be named', async () => /Bench Agent/.test(await bench.locator('.agent').innerText().catch(() => ''))
+    && await bench.locator('.agent [data-do="take-over"]').isVisible());
   const web = await until('the page', () => app.context().pages().find((p) => p.url() === home));
   const viewOf = () => app.evaluate(({ BaseWindow }, address) => {
     const view = BaseWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL() === address);
@@ -156,7 +158,9 @@ try {
   assert.ok(bytes.length > 2000 && bytes[0] === 0xff && bytes[1] === 0xd8, 'a JPEG of the page');
   const [, w, h] = /(\d+)×(\d+)/.exec(words(shot));
   const room = await bench.locator('.room').boundingBox();
-  assert.deepEqual([Number(w), Number(h)], [room.width, room.height].map(Math.round), 'the page\'s own size, as the workbench shows it');
+  assert.deepEqual([Number(w), Number(h)],
+    [Math.round(room.x + room.width) - Math.round(room.x), Math.round(room.y + room.height) - Math.round(room.y)],
+    'the page\'s own size, as the workbench shows it');
   writeFileSync(join(dir, 'agent-screenshot.jpg'), bytes);
   /* and of a tab out of sight */
   const hidden = await a.call('open_tab', { url: `${home}next?hidden` });
@@ -181,7 +185,8 @@ try {
   const refused = words(await a.call('click', { ref: send }));
   assert.match(refused, /the person did not allow it/);
   const question = (await asked())[before];
-  assert.match(question.message, /Bench Agent wants to send a form on web\.test/);
+  const language = await studio.evaluate(() => document.documentElement.lang);
+  assert.equal(question.message, (BROWSER_WORDS[language] ?? BROWSER_WORDS.en).send.replaceAll('{agent}', 'Bench Agent').replaceAll('{host}', 'web.test'));
   assert.match(question.detail, new RegExp(`web\\.test:${port}/sent[\\s\\S]*note: hello from the agent`));
   assert.equal(question.defaultId, 1, 'the answer under the Return key is no');
   assert.deepEqual(hits.sent, []);
@@ -231,7 +236,7 @@ try {
 
   /* ── the person takes the tab over ── */
   await bench.locator('.agent button').click();
-  await until('the tab to be the person\'s', async () => /You took over this tab/.test(await bench.locator('.agent').innerText().catch(() => '')));
+  await until('the tab to be the person\'s', () => bench.locator('.agent [data-do="hand-back"]').isVisible());
   const held = await a.call('click', { ref: quiet });
   assert.equal(held.isError, true);
   assert.match(words(held), /took this tab over/);

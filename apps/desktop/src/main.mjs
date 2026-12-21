@@ -59,6 +59,7 @@ import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
+import { browserUpdates } from './browser-updates.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
 import { driverOf } from './browser-drive.mjs';
 import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
@@ -1371,6 +1372,7 @@ async function start() {
   showTray();
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
+  const browserFeed = browserUpdates((projectId) => browser.state(projectId, true));
   browser = createBrowser({
     window: () => win,
     dataDir: DATA,
@@ -1378,8 +1380,7 @@ async function start() {
     /* Studio and the agents' doors are the app's own: no page of the web reaches them */
     ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
     language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
-    /* every page of the project, in whichever window: the one that shows its Browser draws it */
-    tell: (projectId, shown) => { for (const page of pagesOfProject(projectId)) page.send('desktop:browser', shown); },
+    tell: (projectId) => browserFeed.tell(projectId, pagesOfProject(projectId)),
     focusAddress: (projectId, where) => {
       const bench = where && where !== win ? [...benchPages.values()].find((b) => b.window === where && b.projectId === projectId) : null;
       const page = bench ? bench.view.webContents : views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
@@ -1709,6 +1710,11 @@ async function start() {
     return fn(page.projectId, opts ?? {}, page);
   });
   const tabId = (opts) => (typeof opts.id === 'string' ? opts.id : null);
+  ipcMain.on('desktop:browser:watch', (event, mode) => {
+    if (!fromPage(event)) return;
+    const projectId = pageOf(event.sender)?.projectId;
+    if (projectId && browser) browserFeed.watch(projectId, event.sender, mode);
+  });
   browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
