@@ -68,41 +68,58 @@ export async function visionModel(name) {
         }
         const controller = new AbortController();
         controllers.set(file, controller);
-        downloads.set(file, { downloading: true, received: 0 });
-        const temporary = `${file}.${randomUUID()}.tmp`;
-        let handle;
         try {
-          await mkdir(dirname(file), { recursive: true });
-          const res = await fetch(model.url, { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(600000)]) });
-          if (!res.ok) throw new Error(`Could not download the vision model (${res.status})`);
-          handle = await open(temporary, 'wx');
-          const hash = createHash('sha256');
-          let size = 0;
-          for await (const chunk of res.body) {
-            size += chunk.length;
-            if (size > model.bytes) throw new Error('Vision model exceeds its download limit');
-            hash.update(chunk);
-            await handle.writeFile(chunk);
-            downloads.set(file, { downloading: true, received: size });
+          // A deployment may mirror the exact pinned bytes in R2. A missing, stale or
+          // unreachable mirror must not break the original publisher's download.
+          const base = process.env.OPENFILM_VISION_MODEL_BASE_URL;
+          if (base?.startsWith('https://')) {
+            const url = base.replace(/\/+$/, '') + '/' + model.sha256 + '/' + name;
+            try { return await download(file, model, url, controller.signal, true); }
+            catch { controller.signal.throwIfAborted(); }
           }
-          if (size !== model.bytes || hash.digest('hex') !== model.sha256) throw new Error('The vision model download is invalid');
-          await handle.close();
-          handle = null;
-          await rename(temporary, file);
-          verified.set(file, await stamp(file));
-          downloads.delete(file);
-          return file;
+          return await download(file, model, model.url, controller.signal);
         } catch (error) {
           downloads.set(file, { error: error.message });
           throw error;
         } finally {
           controllers.delete(file);
-          await handle?.close();
-          await rm(temporary, { force: true });
         }
       })().finally(() => loading.delete(file)),
     );
   return loading.get(file);
+}
+async function download(file, model, url, signal, mirror = false) {
+  downloads.set(file, { downloading: true, received: 0 });
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  let handle;
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(mirror ? 45000 : 600000)]) });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`Could not download the vision model (${res.status})`);
+    }
+    handle = await open(temporary, 'wx');
+    const hash = createHash('sha256');
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.length;
+      if (size > model.bytes) throw new Error('Vision model exceeds its download limit');
+      hash.update(chunk);
+      await handle.writeFile(chunk);
+      downloads.set(file, { downloading: true, received: size });
+    }
+    if (size !== model.bytes || hash.digest('hex') !== model.sha256) throw new Error('The vision model download is invalid');
+    await handle.close();
+    handle = null;
+    await rename(temporary, file);
+    verified.set(file, await stamp(file));
+    downloads.delete(file);
+    return file;
+  } finally {
+    await handle?.close();
+    await rm(temporary, { force: true });
+  }
 }
 /* the kernel's modules a page loads (a film's video effects and live grading, which their host serves beside them,
    import them from beside themselves): what the vision models are, and the color transform evaluator a grade is baked

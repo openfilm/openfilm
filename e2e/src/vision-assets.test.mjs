@@ -110,3 +110,34 @@ test('a model downloads once, works offline and is checked again after replaceme
   assert.deepEqual(readFileSync(file), data);
   assert.deepEqual(readdirSync(join(home, 'cache/vision/1')), [name]);
 });
+
+test('a stale R2 object falls back to the pinned publisher and an intact mirror works by itself', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'of-vision-mirror-'));
+  const name = 'sam2-constants.json', model = VISION_MODELS[name];
+  const original = { ...model };
+  const saved = { OPENFILM_HOME: process.env.OPENFILM_HOME, OPENFILM_VISION_MODEL_BASE_URL: process.env.OPENFILM_VISION_MODEL_BASE_URL };
+  t.after(() => {
+    Object.assign(model, original);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+  const data = Buffer.from('model');
+  model.bytes = data.length;
+  model.sha256 = createHash('sha256').update(data).digest('hex');
+  process.env.OPENFILM_HOME = home;
+  process.env.OPENFILM_VISION_MODEL_BASE_URL = 'https://models.example.org/vision/';
+  const mirror = 'https://models.example.org/vision/' + model.sha256 + '/' + name;
+  const remote = t.mock.method(globalThis, 'fetch', async url => new Response(url === mirror ? 'stale' : data));
+  const file = await visionModel(name);
+  assert.deepEqual(remote.mock.calls.map(call => call.arguments[0]), [mirror, model.url]);
+  assert.deepEqual(readFileSync(file), data);
+  rmSync(file);
+  remote.mock.mockImplementation(async () => new Response(data));
+  await visionModel(name);
+  assert.equal(remote.mock.callCount(), 3);
+  assert.equal(remote.mock.calls[2].arguments[0], mirror);
+  assert.deepEqual(readdirSync(join(home, 'cache/vision/1')), [name]);
+});

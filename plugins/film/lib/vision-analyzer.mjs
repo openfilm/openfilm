@@ -4,6 +4,7 @@ import { analysisVariant, analysisBytes } from './vision-preview.mjs';
 import { clearInputCache } from './vision-input-cache.mjs';
 import { matte, visionBackends, visionModelBytes } from './vision-matting.mjs';
 import { refinedMatte, personComponents, protectFaceInterior } from './vision-refine.mjs';
+import { trackedMatte } from './vision-track.mjs';
 import { parseFaces } from './vision-parse.mjs';
 import { faceAnalysis } from './vision-face.mjs';
 import ModuleFactory from './vision/1.2.2/wasm/vision_wasm_module_internal.js';
@@ -59,7 +60,7 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
   const key = `${analysisKey(src, time, beauty)}\0${analysisVariant(settings)}\0${featureSet}\0${!!preview}\0${settings.analysisSize ?? 384}\0${dimensions}`;
   let analysis = cache.get(key);
   if (analysis) return analysis;
-  const matteKey = `${analysisKey(src, time, false)}\0${settings.mode}\0${!!settings.personPreview}\0${!!preview}\0${settings.analysisSize ?? 384}\0${dimensions}`;
+  const matteKey = `${analysisKey(src, time, false)}\0${settings.mode}\0${settings.track ?? ''}\0${settings.trackSource ?? ''}\0${!!settings.personPreview}\0${!!preview}\0${settings.analysisSize ?? 384}\0${dimensions}`;
   const savedMatte = settings.cutout ? mattes.get(matteKey) : null;
   const faceKey = `${analysisKey(src, time, true)}\0${settings.quality >= .5}\0${featureSet}\0${!!preview}\0${dimensions}`;
   let facial = beauty ? faceCache.get(faceKey) : null;
@@ -81,6 +82,8 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
     analysis.person = protectFaceInterior(personComponents(analysis.person, faces), faces);
   if (settings.cutout && !savedMatte && settings.mode === 4)
     analysis.person = await refinedMatte(frame, progress, preview, faces);
+  if (settings.cutout && !savedMatte && settings.mode === 5)
+    analysis.person = await trackedMatte(settings.track, time, settings.trackSource);
   if (analysis.person && !savedMatte) mattes.set(matteKey, analysis.person, analysis.person.data.byteLength);
   if (beauty) {
     if (!facial) {

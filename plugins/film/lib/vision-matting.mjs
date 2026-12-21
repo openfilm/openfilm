@@ -32,7 +32,7 @@ export async function visionModelBytes(name, progress) {
   if (!response.ok) throw new Error(await response.text());
   return response.arrayBuffer();
 }
-export async function visionSession(name, progress) {
+export async function visionSession(name, progress, forceCPU = false) {
   if (!sessions.has(name))
     sessions.set(
       name,
@@ -40,7 +40,7 @@ export async function visionSession(name, progress) {
         const bytes = await visionModelBytes(name, progress);
         const options = { graphOptimizationLevel: 'all', executionProviders: ['wasm'] };
         // Preserve the exported NCHW layout. The default NHWC graph transform corrupted MODNet alpha on Metal.
-        if (self.navigator.gpu) {
+        if (!forceCPU && self.navigator.gpu) {
           try {
             const task = await ort.InferenceSession.create(bytes, {
               ...options,

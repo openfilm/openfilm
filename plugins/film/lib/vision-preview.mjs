@@ -34,7 +34,7 @@ export function previewPlan(settings, { playing = false, exact = false, mode = '
 /** Chroma key uses the compositor's pixel values directly. It needs
  * neither a model input nor a per-timestamp analysis cache entry. */
 export const keyOnly = (settings) => settings.cutout && settings.mode === 3 && !hasBeauty(settings);
-export const analysisVariant = (s) => `${s.cutout ? s.mode : '-'}:${s.quality >= .5 ? 1 : 0}:${hasBeauty(s) ? 1 : 0}:${s.personPreview ? 1 : 0}`;
+export const analysisVariant = (s) => `${s.cutout ? (s.mode === 5 ? JSON.stringify([s.track, s.trackSource]) : s.mode) : '-'}:${s.quality >= .5 ? 1 : 0}:${hasBeauty(s) ? 1 : 0}:${s.personPreview ? 1 : 0}`;
 export const analysisBytes = (value) => Object.values(value ?? {}).reduce((n, v) => n + (v?.data?.byteLength ?? v?.byteLength ?? 0), 0);
 
 /** Keep an interactive inference inside its budget. Changes are bounded and include hysteresis. */

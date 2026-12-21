@@ -184,6 +184,95 @@
             "additionalProperties": false
           },
           "run": "actions.mjs#render"
+        },
+        "track": {
+          "title": {
+            "en": "Track a cutout",
+            "zh-CN": "跟踪抠像",
+            "ja": "切り抜きを追跡",
+            "ko": "오려내기 추적",
+            "es": "Seguir un recorte"
+          },
+          "description": "Track a selected subject in a project video using local SAM 2.1. Downloads about 83 MB on first use. Writes a reusable mask and returns the CSS to add to the clip. The film stays unchanged until you apply that style.",
+          "effects": "write",
+          "args": [
+            "src"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "src": {
+                "type": "string",
+                "description": "Project-relative video file."
+              },
+              "from": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Source in point in seconds."
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Exclusive source out point in seconds."
+              },
+              "fps": {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 240,
+                "description": "Frames per second of source video."
+              },
+              "keys": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 512,
+                "description": "Selections at zero-based frames from the in point. Each replaces the selection going forward. Use normalized coordinates from the top left. Each frame needs a positive point or a box.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "frame": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "points": {
+                      "type": "array",
+                      "description": "Each [x, y, label] includes (1) or excludes (0) a point.",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "maxItems": 64
+                    },
+                    "box": {
+                      "type": "array",
+                      "description": "[left, top, right, bottom].",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 4,
+                      "maxItems": 4
+                    }
+                  },
+                  "required": [
+                    "frame"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "src",
+              "from",
+              "to",
+              "fps",
+              "keys"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#track"
         }
       }
     }

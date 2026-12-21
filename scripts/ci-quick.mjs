@@ -33,6 +33,7 @@ const groups = {
   'plugins/film/': [
     'plugins/film/src/lib/*.test.ts',
     'plugins/film/lib/film-doc.test.mjs',
+    'plugins/film/lib/vision-track.test.mjs',
     'plugins/film/lib/clip-motion.test.mjs',
     'plugins/film/server/nle-fractional-cut.test.mjs',
     'plugins/film/server/nle-markers.test.mjs',

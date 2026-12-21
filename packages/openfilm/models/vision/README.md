@@ -6,6 +6,16 @@ only when an effect needs it. The host checks the byte count and SHA-256 before 
 the exact files from the sources in `../../src/vision-models.mjs` into that folder under their manifest names.
 Frames stay on this computer. Chroma key needs no model.
 
+Tracked subject uses the SAM 2.1 Tiny 512 px fp16 ONNX export by Diffusion Studio. The five graphs and their
+constants total 83,165,390 bytes. Previewing one selection needs only the constants, encoder and decoder.
+Full tracking also loads memory attention, memory encoder and temporal pointers. Playback uses the generated
+project file. Small subjects, thin details, occlusions and cuts can require extra points or a new selection.
+
+A deployment can set `OPENFILM_VISION_MODEL_BASE_URL` to a public HTTPS base such as an R2 custom domain.
+Store the exact upstream bytes at `<base>/<sha256>/<manifest name>`. Leave it unset to use each pinned
+publisher URL directly. A missing or invalid mirror object falls back to that URL. Both paths enforce the
+manifest's byte count and SHA-256. Only the host reads this setting. Project files cannot override it.
+
 Portrait detail uses MODNet (`portrait.onnx`, 12,984,781 bytes). Fast portrait uses MediaPipe Selfie Segmenter
 landscape (`person.tflite`, 250,177 bytes). Face retouching uses MediaPipe Face Landmarker (`face.task`,
 3,758,596 bytes). Detailed subject extraction uses BiRefNet Lite (`subject.onnx`, 98,484,532 bytes).
@@ -38,7 +48,7 @@ The browser-safe BiRefNet export is pinned to the conversion publisher's revisio
 The application uses the upstream 512x512 normalization and sigmoid output. MODNet uses RGB normalized to
 [-1,1] and multiples of 32. Playback uses smaller portrait analysis and feature masks; pauses and export use
 full analysis. Every quality-mode frame is analyzed at its own source time; there is no recurrent state to leak
-across cuts or backward seeks. This does not implement learned video temporal matting or object tracking.
+across cuts or backward seeks. The separate tracked subject mode uses temporal memory during the tracking pass.
 
 Researched alternatives included RVM (GPL-3.0) and MatAnyone/MatAnyone2 (NTU S-Lab terms), plus GPUPixel and
 OpenMakeupSDK. The integrated inference/model dependencies are Apache-2.0 or MIT. No commercial SDK, paid

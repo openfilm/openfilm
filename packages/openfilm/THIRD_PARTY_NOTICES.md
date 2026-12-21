@@ -30,6 +30,10 @@ Portrait alpha matting downloads **MODNet** by Zhanghan Ke and contributors (Apa
 conversion from **Xenova/modnet**, revision `fa2fa546052fba4c08921230a26cc69a333fca12`. Code, models and
 demos are licensed Apache-2.0 by the authors: https://github.com/ZHKKKe/MODNet.
 
+Tracked subject downloads [SAM 2.1 Tiny](https://github.com/facebookresearch/sam2) by Meta and contributors
+using the [Diffusion Studio ONNX conversion](https://huggingface.co/diffusionstudio/sam2.1-tiny-video-onnx-fp16/tree/66673b5db39371b7dd7847f4d3bc0d4f4179b79e)
+(Apache License 2.0). The pinned graphs and constants are listed in `src/vision-models.mjs`.
+
 Optional general subject extraction downloads **BiRefNet Lite** by Peng Zheng and contributors (MIT License),
 as the fixed-512 fp16 ONNX conversion from **studioludens/birefnet-lite-512**, revision
 `962e67969ec6acec9c19fab76acee4f5e22e990c`. Upstream: https://github.com/ZhengPeng7/BiRefNet; conversion:
