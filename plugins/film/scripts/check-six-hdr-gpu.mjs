@@ -54,6 +54,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 // Runs in a fresh Chromium context for each camera. A small reference queue
 // matters because retaining too many output surfaces can stall the decoder.
 async function checkCamera({ src, index, shader }) {
+  const { playbackPlan } = await import("/__film/hevc-preview-playback.mjs");
   const { packets, order, description, width, height, rotation, codec } = index;
   const response = await fetch("/" + src, { cache: "no-store" });
   if (!response.ok) throw Error("Could not read original");
@@ -232,6 +233,23 @@ async function checkCamera({ src, index, shader }) {
         control.close();
         control = null;
       }
+      // Resume from the preceding sampled PTS, including leading
+      // pictures and windows ending before a future reference.
+      if (frames.length > 1) {
+        const previous = packets[order[targets[frames.length - 2]]].pts;
+        const plan = playbackPlan(
+          { ...index, selective: true },
+          previous,
+          target.pts + 1
+        );
+        if (!plan) throw Error("No continuation plan at " + target.pts);
+        selected.close();
+        selected = null;
+        for (const p of plan.feed) random.decode(chunk(p));
+        await random.flush();
+        if (!selected) throw Error("Missing resumed frame at " + target.pts);
+        frames.at(-1).resumedDifferent = await compare(original, selected);
+      }
       if (!negativeControl) control = original;
       else original.close();
       saved.delete(target.pts);
@@ -302,7 +320,9 @@ try {
         decoders.has("kIsPlatformVideoDecoder=true") &&
         checked.negativeControl > 0 &&
         checked.errors.length === 0 &&
-        checked.frames.every((f) => f.different === 0);
+        checked.frames.every(
+          (f, i) => f.different === 0 && (!i || f.resumedDifferent === 0)
+        );
       report.cameras.push({
         id,
         digest,
@@ -329,6 +349,8 @@ try {
       0
     ),
     different: all.reduce((n, f) => n + f.different, 0),
+    resumedFrames: all.filter((f) => f.resumedDifferent != null).length,
+    resumedDifferent: all.reduce((n, f) => n + (f.resumedDifferent ?? 0), 0),
     packetsInRange: all.reduce((n, f) => n + f.range, 0),
     packetsFed: all.reduce((n, f) => n + f.fed, 0),
     framesWithExactReferences: all.filter((f) => f.exactReferences).length,

@@ -2,6 +2,7 @@
 // ordinary player for playback, audio, unsupported effects and exact exports.
 // Only the current presentation surface survives a seek. No pixel readback,
 // rendered proxies, GOP cache or canvas color conversion.
+import { playback, playbackPlan } from "./hevc-preview-playback.mjs";
 import { followVideo } from "./video-effects.mjs";
 
 const lanes = new WeakMap();
@@ -139,6 +140,8 @@ function restore(lane) {
 
 function stopDecoder(lane) {
   clearTimeout(lane.idle);
+  lane.playing?.close();
+  lane.playing = null;
   lane.cueAbort?.abort();
   lane.cueAbort = null;
   if (lane.decoder && lane.decoder.state !== "closed") lane.decoder.close();
@@ -202,6 +205,8 @@ function openDecoder(lane) {
   const { index } = lane;
   const decoder = (lane.decoder = new VideoDecoder({
     output(frame) {
+      if (lane.decoder === decoder && lane.playing)
+        return lane.playing.output(frame);
       if (
         lane.decoder !== decoder ||
         frame.timestamp !== lane.wanted ||
@@ -211,7 +216,9 @@ function openDecoder(lane) {
       else lane.pending = frame;
     },
     error() {
-      if (lane.decoder === decoder) lane.failed = true;
+      if (lane.decoder !== decoder) return;
+      if (lane.playing) lane.playing.close();
+      else lane.failed = true;
     },
   }));
   decoder.configure({
@@ -338,19 +345,22 @@ async function decode(lane, time, signal, park, current) {
     );
   }
   await decoder.flush();
-  const f = lane.pending;
-  check(
-    f &&
-      f.timestamp === p.pts &&
-      f.rotation === index.rotation &&
-      f.codedWidth === index.width &&
-      f.codedHeight === index.height &&
-      f.colorSpace.primaries === "bt2020" &&
-      f.colorSpace.transfer === "hlg" &&
-      f.colorSpace.matrix === "bt2020-ncl" &&
-      f.colorSpace.fullRange === false
-  );
+  check(validPicture(lane.pending, index, p.pts));
   await lane.loaded;
+}
+
+function validPicture(f, index, pts) {
+  return (
+    f &&
+    f.timestamp === pts &&
+    f.rotation === index.rotation &&
+    f.codedWidth === index.width &&
+    f.codedHeight === index.height &&
+    f.colorSpace.primaries === "bt2020" &&
+    f.colorSpace.transfer === "hlg" &&
+    f.colorSpace.matrix === "bt2020-ncl" &&
+    f.colorSpace.fullRange === false
+  );
 }
 
 async function present(lane) {
@@ -401,12 +411,84 @@ export function showPreview(c, park = false) {
   return true;
 }
 
-export const needsPlayerCue = () => [...live].some((lane) => lane.visible);
+export const needsPlayerCue = () =>
+  [...live].some((lane) => lane.visible && !lane.playing);
+
+// Only an explicit play cue can continue a group of parked, muted,
+// forward-playing sources. A normal pause still returns the HTML players.
+async function continueGroup() {
+  const plans = new Map();
+  for (const lane of live) {
+    const c = lane.c;
+    if (
+      !lane.visible ||
+      !lane.parked ||
+      lane.busy ||
+      lane.resuming ||
+      lane.failed ||
+      !c.el.muted ||
+      c.row.reverse ||
+      c.span.speed !== 1 ||
+      !Number.isFinite(c.lastWant) ||
+      lane.decoder?.state !== "configured"
+    )
+      return false;
+    const plan = playbackPlan(
+      lane.index,
+      lane.shown,
+      Math.round(c.span.to * 1e6)
+    );
+    if (!plan) return false;
+    plans.set(lane, plan);
+  }
+  const sessions = new Map();
+  for (const [lane, plan] of plans) {
+    clearTimeout(lane.idle);
+    lane.playing ??= playback(lane, plan, validPicture);
+    sessions.set(lane, lane.playing);
+  }
+  let timer;
+  const ok = await Promise.race([
+    Promise.all([...sessions.values()].map((s) => s.ready)).then((results) =>
+      results.every(Boolean)
+    ),
+    // Leave a full second for the original players within Studio's
+    // 1.5-second stage deadline, including IPC and a scheduling margin.
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), 380);
+    }),
+  ]);
+  clearTimeout(timer);
+  // A later seek owns the surface now. Never cue over its player.
+  if ([...sessions].some(([l, s]) => l.playing !== s)) {
+    for (const [lane, session] of sessions) {
+      if (lane.playing === session && !lane.busy)
+        cuePlayer(lane, lane.c.lastWant);
+    }
+    return true;
+  }
+  if (!ok || [...sessions.values()].some((s) => s.signal.aborted)) {
+    for (const lane of sessions.keys()) stopDecoder(lane);
+    return false;
+  }
+  // A play cue may be cancelled before the first clock tick.
+  for (const lane of sessions.keys())
+    lane.idle = setTimeout(() => cuePlayer(lane, lane.c.lastWant), 1600);
+  return true;
+}
+
+export function rollPreview(c, want, nudge) {
+  const lane = lanes.get(c);
+  if (!lane?.playing || !lane.visible) return false;
+  clearTimeout(lane.idle);
+  return lane.playing.tick(Math.round((want + nudge) * 1e6));
+}
 
 // Studio calls this before starting the audio clock. Reuse any idle cue
 // already in progress. A new seek, tab close or decoder failure must never
 // leave an old play request waiting for a player which no longer exists.
 export async function cuePreviews() {
+  if (live.size >= 3 && (await continueGroup())) return true;
   const waiting = [];
   for (const lane of [...live]) {
     if (
@@ -527,6 +609,12 @@ async function runBatch(targets, current, nudge) {
     )
   );
   for (const [lane] of batch) {
+    if (lane.playing) {
+      stopDecoder(lane);
+      // A previous writer can still finish after this pause. Always
+      // submit and confirm the requested still behind its final write.
+      lane.shown = null;
+    }
     lane.busy = stop;
     lane.c.onPresented?.(true);
     lane.c.lastWant = undefined;

@@ -3,6 +3,7 @@
 //
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
+// node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
@@ -22,6 +23,8 @@ if (
 )
   throw Error("Originals missing, changed or repeated");
 const baseline = args.find((a) => a.startsWith("--baseline="))?.slice(11);
+const preview = args.find((a) => a.startsWith("--preview="))?.slice(10);
+if (preview && !baseline) throw Error("Pass both baseline modules for resume");
 if (baseline) {
   // Swap only the timed page's script. Network routing/interception can
   // otherwise perturb every camera range request during the baseline run.
@@ -30,7 +33,18 @@ if (baseline) {
     load(url, ctx, next) {
       const r = next(url, ctx);
       if (url !== new URL("../lib/host.mjs", import.meta.url).href) return r;
-      const source = String(r.source);
+      let source = String(r.source);
+      if (preview) {
+        const reader = "readFileSync(new URL(module, import.meta.url))";
+        if (!source.includes(reader)) throw Error("Preview reader not found");
+        source = source.replace(
+          reader,
+          () =>
+            'readFileSync(module==="hevc-preview.mjs"?' +
+            JSON.stringify(resolve(preview)) +
+            ":new URL(module, import.meta.url))"
+        );
+      }
       const read = "fileURLToPath(new URL('./timeline.mjs', import.meta.url))";
       if (!source.includes(read)) throw Error("Could not select baseline");
       return { ...r, source: source.replace(read, () => JSON.stringify(file)) };
@@ -38,7 +52,9 @@ if (baseline) {
   });
 }
 const { launch, serve } = await import("../lib/host.mjs");
-const cases = args.filter((a) => !a.startsWith("--baseline="));
+const cases = args.filter(
+  (a) => !a.startsWith("--baseline=") && !a.startsWith("--preview=")
+);
 if (!cases.length) cases.push("play", "drag60", "seek");
 if (cases.includes("shots") && cases.length !== 1)
   throw Error("Run screenshots separately from timed tests");
@@ -51,9 +67,15 @@ try {
   const timelineSha = createHash("sha256").update(timeline).digest("hex");
   if (baseline && timelineSha !== sha(baseline))
     throw Error("Served a different baseline");
+  const previewSha = createHash("sha256")
+    .update(await (await fetch(site.url + "/__film/hevc-preview.mjs")).text())
+    .digest("hex");
+  if (preview && previewSha !== sha(preview))
+    throw Error("Served a different preview");
   browser = await launch();
   const results = {
     timelineSha,
+    previewSha,
     browser: browser.version(),
     baseline: !!baseline,
   };
@@ -271,6 +293,107 @@ async function exercise({ kind, tracks, duration }) {
       };
       v.requestVideoFrameCallback(onFrame);
     }
+  }
+  if (kind === "resume") {
+    const rows = [];
+    const errors = [];
+    for (const t of [1.42, 0.333, 2.11, 0.86]) {
+      // Start each turn with the original players, including on the
+      // indexed path where a pause normally retains a stream for 180 ms.
+      const cold = now();
+      while (
+        clips.some(
+          (c) => surface(c) !== c.el || c.el.readyState < 2 || c.el.seeking
+        )
+      ) {
+        if (now() - cold > 4500) throw Error("Original player did not resume");
+        await next();
+      }
+      const asked = now();
+      if (
+        !(await watch(t, null, { scrub: true, moving: true })) ||
+        !(await watch(t))
+      )
+        throw Error("Seek failed");
+      verify(t, final);
+      const cue = now();
+      if (!editor.needsPlayerCue()) throw Error("Expected a held frame");
+      await editor.cuePreviews();
+      const play = now();
+      const seen = clips.map(() => new Set());
+      const before = clips.map(() => -1);
+      const deltas = [];
+      let reverse = 0,
+        wrong = 0,
+        samples = 0,
+        stream = 0;
+      while (true) {
+        await next();
+        const time = t + (now() - play) / 1000;
+        if (time >= t + 1.4) break;
+        if (!(await watch(time, { now: time, rate: 1 }))) late++;
+        if (editor.rendering()) rendered++;
+        for (const [i, c] of clips.entries()) {
+          const v = surface(c);
+          if (v !== c.el) stream++;
+          if (
+            !c.seen ||
+            v.readyState < 2 ||
+            getComputedStyle(v).visibility !== "visible"
+          ) {
+            missing++;
+            continue;
+          }
+          const f = new VideoFrame(v);
+          try {
+            const color = f.colorSpace;
+            if (
+              f.codedWidth !== 3840 ||
+              f.codedHeight !== 2160 ||
+              f.rotation !== 90 ||
+              color.transfer !== "hlg" ||
+              color.primaries !== "bt2020" ||
+              color.matrix !== "bt2020-ncl" ||
+              color.fullRange !== false ||
+              !tracks[i].pts.some((p) => Math.abs(p - f.timestamp) <= 2)
+            )
+              wrong++;
+            if (f.timestamp < before[i] - 2) reverse++;
+            seen[i].add(f.timestamp);
+            before[i] = f.timestamp;
+            deltas.push(Math.abs(time * 1000 - f.timestamp / 1000));
+            samples++;
+          } finally {
+            f.close();
+          }
+        }
+      }
+      errors.push(...deltas);
+      rows.push({
+        t,
+        seekMs: Math.round(cue - asked),
+        cueMs: Math.round(play - cue),
+        samples,
+        stream,
+        reverse,
+        wrong,
+        frames: seen.map((x) => x.size),
+        errorMs: q(deltas),
+      });
+      if (!(await watch(t + 0.1))) throw Error("Pause after play failed");
+      verify(t + 0.1, final);
+    }
+    return {
+      rows,
+      cueMs: q(rows.map((x) => x.cueMs)),
+      seekMs: q(rows.map((x) => x.seekMs)),
+      errorMs: q(errors),
+      missing,
+      late,
+      rendered,
+      final,
+      failures,
+    };
   }
   const start = now();
   let last = start;

@@ -259,32 +259,83 @@ test(
     const resumed = await frame.evaluate(async () => {
       const editor = window.__filmEditor;
       const videos = editor.stage.clips().filter((c) => c.kind === "video");
+      const stamp = (c) => {
+        const v = editor.previewSurface(c);
+        if (v.readyState < 2 || getComputedStyle(v).visibility !== "visible")
+          throw Error("Missing continuation surface");
+        const f = new VideoFrame(v);
+        try {
+          if (
+            f.colorSpace.transfer !== "hlg" ||
+            f.colorSpace.primaries !== "bt2020" ||
+            f.rotation !== 90
+          )
+            throw Error("Bad HDR picture");
+          return f.timestamp;
+        } finally {
+          f.close();
+        }
+      };
       if (
         editor.needsPlayerCue() ||
+        videos.some((c) => editor.previewSurface(c) === c.el)
+      )
+        return false;
+      const first = videos.map(stamp);
+      const start = performance.now();
+      for (let i = 0; i < 18; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const time = 2.11 + (performance.now() - start) / 1000;
+        if (!(await editor.watch(time, { now: time, rate: 1 }))) return false;
+        videos.forEach(stamp);
+      }
+      if (
+        videos.some(
+          (c, i) => editor.previewSurface(c) === c.el || stamp(c) <= first[i]
+        )
+      )
+        return false;
+      // A second drag owns the tracks even while the previous cue is
+      // waiting for the next GOP. No stale async decoder may replace it.
+      if (!(await editor.watch(1.42))) return false;
+      const cue = editor.cuePreviews();
+      if (!(await editor.watch(0.35))) return false;
+      await cue;
+      if (videos.some((c) => Math.abs(stamp(c) - 333333) > 2)) return false;
+      // An untrusted media range must abort the entire prepared group
+      // and position the original players before starting the clock.
+      const realFetch = window.fetch;
+      let rejected = 0;
+      window.fetch = (url, init) => {
+        if (init?.headers?.Range) {
+          rejected++;
+          return Promise.resolve(new Response(null, { status: 206 }));
+        }
+        return realFetch(url, init);
+      };
+      try {
+        await editor.cuePreviews();
+      } finally {
+        window.fetch = realFetch;
+      }
+      if (
+        !rejected ||
         videos.some(
           (c) =>
             editor.previewSurface(c) !== c.el ||
-            Math.abs(c.el.currentTime - 2.11) > 0.003 ||
+            Math.abs(c.el.currentTime - 0.35) > 0.003 ||
             c.el.readyState < 2
         )
       )
         return false;
-      const start = performance.now(),
-        t = videos[0].el.currentTime;
+      const now = performance.now();
       for (let i = 0; i < 12; i++) {
         await new Promise((r) => requestAnimationFrame(r));
-        const time = t + (performance.now() - start) / 1000;
+        const time = 0.35 + (performance.now() - now) / 1000;
         await editor.watch(time, { now: time, rate: 1 });
-        if (
-          videos.some(
-            (c) =>
-              c.el.readyState < 2 ||
-              getComputedStyle(c.el).visibility !== "visible"
-          )
-        )
-          return false;
+        videos.forEach(stamp);
       }
-      return videos.every((c) => c.el.currentTime > t && !c.el.paused);
+      return videos.every((c) => c.el.currentTime > 0.35 && !c.el.paused);
     });
     assert.ok(resumed);
     assert.deepEqual(errors, []);

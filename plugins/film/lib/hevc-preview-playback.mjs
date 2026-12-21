@@ -1,0 +1,174 @@
+// Continue on a scrub decoder while its HTML player is parked. The
+// demuxer has proved each seek list against this revision of the source.
+// No frame is reused from a previous visit to the same timeline position.
+const WINDOW = 6;
+const BLOCK = 2 * 1024 ** 2;
+const MAX_PACKET = 12 * 1024 ** 2;
+
+// Build the union in decode order, starting with the *next* visible
+// picture. A leading picture before a CRA may belong to the old GOP.
+// A picture after the trim can still be a necessary reference.
+export function playbackPlan(index, shown, end) {
+  const { packets, order } = index;
+  if (!index.selective || order.length > 4096 || !Number.isFinite(end))
+    return null;
+  const visible = [];
+  const needed = new Uint8Array(packets.length);
+  for (const i of order) {
+    const packet = packets[i];
+    if (packet.pts <= shown) continue;
+    if (packet.pts >= end) break;
+    if (packet.seek?.at(-1) !== i) return null;
+    for (const j of packet.seek) needed[j] = 1;
+    visible.push(packet.pts);
+  }
+  const feed = packets.filter((_, i) => needed[i]);
+  return feed[0]?.key && visible.length ? { feed, visible } : null;
+}
+
+async function readWindow(lane, feed, i, signal) {
+  const start = feed[i].offset;
+  let end = start + feed[i].size;
+  if (end - start > MAX_PACKET) throw Error("Oversize HEVC sample");
+  for (let j = i + 1; j < feed.length; j++) {
+    const next = feed[j].offset + feed[j].size;
+    if (next - start > BLOCK) break;
+    end = next;
+  }
+  const range = start + "-" + (end - 1);
+  const response = await fetch(lane.src, {
+    headers: { Range: "bytes=" + range },
+    cache: "no-store",
+    signal,
+  });
+  if (
+    response.status !== 206 ||
+    response.headers.get("x-openfilm-media-id") !== lane.index.identity ||
+    response.headers.get("content-range") !==
+      "bytes " + range + "/" + lane.index.bytes ||
+    Number(response.headers.get("content-length")) !== end - start
+  ) {
+    throw Error("HEVC source changed");
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length !== end - start) throw Error("Short HEVC range");
+  return { bytes, start, end };
+}
+
+export function playback(lane, { feed, visible }, valid) {
+  const { decoder, shown, writer } = lane;
+  const end = visible.at(-1);
+  const queue = [];
+  const ready = Promise.withResolvers();
+  const stop = new AbortController();
+  const { signal } = stop;
+  let block,
+    loading = false,
+    writing = false,
+    submitted = 0,
+    consumed = 0,
+    decoded = 0,
+    cursor = 0;
+  let clock = shown,
+    sent = shown;
+  let presented;
+  const video = lane.video;
+  const note = (_now, meta) => {
+    if (signal.aborted) return;
+    lane.shown = Math.round(meta.mediaTime * 1e6);
+    lane.c.presented = meta.mediaTime;
+    presented = video.requestVideoFrameCallback(note);
+  };
+  function close() {
+    if (signal.aborted) return;
+    stop.abort();
+    if (presented !== undefined) video.cancelVideoFrameCallback(presented);
+    block = null;
+    for (const frame of queue.splice(0)) frame.close();
+    ready.resolve(false);
+  }
+  // Credits cover queued *and* still-decoding pictures. The decoder also
+  // holds its codec reference surfaces. Only one compressed range per lane.
+  async function pump() {
+    if (loading || signal.aborted || cursor >= feed.length) return;
+    loading = true;
+    try {
+      while (cursor < feed.length && submitted - consumed < WINDOW) {
+        const p = feed[cursor];
+        if (!block || p.offset + p.size > block.end) {
+          block = null;
+          const next = await readWindow(lane, feed, cursor, signal);
+          if (signal.aborted) return;
+          block = next;
+        }
+        const at = p.offset - block.start;
+        if (at < 0 || at + p.size > block.bytes.length)
+          throw Error("Invalid HEVC packet");
+        decoder.decode(
+          new EncodedVideoChunk({
+            type: p.key ? "key" : "delta",
+            timestamp: p.pts,
+            data: block.bytes.subarray(at, at + p.size),
+          })
+        );
+        cursor++;
+        if (p.pts > shown && p.pts <= end) submitted++;
+      }
+      if (cursor === feed.length) {
+        block = null;
+        await decoder.flush();
+        if (decoded !== visible.length) close();
+      }
+    } catch {
+      close();
+    } finally {
+      loading = false;
+    }
+  }
+  function output(frame) {
+    if (signal.aborted || frame.timestamp <= shown || frame.timestamp > end) {
+      frame.close();
+      return;
+    }
+    if (queue.length >= WINDOW || !valid(frame, lane.index, visible[decoded])) {
+      frame.close();
+      close();
+      return;
+    }
+    queue.push(frame);
+    decoded++;
+    ready.resolve(true);
+  }
+  function tick(time) {
+    if (signal.aborted || time < clock - 2000 || time - sent > 180000)
+      return false;
+    if (presented === undefined)
+      presented = video.requestVideoFrameCallback(note);
+    clock = time;
+    if (writing) return true;
+    // Select by PTS. A refresh may cover multiple source frames.
+    let frame;
+    while (queue.length && queue[0].timestamp <= time) {
+      frame?.close();
+      frame = queue.shift();
+      consumed++;
+    }
+    if (frame) {
+      writing = true;
+      // Submitted and presented clocks differ while a writer is pending.
+      // Only the compositor callback may advance the visible PTS.
+      sent = frame.timestamp;
+      writer
+        .write(frame)
+        .catch(close)
+        .finally(() => {
+          frame.close();
+          writing = false;
+        });
+      void pump();
+    }
+    return true;
+  }
+  void pump();
+  return { ready: ready.promise, tick, output, close, signal };
+}

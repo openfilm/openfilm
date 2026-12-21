@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+import { playback, playbackPlan } from "./hevc-preview-playback.mjs";
+
+test("continuation uses display time for the cut and decode order for references", () => {
+  // The picture at 30 depends on both the old key and the next CRA.
+  const packets = [
+    { pts: 0, key: true, seek: [0] },
+    { pts: 10, seek: [0, 1] },
+    { pts: 40, key: true, seek: [2] },
+    { pts: 30, seek: [0, 2, 3] },
+    { pts: 55, seek: [2, 4] },
+  ];
+  const index = { order: [0, 1, 3, 2, 4], packets, selective: true };
+  assert.deepEqual(playbackPlan(index, 10, 40), {
+    visible: [30],
+    feed: [packets[0], packets[2], packets[3]],
+  });
+  assert.deepEqual(playbackPlan(index, 30, 100), {
+    visible: [40, 55],
+    feed: [packets[2], packets[4]],
+  });
+  assert.equal(playbackPlan(index, 55, 100), null);
+  assert.equal(playbackPlan({ ...index, selective: false }, 10, 100), null);
+  delete packets[3].seek;
+  assert.equal(playbackPlan(index, 10, 100), null);
+});
+
+function fixture(t, get) {
+  const frames = [],
+    sent = [],
+    write = Promise.withResolvers();
+  const feed = Array.from({ length: 20 }, (_, i) => ({
+    offset: i * 10,
+    size: 10,
+    pts: i * 33333,
+    key: i === 0,
+  }));
+  let note, session;
+  const lane = {
+    src: "http://local/camera.mov",
+    shown: 0,
+    c: {},
+    index: { bytes: 200, identity: "same" },
+    decoder: {
+      decode(chunk) {
+        const frame = {
+          timestamp: chunk.timestamp,
+          closed: 0,
+          close() {
+            this.closed++;
+          },
+        };
+        frames.push(frame);
+        session.output(frame);
+      },
+      flush: async () => {},
+    },
+    video: {
+      requestVideoFrameCallback(cb) {
+        note = cb;
+        return 1;
+      },
+      cancelVideoFrameCallback() {
+        note = null;
+      },
+    },
+    writer: {
+      write(frame) {
+        sent.push(frame.timestamp);
+        return write.promise;
+      },
+    },
+  };
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "EncodedVideoChunk"
+  );
+  Object.defineProperty(globalThis, "EncodedVideoChunk", {
+    configurable: true,
+    value: class {
+      constructor({ timestamp }) {
+        this.timestamp = timestamp;
+      }
+    },
+  });
+  t.after(() => {
+    if (original)
+      Object.defineProperty(globalThis, "EncodedVideoChunk", original);
+    else delete globalThis.EncodedVideoChunk;
+  });
+  t.mock.method(
+    globalThis,
+    "fetch",
+    get ??
+      (async (_url, init) => {
+        assert.equal(init.headers.Range, "bytes=0-199");
+        return new Response(new Uint8Array(200), {
+          status: 206,
+          headers: {
+            "content-range": "bytes 0-199/200",
+            "content-length": "200",
+            "x-openfilm-media-id": "same",
+          },
+        });
+      })
+  );
+  session = playback(
+    lane,
+    { feed, visible: feed.slice(1).map((p) => p.pts) },
+    (frame, _, pts) => frame.timestamp === pts
+  );
+  t.after(() => session.close());
+  return {
+    lane,
+    session,
+    frames,
+    sent,
+    write,
+    notify: (pts) => note(0, { mediaTime: pts / 1e6 }),
+  };
+}
+
+test("a stalled writer cannot build an unbounded queue or advance the visible clock", async (t) => {
+  const { lane, session, frames, sent, write, notify } = fixture(t);
+  assert.equal(await session.ready, true);
+  assert.equal(frames.length, 7); // One past reference plus six future pictures.
+  assert.equal(frames[0].closed, 1);
+  assert.equal(session.tick(100000), true);
+  assert.deepEqual(sent, [99999]);
+  assert.equal(lane.shown, 0);
+  assert.equal(frames.length, 10);
+  assert.equal(session.tick(135000), true);
+  assert.equal(frames.length, 10);
+  assert.deepEqual(sent, [99999]);
+  notify(99999);
+  assert.equal(lane.shown, 99999);
+  assert.equal(session.tick(450000), false);
+  session.close();
+  write.resolve();
+  await turn();
+  assert.ok(frames.every((f) => f.closed === 1));
+});
+
+test("reject stale media and abort a pending range without feeding a decoder", async (t) => {
+  const { session, frames } = fixture(
+    t,
+    async () =>
+      new Response(new Uint8Array(200), {
+        status: 206,
+        headers: {
+          "content-range": "bytes 0-199/200",
+          "content-length": "200",
+          "x-openfilm-media-id": "other",
+        },
+      })
+  );
+  assert.equal(await session.ready, false);
+  assert.equal(session.signal.aborted, true);
+  assert.deepEqual(frames, []);
+});
+
+test("closing during a range read releases a waiting play cue immediately", async (t) => {
+  const { session, frames } = fixture(
+    t,
+    (_url, { signal }) =>
+      new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason))
+      )
+  );
+  session.close();
+  assert.equal(await session.ready, false);
+  assert.equal(session.tick(100), false);
+  assert.deepEqual(frames, []);
+});

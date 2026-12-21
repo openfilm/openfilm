@@ -9,7 +9,7 @@ import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, rea
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, gradeForEffects, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 import { clearFill, drawFill, fillLook, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
-import { cuePreviews, needsPlayerCue, indexPreview, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
+import { cuePreviews, needsPlayerCue, rollPreview, indexPreview, lastPicture, leavePreview, previewSurface, resumePlayer, seekingNative, seekPreviews, showPreview } from './hevc-preview.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -2998,7 +2998,19 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   if (c.seen !== on) c.visibilityDraw = serial;
   if (c.kind === 'video' && surfaceTime === undefined) {
     if (!on || !play) leavePreview(c);
-    else if (!resumePlayer(c,cutFrame(c,t))) return false;
+    else {
+      const want = cutFrame(c, t);
+      if (live && !renderOn && play.rate === 1 && previewSurface(c) !== c.el &&
+          !videoEffectsOn(c) && !clipLut(c) && !fillsBlurred(c) &&
+          rollPreview(c, want, window.filmHost.seekNudge ?? 0)) {
+        c.lastWant = want;
+        show(c, true);
+        hold(c, t, appears);
+        fadeAt(c, t);
+        return showPreview(c);
+      }
+      if (!resumePlayer(c, want)) return false;
+    }
   }
   if (live && on && c.kind === 'video' && (play || scrub) && soundOnly(c.el)) {
     if (!c.el.paused) c.el.pause();

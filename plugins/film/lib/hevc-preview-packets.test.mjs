@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { sampleRevision } from './avc-samples.mjs';
 import { previewPackets } from './hevc-preview-packets.mjs';
 
@@ -123,4 +125,185 @@ test('six parallel lanes have independent buffers and abort releases the slot', 
   assert.ok(buffers.every((b) => b.equals(buffers[0])));
   assert.deepEqual(await queue.read(file, 'id', 31), buffers[0]);
   await assert.rejects(queue.read(file, 'id', 31, controller.signal), /new target/);
+});
+
+// Hold a build at an explicit gate until all readers have made it past
+// stat(). Waiting for the subscriptions avoids timing races on slow disks.
+async function subscribed(...signals) {
+  const deadline = Date.now() + 5000;
+  while (signals.some((signal) => !getEventListeners(signal, 'abort').length)) {
+    assert.ok(Date.now() < deadline, 'readers joined the in-flight index');
+    await setImmediate();
+  }
+}
+
+test('a shared build publishes one reusable JSON document and matching packet table', async (t) => {
+  const { file, index, bytes } = fixture(t);
+  const gate = Promise.withResolvers();
+  let builds = 0;
+  const queue = previewPackets(async (path) => {
+    assert.equal(path, file);
+    builds++;
+    return gate.promise;
+  });
+  const signals = Array.from({ length: 6 }, () => new AbortController().signal);
+  const waiting = Promise.all(signals.map((signal) => queue.describe(file, signal)));
+  await subscribed(...signals);
+  assert.equal(builds, 1);
+  gate.resolve(index);
+  const documents = await waiting;
+  assert.equal(new Set(documents).size, 1);
+  const result = JSON.parse(documents[0]);
+  assert.equal(result.revision, undefined);
+  assert.equal(result.selective, true);
+  assert.equal(result.bytes, bytes.length);
+  assert.match(result.identity, /^[0-9a-f]{64}$/);
+  assert.deepEqual(result.packets, index.packets);
+  assert.ok(signals.every((signal) => getEventListeners(signal, 'abort').length === 0));
+
+  const { offset, size } = index.packets[0];
+  index.packets[0].offset = 0;
+  assert.equal(await queue.describe(file), documents[0]);
+  assert.deepEqual(await queue.read(file, result.identity, 0), bytes.subarray(offset, offset + size));
+  assert.equal(builds, 1);
+});
+
+test('cancelling one reader promptly releases it without stopping the other reader', async (t) => {
+  const { file, index } = fixture(t);
+  const gate = Promise.withResolvers();
+  let signal;
+  const queue = previewPackets(async (_, shared) => {
+    signal = shared;
+    return gate.promise;
+  });
+  const first = new AbortController();
+  const second = new AbortController();
+  const reason = new Error('obsolete cut');
+  const cancelled = assert.rejects(queue.describe(file, first.signal), (err) => err === reason);
+  const waiting = queue.describe(file, second.signal);
+  await subscribed(first.signal, second.signal);
+  first.abort(reason);
+  assert.equal(signal.aborted, false);
+  const prompt = await Promise.race([cancelled.then(() => true), setImmediate(false)]);
+  gate.resolve(index);
+  await cancelled;
+  assert.ok(JSON.parse(await waiting).selective);
+  assert.ok(prompt, 'the cancelled reader must not wait for an unrelated layer');
+  assert.equal(signal.aborted, false);
+  assert.equal(getEventListeners(second.signal, 'abort').length, 0);
+});
+
+test('the last reader stops the build and a new reader can start before the old build drains', async (t) => {
+  const { file, index } = fixture(t);
+  const old = Promise.withResolvers();
+  const builds = [];
+  const queue = previewPackets(async (_, signal) => {
+    builds.push(signal);
+    return builds.length === 1 ? old.promise : { ...index, marker: 'fresh' };
+  });
+  const a = new AbortController();
+  const b = new AbortController();
+  const readers = Promise.allSettled([queue.describe(file, a.signal), queue.describe(file, b.signal)]);
+  await subscribed(a.signal, b.signal);
+  a.abort(new Error('left'));
+  await setImmediate();
+  assert.equal(builds[0].aborted, false);
+  b.abort(new Error('right'));
+  const results = await readers;
+  assert.deepEqual(results.map((r) => r.reason), [a.signal.reason, b.signal.reason]);
+  assert.equal(builds[0].aborted, true);
+  assert.equal(builds.length, 1);
+  const json = await queue.describe(file);
+  assert.equal(JSON.parse(json).marker, 'fresh');
+  old.resolve(index);
+  assert.equal(await queue.describe(file), json);
+  assert.equal(builds.length, 2);
+  await assert.rejects(queue.describe(file, a.signal), /left/);
+});
+
+test('failed and unsupported index builds are retried on the next request', async (t) => {
+  const { file, bytes, index } = fixture(t);
+  let attempts = 0;
+  const queue = previewPackets(async () => {
+    if (++attempts === 1) throw new Error('transient read error');
+    if (attempts === 2) return null;
+    if (attempts === 3) return { ...index, revision: 'stale' };
+    const revision = sampleRevision(statSync(file));
+    if (attempts === 4) writeFileSync(file, Buffer.concat([bytes, Buffer.of(1)]));
+    return { ...index, revision };
+  });
+  await assert.rejects(queue.describe(file), /transient read error/);
+  assert.equal(await queue.describe(file), null);
+  assert.equal(await queue.describe(file), null);
+  assert.equal(await queue.describe(file), null, 'changed between opening the index and publishing it');
+  const result = await queue.describe(file);
+  assert.ok(JSON.parse(result).selective);
+  assert.equal(await queue.describe(file), result);
+  assert.equal(attempts, 5);
+});
+
+test('a replacement invalidates both completed and in-flight indexes', async (t) => {
+  const { file, bytes, index } = fixture(t);
+  let builds = 0;
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const queue = previewPackets(async (path, signal) => {
+    const current = { ...index, revision: sampleRevision(statSync(path)) };
+    if (++builds === 2) {
+      started.resolve(signal);
+      await gate.promise;
+    }
+    return current;
+  });
+  const initial = JSON.parse(await queue.describe(file));
+  writeFileSync(file, Buffer.alloc(bytes.length + 1, 2));
+  const pending = queue.describe(file);
+  const stale = await started.promise;
+  writeFileSync(file, Buffer.alloc(bytes.length + 2, 3));
+  const fresh = await queue.describe(file);
+  const result = JSON.parse(fresh);
+  assert.equal(stale.aborted, true);
+  gate.resolve();
+  assert.equal(await pending, null);
+  assert.notEqual(result.identity, initial.identity);
+  assert.equal(result.bytes, bytes.length + 2);
+  assert.equal(await queue.read(file, initial.identity, 0), null);
+  assert.deepEqual(await queue.read(file, result.identity, 0), Buffer.alloc(index.packets[0].size, 3));
+  assert.equal(await queue.describe(file), fresh);
+  assert.equal(builds, 3);
+});
+
+test('JSON cache hits refresh the shared LRU and evicted descriptions are rebuilt', async (t) => {
+  const { file, dir, bytes, index } = fixture(t);
+  const other = join(dir, 'other.mov');
+  writeFileSync(other, bytes);
+  let builds = 0;
+  const queue = previewPackets(async (path) => {
+    builds++;
+    return { ...index, revision: sampleRevision(statSync(path)) };
+  });
+  const saved = await queue.describe(file);
+  const evicted = await queue.describe(other);
+  for (let i = 0; i < 10; i++) queue.remember(join(dir, i + '.mov'), index, 'id');
+  assert.equal(await queue.describe(file), saved);
+  queue.remember(join(dir, 'overflow.mov'), index, 'id');
+  assert.equal(await queue.read(other, JSON.parse(evicted).identity, 0), null);
+  assert.equal(await queue.describe(file), saved);
+  assert.equal(builds, 2);
+  assert.equal(await queue.describe(other), evicted);
+  assert.equal(builds, 3);
+});
+
+test('large index JSON stays out of the cache while compact packet reads still work', async (t) => {
+  const { file, index } = fixture(t);
+  let builds = 0;
+  const queue = previewPackets(async () => {
+    builds++;
+    return { ...index, description: 'x'.repeat(512 * 1024) };
+  });
+  const { identity, selective } = JSON.parse(await queue.describe(file));
+  assert.equal(selective, true);
+  assert.ok(await queue.read(file, identity, 0));
+  assert.equal(JSON.parse(await queue.describe(file)).identity, identity);
+  assert.equal(builds, 2);
 });

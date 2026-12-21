@@ -1,8 +1,10 @@
 // Each folder server retains only trusted sample locations and decode lists.
 // The client selects a target packet by index, never byte offsets or sizes.
 import { open, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { sampleRevision } from './avc-samples.mjs';
+import { hevcPreviewIndex } from './hevc-preview-index.mjs';
 
 const MAX_FILES = 12;
 const MAX_PACKETS = 100_000;
@@ -10,6 +12,9 @@ const MAX_REQUESTS = 6;
 const MAX_BYTES = 12 * 1024 ** 2;
 const MAX_SAMPLES = 120;
 const MAX_READS = 8;
+// Only the compact, validated table owns a serialized copy. Keep at
+// most 6 MiB of JSON across the whole folder, never compressed pictures.
+const MAX_JSON = 512 * 1024;
 
 // Copy only numeric metadata. Mutating a published index or handing it
 // to JSON serialization cannot change the host's validated read locations.
@@ -109,8 +114,9 @@ async function gather(file, table, from, to, len, signal) {
   }
 }
 
-export function previewPackets() {
+export function previewPackets(build = hevcPreviewIndex) {
   const tables = new Map();
+  const indexing = new Map();
   let count = 0,
     running = 0;
   function forget(file) {
@@ -137,6 +143,57 @@ export function previewPackets() {
     tables.set(file, table);
     count += table.sizes.length;
     return true;
+  }
+  async function describe(file, signal) {
+    signal?.throwIfAborted();
+    const before = await stat(file);
+    signal?.throwIfAborted();
+    if (!before.isFile()) return null;
+    const version = sampleRevision(before);
+    const saved = tables.get(file);
+    if (saved?.revision === version && saved.json) {
+      tables.delete(file);
+      tables.set(file, saved);
+      return saved.json;
+    }
+    // Cuts and overlapping layers can request the same file together.
+    // Each caller owns one subscription, never the shared builder.
+    let task = indexing.get(file);
+    if (!task || task.version !== version || task.stop.signal.aborted) {
+      if (!task && indexing.size >= MAX_FILES) return null;
+      task?.stop.abort();
+      const stop = new AbortController();
+      task = { stop, version, readers: 0 };
+      indexing.set(file, task);
+      task.done = (async () => {
+        const index = await build(file, stop.signal);
+        if (!index || index.revision !== version) return null;
+        const current = await stat(file);
+        if (stop.signal.aborted || sampleRevision(current) !== version) return null;
+        // Match the media id stamped on every range by folder-server.mjs.
+        const identity = createHash('sha256').update(`${file}\0${current.size}\0${current.mtimeMs}\0${current.ctimeMs}\0${current.ino}`).digest('hex');
+        const { revision, ...table } = index;
+        const selective = remember(file, index, identity);
+        const json = JSON.stringify({ ...table, identity, bytes: current.size, selective });
+        if (selective && Buffer.byteLength(json) <= MAX_JSON) tables.get(file).json = json;
+        return json;
+      })().finally(() => {
+        if (indexing.get(file) === task) indexing.delete(file);
+      });
+    }
+    task.readers++;
+    const ticket = Promise.withResolvers();
+    const cancel = () => ticket.reject(signal.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      task.done.then(ticket.resolve, ticket.reject);
+      const result = await ticket.promise;
+      signal?.throwIfAborted();
+      return result;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      if (--task.readers === 0 && indexing.get(file) === task) task.stop.abort();
+    }
   }
   async function read(file, identity, i, signal) {
     signal?.throwIfAborted();
@@ -172,5 +229,5 @@ export function previewPackets() {
       running--;
     }
   }
-  return { remember, read };
+  return { remember, read, describe };
 }
