@@ -1009,7 +1009,16 @@ function playClip(c, t, play) {
   if (c.row.reverse || atTrim) {
     if (!v.paused) v.pause();
     c.steer = c.off = 0;
-    const frame = cutFrame(c, t);
+    let frame = cutFrame(c, t);
+    if (!c.row.reverse) {
+      /* Rolling can already show the next packet when the guard takes over. Continue from what is on screen rather
+         than seeking back to the nominal grid's earlier packet; a backward jump still seeks back. */
+      const held = heldAt(v);
+      const shown = Math.max(c.presented ?? -Infinity, held ?? -Infinity);
+      if (c.lastWant != null && want >= c.lastWant - ROLL_STEER && frame < shown && shown - frame <= ROLL_STEER) {
+        frame = Math.min(shown, edge - SEEK_IN - SAME_TIME);
+      }
+    }
     c.lastWant = frame;
     if (!v.seeking && !landed(v, frame) && previewPacket(c, frame) == null) v.currentTime = frame;
   } else if (c.held) step(c, want);
