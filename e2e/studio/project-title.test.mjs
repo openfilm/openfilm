@@ -261,3 +261,65 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
+
+test('renaming from another timeline changes the project, keeps the timeline and its preview open (#724)', { timeout: 45_000 }, async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'of-timeline-title-'));
+  const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];
+  const saved = new Map(names.map(n => [n, process.env[`OPENFILM_${n}`]]));
+  for (const n of names) process.env[`OPENFILM_${n}`] = join(scratch, n.toLowerCase());
+  let studio, browser;
+  try {
+    const root = join(process.env.OPENFILM_LIBRARY, 'Draft');
+    const sub = join('timelines', 'Cut B');
+    await mkdir(join(root, sub), { recursive: true });
+    for (const dir of [root, join(root, sub)]) {
+      await writeFile(join(dir, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [] }));
+    }
+    const project = await openProject(root);
+    const timeline = await openProject(join(root, sub));
+    let working = [timeline.path];
+    studio = await startStudio({ port: 0, openBrowser: () => {}, working: () => working });
+    const rename = name => fetch(`${studio.origin}/api/projects/${project.id}`, {
+      method: 'PATCH', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+    });
+    const busy = await rename('Not yet');
+    assert.equal(busy.status, 409);
+    assert.equal((await busy.json()).code, 'agent-running', 'a running agent on a timeline protects its parent');
+    working = [];
+    const read = async () => (await fetch(`${studio.origin}/api/projects/${timeline.id}`, { headers: { 'x-studio-key': studio.key } })).json();
+    const before = await read();
+    assert.equal(before.outer?.id, project.id);
+    browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US' });
+    page.setDefaultTimeout(8000);
+    await page.goto(`${studio.origin}/projects/${timeline.id}?key=${studio.key}`);
+    const title = page.locator('[data-project-title-name]');
+    await page.waitForFunction(() => document.querySelector('[data-project-title-name]')?.textContent === 'Draft');
+    await title.press('F2');
+    const field = page.locator('[data-project-title] input');
+    await field.fill('成片 01');
+    const sent = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/api/projects/'));
+    await field.press('Enter');
+    const response = await sent;
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).project.id, project.id, 'edit the project whose name is shown');
+    await page.waitForFunction(() => document.querySelector('[data-project-title-name]')?.textContent === '成片 01');
+    assert.equal((await fetch(before.folder + 'film.html')).status, 200, 'the existing timeline preview still resolves');
+    const after = await read();
+    assert.equal(after.project.id, timeline.id);
+    assert.equal(after.project.name, 'Cut B');
+    assert.equal(after.outer.name, '成片 01');
+    assert.equal(after.folder, before.folder);
+    assert.ok(after.project.path.endsWith(join('成片 01', sub)));
+
+    assert.equal((await rename('Final')).status, 200, 'rename from the projects list in another window');
+    await page.waitForFunction(() => document.querySelector('[data-project-title-name]')?.textContent === 'Final');
+    assert.equal(new URL(page.url()).pathname, `/projects/${timeline.id}`);
+    assert.equal((await fetch(before.folder + 'film.html')).status, 200);
+  } finally {
+    await browser?.close();
+    await studio?.close();
+    for (const [n, old] of saved) { if (old === undefined) delete process.env[`OPENFILM_${n}`]; else process.env[`OPENFILM_${n}`] = old; }
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});

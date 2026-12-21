@@ -336,4 +336,10 @@ test('a page opened on a timeline (reloaded there, the app reopened on it): the 
   /* its events again (a reconnect): it stays the project's */
   h.sockets[0].emit({ type: 'project', project: vertical });
   assert.equal(h.changed.at(-1).id, 'a');
+  /* Even if the rename was missed, the reconnected timeline belongs to the same chat. */
+  h.reconnect();
+  const parent = project('Renamed');
+  h.sockets.at(-1).emit({ type: 'project', parent, project: { ...vertical, path: parent.path + '/timelines/Vertical' } });
+  assert.deepEqual(h.changed.at(-1), shown(parent));
+  assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
 });

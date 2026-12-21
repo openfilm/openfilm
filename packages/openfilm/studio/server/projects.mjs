@@ -590,11 +590,24 @@ export async function moveProjectToFolder(/** @type {string} */ id, /** @type {s
   });
 }
 
+async function registeredProject(/** @type {string} */ id) {
+  const { recent } = await readState();
+  const found = recent.find((r) => r.id === id);
+  if (!found) throw new ProjectError('no such project', 404);
+  return { found, recent };
+}
+
 /** The project with this id, or a 404. */
 export async function projectById(/** @type {string} */ id) {
-  const found = (await readState()).recent.find((r) => r.id === id);
-  if (!found) throw new ProjectError('no such project', 404);
-  return describe(found);
+  return describe((await registeredProject(id)).found);
+}
+
+/** A part reconnecting after a rename needs the name and path of the surrounding project too. */
+export async function projectSnapshot(/** @type {string} */ id) {
+  const { found, recent } = await registeredProject(id);
+  const outer = outerProject(found.path);
+  const parent = outer !== resolve(found.path) && recent.find(r => resolve(r.path) === outer);
+  return { project: describe(found), ...(parent ? { parent: describe(parent) } : {}) };
 }
 
 /**
@@ -671,9 +684,10 @@ async function moveHeld(what, move, win) {
 
 /**
  * Rename a project: its folder is renamed beside itself (the project's name is its folder's name). `release`, called
- * once the rename is sure to happen, lets go of what Studio's side holds in the folder (an agent's process between
- * turns works in it). On Windows a folder still held is tried again for a moment, then refused as `folder-busy`.
- * @param {string} id @param {string} name @param {{ release?: (path: string) => Promise<void> | void, win?: boolean }} [o]
+ * once the rename is sure to happen, lets go of what Studio holds in the folder and its registered parts
+ * (an agent's process between turns works there). On Windows a folder still held is tried again for a moment, then refused as `folder-busy`.
+ * @param {string} id @param {string} name
+ * @param {{ release?: (path: string, parts: { id: string, path: string }[]) => Promise<void> | void, win?: boolean }} [o]
  */
 export async function renameProject(id, name, { release, win = process.platform === 'win32' } = {}) {
   return exclusive(async () => {
@@ -684,7 +698,8 @@ export async function renameProject(id, name, { release, win = process.platform 
     if (to === entry.path) return describe(entry);
     /* taken: retrying can't help, so it says so; the same folder in another case (on a disk that ignores it) is not */
     if (existsSync(to) && !sameFolder(to, entry.path)) throw new ProjectError(`the name "${basename(to)}" is taken: there is already a folder by that name beside this project`, 409);
-    await release?.(entry.path);
+    const parts = state.recent.filter(r => within(entry.path, r.path)).map(({ id, path }) => ({ id, path }));
+    await release?.(entry.path, parts);
     await moveHeld('rename', () => rename(entry.path, to), win);
     carryInside(state, entry.path, to);
     entry.path = to;
