@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimFence, type DropLane } from './timeline-drag.ts';
+import { applyDrag, dragLifted, editsForMoves, groupLaneShift, moveDestFor, moveEditMode, snapTargetsFor, textTrimCompanions, trimCompanions, trimFence, type DropLane } from './timeline-drag.ts';
 import type { TimelineBlock } from './timeline-layout.ts';
 
 /* Clips on one track do not overlap (SPEC): every gesture that writes a time keeps it that way. */
@@ -249,4 +249,16 @@ test('a selected text\'s edge takes the other selected texts along, captions and
   assert.deepEqual(ids(textTrimCompanions('cue', ['title', 'cue'], blocks)), ['title']);
   assert.deepEqual(textTrimCompanions('title', ['cue'], blocks), [], 'the clip held is not in the selection: it is trimmed alone');
   assert.deepEqual(textTrimCompanions('page', ['title', 'cue', 'page'], blocks), [], 'a page held takes no text along');
+});
+
+test('a selected media edge takes media across tracks but leaves text alone', () => {
+  const blocks = [
+    { id: 'v', kind: 'video' }, { id: 's', kind: 'music' }, { id: 'bg', kind: 'mg' },
+    { id: 'title', kind: 'mg', words: 'Title' }, { id: 'cue', kind: 'caption' }, { id: 'other', kind: 'video' },
+  ] as TimelineBlock[];
+  const picked = ['v', 's', 'bg', 'title', 'cue'];
+  assert.deepEqual(trimCompanions('v', picked, blocks).map(b => b.id), ['s', 'bg']);
+  assert.deepEqual(trimCompanions('s', picked, blocks).map(b => b.id), ['v', 'bg']);
+  assert.deepEqual(trimCompanions('cue', picked, blocks).map(b => b.id), ['title']);
+  assert.deepEqual(trimCompanions('other', picked, blocks), []);
 });
