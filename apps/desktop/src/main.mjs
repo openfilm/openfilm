@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, sharedTexture, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -21,6 +21,8 @@ import { filesDialogOptions, folderDialogOptions, programDialogOptions } from '.
 import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
 import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
+import { registerHevcBridge, studioFilmFolder } from './hevc-bridge.mjs';
+import { createNativePreview } from './hevc-native.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
 import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
@@ -68,6 +70,9 @@ import { windowRect } from './page-zoom.mjs';
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
+// Needed for Electron to deliver textures directly to an isolated Film
+// preload. All ordinary desktop capabilities remain main-frame only.
+const filmTextures = windows && process.arch === 'x64' && !!sharedTexture?.sendSharedTexture;
 /** The page's zoom (View → Zoom In / Out, the same for each tab), which the window's buttons follow (titlebar.mjs) */
 let titlebarZoom = 1;
 /** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
@@ -426,6 +431,7 @@ function makeView(tabId) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: filmTextures && tabId !== HOME,
       spellcheck: true,
       autoplayPolicy: 'no-user-gesture-required',
       devTools: !app.isPackaged,
@@ -717,6 +723,7 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: filmTextures,
       spellcheck: true,
       autoplayPolicy: 'no-user-gesture-required',
       devTools: !app.isPackaged,
@@ -1391,6 +1398,13 @@ async function start() {
     log,
   });
 
+  if (filmTextures) {
+    const closePreview = registerHevcBridge({
+      ipcMain, sharedTexture, createNativePreview,
+      authorize: event => studioFilmFolder(studio, pageOf(event.sender), event.sender),
+    });
+    app.once('will-quit', closePreview);
+  }
   ipcMain.on('desktop:theme', (event, next) => { if (fromPage(event)) setTheme(next); });
   /* the page was zoomed (View → Zoom In / Out): the window's buttons stay in its top bar, which grows or shrinks
      with it, as a code editor's do (titlebar.mjs); Zoom Out stops where the bar still holds them. Its zoom is read

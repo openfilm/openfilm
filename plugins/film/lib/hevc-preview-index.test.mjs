@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { startPages } from 'openfilm/kernel/server/pages';
 import { hevcPreviewIndex } from './hevc-preview-index.mjs';
 import { hevcPrefix } from './hdr-compositor.mjs';
 import { serve } from './host.mjs';
@@ -73,6 +74,30 @@ function annexB(data, { offset, size }) {
   }
   return out;
 }
+
+test('Studio resolves a camera pathname only within the project token that served the Film', { skip }, async (t) => {
+  const { file, data } = fixture(t);
+  const project = { id: 'film', path: dirname(file) };
+  writeFileSync(join(project.path, 'camera 1.mov'), data);
+  const pages = await startPages({
+    port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project],
+    sources: async () => [new URL('../server/film-pages.mjs', import.meta.url).href],
+  });
+  t.after(() => pages.close());
+  const folder = pages.folderUrl(project);
+  const of = new URL('camera 1.mov', folder).pathname;
+  const query = (api, params = {}) => fetch(folder + '__film/hevc-' + api + '?' + new URLSearchParams({ of, ...params }));
+  const response = await query('index');
+  assert.equal(response.status, 200);
+  const { identity, packets } = await response.json();
+  const packet = await query('packets', { frame: 0, identity });
+  assert.equal(packet.status, 200);
+  assert.deepEqual(Buffer.from(await packet.arrayBuffer()), data.subarray(packets[0].offset, packets[0].offset + packets[0].size));
+  for (const source of ['/p/another/open.mp4', '/open.mp4', of.replace('camera', '%2e%2e/camera')]) {
+    assert.equal((await query('index', { of: source })).status, 404);
+    assert.equal((await query('packets', { of: source, frame: 0, identity })).status, 404);
+  }
+});
 
 test('the film host serves the requested decode list and rejects stale file identities', { skip }, async (t) => {
   const { file, data } = fixture(t);

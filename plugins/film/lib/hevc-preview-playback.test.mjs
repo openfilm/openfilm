@@ -353,3 +353,24 @@ test("closing during a range read releases a waiting play cue immediately", asyn
   assert.equal(session.tick(100), false);
   assert.deepEqual(frames, []);
 });
+
+test("a group can hold a refresh until every due picture and previous write are ready", async (t) => {
+  const { session, frames, write, sent } = fixture(t, undefined, true);
+  await turn();
+  session.output(frames[0]);
+  session.output(frames[1]);
+  await session.ready;
+  assert.equal(session.available(66000), true);
+  assert.equal(session.available(67000), false);
+  session.output(frames[2]);
+  assert.equal(session.available(67000), true);
+  assert.deepEqual(sent, []);
+  session.tick(67000);
+  assert.deepEqual(sent, [66666]);
+  assert.equal(session.available(80000), false);
+  write.resolve();
+  await turn();
+  assert.equal(session.available(80000), true);
+  session.close();
+  for (const f of frames.slice(3)) session.output(f);
+});

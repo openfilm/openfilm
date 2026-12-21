@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { textureReceiver } from "./hevc-preview-native.mjs";
+
+// No renderer or GPU. The receiver still owns the real message matching,
+// deadlines, abort handling and all-or-nothing transfer to the six lanes.
+const pts = [0, 133333, 33333, 66667, 100000, 166667, 200000];
+const tracks = () =>
+  Array.from({ length: 6 }, (_, i) => [
+    {
+      parked: true,
+      visible: true,
+      shown: 0,
+      path: new URL(
+        "http://localhost:4000/__film/hevc-index?of=/p/test/" + i + ".mov"
+      ),
+      index: {
+        width: 3840,
+        height: 2160,
+        identity: String(i).repeat(64),
+        selective: true,
+        packets: pts.map((pts, i) => ({
+          pts,
+          seek: i === 4 ? [0, 1, 3, 4] : [0, 1, 3, 4, 5, 6],
+        })),
+      },
+      keep: [pts[3], pts[1]],
+      refs: [],
+      prefix: {},
+      decoder: {
+        state: "configured",
+        close() {
+          this.state = "closed";
+        },
+      },
+    },
+    0.099,
+  ]);
+
+function fixture(t) {
+  const sent = [],
+    delivered = [];
+  let listener;
+  const location = new URL("http://localhost:4000/p/test/film.html");
+  const window = {
+    parent: {},
+    addEventListener(type, fn) {
+      assert.equal(type, "message");
+      listener = fn;
+    },
+    postMessage(data, origin) {
+      assert.equal(origin, location.origin);
+      sent.push(data);
+    },
+  };
+  class VideoFrame {
+    closed = 0;
+    constructor(timestamp) {
+      this.timestamp = timestamp;
+    }
+    close() {
+      this.closed++;
+    }
+  }
+  for (const [key, value] of Object.entries({ window, location, VideoFrame })) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (saved) Object.defineProperty(globalThis, key, saved);
+      else delete globalThis[key];
+    });
+  }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const receiver = textureReceiver({
+    packetFor: (index, time) => index.packets.findIndex((p) => p.pts === time),
+    validPicture: (frame, _index, expected) =>
+      frame.timestamp === expected && !frame.closed,
+    captureReference(lane, frame) {
+      if (lane.refuse) return false;
+      lane.refs.push(frame);
+      return true;
+    },
+  });
+  receiver.connect();
+  function emit(data, event = {}) {
+    listener({
+      origin: location.origin,
+      source: window,
+      data: { source: "openfilm-gpu", ...data },
+      ...event,
+    });
+  }
+  function begin(batch = tracks()) {
+    const stop = new AbortController();
+    const done = receiver.decode(batch, 0.001, stop.signal);
+    assert.ok(done instanceof Promise);
+    const { id, tracks: requested } = sent.at(-1);
+    const pictures = requested.flatMap(({ index, refs }, lane) =>
+      [index, ...refs].map((i, slot) => ({
+        id,
+        type: "picture",
+        lane,
+        slot,
+        timestamp: pts[i],
+      }))
+    );
+    return { done, id, stop, pictures, batch };
+  }
+  function deliver({ timestamp, ...msg }) {
+    const frame = new VideoFrame(timestamp);
+    delivered.push(frame);
+    emit({ ...msg, frame });
+    return frame;
+  }
+  return { receiver, window, sent, delivered, deliver, emit, begin };
+}
+
+function unpublished(batch) {
+  for (const [lane] of batch) {
+    assert.ok(!lane.native && !lane.pending);
+    assert.deepEqual(lane.refs, []);
+  }
+}
+
+test("only replies from this document and origin can enable or complete native decoding", async (t) => {
+  const { receiver, window, sent, emit, begin, deliver } = fixture(t);
+  receiver.connect();
+  assert.deepEqual(sent, [{ source: "openfilm-film", type: "gpu-probe" }]);
+  emit({ type: "ready" }, { origin: "http://localhost:4001" });
+  emit({ type: "ready" }, { source: window.parent });
+  emit({ type: "ready", source: "openfilm-film" });
+  assert.equal(receiver.available(), false);
+  emit({ type: "ready" });
+  const { id, done, pictures, batch } = begin();
+  assert.equal(sent.at(-1).type, "gpu-decode");
+  for (const override of [{ origin: "null" }, { source: window.parent }])
+    emit({ type: "failed", id }, override);
+  emit({ type: "failed", id, source: "openfilm-film" });
+  const stale = deliver({ ...pictures[0], id: id + 7 });
+  assert.equal(stale.closed, 1);
+  for (const p of pictures) deliver(p);
+  assert.equal(await done, true);
+  for (const [lane] of batch) {
+    lane.pending.close();
+    for (const f of lane.refs) f.close();
+  }
+});
+
+test("out-of-order targets and reference slots transfer only once every lane is verified", async (t) => {
+  const { receiver, emit, begin, deliver, delivered, sent } = fixture(t);
+  emit({ type: "ready" });
+  const lanes = tracks();
+  lanes[1][0].keep = [pts[5], pts[6]];
+  lanes[2][0].refuse = true;
+  const { done, batch, pictures } = begin(lanes);
+  assert.equal(pictures.length, 18);
+  assert.deepEqual(sent.at(-1).tracks[1], {
+    of: "/p/test/1.mov",
+    identity: "1".repeat(64),
+    index: 4,
+    refs: [5, 6],
+  });
+  // Every target arrives before the last optional slot.
+  pictures.sort((a, b) => a.slot - b.slot || b.lane - a.lane);
+  const last = pictures.pop();
+  for (const p of pictures) deliver(p);
+  unpublished(batch);
+  assert.equal(receiver.available(), false);
+  deliver(last);
+  assert.equal(await done, true);
+  for (const [lane] of batch) {
+    assert.equal(lane.decoder, null);
+    assert.equal(lane.prefix, null);
+    assert.equal(lane.native, true);
+    assert.equal(lane.pending.timestamp, pts[4]);
+    assert.deepEqual(
+      lane.refs.map((f) => f.timestamp),
+      lane.refuse ? [] : lane.keep
+    );
+    lane.pending.close();
+    for (const f of lane.refs) f.close();
+  }
+  assert.ok(delivered.every((f) => f.closed === 1));
+  assert.equal(receiver.stats.nativeFrames, 6);
+  assert.equal(receiver.stats.nativeRefs, 10);
+  assert.equal(receiver.stats.nativeGroups, 1);
+});
+
+for (const reason of [
+  "wrong timestamp",
+  "invalid slot",
+  "duplicate",
+  "failed",
+  "missing lane",
+]) {
+  test(
+    "discard the whole batch and defer to WebCodecs on " + reason,
+    async (t) => {
+      const { receiver, emit, begin, deliver, delivered, sent } = fixture(t);
+      emit({ type: "ready" });
+      const { id, done, pictures, batch } = begin();
+      for (const p of pictures.slice(0, 15)) deliver(p);
+      unpublished(batch);
+      if (reason === "wrong timestamp")
+        deliver({ ...pictures[15], timestamp: pts[2] });
+      if (reason === "invalid slot")
+        deliver({ ...pictures[15], lane: 4, slot: 3 });
+      if (reason === "duplicate") deliver(pictures[0]);
+      if (reason === "failed") emit({ type: "failed", id });
+      if (reason === "missing lane") t.mock.timers.tick(5000);
+      assert.equal(await done, false);
+      for (const p of pictures.slice(15)) deliver(p);
+      unpublished(batch);
+      assert.ok(delivered.every((f) => f.closed === 1));
+      assert.equal(receiver.stats.nativeFailures, 1);
+      assert.equal(receiver.stats.nativeGroups, 0);
+      const fallback = tracks();
+      assert.equal(
+        receiver.decode(fallback, 0.001, new AbortController().signal),
+        false
+      );
+      assert.ok(fallback.every(([l]) => l.decoder.state === "configured"));
+      assert.equal(sent.length, 2);
+    }
+  );
+}
+
+test("preemption immediately frees the exact seek for WebCodecs while stale textures drain", async (t) => {
+  const { receiver, emit, begin, deliver, delivered, sent } = fixture(t);
+  emit({ type: "ready" });
+  const { stop, done, pictures, batch } = begin();
+  for (const p of pictures.slice(0, 8)) deliver(p);
+  stop.abort();
+  assert.ok(delivered.every((f) => f.closed === 1));
+  // No new picture, timer or IPC acknowledgment is needed to unblock the caller.
+  assert.equal(await done, false);
+  assert.equal(receiver.available(), false);
+  const fallback = tracks();
+  assert.equal(
+    receiver.decode(fallback, 0.001, new AbortController().signal),
+    false
+  );
+  assert.ok(fallback.every(([l]) => l.decoder.state === "configured"));
+  assert.equal(sent.length, 2);
+  unpublished(batch);
+  // A new WebCodecs seek may already have put its own targets on these lanes.
+  const replacements = batch.map(
+    ([lane]) => (lane.pending = new VideoFrame(pts[5]))
+  );
+  for (const p of pictures.slice(8)) assert.equal(deliver(p).closed, 1);
+  for (const [i, [lane]] of batch.entries()) {
+    assert.equal(lane.pending, replacements[i]);
+    assert.equal(lane.pending.closed, 0);
+    assert.deepEqual(lane.refs, []);
+    lane.pending.close();
+  }
+  assert.ok(delivered.every((f) => f.closed === 1));
+  assert.equal(receiver.stats.nativeFailures, 0);
+  assert.equal(receiver.available(), true);
+  const retry = begin();
+  assert.equal(deliver(pictures.at(-1)).closed, 1);
+  retry.stop.abort();
+  assert.equal(await retry.done, false);
+  t.mock.timers.tick(5000);
+  assert.equal(receiver.available(), true);
+  assert.equal(receiver.stats.nativeFailures, 0);
+  unpublished(retry.batch);
+});
+
+test("a failed message transfer leaves the caller free to decode on WebCodecs", async (t) => {
+  const { receiver, window, emit } = fixture(t);
+  emit({ type: "ready" });
+  window.postMessage = () => {
+    throw Error("transfer failed");
+  };
+  const batch = tracks();
+  assert.equal(
+    await receiver.decode(batch, 0.001, new AbortController().signal),
+    false
+  );
+  unpublished(batch);
+  assert.equal(receiver.stats.nativeFailures, 1);
+  assert.equal(receiver.available(), false);
+  assert.equal(
+    receiver.decode(batch, 0.001, new AbortController().signal),
+    false
+  );
+});
+
+test("an ineligible camera or an aborted request leaves every existing decoder intact", (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready" });
+  const stop = new AbortController();
+  const batch = tracks();
+  const lane = batch.at(-1)[0];
+  lane.parked = false;
+  assert.equal(receiver.decode(batch, 0.001, stop.signal), false);
+  lane.parked = true;
+  stop.abort();
+  assert.equal(receiver.decode(batch, 0.001, stop.signal), false);
+  assert.ok(batch.every(([l]) => l.decoder.state === "configured" && l.prefix));
+  assert.equal(sent.length, 1);
+});

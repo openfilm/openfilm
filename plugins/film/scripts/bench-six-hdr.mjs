@@ -1,6 +1,8 @@
 // The generated fixture is six simultaneous HEVC camera feeds plus its
 // transparent labels. See make-six-hdr.mjs. No capture in timed cases.
 //
+// Add --desktop to run in Windows Electron. --desktop --native enables
+// the project texture bridge. Run sharedCheck separately from timed cases.
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
 // node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
@@ -76,9 +78,16 @@ if (baseline) {
   });
 }
 const { launch, serve } = await import("../lib/host.mjs");
-const cases = args.filter(
-  (a) => !/^--(baseline|preview|playback|surfaces|packets)=/.test(a)
-);
+const desktop = args.includes("--desktop"),
+  native = args.includes("--native");
+if (
+  (native && (!desktop || process.platform !== "win32")) ||
+  (!native && args.includes("sharedCheck"))
+)
+  throw Error("Shared textures require --desktop --native on Windows");
+const cases = args
+  .filter((a) => a !== "--desktop" && a !== "--native")
+  .filter((a) => !/^--(baseline|preview|playback|surfaces|packets)=/.test(a));
 if (!cases.length) cases.push("play", "drag60", "seek");
 if (cases.includes("shots") && cases.length !== 1)
   throw Error("Run screenshots separately from timed tests");
@@ -110,7 +119,85 @@ try {
     .digest("hex");
   if (surfaces && surfacesSha !== sha(surfaces))
     throw Error("Served a different surface policy");
-  browser = await launch();
+  if (desktop) {
+    const { chromium } = await import("playwright-core");
+    const { fileURLToPath } = await import("node:url");
+    const executablePath = fileURLToPath(
+      new URL(
+        "../../../apps/desktop/node_modules/electron/dist/electron.exe",
+        import.meta.url
+      )
+    );
+    const script = fileURLToPath(
+      new URL("../../../apps/desktop/scripts/bench-hevc.mjs", import.meta.url)
+    );
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const env = {
+      ...process.env,
+      OPENFILM_BENCH_NATIVE: native ? "1" : "0",
+      OPENFILM_BENCH_SITE: site.url,
+    };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const tmp = mkdtempSync(join(tmpdir(), "openfilm-gpu-test-"));
+    const { spawn } = await import("node:child_process");
+    const { createInterface } = await import("node:readline");
+    const electron = spawn(
+      executablePath,
+      [script, "--remote-debugging-port=0", "--user-data-dir=" + tmp],
+      { env, windowsHide: true, stdio: ["pipe", "ignore", "pipe"] }
+    );
+    const ended = new Promise((resolve) => electron.once("close", resolve));
+    const dispose = async () => {
+      if (electron.exitCode == null) electron.kill();
+      await ended;
+      const { rm } = await import("node:fs/promises");
+      await rm(tmp, {
+        recursive: true,
+        force: true,
+        maxRetries: 4,
+        retryDelay: 160,
+      }).catch(() => {});
+    };
+    browser = { close: dispose };
+    const url = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("Desktop timeout")), 10000);
+      createInterface({ input: electron.stderr }).on("line", (line) => {
+        const m = line.match(
+          /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[^\s]+)/
+        );
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        } else console.error(line.slice(0, 300));
+      });
+      electron.on("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      electron.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(Error("Early desktop exit " + code));
+      });
+    });
+    const remote = await chromium.connectOverCDP(url, { timeout: 12000 });
+    const context = remote.contexts()[0];
+    browser = {
+      version: () => remote.version(),
+      newPage: async () =>
+        context.pages()[0] ??
+        (await context.waitForEvent("page", { timeout: 8000 })),
+      close: async () => {
+        for (const p of context.pages()) await p.close().catch(() => {});
+        await remote.close().catch(() => {});
+        await Promise.race([
+          ended,
+          new Promise((r) => setTimeout(r, 2500).unref()),
+        ]);
+        await dispose();
+      },
+    };
+  } else browser = await launch();
   const results = {
     timelineSha,
     previewSha,
@@ -121,6 +208,8 @@ try {
         new URL("../lib/hevc-preview-packets.mjs", import.meta.url)
     ),
     browser: browser.version(),
+    desktop,
+    native,
     baseline: !!baseline,
   };
   for (const kind of cases) {
@@ -162,8 +251,41 @@ try {
       )
         originals.add(url.pathname);
     });
-    await page.goto(site.url + "/film.html?film-missing=skip");
-    await page.waitForFunction(() => !!window.film);
+    page.on("console", (m) => {
+      if (m.type() === "error") console.error(m.text().slice(0, 180));
+    });
+    const url = site.url + "/film.html?film-missing=skip";
+    let target = page;
+    if (desktop) {
+      const parent = site.url + "/__bench.html";
+      await page.route(
+        parent,
+        (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body:
+              '<style>body{margin:0}iframe{border:0}</style><iframe width=3840 height=2160 src="' +
+              url +
+              '"></iframe>',
+          }),
+        { times: 1 }
+      );
+      await page.goto(parent);
+      target = page.frames().find((f) => f.url() === url);
+      if (!target) throw Error("Missing Film subframe");
+    } else await page.goto(url);
+    await target.waitForFunction(() => !!window.film);
+    if (
+      desktop &&
+      !(await target.evaluate(
+        () =>
+          !document.hidden &&
+          isSecureContext &&
+          typeof VideoDecoder === "function" &&
+          window.filmHost?.reuseWakeFrame
+      ))
+    )
+      throw Error("Inactive desktop compositor");
     if (kind === "shots")
       await page.exposeFunction("saveShot", async (name) => {
         const { data } = await session.send("Page.captureScreenshot", {
@@ -174,7 +296,23 @@ try {
           flag: "wx",
         });
       });
-    const result = await page.evaluate(exercise, { kind, ...manifest });
+    const result =
+      kind === "sharedCheck" || kind === "surfaceCheck"
+        ? await target.evaluate(
+            (
+              await import("./check-six-hdr-shared.mjs")
+            ).checkShared,
+            { tracks: manifest.tracks, displayed: kind === "surfaceCheck" }
+          )
+        : await target.evaluate(exercise, { kind, desktop, ...manifest });
+    if (kind === "shots" && desktop) {
+      result.pixelCheck = await target.evaluate(
+        (
+          await import("./check-six-hdr-shared.mjs")
+        ).checkShared,
+        { tracks: manifest.tracks, displayed: true }
+      );
+    }
     // CDP flushes player metadata in batches.
     const hw = () =>
       [...players.values()].filter((p) => p.platform && p.hevc4k && p.decoder);
@@ -182,8 +320,32 @@ try {
       await page.waitForTimeout(100);
     const decoders = [...players.values()].filter((p) => p.decoder);
     const hardware4K = hw().length;
-    await page.close();
+    if (desktop) {
+      await target
+        .evaluate(async () => {
+          const { leavePreview } = await import("/__film/hevc-preview.mjs");
+          for (const c of window.__filmEditor.stage.clips()) leavePreview(c);
+        })
+        .catch(() => {});
+      await page.waitForTimeout(100);
+      await session.detach();
+      await page.goto("about:blank");
+      page.removeAllListeners("pageerror");
+      page.removeAllListeners("response");
+      page.removeAllListeners("console");
+    } else await page.close();
     if (
+      (desktop &&
+        (hardware4K < 6 ||
+          (native &&
+            result.previewStats &&
+            !result.previewStats.nativeGroups &&
+            !(
+              kind === "interrupt" &&
+              result.previewStats.preemptions > 0 &&
+              result.previewStats.interruptibleGroups > 0
+            ) &&
+            kind !== "play"))) ||
       errors.length ||
       result.rendered ||
       manifest.tracks.some((t) => !originals.has("/" + t.src))
@@ -192,6 +354,8 @@ try {
         "Invalid run " +
           JSON.stringify({
             errors,
+            hardware4K,
+            previewStats: result.previewStats,
             rendered: result.rendered,
             originals: [...originals],
           })
@@ -207,12 +371,18 @@ try {
     console.log(kind, JSON.stringify({ ...result, hardware4K }));
   }
   writeFileSync(out, JSON.stringify(results, null, 2) + "\n", { flag: "wx" });
+  if (
+    (results.shots?.pixelCheck && !results.shots.pixelCheck.passed) ||
+    (results.sharedCheck && !results.sharedCheck.passed) ||
+    (results.surfaceCheck && !results.surfaceCheck.passed)
+  )
+    throw Error("Shared texture mismatch");
 } finally {
   await browser?.close();
   await site.close();
 }
 
-async function exercise({ kind, tracks, duration }) {
+async function exercise({ kind, tracks, duration, desktop }) {
   await window.film.ready;
   const editor = window.__filmEditor,
     { watch, stage } = editor;
@@ -871,6 +1041,13 @@ async function exercise({ kind, tracks, duration }) {
     }
   } else if (kind === "shots") {
     const promotedShots = [];
+    const snapshot = (rank) => {
+      if (!desktop) return;
+      (window.__filmBenchSnapshots ??= new Map()).set(
+        rank,
+        clips.map((c) => new VideoFrame(surface(c)))
+      );
+    };
     dragMetrics = { promotedShots };
     for (const [i, t] of [1.42, 3.73, 0.39, 14 / 30, 20 / 30].entries()) {
       // Approach adjacent goals from both directions. These are first
@@ -878,17 +1055,20 @@ async function exercise({ kind, tracks, duration }) {
       if (i === 3) {
         await draw(8 / 30, now());
         await draw(13 / 30, now());
+        snapshot(13);
       }
       if (i === 4) {
         await draw(27 / 30, now());
         await draw(24 / 30, now());
         await draw(21 / 30, now());
+        snapshot(21);
       }
       const before = editor.previewStats?.().promoted;
       await draw(t, now());
       if (editor.previewStats?.().promoted > before) promotedShots.push(i);
       await next();
       await next();
+      if (i >= 3) snapshot(i === 3 ? 14 : 20);
       await window.saveShot("scrub-" + i);
       await settle(t);
       await next();

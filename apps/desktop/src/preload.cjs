@@ -4,7 +4,90 @@
  * a file on the disk, the window, updates. Every call goes through the main process, which checks it comes from this
  * page's own frame.
  */
-const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils, sharedTexture } = require('electron');
+
+// A VideoFrame cannot be transferred from Studio into a different agent
+// cluster. Receive it in the Film frame's isolated world and transfer only
+// within that document. No IPC object, texture handle or desktop API crosses.
+function receivePictures() {
+  if (window.parent !== window.top || location.protocol !== 'http:' ||
+      !['localhost', '127.0.0.1'].includes(location.hostname) || !location.pathname.endsWith('/film.html')) return;
+  const channel = 'desktop:hevc-preview';
+  const origin = location.origin;
+  const send = (msg) => ipcRenderer.invoke(channel, msg);
+  const post = (type, data = {}) => window.postMessage({ source: 'openfilm-gpu', type, ...data }, origin, data.frame ? [data.frame] : []);
+  let probe, ready = false, pending;
+  function fail(group) {
+    if (!group || pending !== group) return;
+    clearTimeout(group.timer);
+    pending = null;
+    post('failed', { id: group.id });
+  }
+  async function receive({ importedSharedTexture: texture }, meta) {
+    const group = pending;
+    let input, frame;
+    try {
+      if (!group || meta?.id !== group.id) return;
+      const { id, lane, slot = 0, pts, rotation } = meta;
+      if (!Number.isInteger(lane) || lane < 0 || lane >= 6 || !Number.isInteger(slot) || slot < 0 || slot > 2 ||
+          !group.left.has(lane * 3 + slot) || !Number.isSafeInteger(pts) || ![0, 90, 180, 270].includes(rotation)) return fail(group);
+      input = texture.getVideoFrame();
+      frame = new VideoFrame(input, { timestamp: pts, rotation });
+      post('picture', { id, lane, slot, frame });
+      group.left.delete(lane * 3 + slot);
+      if (!group.left.size) { clearTimeout(group.timer); pending = null; }
+    } catch { fail(group); }
+    finally {
+      frame?.close();
+      input?.close();
+      texture.release();
+    }
+  }
+  async function connect() {
+    if (!sharedTexture?.setSharedTextureReceiver || !(await send({ type: 'probe' }))) return false;
+    sharedTexture.setSharedTextureReceiver(receive);
+    return true;
+  }
+  window.addEventListener('message', async (event) => {
+    if (event.source !== window || event.origin !== origin || event.data?.source !== 'openfilm-film') return;
+    const { type, id, tracks } = event.data;
+    if (type === 'gpu-probe') {
+      probe ??= connect().catch(() => false);
+      ready = await probe;
+      post(ready ? 'ready' : 'failed');
+      return;
+    }
+    if (type !== 'gpu-decode' || !Number.isSafeInteger(id) || id < 0) return;
+    if (!ready || pending || !Array.isArray(tracks) || !tracks.length || tracks.length > 6)
+      return post('failed', { id });
+    const batch = [], left = new Set();
+    for (const track of tracks) {
+      const { of, identity, index, refs = [] } = track ?? {};
+      if (typeof of !== 'string' || of.length > 4096 || typeof identity !== 'string' ||
+          identity.length !== 64 || !Number.isInteger(index) || index < 0 || index >= 4096 ||
+          !Array.isArray(refs) || refs.length > 2 || new Set(refs).size !== refs.length) return post('failed', { id });
+      for (const ref of refs) {
+        if (!Number.isInteger(ref) || ref < 0 || ref >= 4096 || ref === index) return post('failed', { id });
+      }
+      for (let slot = 0; slot <= refs.length; slot++) left.add(batch.length * 3 + slot);
+      batch.push({ of, identity, index, refs });
+    }
+    const group = pending = { id, left };
+    // A lost IPC reply or missing lane must not wedge the next request.
+    group.timer = setTimeout(() => fail(group), 3000);
+    try { if (!(await send({ type: 'decode', id, tracks: batch }))) fail(group); }
+    catch { fail(group); }
+  });
+  window.addEventListener('pagehide', () => {
+    if (probe) void send({ type: 'close' }).catch(() => {});
+    clearTimeout(pending?.timer);
+    probe = pending = null;
+    ready = false;
+  });
+}
+
+if (process.isMainFrame === false && process.platform === 'win32' && process.sandboxed && process.contextIsolated)
+  receivePictures();
 
 /** A listener for one of the main process's messages; returns how to stop listening. */
 const on = (channel) => (listener) => {
@@ -49,7 +132,7 @@ const ownWindow = (() => {
   } catch { return null; }
 })();
 
-contextBridge.exposeInMainWorld('openfilmNative', {
+if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNative', {
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
   hello: () => ipcRenderer.invoke('desktop:hello'),

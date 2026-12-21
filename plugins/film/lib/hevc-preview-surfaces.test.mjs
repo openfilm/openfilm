@@ -218,3 +218,39 @@ test("a completed exact decode preempts optional presentation and releases the n
   assert.equal(pool.previewStats().shared, 0);
   assert.equal(pool.previewStats().held, 0);
 });
+
+test("a short forward extension stays inside one checked GOP and cut on every lane", (t) => {
+  const { lanes, pool } = scene(t);
+  const index = lanes[0].index;
+  index.shared[4] = [0];
+  for (const [i, p] of index.packets.entries()) {
+    p.size = 256;
+    p.seek = i === 4 ? [0, 4] : i === 6 ? [0, 4, 5, 6] : i >= 7 ? [7] : p.seek;
+  }
+  const testMove = (extend, allow = yes) => {
+    const motion = pool.beginMotion(
+      lanes.map((l) => [l, 0.2]),
+      0,
+      allow,
+      yes,
+      extend
+    );
+    motion.close();
+    return lanes.map((l) => l.keep);
+  };
+  assert.ok(testMove(false).every((keep) => keep.every((x) => x < 200000)));
+  assert.deepEqual(
+    testMove(true),
+    Array.from({ length: 6 }, () => [250000, 300000])
+  );
+  assert.ok(
+    testMove(true, (t) => t < 300000).every((keep) =>
+      keep.every((x) => x < 300000)
+    )
+  );
+  lanes[5].index = structuredClone(index);
+  lanes[5].index.packets[6].size = 12 * 1024 * 1024;
+  assert.ok(testMove(true).every((keep) => !keep.includes(300000)));
+  lanes[5].index.packets[5].seek = [5];
+  assert.ok(testMove(true).every((keep) => keep.every((x) => x < 200000)));
+});

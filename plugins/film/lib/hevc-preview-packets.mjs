@@ -74,7 +74,28 @@ function compact(index, identity) {
   return { identity, revision, offsets, sizes, positions, steps, end };
 }
 
-async function gather(file, table, from, to, len, signal) {
+// Merge exactly two trusted, sorted decode lists. Both must be populated
+// and start at the same verified random access point. Never fill the gap
+// between targets with packets that neither picture needs.
+function pairedSteps(table, from, to, through) {
+  const { steps, positions } = table;
+  let second = positions[through];
+  const end = positions[through + 1];
+  if (second === end || end - second > MAX_SAMPLES || steps[from] !== steps[second]) return null;
+  const merged = new Uint16Array(Math.min(MAX_SAMPLES, to - from + end - second));
+  let count = 0;
+  while (from < to || second < end) {
+    if (count === MAX_SAMPLES) return null;
+    const a = from < to ? steps[from] : Infinity;
+    const b = second < end ? steps[second] : Infinity;
+    merged[count++] = Math.min(a, b);
+    if (a <= b) from++;
+    if (b <= a) second++;
+  }
+  return merged.subarray(0, count);
+}
+
+async function gather(file, table, steps, from, to, len, signal) {
   const same = (info) => info.isFile() && info.size >= table.end && sampleRevision(info) === table.revision;
   if (!same(await stat(file))) return null;
   signal?.throwIfAborted();
@@ -91,14 +112,14 @@ async function gather(file, table, from, to, len, signal) {
       failed = false;
     const worker = async () => {
       while (cursor < to && !failed && !signal?.aborted) {
-        const j = table.steps[cursor++],
+        const j = steps[cursor++],
           offset = table.offsets[j],
           dest = written;
         // Claim only consecutive bytes of this validated dependency list.
         // Never read through an omitted sample, padding or interleaved audio.
         let size = table.sizes[j];
-        while (cursor < to && table.offsets[table.steps[cursor]] === offset + size) {
-          size += table.sizes[table.steps[cursor++]];
+        while (cursor < to && table.offsets[steps[cursor]] === offset + size) {
+          size += table.sizes[steps[cursor++]];
         }
         written += size;
         try {
@@ -203,7 +224,7 @@ export function previewPackets(build = hevcPreviewIndex) {
       if (--task.readers === 0 && indexing.get(file) === task) task.stop.abort();
     }
   }
-  async function read(file, identity, i, signal, skip = 0) {
+  async function read(file, identity, i, signal, skip = 0, through) {
     signal?.throwIfAborted();
     const table = tables.get(file);
     if (
@@ -215,23 +236,31 @@ export function previewPackets(build = hevcPreviewIndex) {
       i >= table.sizes.length
     )
       return null;
-    const from = table.positions[i],
+    let steps = table.steps,
+      from = table.positions[i],
       to = table.positions[i + 1];
     // Only trim whole samples from the server's checked dependency list.
     // Never take byte offsets or a replacement list from the caller.
     if (from === to || to - from > MAX_SAMPLES ||
         !Number.isInteger(skip) || skip < 0 || skip >= to - from) return null;
+    if (through !== undefined) {
+      if (skip !== 0 || !Number.isInteger(through) || through <= i || through > i + 12 || through >= table.sizes.length) return null;
+      steps = pairedSteps(table, from, to, through);
+      if (!steps) return null;
+      from = 0;
+      to = steps.length;
+    }
     let len = 0;
     for (let p = from; p < to; p++) {
-      len += table.sizes[table.steps[p]];
+      len += table.sizes[steps[p]];
       if (len > MAX_BYTES) return null;
     }
     tables.delete(file);
     tables.set(file, table);
     running++;
     try {
-      for (let p = from; p < from + skip; p++) len -= table.sizes[table.steps[p]];
-      const result = await gather(file, table, from + skip, to, len, signal);
+      for (let p = from; p < from + skip; p++) len -= table.sizes[steps[p]];
+      const result = await gather(file, table, steps, from + skip, to, len, signal);
       signal?.throwIfAborted();
       return tables.get(file)?.identity === identity ? result : null;
     } catch {

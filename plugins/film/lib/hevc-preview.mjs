@@ -9,12 +9,14 @@ import {
   playbackPlan,
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
+import { textureReceiver } from "./hevc-preview-native.mjs";
 import { surfacePool } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
 
 export { commonSamples };
 
 const lanes = new WeakMap();
+let eligible = 0;
 const live = new Set();
 const busy = new Set();
 export const seekingNative = () => busy.size > 0;
@@ -25,8 +27,21 @@ const {
   noteIndex,
   previewStats: surfaceStats,
 } = surfacePool({ packetFor, validPicture, present });
-const transferStats = { direct: 0, assembled: 0, verified: 0, preemptions: 0 };
-export const previewStats = () => ({ ...surfaceStats(), ...transferStats });
+const textures = textureReceiver({ packetFor, validPicture, captureReference });
+const transferStats = {
+  direct: 0,
+  assembled: 0,
+  verified: 0,
+  preemptions: 0,
+  heldTicks: 0,
+  interruptibleGroups: 0,
+  swaps: 0,
+};
+export const previewStats = () => ({
+  ...surfaceStats(),
+  ...transferStats,
+  ...textures.stats,
+});
 const MAX_LANES = 6;
 const MAX_SPAN = 12 * 1024 * 1024;
 let style;
@@ -123,6 +138,13 @@ export function indexPreview(c, signal) {
       }
       c.el.setAttribute("data-film-hlg", "");
       lane.index = index;
+      // Start the Windows device and transforms when an eligible group
+      // becomes visible. No packets are read and no shared slots allocated
+      // by this probe. The host expires the idle worker after 1.8 seconds.
+      if (index.width === 3840 && index.height === 2160 && index.selective) {
+        if (++eligible === 3 && !document.hidden) textures.connect();
+        signal.addEventListener("abort", () => eligible--, { once: true });
+      }
       noteIndex(index.engine);
       return true;
     })
@@ -167,6 +189,13 @@ function stopDecoder(lane) {
   if (lane.decoder && lane.decoder.state !== "closed") lane.decoder.close();
   lane.decoder = null;
   lane.prefix = null;
+  if (lane.back) {
+    lane.back.cancel?.();
+    if (lane.back.video) disposeTrack(lane.back);
+    lane.back = null;
+  }
+  lane.native = false;
+  lane.interrupted = false;
 }
 
 function release(lane) {
@@ -180,13 +209,7 @@ function release(lane) {
   lane.cancel?.();
   lane.pending?.close();
   lane.pending = null;
-  if (lane.video) {
-    lane.track.stop();
-    lane.writer.abort().catch(() => {});
-    lane.video.srcObject = null;
-    lane.video.remove();
-    lane.video = null;
-  }
+  if (lane.video) disposeTrack(lane);
   lane.shown = null;
   lane.cue = null;
   lane.resuming = false;
@@ -256,11 +279,18 @@ function openDecoder(lane) {
   });
 }
 
-function openTrack(lane) {
+function disposeTrack(lane) {
+  lane.track.stop();
+  lane.writer.abort().catch(() => {});
+  lane.video.srcObject = null;
+  lane.video.remove();
+  lane.video = null;
+}
+function openTrack(lane, owner = lane) {
   // Do not write until the stream has a sink. Waiting for play() instead
   // would deadlock because playback needs the first submitted frame.
   if (lane.video) return;
-  check(live.size < MAX_LANES);
+  check(live.has(owner) || live.size < MAX_LANES);
   const video = document.createElement("video");
   const track = new MediaStreamTrackGenerator({ kind: "video" });
   try {
@@ -269,7 +299,7 @@ function openTrack(lane) {
     track.stop();
     throw error;
   }
-  live.add(lane);
+  live.add(owner);
   lane.video = video;
   lane.track = track;
   video.muted = true;
@@ -282,7 +312,8 @@ function openTrack(lane) {
   );
   video.srcObject = new MediaStream([track]);
   void video.play().catch(() => {
-    if (lane.video === video) lane.failed = true;
+    if (owner.video === video || owner.back?.video === video)
+      owner.failed = true;
   });
 }
 
@@ -591,7 +622,7 @@ async function continueGroup() {
       c.row.reverse ||
       c.span.speed !== 1 ||
       !Number.isFinite(c.lastWant) ||
-      lane.decoder?.state !== "configured"
+      (!lane.native && lane.decoder?.state !== "configured")
     )
       return false;
     const plan = playbackPlan(
@@ -602,11 +633,17 @@ async function continueGroup() {
     if (!plan) return false;
     plans.set(lane, plan);
   }
+  try {
+    for (const lane of plans.keys()) if (lane.native) openDecoder(lane);
+  } catch {
+    for (const lane of plans.keys()) stopDecoder(lane);
+    return false;
+  }
   const sessions = new Map();
   for (const [lane, plan] of plans) {
     clearReference(lane);
     clearTimeout(lane.idle);
-    lane.playing ??= playback(lane, plan, validPicture);
+    lane.playing ??= playback(lane, plan, validPicture, 2);
     sessions.set(lane, lane.playing);
   }
   let timer;
@@ -652,6 +689,14 @@ export function rollPreviews(choose, nudge) {
     selected.set(lane, { want, time });
   }
   const rolling = new Set();
+  if (
+    selected.size >= 3 &&
+    [...selected].some(([l, { time }]) => !l.playing.available(time))
+  ) {
+    for (const lane of selected.keys()) rolling.add(lane.c);
+    transferStats.heldTicks++;
+    return rolling;
+  }
   for (const [lane, { want, time }] of selected) {
     clearTimeout(lane.idle);
     if (lane.playing.tick(time)) {
@@ -817,11 +862,19 @@ async function runBatch(targets, current, nudge, moving, share) {
   }
   let motion;
   try {
+    if (batch.length >= 3) textures.connect();
+    // A hardware MFT drain cannot be reset from the browser. Once the
+    // pointer interrupts a group, stay on resettable decoders for this
+    // gesture, until the next idle handoff. Avoid alternating GPU pools.
+    const interrupted = batch.some(([l]) => l.interrupted);
+    const useNative = textures.available() && !interrupted;
+    if (interrupted && batch.length >= 3) transferStats.interruptibleGroups++;
     motion = beginMotion(
       batch,
       nudge,
       moving && batch.length === targets.size && share,
-      () => valid() && current()
+      () => valid() && current(),
+      useNative
     );
     if (moving && batch.every(([l]) => l.visible && l.parked)) {
       preempt = (next) => {
@@ -833,6 +886,7 @@ async function runBatch(targets, current, nudge, moving, share) {
         )
           return;
         transferStats.preemptions++;
+        for (const [lane] of batch) lane.interrupted = true;
         work.abort();
         motion.close();
         for (const [lane] of batch) {
@@ -843,29 +897,39 @@ async function runBatch(targets, current, nudge, moving, share) {
         }
       };
     }
-    await Promise.race([
-      cancelled,
-      Promise.all(
-        batch.map(async ([lane, t]) => {
-          try {
-            await decode(
-              lane,
-              Math.round((t + nudge) * 1e6),
-              signal,
-              batch.length >= 3,
-              current,
-              moving,
-              submit
-            );
-          } catch (error) {
-            // A reset rejects flush. Drain every cancelled read before
-            // another operation can claim this decoder or its pending frame.
-            if (stop.signal.aborted || !signal.aborted || lane.failed)
-              throw error;
-          }
-        })
-      ),
-    ]);
+    // A promoted picture can follow its reference in less than one
+    // refresh. Chromium may acknowledge the new PTS while Viz still
+    // paints the previous surface for a subset of the cameras. Stage
+    // this group on separate tracks, then flip them in one JS task.
+    const swap =
+      batch.length >= 3 &&
+      batch.every(([l]) => l.visible && l.pending && l.parked);
+    if (swap) for (const [lane] of batch) openTrack((lane.back ??= {}), lane);
+    const native = useNative && textures.decode(batch, nudge, signal);
+    if (!(native && (await native)) && !signal.aborted)
+      await Promise.race([
+        cancelled,
+        Promise.all(
+          batch.map(async ([lane, t]) => {
+            try {
+              await decode(
+                lane,
+                Math.round((t + nudge) * 1e6),
+                signal,
+                batch.length >= 3,
+                current,
+                moving,
+                submit
+              );
+            } catch (error) {
+              // A reset rejects flush. Drain every cancelled read before
+              // another operation can claim this decoder or its pending frame.
+              if (stop.signal.aborted || !signal.aborted || lane.failed)
+                throw error;
+            }
+          })
+        ),
+      ]);
     preempt = null;
     motion.close();
     if (motion.done) await Promise.race([cancelled, motion.done]);
@@ -880,12 +944,39 @@ async function runBatch(targets, current, nudge, moving, share) {
     }
     await Promise.race([
       cancelled,
-      Promise.all(batch.map(([lane]) => present(lane))),
+      Promise.all(
+        batch.map(async ([lane]) => {
+          if (!swap) return present(lane);
+          const back = lane.back;
+          await back.loaded;
+          check(valid() && lane.back === back && !lane.failed);
+          const frame = lane.pending;
+          lane.pending = null;
+          return present(back, frame);
+        })
+      ),
     ]);
     check(valid());
     if (!current()) {
       for (const [lane] of batch) clearReference(lane);
       return null;
+    }
+    if (swap) {
+      check(batch.every(([l]) => !l.failed && l.back?.video));
+      for (const [lane] of batch) {
+        const back = lane.back;
+        const old = {};
+        for (const key of ["video", "track", "writer", "loaded", "shown"]) {
+          old[key] = lane[key];
+          lane[key] = back[key];
+        }
+        lane.back = old;
+      }
+      for (const [lane] of batch) {
+        lane.back.video.style.visibility = "hidden";
+        followVideo(lane.c, lane.video);
+      }
+      transferStats.swaps++;
     }
     const prepared = new Map();
     for (const [lane, want] of batch) {

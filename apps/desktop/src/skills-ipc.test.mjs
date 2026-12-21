@@ -21,7 +21,7 @@ test('the preload carries a chosen cover through preview and commit into the ins
   });
   let native;
   vm.runInNewContext(readFileSync(new URL('./preload.cjs', import.meta.url), 'utf8'), {
-    process: { platform: process.platform },
+    process: { platform: process.platform, isMainFrame: true },
     require: () => ({
       contextBridge: { exposeInMainWorld: (_key, value) => { native = value; } },
       ipcRenderer: { invoke: (channel, opts) => handlers.get(channel)({}, opts) },

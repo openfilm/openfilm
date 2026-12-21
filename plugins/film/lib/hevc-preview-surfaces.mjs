@@ -5,7 +5,7 @@
 const LIMIT = 2;
 const HORIZON_US = 300000;
 
-function planMotion(batch, nudge, packetFor, allow) {
+function planMotion(batch, nudge, packetFor, allow, extend) {
   const rows = batch.map(([lane, t]) => {
     const { index } = lane;
     const i = packetFor(index, Math.round((t + nudge) * 1e6));
@@ -64,11 +64,74 @@ function planMotion(batch, nudge, packetFor, allow) {
       : null;
   // With no decode to hide, an optional write could race target presentation.
   if (exact != null) return { use: [], exact, keep: [] };
-  return {
-    use,
-    exact,
-    keep: possible.sort((a, b) => priority(a) - priority(b)).slice(0, LIMIT),
-  };
+  const keep = possible
+    .sort((a, b) => priority(a) - priority(b))
+    .slice(0, LIMIT);
+  if (extend && dir > 0 && goal.pts - from >= 100000) {
+    // The end of a B-frame tree often contains no future reference.
+    // Merge one nearby dependency chain only while a fast forward drag
+    // crosses this cut. Prefer short plans shared by every active source.
+    const first = rows[0];
+    const ahead = new Set(keep.filter((t) => distance(t) > 0));
+    const until = goal.pts + Math.min(220000, horizon);
+    const candidates = [];
+    for (let j = first.i + 1; j <= first.i + 12; j++) {
+      const p = first.index.packets[j];
+      if (!p || p.seek?.[0] !== first.goal.seek[0]) break;
+      if (p.pts <= goal.pts || p.pts > until || !allow(p.pts)) continue;
+      const plans = rows.map((row) => {
+        const k = packetFor(row.index, p.pts);
+        const next = row.index.packets[k];
+        if (
+          k <= row.i ||
+          k - row.i > 12 ||
+          next?.pts !== p.pts ||
+          next.seek?.[0] !== row.goal.seek[0]
+        )
+          return null;
+        const ids = new Set([...row.goal.seek, ...next.seek]);
+        if (
+          ids.size > 120 ||
+          ids.size - row.goal.seek.length > 2 ||
+          [...ids].reduce((n, i) => n + row.index.packets[i].size, 0) >
+            12 * 1024 ** 2
+        )
+          return null;
+        return ids;
+      });
+      if (plans.some((p) => !p)) continue;
+      const times = [...ahead, p.pts];
+      for (const k of p.seek) {
+        const ts = first.index.packets[k].pts;
+        if (
+          ts > goal.pts &&
+          ts < p.pts &&
+          allow(ts) &&
+          rows.every((r, i) => {
+            const ref = packetFor(r.index, ts);
+            return plans[i].has(ref) && r.index.packets[ref].pts === ts;
+          })
+        )
+          times.push(ts);
+      }
+      const pick = [...new Set(times)].sort(inOrder);
+      // Aim for two well-spaced pictures before the next exact target.
+      const near = pick[0],
+        far = pick.at(-1);
+      const cost =
+        Math.abs(near - goal.pts - 65000) +
+        Math.abs(far - goal.pts - 150000) +
+        (near === far ? 150000 : 0);
+      candidates.push({ cost, keep: near === far ? [near] : [near, far] });
+    }
+    if (candidates.length && ahead.size < 2)
+      return {
+        use,
+        exact,
+        keep: candidates.sort((a, b) => a.cost - b.cost)[0].keep,
+      };
+  }
+  return { use, exact, keep };
 }
 
 export function surfacePool({ packetFor, validPicture, present }) {
@@ -115,13 +178,13 @@ export function surfacePool({ packetFor, validPicture, present }) {
     stats.highWater = Math.max(stats.highWater, stats.held);
     return true;
   }
-  function beginMotion(batch, nudge, allow, valid) {
+  function beginMotion(batch, nudge, allow, valid, extend = false) {
     const plan =
       allow &&
       valid() &&
       batch.length >= 3 &&
       batch.every(([l]) => l.index && !l.playing && !l.resuming)
-        ? planMotion(batch, nudge, packetFor, allow)
+        ? planMotion(batch, nudge, packetFor, allow, extend)
         : null;
     const groups = [];
     for (const pts of plan?.use ?? []) {

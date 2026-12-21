@@ -22,7 +22,7 @@
  * is (the mixer asks for one when its browser did not decode the file). A sound file a browser does not play (AIFF,
  * CAF, Apple Lossless: derived.mjs playsAsIs) is played from a WAV of it, made once.
  */
-import { createHmac } from 'node:crypto';
+import { pagesToken } from '../../src/pages-token.mjs';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
@@ -142,6 +142,18 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     let plain = path;
     try { plain = decodeURIComponent(path); } catch { /* the folder's server refuses it */ }
     if (!servable(entry.root, plain)) { res.writeHead(404, headers).end('not found'); return; }
+    // Film's native index and packet requests carry the camera's full URL
+    // pathname. Strip exactly this request's project prefix just as for path,
+    // preserving escaping for the folder server's single decode.
+    if (plain.endsWith('/__film/hevc-index') || plain.endsWith('/__film/hevc-packets')) {
+      const of = url.searchParams.get('of') ?? '';
+      const base = `/p/${match[1]}`;
+      const media = of.slice(base.length);
+      let allowed = false;
+      try { allowed = of.startsWith(base + '/') && servable(entry.root, decodeURIComponent(media)); } catch { /* invalid path */ }
+      if (!allowed) { res.writeHead(404, headers).end('not found'); return; }
+      url.searchParams.set('of', media);
+    }
     if (url.searchParams.has('sound')) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
       const source = plain.replace(/^\/+/, '');
@@ -210,7 +222,7 @@ const START_MS = 20_000;
 export async function startPages({ port, editorOrigin, secret, projects, sources = async () => [] }) {
   /** each token's folder, as given out @type {Map<string, string>} */
   const byToken = new Map();
-  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`pages origin\0${id}`).digest().subarray(0, 18).toString('base64url');
+  const tokenOf = (/** @type {string} */ id) => pagesToken(secret, id);
   /** @type {Worker | null} */
   let worker = null;
   let closing = false;

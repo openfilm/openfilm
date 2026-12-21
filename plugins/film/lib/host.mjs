@@ -84,7 +84,7 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
 /* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
@@ -290,7 +290,11 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
           if (!frame || !/^\d{1,6}$/.test(frame)) return null;
           const skip = query?.get('skip') ?? '0';
           if (!/^\d{1,3}$/.test(skip)) return null;
-          return packets.read(file,query?.get('identity'),Number(frame),stop.signal,Number(skip));
+          const through = query?.get('through');
+          if (through != null && (!/^\d{1,6}$/.test(through) || query.getAll('through').length !== 1 ||
+              query.getAll('frame').length !== 1 || query.getAll('skip').length > 1)) return null;
+          return packets.read(file, query.get('identity'), Number(frame), stop.signal, Number(skip),
+            through == null ? undefined : Number(through));
         }
         return packets.describe(file, stop.signal);
       }, data => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,6 +102,62 @@ test('gathers only the required access units in decode order and isolates each f
   writeFileSync(file, Buffer.alloc(bytes.length + 1));
   assert.equal(await queue.read(file, 'id', 31, undefined, 2), null);
   assert.equal(await queue.read(file, 'id', 31), null);
+});
+
+test('through merges two nearby verified targets in decode order, without intervening or duplicate packets', async (t) => {
+  const { file, index, bytes } = fixture(t);
+  const queue = previewPackets();
+  const p = index.packets;
+  p[5].seek = [0, 1, 4, 5];
+  p[17].seek = [0, 2, 4, 7, 8, 16, 17];
+  p[18].seek = [0, 2, 4, 7, 8, 16, 17, 18];
+  assert.ok(queue.remember(file, index, 'id'));
+  p[17].seek.length = 0;
+  const packed = (...ids) => Buffer.concat(ids.map(i => bytes.subarray(p[i].offset, p[i].offset + p[i].size)));
+  assert.deepEqual(await queue.read(file, 'id', 5, undefined, 0, 17), packed(0, 1, 2, 4, 5, 7, 8, 16, 17));
+  assert.deepEqual(await queue.read(file, 'id', 17, undefined, 0, 18), packed(0, 2, 4, 7, 8, 16, 17, 18));
+  assert.deepEqual(await queue.read(file, 'id', 17, undefined, 2), packed(4, 7, 8, 16, 17));
+  writeFileSync(file, Buffer.alloc(bytes.length + 1));
+  assert.equal(await queue.read(file, 'id', 5, undefined, 0, 17), null);
+});
+
+test('through never drops a missing target, combines different access points or accepts prefix trimming', async (t) => {
+  const { file, index } = fixture(t);
+  const queue = previewPackets();
+  index.packets[8].seek = [];
+  delete index.packets[10].seek;
+  Object.assign(index.packets[12], { key: true, start: 12, seek: [12] });
+  assert.ok(queue.remember(file, index, 'id'));
+  for (const through of [5, 4, -1, 6.1, null, NaN, Infinity, '6', [6], 8, 10, 12, 18]) {
+    assert.equal(await queue.read(file, 'id', 5, undefined, 0, through), null);
+  }
+  assert.equal(await queue.read(file, 'id', 8, undefined, 0, 9), null);
+  assert.equal(await queue.read(file, 'id', 30, undefined, 0, 32), null);
+  assert.equal(await queue.read(file, 'id', 5, undefined, 1, 6), null);
+  assert.equal(await queue.read(file, 'old', 5, undefined, 0, 6), null);
+});
+
+test('through enforces both budgets on the deduplicated union', async (t) => {
+  const { file, index } = fixture(t);
+  const handle = await open(file);
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const queue = previewPackets();
+  index.packets = Array.from({ length: 121 }, (_, i) => ({
+    offset: 128 + i * 8, size: 8, start: 0, key: i === 0, seek: i ? [0, i] : [0],
+  }));
+  index.packets[119].seek = Array.from({ length: 120 }, (_, i) => i);
+  assert.ok(queue.remember(file, index, 'id'));
+  assert.equal((await queue.read(file, 'id', 118, undefined, 0, 119)).length, 120 * 8);
+  const reads = t.mock.method(prototype, 'read');
+  assert.equal(await queue.read(file, 'id', 119, undefined, 0, 120), null);
+  const size = 4 * 1024 ** 2;
+  truncateSync(file, 128 + 3 * size + 1);
+  index.revision = sampleRevision(statSync(file));
+  index.packets = index.packets.slice(0, 3).map((p, i) => ({ ...p, offset: 128 + i * size, size: size + (i === 2 ? 1 : 0) }));
+  assert.ok(queue.remember(file, index, 'id'));
+  assert.equal(await queue.read(file, 'id', 1, undefined, 0, 2), null);
+  assert.equal(reads.mock.callCount(), 0);
 });
 
 test('rejects malformed sample locations, unindexed targets and oversized batches', async (t) => {

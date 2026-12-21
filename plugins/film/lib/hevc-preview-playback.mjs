@@ -148,7 +148,7 @@ async function readWindow(lane, feed, i, signal) {
   return { bytes, start, end };
 }
 
-export function playback(lane, { feed, visible }, valid) {
+export function playback(lane, { feed, visible }, valid, startup = 1) {
   const { decoder, shown, writer } = lane;
   const end = visible.at(-1);
   const queue = [];
@@ -232,7 +232,7 @@ export function playback(lane, { feed, visible }, valid) {
     }
     queue.push(frame);
     decoded++;
-    ready.resolve(true);
+    if (decoded >= Math.min(startup, visible.length)) ready.resolve(true);
     drain();
   }
   function canTick(time) {
@@ -243,6 +243,16 @@ export function playback(lane, { feed, visible }, valid) {
       time < clock - 2000 ||
       time - sent > 180000 ||
       (sent > lane.shown && time - lane.shown > 180000)
+    );
+  }
+  // Decide before a single track writes. An incomplete tick is retried
+  // from the next clock rather than letting one camera race ahead.
+  function available(time) {
+    return (
+      !writing &&
+      (visible[consumed] == null ||
+        visible[consumed] > time ||
+        (queue.length > 0 && !(visible[consumed + queue.length] <= time)))
     );
   }
   function tick(time) {
@@ -261,9 +271,9 @@ export function playback(lane, { feed, visible }, valid) {
       period >= 16000 &&
       period <= 42000 &&
       Math.abs(period - (one - sent)) <= 2 &&
-      Math.abs(time - clock - period) <= 3000 &&
+      Math.abs(time - clock - period) <= Math.min(6000, period / 5) &&
       time >= two &&
-      time - two <= 2000;
+      time - two <= Math.min(4500, period / 6);
     through = steady ? one : time;
     clock = time;
     drain();
@@ -297,5 +307,13 @@ export function playback(lane, { feed, visible }, valid) {
     }
   }
   void pump();
-  return { ready: ready.promise, canTick, tick, output, close, signal };
+  return {
+    ready: ready.promise,
+    canTick,
+    available,
+    tick,
+    output,
+    close,
+    signal,
+  };
 }
