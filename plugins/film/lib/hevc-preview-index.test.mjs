@@ -8,9 +8,9 @@ import { hevcPreviewIndex } from './hevc-preview-index.mjs';
 import { hevcPrefix } from './hdr-compositor.mjs';
 import { serve } from './host.mjs';
 
-const available = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8', windowsHide: true }).stdout?.includes(
-  'libx265'
-);
+// These open-GOP samples require x265's Main 10 encoder. An 8-bit build silently converts the input.
+const x265 = spawnSync('ffmpeg', ['-hide_banner', '-h', 'encoder=libx265'], { encoding: 'utf8', windowsHide: true });
+const skip = !x265.stdout?.includes('yuv420p10le') && 'requires 10-bit libx265';
 const ff = (args, input) =>
   execFileSync('ffmpeg', ['-v', 'error', '-threads', '2', '-filter_threads', '1', ...args], { input, windowsHide: true });
 
@@ -74,7 +74,7 @@ function annexB(data, { offset, size }) {
   return out;
 }
 
-test('the film host serves the requested decode list and rejects stale file identities', { skip: !available }, async (t) => {
+test('the film host serves the requested decode list and rejects stale file identities', { skip }, async (t) => {
   const { file, data } = fixture(t);
   const site = await serve(dirname(file));
   try {
@@ -104,7 +104,7 @@ test('the film host serves the requested decode list and rejects stale file iden
 
 test(
   'sparse Main 10 random access reproduces native 10-bit pixels across CRA boundaries',
-  { skip: !available, timeout: 60000 },
+  { skip, timeout: 60000 },
   async (t) => {
     const { file, data } = fixture(t);
     const { packets, order, codec, description, width, height, rotation, duration } = await hevcPreviewIndex(file);
@@ -156,7 +156,7 @@ function append(bytes, extra, path) {
 
 test(
   'QuickTime signed composition offsets, zero terminator and rotation preserve the same clock',
-  { skip: !available },
+  { skip },
   async (t) => {
     const { file, data, save } = fixture(t);
     const iso = await hevcPreviewIndex(file);
@@ -184,7 +184,7 @@ test(
   }
 );
 
-test('unsupported HDR metadata, edits, bad sample ranges and corrupt key frames fail closed', { skip: !available }, async (t) => {
+test('unsupported HDR metadata, edits, bad sample ranges and corrupt key frames fail closed', { skip }, async (t) => {
   const { file, data, save } = fixture(t);
   const { packets } = await hevcPreviewIndex(file);
   const corrupt = [

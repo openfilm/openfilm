@@ -8,7 +8,7 @@ import { mp4ChipDelivery, FRAMES_709 } from 'openfilm/kernel/encoders';
 import { gradeDevice } from 'openfilm/kernel/seekable';
 import { cameraStamps, hevcPrefix, main10Eligible, main10Session } from './hdr-compositor.mjs';
 import { cudaDelivery } from './cuda-compositor.mjs';
-import { exactRate } from './rate.mjs';
+import { exactRate, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { render } from './render.mjs';
 import { checkHlgDelivery } from './surface-check.mjs';
 
@@ -51,7 +51,10 @@ test('B-frame reorder, variable timestamps and retimes use the film seek offset'
   const track={order:[0,2,3,1,4],input:{packets:[0,100000,33333,68000,166667].map(pts=>({pts}))}};
   const samples=(want,speed)=>cameraStamps(track,{want,frames:6,layer:{speed}},rate);
   assert.deepEqual(samples(0,1),[0,33333,33333,100000,100000,166667]);
-  assert.deepEqual(samples(.033,1.375),[33333,68000,100000,166667,166667,166667]);
+  // At 33 ms a 1 ms seek adjustment crosses the second picture, a 1 µs adjustment does not.
+  const first = SEEK_NUDGE_SECONDS >= .000333 ? 33333 : 0;
+  assert.deepEqual(samples(.033,1.375),[first,68000,100000,166667,166667,166667]);
+  assert.equal(samples(.033333,1.375)[0],33333);
 });
 
 test('an explicit HDR request cannot silently take the SDR fallback', async () => {
@@ -62,7 +65,7 @@ test('an explicit HDR request cannot silently take the SDR fallback', async () =
 });
 
 const required=process.env.OPENFILM_REQUIRE_CUDA_COMPOSITE==='1';
-const available=gradeDevice('h264_nvenc')==='cuda' && spawnSync('ffmpeg',['-hide_banner','-encoders'],{encoding:'utf8'}).stdout?.includes('libx265');
+const available=gradeDevice('h264_nvenc')==='cuda' && spawnSync('ffmpeg',['-hide_banner','-h','encoder=libx265'],{encoding:'utf8'}).stdout?.includes('yuv420p10le');
 test('two native 4K Main 10 sources retain HDR highlights and distinct halves through HEVC output',
   {skip:!required&&!available,timeout:60000},async t=>{
     const dir=mkdtempSync(join(tmpdir(),'openfilm-hlg-'));

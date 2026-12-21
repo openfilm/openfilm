@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { macExecutable } from './macos-helpers.mjs';
 import { runGrade } from './native-grade.mjs';
 import { nativeGradePlan, verifyNativeGrade } from './native-grade-check.mjs';
+import { appleSoftwareHevc10, encoders, usesAppleSoftwareHevc10 } from './encoders.mjs';
 import { gradeFilter } from './seekable.mjs';
 
 const apple = process.platform === 'darwin' && process.arch === 'arm64';
@@ -19,15 +20,17 @@ async function fixture(dir, hdr) {
   const source = join(dir, 'source.mp4');
   // Smooth gradients keep the codec error small. Changing the luma on
   // every picture exposes an offset on either side of the non-IDR cut.
+  const useApple = ten && apple && await usesAppleSoftwareHevc10(await encoders());
   const format = ten ? 'yuv420p10le' : 'yuv420p';
   const graph = 'nullsrc=s=864x576:r=24:d=2,format=' + format
     + ',geq=lum=(48+100*X/W+N)*' + (ten ? '4+X-4*floor(X/4)' : '1')
     + ':cb=(104+48*Y/H)*' + (ten ? 4 : 1) + ':cr=(112+32*X/W)*' + (ten ? 4 : 1);
   execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', graph,
-    ...(ten ? ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error:pools=2',
+    ...(ten ? [...(useApple ? ['-vf', 'format=p010le', ...appleSoftwareHevc10]
+      : ['-c:v', 'libx265', '-x265-params', 'log-level=error:pools=2']), '-tag:v', 'hvc1',
       '-colorspace', 'bt2020nc', '-color_primaries', 'bt2020', '-color_trc', hdr === 'pq' ? 'smpte2084' : 'arib-std-b67']
       : ['-c:v', 'libx264', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']),
-    '-color_range', 'tv', '-bf', '2', '-g', '48', '-crf', '12', '-bsf:v',
+    '-color_range', 'tv', '-bf', useApple ? '0' : '2', '-g', '48', '-crf', '12', '-bsf:v',
     ten ? 'hevc_metadata=colour_primaries=9:transfer_characteristics=' + (hdr === 'pq' ? 16 : 18) + ':matrix_coefficients=9:video_full_range_flag=0'
       : 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0',
     source], { timeout: 20000, windowsHide: true });

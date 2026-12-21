@@ -297,7 +297,9 @@ private final class Decoder {
                 var frame: CVPixelBuffer?
                 let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: packet,
                     flags: [], infoFlagsOut: nil) { code, flags, image, time, _ in
-                        if code == noErr && !flags.contains(.frameDropped) && time == pts { frame = image }
+                        // VideoToolbox reports the presentation time after the track edit.
+                        // Compare it with the same clock just verified against the packet map.
+                        if code == noErr && !flags.contains(.frameDropped) && time == visible { frame = image }
                     }
                 guard status == noErr, let frame,
                       CVPixelBufferGetPixelFormatType(frame) == format, CVPixelBufferGetPlaneCount(frame) == 2,

@@ -263,7 +263,10 @@ struct Cards {
     // Preserve all 16 bits of wide-gamut PNGs up to the CUDA sampling step.
     int image(Reader &r, Surface &s) {
         const unsigned w = r.video.job.width, h = r.video.job.height;
-        const unsigned stride = w*(r.kind == 3 ? 8 : 4);
+        const size_t stride = size_t(w) * (r.kind == 3 ? 8u : 4u);
+        const size_t bytes = stride * h;
+        // WIC takes two UINTs, while the host and device allocators take size_t.
+        CHECK(stride <= UINT32_MAX && bytes <= UINT32_MAX);
         if (!r.still) {
             if (!openFactory() || !roomFor(&r.video,w,h,10,4)) return 0;
             ComPtr<IWICBitmapDecoder> decoder;
@@ -278,15 +281,15 @@ struct Cards {
             CHECK(SUCCEEDED(factory->CreateFormatConverter(&converter.value)));
             const GUID &format = r.kind == 3 ? GUID_WICPixelFormat64bppRGBA : GUID_WICPixelFormat32bppRGBA;
             CHECK(SUCCEEDED(converter.value->Initialize(frame.value,format,WICBitmapDitherTypeNone,NULL,0,WICBitmapPaletteTypeCustom)));
-            unsigned char *pixels = (unsigned char *)malloc(stride*h);
+            unsigned char *pixels = (unsigned char *)malloc(bytes);
             CHECK(pixels);
-            bool ok = SUCCEEDED(converter.value->CopyPixels(NULL,stride,stride*h,pixels));
-            if (ok) ok = !r.video.cu->cuMemAlloc(&r.still,stride*h) && !r.video.cu->cuMemcpyHtoD(r.still,pixels,stride*h);
+            bool ok = SUCCEEDED(converter.value->CopyPixels(NULL,UINT(stride),UINT(bytes),pixels));
+            if (ok) ok = !r.video.cu->cuMemAlloc(&r.still,bytes) && !r.video.cu->cuMemcpyHtoD(r.still,pixels,bytes);
             free(pixels);
             CHECK(ok);
         }
         s.data = r.still;
-        s.pitch = stride;
+        s.pitch = int(stride);
         s.width = w;
         s.height = h;
         return 1;
