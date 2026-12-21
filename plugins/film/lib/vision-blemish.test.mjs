@@ -31,7 +31,7 @@ test('blemish reduction takes the red out of a pimple as bright as the skin, and
         const px = (u, v) => Array.from(x.getImageData(u, v, 1, 1).data.slice(0, 3));
         return { pimple: px(200, 200), skin: px(60, 60), rosy: px(450, 210) };
       };
-      return { off: await at({ blemish: 0 }), on: await at({ blemish: 1 }) };
+      return { off: await at({ blemish: 0 }), on: await at({ blemish: 1 }), both: await at({ smooth: 1, blemish: 1 }) };
     }, { SKIN, PIMPLE, ROSY });
     const redness = ([r, g, b]) => r - (g + b) / 2, light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
     const near = (a, b, tolerance, what) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= tolerance, `${what}: ${a} against ${b}`));
@@ -39,6 +39,7 @@ test('blemish reduction takes the red out of a pimple as bright as the skin, and
     const excess = redness(PIMPLE) - redness(SKIN), left = redness(read.on.pimple) - redness(SKIN);
     assert.ok(left < excess * 0.3, `the pimple's extra red is mostly gone: ${left.toFixed(1)} of ${excess.toFixed(1)} left`);
     assert.ok(Math.abs(light(read.on.pimple) - light(PIMPLE)) <= 4, `a pimple as bright as the skin stays that bright: ${read.on.pimple}`);
+    near(read.both.pimple, SKIN, 3, 'smoothing and blemish reduction together do not turn the spot cyan');
     near(read.on.skin, SKIN, 1, 'plain skin is left alone');
     near(read.on.rosy, ROSY, 2, 'a broad rosy patch is no blemish');
   } finally { await browser.close(); await site.close(); rmSync(root, { recursive: true, force: true }); }

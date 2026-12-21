@@ -85,8 +85,11 @@ void main(){
     }
     if(cover>8.&&aroundWeight>.0001){
       around/=aroundWeight;
-      float redGate=smoothstep(.01,.05,redness(original.rgb)-redness(around));
-      retouched+=((around-luminance(around))-(original.rgb-luminance(original.rgb))+(luminance(around)-luminance(original.rgb))*.6)*redGate*blemish;
+      // Smoothing and the dark-spot pass have already moved this pixel toward skin.
+      // Apply only the remaining correction, so the two controls cannot invert the spot.
+      float redGate=smoothstep(.01,.05,redness(retouched)-redness(around));
+      vec3 target=around+vec3(.4*(luminance(retouched)-luminance(around)));
+      retouched=mix(retouched,target,redGate*blemish);
     }
   }
   vec3 color=mix(original.rgb,retouched,skinWeight);
