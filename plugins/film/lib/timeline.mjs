@@ -1717,11 +1717,15 @@ const EXACT_HOST = Boolean(/** @type {any} */ (window).__filmExact);
 const frozenMain = EXACT_HOST && window === window.top && typeof window.filmHost?.frozenTimeline === 'string';
 const pageFacts = frozenMain && window.__filmPageFacts ? new Map(window.__filmPageFacts.map(f => [f.id, f])) : null;
 const RECOVER_PREVIEW = SKIP_MISSING && !EXACT_HOST;
+// A GPU budget is shared with other tabs and previews. Once Chrome has evicted a
+// context, leave room for just the current and adjacent heavy scenes in this preview.
+let previewLostGL = false;
 const PICTURE_ONLY = Boolean(/** @type {any} */ (window).__filmPictureOnly || window.filmHost?.pictureOnly);
 const pixelsOver1080 = () => (EXACT_HOST ? Math.max(1, (innerWidth * innerHeight * (devicePixelRatio || 1) ** 2) / (1920 * 1080)) : 1);
 /** Whether `n` pages of `weight` in all are more than may stay open: PAGES_AWAKE always may (two at least, at a size
     past 1080p as many times fewer), more only while light. */
 const pagesTooMany = (n, weight) => {
+  if (previewLostGL) return n > 2 && weight > 2 * PAGE_HEAVY;
   const k = pixelsOver1080();
   return n > Math.max(2, Math.floor(PAGES_AWAKE / k)) && (weight > PAGES_ROOM / k || n > PAGES_MOST);
 };
@@ -1736,6 +1740,32 @@ function pagesOver() {
 const pageLimited = gate(Math.max(1, Math.floor(4 / pixelsOver1080())));
 /** the pages open now (or opening) */
 const pagesAwake = new Set();
+
+// A lost WebGL canvas can keep accepting frame() calls while showing nothing.
+// Give the page a chance to restore it, then discard that document so the next
+// draw opens a fresh one. Never reload a page in the middle of measuring it.
+function watchPageGL(c, mine, doc) {
+  const lost = new Set();
+  doc.addEventListener('webglcontextlost', ({ target }) => {
+    if (c.waking !== mine || target?.localName !== 'canvas' || !target.isConnected) return;
+    previewLostGL = true;
+    lost.add(target);
+    void c.awake.then(() => {
+      setTimeout(() => {
+        if (c.waking !== mine || !lost.has(target) || !target.isConnected) return;
+        // A page which always loses its context must not trigger an endless redraw loop.
+        if (c.shown && c.retriedGL) return;
+        if (c.shown) c.retriedGL = true;
+        restPage(c, true);
+        if (c.shown) window.__filmEditor.redraw?.();
+      }, 200);
+    }, () => {});
+  }, true);
+  doc.addEventListener('webglcontextrestored', ({ target }) => {
+    if (c.waking !== mine || !lost.delete(target) || lost.size) return;
+    if (c.shown) window.__filmEditor.redraw?.();
+  }, true);
+}
 
 /* A packaged page may have arrived without its shared scripts. Only use a real, same-origin 404
    from this document. A slow script or an exception in the page is not a missing file. */
@@ -1802,6 +1832,7 @@ function wakePage(c) {
       await new Promise((r) => setTimeout(r, 20));
     }
     const win = el.contentWindow;
+    if (RECOVER_PREVIEW) watchPageGL(c, mine, win.document);
     try {
       await Promise.race([ready(win.film), mine.promise]);
     } catch (reason) {
@@ -2029,7 +2060,7 @@ async function warm() {
         if (c.child && !c.drawn && !c.shown && c.primed !== c.child && (!undrawn || off(c) < off(undrawn))) undrawn = c;
       }
       let next = null;
-      if (!undrawn) for (const c of pageClips) {
+      if (!undrawn && !previewLostGL) for (const c of pageClips) {
         if (c.awake || c.hidden || c.disabled || c.missing || c.warmFailed) continue;
         if (!next || off(c) < off(next)) next = c;
       }
@@ -3008,6 +3039,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
      read before this frame shows, hides or fades it */
   const steady = !live && on && c.follows && c.exactAt === serial - 1 && c.el.style.visibility === 'visible' && inPicture(c.el);
   c.shown = on;
+  if (!on && c.kind === 'page') c.retriedGL = false;
   const appears = on && !c.seen;
   if (c.seen !== on) c.visibilityDraw = serial;
   if (c.kind === 'video' && surfaceTime === undefined) {
