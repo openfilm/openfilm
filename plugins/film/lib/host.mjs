@@ -288,7 +288,9 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
         if (samples) {
           const frame = query?.get('frame');
           if (!frame || !/^\d{1,6}$/.test(frame)) return null;
-          return packets.read(file,query?.get('identity'),Number(frame),stop.signal);
+          const skip = query?.get('skip') ?? '0';
+          if (!/^\d{1,3}$/.test(skip)) return null;
+          return packets.read(file,query?.get('identity'),Number(frame),stop.signal,Number(skip));
         }
         return packets.describe(file, stop.signal);
       }, data => {

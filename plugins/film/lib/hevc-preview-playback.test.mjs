@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { playback, playbackPlan } from "./hevc-preview-playback.mjs";
+import {
+  commonSamples,
+  seekScheduler,
+  playback,
+  playbackPlan,
+} from "./hevc-preview-playback.mjs";
 
 test("continuation uses display time for the cut and decode order for references", () => {
   // The picture at 30 depends on both the old key and the next CRA.
@@ -27,7 +32,41 @@ test("continuation uses display time for the cut and decode order for references
   assert.equal(playbackPlan(index, 10, 100), null);
 });
 
-function fixture(t, get) {
+test("the next request always supplies its own target and cannot splice across a divergent reference", () => {
+  const first = [0, 1, 4, 5, 9];
+  assert.equal(commonSamples(first, [0, 1, 4, 5, 9]), 4);
+  assert.equal(commonSamples(first, [0, 1, 3, 5, 9]), 2);
+  assert.equal(commonSamples(first, [0, 1]), 1);
+  assert.equal(commonSamples(first, [0]), 0);
+  assert.equal(commonSamples(first, [14, 16]), 0);
+  assert.equal(commonSamples(first, [...first, 10]), 5);
+});
+
+test("six inputs saturate four slots, rejected work yields its slot and an aborted queue never starts", async () => {
+  const cancel = new AbortController();
+  const schedule = seekScheduler(cancel.signal);
+  const gates = Array.from({ length: 6 }, () => Promise.withResolvers());
+  const started = [];
+  const jobs = gates.map((gate, i) =>
+    schedule(() => {
+      started.push(i);
+      return gate.promise;
+    })
+  );
+  const results = Promise.allSettled(jobs);
+  assert.deepEqual(started, [0, 1, 2, 3]);
+  gates[1].reject(new Error("decode"));
+  await turn();
+  assert.deepEqual(started, [0, 1, 2, 3, 4]);
+  cancel.abort();
+  for (const gate of gates) gate.resolve();
+  const rows = await results;
+  assert.equal(rows[1].reason.message, "decode");
+  assert.equal(rows[5].reason.name, "AbortError");
+  assert.equal(started.length, 5);
+});
+
+function fixture(t, get, defer = false) {
   const frames = [],
     sent = [],
     write = Promise.withResolvers();
@@ -53,7 +92,7 @@ function fixture(t, get) {
           },
         };
         frames.push(frame);
-        session.output(frame);
+        if (!defer) session.output(frame);
       },
       flush: async () => {},
     },
@@ -141,6 +180,39 @@ test("a stalled writer cannot build an unbounded queue or advance the visible cl
   write.resolve();
   await turn();
   assert.ok(frames.every((f) => f.closed === 1));
+});
+
+test("a completed write drains the newest clock, but cannot hide a stalled compositor", async (t) => {
+  const { session, sent, write } = fixture(t);
+  assert.equal(await session.ready, true);
+  session.tick(67000);
+  session.tick(101000);
+  session.tick(135000);
+  assert.deepEqual(sent, [66666]);
+  write.resolve();
+  await turn();
+  assert.deepEqual(sent, [66666, 133332]);
+  assert.equal(session.tick(190000), false);
+});
+
+test("late output writes without waiting a refresh and closing prevents any more writes", async (t) => {
+  const { session, frames, sent, write } = fixture(t, undefined, true);
+  await turn();
+  session.output(frames[0]);
+  session.output(frames[1]);
+  await session.ready;
+  session.tick(67000);
+  write.resolve();
+  await turn();
+  assert.deepEqual(sent, [33333]);
+  session.output(frames[2]);
+  assert.deepEqual(sent, [33333, 66666]);
+  session.tick(110000);
+  session.output(frames[3]);
+  session.close();
+  await turn();
+  assert.deepEqual(sent, [33333, 66666]);
+  assert.equal(frames[3].closed, 1);
 });
 
 test("reject stale media and abort a pending range without feeding a decoder", async (t) => {

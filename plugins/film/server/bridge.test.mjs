@@ -394,6 +394,30 @@ test('playing, the film draws its own frames from the line it was given, each fr
   assert.equal(page.drawn.at(-1).play, null);
 });
 
+test('a 30 Hz live surface holds its frame grid through callback jitter and catches up after a stall', async () => {
+  const page = filmPage();
+  await page.settle();
+  const at = page.clock(), period = 1000 / 30;
+  page.send({ type: 'play', t: 0, at, rate: 1, fps: 30 });
+  for (const jitter of [0,0,0,-.4,.4,-.3,.3,-.6,.6]) {
+    await page.refresh(period + jitter);
+    page.drawn.at(-1)?.done();
+    await page.settle();
+  }
+  await page.settle();
+  const shown = page.drawn.map(d => Math.round(d.t * 30));
+  assert.deepEqual(shown.slice(-7), [4,5,6,7,8,9,10]);
+  await page.refresh(period * 4);
+  const last = page.drawn.at(-1);
+  assert.ok(last.t >= (page.clock() - at) / 1000 - 1e-6);
+  last.done();
+  await page.settle();
+  page.send({ type: 'seek', t: 1, seq: 1 });
+  await page.settle();
+  page.drawn.at(-1).done();
+  assert.ok(page.said.some(m => m.type === 'played' && m.late >= 2));
+});
+
 test('playing, a frame still drawing when the screen refreshes is let finish, and the next one drawn is where the film is then', async () => {
   const page = filmPage();
   await page.settle();

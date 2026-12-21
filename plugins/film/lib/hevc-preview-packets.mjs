@@ -195,7 +195,7 @@ export function previewPackets(build = hevcPreviewIndex) {
       if (--task.readers === 0 && indexing.get(file) === task) task.stop.abort();
     }
   }
-  async function read(file, identity, i, signal) {
+  async function read(file, identity, i, signal, skip = 0) {
     signal?.throwIfAborted();
     const table = tables.get(file);
     if (
@@ -209,7 +209,10 @@ export function previewPackets(build = hevcPreviewIndex) {
       return null;
     const from = table.positions[i],
       to = table.positions[i + 1];
-    if (from === to || to - from > MAX_SAMPLES) return null;
+    // Only trim whole samples from the server's checked dependency list.
+    // Never take byte offsets or a replacement list from the caller.
+    if (from === to || to - from > MAX_SAMPLES ||
+        !Number.isInteger(skip) || skip < 0 || skip >= to - from) return null;
     let len = 0;
     for (let p = from; p < to; p++) {
       len += table.sizes[table.steps[p]];
@@ -219,7 +222,8 @@ export function previewPackets(build = hevcPreviewIndex) {
     tables.set(file, table);
     running++;
     try {
-      const result = await gather(file, table, from, to, len, signal);
+      for (let p = from; p < from + skip; p++) len -= table.sizes[table.steps[p]];
+      const result = await gather(file, table, from + skip, to, len, signal);
       signal?.throwIfAborted();
       return tables.get(file)?.identity === identity ? result : null;
     } catch {

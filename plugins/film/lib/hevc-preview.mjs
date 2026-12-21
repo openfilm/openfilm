@@ -2,8 +2,15 @@
 // ordinary player for playback, audio, unsupported effects and exact exports.
 // Only the current presentation surface survives a seek. No pixel readback,
 // rendered proxies, GOP cache or canvas color conversion.
-import { playback, playbackPlan } from "./hevc-preview-playback.mjs";
+import {
+  commonSamples,
+  playback,
+  playbackPlan,
+  seekScheduler,
+} from "./hevc-preview-playback.mjs";
 import { followVideo } from "./video-effects.mjs";
+
+export { commonSamples };
 
 const lanes = new WeakMap();
 const live = new Set();
@@ -146,6 +153,7 @@ function stopDecoder(lane) {
   lane.cueAbort = null;
   if (lane.decoder && lane.decoder.state !== "closed") lane.decoder.close();
   lane.decoder = null;
+  lane.prefix = null;
 }
 
 function release(lane) {
@@ -264,44 +272,22 @@ function openTrack(lane) {
   });
 }
 
-async function decode(lane, time, signal, park, current) {
-  check((await lane.ready) && !lane.failed && !signal.aborted);
-  if (!current()) return;
-  const { index, src } = lane,
-    i = packetFor(index, time);
-  check(
-    i >= 0 &&
-      (lane.parked || src === lane.c.el.currentSrc || src === lane.c.el.src)
-  );
-  const p = index.packets[i];
-  if (lane.visible && lane.shown === p.pts) return;
-  const list = references(index, i);
-  const first = index.packets[list[0]],
-    end = p.offset + p.size;
-  check(first.key && list.length <= 120 && end > first.offset);
-  openTrack(lane);
-  // Switch the displayed frame to the stream before allocating a second
-  // 4K reference pool. Transfer the native picture, without a canvas.
-  if (park && !lane.parked && (lane.visible || lane.c.el.readyState >= 2)) {
-    if (!lane.visible) {
-      await lane.loaded;
-      check(!signal.aborted && !lane.signal.aborted);
-      lane.pending = new VideoFrame(lane.c.el);
-      await present(lane);
-    }
-    check(!signal.aborted && !lane.signal.aborted);
-    if (!current()) return;
-    check(showPreview(lane.c, true));
-  }
-  openDecoder(lane);
-  const decoder = lane.decoder;
+// Keep only the start of one compressed request while the pointer moves.
+// No decoded frame, previous GOP or guessed target is retained. A different
+// request can only use consecutive samples of the identical dependency list.
+const START_BYTES = 2 * 1024 ** 2;
+const START_COUNT = 8;
+
+async function request(lane, signal, i, list, first, end, skip) {
+  const { index, src } = lane;
   let packed = false,
     r;
-  if (index.selective && p.seek) {
+  if (index.selective && index.packets[i].seek) {
     const url = new URL("hevc-packets", lane.path);
     url.searchParams.set("of", lane.path.searchParams.get("of"));
     url.searchParams.set("identity", index.identity);
     url.searchParams.set("frame", String(i));
+    if (skip) url.searchParams.set("skip", String(skip));
     r = await fetch(url, { signal, cache: "no-store" });
     packed = r.status === 200;
   }
@@ -325,28 +311,133 @@ async function decode(lane, time, signal, park, current) {
   check(
     expected <= MAX_SPAN && Number(r.headers.get("content-length")) === expected
   );
-  const bytes = new Uint8Array(await r.arrayBuffer());
-  check(
-    !signal.aborted && lane.decoder === decoder && bytes.length === expected
-  );
-  lane.wanted = p.pts;
-  let pos = 0;
-  for (const j of list) {
-    const packet = index.packets[j],
-      at = packed ? pos : packet.offset - first.offset;
-    pos += packet.size;
-    check(at >= 0 && at + packet.size <= bytes.length);
-    decoder.decode(
-      new EncodedVideoChunk({
-        type: packet.key ? "key" : "delta",
-        timestamp: packet.pts,
-        data: bytes.subarray(at, at + packet.size),
-      })
-    );
+  return { r, packed, expected };
+}
+
+async function parkPlayer(lane, signal, current) {
+  if (!lane.visible) {
+    await lane.loaded;
+    check(!signal.aborted && !lane.signal.aborted);
+    lane.pending = new VideoFrame(lane.c.el);
+    await present(lane);
   }
-  await decoder.flush();
-  check(validPicture(lane.pending, index, p.pts));
+  check(!signal.aborted && !lane.signal.aborted);
+  if (current()) check(showPreview(lane.c, true));
+}
+
+async function decode(lane, time, signal, park, current, moving, submit) {
+  check((await lane.ready) && !lane.failed && !signal.aborted);
+  if (!current()) return;
+  const { index, src } = lane,
+    i = packetFor(index, time);
+  check(
+    i >= 0 &&
+      (lane.parked || src === lane.c.el.currentSrc || src === lane.c.el.src)
+  );
+  const p = index.packets[i];
+  if (lane.visible && lane.shown === p.pts) return;
+  const list = references(index, i);
+  const first = index.packets[list[0]],
+    end = p.offset + p.size;
+  check(first.key && list.length <= 120 && end > first.offset);
+  openTrack(lane);
+  // Start the transfer immediately, but never allocate the second 4K
+  // reference pool until the original picture has reached the stream.
+  const handoff =
+    park && !lane.parked && (lane.visible || lane.c.el.readyState >= 2);
+  const prefix = lane.prefix;
+  lane.prefix = null;
+  const skip =
+    prefix && lane.parked && p.seek ? commonSamples(prefix.ids, list) : 0;
+  const chunks = skip ? prefix.chunks.slice(0, skip) : [];
+  const held = chunks.reduce((n, chunk) => n + chunk.byteLength, 0);
+  const tail = skip ? list.slice(skip) : list;
+  const start = index.packets[tail[0]];
+  const [response] = await Promise.all([
+    request(lane, signal, i, tail, start, end, skip),
+    handoff && parkPlayer(lane, signal, current),
+  ]);
+  await submit(async () => {
+    check(!lane.signal.aborted);
+    if (!current()) {
+      await response.r.body.cancel();
+      return;
+    }
+    openDecoder(lane);
+    await feedSeek(
+      lane,
+      p,
+      tail,
+      start,
+      response,
+      chunks,
+      held,
+      moving,
+      signal
+    );
+  });
   await lane.loaded;
+  if (
+    moving &&
+    response.packed &&
+    current() &&
+    !signal.aborted &&
+    chunks.length
+  )
+    lane.prefix = { ids: list.slice(0, chunks.length), chunks };
+}
+
+async function feedSeek(
+  lane,
+  p,
+  tail,
+  start,
+  { r, packed, expected },
+  chunks,
+  held,
+  moving,
+  signal
+) {
+  const { index, decoder } = lane;
+  const reader = r.body.getReader();
+  const bytes = new Uint8Array(expected);
+  let filled = 0,
+    pos = 0;
+  lane.wanted = p.pts;
+  for (const chunk of chunks) decoder.decode(chunk);
+  // Feed complete samples while the rest of the six responses are still
+  // arriving. Do not present anything until every byte and frame checks out.
+  for (const j of tail) {
+    const packet = index.packets[j],
+      at = packed ? pos : packet.offset - start.offset;
+    pos += packet.size;
+    check(at >= 0 && at + packet.size <= expected);
+    while (filled < at + packet.size) {
+      const { value, done } = await reader.read();
+      check(!done && !signal.aborted && lane.decoder === decoder);
+      bytes.set(value, filled);
+      filled += value.length;
+    }
+    const chunk = new EncodedVideoChunk({
+      type: packet.key ? "key" : "delta",
+      timestamp: packet.pts,
+      data: bytes.subarray(at, at + packet.size),
+    });
+    decoder.decode(chunk);
+    if (
+      moving &&
+      chunks.length < START_COUNT &&
+      (held += chunk.byteLength) <= START_BYTES
+    )
+      chunks.push(chunk);
+  }
+  check(filled === expected && (await reader.read()).done);
+  await decoder.flush();
+  check(
+    !signal.aborted &&
+      lane.decoder === decoder &&
+      validPicture(lane.pending, index, p.pts)
+  );
 }
 
 function validPicture(f, index, pts) {
@@ -397,7 +488,8 @@ export function showPreview(c, park = false) {
   const lane = lanes.get(c);
   if (!lane?.video || lane.shown == null || lane.failed) return false;
   lane.visible = true;
-  c.el.setAttribute("data-film-stream-source", "");
+  if (!c.el.hasAttribute("data-film-stream-source"))
+    c.el.setAttribute("data-film-stream-source", "");
   followVideo(c, lane.video);
   // Avoid retaining two complete 4K decode pools per camera. Keep only
   // the stream after handoff. Playback restores the original behind it.
@@ -564,12 +656,12 @@ function cuePlayer(lane, want) {
 // point while a drag is decoding. Drain the in-flight work, skip stale
 // presentation and use the same six decoders for only the newest request.
 let flight;
-export async function seekPreviews(targets, current, nudge) {
+export async function seekPreviews(targets, current, nudge, moving = false) {
   while (flight) {
     await flight;
     if (!current()) return null;
   }
-  flight = runBatch(targets, current, nudge);
+  flight = runBatch(targets, current, nudge, moving);
   try {
     return await flight;
   } finally {
@@ -577,7 +669,7 @@ export async function seekPreviews(targets, current, nudge) {
   }
 }
 
-async function runBatch(targets, current, nudge) {
+async function runBatch(targets, current, nudge, moving) {
   const batch = [];
   for (const [c, want] of targets) {
     const lane = lanes.get(c);
@@ -597,6 +689,7 @@ async function runBatch(targets, current, nudge) {
   if (!batch.length) return null;
   const stop = new AbortController();
   busy.add(stop);
+  const submit = seekScheduler(stop.signal);
   const deadline = setTimeout(() => stop.abort(), 1200);
   const valid = () =>
     !stop.signal.aborted &&
@@ -631,7 +724,9 @@ async function runBatch(targets, current, nudge) {
             Math.round((t + nudge) * 1e6),
             stop.signal,
             batch.length >= 3,
-            current
+            current,
+            moving,
+            submit
           )
         )
       ),

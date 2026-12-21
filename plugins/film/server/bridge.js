@@ -332,6 +332,7 @@
   let lastT = null;
   let refresh = 1000 / 60;
   let lastTick = 0;
+  let previousGap = 0, forecast = 0;
   /* what the editor is told about how playing goes: frames drawn and late, and late frames per half second of film */
   let tally = { frames: 0, drawn: 0, late: 0, since: 0, rendered: false, spans: new Map(), detail: new Set() };
   const requestFrame = () => { if (!raf) raf = requestAnimationFrame(tick); };
@@ -343,11 +344,25 @@
     const now = clock();
     const gap = lastTick ? now - lastTick : 0;
     lastTick = now;
-    if (gap > 2 && gap < 60) refresh += (Math.min(gap, refresh * 2) - refresh) * 0.1;
+    // A native video track can switch Chromium from 60 Hz to one refresh
+    // per source frame. Lock to two measured intervals, never to fps alone.
+    // A delayed callback or rate change returns to the live clock immediately.
+    const interval = line.fps > 0 && line.rate > 0 ? 1000 / (line.fps * line.rate) : 0;
+    const tolerance = Math.min(2, interval * .06);
+    const locked = interval >= 8 && interval <= 50 &&
+      Math.abs(gap - interval) < tolerance && Math.abs(previousGap - interval) < tolerance;
+    previousGap = gap;
+    if (locked) refresh = interval;
+    else if (gap > 2 && gap < 60) refresh += (Math.min(gap, refresh * 2) - refresh) * 0.1;
+    // Keep sub-millisecond jitter around a frame boundary from alternately
+    // repeating a picture and skipping its neighbour. Never accumulate drift.
+    const predicted = now + refresh;
+    forecast = locked && Math.abs(forecast + interval - predicted) < tolerance
+      ? forecast + interval : predicted;
     /* refreshes the screen got no new frame for (this one came more than half a frame after it was due) */
     const late = gap > refresh * 1.5 ? Math.round(gap / refresh) - 1 : 0;
     const end = Math.max(0, (up.duration ?? Infinity) - 1e-3);
-    let t = Math.min(lineAt(now + refresh), end);
+    let t = Math.min(lineAt(forecast), end);
     if (line.fps > 0) t = Math.min(Math.floor(t * line.fps + 1e-6) / line.fps, end);
     count(t, late || (drawing && t !== lastT ? 1 : 0));
     if (drawing || t === lastT) return;
@@ -391,7 +406,7 @@
     if (!line) return;
     line = null;
     lastT = null;
-    lastTick = 0;
+    lastTick = previousGap = forecast = 0;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     say();
@@ -409,6 +424,7 @@
     if (m.type === 'play') {
       clearPreparation();
       currentSeek = null;
+      previousGap = forecast = 0;
       const fps = Number(m.fps);
       line = { t: Number(m.t), at: Number(m.at), rate: Number(m.rate) || 1, fps: fps > 0 ? fps : 0 };
       next = null;

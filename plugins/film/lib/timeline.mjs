@@ -2902,7 +2902,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
         targets.set(c,sourceAt(c.span,t-c.at,c.row));
       }
       if (targets.size) {
-        surfaces = await seekPreviews(targets,()=>turn===watched,window.filmHost.seekNudge ?? 0);
+        surfaces = await seekPreviews(targets,()=>turn===watched,window.filmHost.seekNudge ?? 0,scrub && how.moving);
         if (turn !== watched) return false;
       }
     }

@@ -38,12 +38,19 @@ test('gathers only the required access units in decode order and isolates each f
   index.packets[31].seek.length = 1;
   index.packets[0].offset = 1;
   assert.deepEqual(await queue.read(file, 'id', 31), expected);
+  assert.deepEqual(await queue.read(file, 'id', 31, undefined, 2), expected.subarray(500 + 501));
+  assert.deepEqual(await queue.read(file, 'id', 31, undefined, 10), expected.subarray(-531));
+  for (const skip of [11, -1, 1.5, NaN, '1', Infinity]) {
+    assert.equal(await queue.read(file, 'id', 31, undefined, skip), null);
+  }
+  assert.equal(await queue.read(file, 'different', 31, undefined, 2), null);
   assert.equal(await queue.read(file, 'different', 31), null);
   assert.equal(await previewPackets().read(file, 'id', 31), null);
   for (const i of [-1, 32, 1.25, NaN, '31', null, { offset: 1, size: 50 }]) {
     assert.equal(await queue.read(file, 'id', i), null);
   }
   writeFileSync(file, Buffer.alloc(bytes.length + 1));
+  assert.equal(await queue.read(file, 'id', 31, undefined, 2), null);
   assert.equal(await queue.read(file, 'id', 31), null);
 });
 

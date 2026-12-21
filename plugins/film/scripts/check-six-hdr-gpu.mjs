@@ -55,10 +55,36 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 // matters because retaining too many output surfaces can stall the decoder.
 async function checkCamera({ src, index, shader }) {
   const { playbackPlan } = await import("/__film/hevc-preview-playback.mjs");
+  const { commonSamples } = await import("/__film/hevc-preview.mjs");
   const { packets, order, description, width, height, rotation, codec } = index;
   const response = await fetch("/" + src, { cache: "no-store" });
   if (!response.ok) throw Error("Could not read original");
   const bytes = await response.arrayBuffer();
+  const request = (endpoint, params) =>
+    fetch(
+      "/__film/hevc-" +
+        endpoint +
+        "?" +
+        new URLSearchParams({ of: "/" + src, ...params }),
+      { cache: "no-store" }
+    );
+  // Obtain the host's revision and register its validated packet table.
+  // Keep the independent local index for the existing reference decodes.
+  const host = await (await request("index")).json();
+  if (
+    !host?.selective ||
+    host.identity !== response.headers.get("x-openfilm-media-id") ||
+    host.bytes !== bytes.byteLength ||
+    host.packets.length !== packets.length ||
+    host.packets.some(
+      (p, i) =>
+        p.pts !== packets[i].pts ||
+        p.offset !== packets[i].offset ||
+        p.size !== packets[i].size ||
+        JSON.stringify(p.seek) !== JSON.stringify(packets[i].seek)
+    )
+  )
+    throw Error("Host packet table does not match " + src);
   const config = {
     codec,
     codedWidth: width,
@@ -67,11 +93,11 @@ async function checkCamera({ src, index, shader }) {
     description: Uint8Array.from(atob(description), (c) => c.charCodeAt(0)),
     hardwareAcceleration: "prefer-hardware",
   };
-  const chunk = (p) =>
+  const chunk = (p, data = new Uint8Array(bytes, p.offset, p.size)) =>
     new EncodedVideoChunk({
       type: p.key ? "key" : "delta",
       timestamp: p.pts,
-      data: new Uint8Array(bytes, p.offset, p.size),
+      data,
     });
   const n = order.length;
   const targets = [
@@ -185,6 +211,7 @@ async function checkCamera({ src, index, shader }) {
     },
   });
   const frames = [];
+  let prior = { ids: [], chunks: [] };
   let cursor = 0,
     negativeControl = 0;
   try {
@@ -212,7 +239,19 @@ async function checkCamera({ src, index, shader }) {
           (j) =>
             j === ix || (!packets[j].discardable && packets[j].pts >= head.pts)
         );
-      for (const j of path) random.decode(chunk(packets[j]));
+      // Retain only consecutive compressed samples from this seek, with
+      // the same eight-packet / 2 MiB budget as the moving preview.
+      const current = { ids: [], chunks: [] };
+      let held = 0;
+      for (const j of path) {
+        const sample = chunk(packets[j]);
+        random.decode(sample);
+        held += sample.byteLength;
+        if (target.seek && current.ids.length < 8 && held <= 2 * 1024 ** 2) {
+          current.ids.push(j);
+          current.chunks.push(sample);
+        }
+      }
       await random.flush();
       if (!selected) throw Error("No random access frame at " + target.pts);
       const different = await compare(original, selected);
@@ -250,6 +289,45 @@ async function checkCamera({ src, index, shader }) {
         if (!selected) throw Error("Missing resumed frame at " + target.pts);
         frames.at(-1).resumedDifferent = await compare(original, selected);
       }
+      // Replay the previous seek's actual chunks on the flushed decoder.
+      // Always obtain the target packet from a new revision-checked response.
+      const list = host.packets[ix].seek;
+      const skip = list ? commonSamples(prior.ids, list) : 0;
+      if (skip) {
+        if (skip >= list.length || list.at(-1) !== ix)
+          throw Error("Prefix included target packet " + ix);
+        selected.close();
+        selected = null;
+        for (let j = 0; j < skip; j++) random.decode(prior.chunks[j]);
+        const tail = list.slice(skip);
+        const expected = tail.reduce((n, j) => n + packets[j].size, 0);
+        const packed = await request("packets", {
+          identity: host.identity,
+          frame: ix,
+          skip,
+        });
+        if (
+          packed.status !== 200 ||
+          Number(packed.headers.get("content-length")) !== expected
+        )
+          throw Error("Missing packed suffix for frame " + ix);
+        const data = new Uint8Array(await packed.arrayBuffer());
+        if (data.byteLength !== expected)
+          throw Error("Incomplete packed suffix");
+        let pos = 0;
+        for (const j of tail) {
+          const p = packets[j];
+          random.decode(chunk(p, data.subarray(pos, pos + p.size)));
+          pos += p.size;
+        }
+        await random.flush();
+        if (!selected) throw Error("Missing prefix decode at " + target.pts);
+        const row = frames.at(-1);
+        row.prefixPackets = skip;
+        row.suffixPackets = tail.length;
+        row.prefixDifferent = await compare(original, selected);
+      }
+      prior = current;
       if (!negativeControl) control = original;
       else original.close();
       saved.delete(target.pts);
@@ -271,7 +349,7 @@ const site = await serve(root);
 let browser;
 const report = {
   comparison:
-    "Sequential vs indexed HEVC decode. GPU Display-P3 float32 external-texture samples, all components and pixels.",
+    "Sequential vs indexed, resumed and shared-prefix HEVC decode. GPU Display-P3 float32 external-texture samples, all components and pixels.",
   scope:
     "One camera at a time, before CSS. Does not compare raw P010 bytes or measure display luminance.",
   cameras: [],
@@ -320,8 +398,12 @@ try {
         decoders.has("kIsPlatformVideoDecoder=true") &&
         checked.negativeControl > 0 &&
         checked.errors.length === 0 &&
+        checked.frames.some((f) => f.prefixPackets > 0) &&
         checked.frames.every(
-          (f, i) => f.different === 0 && (!i || f.resumedDifferent === 0)
+          (f, i) =>
+            f.different === 0 &&
+            (!i || f.resumedDifferent === 0) &&
+            (!f.prefixPackets || f.prefixDifferent === 0)
         );
       report.cameras.push({
         id,
@@ -351,6 +433,10 @@ try {
     different: all.reduce((n, f) => n + f.different, 0),
     resumedFrames: all.filter((f) => f.resumedDifferent != null).length,
     resumedDifferent: all.reduce((n, f) => n + (f.resumedDifferent ?? 0), 0),
+    prefixFrames: all.filter((f) => f.prefixDifferent != null).length,
+    prefixDifferent: all.reduce((n, f) => n + (f.prefixDifferent ?? 0), 0),
+    prefixPackets: all.reduce((n, f) => n + (f.prefixPackets ?? 0), 0),
+    suffixPackets: all.reduce((n, f) => n + (f.suffixPackets ?? 0), 0),
     packetsInRange: all.reduce((n, f) => n + f.range, 0),
     packetsFed: all.reduce((n, f) => n + f.fed, 0),
     framesWithExactReferences: all.filter((f) => f.exactReferences).length,

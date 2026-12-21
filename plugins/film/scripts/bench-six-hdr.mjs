@@ -4,6 +4,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
+// node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
@@ -24,7 +25,11 @@ if (
   throw Error("Originals missing, changed or repeated");
 const baseline = args.find((a) => a.startsWith("--baseline="))?.slice(11);
 const preview = args.find((a) => a.startsWith("--preview="))?.slice(10);
-if (preview && !baseline) throw Error("Pass both baseline modules for resume");
+const playback = args.find((a) => a.startsWith("--playback="))?.slice(11);
+if ((preview && !baseline) || (playback && !preview))
+  throw Error(
+    "Specify the baseline timeline, preview and optionally playback together"
+  );
 if (baseline) {
   // Swap only the timed page's script. Network routing/interception can
   // otherwise perturb every camera range request during the baseline run.
@@ -42,6 +47,10 @@ if (baseline) {
           () =>
             'readFileSync(module==="hevc-preview.mjs"?' +
             JSON.stringify(resolve(preview)) +
+            (playback
+              ? ':module==="hevc-preview-playback.mjs"?' +
+                JSON.stringify(resolve(playback))
+              : "") +
             ":new URL(module, import.meta.url))"
         );
       }
@@ -52,9 +61,7 @@ if (baseline) {
   });
 }
 const { launch, serve } = await import("../lib/host.mjs");
-const cases = args.filter(
-  (a) => !a.startsWith("--baseline=") && !a.startsWith("--preview=")
-);
+const cases = args.filter((a) => !/^--(baseline|preview|playback)=/.test(a));
 if (!cases.length) cases.push("play", "drag60", "seek");
 if (cases.includes("shots") && cases.length !== 1)
   throw Error("Run screenshots separately from timed tests");
@@ -72,10 +79,18 @@ try {
     .digest("hex");
   if (preview && previewSha !== sha(preview))
     throw Error("Served a different preview");
+  const playbackSha = createHash("sha256")
+    .update(
+      await (await fetch(site.url + "/__film/hevc-preview-playback.mjs")).text()
+    )
+    .digest("hex");
+  if (playback && playbackSha !== sha(playback))
+    throw Error("Served a different playback module");
   browser = await launch();
   const results = {
     timelineSha,
     previewSha,
+    playbackSha,
     browser: browser.version(),
     baseline: !!baseline,
   };
@@ -87,6 +102,7 @@ try {
     const session = await page.context().newCDPSession(page);
     const players = new Map(),
       originals = new Set(),
+      packets = { replies: 0, bytes: 0, skipped: 0 },
       errors = [];
     session.on("Media.playerPropertiesChanged", ({ playerId, properties }) => {
       if (!players.has(playerId)) players.set(playerId, {});
@@ -105,6 +121,11 @@ try {
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("response", (r) => {
       const url = new URL(r.url());
+      if (r.status() === 200 && url.pathname.endsWith("/__film/hevc-packets")) {
+        packets.replies++;
+        packets.bytes += Number(r.headers()["content-length"]);
+        packets.skipped += Number(url.searchParams.get("skip"));
+      }
       if (
         r.ok() &&
         !url.searchParams.has("film-facts") &&
@@ -149,6 +170,7 @@ try {
     }
     results[kind] = {
       ...result,
+      packets,
       originals: originals.size,
       hardware4K,
       decoders,
@@ -294,10 +316,14 @@ async function exercise({ kind, tracks, duration }) {
       v.requestVideoFrameCallback(onFrame);
     }
   }
-  if (kind === "resume") {
+  if (kind === "resume" || kind === "sustain") {
+    const sustain = kind === "sustain";
+    if (sustain && duration < 4.55) throw Error("Expected a 4.6s timeline");
     const rows = [];
     const errors = [];
-    for (const t of [1.42, 0.333, 2.11, 0.86]) {
+    const starts = sustain ? [0.12, 0.25, 0.48] : [1.42, 0.333, 2.11, 0.86];
+    for (const t of starts) {
+      const end = sustain ? 4.55 : t + 1.4;
       // Start each turn with the original players, including on the
       // indexed path where a pause normally retains a stream for 180 ms.
       const cold = now();
@@ -318,23 +344,50 @@ async function exercise({ kind, tracks, duration }) {
       verify(t, final);
       const cue = now();
       if (!editor.needsPlayerCue()) throw Error("Expected a held frame");
+      if (sustain && clips.some((c) => surface(c) === c.el))
+        throw Error("Expected all six held surfaces");
       await editor.cuePreviews();
       const play = now();
       const seen = clips.map(() => new Set());
       const before = clips.map(() => -1);
       const deltas = [];
+      // Count the source picture covering the seek point and every following
+      // picture starting before the exclusive end. rAF may miss a presentation.
+      // Only getVideoPlaybackQuality reports browser-counted drops.
+      const lanes = tracks.map(({ pts }, i) => {
+        const start = pts.findLast((p) => p <= Math.round((t + nudge) * 1e6));
+        const initial = surface(clips[i]);
+        return {
+          expected: new Set(
+            pts.filter((p) => p >= start && p < Math.round(end * 1e6))
+          ),
+          observed: new Set(),
+          errors: [],
+          initial,
+          drops: initial.getVideoPlaybackQuality().droppedVideoFrames,
+          stable: true,
+          last: null,
+          since: 0,
+          previousMs: 0,
+          longestRepeatMs: 0,
+          maxSampleGapMs: 0,
+        };
+      });
       let reverse = 0,
         wrong = 0,
         samples = 0,
         stream = 0;
       while (true) {
         await next();
-        const time = t + (now() - play) / 1000;
-        if (time >= t + 1.4) break;
+        const elapsed = now() - play;
+        const time = t + elapsed / 1000;
+        if (time >= end) break;
         if (!(await watch(time, { now: time, rate: 1 }))) late++;
         if (editor.rendering()) rendered++;
         for (const [i, c] of clips.entries()) {
           const v = surface(c);
+          const lane = lanes[i];
+          if (v !== lane.initial) lane.stable = false;
           if (v !== c.el) stream++;
           if (
             !c.seen ||
@@ -342,11 +395,14 @@ async function exercise({ kind, tracks, duration }) {
             getComputedStyle(v).visibility !== "visible"
           ) {
             missing++;
+            lane.last = null;
             continue;
           }
           const f = new VideoFrame(v);
           try {
             const color = f.colorSpace;
+            const stamp = f.timestamp;
+            const source = tracks[i].pts.find((p) => Math.abs(p - stamp) <= 2);
             if (
               f.codedWidth !== 3840 ||
               f.codedHeight !== 2160 ||
@@ -355,13 +411,30 @@ async function exercise({ kind, tracks, duration }) {
               color.primaries !== "bt2020" ||
               color.matrix !== "bt2020-ncl" ||
               color.fullRange !== false ||
-              !tracks[i].pts.some((p) => Math.abs(p - f.timestamp) <= 2)
+              source === undefined
             )
               wrong++;
-            if (f.timestamp < before[i] - 2) reverse++;
-            seen[i].add(f.timestamp);
-            before[i] = f.timestamp;
-            deltas.push(Math.abs(time * 1000 - f.timestamp / 1000));
+            if (stamp < before[i] - 2) reverse++;
+            seen[i].add(stamp);
+            before[i] = stamp;
+            const error = Math.abs(time * 1000 - stamp / 1000);
+            deltas.push(error);
+            lane.errors.push(error);
+            if (lane.expected.has(source)) lane.observed.add(source);
+            // A repeat spans only actual consecutive samples of the same
+            // picture. A gap in sampling alone does not establish a freeze.
+            const pts = source ?? stamp;
+            if (lane.last !== pts) lane.since = elapsed;
+            lane.last = pts;
+            lane.longestRepeatMs = Math.max(
+              lane.longestRepeatMs,
+              elapsed - lane.since
+            );
+            lane.maxSampleGapMs = Math.max(
+              lane.maxSampleGapMs,
+              elapsed - lane.previousMs
+            );
+            lane.previousMs = elapsed;
             samples++;
           } finally {
             f.close();
@@ -371,6 +444,7 @@ async function exercise({ kind, tracks, duration }) {
       errors.push(...deltas);
       rows.push({
         t,
+        end,
         seekMs: Math.round(cue - asked),
         cueMs: Math.round(play - cue),
         samples,
@@ -379,9 +453,32 @@ async function exercise({ kind, tracks, duration }) {
         wrong,
         frames: seen.map((x) => x.size),
         errorMs: q(deltas),
+        tracks: lanes.map((lane, i) => {
+          const drops =
+            lane.initial.getVideoPlaybackQuality().droppedVideoFrames;
+          return {
+            id: tracks[i].id,
+            samples: lane.errors.length,
+            distinctPts: seen[i].size,
+            sourceFrames: lane.expected.size,
+            observedSourceFrames: lane.observed.size,
+            unobservedSourceFrames: lane.expected.size - lane.observed.size,
+            browserDropped:
+              lane.stable && drops >= lane.drops ? drops - lane.drops : null,
+            longestRepeatMs: +lane.longestRepeatMs.toFixed(2),
+            maxSampleGapMs: +Math.max(
+              lane.maxSampleGapMs,
+              (end - t) * 1000 - lane.previousMs
+            ).toFixed(2),
+            errorMs: q(lane.errors),
+          };
+        }),
       });
-      if (!(await watch(t + 0.1))) throw Error("Pause after play failed");
-      verify(t + 0.1, final);
+      // Reset far enough from the next start to avoid the same-frame
+      // optimization (0.12 + 0.1 would be just 30 ms from the next seek).
+      const reset = sustain ? 0.01 : t + 0.1;
+      if (!(await watch(reset))) throw Error("Pause after play failed");
+      verify(reset, final);
     }
     return {
       rows,

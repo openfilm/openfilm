@@ -5,6 +5,33 @@ const WINDOW = 6;
 const BLOCK = 2 * 1024 ** 2;
 const MAX_PACKET = 12 * 1024 ** 2;
 
+// Share admission only within one seek. All six connections can read in
+// parallel, but submitting six long 4K GOPs together spikes surface demand.
+// A lane yields its slot at decoder.flush(), before the group display barrier.
+export function seekScheduler(signal) {
+  const waiting = [];
+  let available = 4;
+  return async (decode) => {
+    signal.throwIfAborted();
+    if (available) available--;
+    else await new Promise((resume) => waiting.push(resume));
+    try {
+      signal.throwIfAborted();
+      return await decode();
+    } finally {
+      if (waiting.length) waiting.shift()();
+      else available++;
+    }
+  };
+}
+
+export function commonSamples(ids, list) {
+  let n = 0;
+  // The last packet must come from a fresh, revision-checked response.
+  while (n < list.length - 1 && n < ids.length && list[n] === ids[n]) n++;
+  return n;
+}
+
 // Build the union in decode order, starting with the *next* visible
 // picture. A leading picture before a CRA may belong to the old GOP.
 // A picture after the trim can still be a necessary reference.
@@ -71,6 +98,7 @@ export function playback(lane, { feed, visible }, valid) {
     cursor = 0;
   let clock = shown,
     sent = shown;
+  lane.prefix = null;
   let presented;
   const video = lane.video;
   const note = (_now, meta) => {
@@ -138,17 +166,31 @@ export function playback(lane, { feed, visible }, valid) {
     queue.push(frame);
     decoded++;
     ready.resolve(true);
+    drain();
   }
   function tick(time) {
-    if (signal.aborted || time < clock - 2000 || time - sent > 180000)
+    // A resolved write doesn't guarantee that Chromium is displaying
+    // pictures. Fall back if the compositor stalls even as writes succeed.
+    if (
+      signal.aborted ||
+      time < clock - 2000 ||
+      time - sent > 180000 ||
+      (sent > lane.shown && time - lane.shown > 180000)
+    )
       return false;
     if (presented === undefined)
       presented = video.requestVideoFrameCallback(note);
     clock = time;
-    if (writing) return true;
+    drain();
+    return true;
+  }
+  // A late decoder output or completed write can service the most recent
+  // clock immediately. Never issue parallel writes or consume a future PTS.
+  function drain() {
+    if (signal.aborted || writing || presented === undefined) return;
     // Select by PTS. A refresh may cover multiple source frames.
     let frame;
-    while (queue.length && queue[0].timestamp <= time) {
+    while (queue.length && queue[0].timestamp <= clock) {
       frame?.close();
       frame = queue.shift();
       consumed++;
@@ -164,10 +206,10 @@ export function playback(lane, { feed, visible }, valid) {
         .finally(() => {
           frame.close();
           writing = false;
+          drain();
         });
       void pump();
     }
-    return true;
   }
   void pump();
   return { ready: ready.promise, tick, output, close, signal };
