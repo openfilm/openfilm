@@ -1659,6 +1659,8 @@
     "menuUnmute": "Activar sonido",
     "modeSelect": "Seleccionar",
     "modeSplit": "Dividir",
+    "selectLeft": "Seleccionar todo a la izquierda",
+    "selectRight": "Seleccionar todo a la derecha",
     "muteSoundTrack": "Silenciar pista",
     "muteTrack": "Desactivar el sonido original",
     "noLength": "sin duración",

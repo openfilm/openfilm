@@ -1660,6 +1660,8 @@
     "menuUnmute": "Unmute",
     "modeSelect": "Select",
     "modeSplit": "Split",
+    "selectLeft": "Select all to the left",
+    "selectRight": "Select all to the right",
     "muteSoundTrack": "Mute track",
     "muteTrack": "Turn off original sound",
     "noLength": "no length",

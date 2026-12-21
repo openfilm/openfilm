@@ -73,6 +73,16 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
       await page.evaluate((time) => window.studioCommand({ type: 'seek', time }), time);
       await page.waitForFunction((time) => window.lastSelection?.moment?.data.time === time, time);
     };
+    const tools = page.locator('[data-timeline] [data-mode-picker] button');
+    await seek(0);
+    await tools.first().click();
+    await tools.nth(1).click();
+    await page.getByRole('button', { name: /Select all to the right/ }).click();
+    await page.waitForFunction(() => window.lastSelection?.refs.some((ref) => ref.kind === 'clip'));
+    assert.equal(await tools.nth(1).getAttribute('aria-label'), 'Select', 'the selection is ready to drag');
+    await tools.nth(1).click();
+    await page.getByRole('button', { name: /Select all to the left/ }).click();
+    await page.waitForFunction(() => !window.lastSelection?.refs.some((ref) => ref.kind === 'clip'));
     await seek(2);
     assert.equal(await page.getByRole('button', { name: 'Time range', exact: true }).count(), 0);
     const clip = await block.boundingBox();
@@ -223,7 +233,6 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     await scroll.evaluate((element) => element.scrollTo(0, 0));
     /* the mode tool and its menu's chevron, found by what they are: the project's timelines' `+` comes first on the
        toolbar */
-    const tools = page.locator('[data-timeline] [data-mode-picker] button');
     await tools.nth(1).click();
     const modeMenu = page.locator('[data-popover-panel]').filter({ hasText: 'Split' });
     await modeMenu.waitFor();

@@ -1659,6 +1659,8 @@
     "menuUnmute": "ミュート解除",
     "modeSelect": "選択",
     "modeSplit": "分割",
+    "selectLeft": "左側をすべて選択",
+    "selectRight": "右側をすべて選択",
     "muteSoundTrack": "トラックをミュート",
     "muteTrack": "元の音声をオフにする",
     "noLength": "長さなし",
