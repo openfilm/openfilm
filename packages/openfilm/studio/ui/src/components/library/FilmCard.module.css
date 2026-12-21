@@ -26,9 +26,10 @@
 .by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
 .byName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { opacity: .6; }
-.kind { white-space: nowrap; }
-.likes { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.likes[data-on] { color: #ff5c76; }
+.kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counts { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.count { display: inline-flex; align-items: center; gap: 4px; }
+.count[data-on] { color: #ff5c76; }
 
 /* ---- beside a film's page, as YouTube's: a picture of 168, its words at its right */
 .row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px; align-items: start; width: 100%; padding: 4px; margin: -4px; border-radius: 12px; text-align: left; outline: none; transition: background .15s ease; }

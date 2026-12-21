@@ -79,6 +79,7 @@
  * order, with the picture, sound and subtitles on the joined clock. Choose either `range` or `ranges`.
  */
 import { execFile, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { createInflate } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -1036,13 +1037,20 @@ const below = (proc) => { try { if (proc.pid) setPriority(proc.pid, 10); } catch
 
 /**
  * ffmpeg, stopped when `signal` aborts. `input`: what it reads from its standard input.
- * @param {string[]} args @param {AbortSignal} signal @param {Buffer} [input]
+ * @param {string[]} args @param {AbortSignal} signal @param {Buffer} [input] @param {(seconds: number) => void} [onTime]
  */
-function run(args, signal, input) {
+function run(args, signal, input, onTime) {
   if (signal.aborted) return Promise.reject(new Error('cancelled'));
   return new Promise((done, fail) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...args], { stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'], windowsHide: true });
+    const progress = onTime ? ['-nostats', '-progress', 'pipe:1'] : [];
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...progress, ...args], { stdio: [input ? 'pipe' : 'ignore', onTime ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
     below(proc);
+    if (onTime && proc.stdout) {
+      createInterface({ input: proc.stdout, crlfDelay: Infinity }).on('line', (line) => {
+        const match = /^out_time_us=(\d+)$/.exec(line);
+        if (match && !signal.aborted) onTime(Number(match[1]) / 1e6);
+      });
+    }
     let err = '';
     proc.stderr?.on('data', (d) => { err += d; });
     const kill = () => killProcess(proc);
@@ -1419,9 +1427,9 @@ function tempo(speed) {
  * speed, exactly `seconds` long). `video`: the picture's size and rate, which HEVC's bitrate follows.
  * `premultiplied`: a PNG's color multiplied by its alpha, as a 剪映 or CapCut draft's (draft-media.mjs finishDraftPicture).
  * @param {Extract<import('./nle.mjs').NleMediaJob, { kind: 'transcode' }>} make @param {string} out @param {AbortSignal} signal
- * @param {{ w: number, h: number, fps?: number }} [video] @param {boolean} [premultiplied]
+ * @param {{ w: number, h: number, fps?: number }} [video] @param {boolean} [premultiplied] @param {(seconds: number) => void} [onTime]
  */
-async function transcode(make, out, signal, video, premultiplied = false) {
+async function transcode(make, out, signal, video, premultiplied = false, onTime) {
   if (make.to === 'wav') {
     const seg = make.segment;
     /* the part is cut from the source before its speed changes, as the film's mix cuts it (after the -i, -ss and -t
@@ -1429,7 +1437,7 @@ async function transcode(make, out, signal, video, premultiplied = false) {
        so the file ends where its clip does */
     await run([...(seg ? ['-ss', String(seg.from), '-t', String(seg.to - seg.from)] : []), '-vn', '-i', make.from, '-map', '0:a:0',
       ...(seg ? ['-af', `${audioDirection(seg)},${tempo(seg.speed)},apad=whole_dur=${seg.seconds},atrim=0:${seg.seconds}`] : []),
-      '-c:a', 'pcm_s16le', '-ar', '48000', out], signal);
+      '-c:a', 'pcm_s16le', '-ar', '48000', out], signal, undefined, onTime);
     return;
   }
   const alpha = make.to !== 'prores422hq';
@@ -1443,9 +1451,9 @@ async function transcode(make, out, signal, video, premultiplied = false) {
     const tail = ['-map', '0:v:0', '-map', '0:a?', '-vf', own && premultiplied ? `${pix},${await premultiplyFilter()}` : pix, ...codec, '-c:a', 'pcm_s16le', '-ar', '48000', out];
     /* VP9's alpha is a side channel ffmpeg's own decoder drops: libvpx reads it */
     if (alpha) {
-      try { await run(['-c:v', 'libvpx-vp9', '-i', make.from, ...tail], signal); return; } catch (e) { if (signal.aborted) throw e; }
+      try { await run(['-c:v', 'libvpx-vp9', '-i', make.from, ...tail], signal, undefined, onTime); return; } catch (e) { if (signal.aborted) throw e; }
     }
-    await run([...decoding, '-i', make.from, ...tail], signal);
+    await run([...decoding, '-i', make.from, ...tail], signal, undefined, onTime);
   }, signal);
 }
 
@@ -3835,16 +3843,19 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @type {{ browser?: import('playwright-core').Browser }} */
       const raster = {};
       try {
-        await writeNleMedia(others, signal, async (file) => {
+        await writeNleMedia(others, signal, async (file, partial) => {
           const make = file.job;
           const to = staged(file);
+          // The whole source is processed, even when a draft uses only a short excerpt of it.
+          const seconds = make.kind === 'transcode' && make.segment ? make.segment.seconds : file.durationFrames / rate.fps;
+          const onTime = app && seconds > 0 ? (/** @type {number} */ time) => partial(time / seconds) : undefined;
           phase(job, make.kind === 'copy' || make.kind === 'remux' || make.kind === 'stem' ? 'copying' : 'encoding');
           /* a clone where the disk makes one (clone.mjs): at once, and no more room taken */
           if (make.kind === 'copy') await cloneFile(make.from, to);
           /* the first picture and every sound, as they are; subtitles and attachments stay behind. HEVC tagged hvc1,
              the one Apple's decoders (剪映 on a Mac) read */
           else if (make.kind === 'remux') await run(['-i', make.from, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
-            ...(make.hevc ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', to], signal);
+            ...(make.hevc ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', to], signal, undefined, onTime);
           else if (make.kind === 'draft-timed-footage') await writeDraftTimedFootage(make, to, signal, run);
           else if (make.kind === 'draft-audio-slice') await run(draftAudioSliceArgs(make, to), signal);
           else if (make.kind === 'stem') await cloneFile(/** @type {string} */ (ownerOf(file).ctx.stems.get(make.role)), to);
@@ -3866,7 +3877,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           } else if (make.kind === 'transcode') {
             const finish = process.platform === 'darwin' ? startMediaCopy('transcode', !!make.segment, copyObserver(job)) : undefined;
             try {
-              await transcode(make, to, signal, file.video, Boolean(app));
+              await transcode(make, to, signal, file.video, Boolean(app), onTime);
               finish?.('made', to);
             } catch (error) {
               finish?.(signal.aborted ? 'cancelled' : 'failed');
@@ -3876,7 +3887,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             if (!app && !fcp && !otio && file.video && !make.segment) file.timecode = (await probeSource(to, false, probeSignal)).timecode;
           }
         }, (completed) => {
-          const progress = app ? (900 + Math.floor(80 * completed / others.length)) / 1000
+          // Keep sub-percent motion for progressAt even while the tray shows the same rounded number.
+          const progress = app ? (900 + 80 * completed / others.length) / 1000
             : Math.floor((0.9 + 0.08 * (completed / others.length)) * 100) / 100;
           if (process.platform !== 'win32' || progress !== job.progress) update(job, { progress });
         });

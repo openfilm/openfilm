@@ -456,9 +456,9 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   );
   /* its first line: how many times it was played, when it was published, how many made it their own; then what it
      is, how long, what is spoken, its licence */
-  const played = counts?.views ?? 0;
+  const played = counts?.views;
   const headline = [
-    played ? t('film.viewCount').replace('{n}', compactCount(played, language)) : null,
+    played != null ? t('film.viewCount').replace('{n}', compactCount(played, language)) : null,
     publicationDay(film.at, language),
     !film.videoOnly && counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
   ].filter(Boolean);
