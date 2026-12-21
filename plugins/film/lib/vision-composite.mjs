@@ -73,7 +73,7 @@ void main(){
   float blemishGate=smoothstep(.018,.09,luminance(blurred)-luminance(original.rgb));
   vec3 retouched=mix(original.rgb,blurred,clamp(smooth*.8+blemish*blemishGate*.85,0.,.95));
   retouched+=micro*texture*smooth*.65*(1.-blemishGate*blemish);
-  // Red blemishes: redder than the skin around them at any brightness; given that skin's tint, their light kept.
+  // Red blemishes: redder than the skin around them at any brightness; given that skin's tint and most of its light.
   if(blemish>0.){
     vec3 around=vec3(0.);float aroundWeight=0.,cover=0.;vec2 ring=vec2(pixel.x/pixel.y,1.)*.019;
     for(int i=0;i<16;i++){
@@ -85,8 +85,8 @@ void main(){
     }
     if(cover>8.&&aroundWeight>.0001){
       around/=aroundWeight;
-      float redGate=smoothstep(.02,.08,redness(original.rgb)-redness(around));
-      retouched+=((around-luminance(around))-(original.rgb-luminance(original.rgb)))*redGate*blemish;
+      float redGate=smoothstep(.01,.05,redness(original.rgb)-redness(around));
+      retouched+=((around-luminance(around))-(original.rgb-luminance(original.rgb))+(luminance(around)-luminance(original.rgb))*.6)*redGate*blemish;
     }
   }
   vec3 color=mix(original.rgb,retouched,skinWeight);

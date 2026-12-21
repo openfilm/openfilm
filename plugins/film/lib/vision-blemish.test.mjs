@@ -38,7 +38,7 @@ test('blemish reduction takes the red out of a pimple as bright as the skin, and
     near(read.off.pimple, PIMPLE, 1, 'blemish at 0 leaves the pimple');
     const excess = redness(PIMPLE) - redness(SKIN), left = redness(read.on.pimple) - redness(SKIN);
     assert.ok(left < excess * 0.3, `the pimple's extra red is mostly gone: ${left.toFixed(1)} of ${excess.toFixed(1)} left`);
-    assert.ok(Math.abs(light(read.on.pimple) - light(PIMPLE)) <= 4, `the pimple keeps its light: ${read.on.pimple}`);
+    assert.ok(Math.abs(light(read.on.pimple) - light(PIMPLE)) <= 4, `a pimple as bright as the skin stays that bright: ${read.on.pimple}`);
     near(read.on.skin, SKIN, 1, 'plain skin is left alone');
     near(read.on.rosy, ROSY, 2, 'a broad rosy patch is no blemish');
   } finally { await browser.close(); await site.close(); rmSync(root, { recursive: true, force: true }); }
