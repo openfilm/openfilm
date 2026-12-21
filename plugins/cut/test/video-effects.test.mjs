@@ -5,14 +5,18 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { studioHomeDir } from 'openfilm/kernel/locations';
+import { visionModel } from 'openfilm/kernel/vision-assets';
 import { chromium } from 'playwright-core';
 import { filmHtml, readFilmFile } from '@openfilm/film';
 import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 
-const modelFolder = fileURLToPath(new URL('models/vision', import.meta.resolve('openfilm/package.json')));
-const cached = existsSync(join(modelFolder, 'person.tflite')) && existsSync(join(modelFolder, 'face.task'));
+const modelFolder = join(studioHomeDir(), 'cache/vision/1');
+const models = ['portrait.onnx', 'face.task', 'person.tflite'];
+// The manual desktop suite starts with an empty cache. Only this test's shard needs these downloads.
+if (process.env.GITHUB_ACTIONS === 'true') await Promise.all(models.map(visionModel));
+const cached = models.every(name => existsSync(join(modelFolder, name)));
 const hasFfmpeg = (() => {
   try {
     execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
@@ -35,7 +39,7 @@ test(
     try {
       const local = join(process.env.OPENFILM_HOME, 'cache/vision/1');
       await mkdir(local, { recursive: true });
-      for (const file of ['person.tflite', 'face.task']) await copyFile(join(modelFolder, file), join(local, file));
+      for (const file of models) await copyFile(join(modelFolder, file), join(local, file));
       const root = join(process.env.OPENFILM_LIBRARY, 'Effects');
       await mkdir(root, { recursive: true });
       const portrait = process.env.OPENFILM_VISION_TEST_PORTRAIT;
@@ -147,7 +151,7 @@ test(
       await until(async () => Boolean(heldSubject), 'the optional model starts only after it is selected');
       await page.locator('[data-vision-status="loading"]').waitFor();
       await page.getByRole('button', { name: 'Cutout method', exact: true }).click();
-      await page.getByRole('option', { name: 'Portrait detail · built in', exact: true }).click();
+      await page.getByRole('option', { name: 'Portrait detail · 13 MB', exact: true }).click();
       await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
       assert.ok(
         (await style()).includes('--of-cutout-mode: 1'),
@@ -168,7 +172,7 @@ test(
       if (realFace) {
         await until(async () => Boolean(heldParse), 'semantic face model starts only when chosen and a face is present');
         await page.getByRole('button', { name: 'Face processing', exact: true }).click();
-        await page.getByRole('option', { name: 'Landmarks · Built in', exact: true }).click();
+        await page.getByRole('option', { name: 'Landmarks · 4 MB', exact: true }).click();
         await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
         await heldParse.abort().catch(() => {});
       }

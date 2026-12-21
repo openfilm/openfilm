@@ -1,22 +1,22 @@
-/** Sources, licenses and exact bytes travel with the application; inference never uses a remote service. */
+/** Only this manifest and license notices ship. The host downloads each model on first use. */
 export const VISION_MODELS = Object.freeze({
   'person.tflite': {
     bytes: 250177,
-    bundled: true,
+    bundled: false,
     license: 'Apache-2.0',
     sha256: '490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e',
     url: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite',
   },
   'face.task': {
     bytes: 3758596,
-    bundled: true,
+    bundled: false,
     license: 'Apache-2.0',
     sha256: '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
     url: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
   },
   'portrait.onnx': {
     bytes: 12984781,
-    bundled: true,
+    bundled: false,
     license: 'Apache-2.0',
     sha256: '25f165da9bfd30830a575f1f0490f1acd995975cb349bc02f3d79332e1fe5cf6',
     url: 'https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model_fp16.onnx',

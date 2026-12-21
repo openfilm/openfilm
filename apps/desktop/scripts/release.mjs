@@ -46,6 +46,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { modelWeights } from '../../../scripts/model-weights.mjs';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
 import { PACKAGE_FILTER, PACKAGE_RECORD, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
@@ -176,6 +177,11 @@ if (mac && !nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Nod
 const unpacked = nodeProgramFiles(stage, NODE_ENTRIES);
 
 /* 3. the app */
+// Check both the installed dependencies and the separately packaged runtime.
+for (const directory of [stage, runtime]) {
+  const weight = readdirSync(directory, { recursive: true }).find(file => modelWeights.test(file));
+  if (weight) throw new Error(`Download model weights on demand instead of packaging ${weight}`);
+}
 const linuxIcons = linux ? extractLinuxIcons(join(desktop, 'build/icon.icns'), join(work, 'icons')) : null;
 const builder = require('electron-builder');
 const appId = preview ? 'dev.openfilm.desktop.preview' : 'dev.openfilm.desktop';

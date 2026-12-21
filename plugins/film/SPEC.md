@@ -124,7 +124,7 @@ where, and CSS that says how each looks. A page draws a shot.
     and an edge moved in shows black. `style="--of-stabilize: 50"`. A host steadies the part of the file the clip plays
     once, in the copy it grades; a browser alone shows it as it is.
   - Video clips use local person effects through ordinary CSS custom properties. `--of-cutout: 1` enables
-    background removal. `--of-cutout-mode` chooses fast portrait (0), bundled portrait detail (1, default), optional
+    background removal. `--of-cutout-mode` chooses fast portrait (0), portrait detail (1, default), optional
     detailed subject extraction (2), chroma key (3), or optional person edge refinement (4). `--of-cutout-edge` is spatial, image-guided edge softness
     (0–1, default .25); `--of-cutout-shrink` contracts positive / expands negative (-1–1, default 0);
     `--of-cutout-despill` reduces foreground edge color contamination (0–1, default .35). Chroma key uses
@@ -143,8 +143,8 @@ where, and CSS that says how each looks. A page draws a shot.
     mode can reuse a mask, for at most 1/30 second during continuous forward playback. Analysis caches are bounded
     and distinguish source, timestamp, model, beauty, dimensions and preview quality. Quality modes never reuse an
     older mask for a different source time. Full-quality subject extraction may be substantially slower than playback.
-    The reference host bundles small portrait/face models and ONNX/MediaPipe runtimes. The larger subject, refinement and semantic face models are
-    optional, version-pinned, checksum-verified downloads, cached atomically on disk. No frames are sent to a service.
+    The reference host ships the ONNX and MediaPipe runtimes. Each model downloads on first use and is cached
+    on disk after its size and SHA-256 are verified. Chroma key works without a model. No frames are sent to a service.
     Model sources, licenses and sizes are in `src/vision-models.mjs`; bundled licenses are in `models/vision/licenses`.
     All AI paths analyze frames independently, so reverse seeks and parallel exports do not rely on prior state.
   - `overrides` are the person's changes made in Studio, as JSON, a list of entries. An entry with `at` (a CSS

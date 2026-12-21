@@ -1,7 +1,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +9,20 @@ import { chromium } from 'playwright-core';
 import { FilmPage, serve, launch } from './host.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { studioHomeDir } from 'openfilm/kernel/locations';
+import { visionModel } from 'openfilm/kernel/vision-assets';
 
-const cached = existsSync(fileURLToPath(new URL('models/vision/person.tflite', import.meta.resolve('openfilm/package.json'))));
-const optionalHome = join(studioHomeDir(), 'cache/vision/1');
+const modelFolder = join(studioHomeDir(), 'cache/vision/1');
+// The manual desktop suite starts with an empty cache. Only this test's shard needs these downloads.
+if (process.env.GITHUB_ACTIONS === 'true') await Promise.all(['person.tflite'].map(visionModel));
+const cached = (name) => existsSync(join(modelFolder, name));
+const portraitModels = ['portrait.onnx', 'face.task'];
 const testHome = mkdtempSync(join(tmpdir(), 'of-effects-home-'));
 process.env.OPENFILM_HOME = testHome;
+function useModels(names) {
+  const cache = join(testHome, 'cache/vision/1');
+  mkdirSync(cache, { recursive: true });
+  for (const name of names) copyFileSync(join(modelFolder, name), join(cache, name));
+}
 process.on('exit', () => rmSync(testHome, { recursive: true, force: true }));
 /* a Studio started all the same (what `film render` starts changed: see render below) asked to quit before its home goes */
 after(() => quitStudio(testHome));
@@ -163,8 +172,9 @@ test('exact frames and key sliders reuse only the matching picture, even across 
 
 test('real person segmentation is shared by exact frames, backward seeks, preview, compare and reset', {
   timeout: 180_000,
-  skip: !cached ? 'bundled person model missing' : !hasFfmpeg && 'no ffmpeg',
+  skip: !cached('person.tflite') ? 'person model not cached' : !hasFfmpeg && 'no ffmpeg',
 }, async (t) => {
+  useModels(['person.tflite']);
   const root = mkdtempSync(join(tmpdir(), 'of-video-effects-'));
   let site, browser;
   // The test runner also calls this hook when a page evaluation is stuck at the test deadline.
@@ -264,7 +274,8 @@ test('real person segmentation is shared by exact frames, backward seeks, previe
 });
 
 const portrait = process.env.OPENFILM_VISION_TEST_PORTRAIT;
-test('real face retouching preserves the background and combines with person cutout', { timeout: 120000, skip: !portrait || !existsSync(portrait) ? 'set OPENFILM_VISION_TEST_PORTRAIT to a local portrait for the real-face test' : !hasFfmpeg && 'no ffmpeg' }, async () => {
+test('real face retouching preserves the background and combines with person cutout', { timeout: 120000, skip: !portrait || !existsSync(portrait) || !portraitModels.every(cached) ? 'local portrait and cached portrait models required' : !hasFfmpeg && 'no ffmpeg' }, async () => {
+  useModels(portraitModels);
   const root = mkdtempSync(join(tmpdir(), 'of-face-effects-'));
   let site, browser, film;
   try {
@@ -313,14 +324,13 @@ test('real face retouching preserves the background and combines with person cut
 
 test('optional edge refinement and semantic beauty survive backward seeking and encoded export offline', {
   timeout: 180000,
-  skip: !portrait || !existsSync(portrait) || !hasFfmpeg || !['refine.onnx', 'face-parse.onnx'].every((name) => existsSync(join(optionalHome, name)))
+  skip: !portrait || !existsSync(portrait) || !hasFfmpeg || ![...portraitModels, 'refine.onnx', 'face-parse.onnx'].every(cached)
     ? 'local portrait and optional model cache required' : false,
 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-refined-export-'));
   let site, browser, film;
   try {
-    const cache = join(testHome, 'cache/vision/1'); mkdirSync(cache, { recursive: true });
-    for (const name of ['refine.onnx', 'face-parse.onnx']) symlinkSync(join(optionalHome, name), join(cache, name));
+    useModels([...portraitModels, 'refine.onnx', 'face-parse.onnx']);
     execFileSync('ffmpeg', ['-v', 'error', '-loop', '1', '-i', portrait, '-vf', 'scale=410:512', '-t', '1', '-r', '5', '-pix_fmt', 'yuv420p', join(root, 'v.mp4')]);
     const style = '--of-cutout: 1; --of-cutout-mode: 4; --of-beauty-quality: 1; --of-beauty-smooth: .4; --of-beauty-blemish: .3; --of-beauty-highlights: .4; --of-beauty-lip: .2';
     writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 410, h: 512 }, tracks: [{ clips: [{ id: 'v', src: 'v.mp4', time: [0, 1], style }] }] }));

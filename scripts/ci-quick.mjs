@@ -16,6 +16,7 @@ const groups = {
     'apps/desktop/src/update*.test.mjs',
   ],
   'packages/openfilm/src/': [
+    'e2e/src/vision-assets.test.mjs',
     'packages/openfilm/src/library-words.test.mjs',
     'packages/openfilm/src/webvtt.test.mjs',
   ],
