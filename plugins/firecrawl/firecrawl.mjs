@@ -24,6 +24,30 @@ function titled(markdown) {
   return head ? { title: head[1].trim(), text: lines.slice(1).join('\n').trim() } : { title: '', text: markdown.trim() };
 }
 
+/**
+ * Both lanes can include structured records, billed separately on Ultra.
+ * A record can enrich a web hit with the same URL or be the only result.
+ * @param {unknown} records
+ */
+function supplementalHits(records) {
+  if (!Array.isArray(records)) return [];
+  return records.flatMap((r) => {
+    if (!r || typeof r !== 'object') return [];
+    const data = r.data && typeof r.data === 'object' && Object.keys(r.data).length ? r.data : null;
+    const url = text(r.url) || text(r.attachedToUrl);
+    const title = text(r.title) || text(data?.name);
+    const excerpt = text(r.summary) || (data ? JSON.stringify(data) : '');
+    if (!title && !url && !excerpt) return [];
+    return [{
+      ...hitOf({ title: title || text(r.type), url, excerpt }),
+      ...(text(r.type) ? { type: text(r.type) } : {}),
+      ...(text(r.asOf) ? { asOf: text(r.asOf) } : {}),
+      ...(text(r.attribution) ? { attribution: text(r.attribution) } : {}),
+      ...(data ? { data } : {}),
+    }];
+  });
+}
+
 /** @type {Provider} */
 const definition = {
   id: 'firecrawl',
@@ -50,16 +74,24 @@ const definition = {
         });
         if (body?.success === false) throw new Error(text(body?.error) || 'Firecrawl search failed.');
         const results = Array.isArray(body?.data?.web) ? body.data.web : [];
+        const web = results.map((/** @type {any} */ r) => hitOf({
+          title: r?.title ?? r?.metadata?.title,
+          url: r?.url,
+          excerpt: r?.description ?? r?.markdown ?? r?.metadata?.description,
+        }));
+        const credits = body?.creditsUsed;
         return {
           query,
-          hits: results.map((/** @type {any} */ r) => hitOf({
-            title: r?.title ?? r?.metadata?.title,
-            url: r?.url,
-            excerpt: r?.description ?? r?.markdown ?? r?.metadata?.description,
-          })),
+          hits: [...web, ...supplementalHits(body?.data?.additionalResults)],
+          ...(Number.isFinite(credits) && credits >= 0 ? { creditsUsed: credits } : {}),
         };
       }));
-      return { ...searched('firecrawl', rows, ignored), cost: billedBy(NAME) };
+      const cost = billedBy(NAME);
+      if (rows.every(row => row.creditsUsed != null)) {
+        const total = rows.reduce((sum, row) => sum + row.creditsUsed, 0);
+        cost.note += ` (${total} ${total === 1 ? 'credit' : 'credits'})`;
+      }
+      return { ...searched('firecrawl', rows, ignored), cost };
     }
     if (verb === 'web-fetch') {
       const { urls, ignored } = urlsOf(args);

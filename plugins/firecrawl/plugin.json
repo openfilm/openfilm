@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "firecrawl",
-  "description": "Web search, page scraping to Markdown, and data providers in Firecrawl Alexandria.",
+  "description": "Search the web and save pages as Markdown. Ultra may spend extra credits on data from Alexandria providers.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -20,11 +20,11 @@
         "es": "Firecrawl"
       },
       "summary": {
-        "en": "Web search, page scraping to Markdown, and data providers in Firecrawl Alexandria.",
-        "zh-CN": "网页搜索、将页面抓取为 Markdown，以及 Firecrawl Alexandria 中的数据提供方。",
-        "ja": "Web 検索、ページの Markdown 抽出、Firecrawl Alexandria のデータプロバイダーに対応します。",
-        "ko": "웹 검색, 웹페이지 Markdown 추출, Firecrawl Alexandria의 데이터 제공자를 지원합니다.",
-        "es": "Búsqueda web, extracción de páginas a Markdown y proveedores de datos en Firecrawl Alexandria."
+        "en": "Search the web and save pages as Markdown. Ultra may spend extra credits on data from Alexandria providers.",
+        "zh-CN": "搜索网页并将正文保存为 Markdown。Ultra 模式使用 Alexandria 的付费数据源时会额外消耗积分。",
+        "ja": "ウェブを検索し、ページを Markdown で保存します。Ultra で Alexandria の有料データを使用すると、追加のクレジットを消費します。",
+        "ko": "웹을 검색하고 페이지를 Markdown으로 저장합니다. Ultra에서 Alexandria의 유료 데이터를 사용하면 크레딧이 추가로 차감됩니다.",
+        "es": "Busca en la web y guarda páginas en Markdown. Ultra puede consumir créditos adicionales por datos de proveedores de Alexandria."
       },
       "about": "Firecrawl, with the person's own key",
       "on": false,

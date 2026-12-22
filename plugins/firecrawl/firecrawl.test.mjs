@@ -49,6 +49,46 @@ test('a search with the key, in the lane the person chose', async () => {
   assert.equal(seen.at(-1).body.query.length, 500);
 });
 
+test('Ultra keeps structured results alongside the ranked web hits, even for the same URL', async () => {
+  const url = 'https://example.com';
+  const record = { type: 'company', url, title: 'Example Corp', summary: 'Founded in 2018.',
+    asOf: '2026-01-15', attribution: 'Directory', data: { name: 'Example Corp', founded: 2018 } };
+  reply = () => [200, { success: true, lane: 'ultra', creditsUsed: 6, data: {
+    web: [{ title: 'Example', url, description: 'Homepage' }], additionalResults: [record],
+  } }];
+  const result = await firecrawl.run('web-search', { query: 'Example' }, ctx('ultra'));
+  assert.deepEqual(result.receipt.hits, [
+    { title: 'Example', url, excerpt: 'Homepage' },
+    { title: record.title, url, excerpt: record.summary, type: record.type, asOf: record.asOf, attribution: record.attribution, data: record.data },
+  ]);
+  assert.equal(result.receipt.creditsUsed, 6);
+  assert.match(result.cost.note, /6 credits/);
+});
+
+test('supplemental records work without web hits and stay with the right query on both lanes', async () => {
+  reply = ({ body }) => [200, { success: true, creditsUsed: body.query === 'first' ? 2 : 3, data: {
+    web: [], additionalResults: [null, {}, { type: 'stock', attachedToUrl: 'https://example.com/quote',
+      data: { name: body.query, price: 17 } }],
+  } }];
+  for (const lane of ['instant', 'ultra']) {
+    const result = await firecrawl.run('web-search', { query: ['first', 'second'] }, ctx(lane));
+    assert.deepEqual(result.receipt.searches.map(row => [row.query, row.hits.length, row.hits[0]?.data.name, row.creditsUsed]),
+      [['first', 1, 'first', 2], ['second', 1, 'second', 3]]);
+    const hit = result.receipt.searches[0].hits[0];
+    assert.equal(hit.url, 'https://example.com/quote');
+    assert.match(hit.excerpt, /17/);
+    assert.match(result.cost.note, /5 credits/);
+  }
+});
+
+test('an absent usage count is not reported as a free search or included in a partial total', async () => {
+  reply = ({ body }) => [200, { success: true, ...(body.query === 'first' ? { creditsUsed: 2 } : {}), data: { web: [] } }];
+  const result = await firecrawl.run('web-search', { query: ['first', 'second'] }, ctx('ultra'));
+  assert.equal(result.receipt.searches[0].creditsUsed, 2);
+  assert.equal(result.receipt.searches[1].creditsUsed, undefined);
+  assert.deepEqual(result.cost, { note: 'billed by Firecrawl to your key' });
+});
+
 test('pages read by Firecrawl as Markdown, heading or metadata as title; failed pages are reported', async () => {
   reply = (call) => {
     if (call.body.url === 'https://gsap.com/docs') {
