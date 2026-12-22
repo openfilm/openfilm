@@ -230,6 +230,39 @@ test(
         rows.map(row => [row.dataset.navigationProject, row.getAttribute('aria-expanded')]));
       await sidebarName('Brand story').click();
       const beforeSearch = await treeState();
+      // The editor owns confirmation. Only an unchanged timeline drag from this page should reach it.
+      const timelineDrop = (row, folder, mode = 'local') => row.evaluate(async (element, { projectId, folder, mode }) => {
+        const dataTransfer = new DataTransfer();
+        const type = 'application/x-openfilm-timeline-copy';
+        dataTransfer.setData(type, JSON.stringify({ projectId, folder }));
+        const send = (name, target = element) =>
+          target.dispatchEvent(new DragEvent(name, { dataTransfer, bubbles: true, cancelable: true }));
+        const copies = [];
+        const copy = event => copies.push(event.detail);
+        window.addEventListener('openfilm:copy-timeline-to', copy);
+        try {
+          if (mode !== 'external') send('dragstart', document.body);
+          if (mode === 'cancelled') send('dragend', document.body);
+          send('dragover');
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const highlighted = !!element.closest('[data-timeline-over]');
+          if (mode === 'changed') dataTransfer.setData(type, JSON.stringify({ projectId, folder: 'other' }));
+          send('drop');
+          return { highlighted, copies };
+        } finally {
+          send('dragend', document.body);
+          window.removeEventListener('openfilm:copy-timeline-to', copy);
+        }
+      }, { projectId: projects[0].id, folder, mode });
+      const copied = folder => ({ highlighted: true, copies: [{ projectId: projects[0].id, folder, targetId: projects[1].id }] });
+      const ignored = { highlighted: false, copies: [] };
+      const dropTarget = sidebarName('Brand story');
+      assert.deepEqual(await timelineDrop(sidebar.locator(`[data-navigation-project="${projects[0].id}"]`), ''), ignored);
+      assert.deepEqual(await timelineDrop(dropTarget, '', 'external'), ignored);
+      assert.deepEqual(await timelineDrop(dropTarget, '', 'cancelled'), ignored);
+      assert.deepEqual(await timelineDrop(dropTarget, '', 'changed'), { highlighted: true, copies: [] });
+      assert.deepEqual(await timelineDrop(dropTarget, ''), copied(''));
+      assert.deepEqual(await treeState(), beforeSearch);
       await section.click();
       assert.equal(await section.getAttribute('aria-expanded'), 'false');
       await filterButton.click();
@@ -237,6 +270,8 @@ test(
       await filter.fill('  BrAnD sTo  ');
       assert.equal(await matches.count(), 1);
       await matches.getByText('Brand story', { exact: true }).waitFor();
+      assert.deepEqual(await timelineDrop(matches.first(), 'timelines/alternate'), copied('timelines/alternate'));
+      assert.equal(await filter.inputValue(), '  BrAnD sTo  ');
       await filter.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
       await filter.fill('unmatched project');
       await sidebar.getByText('No projects match your search').waitFor();

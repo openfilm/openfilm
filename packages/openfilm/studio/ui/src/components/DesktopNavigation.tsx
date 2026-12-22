@@ -120,7 +120,18 @@ type Edge = 'before' | 'after';
 type Drag = { kind: 'project'; id: string } | { kind: 'chat'; projectId: string; sessionId: string; pinned: boolean };
 /** where it would land: in `zone` (`projects`, `pinned`, or `chats:` and a project), before or after `key` (null: its top) */
 type Drop = { zone: string; key: string | null; edge: Edge };
+type DropIndicator = Drop | { zone: 'timeline'; key: string; edge?: never };
 const DRAG_TYPE = 'application/x-openfilm-sidebar';
+const TIMELINE_TYPE = 'application/x-openfilm-timeline-copy';
+type TimelineSource = { projectId: string; folder: string };
+function timelineSource(data: DataTransfer | null): TimelineSource | null {
+  if (!data?.types.includes(TIMELINE_TYPE) || data.types.includes('Files')) return null;
+  try {
+    const source = JSON.parse(data.getData(TIMELINE_TYPE));
+    return typeof source?.projectId === 'string' && source.projectId && typeof source.folder === 'string'
+      ? { projectId: source.projectId, folder: source.folder } : null;
+  } catch { return null; }
+}
 /** a pinned conversation's place among the pinned: its project's and its own */
 const pinKey = (projectId: string, sessionId: string) => `${projectId}\n${sessionId}`;
 /** the upper half of `element`: before it; the lower: after */
@@ -272,7 +283,23 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
-  const [drop, setDrop] = React.useState<Drop | null>(null);
+  const [drop, setDrop] = React.useState<DropIndicator | null>(null);
+  /* Only a drag that started in this window can ask its editor to copy a timeline. The data is
+     readable after the source sets it at dragstart and again on drop, not during dragover. */
+  const timeline = React.useRef<TimelineSource | null>(null);
+  React.useEffect(() => {
+    const start = (event: DragEvent) => { timeline.current = timelineSource(event.dataTransfer); };
+    const end = () => {
+      timeline.current = null;
+      setDrop(now => now?.zone === 'timeline' ? null : now);
+    };
+    window.addEventListener('dragstart', start);
+    window.addEventListener('dragend', end, true);
+    return () => {
+      window.removeEventListener('dragstart', start);
+      window.removeEventListener('dragend', end, true);
+    };
+  }, []);
   /* what is dragged, known at once (where it may land, what a drop does); `drag` draws it a frame later, once the
      browser has its picture: the row faint, Pinned come to take a conversation. Its end, or another start, makes a late
      one count for nothing */
@@ -467,8 +494,32 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     setDrag(null);
     setDrop(null);
   };
-  const aim = (next: Drop | null) =>
+  const aim = (next: DropIndicator | null) =>
     setDrop(now => (now?.zone === next?.zone && now?.key === next?.key && now?.edge === next?.edge ? now : next));
+  /* The sidebar shows the enclosing project, even while the editor shows one of its sub-timelines. */
+  const timelineTarget = (targetId: string) => {
+    if (targetId === projectId || targetId === renaming) return;
+    return {
+      'data-timeline-over': (drop?.zone === 'timeline' && drop.key === targetId) || undefined,
+      onDragOver(event: React.DragEvent<HTMLElement>) {
+        const source = timeline.current;
+        if (!source || source.projectId === targetId || !event.dataTransfer.types.includes(TIMELINE_TYPE)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        aim({ zone: 'timeline', key: targetId });
+      },
+      onDrop(event: React.DragEvent<HTMLElement>) {
+        const source = timeline.current;
+        if (!source) return;
+        timeline.current = null;
+        aim(null);
+        const data = timelineSource(event.dataTransfer);
+        if (data?.projectId !== source.projectId || data.folder !== source.folder || source.projectId === targetId) return;
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent('openfilm:copy-timeline-to', { detail: { ...source, targetId } }));
+      },
+    };
+  };
   /* among the pinned: any conversation (one not pinned is pinned there) */
   const pinnedTarget = (event: React.DragEvent<HTMLElement>): Drop | null => {
     if (dragging.current?.kind !== 'chat') return null;
@@ -578,7 +629,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
         {matches && !matches.length && !failed && <p className={styles.notice} role="status">{t('library.noMatches')}</p>}
         {matches ? <div id={`${projectListId}-results`} role="listbox" aria-label={t('desktopNavigation.searchProjects')}>
           {matches.map(({ id, name, path }, index) => (
-            <div key={id} ref={index === at ? selected : undefined} id={optionId(index)} role="option" aria-selected={index === at}
+            <div key={id} ref={index === at ? selected : undefined} id={optionId(index)} role="option" aria-selected={index === at} {...timelineTarget(id)}
               className={styles.match} title={path || name} onMouseDown={event => event.preventDefault()} onClick={() => openMatch(id)}>
               <FolderClosed size={16} aria-hidden />
               <div><span>{name}</span>{path && <small><bdi>{path}</bdi></small>}</div>
@@ -620,7 +671,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           return <div key={id} className={styles.group} data-navigation-project-group={id} data-dragging={moving || undefined}
             data-drop-edge={drop?.zone === 'projects' && drop.key === id && !moving ? drop.edge : undefined}
             onDragOver={event => dragOver(event, projectTarget(event, id))} onDrop={event => land(event, projectTarget(event, id))}>
-            <div className={styles.projectRow} data-project-tab={tab?.id}
+            <div className={styles.projectRow} data-project-tab={tab?.id} {...timelineTarget(id)}
               data-drop-over={(drop?.zone === zone && drop.key === null) || undefined}
               data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
               onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>

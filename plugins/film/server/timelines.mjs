@@ -241,6 +241,44 @@ export async function createTimeline(root, { name, from = null }) {
   return folder;
 }
 
+/** Publish a validated cross-project copy. Reserve a fresh folder even when another editor
+ * created a timeline of the same name while media was being copied. The film is written last,
+ * through the same journal as a new blank timeline.
+ * @param {string} root @param {string} name @param {string} staged @param {string} text
+ */
+export async function publishTimeline(root, name, staged, text) {
+  const entries = await timelineEntries(root);
+  if (entries.length >= TIMELINES_MAX) throw new TimelineError(`a project has ${TIMELINES_MAX} timelines at most`, 409);
+  await mkdir(join(root, TIMELINES), { recursive: true });
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? '' : ` (${n})`;
+    const named = name.slice(0, 40 - suffix.length) + suffix;
+    if (entries.some(t => t.name === named)) continue;
+    const folder = TIMELINES + '/' + folderStem(named);
+    try { await mkdir(join(root, folder)); }
+    catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code === 'EEXIST') continue;
+      throw e;
+    }
+    try {
+      for (const state of OWN_STATE) {
+        if (!existsSync(join(staged, state))) continue;
+        await mkdir(join(root, folder, '.openfilm'), { recursive: true });
+        await writeAtomic(join(root, folder, state), await readFile(join(staged, state)));
+      }
+      const index = await readIndex(root);
+      index.names[folder] = named;
+      index.order = [...entries.map(t => t.folder), folder];
+      await writeAtomic(join(root, folder, FILM_FILE), text);
+      await writeIndex(root, index);
+      return folder;
+    } catch (error) {
+      await rm(join(root, folder), { recursive: true, force: true });
+      throw error;
+    }
+  }
+}
+
 /** What the timeline in `folder` ('' the main one) is called, now `name`. @param {string} root @param {string} folder @param {unknown} name */
 export async function renameTimeline(root, folder, name) {
   const named = timelineName(name);

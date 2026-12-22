@@ -364,7 +364,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   React.useEffect(() => { if (film.error) showError(film.error); }, [film.error, showError]);
   /* the project's timelines: `+` on the timeline's toolbar, and their tabs once there are two (TimelineTabs). A
      compound clip's or a cover's film has its way back instead */
-  const timelinesHere = useTimelines(projectId, showError);
+  const stageControl = React.useRef<FilmStageControl | null>(null);
+  const settleTimeline = React.useCallback(async () => {
+    stageControl.current?.flushPending();
+    await film.savedRevision();
+  }, [film.savedRevision]);
+  const timelinesHere = useTimelines(projectId, showError, settleTimeline);
   /* kept in the window behind the timeline shown (a project's timelines: openfilm/studio keepPages), this editor tells
      and takes nothing of the page's (its workbench, the app's commands, its selection for the chat, its wiring) until
      it is in front again; its keys step aside under [inert] */
@@ -1056,8 +1061,6 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   };
 
   /* ── edits: the timeline's and the inspector's, turned into the server's operations by clip id ── */
-  /* the picture's controls, set by FilmStageSelect (declared here: every edit asks it to write its arrow keys' first) */
-  const stageControl = React.useRef<FilmStageControl | null>(null);
   /**
    * Every edit goes through here: what the arrow keys moved on the picture and is not written yet is written first, so
    * it is a step of its own before this one (and is never written after an undo, over it).
