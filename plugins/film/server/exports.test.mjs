@@ -3337,7 +3337,7 @@ test('the API: where exports go and what can be made here; several at once; open
     const listed = await (await api(`/plugins/film/projects/${project.id}/exports`)).json();
     assert.deepEqual(listed.exports, []);
     assert.equal(listed.folder, exportsRoot());
-    assert.deepEqual(Object.keys(listed.can).sort(), ['h264', 'h264EncoderChoice', 'h264VideoToolbox', 'hevc', 'hevcAlpha', 'hevcBitrate', 'hevcEncoderChoice', 'mp3', 'prores', 'proresChip', 'proresEncoderChoice', 'vp9']);
+    assert.deepEqual(Object.keys(listed.can).sort(), ['h264', 'h264EncoderChoice', 'h264VideoToolbox', 'hevc', 'hevcAlpha', 'hevcBitrate', 'hevcEncoderChoice', 'hevcHlg', 'mp3', 'prores', 'proresChip', 'proresEncoderChoice', 'vp9']);
     assert.deepEqual(Object.keys(listed.drafts).sort(), ['capcut', 'jianying'], 'whether 剪映 and CapCut are here, for an editing project');
     assert.equal(listed.subtitles, 0, 'no subtitle cues in a new project');
     const queueOnly = await (await api(`/plugins/film/projects/${project.id}/exports?view=queue`)).json();
