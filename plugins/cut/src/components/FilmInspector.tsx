@@ -2236,6 +2236,7 @@ function VolumeField({ value, onCommit, t }: { value: number | Mixed; onCommit: 
         min={VOLUME_DB_MIN}
         max={VOLUME_DB_MAX}
         neutral={0}
+        centerNeutral
         step={0.1}
         unit="dB"
         fieldWidth={72}
