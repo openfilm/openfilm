@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readLog } from './chat-store.mjs';
+import { logFile, readLog } from './chat-store.mjs';
+import { AgentSession } from './agents.mjs';
 import { agentProblem, registerLocalAgentIpc, sentError, toolTouches, turnModel } from './local-agents-ipc.mjs';
 
 test("a start that fails is written in the log of the turn it was for, with why", async () => {
@@ -40,6 +41,33 @@ test('an agent that failed, as its problem is kept: its name, why, the step, the
     area: 'agent', agent: 'Codex', agentId: 'codex', what: 'Internal error', step: 'session/new', project: '/p/Film', program: '/x/codex', ownLogs: '/h/.codex',
   });
   assert.equal(agentProblem({ agent: 'byok', cwd: '/p' }, 'start', 'no models').agent, 'Own key');
+});
+
+test('a confirmed stall closes its session and names the same turn log in chat and diagnostics', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'openfilm-stall-'));
+  const meta = { turnId: 'local:stalled' };
+  const stall = { step: 'session/prompt', waitedMs: 301000, timeoutMs: 300000, agentLabel: 'Codex' };
+  t.mock.method(AgentSession.prototype, 'start', async () => ({}));
+  t.mock.method(AgentSession.prototype, 'prompt', async function () {
+    this.opts.onStall(stall);
+    throw Object.assign(new Error('timed out'), { code: 'agent-stalled', stall });
+  });
+  const close = t.mock.method(AgentSession.prototype, 'close', () => {});
+  const handlers = new Map(), events = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
+    trusted: () => true, env: { OPENFILM_HOME: cwd },
+  });
+  t.after(() => ipc.closeAll());
+  const event = { sender: { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) } };
+  const { key } = await handlers.get('desktop:local-agents:start')(event, { agent: 'codex', cwd, meta });
+  const result = await handlers.get('desktop:local-agents:prompt')(event, { key, meta, text: 'hello' });
+  assert.equal(result.code, 'agent-stalled');
+  assert.equal(result.sessionClosed, true);
+  assert.equal(close.mock.callCount(), 1);
+  assert.deepEqual(events.map(e => e.kind), ['stalled', 'done']);
+  assert.equal(events[1].stall.phase, 'stopped');
+  assert.equal(join(cwd, result.stall.log), logFile(cwd, meta.turnId));
+  assert.equal(result.stall.log, join('.openfilm', 'logs', 'local-stalled.jsonl'));
 });
 
 test('the error as the agent sent it, under any rewording on the way; none when it sent none', () => {

@@ -1657,7 +1657,7 @@ export class AgentSession {
           const optionId = (this.spec.approve && !this.opts.answerOnly ? allowOption(ctx.params) : null)
             ?? (this.opts.onPermission ? await this.opts.onPermission(ctx.params) : null);
           return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
-        } finally { this.asking -= 1; this.lastVisible = Date.now(); }
+        } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onRequest(acp.methods.client.elicitation.create, async (ctx) => {
         this.asking = (this.asking ?? 0) + 1;
@@ -1666,11 +1666,18 @@ export class AgentSession {
           if (!questions || !this.opts.onQuestion) return { action: 'decline' };
           const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
           return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
-        } finally { this.asking -= 1; this.lastVisible = Date.now(); }
+        } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onNotification(acp.methods.client.session.update, (ctx) => {
         const update = withToolKind(ctx.params.update, this.spec.toolKinds);
         if (SPOKE.has(update?.sessionUpdate)) { this.spoke = true; this.lastVisible = Date.now(); }
+        /* A render can run quietly for much longer than a model request. Calls may overlap, and a
+           partial update may omit status. Only the last tool's completion starts the wait again. */
+        if (this.activeTools && (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update')) {
+          const { toolCallId, status } = update;
+          if (status === 'completed' || status === 'failed' || status === 'cancelled') this.activeTools.delete(toolCallId);
+          else if (toolCallId && (update.sessionUpdate === 'tool_call' || status === 'in_progress' || status === 'pending')) this.activeTools.add(toolCallId);
+        }
         this.heard = Date.now();
         const phase = agentPhase(update);
         if (phase) this.phase = phase;
@@ -1832,10 +1839,10 @@ export class AgentSession {
     this.lastNotice = null;
     this.step = 'session/prompt';
     this.spoke = false;
-    this.heard = Date.now();
-    this.lastVisible = Date.now();
+    this.heard = this.lastVisible = Date.now();
     this.phase = null;
-    /* CodeBuddy's model_requesting stall uses heard; an agent with no agentPhase times out on stallMs without visible progress */
+    /* Pi already manages its model's idle timeout and retries (pi-agent.mjs). */
+    this.activeTools = this.opts.harness ? null : new Set();
     let stalled = false;
     let stallInfo = null;
     const stallMs = this.opts.stallMs ?? MODEL_STALL_MS;
@@ -1843,21 +1850,21 @@ export class AgentSession {
     const gaveUp = new Promise((_, fail) => { giveUp = fail; });
     gaveUp.catch(() => {});
     let graceTimer = null;
-    const watch = setInterval(() => {
-      if (stalled) return;
-      const due = this.phase === 'model_requesting'
-        ? Date.now() - this.heard >= stallMs
-        : this.phase === null && !(this.asking > 0) && Date.now() - this.lastVisible >= stallMs;
-      if (!due) return;
+    const watch = this.opts.harness ? null : setInterval(() => {
+      if (stalled || this.asking > 0) return;
+      /* Trust an explicit phase. Without one, count only idle time outside tools, ignoring usage heartbeats. */
+      if (this.phase === null ? this.activeTools.size > 0 : this.phase !== 'model_requesting') return;
+      const waitedMs = Date.now() - (this.phase === null ? this.lastVisible : this.heard);
+      if (waitedMs < stallMs) return;
       stalled = true;
-      stallInfo = { step: this.step ?? 'session/prompt', waitedMs: Math.max(stallMs, Math.round(Date.now() - (this.phase === 'model_requesting' ? this.heard : this.lastVisible))), timeoutMs: stallMs, agentLabel: this.spec.label };
+      stallInfo = { step: this.step ?? 'session/prompt', waitedMs, timeoutMs: stallMs, agentLabel: this.spec.label };
       this.opts.onStall?.(stallInfo);
       void this.cancel();
       /* one that does not stop when asked is left: the chat is not kept waiting on it */
       graceTimer = setTimeout(() => giveUp(stallError(this.spec.label, stallMs, stallInfo)), 10_000);
       graceTimer.unref?.();
     }, Math.min(15_000, Math.max(50, stallMs / 4)));
-    watch.unref?.();
+    watch?.unref?.();
     const asking = this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
       .catch(async (e) => {
         /* the app's own agent: a service with no balance left is said the same for every service, with its page */
@@ -1871,7 +1878,7 @@ export class AgentSession {
       });
     const r = await Promise.race([asking, gaveUp])
       .catch((e) => { if (stalled) throw stallError(this.spec.label, stallMs, stallInfo); throw e; })
-      .finally(() => { clearInterval(watch); if (graceTimer) clearTimeout(graceTimer); });
+      .finally(() => { clearInterval(watch); clearTimeout(graceTimer); this.activeTools = null; });
     /* it has what it was told now, unless it compacted its conversation meanwhile: then all again with the next */
     this.keepTold(this.compacted ? null : said?.told ?? this.wasTold);
     if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs, stallInfo);

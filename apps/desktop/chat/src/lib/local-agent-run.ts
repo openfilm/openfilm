@@ -519,10 +519,14 @@ export class LocalAgentTurn {
   }
 
   /** Ends the turn: finalizes any text and acts still open. */
-  seal(): void {
+  seal(stall?: LocalStall): void {
     this.closeThought();
     this.items = this.items.map((item) => (item.pending ? { ...item, pending: false } : item));
-    this.state = { ...this.state, thinking: false, permission: null, question: null };
+    /* A cancellation request can race a normal answer. Only a confirmed timeout leaves the row. */
+    const finalStall = stall && !this.interrupted
+      ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
+      : null;
+    this.state = { ...this.state, thinking: false, permission: null, question: null, stall: finalStall };
     this.emit();
   }
 
@@ -733,8 +737,7 @@ function listen(): void {
       const waiter = doneWaiters.get(event.key);
       if (waiter) {
         doneWaiters.delete(event.key);
-        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'end_turn' }
-          : { ok: false, error: event.error ?? 'The agent stopped.', balance: event.balance, modelConnection: event.modelConnection });
+        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'end_turn' } : event);
       }
       return;
     }
@@ -899,6 +902,7 @@ export async function runLocalAgentTurn({
   const key = session.key;
   /* A message sent while it ran may have joined this turn. */
   const last = () => turnByKey.get(key) ?? turn;
+  let stall: LocalStall | undefined;
   try {
     if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
     const setOption = async ([configId, value]: [string, unknown]) => {
@@ -935,21 +939,18 @@ export async function runLocalAgentTurn({
        listening only once they have stopped coming, or the saved reply ends mid-sentence. */
     if (!last().interrupted) await drain(last());
     if (r.sessionClosed && sessions.get(sessionKey)?.key === key) sessions.delete(sessionKey);
-    if (!r.ok && r.stall) {
-      const prev = last().state.stall;
-      const nextStall: LocalStall = { ...r.stall, phase: 'stopped', ...(prev?.manualStopped ? { manualStopped: true } : {}) };
-      last().patch({ stall: nextStall });
-      throw Object.assign(new Error(r.error), { code: r.code ?? 'agent-stalled', stall: nextStall, lastTurnId: last().turnId });
+    if (!r.ok) {
+      stall = r.stall;
+      throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, code: r.code, stall, balance: r.balance, modelConnection: r.modelConnection });
     }
-    if (!r.ok) throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, balance: r.balance, modelConnection: r.modelConnection });
     started(turn);
     turn.model = last().model = r.model ?? null;
     return { stopReason: r.stopReason, lastTurnId: last().turnId };
   } finally {
     startedHooks.delete(turn);
     const ended = last();
-    turn.seal();
-    ended.seal();
+    if (turn !== ended) turn.seal();
+    ended.seal(stall);
     turnByKey.delete(key);
     turnEndedAt.set(key, Date.now());
     if (current === turn || current === ended) current = null;
@@ -1033,7 +1034,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
     }
     let finished: RecoveredLocalTurn['finished'];
     if (r.done) {
-      turn.seal();
+      turn.seal(r.done.ok ? undefined : r.done.stall);
       finished = Promise.resolve(r.done);
     } else {
       turnByKey.set(r.key, turn);
@@ -1047,7 +1048,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
         }, () => {});
       }).then(async (result) => {
         if (!turn.interrupted) await drain(turn);
-        turn.seal();
+        turn.seal(result.ok ? undefined : result.stall);
         turnByKey.delete(r.key);
         if (current === turn) current = null;
         return result as Awaited<RecoveredLocalTurn['finished']>;
@@ -1083,17 +1084,16 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
   }
 }
 
-/** Force-close a timed-out turn's session now (立即停止 / 停止并断开): its process goes, its user message and row stay. */
+/** End the grace period early. Wait for the prompt to settle before offering retry. */
 export async function disconnectStalledSession(turnId: string): Promise<void> {
   const bridge = desktopBridge()?.localAgents;
   const turn = turns.get(turnId);
   const stall = turn?.state.stall;
-  if (!turn || !stall) return;
-  turn.patch({ stall: { ...stall, phase: 'stopped', manualStopped: true } });
+  if (!turn || stall?.phase !== 'stopping' || stall.manualStopped) return;
   let key: string | null = null;
   for (const [k, t] of turnByKey) if (t === turn) key = k;
   if (!key) return;
-  turnByKey.delete(key);
+  turn.patch({ stall: { ...stall, manualStopped: true } });
   for (const [id, s] of sessions) if (s.key === key) sessions.delete(id);
   if (bridge) await bridge.close(key).catch(() => {});
 }

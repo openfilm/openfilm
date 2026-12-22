@@ -607,6 +607,48 @@ test('a turn with no agentPhase times out on silence, ignores heartbeats and rep
   }
 });
 
+test('quiet parallel tools can finish before the model silence timer starts again', { timeout: 8000 }, async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', (m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      const tool = (toolCallId, status) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: {
+        sessionUpdate: status === 'in_progress' ? 'tool_call' : 'tool_call_update', toolCallId, title: 'Render', status,
+      } } });
+      tool('a', 'in_progress');
+      tool('b', 'in_progress');
+      tool('a', 'completed');
+      setTimeout(() => tool('b', 'failed'), 550);
+    } else if (m.method === 'session/cancel') {
+      send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'cancelled' } });
+    }
+  });
+  setChosenPaths({ deepseek: program });
+  const updates = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200, onUpdate: u => updates.push(u.status) });
+  try {
+    await session.start();
+    await assert.rejects(session.prompt([{ type: 'text', text: 'render both' }]), { code: 'agent-stalled' });
+    assert.deepEqual(updates, ['in_progress', 'in_progress', 'completed', 'failed']);
+  } finally { session.close(); setChosenPaths({}); }
+});
+
+test('Pi owns model timeouts and retries for both built-in and own-key sessions', async () => {
+  for (const agent of ['openfilm', 'byok']) {
+    const session = new AgentSession({ agent, cwd: '.', harness: {}, stallMs: 100 });
+    session.sessionId = 's';
+    const notifications = [];
+    session.conn = { agent: {
+      request: async () => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return { stopReason: 'end_turn' };
+      },
+      notify: async method => { notifications.push(method); },
+    } };
+    assert.equal(await session.prompt([{ type: 'text', text: 'hi' }]), 'end_turn');
+    assert.deepEqual(notifications, [], agent);
+  }
+});
+
 test('a turn with no agentPhase keeps running while visible progress arrives', async () => {
   const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
     if (m.method !== 'session/prompt') return;
@@ -636,19 +678,21 @@ test('a turn with no agentPhase is not timed out while waiting for a permission 
     if (m.method === 'session/prompt') {
       globalThis.pid = m.id;
       send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'need a file' } } } });
-      send({ jsonrpc: '2.0', id: 777, method: 'session/request_permission', params: { sessionId: 's1', toolCall: { title: 'Read file' }, options: [{ optionId: 'o1', name: 'Allow', kind: 'allow_once' }] } });
+      send({ jsonrpc: '2.0', id: 777, method: 'session/request_permission', params: { sessionId: 's1', toolCall: { toolCallId: 'read', title: 'Read file' }, options: [{ optionId: 'o1', name: 'Allow', kind: 'allow_once' }] } });
     } else if (m.id === 777) {
       setTimeout(() => send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'end_turn' } }), 80);
     }
   }`);
   setChosenPaths({ deepseek: program });
   const stalls = [];
+  let answered = false;
   const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200, answerOnly: true,
-    onPermission: () => new Promise((resolve) => setTimeout(() => resolve('o1'), 550)), onStall: (info) => stalls.push(info) });
+    onPermission: () => new Promise((resolve) => setTimeout(() => { answered = true; resolve('o1'); }, 550)), onStall: (info) => stalls.push(info) });
   try {
     await session.start();
     const stop = await session.prompt([{ type: 'text', text: 'hi' }]);
     assert.equal(stop, 'end_turn');
+    assert.ok(answered, 'the adapter received a valid permission request');
     assert.equal(stalls.length, 0, 'no stall while the person is answering permission');
   } finally {
     session.close();

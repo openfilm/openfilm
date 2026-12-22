@@ -13,7 +13,6 @@ import { elapsedLabel, useTick } from './useTicker';
 import { useT } from '@/i18n';
 import type { LocalStall } from '@/lib/desktop-bridge';
 import { disconnectStalledSession } from '@/lib/local-agent-run';
-import { CardButton } from './ComposerCard';
 import { CopyDiagnostics } from './CopyDiagnostics';
 import { actGroupParts, buildRuns, EPHEMERAL_ACT_LABELS, idleStatus, pendingWork } from '@/lib/agent-activity-runs';
 import { StickToBottomContext } from './useStickToBottom';
@@ -626,17 +625,6 @@ function togglePlayer(url: string, owner: string): void {
   notifyPlayer();
 }
 
-/**
- * While a turn runs, the single row underneath: what is happening now.
- *
- * Idle status follows the tool list in the same layout and only takes space while visible.
- *
- *   · work running: nothing, because the tool already has its row in the conversation;
- *   · thinking: "Thinking";
- *   · neither: the caller's text (reconnecting and the like), else "Thinking".
- *
- * `ownAgent`: the turn runs on the app's own agent (see IdleStatus).
- */
 /** A timed-out turn's one-line status, replacing StatusLine (not a card above the composer): details on demand. */
 export function StallLine({ stall, turnId, onRetry }: { stall: LocalStall; turnId: string; onRetry?: () => void }) {
   const t = useT();
@@ -662,36 +650,42 @@ export function StallLine({ stall, turnId, onRetry }: { stall: LocalStall; turnI
             className="flex h-6 shrink-0 items-center rounded-md px-1 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
             {t(open ? 'act.stall.hideDetails' : 'act.stall.details')}
           </button>
-          {stopping ? (
+          {stopping && !stall.manualStopped ? (
             <button type="button" onClick={() => { void disconnectStalledSession(turnId); }}
               className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--err)] px-1.5 text-[12px] font-medium text-white transition hover:brightness-110">
               {t('act.stall.stopNow')}
             </button>
-          ) : (
-            <button type="button" onClick={() => onRetry?.()}
+          ) : !stopping && onRetry ? (
+            <button type="button" onClick={onRetry}
               className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--primary)] px-1.5 text-[12px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
               <RotateCw size={11} aria-hidden />{t('project.retry')}
             </button>
-          )}
+          ) : null}
         </span>
       </div>
       {open ? (
         <div className="ml-[19px] border-l-[1.5px] border-[var(--border-strong)] py-1 pl-2.5 text-[12px] leading-relaxed text-[var(--text-muted)]" data-stall-detail>
           <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.stepK')}</span><span className="min-w-0 flex-1">{t('act.stall.stepV').replace('{agent}', agent).replace('{step}', stall.step)}</span></div>
           <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.waitK')}</span><span className="min-w-0 flex-1">{t('act.stall.waitV').replace('{s}', String(s)).replace('{m}', String(m))}</span></div>
-          <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.logK')}</span><span className="min-w-0 flex-1 break-words">{t('act.stall.logV').replace('{id}', turnId)}</span></div>
-          {!stopping ? (
-            <div className="mt-0.5 flex flex-wrap items-center gap-1">
-              {!stall.manualStopped ? <CardButton weight="secondary" onClick={() => { void disconnectStalledSession(turnId); }}>{t('act.stall.stopDisconnect')}</CardButton> : null}
-              <CopyDiagnostics />
-            </div>
-          ) : null}
+          {stall.log ? <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.logK')}</span><span className="min-w-0 flex-1 break-words">{t('act.stall.logV').replace('{path}', stall.log)}</span></div> : null}
+          {!stopping ? <CopyDiagnostics /> : null}
         </div>
       ) : null}
     </div>
   );
 }
 
+/**
+ * While a turn runs, the single row underneath: what is happening now.
+ *
+ * Idle status follows the tool list in the same layout and only takes space while visible.
+ *
+ *   · work running: nothing, because the tool already has its row in the conversation;
+ *   · thinking: "Thinking";
+ *   · neither: the caller's text (reconnecting and the like), else "Thinking".
+ *
+ * `ownAgent`: the turn runs on the app's own agent (see IdleStatus).
+ */
 export function StatusLine({ items, fallback, ownAgent = false }: { items: AgentActivityItem[]; fallback?: string | null; ownAgent?: boolean }) {
   const t = useT();
   const running = React.useMemo(() => pendingWork(items), [items]);

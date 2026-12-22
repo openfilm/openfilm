@@ -48,14 +48,14 @@
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
 import { randomUUID } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
-import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
+import { logFile, loggedBlocks, openLog } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { quickAsk } from './agent-quick-ask.mjs';
 import { lightestEffort } from './effort-levels.mjs';
@@ -186,6 +186,7 @@ export function toolTouches(update, calls) {
 }
 
 export function agentProblem(entry, step, e, turnId = null) {
+  const log = logFile(entry.cwd, turnId);
   const failure = entry.session?.failure?.() ?? {};
   const stderr = String(failure.stderr ?? entry.session?.stderr ?? '').trim().split(/\r?\n/).slice(-5).join('\n');
   const connection = HARNESS_AGENTS.includes(entry.agent) ? sentError(e)?.data?.modelConnection : null;
@@ -194,7 +195,7 @@ export function agentProblem(entry, step, e, turnId = null) {
     area: 'agent', agent: AGENTS[entry.agent]?.label ?? (entry.agent === 'byok' ? 'Own key' : entry.agent), agentId: entry.agent,
     what: connection ? `${what} ${JSON.stringify(connection)}` : what,
     step: failure.step ?? e?.step ?? step, ...(connection?.code || e?.code != null ? { code: connection?.code ?? String(e.code) } : {}),
-    project: entry.cwd, ...(turnId ? { log: join(logsDir(entry.cwd), `${turnId.replace(/:/g, '-')}.jsonl`) } : {}),
+    project: entry.cwd, ...(log ? { log } : {}),
     ...(failure.program ? { program: failure.program } : {}), ...(stderr ? { stderr } : {}), ...(failure.ownLogs ? { ownLogs: failure.ownLogs } : {}),
   };
 }
@@ -462,7 +463,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           ...(modelConnection ? { modelConnection } : {}) };
         if (!e?.balance) noteProblem(entry, 'prompt', e, meta?.turnId ?? null);
         if (e?.code === 'agent-stalled') {
-          result = { ...result, code: 'agent-stalled', stall: e.stall, sessionClosed: true };
+          const path = logFile(entry.cwd, meta?.turnId);
+          const stall = { ...e.stall, phase: 'stopped', ...(path ? { log: relative(entry.cwd, path) } : {}) };
+          result = { ...result, code: 'agent-stalled', stall, sessionClosed: true };
           close(key); /* a timed-out adapter may still hold the turn: next send opens a clean session */
         }
       }

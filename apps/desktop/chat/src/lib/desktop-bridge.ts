@@ -88,7 +88,9 @@ export interface LocalStall {
   waitedMs: number;
   timeoutMs: number;
   agentLabel?: string;
-  /** Set when the person forced the session closed (立即停止 / 停止并断开). */
+  /** Project-relative path from the shell, after it records the timeout. */
+  log?: string;
+  /** The person forced the session closed during the grace period. */
   manualStopped?: boolean;
 }
 

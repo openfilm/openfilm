@@ -317,6 +317,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         void r.finished.then((result) => {
           if (result.ok) settleLocalTurn(r.meta, r.turn, result.stopReason === 'cancelled' ? STOPPED : { status: 'ready' });
           else if (r.turn.interrupted) settleLocalTurn(r.meta, r.turn, STOPPED);
+          else if (result.stall) settleLocalTurn(r.meta, r.turn, { status: 'cancelled' });
           else {
             const reason = result.error.replace(/^Internal error:\s*/i, '').trim() || result.error;
             const balance = readBalance(result.balance);
@@ -889,10 +890,30 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     resumeRequests.current.delete(id);
     if (restart) { renderResume(); restart(); }
   }
-  const retryStalledTurn = React.useCallback(() => {
-    if (!asset || active) return;
-    void runTurn(openTurn(makeLocalAgentTurnId(), asset.prompt, asset.promptDisplay ?? null, asset.attachments, { by: agent, conversation: sessionId }), Promise.resolve({ text: asset.prompt, images: [] }));
-  }, [asset, active, agent, sessionId]);
+  /* Only the latest timed-out message of a conversation can be retried. Keep its original inputs in
+     memory, including File objects, never in a saved transcript or an IPC payload. */
+  const stalledMessages = React.useRef(new Map<string, { message: ChatMessage; files: DesktopAttachment[] }>());
+  /* A local file might have disappeared or changed since the message was composed. Stop can
+     cancel this check just as it cancels a pending continuation. */
+  async function checkAttachments(stopped: ChatTurn, message: ChatMessage): Promise<boolean> {
+    if (resumeRequests.current.has(stopped.id)) return false;
+    const checking = () => {};
+    resumeRequests.current.set(stopped.id, checking);
+    renderResume();
+    const valid = await canResumeAttachments(stopped, message, paths => app.chat.describePaths(paths));
+    if (resumeRequests.current.get(stopped.id) !== checking) return false;
+    resumeRequests.current.delete(stopped.id);
+    renderResume();
+    if (shownSession.current !== sessionId) return false;
+    setFollowUpError(valid ? null : t('project.referenceFailed'));
+    return valid;
+  }
+  const retry = stalledMessages.current.get(sessionId);
+  const retryStalledTurn = asset && !active && chatRestored && online && retry?.message.id === asset.id
+    && retry.message.agent === agent ? async () => {
+      if (!await checkAttachments(asset, retry.message) || stalledMessages.current.get(sessionId) !== retry) return;
+      void sendMessage({ ...retry.message, id: makeLocalAgentTurnId() }, retry.files, { retrying: true });
+    } : undefined;
 
   const stopTurn = React.useCallback((id: string) => {
     if (resumeRequests.current.delete(id)) { renderResume(); return; }
@@ -946,6 +967,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     }
     const agent = by;
     const sessionId = conversation;
+    stalledMessages.current.delete(sessionId);
     const shown = conversation === shownSession.current;
     const history = loadLocalAgentTurns(projectKey, sessionId);
     const prior = recovery ? history.find((entry) => entry.turn.id === id)?.items : undefined;
@@ -1046,7 +1068,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
    * Send a turn to the agent: what it is sent (`prepared`: the text, and the pictures) may take a moment to make. It
    * Settles and saves the result before releasing any send waiting for this request to stop.
    */
-  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage): Promise<void> {
+  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void; renewForSources?: boolean; localSources?: string }>, message?: ChatMessage, files?: DesktopAttachment[]): Promise<void> {
     const { turn, meta, prefs, ready, markSent } = opened;
     const { agent, sessionId } = meta;
     const id = meta.turnId;
@@ -1098,15 +1120,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       ({ stopReason, lastTurnId }) => finish(lastTurnId, stopReason === 'cancelled' ? STOPPED : { status: 'ready' }),
       (error: unknown) => {
         if (stopped()) { finish(id, STOPPED); return; }
-        /* timeout: the compact row already holds the reason via turn.state.stall; no error Notice above composer */
-        if ((error as { code?: string } | null)?.code === 'agent-stalled') { finish(id, { status: 'cancelled' }); return; }
+        const lastTurnId = (error as { lastTurnId?: string } | null)?.lastTurnId ?? id;
+        /* The compact row already holds the reason. Only offer retry for an original, complete message. */
+        if ((error as LocalAgentFailure | null)?.stall) {
+          if (message && files && lastTurnId === message.id) stalledMessages.current.set(sessionId, { message, files });
+          finish(lastTurnId, { status: 'cancelled' });
+          return;
+        }
         /* the ACP adapter wraps the agent's own message as JSON-RPC "Internal error: …": the message is the reason */
         const reason = (error instanceof Error ? error.message : String(error)).replace(/^Internal error:\s*/i, '').trim() || String(error);
         /* the service the app's own agent runs on has no balance left: said as such, with its page, not as an error */
         const balance = readBalance((error as { balance?: unknown } | null)?.balance);
         const modelConnection = (error as Partial<LocalAgentFailure> | null)?.modelConnection;
-        const lastTurnId = (error as { lastTurnId?: string } | null)?.lastTurnId;
-        (localAgentTurn(lastTurnId ?? id) ?? turn).patch(balance ? { balance } : { error: reason });
+        (localAgentTurn(lastTurnId) ?? turn).patch(balance ? { balance } : { error: reason });
         finish(lastTurnId, { status: 'error', error: reason, modelConnection, ...(balance ? { balance } : {}) });
       },
     ).finally(() => { afterStop(id); });
@@ -1189,7 +1215,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   ), [active, asset, projectKey]);
   React.useEffect(() => { if (active) setUndoAsk(null); }, [active]);
 
-  function sendMessage(message: ChatMessage, files: DesktopAttachment[] = message.files, recovery?: ChatTurn): Promise<void> {
+  function sendMessage(message: ChatMessage, files: DesktopAttachment[] = message.files,
+    { recovery, retrying }: { recovery?: ChatTurn; retrying?: boolean } = {}): Promise<void> {
     const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
     const session = loadSessions(projectKey).find((s) => s.id === conversation);
     const agentSession = session?.agentSessions?.[by] ?? null;
@@ -1198,7 +1225,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
     const localSources = localReferencesText(files);
     const renewForSources = (!recovery || Boolean(recovery.unsent)) && renewForLocalSources(session, by, localSources);
-    const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, renewForSources ? null : agentSession);
+    /* A timed-out adapter may never have received the skill pages marked as sent. */
+    const skillNames = pagesToSend(message.skills, retrying ? undefined : session?.skillsGiven, by, renewForSources ? null : agentSession);
     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
     /* the parts it is for (lib/part-tabs), its conversation's from now on, and the one Studio shows (lib/shown-part):
@@ -1225,7 +1253,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         said: kept.said,
       })));
     if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
-    return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, recovery, message }), prepared, message);
+    return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, recovery, message }), prepared, message, files);
   }
 
   function submitFollowUp(): void {
@@ -1322,18 +1350,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       const stopped: ChatTurn = saved.turn;
       const unsent = stopped.unsent;
       if (unsent) {
-        // A local path kept with an unsent message may now be missing or point at a different kind of item.
-        const checking = () => {};
-        resumeRequests.current.set(stopped.id, checking);
-        renderResume();
-        void canResumeAttachments(stopped, unsent, paths => app.chat.describePaths(paths)).then(ok => {
-          if (resumeRequests.current.get(stopped.id) !== checking) return;
-          resumeRequests.current.delete(stopped.id);
-          renderResume();
-          if (shownSession.current !== sessionId || latestDraft.current.trim()) return;
-          if (!ok) { setFollowUpError(t('project.referenceFailed')); return; }
-          setFollowUpError(null);
-          void sendMessage({ ...unsent, agent }, unsent.files, stopped);
+        void checkAttachments(stopped, unsent).then(ok => {
+          if (ok && !latestDraft.current.trim()) void sendMessage({ ...unsent, agent }, unsent.files, { recovery: stopped });
         });
         return;
       }
