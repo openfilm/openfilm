@@ -885,6 +885,7 @@ html[data-file-drag] iframe { pointer-events: none; }
    there draws a selection box and what is in it is reached as anywhere else */
 .openfilm-canvas .react-flow__node-frame { pointer-events: none !important; }
 .openfilm-canvas .react-flow__node-frame .cv-group-head,
+.openfilm-canvas .react-flow__node-frame .react-flow__handle.source,
 .openfilm-canvas .react-flow__node-frame .react-flow__resize-control { pointer-events: auto; }
 .openfilm-canvas .react-flow__edge-textbg { rx: 6; }
 

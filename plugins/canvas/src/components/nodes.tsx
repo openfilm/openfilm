@@ -565,8 +565,10 @@ export function FrameNodeView({ id, data, selected }: NodeProps<FrameNode>) {
   };
   const bar = 'flex h-8 items-center gap-1.5 rounded-[8px] px-2 text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)] disabled:opacity-40';
   return (
-    <div className="relative h-full w-full rounded-[var(--cv-card-radius)] border transition-[border-color] duration-150"
+    <div className="group relative h-full w-full rounded-[var(--cv-card-radius)] border transition-[border-color] duration-150"
       style={{ borderColor: selected ? 'var(--cv-ring)' : paint.line, background: paint.fill }}>
+      <Handle type="source" position={Position.Right} className={ANCHOR} isConnectable={!board.readOnly} />
+      {!board.readOnly ? <SideHandle id={id} side="source" selected={selected} /> : null}
       <NodeResizer isVisible={selected && !board.readOnly} minWidth={160} minHeight={120} lineClassName="!border-transparent"
         handleClassName={RESIZE_HANDLE} onResizeStart={board.willChange} />
       {selected && !board.readOnly && board.single === id ? (
@@ -741,7 +743,7 @@ export function CutNodeView({ id, data, selected }: NodeProps<CutNode>) {
                 const file = board.fileOf(shot.path!);
                 const thumb = file ? (file.kind === 'image' ? board.sources.still?.(file) ?? board.sources.file(file) : board.sources.poster?.(file)) : undefined;
                 return (
-                  <div key={shot.edge} className="relative aspect-video overflow-hidden rounded-lg bg-[var(--cv-card-2)]">
+                  <div key={shot.edge + ':' + shot.from} className="relative aspect-video overflow-hidden rounded-lg bg-[var(--cv-card-2)]">
                     {thumb ? <img src={thumb} alt="" draggable={false} className="h-full w-full object-cover" />
                       : <span className="flex h-full w-full items-center justify-center text-[var(--cv-ghost)]">{file?.kind === 'audio' ? <Music size={16} /> : <Video size={16} />}</span>}
                     <span className="absolute left-1 top-1 flex h-4 min-w-4 items-center justify-center rounded bg-black/55 px-1 text-[10px] font-medium text-white backdrop-blur-sm">{i + 1}</span>
