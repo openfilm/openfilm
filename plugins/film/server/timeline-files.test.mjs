@@ -65,10 +65,18 @@ test('one timeline follows nested films, local page imports, CSS, grade files an
 test('rejects missing, unsupported, private and nonportable resources without leaking source paths', async t => {
   const { root, put } = fixture(t);
   put('film.html', film('card.html'));
-  for (const src of ['missing.png', 'https://example.com/secret.jpg', 'file:///private/s.jpg', '//remote/pic.jpg',
-    '/abs.png', 'D:/abs.jpg', '%2E%2E/out.png', 'parts/.openfilm/chat/log', '.git/config', '.env']) {
-    put('card.html', '<img src="' + src + '">');
-    await assert.rejects(timelineFiles(root, ''), e => !e.message.includes(root) && !e.message.includes('example.com'));
+  const cases = [
+    ['Missing timeline file: missing.png', ['missing.png']],
+    ['Unsupported absolute, remote or dynamic resource in card.html',
+      ['https://example.com/secret.jpg', 'file:///private/s.jpg', '//remote/pic.jpg', '/abs.png', 'D:/abs.jpg']],
+    ['Timeline resource leaves the project in card.html', ['%2E%2E/out.png']],
+    ['Private timeline resource in card.html', ['parts/.openfilm/chat/log', '.git/config', '.env']],
+  ];
+  for (const [message, sources] of cases) {
+    for (const src of sources) {
+      put('card.html', '<img src="' + src + '">');
+      await assert.rejects(timelineFiles(root, ''), { message });
+    }
   }
   for (const code of ["fetch('shots/' + n + '.json')", 'img.src = selectPicture(t)', 'img.setAttribute("src", choose(t))', 'fetch(\x60images/${n}.png\x60)']) {
     put('card.html', '<script>' + code + '</script>');
