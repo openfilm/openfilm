@@ -3,11 +3,13 @@
  * JSON from a `ffprobe -of json` stdout. Endpoint security software injected into a child process can print a line
  * after ffprobe's JSON: parse as-is first, then between its first `{` and its last `}`.
  */
+import { redact } from './problems.mjs';
 
 /** The last `max` characters of text on one line (whitespace folded to single spaces).
  * @param {string} text @param {number} [max] */
 export function ffprobeOutputTail(text, max = 200) {
-  const s = String(text).replace(/\s+/g, ' ').trim();
+  // Redact before trimming so a cut cannot separate a token from its label.
+  const s = redact(String(text)).replace(/\s+/g, ' ').trim();
   return s.length <= max ? s : '…' + s.slice(-(max - 1));
 }
 

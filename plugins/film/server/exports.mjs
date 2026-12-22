@@ -245,7 +245,11 @@ export function exportLog(job, phases, file = join(dirname(problemsFile()), 'exp
       phases: phases.map((p, i) => ({ phase: p.phase, seconds: Math.round(((phases[i + 1]?.at ?? end) - p.at) / 100) / 10 })),
       frames: job.framesTotal, encoder: job.encoder, bytes: job.bytes, ...(job.status === 'done' && job.hevcMasterDepth !== undefined ? { hevcMasterDepth: job.hevcMasterDepth } : {}), ...(job.renderWorkers != null ? { browsers: job.renderWorkers, postWorkers: job.postWorkers } : {}),
       ...(job.software ? { software: true } : {}), ...(job.error ? { error: redact(job.error).slice(0, 500) } : {}),
-      ...(job.probeFailure ? { probeFailure: { ...job.probeFailure, stderr: redact(job.probeFailure.stderr || ''), stdoutTail: redact(job.probeFailure.stdoutTail || '') } } : {}),
+      ...(job.probeFailure ? { probeFailure: {
+        kind: job.probeFailure.kind,
+        stderr: redact(job.probeFailure.stderr || ''),
+        stdoutTail: redact(job.probeFailure.stdoutTail || ''),
+      } } : {}),
       ...(job.mediaStats?.length ? { pages: job.mediaStats } : {}),
       ...(interrupted ? { routes: interrupted } : {}),
       ...(drawn?.copies ? { mediaCopies: {

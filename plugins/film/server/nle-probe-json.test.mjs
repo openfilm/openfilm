@@ -141,7 +141,7 @@ test('NLE export precheck with real ffprobe + trailing ANOMALY line: export succ
 
 test('NLE export on truncated JSON: probeParse (not unreadable), bounded stderr/stdoutTail in exports.log and problems.jsonl', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {
   const env = fixture(t);
-  mockFfprobeSpawn(t, () => ({ stdout: '{\n  "streams": [\n    {"codec_type": "TRUNCATED_TAIL_MARKER', stderr: 'STDERR_PARSE_MARKER line\n', code: 0 }));
+  mockFfprobeSpawn(t, () => ({ stdout: '{\n  "streams": [\n    {"codec_type": "TRUNCATED_TAIL_MARKER contact@example.test', stderr: 'STDERR_PARSE_MARKER token=local-test-value\n', code: 0 }));
   const failed = await env.run();
   assert.equal(failed.status, 'failed');
   assert.equal(failed.unavailableMedia?.reason, 'probeParse');
@@ -151,6 +151,11 @@ test('NLE export on truncated JSON: probeParse (not unreadable), bounded stderr/
   const { exp, prob } = await readLogsEventually(env.home, (e, p) => e.some((l) => l.probeFailure) && p.some((x) => x.area === 'export' && x.stdoutTail));
   const pe = exp.find((l) => l.probeFailure).probeFailure, pp = prob.find((x) => x.area === 'export' && x.stdoutTail);
   assert.equal(pe.kind, 'parse');
+  assert.match(pe.stdoutTail, /\(email\)/);
+  assert.match(pe.stderr, /token=\(hidden\)/);
+  assert.doesNotMatch(JSON.stringify({ exp, prob }), /contact@example\.test|local-test-value/);
+  assert.doesNotMatch(JSON.stringify(failed), /contact@example\.test|local-test-value/);
+  assert.deepEqual(Object.keys(pe).sort(), ['kind', 'stderr', 'stdoutTail']);
   assert.ok(pe.stdoutTail.includes('TRUNCATED_TAIL_MARKER') && pe.stderr.includes('STDERR_PARSE_MARKER'), JSON.stringify(pe));
   assert.ok(pe.stderr.length <= 1000 && pe.stdoutTail.length <= 1000);
   assert.ok(pp.stderr.includes('STDERR_PARSE_MARKER') && pp.stdoutTail.includes('TRUNCATED_TAIL_MARKER'));

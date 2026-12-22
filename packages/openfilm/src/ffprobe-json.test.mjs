@@ -33,6 +33,16 @@ test('truncated JSON still fails with FfprobeParseError carrying a bounded tail'
   });
 });
 
+test('a parse error redacts diagnostic fields before shortening its tail', () => {
+  const broken = 'token=' + 'a'.repeat(250) + ' reply to contact@example.test';
+  assert.throws(() => parseFfprobeJson(broken), (e) => {
+    assert.ok(e instanceof FfprobeParseError);
+    assert.equal(e.tail, 'token=(hidden) reply to (email)');
+    assert.doesNotMatch(e.message, /a{20}|contact@example/);
+    return true;
+  });
+});
+
 test('empty/noise-only input fails as parse failure, and error tail is capped at 200 chars with the trailing line', () => {
   assert.throws(() => parseFfprobeJson(''), FfprobeParseError);
   assert.throws(() => parseFfprobeJson(ANOMALY), FfprobeParseError);
