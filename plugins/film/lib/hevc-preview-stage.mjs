@@ -31,6 +31,18 @@ function closeAll(frames) {
   frames.clear();
 }
 
+// An HTML player following a 30 Hz step is always within the usual
+// 40 ms tolerance. Excluding it forever prevents a partial set of
+// parked sinks from ever joining one complete, verified composite.
+export function canRejoin(targets, live) {
+  if (targets.size < 3 || targets.size > 6 || live.size < 3) return false;
+  let ready = 0;
+  for (const lane of live)
+    if (targets.has(lane.c) && lane.visible && lane.parked && lane.native)
+      ready++;
+  return ready >= 3 && ready < targets.size;
+}
+
 // One adjacent random access point may participate in a burst. Requests
 // follow the gesture, while the host still submits in decode order.
 export function motionWindow(
@@ -117,8 +129,13 @@ export function motionWindow(
   // Forward seeks have fewer future references in their existing chains.
   // Fast reversals can already use leading references. Spending
   // extra input slots on B pictures delays the requested picture.
-  const extra =
-    direction > 0 ? (steady ? 5 : braking ? 4 : 3) : stride > 66667 ? 1 : 3;
+  // When six cameras advance more than two 30 Hz frames per
+  // input, a second GOP or another disposable B-picture competes
+  // with the next exact request on every hardware decode queue.
+  const rapid = batch.length === 6 && stride > 66667;
+  const forwardLimit = rapid ? 2 : steady ? 5 : braking ? 4 : 3;
+  const reverseLimit = stride > 66667 ? 1 : 3;
+  const extra = direction > 0 ? forwardLimit : reverseLimit;
   // Permit at most one additional access unit on already deep chains.
   // A variable gesture can reverse before a deep chain has drained.
   // Keep mandatory packets and spend less on speculative B pictures.
@@ -221,6 +238,7 @@ export function motionWindow(
           ![...steps].some((i) => i < rows[j].start)
         )
           return true;
+        if (bridge && rapid && plan.size > budget[j]) return true;
         if (plan.size > (bridge ? (steady ? 12 : 10) : budget[j])) return true;
         const first = index.packets[Math.min(...plan)],
           last = index.packets[Math.max(...plan)];
@@ -266,6 +284,7 @@ export function stagePreview({
     sceneQueuedEarlyComplete: 0,
     sceneQueuedEarlyLeadMs: 0,
     sceneSkippedQueue: 0,
+    scenePressureRetries: 0,
     sceneEarlyTargets: 0,
     sceneEarlyComplete: 0,
     sceneEarlyLeadMs: 0,
@@ -464,6 +483,16 @@ export function stagePreview({
     // Leave room for both the current write and the visible frame in
     // the native 18-surface pool. Never evict a texture awaiting release.
     if (keep.length < 3 || frames.length + s.bank.size + keep.length + 1 > 16)
+      return;
+    // Avoid a six-camera submission that is already about to go stale.
+    // Wait for the actual pointer sample if the next expected slot isn't
+    // in this burst and less than half an input interval remains.
+    if (
+      batch.length === 6 &&
+      handoff != null &&
+      !keep.includes(handoff) &&
+      live.age >= live.period / 2
+    )
       return;
     const pts = [next.pts, ...keep];
     const tracks = tracksFor(batch, pts);
@@ -690,6 +719,7 @@ export function stagePreview({
       sameSources(sources);
     let frames,
       tail,
+      pressured = false,
       closed = false;
     const take = (pts) => {
       const f = s.bank.get(pts);
@@ -950,6 +980,24 @@ export function stagePreview({
           return false;
         attempt.waiting = null;
         if (queued) s.next = null;
+        if (request.frames?.length === 0) {
+          // No surface was published and the DPB did not move. Drop
+          // speculative leases and retry only the verified live goal.
+          // In a queued batch that goal need not have been slot zero.
+          closed = true;
+          wake?.();
+          s.cancelMotion?.();
+          await pending;
+          closeAll(s.bank);
+          trim(s);
+          if (!valid() || !same(scene, scenePlan(batch))) return false;
+          const tracks = tracksFor(batch, [goal]);
+          if (!tracks) return false;
+          pressured = true;
+          stats.scenePressureRetries++;
+          frames = await textures.compose(tracks, scene, [goal], signal);
+          if (!frames?.length || !valid()) return false;
+        }
         const wait = Math.round(wallNow() - began);
         if (queued) {
           if (i) {
@@ -961,12 +1009,12 @@ export function stagePreview({
           }
           stats.sceneOverlap++;
         }
-        if (request.frames) {
+        if (!pressured && request.frames) {
           frames = request.frames;
           if (request.target) frames[0] = request.target;
           if (i) frames.unshift(...frames.splice(i, 1));
           if (!allow) for (const f of frames.splice(1)) f.close();
-        } else {
+        } else if (!pressured) {
           // Only slot zero may have left the compositor before the tail.
           frames = [request.target];
           if (queued) stats.sceneQueuedEarlyTargets++;
@@ -1015,7 +1063,7 @@ export function stagePreview({
       const showing = present(s, frames.shift());
       attempt.presenting = frames;
       try {
-        if (allow && !tail && valid())
+        if (allow && !tail && !pressured && valid())
           queueNext(s, batch, scene, goal, frames, allow, nudge);
       } finally {
         await showing;

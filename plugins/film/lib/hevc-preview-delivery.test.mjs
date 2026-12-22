@@ -589,6 +589,11 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
         const batch = {
           signal,
           frames,
+          refuse() {
+            this.done = true;
+            for (const f of this.frames) f.close();
+            ready.resolve([]);
+          },
           part() {
             assert.ok(!this.sent && !this.done);
             this.sent = true;
@@ -690,6 +695,34 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
     verified,
   };
 }
+
+test("a saturated queue retries just the requested nonzero slot after all six checks", async (t) => {
+  const {
+    stage,
+    display,
+    current,
+    queued,
+    point,
+    seek,
+    verified,
+    submitted,
+    writes,
+  } = await queuedDelivery(t);
+  display.resolve();
+  assert.equal(await current, true);
+  const goal = queued.frames[1].timestamp;
+  point(goal);
+  queued.refuse();
+  assert.equal(await seek(goal), true);
+  assert.equal(verified.length, 6);
+  assert.deepEqual(
+    submitted[3].frames.map((f) => f.timestamp),
+    [goal]
+  );
+  assert.equal(writes.at(-1).timestamp, goal);
+  assert.equal(stage.stats.scenePressureRetries, 1);
+  assert.equal(stage.active.bank.size, 0);
+});
 
 for (const slot of [0, 1])
   test(

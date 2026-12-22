@@ -190,6 +190,24 @@ struct Slot {
     surface: Option<Surface>,
 }
 impl Slot {
+    // The six planar sinks can still lease the first slots while we start
+    // composing into higher slots. Once those low indices come back, fill
+    // holes only after using existing surfaces of the requested format.
+    // A lease is indexed by (batch, ordinal), never by its pool position.
+    fn reserve_free(pool: &mut [Self], composed: bool, maximum: usize) -> Vec<&mut Self> {
+        let mut free = Vec::with_capacity(pool.len());
+        for slot in pool.iter_mut().filter(|s| s.lease.batch == 0) {
+            if slot.composed != composed {
+                slot.surface = None;
+                slot.composed = composed;
+            }
+            free.push(slot);
+        }
+        free.sort_by_key(|slot| slot.surface.is_none());
+        free.truncate(maximum);
+        free
+    }
+
     fn share(&mut self, id: u32, ordinal: usize, parent: u32) -> Result<u64> {
         self.lease.claim(id, ordinal, || {
             self.surface.as_mut().ok_or(E_FAIL)?.share(parent)
@@ -308,23 +326,12 @@ impl Stage {
         {
             return Err(ERROR_BUSY.to_hresult().into());
         }
-        for slot in pool
-            .iter_mut()
-            .filter(|s| s.lease.batch == 0 && s.composed != layers.is_some())
-        {
-            slot.surface = None;
-            slot.composed = layers.is_some();
-        }
         // Reserve at least one output per camera. A planar request can
         // also ask for two references per lane. Their counts arrive with
         // the tail, so check each addition before dispatching that lane.
         let minimum = if staged_planar { n } else { stamps.len() };
         let maximum = if staged_planar { n * 3 } else { stamps.len() };
-        let mut slots = pool
-            .iter_mut()
-            .filter(|s| s.lease.batch == 0)
-            .take(maximum)
-            .collect::<Vec<_>>();
+        let mut slots = Slot::reserve_free(pool, layers.is_some(), maximum);
         if slots.len() < minimum {
             return Err(ERROR_BUSY.to_hresult().into());
         }
@@ -527,9 +534,10 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         Ok(())
     })();
     // Balance COM/MF on each decode thread before the process exits.
-    for lane in workers {
-        drop(lane.send);
-        let _ = lane.worker.join();
+    // Signal every camera before waiting for any one transform to retire.
+    let joins: Vec<_> = workers.into_iter().map(|lane| lane.worker).collect();
+    for worker in joins {
+        let _ = worker.join();
     }
     run
 }

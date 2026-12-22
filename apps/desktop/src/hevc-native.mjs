@@ -267,30 +267,60 @@ function packetRoute(base, { of, identity, index }) {
   return route;
 }
 
+// On a reversal many requested outputs are dependencies of another one.
+// Cover just the absent samples with one checked seek, or the union of
+// two nearby seeks accepted by the packed endpoint. Never send ordinals
+// or offsets as a custom list. A resident suffix may include the target.
+function packedWindow(packets, ids, hits, budget) {
+  const absent = ids.filter((_, j) => !hits[j]);
+  const tail = absent.at(-1);
+  let list = packets[tail].seek;
+  if (!Array.isArray(list) || list.at(-1) !== tail || list.length > 120) return;
+  const other = absent.findLast(i => !list.includes(i));
+  let skip = 0;
+  if (other === undefined) {
+    skip = list.indexOf(absent[0]);
+  } else {
+    const second = packets[other].seek;
+    if (tail - other > 12 || !Array.isArray(second) || second.length > 120 ||
+        second.at(-1) !== other || second[0] !== list[0]) return;
+    list = [...new Set([...list, ...second])].sort((a, b) => a - b);
+    if (!absent.every(i => list.includes(i))) return;
+  }
+  // The reply may include hits in the interior of a chain. Account for
+  // every transmitted byte but append only misses, in original AU order.
+  const positions = new Map();
+  let length = 0;
+  for (let j = skip; j < list.length; j++) {
+    const i = list[j];
+    if (!ids.includes(i) || (j && list[j - 1] >= i)) return;
+    const p = packets[i];
+    positions.set(p.offset, length);
+    length += p.size;
+    if (length > budget) return;
+  }
+  return { index: other ?? tail, through: other === undefined ? undefined : tail, skip, positions, length };
+}
+
 // Preserve the indexed wire even when the original contains large gaps.
-// The verified packed endpoint can serve exactly one dependency chain.
-// A multi-target union may have two independent RAPs, so omit only the
-// largest gap and bound each lane to two concurrent revision-checked reads.
-async function indexedRead(info, base, table, signal, samples, hits, seekCount) {
+// A union spanning two RAPs can still use at most two verified ranges.
+async function indexedRead(info, base, table, signal, samples, hits, ids) {
   const { lo, end, gap, left, right } = missing(samples, hits);
   const span = end - lo;
   const threshold = 512 * 1024;
-  if (span > threshold && seekCount === 1) {
-    const skip = hits.findIndex(hit => !hit);
-    const positions = new Map();
-    let length = 0;
-    for (let j = skip; j < samples.length; j++) {
-      positions.set(samples[j].offset, length);
-      length += samples[j].size;
-    }
-    if (span - length >= threshold) {
-      const route = packetRoute(base, info);
+  const split = ids && gap >= threshold && gap * 3 >= span;
+  if (ids && span > threshold) {
+    const plan = packedWindow(table.packets, ids, hits, span - (split ? gap : threshold));
+    if (plan) {
+      const { index, through, skip, positions, length } = plan;
+      const route = packetRoute(base, { ...info, index });
       if (skip) route.searchParams.set("skip", String(skip));
+      if (through !== undefined) route.searchParams.set("through", String(through));
       const append = await packedRead(route, signal, length, true);
       if (append) return (buffers, offset, size) => append(buffers, positions.get(offset), size);
     }
   }
-  if (seekCount && gap >= threshold && gap * 3 >= span) {
+  if (split) {
     const [a, b] = await Promise.all([
       originalRange(info.of, base, table, signal, lo, left),
       originalRange(info.of, base, table, signal, right, end),
@@ -386,7 +416,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     check(Number.isSafeInteger(pts) && pts >= 0 && (!stream || !slot || pts > packets[requested[slot - 1]].pts));
     return { slot, pts, rotation: table.rotation };
   });
-  let samples, cursor, sparse;
+  let samples, cursor, sparse, sorted;
   if (stream) {
     const start = previous ? previous.next : packets[info.index].seek[0];
     const next = Math.max(start, Math.min(packets.length, Math.max(...requested) + 9));
@@ -425,7 +455,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
       }
       check(ids.size <= 120);
     }
-    const sorted = [...ids.keys()].sort((a, b) => a - b);
+    sorted = [...ids.keys()].sort((a, b) => a - b);
     if (/^[0-9a-f]{64}$/.test(identity)) {
       if (forward && pictures.length > 3) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
       sparse = Buffer.alloc(32 + 3 * sorted.length);
@@ -449,7 +479,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   }
   check(limit - start <= MAX);
   const hits = samples.map(p => table.window.get(p));
-  const append = await indexedRead(info, base, table, signal, samples, hits, stream ? 0 : pictures.length);
+  const append = await indexedRead(info, base, table, signal, samples, hits, sorted);
   signal.throwIfAborted();
   const offset = stream ? 4 : 0;
   const setup = Buffer.alloc(offset + 12 + 8 * pictures.length);
@@ -699,7 +729,12 @@ function helper(executable) {
       item.resolve({ retryDecode: true });
     } else if (!item.part && status === "ERR" && values.length === 1 && /^800700aa$/i.test(values[0])) {
       // ERROR_BUSY is returned before any decoder consumes this batch.
-      item.resolve({ busy: true, since: item.since, n: item.n, composite: item.composite });
+      // BUSY precedes all hardware work. If a single picture fits, let
+      // the editor select the actual (possibly nonzero) requested slot.
+      // A queued burst may no longer have the original target by now.
+      const free = Math.min(SURFACE_SLOTS - inUse, COMPOSITE_SLOTS - composed);
+      if (item.seek && free > 0 && free < item.n) item.resolve({ pressure: true });
+      else item.resolve({ busy: true, since: item.since, n: item.n, composite: item.composite });
     } else {
       item.reject(Error("HEVC output failed: " + values[0]));
       if (!item.part || status !== "ERR" || values.length !== 1) close();
@@ -944,6 +979,7 @@ export function createNativePreview({ sharedTexture }) {
         result = await engine.decode(data, scene, stream, controller.signal, pictures, onPart);
         check(!result.busy && !result.retryDecode);
       }
+      if (result.pressure) return 'pressure';
       const { batch, values } = result;
       const sent = pictures.map((_, i) => i === 0 && target ? target : send(batch, i, values[2 * i]));
       await untilAborted(Promise.all(sent), controller.signal);
@@ -968,25 +1004,27 @@ export function createNativePreview({ sharedTexture }) {
       cancel?.removeEventListener("abort", abort);
       if (active === controller) {
         active = null;
-        if (!closed)
-        idle = setTimeout(() => {
-          worker?.close();
-          worker = null;
-          burst = null;
-          cursor = null;
-          tables.clear();
-        }, 1800);
+        if (!closed) idle = setTimeout(retire, 1800);
       }
     }
+  }
+  // The last sink left preview. Retire the transform pool, keeping the
+  // authorized session usable. Late releases belong to the old helper.
+  function retire() {
+    if (active || closed) return false;
+    clearTimeout(idle);
+    worker?.close();
+    worker = null;
+    burst = null;
+    cursor = null;
+    tables.clear();
+    return true;
   }
   function warm() {
     if (!worker && !closed) {
       worker = helper(exe);
-      idle = setTimeout(() => {
-        worker?.close();
-        worker = null;
-      }, 1800);
+      idle = setTimeout(retire, 1800);
     }
   }
-  return { request, close, warm };
+  return { request, close, warm, retire };
 }

@@ -38,7 +38,7 @@ function desktop(t, request = async () => {}, effects = false) {
       authorize: event => studioFilmFolder(studio, project, event.sender),
       createNativePreview() {
         counts.opened++;
-        return { request, close: () => { counts.closed++; } };
+        return { request, retire: () => { counts.retired = (counts.retired ?? 0) + 1; return true; }, close: () => { counts.closed++; } };
       },
     });
   } finally {
@@ -103,6 +103,29 @@ test('a native request passes only bounded, same-project camera metadata and per
   assert.equal(counts.closed, 1);
 });
 
+test('retiring an idle decoder preserves the authorized session and cannot interrupt a draw', async t => {
+  const gate = Promise.withResolvers();
+  const { send, counts } = desktop(t, () => gate.promise);
+  assert.equal(await send('idle'), false);
+  assert.equal(await send('probe'), true);
+  const drawing = send('decode');
+  assert.equal(await send('idle'), false);
+  gate.resolve();
+  assert.equal(await drawing, true);
+  assert.equal(await send('idle'), true);
+  assert.equal(await send('decode'), true);
+  assert.deepEqual(counts, { opened: 1, closed: 0, retired: 1 });
+
+  const { post, sent } = child();
+  await post('gpu-idle');
+  await post('gpu-probe');
+  await post('gpu-idle');
+  await post('gpu-decode', { id: 21, tracks: [{ of: '/p/test/a.mov', identity, index: 0 }] });
+  await post('gpu-idle');
+  await post('gpu-cancel', { id: 21 });
+  assert.deepEqual(sent.map(o => o.msg.type), ['probe', 'idle', 'decode', 'cancel']);
+});
+
 test('native failures release the session and report fallback without exposing the error', async t => {
   const { send, counts } = desktop(t, () => { throw Error('private helper error'); });
   assert.equal(await send('probe'), true);
@@ -140,7 +163,7 @@ test('main validates scene and playback bounds, cancels only the matching reques
   assert.deepEqual(counts, { opened: 1, closed: 0 });
 });
 
-function child({ nested = false, path = '/p/test/film.html', allowed = true } = {}) {
+function child({ nested = false, path = '/p/test/film.html', allowed = true, decoded = allowed } = {}) {
   const sent = [], replies = [], exposed = [], listeners = new Map();
   const top = {};
   const location = new URL(path, studio.pagesOrigin);
@@ -153,7 +176,7 @@ function child({ nested = false, path = '/p/test/film.html', allowed = true } = 
   const electron = {
     sharedTexture,
     contextBridge: { exposeInMainWorld: key => exposed.push(key) },
-    ipcRenderer: { async invoke(channel, msg) { sent.push({ channel, msg }); return allowed; } },
+    ipcRenderer: { async invoke(channel, msg) { sent.push({ channel, msg }); return msg.type === 'decode' ? decoded : allowed; } },
   };
   class VideoFrame {
     constructor(input, init) { this.input = input; Object.assign(this, init); }
@@ -388,6 +411,25 @@ test('only non-stream compositing can use slots 3–7, and lane 1 cannot alias l
   for (const slot of slots) await receive(3, 0, slot);
   assert.deepEqual(replies.slice(-8).map(r => r.msg.slot), slots);
   assert.ok(replies.slice(-8).every(r => !('early' in r.msg)));
+});
+
+test('a capacity refusal is retryable only for a multi-picture composite seek', async t => {
+  const { send, track } = desktop(t, () => 'pressure', true);
+  await send('probe');
+  const tracks = Array(3).fill({ ...track, refs: [1] });
+  assert.equal(await send('decode', tracks, 3, { scene }), 'pressure');
+  assert.equal(await send('decode', tracks, 4, { scene, stream: 5 }), false);
+  assert.equal(await send('decode', tracks, 5), false);
+  assert.equal(await send('decode', Array(3).fill(track), 6, { scene }), false);
+
+  const { post, replies, sent } = child({ allowed: { gpuEffects: true }, decoded: 'pressure' });
+  await post('gpu-probe');
+  await post('gpu-decode', { id: 4, tracks, scene });
+  assert.equal(replies.at(-1).msg.type, 'pressure');
+  assert.equal(replies.at(-1).msg.id, 4);
+  await post('gpu-decode', { id: 5, tracks: Array(3).fill(track), scene });
+  assert.equal(sent.at(-1).msg.type, 'decode');
+  assert.equal(sent.at(-1).msg.id, 5);
 });
 
 test('only an explicit early target consumer enables a checkpoint on a 4–8 picture drag', async t => {

@@ -78,6 +78,10 @@ function receivePictures() {
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.origin !== origin || event.data?.source !== 'openfilm-film') return;
     const { type, id, tracks, scene, stream } = event.data;
+    if (type === 'gpu-idle') {
+      if (ready && !pending) void send({ type: 'idle' }).catch(() => {});
+      return;
+    }
     if (type === 'gpu-probe') {
       probe ??= connect().catch(() => false);
       ready = await probe;
@@ -120,8 +124,13 @@ function receivePictures() {
       void send({ type: 'cancel', id }).catch(() => {});
     }, 3000);
     try {
-      if (!(await send({ type: 'decode', id, tracks: batch, ...(scene && { scene }),
-        ...(stream && { stream }), ...(early && { early }) }))) fail(group);
+      const result = await send({ type: 'decode', id, tracks: batch, ...(scene && { scene }),
+        ...(stream && { stream }), ...(early && { early }) });
+      if (result === 'pressure' && pending === group && drag && left.size === batch[0].refs.length + 1) {
+        clearTimeout(group.timer);
+        pending = null;
+        post('pressure', { id });
+      } else if (!result || result === 'pressure') fail(group);
     }
     catch { fail(group); }
   });

@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { motionWindow, stagePreview } from "./hevc-preview-stage.mjs";
+import {
+  canRejoin,
+  motionWindow,
+  stagePreview,
+} from "./hevc-preview-stage.mjs";
 const packetFor = (index, t) =>
   index.order.findLast((i) => index.packets[i].pts <= t) ?? -1;
 
@@ -65,6 +69,21 @@ for (const dir of [1, -1])
     }
   );
 const next = () => new Promise((r) => setImmediate(r));
+test("a partial native cut can rejoin during 33 ms steps without counting unrelated players", () => {
+  const clips = fixture();
+  const targets = new Map(clips.map((l) => [l.c, 1 / 30]));
+  const live = new Set(clips.slice(0, 5));
+  for (const l of clips)
+    Object.assign(l, { visible: true, parked: true, native: true });
+  assert.equal(canRejoin(targets, live), true);
+  live.add(clips[5]);
+  assert.equal(canRejoin(targets, live), false);
+  for (const l of clips.slice(0, 4)) l.parked = false;
+  live.add({ ...clips[5], c: {} });
+  assert.equal(canRejoin(targets, live), false);
+  assert.equal(canRejoin(new Map([...targets].slice(0, 2)), live), false);
+});
+
 test("the native playback queue is bounded, clocked by source PTS and cancelled as one cut", async () => {
   const members = fixture(),
     requests = [],
@@ -253,6 +272,32 @@ test("a decelerating forward pointer limits new work to the nearest pictures", (
   assert.deepEqual(keep, [20, 21, 22, 23].map(pts));
 });
 
+test("rapid six-camera moves cannot spend the next decoder turn on a speculative GOP", () => {
+  const clips = fixture(),
+    batch = clips.map((l) => [l, 0]);
+  for (const { index } of clips) {
+    for (const k of [0, 20])
+      Object.assign(index.packets[k], { key: true, seek: [k] });
+  }
+  const plan = (goal, from, step) =>
+    motionWindow(
+      batch,
+      pts(goal),
+      pts(from),
+      packetFor,
+      () => true,
+      [],
+      undefined,
+      step
+    );
+  assert.ok(plan(21, 35, -0.04).some((t) => t < pts(20)));
+  assert.deepEqual(plan(21, 35, -0.09), []);
+  assert.deepEqual(plan(2, 0, 0.1), []);
+  // A longer chain can supply existing pictures at no extra input cost.
+  for (const { index } of clips) index.packets[5].seek = [0, 1, 2, 3, 4, 5];
+  assert.ok(plan(5, 18, -0.1).length >= 3);
+});
+
 test("a fast reverse burst fills spare slots only from all six dependency chains", () => {
   const clips = fixture(),
     batch = clips.map((l) => [l, 0]);
@@ -335,7 +380,10 @@ test("a queued reversal covers the next input without extending any camera's dec
   assert.equal(queued[0], pts(18));
   assert.equal(queued.length, plain.length);
   assert.ok(queued.includes(pts(13)));
-  assert.deepEqual(plan((ts) => ts !== pts(18), pts(18)), []);
+  assert.deepEqual(
+    plan((ts) => ts !== pts(18), pts(18)),
+    []
+  );
   clips[5].index.packets[18].seek = [0, 1, 2, 3, 4, 18];
   assert.ok(!plan(() => true, pts(18)).includes(pts(18)));
 });

@@ -227,6 +227,22 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
         send({ type: "gpu-cancel", id });
       }
       function accept({ type, slot, lane, frame, composite, early }) {
+        // An empty array is a capacity refusal before any decode. This
+        // request owns no frames and the decoder is still available.
+        if (
+          type === "pressure" &&
+          !frame &&
+          !stream &&
+          !planar &&
+          remaining === pts.length &&
+          pts.length > 1
+        ) {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+          pending = null;
+          resolve([]);
+          return;
+        }
         if (planar) {
           if (
             type !== "picture" ||
@@ -315,6 +331,9 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     stats,
     compose,
     probed,
+    retire() {
+      if (ready && !pending) send({ type: "gpu-idle" });
+    },
     canCompose: () => enabled && ready && !pending,
     available: () => ready && !pending,
   };

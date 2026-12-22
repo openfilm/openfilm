@@ -9,6 +9,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native release
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native revisit dragReverse dragHandoff
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native stepJoin
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
@@ -847,6 +848,24 @@ async function exercise({ kind, tracks, duration, desktop }) {
       previewStats: editor.previewStats?.(),
     };
   }
+  // One paused player already has the first requested frame. It must
+  // rejoin the other five when the next precise target moves away.
+  const joining = kind === "stepJoin";
+  if (joining) {
+    const began = now();
+    const last = clips[5].el;
+    last.currentTime = 2 / 30;
+    while (
+      last.seeking ||
+      last.readyState < 2 ||
+      !clips.every((c) => c.el.hasAttribute("data-film-hlg"))
+    ) {
+      if (now() - began > 2000) throw Error("Step fixture setup timed out");
+      await next();
+    }
+    await next();
+    await next();
+  }
   // Isolate reverse motion from the initial jump to the end. The first
   // exact picture can be six individual 10-bit surfaces. Keep the cost
   // of switching to a shared GPU composite in that timed gesture.
@@ -908,7 +927,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
         ? await watch(t, { now: t, rate: 1 })
         : await watch(t, null, {
             scrub: true,
-            moving: dragging || kind === "step" || kind === "shots",
+            moving: dragging || kind === "step" || joining || kind === "shots",
           });
     const finish = now();
     draws++;
@@ -1367,13 +1386,38 @@ async function exercise({ kind, tracks, duration, desktop }) {
       failures,
       previewStats: editor.previewStats(),
     };
-  } else if (kind === "step") {
+  } else if (kind === "step" || joining) {
     // No coalescing. Demand each successive camera frame in both directions.
     // Even a picture the decoder needed for another target must be verified.
     for (let i = 0; i < 64; i++) {
       const t = (i < 32 ? i + 2 : 64 - i) / 30;
       submitted++;
       await draw(t, now());
+      if (joining && (i < 4 || i === 63)) {
+        const stats = editor.previewStats();
+        (dragMetrics ??= { joins: [] }).joins.push([
+          i,
+          clips.filter((c) => surface(c) === c.el).length,
+          stats.nativeGroups,
+          stats.composedGroups,
+        ]);
+      }
+    }
+    if (joining) {
+      const shared = surface(clips[0]);
+      if (
+        dragMetrics.joins[0][1] !== 1 ||
+        !shared.hasAttribute("data-film-composite") ||
+        !clips.every((c) => surface(c) === shared) ||
+        accuracy.checked !== 384 ||
+        accuracy.wrongPts ||
+        accuracy.invalidHdr ||
+        accuracy.unavailable
+      )
+        throw Error(
+          "Incomplete or inaccurate six-camera join " +
+            JSON.stringify({ joins: dragMetrics.joins, accuracy })
+        );
     }
     await settle(1 / 30);
   } else if (kind === "revisit") {

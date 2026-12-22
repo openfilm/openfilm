@@ -323,6 +323,91 @@ fn eight_output_reversal_p010() -> std::result::Result<(), Box<dyn std::error::E
 }
 
 #[test]
+#[ignore = "requires two-picture HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn sliding_reversal_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let mut decoder = Decoder::new(&gpu.device, 3840, 2160)?;
+    decoder.enable_residency();
+    let mut surface = None;
+    const SIZE: usize = 3840 * 2160 * 3;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                "trim=start_frame=1",
+                "-frames:v",
+                "11",
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        assert_eq!(reference.len(), 11 * SIZE);
+        // Decode order is 0,4,2,1,3,8,6,5,7,12,10,9,11. The first
+        // reversal appends AU 11, the second AU 12 for reordering,
+        // and the final reverse target is already queued. Revalidate
+        // every retained slice after each append at maximum occupancy.
+        for (frames, ids, masks, expected) in [
+            (
+                [1, 2, 3, 4, 5, 6, 7, 8],
+                &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10][..],
+                &[255, 255, 7, 1, 4, 240, 112, 16, 64, 0, 0][..],
+                (0, 11),
+            ),
+            (
+                [9, 8, 7, 6, 5, 4, 3, 2],
+                &[0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11][..],
+                &[255, 255, 192, 64, 31, 28, 16, 4, 1, 1, 1][..],
+                (7, 1),
+            ),
+            (
+                [3, 4, 5, 6, 7, 8, 9, 10],
+                &[0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12][..],
+                &[255, 255, 1, 1, 252, 28, 4, 16, 192, 192, 64, 0][..],
+                (7, 1),
+            ),
+            (
+                [11, 10, 9, 8, 7, 6, 5, 4],
+                &[0, 1, 5, 6, 7, 8, 9, 10, 11, 12][..],
+                &[255, 255, 127, 112, 64, 16, 7, 7, 4, 1][..],
+                (7, 0),
+            ),
+        ] {
+            let job = source.indexed(camera, &frames, ids, masks);
+            let mut seen = [false; 8];
+            let token = Cancel::default();
+            decoder.run(job, token.clone(), |i, (texture, slice)| {
+                assert!(!seen[i]);
+                seen[i] = true;
+                gpu.copy(&texture, slice, &mut surface)?;
+                let at = (frames[i] as usize - 1) * SIZE;
+                assert!(
+                    surface.as_ref().unwrap().readback(&gpu)? == reference[at..at + SIZE],
+                    "camera {camera}, display frame {}",
+                    frames[i]
+                );
+                Ok(())
+            })?;
+            token.close()?;
+            assert!(seen.into_iter().all(|s| s));
+            assert!(decoder.sparse.anchors.is_empty());
+            let actual = (decoder.sparse.hits, decoder.sparse.submitted);
+            eprintln!("camera {camera} {frames:?} hits and feeds {actual:?}");
+            assert_eq!(actual, expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires Windows HEVC hardware, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
 fn overlapping_reverse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;

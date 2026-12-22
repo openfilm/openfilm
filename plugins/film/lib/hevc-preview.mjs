@@ -11,7 +11,7 @@ import {
 } from "./hevc-preview-playback.mjs";
 import { textureReceiver } from "./hevc-preview-native.mjs";
 import { motionClock } from "./hevc-preview-motion.mjs";
-import { stagePreview } from "./hevc-preview-stage.mjs";
+import { canRejoin, stagePreview } from "./hevc-preview-stage.mjs";
 import { present, surfacePool } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
 
@@ -275,7 +275,12 @@ function release(lane) {
 
 export function leavePreview(c) {
   const lane = lanes.get(c);
-  if (lane && (lane.busy || live.has(lane))) release(lane);
+  if (lane && (lane.busy || live.has(lane))) {
+    release(lane);
+    // An explicit exit can restore all six HTML decoders at once.
+    // Preserve the live DPBs during individual seeks and short pauses.
+    if (!live.size && !busy.size) textures.retire();
+  }
 }
 
 // On the first playback tick position the original player behind the held
@@ -908,6 +913,12 @@ export async function seekPreviews(
 
 async function runBatch(targets, current, nudge, moving, share) {
   const batch = [];
+  const rejoin =
+    moving &&
+    share &&
+    !composition.active &&
+    textures.canCompose() &&
+    canRejoin(targets, live);
   for (const [c, want] of targets) {
     const lane = lanes.get(c);
     if (
@@ -919,7 +930,8 @@ async function runBatch(targets, current, nudge, moving, share) {
       (!lane.visible && c.el.seeking)
     )
       continue;
-    if (!lane.visible && Math.abs(c.el.currentTime - want) < 0.04) continue;
+    if (!rejoin && !lane.visible && Math.abs(c.el.currentTime - want) < 0.04)
+      continue;
     batch.push([lane, want]);
     if (batch.length === MAX_LANES) break;
   }

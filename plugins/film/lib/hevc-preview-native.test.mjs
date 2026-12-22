@@ -119,6 +119,21 @@ function fixture(t) {
   return { receiver, window, sent, delivered, deliver, emit, begin };
 }
 
+test("a capacity refusal leaves the receiver ready for the single exact target", async (t) => {
+  const { receiver, emit, sent } = fixture(t);
+  emit({ type: "ready", gpuEffects: true });
+  const first = receiver.compose([], [], [0, 42], new AbortController().signal);
+  emit({ type: "pressure", id: sent.at(-1).id });
+  assert.deepEqual(await first, []);
+  assert.equal(receiver.canCompose(), true);
+  assert.equal(receiver.stats.composedFailures, 0);
+  assert.equal(receiver.stats.composedGroups, 0);
+  const second = receiver.compose([], [], [42], new AbortController().signal);
+  emit({ type: "pressure", id: sent.at(-1).id });
+  assert.equal(await second, null);
+  assert.equal(receiver.stats.composedFailures, 1);
+});
+
 function unpublished(batch) {
   for (const [lane] of batch) {
     assert.ok(!lane.native && !lane.pending);

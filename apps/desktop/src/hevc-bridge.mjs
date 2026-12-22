@@ -97,6 +97,11 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
         if (automatic) return { gpuEffects: true, standardDisplayOnly: true };
         return gpuEffects ? { gpuEffects: true } : true;
       }
+      if (msg?.type === 'idle' && session && !session.active) {
+        const engine = await session.engine;
+        if (session.active || sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
+        return engine?.retire?.() === true;
+      }
       if (!session || !Number.isSafeInteger(msg?.id) || msg.id < 0) return false;
       if (msg.type === 'cancel') {
         if (session.active?.id !== msg.id) return false;
@@ -118,8 +123,10 @@ export function registerHevcBridge({ ipcMain, sharedTexture, createNativePreview
         // immediate consumer for this drag target. Never split planar lanes.
         const progressive = msg.early === true && !!msg.scene &&
           msg.stream === undefined && tracks[0].refs.length >= 3;
-        await engine.request(frame, msg.id, tracks, folder, msg.scene, controller.signal, msg.stream, progressive);
-        return !controller.signal.aborted && sessions.get(frame) === session && live(contents, frame, session.url);
+        const result = await engine.request(frame, msg.id, tracks, folder, msg.scene, controller.signal, msg.stream, progressive);
+        if (controller.signal.aborted || sessions.get(frame) !== session || !live(contents, frame, session.url)) return false;
+        if (result === 'pressure') return msg.scene && !msg.stream && tracks[0].refs.length ? 'pressure' : false;
+        return true;
       } catch (err) {
         if (controller.signal.aborted || msg.scene || msg.stream) return false;
         throw err;

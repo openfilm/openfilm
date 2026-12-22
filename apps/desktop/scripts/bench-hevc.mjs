@@ -55,9 +55,10 @@ app
               return {
                 close: engine.close,
                 warm: engine.warm,
+                retire: engine.retire,
                 request: async (...args) => {
                   try {
-                    await engine.request(...args);
+                    return await engine.request(...args);
                   } catch (e) {
                     console.error(e.stack);
                     throw e;

@@ -458,6 +458,30 @@ fn read_p010(gpu: &Gpu, texture: &ID3D11Texture2D) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "requires Windows hardware with shared FP16 surfaces"]
+    fn handoff_reuses_surfaces_above_released_planar_slots() -> Result<()> {
+        use crate::Slot;
+        let gpu = Gpu::new()?;
+        let mut pool: [Slot; 4] = std::array::from_fn(|_| Slot::default());
+        pool[0].lease.batch = 1;
+        pool[1].lease.batch = 1;
+        for slot in Slot::reserve_free(&mut pool, true, 2) {
+            Surface::reserve(&gpu, &mut slot.surface, true)?;
+        }
+        assert!(!pool[0].composed && !pool[1].composed);
+        assert!(pool[2].surface.is_some() && pool[3].surface.is_some());
+        crate::release(&mut pool, 1, None)?;
+        for slot in Slot::reserve_free(&mut pool, true, 2) {
+            assert!(slot.surface.is_some());
+        }
+        pool[2].lease.batch = 2;
+        assert_eq!(Slot::reserve_free(&mut pool, false, 4).len(), 3);
+        assert!(pool[2].composed && pool[2].surface.is_some());
+        assert!(!pool[3].composed && pool[3].surface.is_none());
+        Ok(())
+    }
+
     fn array_fixture(gpu: &Gpu) -> Result<(ID3D11Texture2D, Vec<u8>)> {
         let desc = D3D11_TEXTURE2D_DESC {
             Height: HEIGHT + 16,

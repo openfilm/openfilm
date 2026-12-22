@@ -249,18 +249,20 @@ impl Cursor {
         self.shown = 0;
     }
 
-    // A reverse burst can consist entirely of the preceding outputs
-    // and pictures already waiting in the transform's reorder queue.
-    // In that case retaining more than two outputs cannot crowd out a
-    // new input: we only pull or drain, without submitting any AU.
-    fn can_drain(&self, next: &Sparse, exact: &Exact, hits: &[Option<usize>; MAX_OUTPUTS]) -> bool {
-        self.active.is_some()
-            && exact.units.iter().zip(hits).all(|(&unit, hit)| match hit {
-                Some(_) => self.live.contains(&Some(unit)),
-                None => unit.1 > self.shown,
-            })
-            && !next.ids.is_empty()
-            && self.overlap(next, &[]) == next.ids.len()
+    // A sliding window on the live transform is just one longer decode
+    // run. The retained pictures are part of its eight outputs, not
+    // duplicate surfaces from a previous flush. We may pull a pending
+    // picture OR append new AUs, but never replay a held AU to do so.
+    fn can_continue(
+        &self,
+        next: &Sparse,
+        exact: &Exact,
+        hits: &[Option<usize>; MAX_OUTPUTS],
+    ) -> bool {
+        exact.units.iter().zip(hits).all(|(&unit, hit)| match hit {
+            Some(_) => self.live.contains(&Some(unit)),
+            None => unit.1 > self.shown,
+        }) && self.overlap(next, &[]) != 0
     }
 
     // The desktop sends the complete transitive dependency union on every
@@ -348,7 +350,7 @@ impl Decoder {
         let ticks = &ticks[..wanted.len()];
         let exact = Exact::new(&next, &packets, &wanted)?;
         let mut hits = exact.locate(prior.held.as_ref(), &prior.anchors);
-        if !prior.can_drain(&next, &exact, &hits) {
+        if !prior.can_continue(&next, &exact, &hits) {
             hits = exact.limit(hits, &next.masks);
         }
         let mut previous = std::mem::take(&mut self.held);
@@ -390,9 +392,10 @@ impl Decoder {
         }
         let skip = prior.overlap(&next, &missing);
         // Keep the pin budget local to the actual feed boundary too.
-        // No future change to the planner may flush or submit compressed
-        // data with a larger set of carried samples still leased.
-        if wanted.len() - missing.len() > PIN_LIMIT && skip != packets.len() {
+        // A larger hold must never cross a flush or replay any input.
+        if wanted.len() - missing.len() > PIN_LIMIT
+            && (skip == 0 || !prior.can_continue(&next, &exact, &hits))
+        {
             return Err(E_UNEXPECTED.into());
         }
         #[cfg(test)]
@@ -471,7 +474,9 @@ impl Decoder {
                         if !draining && active.ids.len() <= 120 && watermark == last * 10 {
                             self.sparse.active = Some(active);
                             for (i, &unit) in exact.units.iter().enumerate() {
-                                if hits[i].is_none() {
+                                if hits[i].is_none()
+                                    || (skip != 0 && prior.live.contains(&Some(unit)))
+                                {
                                     self.sparse.live[i] = Some(unit);
                                 }
                             }
@@ -563,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    fn only_verified_reorder_output_may_extend_a_large_hold() {
+    fn only_a_live_run_can_extend_a_large_hold() {
         let mut prior = Cursor {
             active: Some(run(0, &[1, 2, 3, 4, 5, 6])),
             shown: 4,
@@ -575,22 +580,27 @@ mod tests {
             units: vec![(6, 6), (1, 4), (4, 3), (2, 2), (3, 1)],
         };
         let hits = [None, Some(0), Some(8), Some(9), Some(10), None, None, None];
-        let can_drain = |c: &Cursor, n: &Sparse| c.can_drain(n, &exact, &hits);
+        let can_continue = |c: &Cursor, n: &Sparse| c.can_continue(n, &exact, &hits);
         // Same ordinal and PTS in a hold from an older flush are not
         // enough. All four hits must belong to the current run.
-        assert!(!can_drain(&prior, &next));
+        assert!(!can_continue(&prior, &next));
         for (slot, &unit) in exact.units[1..].iter().enumerate() {
             prior.live[slot] = Some(unit);
         }
-        assert!(can_drain(&prior, &next));
-        assert!(!can_drain(&prior, &run(0, &[1, 2, 3, 4, 5, 6, 7])));
+        assert!(can_continue(&prior, &next));
+        let append = run(0, &[1, 2, 3, 4, 5, 6, 7]);
+        assert!(can_continue(&prior, &append));
+        // The skipped B picture cannot be inserted back into decode order.
+        prior.active = Some(run(0, &[1, 2, 3, 4, 6]));
+        assert!(!can_continue(&prior, &append));
+        prior.active = Some(run(0, &[1, 2, 3, 4, 5, 6]));
         let mut edited = run(0, &[1, 2, 3, 4, 5, 6]);
         edited.source[0] ^= 1;
-        assert!(!can_drain(&prior, &edited));
+        assert!(!can_continue(&prior, &edited));
         prior.shown = 6;
-        assert!(!can_drain(&prior, &next));
+        assert!(!can_continue(&prior, &next));
         prior.interrupted();
-        assert!(!can_drain(&prior, &next));
+        assert!(!can_continue(&prior, &next));
     }
 
     #[test]

@@ -975,6 +975,30 @@ test('a release queued before BUSY counts toward capacity and never retries more
   assert.equal(h.sends.length, 1);
 });
 
+test('a rejected burst can still present a single picture without waiting for speculative slots', async t => {
+  const h = streaming(t);
+  for (let i = 1; i <= 5; i++) {
+    h.decoding = Promise.withResolvers();
+    const held = h.stream(0, 3, i);
+    await h.decoding.promise;
+    h.answer(reply(i, [0, 1000, 2000]));
+    await held;
+  }
+  h.writes.length = 0;
+  h.decoding = Promise.withResolvers();
+  const { pending } = await progressiveBurst(h);
+  h.answer('ERR 6 800700aa');
+  assert.equal(await pending, 'pressure');
+  assert.equal(h.sends.length, 15);
+  assert.equal(h.writes.length, 0);
+  h.decoding = Promise.withResolvers();
+  const exact = h.request(cameras(3, []), 92, scene);
+  await h.decoding.promise;
+  h.answer(reply(7, [2000]));
+  await exact;
+  assert.equal(h.sends.at(-1).pts, 2000);
+});
+
 test('the 18-surface RGB limit is independent of the larger P010 pool', async t => {
   const h = streaming(t);
   for (let i = 1; i <= 6; i++) {
@@ -1443,6 +1467,84 @@ function sparseMovie(t, split) {
   };
   return h;
 }
+
+for (const mode of ['single', 'paired', 'busy', 'malformed']) {
+  test('pack reverse outputs by their checked chains without changing masks: ' + mode, async t => {
+    const h = sparseMovie(t, 8);
+    const packets = h.table.packets;
+    const ids = [0, 4, 6, 10, 12];
+    const pair = mode !== 'single';
+    packets[12].seek = pair ? [0, 4, 12] : ids;
+    if (pair) packets[10].seek = [0, 6, 10];
+    h.split = 3;
+    h.packets = url => {
+      assert.equal(url.searchParams.get('frame'), pair ? '10' : '12');
+      assert.equal(url.searchParams.get('through'), pair ? '12' : null);
+      assert.equal(url.searchParams.get('skip'), null);
+      assert.equal(url.searchParams.get('identity'), track.identity);
+      if (mode === 'busy') return new Response(null, { status: 204 });
+      const body = Buffer.concat(ids.map(i => Buffer.alloc(7, i)));
+      const length = body.length - Number(mode === 'malformed');
+      return new Response(body, { headers: { 'content-length': String(length) } });
+    };
+    const pending = h.request(cameras(12, [10, 6, 4]), 37, scene);
+    if (mode === 'malformed') {
+      await assert.rejects(pending, /Unverified HEVC response/);
+      assert.equal(h.writes.length, 0);
+      assert.equal(h.ranges.length, 0);
+      return;
+    }
+    await h.decoding.promise;
+    assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 3);
+    assert.equal(h.ranges.length, mode === 'busy' ? 6 : 0);
+    const wire = Buffer.concat(h.writes);
+    let at = 12 + 3 * 64 * 4;
+    for (let lane = 0; lane < 3; lane++) {
+      at += 12 + 4 * 8 + 32;
+      assert.deepEqual(ids.map((_, i) => wire.readUInt16LE(at + i * 2)), ids);
+      at += 2 * ids.length;
+      assert.deepEqual([...wire.subarray(at, at + ids.length)], pair ? [15, 9, 6, 2, 1] : [15, 9, 5, 3, 1]);
+      at += ids.length + config.length;
+      for (const i of ids) {
+        assert.equal(wire.readBigInt64LE(at), BigInt(packets[i].pts));
+        assert.equal(wire[at + 12], i);
+        at += 19;
+      }
+    }
+    assert.equal(wire.length, at);
+    h.answer(reply(1, [12000, 10000, 6000, 3000]));
+    await pending;
+  });
+}
+
+test('a resident target can use an earlier packed chain with cached prefix and interior samples', async t => {
+  const h = sparseMovie(t, 8);
+  h.table.packets[9].seek = [0, 5, 9];
+  h.table.packets[8].seek = [0, 4, 5, 6, 8];
+  const first = h.request(cameras(12, [11, 10, 9]), 25, scene);
+  await h.decoding.promise;
+  h.answer(reply(1, [12000, 11000, 10000, 9000]));
+  await first;
+  h.decoding = Promise.withResolvers();
+  h.ranges.length = h.writes.length = 0;
+  h.packets = url => {
+    assert.equal(url.searchParams.get('frame'), '8');
+    assert.equal(url.searchParams.get('skip'), '1');
+    // Byte 255 is part of the packed reply but must not replace cached 5.
+    const data = Buffer.concat([4, 255, 6, 8].map(i => Buffer.alloc(7, i)));
+    return new Response(data, { headers: { 'content-length': String(data.length) } });
+  };
+  h.split = 5;
+  const second = h.request(cameras(12, [8, 6, 4]), 26, scene);
+  await h.decoding.promise;
+  assert.equal(h.ranges.length, 0);
+  assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 3);
+  const wire = Buffer.concat(h.writes);
+  const at = 12 + 3 * 64 * 4 + 12 + 4 * 8 + 32 + 6 * 3 + config.length;
+  assert.deepEqual(Array.from({ length: 6 }, (_, i) => wire[at + i * 19 + 12]), [0, 4, 5, 6, 8, 12]);
+  h.answer(reply(2, [12000, 8000, 6000, 3000]));
+  await second;
+});
 
 for (const stale of [false, true]) {
   test('six reverse lanes skip a 2 MiB gap at a second RAP, stale second range=' + stale, async t => {
