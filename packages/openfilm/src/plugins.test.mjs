@@ -108,7 +108,7 @@ test('OpenFilm comes with the cut, the canvas and the browser, the connectors, t
   const LOCAL = ['blender', 'davinci-resolve'];
   /* the services, in the order Settings lists them: a service is a plugin that brings one (Settings › Services shows
      it, src/service-manifest.mjs), so off as a plugin */
-  const SERVICES = ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable', 'fishaudio'];
+  const SERVICES = ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable', 'fishaudio', 'firecrawl'];
   assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', false], ...CONNECTORS.map((id) => [id, false]), ...SERVICES.map((id) => [id, false])]);
   assert.deepEqual(PLUGINS.filter((p) => p.mcpServers).map((p) => p.id), CONNECTORS, 'a connector is a plugin with MCP servers, and only one');
   assert.deepEqual(PLUGINS.filter((p) => p.service).map((p) => p.id), SERVICES, 'a service is a plugin with a service, and only one');

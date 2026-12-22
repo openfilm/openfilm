@@ -1,0 +1,67 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "firecrawl",
+  "description": "Web search, page scraping to Markdown, and data providers in Firecrawl Alexandria.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/firecrawl",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 120,
+      "title": {
+        "en": "Firecrawl",
+        "zh-CN": "Firecrawl",
+        "ja": "Firecrawl",
+        "ko": "Firecrawl",
+        "es": "Firecrawl"
+      },
+      "summary": {
+        "en": "Web search, page scraping to Markdown, and data providers in Firecrawl Alexandria.",
+        "zh-CN": "网页搜索、将页面抓取为 Markdown，以及 Firecrawl Alexandria 中的数据提供方。",
+        "ja": "Web 検索、ページの Markdown 抽出、Firecrawl Alexandria のデータプロバイダーに対応します。",
+        "ko": "웹 검색, 웹페이지 Markdown 추출, Firecrawl Alexandria의 데이터 제공자를 지원합니다.",
+        "es": "Búsqueda web, extracción de páginas a Markdown y proveedores de datos en Firecrawl Alexandria."
+      },
+      "about": "Firecrawl, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Firecrawl",
+        "verbs": [
+          "web-search",
+          "web-fetch"
+        ],
+        "models": {
+          "web-search": [
+            {
+              "id": "instant",
+              "name": "Instant Search"
+            },
+            {
+              "id": "ultra",
+              "name": "Ultra Search"
+            }
+          ]
+        },
+        "key": {
+          "env": "FIRECRAWL_API_KEY",
+          "hosts": [
+            "api.firecrawl.dev"
+          ],
+          "urls": [
+            "OPENFILM_FIRECRAWL_URL"
+          ]
+        },
+        "links": {
+          "keys": "https://www.firecrawl.dev/app/api-keys?utm_source=openfilm&utm_medium=integration",
+          "billing": "https://www.firecrawl.dev/app/billing?utm_source=openfilm&utm_medium=integration",
+          "pricing": "https://www.firecrawl.dev/pricing?utm_source=openfilm&utm_medium=integration"
+        },
+        "site": "firecrawl.dev"
+      }
+    }
+  }
+}
