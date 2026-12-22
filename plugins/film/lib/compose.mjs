@@ -149,7 +149,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
         });
       }
     }
-    layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.pictureAt ?? span?.at, clockAt: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
+    layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.pictureAt ?? span?.at, clockAt: span?.at, end: span?.pictureEnd ?? span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
       rect: [r.x, r.y, r.width, r.height], fit: css.objectFit, position: css.objectPosition, filter: css.filter, why, moves });
     el.style.visibility = was;
   });

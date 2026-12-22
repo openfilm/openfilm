@@ -867,6 +867,40 @@ test('a frame-accurate out point touching a millisecond start shows the incoming
   }
 });
 
+test('a cut to a lower video track releases the upper picture at the shared timeline millisecond', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 30_000 }, async () => {
+  const dir = footage('of-stacked-cut-');
+  // 00:01:08:12 at 30 fps. The last 166 frames starting at 62.867 end at 68.400333...
+  const at = 68.4;
+  const upper = { id: 'upper', src: 'a.mp4', at: 62.867, time: [0, 166 / 30] };
+  const lower = { id: 'lower', src: 'b.mp4', at, time: [0, 1] };
+  const doc = { stage: { w: 320, h: 180 }, tracks: [{ clips: [upper] }, { clips: [lower] }] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(doc));
+  const s = await open(dir);
+  try {
+    const shown = async (t, preview = false) => {
+      await s.film.seek(t, { preview });
+      return (await videosNow(s.film)).filter(v => v.shown && v.ready).map(v => v.id);
+    };
+    assert.deepEqual(await shown(at - 1 / 30), ['upper']);
+    assert.deepEqual(await shown(at, true), ['lower']);
+    assert.deepEqual(await shown(at + 1 / 30), ['lower']);
+    assert.deepEqual(await shown(at), ['lower']);
+    const spans = await s.film.page.evaluate(() => window.__filmSpans());
+    assert.ok(spans[0].end > at, 'the source trim and authored end stay intact');
+    assert.equal(spans[1].at, at);
+    lower.disabled = true;
+    assert.equal(await s.film.page.evaluate(v => window.__filmEditor.update(v), doc), true);
+    assert.deepEqual(await shown(at), ['upper'], 'a disabled incoming clip cannot hide a picture');
+    delete lower.disabled;
+    upper.time = [0, 5.534];
+    assert.equal(await s.film.page.evaluate(v => window.__filmEditor.update(v), doc), true);
+    assert.deepEqual(await shown(at), ['upper', 'lower'], 'a deliberate millisecond of overlap stays intact');
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('on-demand exact frames load every active layer and release previous decoders at the cut', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 30_000 }, async () => {
   const dir = footage('of-active-video-');
   const film = manyCuts();
