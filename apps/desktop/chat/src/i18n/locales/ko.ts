@@ -147,6 +147,7 @@ export const ko: Words = {
   composer: {
     contextFull: '대화가 길어졌습니다. 새 대화를 시작하면 더 잘 됩니다.',
     contextFullNew: '새 대화',
+    contextFullNever: '이 세션에서 다시 보지 않음',
     agentLoading: '불러오는 중…',
     agentNone: '에이전트',
     agentNoneShown: '채팅에 켜 둔 에이전트가 없습니다.',
