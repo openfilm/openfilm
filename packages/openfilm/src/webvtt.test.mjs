@@ -20,6 +20,14 @@ test('a WebVTT file read and written again is the same file, laid out one way', 
   assert.deepEqual([vttSeconds('1:01:02.500'), vttTime(62.5)], [3662.5, '00:01:02.500']);
 });
 
+test('editing a cue keeps the WebVTT header and its timestamp map', () => {
+  const header = 'WEBVTT - Captions\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:900000\nLanguage: en';
+  const file = header + '\n\n00:00:01.000 --> 00:00:02.000\nHello\n';
+  const vtt = readVtt(file.replaceAll('\n', '\r\n'));
+  vtt.cues[0].text = 'Hi';
+  assert.equal(writeVtt(vtt), file.replace('Hello', 'Hi'));
+});
+
 test('a voice-over\'s transcript is said without the voice generator\'s controls', () => {
   const body = 'WEBVTT\n\n00:00.000 --> 00:01.000\nHi &lt;break time="0.5s" /&gt; there\n';
   assert.equal(cuePlain(readVtt(voiceTranscriptText('assets/audio/vo/a.wav.vtt', body)).cues[0].text).replace(/\s+/g, ' '), 'Hi there');

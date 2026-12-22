@@ -41,12 +41,11 @@ export function vttTime(/** @type {number} */ seconds) {
  */
 export function readVtt(text) {
   const lines = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
-  const header = lines[0]?.startsWith('WEBVTT') ? lines[0] : 'WEBVTT';
+  let i = 0;
+  while (i < lines.length && lines[i].trim() !== '') i++;
+  const header = lines[0]?.startsWith('WEBVTT') ? lines.slice(0, i).join('\n') : 'WEBVTT';
   /** @type {Vtt} */
   const out = { header, notes: [], regions: [], styles: [], cues: [] };
-  let i = lines[0]?.startsWith('WEBVTT') ? 1 : 0;
-  /* the header's own lines, up to the first blank one */
-  while (i < lines.length && lines[i].trim() !== '') i++;
   while (i < lines.length) {
     while (i < lines.length && lines[i].trim() === '') i++;
     if (i >= lines.length) break;
