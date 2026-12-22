@@ -559,7 +559,7 @@ test("aborting a seek while waiting for its reference closes the returned tail",
 // Keep the decoder and the writer independently blocked. An input arrives
 // while composing the current target. Its successor must be submitted before
 // the writer acknowledges the current target, without a refresh callback.
-async function queuedDelivery(t, lastCheck, holdDirect = false) {
+async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
   const members = cut(t);
   for (const lane of members)
     Object.assign(lane.c, { at: 0, span: { from: 0 } });
@@ -663,7 +663,7 @@ async function queuedDelivery(t, lastCheck, holdDirect = false) {
   });
   assert.equal(await seek(pts(1)), true);
   point(pts(3));
-  const current = seek(pts(3));
+  const current = seek(pts(3), signal);
   await turn();
   assert.equal(submitted.length, 2);
   assert.equal(writes.length, 1);
@@ -733,6 +733,129 @@ for (const slot of [0, 1])
 
 const releaseTargets = (members, stamp) =>
   new Map(members.map((l) => [l.c, stamp / 1e6]));
+
+for (const source of ["writer", "successor"]) {
+  test(
+    "release during presentation retains only the matching " +
+      source +
+      " output",
+    async (t) => {
+      const stop = new AbortController();
+      const {
+        stage,
+        members,
+        current,
+        display,
+        seek,
+        queued,
+        submitted,
+        writes,
+        verified,
+      } = await queuedDelivery(t, undefined, false, stop.signal);
+      const frame =
+        source === "writer" ? submitted[1].frames[1] : queued.frames[0];
+      stage.reserveRelease(releaseTargets(members, frame.timestamp), 0);
+      stop.abort();
+      display.resolve();
+      assert.equal(await current, false);
+      assert.equal(queued.signal.aborted, source === "writer");
+      queued.finish();
+      assert.ok(await seek(frame.timestamp, undefined, false));
+      assert.equal(writes.at(-1), frame);
+      assert.equal(submitted.length, 3);
+      assert.deepEqual(
+        verified,
+        members.map((l) => [l, frame.timestamp])
+      );
+    }
+  );
+}
+
+test("a gesture starting from six parked sinks uses the visible clock until the frame changes", async (t) => {
+  const members = cut(t);
+  for (const lane of members) {
+    lane.shown = pts(14);
+    lane.visible = true;
+    lane.c.el.currentTime = 0;
+  }
+  const requests = [];
+  const stage = stagePreview({
+    packetFor,
+    textures: {
+      canCompose: () => true,
+      compose(tracks, scene, times) {
+        requests.push(times);
+        return false;
+      },
+    },
+  });
+  const seek = (n) =>
+    stage.seek(
+      members.map((l) => [l, pts(n) / 1e6]),
+      0,
+      () => true,
+      new AbortController().signal,
+      () => true
+    );
+  assert.equal(await seek(14), false);
+  assert.deepEqual(requests, []);
+  assert.equal(await seek(13), false);
+  assert.deepEqual(requests[0], [13, 12, 11, 10, 9].map(pts));
+  members[5].shown = pts(12);
+  assert.equal(await seek(14), false);
+  assert.equal(requests[1][0], pts(14));
+});
+
+test("first composite opens a hidden sink during decode without reserving a camera on abort", async (t) => {
+  const members = cut(t);
+  const stop = new AbortController();
+  const deferred = Promise.withResolvers();
+  let opened = 0,
+    disposed = 0,
+    closed = 0;
+  const stage = stagePreview({
+    packetFor,
+    textures: {
+      canCompose: () => true,
+      compose: () => deferred.promise,
+    },
+    openTrack(s, owner, reserve) {
+      assert.equal(owner, members[0]);
+      assert.equal(reserve, false);
+      s.video = { style: {}, setAttribute() {} };
+      s.loaded = new Promise(() => {});
+      opened++;
+    },
+    disposeTrack(s) {
+      assert.match(s.video.style.cssText, /visibility:hidden/);
+      disposed++;
+    },
+    present: assert.fail,
+    activate: assert.fail,
+  });
+  const pending = stage.seek(
+    members.map((l) => [l, pts(2) / 1e6]),
+    0,
+    () => true,
+    stop.signal,
+    () => true
+  );
+  assert.equal(opened, 1);
+  stop.abort();
+  assert.equal(await pending, false);
+  deferred.resolve([
+    {
+      timestamp: pts(2),
+      close() {
+        closed++;
+      },
+    },
+  ]);
+  await turn();
+  assert.equal(closed, 1);
+  assert.equal(disposed, 1);
+  assert.ok(!stage.active);
+});
 
 for (const outcome of ["adopt", "invalidate", "other"]) {
   test(

@@ -37,6 +37,17 @@ const tracks = () =>
     0.099,
   ]);
 
+function install(t, globals) {
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (saved) Object.defineProperty(globalThis, key, saved);
+      else delete globalThis[key];
+    });
+  }
+}
+
 function fixture(t) {
   const sent = [],
     delivered = [];
@@ -62,14 +73,7 @@ function fixture(t) {
       this.closed++;
     }
   }
-  for (const [key, value] of Object.entries({ window, location, VideoFrame })) {
-    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (saved) Object.defineProperty(globalThis, key, saved);
-      else delete globalThis[key];
-    });
-  }
+  install(t, { window, location, VideoFrame });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const receiver = textureReceiver({
     packetFor: (index, time) => index.packets.findIndex((p) => p.pts === time),
@@ -121,6 +125,81 @@ function unpublished(batch) {
     assert.deepEqual(lane.refs, []);
   }
 }
+
+test("a cold probe overlaps indexing and only waits once, even after a late reply", async (t) => {
+  const { receiver, emit } = fixture(t);
+  t.mock.timers.tick(100);
+  const first = receiver.probed();
+  let resolved = false;
+  first.then(() => (resolved = true));
+  t.mock.timers.tick(35);
+  await Promise.resolve();
+  assert.equal(resolved, false);
+  assert.equal(receiver.probed(), first);
+  t.mock.timers.tick(1);
+  await first;
+  assert.equal(receiver.probed(), first);
+  assert.equal(receiver.canCompose(), false);
+  emit({ type: "ready", gpuEffects: true });
+  assert.equal(receiver.canCompose(), true);
+});
+
+test("a superseded cold drag releases its turn without waiting for indexes or decoding unverified sources", async (t) => {
+  // Freeze the probe and draw deadlines. Only a newer request can
+  // unblock the draw while all six source identities remain outstanding.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  const pending = Promise.withResolvers();
+  install(t, {
+    window: {
+      parent: {},
+      addEventListener() {},
+      postMessage: (m) => sent.push(m.type),
+    },
+    document: { hidden: false },
+    location: new URL("http://localhost:4000/p/test/film.html"),
+    VideoDecoder: class {},
+    MediaStreamTrackGenerator: class {},
+    VideoFrame: class {
+      colorSpace = { primaries: "bt2020", transfer: "hlg" };
+      close() {}
+    },
+    fetch: () => pending.promise,
+  });
+  const { indexPreview, seekPreviews, seekingNative } = await import(
+    "./hevc-preview.mjs"
+  );
+  const targets = new Map();
+  const stop = new AbortController();
+  for (let i = 0; i < 6; i++) {
+    const c = {
+      el: {
+        paused: true,
+        muted: true,
+        currentSrc: new URL(i + ".mov", location).href,
+        currentTime: 0,
+        videoWidth: 2160,
+        videoHeight: 3840,
+        requestVideoFrameCallback() {},
+        removeAttribute() {},
+      },
+    };
+    indexPreview(c, stop.signal);
+    targets.set(c, 3.8);
+    assert.deepEqual(sent, i < 2 ? [] : ["gpu-probe"]);
+  }
+  let current = true;
+  const first = seekPreviews(targets, () => current, 0, true);
+  assert.equal(seekingNative(), true);
+  current = false;
+  const release = seekPreviews(new Map(), () => true, 0);
+  assert.deepEqual(await Promise.all([first, release]), [null, null]);
+  assert.equal(seekingNative(), false);
+  assert.equal(stop.signal.aborted, false);
+  assert.deepEqual(sent, ["gpu-probe"]);
+  stop.abort();
+  pending.reject(new Error("unloaded"));
+});
 
 test("only replies from this document and origin can enable or complete native decoding", async (t) => {
   const { receiver, window, sent, emit, begin, deliver } = fixture(t);

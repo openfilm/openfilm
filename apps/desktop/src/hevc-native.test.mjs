@@ -40,6 +40,7 @@ function fixture(t) {
   const h = {
     table, frame: { url: folder + 'film.html?load=1' }, fetches: [], writes: [], imports: [], sends: [],
     decoding: Promise.withResolvers(),
+    head() { return new Response(null, { headers: { 'x-openfilm-media-id': table.identity } }); },
     packets(url) {
       const skip = Number(url.searchParams.get('skip'));
       const data = packed.subarray(samples[0].length * skip);
@@ -53,6 +54,11 @@ function fixture(t) {
     assert.equal(options.agent.options.keepAlive, true);
     assert.ok(options.signal instanceof AbortSignal);
     h.fetches.push(url);
+    if (options.method === 'HEAD') {
+      assert.equal(options.headers.Range, undefined);
+      h.ranges?.push('HEAD');
+      return h.head(url);
+    }
     if (url.pathname === '/p/test/__film/hevc-index') return Response.json(h.index?.(url) ?? table);
     if (options.headers?.Range) return h.range(url, options);
     assert.equal(url.pathname, '/p/test/__film/hevc-packets');
@@ -448,7 +454,7 @@ test('sequential OFP1 advances the decode and display cursors separately and che
     h.writes.length = 0;
     const pending = h.stream(at, n);
     await h.decoding.promise;
-    const expectedRange = from === to ? [0, 0] : [16 + from * 9, 16 + (to - 1) * 9 + 6];
+    const expectedRange = from === to ? 'HEAD' : [16 + from * 9, 16 + (to - 1) * 9 + 6];
     assert.deepEqual(h.ranges.slice(-3), Array(3).fill(expectedRange));
     const wire = Buffer.concat(h.writes);
     assert.equal(wire.readUInt32LE(8), 0x60000003);
@@ -818,7 +824,7 @@ for (const scenario of ['verified graph', 'missing future proof', 'CRA boundary'
     h.writes.length = 0;
     const next = h.stream(4, 1);
     await h.decoding.promise;
-    assert.deepEqual(h.ranges.slice(-3), Array(3).fill([0, 0]));
+    assert.deepEqual(h.ranges.slice(-3), Array(3).fill('HEAD'));
     h.answer(reply(2, [4000]));
     await next;
   });
@@ -1057,7 +1063,7 @@ test('waiting for a texture release is bounded, with no cursor advance or blind 
   await restart;
 });
 
-test('one verified range per lane reuses samples across playback, seek and drag but never a stale revision', async t => {
+test('one verified read per lane reuses samples across playback, seek and drag but never a stale revision', async t => {
   const h = streaming(t);
   let serial = 0;
   async function run(start, stamps, expected) {
@@ -1070,21 +1076,76 @@ test('one verified range per lane reuses samples across playback, seek and drag 
     await pending;
   }
   await run(() => h.stream(0, 2), [0, 1000], [16, 112]);
-  await run(() => h.request(cameras(4)), [3000, 3000, 3000], [0, 0]);
-  await run(() => h.request(cameras(5, [4, 3, 2]), 3, scene), [5000, 3000, 2000, 1000], [0, 0]);
-  await run(() => h.stream(0, 2, 13), [0, 1000], [0, 0]);
+  await run(() => h.request(cameras(4)), [3000, 3000, 3000], 'HEAD');
+  await run(() => h.request(cameras(5, [4, 3, 2]), 3, scene), [5000, 3000, 2000, 1000], 'HEAD');
+  await run(() => h.stream(0, 2, 13), [0, 1000], 'HEAD');
   await run(() => h.stream(2, 3, 14), [2000, 3000, 4000], [115, 130]);
   assert.equal(h.fetches.length, 3 + 5 * 3);
-  const range = h.range;
-  h.range = (...args) => {
-    const response = range(...args);
-    response.headers.set('x-openfilm-media-id', 'c'.repeat(64));
-    return response;
-  };
+  h.head = () => new Response(null, { headers: { 'x-openfilm-media-id': 'c'.repeat(64) } });
   const writes = h.writes.length;
   await assert.rejects(h.request(cameras(4)), /Unverified HEVC response/);
   assert.equal(h.writes.length, writes);
 });
+
+for (const problem of ['missing identity', 'wrong size', 'unexpected status', 'incomplete']) {
+  test('a cached seek rejects a HEAD response with ' + problem, async t => {
+    const h = streaming(t);
+    const first = h.stream(0, 2);
+    await h.decoding.promise;
+    h.answer(reply(1, [0, 1000]));
+    await first;
+    h.writes.length = 0;
+    h.truncated = problem === 'incomplete';
+    h.head = () => new Response(null, {
+      status: problem === 'unexpected status' ? 206 : 200,
+      headers: {
+        ...(problem !== 'missing identity' && { 'x-openfilm-media-id': track.identity }),
+        ...(problem === 'wrong size' && { 'content-length': String(h.table.bytes + 1) }),
+      },
+    });
+    await assert.rejects(h.request(cameras(3)), /Unverified HEVC response/);
+    assert.deepEqual(h.ranges.slice(-3), Array(3).fill('HEAD'));
+    assert.equal(h.writes.length, 0);
+  });
+}
+
+for (const problem of ['busy', 'replaced', 'bad packet']) {
+  test('six cold independent seeks on a packed response of ' + problem, async t => {
+    const h = streaming(t);
+    h.packets = () => problem === 'bad packet'
+      ? new Response(Buffer.alloc(13), { headers: { 'content-length': '13' } })
+      : new Response(null, { status: 204 });
+    const read = h.range;
+    h.range = (url, options) => {
+      const r = read(url, options);
+      if (problem === 'replaced' && url.pathname.endsWith('/5.mov'))
+        r.headers.set('x-openfilm-media-id', 'c'.repeat(64));
+      return r;
+    };
+    const pending = h.request(cameras(9, [], 6));
+    if (problem === 'busy') {
+      await h.decoding.promise;
+      const wire = Buffer.concat(h.writes);
+      let offset = 12;
+      for (let lane = 0; lane < 6; lane++) {
+        offset += 8 + config.length;
+        for (const i of [0, 9]) {
+          assert.equal(wire.readBigInt64LE(offset), BigInt(h.table.packets[i].pts));
+          assert.equal(wire[offset + 12], i);
+          offset += 19;
+        }
+      }
+      assert.equal(offset, wire.length);
+      h.answer(reply(1, Array(6).fill(9000)));
+      await pending;
+    } else {
+      await assert.rejects(pending, /Unverified HEVC response/);
+      assert.equal(h.writes.length, 0);
+    }
+    assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 6);
+    assert.deepEqual(h.ranges, problem === 'bad packet' ? [] : Array(6).fill([16, 103]));
+  });
+}
 
 test('paired seek reads only the missing sample and preserves exact decode order across non-prefix hits', async t => {
   const h = streaming(t);
@@ -1136,13 +1197,9 @@ test('multi-camera seeks keep up to 12 MiB per source and shed older bytes on pl
     return new Response(Buffer.alloc(n, Number(url.searchParams.get('frame'))),
       { headers: { 'content-length': String(n) } });
   };
-  h.range = (url, options) => {
-    assert.equal(options.headers.Range, 'bytes=0-0');
-    return new Response(Buffer.alloc(1), { status: 206, headers: {
-      'content-length': '1', 'x-openfilm-media-id': track.identity,
-      'content-range': 'bytes 0-0/' + (order.length * size(url.pathname)),
-    } });
-  };
+  h.head = url => new Response(null, { headers: {
+    'content-length': String(order.length * size(url.pathname)), 'x-openfilm-media-id': track.identity,
+  } });
   let serial = 0;
   async function load(index, expected, playback = false) {
     h.decoding = Promise.withResolvers();
@@ -1185,13 +1242,6 @@ test('the 4 MiB camera window evicts by last use and never skips a fresh server 
   }));
   h.packets = url => new Response(Buffer.alloc(size, Number(url.searchParams.get('frame'))),
     { headers: { 'content-length': String(size) } });
-  h.range = (url, options) => {
-    assert.equal(options.headers.Range, 'bytes=0-0');
-    return new Response(Buffer.alloc(1), { status: 206, headers: {
-      'content-length': '1', 'x-openfilm-media-id': track.identity,
-      'content-range': 'bytes 0-0/' + h.table.bytes,
-    } });
-  };
   const routes = [];
   let serial = 0;
   for (const index of [0, 1, 2, 3, 0, 4, 0, 1]) {
@@ -1225,11 +1275,14 @@ for (const scenario of ['jump', 'continuous', 'incomplete']) {
       return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
     };
     h.range = (url, options) => {
-      // Without dependency priority the first packet is evicted.
-      assert.equal(options.headers.Range, 'bytes=0-' + (size - 1));
-      return new Response(Buffer.alloc(size, revision), { status: 206, headers: {
+      // Without dependency priority the first packet is evicted. On
+      // jumps, retain that prefix and read just the contiguous tail.
+      const i = scenario === 'jump' ? 3 : 0;
+      const span = i * size + '-' + ((i + 1) * size - 1);
+      assert.equal(options.headers.Range, 'bytes=' + span);
+      return new Response(Buffer.alloc(size, i + revision), { status: 206, headers: {
         'content-length': String(size), 'x-openfilm-media-id': h.table.identity,
-        'content-range': 'bytes 0-' + (size - 1) + '/' + h.table.bytes,
+        'content-range': 'bytes ' + span + '/' + h.table.bytes,
       } });
     };
     let serial = 0;
@@ -1247,8 +1300,7 @@ for (const scenario of ['jump', 'continuous', 'incomplete']) {
     await load(3);
     await load(4);
     const back = await load(3);
-    if (scenario === 'jump') assert.equal(back.searchParams.get('skip'), '3');
-    else assert.equal(back.pathname, track.of);
+    assert.equal(back.pathname, track.of);
     revision = 20;
     h.table.identity = 'b'.repeat(64);
     const changed = await load(3);
@@ -1458,6 +1510,46 @@ async function afterBurst(h, cancelled, index) {
   return { wire: Buffer.concat(h.writes), pending };
 }
 
+test('single, paired and triple returns keep verified dependency masks after a burst', async t => {
+  const h = streaming(t);
+  const { pending } = await afterBurst(h, false, 5);
+  h.answer(reply(2, [5000]));
+  await pending;
+  for (const [serial, ids] of [[3, [4, 3]], [4, [2, 3, 4]], [5, [3]]]) {
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const request = h.request(cameras(ids[0], ids.slice(1)), serial + 20, scene);
+    await h.decoding.promise;
+    const wire = Buffer.concat(h.writes);
+    assert.equal(wire.readUInt32LE(8), 0x50000003);
+    const at = 12 + 3 * 64 * 4;
+    const n = ids.length;
+    assert.equal(wire.readUInt32LE(at), 0xc0000000 + n);
+    const data = at + 12 + 8 * n;
+    assert.equal(wire.readUInt32LE(data - 4), n + 1);
+    const masks = data + 32 + 2 * (n + 1);
+    assert.deepEqual([...wire.subarray(masks, masks + n + 1)],
+      [(1 << n) - 1, ...[...ids].sort((a, b) => a - b).map(i => 1 << ids.indexOf(i))]);
+    h.answer(reply(serial, ids.map(i => h.table.packets[i].pts)));
+    await request;
+  }
+});
+
+test('a preempted burst can release through independent checked ranges on packed saturation', async t => {
+  const h = sparseMovie(t, 12);
+  h.table.packets[12].seek = [0, 8, 12];
+  h.packets = () => new Response(null, { status: 204 });
+  const { wire, pending } = await afterBurst(h, true, 12);
+  assert.equal(wire.readUInt32LE(8), 0x50000003);
+  assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 3);
+  const start = h.table.packets[12].offset;
+  assert.deepEqual(h.ranges.slice(-6), Array.from({ length: 3 }, () => [[88, 94], [start, start + 6]]).flat());
+  const sample = 12 + 3 * 64 * 4 + 20 + 32 + 9 + config.length + 12;
+  assert.deepEqual([0, 19, 38].map(i => wire[sample + i]), [0, 8, 12]);
+  h.answer(reply(2, [12000]));
+  await pending;
+});
+
 for (const cancelled of [false, true]) {
   const state = cancelled ? 'cancelled' : 'complete';
   test('a sparse release keeps indexed ordinals with packed bytes after a ' + state + ' burst', async t => {
@@ -1496,7 +1588,7 @@ for (const cancelled of [false, true]) {
     await pending;
   });
 
-  test('one oversized span selects packed seeks for every lane after a ' + state + ' burst', async t => {
+  test('one oversized span retains the ordinary wire but only that lane needs packing after a ' + state + ' burst', async t => {
     const h = streaming(t);
     const wide = structuredClone(h.table);
     const gap = 13 * 1024 ** 2;
@@ -1511,13 +1603,15 @@ for (const cancelled of [false, true]) {
       return r;
     };
     h.packets = url => {
+      assert.equal(url.searchParams.get('of'), '/p/test/1.mov');
       assert.equal(url.searchParams.get('frame'), '12');
       assert.equal(url.searchParams.get('skip'), '1');
       return new Response(Buffer.alloc(7, 12), { headers: { 'content-length': '7' } });
     };
     const { wire, pending } = await afterBurst(h, cancelled, 12);
     assert.equal(wire.readUInt32LE(8), 0x40000003);
-    assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 3);
+    assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 1);
+    assert.deepEqual(h.ranges.slice(-2), [[124, 130], [124, 130]]);
     h.answer(reply(2, [12000]));
     await pending;
     assert.equal(h.sends.at(-1).pts, 12000);

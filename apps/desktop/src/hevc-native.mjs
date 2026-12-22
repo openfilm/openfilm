@@ -75,13 +75,14 @@ function header(id, n) {
 // sockets and keep compressed response chunks as Buffers all the way to
 // writev. http.get never follows a redirect or decodes a response body.
 const agent = new Agent({ keepAlive: true, maxFreeSockets: 6, timeout: 4000 });
-async function body(url, signal, limit, exact, retry = false, range) {
-  const parts = await new Promise((resolve, reject) => {
+async function body(url, signal, limit, exact, allowEmpty = false, range) {
+  return new Promise((resolve, reject) => {
     const headers = { "Cache-Control": "no-store", "Accept-Encoding": "identity" };
-    if (range) headers.Range = "bytes=" + range.span;
-    get(url, { signal, headers, agent }, (r) => {
+    const head = range && !range.span;
+    if (range?.span) headers.Range = "bytes=" + range.span;
+    get(url, { signal, headers, agent, method: head ? "HEAD" : "GET" }, (r) => {
       r.once("error", reject);
-      if (r.statusCode === 204 && retry) {
+      if (r.statusCode === 204 && allowEmpty) {
         r.resume();
         return resolve(null);
       }
@@ -90,6 +91,14 @@ async function body(url, signal, limit, exact, retry = false, range) {
       function invalid() {
         reject(Error("Unverified HEVC response"));
         r.destroy();
+      }
+      if (head) {
+        if (r.statusCode !== 200 || r.headers["x-openfilm-media-id"] !== range.identity ||
+            (length !== undefined && size !== range.bytes)) return invalid();
+        r.once("data", invalid);
+        r.once("end", () => r.complete ? resolve([]) : invalid());
+        r.resume();
+        return;
       }
       if (
         r.statusCode !== (range ? 206 : 200) ||
@@ -111,10 +120,19 @@ async function body(url, signal, limit, exact, retry = false, range) {
       });
     }).once("error", reject);
   });
-  if (parts) return parts;
-  await new Promise(r => setTimeout(r, 8));
+}
+
+// The packed reader has six slots. A cancelled group can still occupy
+// them while its file handles close. Only a 204 allows a second attempt.
+// Prefer the independently revision-checked original if this one plan
+// fits. Malformed bodies and transport errors always fail closed.
+async function packedRead(route, signal, length, canRange) {
+  const parts = await body(route, signal, length, length, true);
+  if (parts) return compressed(parts);
   signal.throwIfAborted();
-  return body(url, signal, limit, exact);
+  if (canRange) return null;
+  await delay(8, undefined, { signal });
+  return compressed(await body(route, signal, length, length));
 }
 
 // Samples are monotonic within a response. Skip interleaved audio without
@@ -221,15 +239,21 @@ function missing(samples, hits) {
     end = p.offset + p.size;
   }
   // An empty tail or full hit still requires a fresh media revision check.
-  return { lo: lo ?? 0, end: end ?? 1, gap, left, right };
+  return { lo: lo ?? 0, end: end ?? 0, gap, left, right };
 }
 
 async function originalRange(of, base, table, signal, lo, end) {
   const { bytes, identity } = table;
-  check(Number.isSafeInteger(lo) && Number.isSafeInteger(end) && lo >= 0 &&
-    end > lo && end <= bytes && end - lo <= MAX);
   const url = new URL(of, base);
   check(url.origin === base.origin && url.pathname === of && !url.search && !url.hash);
+  // On a full hit the folder server can verify the same media identity
+  // (including file size) from stat without opening six one-byte streams.
+  if (lo === 0 && end === 0) {
+    await body(url, signal, 0, 0, false, { bytes, identity });
+    return;
+  }
+  check(Number.isSafeInteger(lo) && Number.isSafeInteger(end) && lo >= 0 &&
+    end > lo && end <= bytes && end - lo <= MAX);
   return compressed(await body(url, signal, end - lo, end - lo, false, {
     span: lo + "-" + (end - 1), bytes, identity,
   }));
@@ -262,8 +286,8 @@ async function indexedRead(info, base, table, signal, samples, hits, seekCount) 
     if (span - length >= threshold) {
       const route = packetRoute(base, info);
       if (skip) route.searchParams.set("skip", String(skip));
-      const append = compressed(await body(route, signal, length, length, true));
-      return (buffers, offset, size) => append(buffers, positions.get(offset), size);
+      const append = await packedRead(route, signal, length, true);
+      if (append) return (buffers, offset, size) => append(buffers, positions.get(offset), size);
     }
   }
   if (seekCount && gap >= threshold && gap * 3 >= span) {
@@ -403,7 +427,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     }
     const sorted = [...ids.keys()].sort((a, b) => a - b);
     if (/^[0-9a-f]{64}$/.test(identity)) {
-      if (forward && pictures.length > 1) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
+      if (forward && pictures.length > 3) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
       sparse = Buffer.alloc(32 + 3 * sorted.length);
       sparse.write(identity, 0, 32, "hex");
       // A bit per output records the complete dependency union in decode
@@ -530,8 +554,8 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
   check(length <= MAX);
   const route = packetRoute(base, info);
   // Keep the host's packed endpoint for cold and sparse seeks, including
-  // its validation of paired plans. On a hit use a single verified original
-  // range only when that transfers less than the packed response.
+  // its validation of paired plans. A contiguous uncached suffix can
+  // bypass that queue without transferring any additional bytes.
   const hits = samples.map(p => table.window.get(p));
   let skip = 0;
   if (through !== index) route.searchParams.set("through", String(through));
@@ -542,25 +566,25 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
     }
     if (skip) route.searchParams.set("skip", String(skip));
   }
-  // A preempted WebCodecs request can briefly occupy the last bounded
-  // server slot. Retry busy/empty replies once, never unverified bytes.
-  let append, lo;
-  if (hits.some(Boolean) && Number.isSafeInteger(table.bytes) && table.bytes > 0 &&
+  let append, span;
+  if (Number.isSafeInteger(table.bytes) && table.bytes > 0 &&
       samples.every((p, i) => Number.isSafeInteger(p.offset) && p.offset >= 0 &&
         p.offset + p.size <= table.bytes && (!i || p.offset >= samples[i-1].offset + samples[i-1].size))) {
-    const span = missing(samples, hits);
-    if (span.end - span.lo < length) {
-      lo = span.lo;
-      append = await originalRange(of, base, table, signal, lo, span.end);
-    }
+    span = missing(samples, hits);
   }
-  append ??= compressed(await body(route, signal, length, length, true));
+  const width = span ? span.end - span.lo : Infinity;
+  const bounded = through === index && span &&
+    samples.at(-1).offset + samples.at(-1).size - samples[0].offset <= MAX;
+  const direct = hits.some(Boolean) && (width < length || (bounded && width === length));
+  if (!direct) append = await packedRead(route, signal, length, bounded);
+  const useRange = !append;
+  if (useRange) append = await originalRange(of, base, table, signal, span.lo, span.end);
   signal.throwIfAborted();
   const buffers = [setup, config];
   const jump = Math.abs(table.packets[index].pts - table.lastPts) > CONTINUOUS_US;
   let pos = 0;
   for (const [j, p] of samples.entries()) {
-    emitSample(table, buffers, p, hits[j], append, lo === undefined ? pos : p.offset - lo, jump);
+    emitSample(table, buffers, p, hits[j], append, useRange ? p.offset - span.lo : pos, jump);
     if (j >= skip) pos += p.size;
   }
   table.lastPts = table.packets[index].pts;
@@ -808,20 +832,27 @@ export function createNativePreview({ sharedTexture }) {
     const previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
     cursor = null;
     check(validScene(tracks, scene, stream));
-    // A release can request a single picture still queued behind the
-    // preceding burst. Use the same full dependency wire so the decoder
-    // can continue, or independently seek on any discontinuity.
+    // A release or short reversal can use a subset of an earlier burst.
+    // Keep sending the full dependency graph for the same revisions
+    // across consecutive short requests, even during a direction change.
     // The indexed wire needs a bounded contiguous range on every lane.
     // A sparse dependency chain can fit the packed endpoint even when
     // unrelated samples in the gaps push the original range over MAX.
     const follow = scene && !stream && burst?.length === tracks.length &&
       tracks.every((t, i) => {
-        if (t.refs?.length || t.identity !== burst[i]) return false;
+        if (t.identity !== burst[i] || t.refs?.length > 2) return false;
         const table = tables.get(t.of);
         if (table?.identity !== t.identity) return false;
         const target = table.packets[t.index];
         const first = table.packets[target?.seek?.[0]];
-        return first && target.offset + target.size - first.offset <= MAX;
+        if (!first) return false;
+        let end = target.offset + target.size;
+        for (const ref of t.refs ?? []) {
+          const p = table.packets[ref];
+          if (!p?.seek || p.seek[0] !== target.seek[0] || ref > t.index + 12) return false;
+          end = Math.max(end, p.offset + p.size);
+        }
+        return end - first.offset <= MAX;
       });
     burst = null;
     const drag = follow || (scene && !stream && tracks[0].refs?.length > 2);
@@ -899,7 +930,7 @@ export function createNativePreview({ sharedTexture }) {
       // can cancel before OK and submit the release in the same turn. Rust
       // decides which completed samples survived, with a full seek as fallback.
       controller.signal.throwIfAborted();
-      if (drag && !follow && data.every(lane => lane.indexed))
+      if (drag && data.every(lane => lane.indexed))
         burst = tracks.map(t => t.identity);
       let result = await engine.decode(data, scene, stream, controller.signal, pictures, onPart);
       if (result.busy || result.retryDecode) {

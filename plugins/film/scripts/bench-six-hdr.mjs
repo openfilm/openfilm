@@ -7,7 +7,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native redirect
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native release
-// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native revisit dragReverse
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native revisit dragReverse dragHandoff
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
@@ -440,7 +440,8 @@ async function exercise({ kind, tracks, duration, desktop }) {
   const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const surface = (c) => editor.previewSurface?.(c) ?? c.el;
   const longDrag = kind === "drag60Long" || kind === "dragVarLong";
-  const reverse = kind === "dragReverse";
+  const handoff = kind === "dragHandoff";
+  const reverse = kind === "dragReverse" || handoff;
   const dragging =
     reverse ||
     longDrag ||
@@ -853,8 +854,16 @@ async function exercise({ kind, tracks, duration, desktop }) {
   if (reverse) {
     const cueStart = now();
     const t = duration * 0.98;
+    // Use an ordinary still seek to establish six independent HLG
+    // surfaces. Never disable the GPU or warm up the following gesture.
+    if (handoff) {
+      while (!clips.every((c) => c.el.hasAttribute("data-film-hlg"))) {
+        if (now() - cueStart > 2000) throw Error("Source indexes not ready");
+        await next();
+      }
+    }
     if (
-      !(await watch(t, null, { scrub: true, moving: true })) ||
+      !(await watch(t, null, { scrub: true, moving: !handoff })) ||
       !(await watch(t))
     )
       throw Error("Reverse cue failed");
@@ -865,12 +874,20 @@ async function exercise({ kind, tracks, duration, desktop }) {
     const composed = videos[0].hasAttribute("data-film-composite");
     if (
       !initialSample.exact ||
+      (handoff && (composed || videos.some((v, i) => clips[i].el === v))) ||
       (composed
         ? !videos.every((v) => v === videos[0])
         : videos.some((v) => v.hasAttribute("data-film-composite")) ||
           new Set(videos).size !== clips.length)
     )
-      throw Error("Inexact or mixed reverse cue");
+      throw Error(
+        "Inexact or mixed reverse cue " +
+          JSON.stringify({
+            initialSample,
+            individual: videos.filter((v, i) => v !== clips[i].el).length,
+            composed,
+          })
+      );
     cue = { ms: +(now() - cueStart).toFixed(2), composed };
   }
   // One picture means all six sources advanced to the requested, verified
@@ -1032,6 +1049,15 @@ async function exercise({ kind, tracks, duration, desktop }) {
     stopObserving();
     const sample = await settle(target);
     const releaseMs = now() - releasedAt;
+    if (handoff) {
+      const shared = surface(clips[0]);
+      if (
+        !sample.exact ||
+        !shared.hasAttribute("data-film-composite") ||
+        clips.some((c) => surface(c) !== shared)
+      )
+        throw Error("Six-camera handoff did not reach the exact composite");
+    }
     const presentedFrames =
       lastPresented == null ? 0 : presentedIntervals.length + 1;
     const fps = (n) => +((1000 * n) / dragMs).toFixed(2);

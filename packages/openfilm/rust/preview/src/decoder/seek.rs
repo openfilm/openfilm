@@ -21,6 +21,10 @@ struct Anchor {
 #[derive(Default)]
 pub(super) struct Cursor {
     active: Option<Sparse>,
+    // Exact AUs produced by the live transform. Keep these in decode
+    // identity space so a single-slot release cannot lose the other
+    // slots' provenance. Samples from an older flush are never included.
+    live: [Option<(u16, i64)>; MAX_OUTPUTS],
     shown: i64,
     held: Option<Exact>,
     anchors: Vec<Anchor>,
@@ -57,15 +61,10 @@ impl Exact {
 
     #[cfg(test)]
     fn matches(&self, prior: Option<&Self>, masks: &[u8]) -> [Option<usize>; MAX_OUTPUTS] {
-        self.locate(prior, &[], masks)
+        self.limit(self.locate(prior, &[]), masks)
     }
 
-    fn locate(
-        &self,
-        prior: Option<&Self>,
-        anchors: &[Anchor],
-        masks: &[u8],
-    ) -> [Option<usize>; MAX_OUTPUTS] {
+    fn locate(&self, prior: Option<&Self>, anchors: &[Anchor]) -> [Option<usize>; MAX_OUTPUTS] {
         let mut hits = [None; MAX_OUTPUTS];
         let old = prior.filter(|p| p.source == self.source);
         for (slot, unit) in self.units.iter().enumerate() {
@@ -78,6 +77,14 @@ impl Exact {
                         .map(|i| MAX_OUTPUTS + i)
                 });
         }
+        hits
+    }
+
+    fn limit(
+        &self,
+        mut hits: [Option<usize>; MAX_OUTPUTS],
+        masks: &[u8],
+    ) -> [Option<usize>; MAX_OUTPUTS] {
         // A full hit does not touch the MFT. During a partial seek the
         // transform needs surfaces for both reference pictures and reorder
         // output. Keeping a nearly complete prior burst across a flush can
@@ -123,7 +130,7 @@ impl Exact {
     fn capacity(&self, hits: usize) -> usize {
         let spare = MAX_OUTPUTS - self.units.len();
         if hits == self.units.len() {
-            spare.min(PIN_LIMIT)
+            spare
         } else {
             spare.min(PIN_LIMIT.saturating_sub(hits))
         }
@@ -152,6 +159,26 @@ impl Exact {
         let Some(old) = prior.held.take().filter(|p| p.source == self.source) else {
             return anchors;
         };
+        // A release or short return can consume just one picture of
+        // an eight-slot burst. No MFT input, flush or drain is needed:
+        // transfer ownership of the other samples instead of dropping
+        // them. Before any future decode the partial-hit limit applies.
+        if hits == self.units.len() {
+            for (&key, slot) in old.units.iter().zip(previous) {
+                if anchors.len() == limit {
+                    break;
+                }
+                if let Some(sample) = slot.take() {
+                    anchors.push(Anchor {
+                        source: self.source,
+                        key,
+                        age: 1,
+                        sample,
+                    });
+                }
+            }
+            return anchors;
+        }
         // Keep one older turning point and the most recent exact target.
         // If the target was consumed, use the far edge of the last burst.
         if let Some(i) = std::iter::once(0)
@@ -218,7 +245,22 @@ impl Cursor {
         self.anchors.retain(|a| a.age > 0);
         self.held = None;
         self.active = None;
+        self.live = Default::default();
         self.shown = 0;
+    }
+
+    // A reverse burst can consist entirely of the preceding outputs
+    // and pictures already waiting in the transform's reorder queue.
+    // In that case retaining more than two outputs cannot crowd out a
+    // new input: we only pull or drain, without submitting any AU.
+    fn can_drain(&self, next: &Sparse, exact: &Exact, hits: &[Option<usize>; MAX_OUTPUTS]) -> bool {
+        self.active.is_some()
+            && exact.units.iter().zip(hits).all(|(&unit, hit)| match hit {
+                Some(_) => self.live.contains(&Some(unit)),
+                None => unit.1 > self.shown,
+            })
+            && !next.ids.is_empty()
+            && self.overlap(next, &[]) == next.ids.len()
     }
 
     // The desktop sends the complete transitive dependency union on every
@@ -274,7 +316,7 @@ impl Decoder {
                     .iter()
                     .any(|a| a.age > 0 && a.source == key.source && key.units.contains(&a.key));
         }
-        key.locate(self.sparse.held.as_ref(), &self.sparse.anchors, &next.masks)
+        key.locate(self.sparse.held.as_ref(), &self.sparse.anchors)
             .iter()
             .any(Option::is_some)
     }
@@ -305,7 +347,10 @@ impl Decoder {
         let ticks = requested_times(&list, &wanted)?;
         let ticks = &ticks[..wanted.len()];
         let exact = Exact::new(&next, &packets, &wanted)?;
-        let hits = exact.locate(prior.held.as_ref(), &prior.anchors, &next.masks);
+        let mut hits = exact.locate(prior.held.as_ref(), &prior.anchors);
+        if !prior.can_drain(&next, &exact, &hits) {
+            hits = exact.limit(hits, &next.masks);
+        }
         let mut previous = std::mem::take(&mut self.held);
         let mut missing = Vec::with_capacity(wanted.len());
         let mut needed = 0u8;
@@ -336,6 +381,7 @@ impl Decoder {
             self.sparse.held = Some(exact);
             self.sparse.active = prior.active;
             self.sparse.shown = prior.shown;
+            self.sparse.live = prior.live;
             return Ok(());
         }
         self.cancel.check()?;
@@ -343,6 +389,12 @@ impl Decoder {
             prune(&mut next, &mut packets, needed);
         }
         let skip = prior.overlap(&next, &missing);
+        // Keep the pin budget local to the actual feed boundary too.
+        // No future change to the planner may flush or submit compressed
+        // data with a larger set of carried samples still leased.
+        if wanted.len() - missing.len() > PIN_LIMIT && skip != packets.len() {
+            return Err(E_UNEXPECTED.into());
+        }
         #[cfg(test)]
         {
             self.sparse.reused = skip;
@@ -412,15 +464,20 @@ impl Decoder {
                     }
                     self.emit(i, sample, send)?;
                     if self.held[..ticks.len()].iter().all(Option::is_some) {
-                        self.sparse.held = Some(exact);
                         #[cfg(test)]
                         {
                             self.sparse.submitted = consumed - skip;
                         }
                         if !draining && active.ids.len() <= 120 && watermark == last * 10 {
                             self.sparse.active = Some(active);
+                            for (i, &unit) in exact.units.iter().enumerate() {
+                                if hits[i].is_none() {
+                                    self.sparse.live[i] = Some(unit);
+                                }
+                            }
                             self.sparse.shown = last;
                         }
+                        self.sparse.held = Some(exact);
                         return Ok(());
                     }
                 } else if spare > 0
@@ -495,11 +552,45 @@ mod tests {
             };
             for hits in 0..=n {
                 assert!(key.capacity(hits) + n <= MAX_OUTPUTS);
+                if hits == n {
+                    assert_eq!(key.capacity(hits), MAX_OUTPUTS - n);
+                }
                 if hits < n && hits <= PIN_LIMIT {
                     assert!(key.capacity(hits) + hits <= PIN_LIMIT);
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_verified_reorder_output_may_extend_a_large_hold() {
+        let mut prior = Cursor {
+            active: Some(run(0, &[1, 2, 3, 4, 5, 6])),
+            shown: 4,
+            ..Default::default()
+        };
+        let next = run(0, &[1, 2, 3, 4, 5, 6]);
+        let exact = Exact {
+            source: next.source,
+            units: vec![(6, 6), (1, 4), (4, 3), (2, 2), (3, 1)],
+        };
+        let hits = [None, Some(0), Some(8), Some(9), Some(10), None, None, None];
+        let can_drain = |c: &Cursor, n: &Sparse| c.can_drain(n, &exact, &hits);
+        // Same ordinal and PTS in a hold from an older flush are not
+        // enough. All four hits must belong to the current run.
+        assert!(!can_drain(&prior, &next));
+        for (slot, &unit) in exact.units[1..].iter().enumerate() {
+            prior.live[slot] = Some(unit);
+        }
+        assert!(can_drain(&prior, &next));
+        assert!(!can_drain(&prior, &run(0, &[1, 2, 3, 4, 5, 6, 7])));
+        let mut edited = run(0, &[1, 2, 3, 4, 5, 6]);
+        edited.source[0] ^= 1;
+        assert!(!can_drain(&prior, &edited));
+        prior.shown = 6;
+        assert!(!can_drain(&prior, &next));
+        prior.interrupted();
+        assert!(!can_drain(&prior, &next));
     }
 
     #[test]

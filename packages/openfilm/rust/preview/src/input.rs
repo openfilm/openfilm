@@ -160,7 +160,11 @@ impl Job {
             masked = tag & 0x4000_0000 != 0;
             require(!masked || indexed)?;
             let n = (tag & 0x3fff_ffff) as usize;
-            require((indexed && n == 1) || (4..=BURST).contains(&n))?;
+            // A short seek can follow a longer indexed group without
+            // dropping the decoder cursor. Only the complete dependency
+            // format is valid for those two or three output slots.
+            let short = mode == 0x50000000 && masked && (2..=3).contains(&n);
+            require(short || (indexed && n == 1) || (4..=BURST).contains(&n))?;
             for _ in 0..n {
                 let mut b = [0; 8];
                 r.read_exact(&mut b)?;
@@ -387,6 +391,20 @@ mod tests {
         let mut b = masked(tags);
         let sparse = parse(&b).unwrap().sparse.unwrap();
         assert_eq!(sparse.masks, tags);
+        for (n, masks) in [(2, [3, 2, 0, 0]), (3, [7, 6, 4, 0])] {
+            let mut short = masked(masks);
+            short[0] = n;
+            short.drain(4 + n as usize * 8..4 + 4 * 8);
+            let job = parse(&short).unwrap();
+            assert_eq!(job.wanted.len(), n as usize);
+            assert_eq!(job.sparse.unwrap().masks, masks);
+            assert!(Job::read(&mut &short[..], 0x7000_0000).is_err());
+            for end in 0..short.len() {
+                assert!(parse(&short[..end]).is_err());
+            }
+            short[3] = 0x80;
+            assert!(parse(&short).is_err());
+        }
         for end in 0..b.len() {
             assert!(parse(&b[..end]).is_err());
         }

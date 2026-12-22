@@ -672,6 +672,99 @@ fn planar_ping_pong_p010() -> std::result::Result<(), Box<dyn std::error::Error>
 
 #[test]
 #[ignore = "requires two-picture HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn reverse_across_cra_after_single_slot_release_p010()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let mut decoder = Decoder::new(&gpu.device, 3840, 2160)?;
+    decoder.enable_residency();
+    let mut surface = None;
+    const SIZE: usize = 3840 * 2160 * 3;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                "trim=start_frame=28",
+                "-frames:v",
+                "13",
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        assert_eq!(reference.len(), 13 * SIZE);
+        // The first open GOP straddles CRA 29. AUs 33 and 37 (display
+        // frames 36 and 40) have already been submitted for reordering.
+        let forward = [28, 29, 30, 31, 32, 33, 34, 35];
+        let ids = [
+            0, 1, 5, 9, 13, 17, 21, 25, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+        ];
+        let masks = [
+            15, 15, 15, 15, 15, 15, 15, 15, 254, 14, 2, 8, 224, 224, 32, 128, 0,
+        ];
+        let reverse = [40, 36, 35, 34, 33, 32, 31, 30];
+        let reverse_ids = [0, 1, 5, 9, 13, 17, 21, 25, 29, 30, 32, 33, 34, 35, 36, 37];
+        let reverse_masks = [
+            192, 192, 192, 192, 192, 192, 192, 192, 255, 192, 64, 31, 28, 16, 4, 1,
+        ];
+        let release = (&[32][..], &[29][..], &[1][..]);
+        let back = (&reverse[..], &reverse_ids[..], &reverse_masks[..]);
+        for ((frames, packets, bits), hits, feeds) in [
+            ((&forward[..], &ids[..], &masks[..]), 0, 17),
+            (release, 1, 0),
+            (back, 6, 0),
+            (release, 1, 0),
+            (back, 8, 0),
+            // Short returns use the same indexed wire. Exercise both
+            // sizes and retain the original 32-frame release across them.
+            ((&[40, 36][..], &[29, 33, 37][..], &[3, 3, 1][..]), 2, 0),
+            ((&[36, 34, 32][..], &[29, 33, 34][..], &[7, 3, 2][..]), 3, 0),
+            (release, 1, 0),
+            // New input after a seven-sample hold must obey the
+            // ordinary flush bound again.
+            ((&[28][..], &ids[..8], &[1; 8][..]), 0, 8),
+        ] {
+            let job = source.indexed(camera, frames, packets, bits);
+            let mut seen = vec![false; frames.len()];
+            let token = Cancel::default();
+            decoder.run(job, token.clone(), |i, (texture, slice)| {
+                assert!(!seen[i]);
+                seen[i] = true;
+                gpu.copy(&texture, slice, &mut surface)?;
+                let at = (frames[i] - 28) as usize * SIZE;
+                assert!(
+                    surface.as_ref().unwrap().readback(&gpu)? == reference[at..at + SIZE],
+                    "camera {camera}, display frame {}",
+                    frames[i]
+                );
+                Ok(())
+            })?;
+            token.close()?;
+            assert!(seen.into_iter().all(|s| s));
+            assert_eq!(
+                (decoder.sparse.hits, decoder.sparse.submitted),
+                (hits, feeds),
+                "camera {camera}, frames {frames:?}"
+            );
+            if frames == [32] {
+                assert_eq!(decoder.sparse.anchors.len(), 7);
+            } else if feeds > 0 {
+                assert!(decoder.sparse.anchors.len() <= PIN_LIMIT);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires two-picture HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
 fn sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
     let gpu = Gpu::new()?;

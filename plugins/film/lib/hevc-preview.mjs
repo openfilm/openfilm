@@ -18,7 +18,7 @@ import { followVideo } from "./video-effects.mjs";
 export { commonSamples };
 
 const lanes = new WeakMap();
-let eligible = 0;
+let candidates = 0;
 const live = new Set();
 const busy = new Set();
 export const seekingNative = () => busy.size > 0;
@@ -122,6 +122,7 @@ export function references(index, i) {
 
 export function indexPreview(c, signal) {
   if (
+    signal.aborted ||
     typeof VideoDecoder !== "function" ||
     typeof MediaStreamTrackGenerator !== "function" ||
     typeof VideoFrame !== "function" ||
@@ -155,9 +156,20 @@ export function indexPreview(c, signal) {
   path.searchParams.set("of", url.pathname);
   const lane = { c, src, signal, path };
   lanes.set(c, lane);
+  // Probe only the device while indexing the third UHD HLG source.
+  // The host allocates no shared slots and reads no packets here. Every
+  // track still needs its verified index and live identity before decode.
+  const candidate =
+    (c.el.videoWidth === 3840 && c.el.videoHeight === 2160) ||
+    (c.el.videoWidth === 2160 && c.el.videoHeight === 3840);
+  if (candidate) {
+    candidates++;
+    if (candidates >= 3 && !document.hidden) textures.connect();
+  }
   signal.addEventListener(
     "abort",
     () => {
+      if (candidate) candidates--;
       release(lane);
       c.el.removeAttribute("data-film-hlg");
       lanes.delete(c);
@@ -182,13 +194,6 @@ export function indexPreview(c, signal) {
       }
       c.el.setAttribute("data-film-hlg", "");
       lane.index = index;
-      // Start the Windows device and transforms when an eligible group
-      // becomes visible. No packets are read and no shared slots allocated
-      // by this probe. The host expires the idle worker after 1.8 seconds.
-      if (index.width === 3840 && index.height === 2160 && index.selective) {
-        if (++eligible === 3 && !document.hidden) textures.connect();
-        signal.addEventListener("abort", () => eligible--, { once: true });
-      }
       noteIndex(index.engine);
       return true;
     })
@@ -364,7 +369,7 @@ function disposeTrack(lane) {
   lane.video.remove();
   lane.video = null;
 }
-function openTrack(lane, owner = lane) {
+function openTrack(lane, owner = lane, reserve = true) {
   // Do not write until the stream has a sink. Waiting for play() instead
   // would deadlock because playback needs the first submitted frame.
   if (lane.video) return;
@@ -377,7 +382,8 @@ function openTrack(lane, owner = lane) {
     track.stop();
     throw error;
   }
-  live.add(owner);
+  // A speculative composite joins live only when activate() commits it.
+  if (reserve) live.add(owner);
   lane.video = video;
   lane.track = track;
   video.muted = true;
@@ -959,26 +965,33 @@ async function runBatch(targets, current, nudge, moving, share) {
     if (batch.length >= 3) {
       textures.connect();
       if (moving && !batch.some(([l]) => l.visible)) {
+        // Indexes live as long as their sources. Superseding the first
+        // gesture releases its turn without aborting the indexes.
+        const superseded = Promise.withResolvers();
+        preempt = () => {
+          if (!current() && valid()) superseded.resolve();
+        };
         await Promise.race([
           cancelled,
+          superseded.promise,
           Promise.all([textures.probed(), ...batch.map(([l]) => l.ready)]),
         ]);
+        preempt = null;
         check(valid());
         if (!current()) return null;
       }
     }
     // Isolated random seeks keep six P010 surfaces. Start a composition
     // for a drag or reuse the one already visible for an exact release.
-    // A still-to-still interruption must not churn both decoder pools.
+    // A fresh gesture has no velocity yet. The compositor can still draw
+    // its exact target and defer prediction until the next pointer sample.
     if (
       batch.length >= 3 &&
       batch.length === targets.size &&
       (composition.active ||
         (moving &&
           textures.canCompose() &&
-          !batch.some(([l]) => l.interrupted) &&
-          (!batch.some(([l]) => l.visible) ||
-            pointerClock.current()?.step != null)))
+          !batch.some(([l]) => l.interrupted)))
     ) {
       if (moving)
         preempt = (next, nextMoving, nextNudge) => {

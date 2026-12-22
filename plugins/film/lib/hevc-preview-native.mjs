@@ -16,7 +16,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     planarFailures: 0,
     streamCancelled: 0,
   };
-  let probe;
+  let probe, probeTimer;
   let ready = false,
     started = false,
     pending,
@@ -35,7 +35,9 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     if (m.id === undefined) {
       ready = m.type === "ready";
       enabled = ready && m.gpuEffects === true;
+      clearTimeout(probeTimer);
       probe?.resolve();
+      probe = null;
       return;
     }
     if (!Number.isSafeInteger(m.id) || m.id <= 100000) return;
@@ -80,9 +82,16 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
       return;
     started = true;
     probe = Promise.withResolvers();
-    setTimeout(probe.resolve, 36);
     window.addEventListener("message", receive);
     send({ type: "gpu-probe" });
+  }
+  // Device creation can overlap source indexing. Budget at most one
+  // 36 ms wait for the document, starting with the first draw that needs
+  // it. A late reply can still enable composition for the next gesture.
+  function probed() {
+    if (!probe) return;
+    probeTimer ??= setTimeout(probe.resolve, 36);
+    return probe.promise;
   }
   function decode(batch, nudge, signal) {
     if (!ready || pending || signal.aborted || batch.length < 3) return false;
@@ -305,7 +314,7 @@ export function textureReceiver({ packetFor, validPicture, captureReference }) {
     decode,
     stats,
     compose,
-    probed: () => probe?.promise,
+    probed,
     canCompose: () => enabled && ready && !pending,
     available: () => ready && !pending,
   };

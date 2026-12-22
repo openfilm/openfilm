@@ -311,3 +311,31 @@ test("a variable reversal cannot pull a deep prior GOP into a shallow seek", () 
     for (let j = 10; j < 20; j++) index.packets[j].seek = [0, j];
   assert.ok(back().some((t) => t < pts(20)));
 });
+
+test("a queued reversal covers the next input without extending any camera's decode budget", () => {
+  const clips = fixture(),
+    batch = clips.map((lane) => [lane, 0]);
+  const projected = new Set([18, 17, 16, 15, 14, 13, 12, 11, 10].map(pts));
+  const plan = (allow, handoff) =>
+    motionWindow(
+      batch,
+      pts(19),
+      pts(34),
+      packetFor,
+      allow,
+      [],
+      projected,
+      -1 / 30,
+      false,
+      6,
+      handoff
+    );
+  const plain = plan(() => true);
+  const queued = plan(() => true, pts(18));
+  assert.equal(queued[0], pts(18));
+  assert.equal(queued.length, plain.length);
+  assert.ok(queued.includes(pts(13)));
+  assert.deepEqual(plan((ts) => ts !== pts(18), pts(18)), []);
+  clips[5].index.packets[18].seek = [0, 1, 2, 3, 4, 18];
+  assert.ok(!plan(() => true, pts(18)).includes(pts(18)));
+});

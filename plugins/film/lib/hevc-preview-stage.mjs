@@ -43,7 +43,8 @@ export function motionWindow(
   targets,
   step,
   initial = false,
-  lead = 6
+  lead = 6,
+  handoff
 ) {
   if (from == null || goal === from) return fallback;
   // On handoff the player's currentTime is useful for direction only.
@@ -161,6 +162,10 @@ export function motionWindow(
     let priority = 0;
     if (targets?.has(t)) {
       priority = 0.8;
+      // A queued burst is claimed when the current writer acknowledges
+      // presentation, usually one input later. Protect that slot before
+      // ranking pictures for the much longer decoder service interval.
+      if (t === handoff) priority += 4;
       if ((steady || direction < 0) && stride) {
         const error = Math.abs(Math.abs(t - goal) / stride - lead);
         priority += Math.max(0, 2.4 - 1.1 * error);
@@ -442,6 +447,7 @@ export function stagePreview({
     )
       return;
     const targets = priorities(index, packetFor, time, next.pts, goal, live);
+    const handoff = targets?.values().next().value;
     const keep = motionWindow(
       batch,
       next.pts,
@@ -452,7 +458,8 @@ export function stagePreview({
       targets,
       live.step,
       false,
-      lead(s, live)
+      lead(s, live),
+      handoff
     );
     // Leave room for both the current write and the visible frame in
     // the native 18-surface pool. Never evict a texture awaiting release.
@@ -510,16 +517,16 @@ export function stagePreview({
     return queued;
   }
   function reserveRelease(targets, nudge) {
-    const request = candidate?.waiting;
+    const request = candidate?.waiting ?? stage?.next;
     if (
-      !request ||
+      !candidate ||
       !stage ||
       stage.invalid ||
       candidate.invalid ||
       candidate.reserved ||
       candidate.saved ||
       candidate.owner !== stage ||
-      request.controller.signal.aborted ||
+      request?.controller.signal.aborted ||
       targets.size !== stage.members.length ||
       (stage.next && stage.next !== request)
     )
@@ -549,7 +556,16 @@ export function stagePreview({
       cache.delete(goal);
       return;
     }
-    if (!request.pts.includes(goal) || goal === stage.shown) return;
+    // Between a GPU reply and the writer's presentation callback, the
+    // remaining textures have not reached the bank yet. Take ownership
+    // synchronously so the cancelled draw cannot close our exact frame.
+    const ready = candidate.presenting;
+    const slot = ready?.findIndex((f) => f.timestamp === goal) ?? -1;
+    if (slot >= 0) {
+      [candidate.saved] = ready.splice(slot, 1);
+      return;
+    }
+    if (!request?.pts.includes(goal) || goal === stage.shown) return;
     stage.next = request;
     request.release = goal;
     candidate.reserved = request;
@@ -586,6 +602,16 @@ export function stagePreview({
     );
     const goal = goals[0]?.pts;
     if (goals.some((p) => !p?.seek || p.pts !== goal)) return decline();
+    // Parking a source clears the HTML player's clock. Use the common
+    // verified PTS of the visible individual sinks for a first gesture.
+    // Do not decode the identical picture just to change sink types.
+    const held = batch[0][0].shown;
+    const planarStart =
+      !previous &&
+      allow &&
+      Number.isSafeInteger(held) &&
+      batch.every(([l]) => l.parked && l.visible && l.shown === held);
+    if (planarStart && goal === held) return decline();
     if (
       previous &&
       (previous.members.length !== batch.length ||
@@ -725,7 +751,11 @@ export function stagePreview({
       !previous && allow ? batch[0][0].c.el.currentTime : undefined;
     const origin =
       from ??
-      (Number.isFinite(prevTime) ? Math.round((prevTime + nudge) * 1e6) : null);
+      (planarStart
+        ? held
+        : Number.isFinite(prevTime)
+        ? Math.round((prevTime + nudge) * 1e6)
+        : null);
     const keep =
       !queued &&
       fresh &&
@@ -741,7 +771,7 @@ export function stagePreview({
             plan?.keep ?? [],
             targets,
             hint?.step,
-            !previous,
+            !previous && !planarStart,
             lead(s, hint)
           )
         : [];
@@ -888,6 +918,16 @@ export function stagePreview({
         const began = wallNow();
         const i = request.pts.indexOf(goal);
         attempt.waiting = request;
+        // Attach the hidden video while all cameras decode. The cut still
+        // owns its old sinks until the first exact presentation succeeds.
+        // A failed or preempted load must not reserve a source lane.
+        if (!s.video) {
+          openTrack(s, batch[0][0], false);
+          s.video.setAttribute("data-film-composite", "");
+          s.video.style.cssText =
+            "all:initial!important;position:absolute!important;left:0!important;top:0!important;width:3840px!important;height:2160px!important;object-fit:fill!important;pointer-events:none!important;z-index:1!important;visibility:hidden!important";
+          document.body.appendChild(s.video);
+        }
         const ready = i ? request.result : request.ready;
         const checked = queued
           ? Promise.all([
@@ -897,7 +937,10 @@ export function stagePreview({
               }),
             ])
           : ready;
-        await Promise.race([checked, unloaded.promise]);
+        await Promise.race([
+          previous ? checked : Promise.all([checked, s.loaded]),
+          unloaded.promise,
+        ]);
         if (
           attempt.reserved ||
           (queued && s.next !== queued) ||
@@ -966,27 +1009,27 @@ export function stagePreview({
           }
       }
       if (!frames || !valid()) return false;
-      if (!s.video) {
-        openTrack(s, batch[0][0]);
-        s.video.setAttribute("data-film-composite", "");
-        s.video.style.cssText =
-          "all:initial!important;position:absolute!important;left:0!important;top:0!important;width:3840px!important;height:2160px!important;object-fit:fill!important;pointer-events:none!important;z-index:1!important;visibility:hidden!important";
-        document.body.appendChild(s.video);
-        await Promise.race([s.loaded, unloaded.promise]);
-      }
       if (!valid() || !same(scene, scenePlan(batch))) return false;
       const submitted = wallNow();
       if (allow && pointerClock) remember(s, frames[0]);
       const showing = present(s, frames.shift());
+      attempt.presenting = frames;
       try {
         if (allow && !tail && valid())
           queueNext(s, batch, scene, goal, frames, allow, nudge);
       } finally {
         await showing;
+        attempt.presenting = null;
       }
       stats.sceneTargets++;
       if (!allow && queued?.release === goal) stats.sceneReleaseDelivered++;
       stats.scenePresentMs += Math.round(wallNow() - submitted);
+      // Cancelling an accepted write loses the shown timestamp, not the
+      // verified cut. Its new owner still has to validate every original.
+      if (signal.aborted && (attempt.saved || attempt.reserved)) {
+        s.shown = null;
+        return false;
+      }
       if (!valid() || !same(scene, scenePlan(batch))) {
         s.invalid = true;
         return false;
@@ -1014,7 +1057,7 @@ export function stagePreview({
       return true;
     } catch {
       trim(s);
-      discardNext(s);
+      if (!signal.aborted || !attempt.reserved) discardNext(s);
       if (!signal.aborted) stats.sceneErrors++;
       return false;
     } finally {
