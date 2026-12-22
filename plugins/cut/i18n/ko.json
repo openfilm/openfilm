@@ -1626,6 +1626,7 @@
     "pageFailed": "페이지 로드 실패",
     "pageFailedHint": "이 페이지를 그릴 수 없습니다: {why}",
     "menuAddStreams": "나머지 소리 추가 ({n})",
+    "rangeCleared": "타임라인 구간이 해제되었습니다",
     "menuClearRange": "구간 해제",
     "menuCloseGap": "간격 메우기",
     "menuCloseGaps": "이 트랙의 간격 모두 메우기",

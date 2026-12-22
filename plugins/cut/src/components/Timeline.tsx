@@ -5895,10 +5895,11 @@ export const Timeline = React.memo(function Timeline({
                 </div>
               </div>
             </div>
-            {/* pinned to the view's left while the band starts before it */}
-            {fromX + width > 0 ? (
+            {/* Only the spacer shrinks as the band approaches the right edge, keeping Clear in view. */}
+            {fromX + width > 0 && fromX < view.width ? (
               <div className="pointer-events-none absolute z-[36] overflow-hidden" style={{ left: headW, right: 0, top: TOOLBAR_H + RULER_H + (trackInset ? MARKER_ROW_PADDING : 0) + 3, height: 20 }}>
-                <div data-zoom-layer="view" className="absolute inset-0">
+                <div data-zoom-layer="view" className="absolute inset-0 flex items-start px-1">
+                  <div aria-hidden style={{ width: Math.max(0, fromX) }} />
                   <div
                     data-zoom-keep=""
                     draggable={Boolean(rangeRef && range && !rangeDraft)}
@@ -5909,10 +5910,10 @@ export const Timeline = React.memo(function Timeline({
                       e.dataTransfer.setData('text/plain', label);
                       e.dataTransfer.effectAllowed = 'copy';
                     }}
-                    className={`absolute top-0 inline-flex origin-left items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 py-[2px] text-[10.5px] font-medium leading-[15px] text-[var(--on-accent)] tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.25)] ${rangeRef ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''}`}
-                    style={{ left: Math.max(4, fromX + 4), background: 'var(--accent)' }}
+                    className={`inline-flex max-w-full shrink-0 origin-left items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 py-[2px] text-[10.5px] font-medium leading-[15px] text-[var(--on-accent)] tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.25)] ${rangeRef ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''}`}
+                    style={{ background: 'var(--accent)' }}
                   >
-                    <span>{label}</span>
+                    <span className="truncate">{label}</span>
                     {range && !rangeDraft && onExportRange ? (
                       <button type="button" draggable={false} aria-label={t('plugin.cut.timeline.menuExportRange')}
                         title={[t('plugin.cut.timeline.menuExportRange'), keyHint('export')].filter(Boolean).join(' · ')}
@@ -5926,11 +5927,11 @@ export const Timeline = React.memo(function Timeline({
                     {range && !rangeDraft && onRangeChange ? (
                       <button type="button" draggable={false} aria-label={t('plugin.cut.timeline.menuClearRange')}
                         title={`${t('plugin.cut.timeline.menuClearRange')} · Esc`}
-                        className="pointer-events-auto flex h-[15px] w-[15px] cursor-pointer items-center justify-center rounded-sm hover:bg-black/15 focus-visible:outline focus-visible:outline-1"
+                        className="pointer-events-auto flex h-[15px] shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-0.5 hover:bg-black/15 focus-visible:outline focus-visible:outline-1"
                         onPointerDown={(e) => e.stopPropagation()}
                         onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
                         onClick={(e) => { e.stopPropagation(); onRangeChange(null); }}>
-                        <X size={11} />
+                        <X size={11} /> Esc
                       </button>
                     ) : null}
                   </div>

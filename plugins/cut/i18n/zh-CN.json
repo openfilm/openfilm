@@ -1627,6 +1627,7 @@
     "pageFailed": "页面加载失败",
     "pageFailedHint": "此页面无法绘制：{why}",
     "menuAddStreams": "添加其余声音（{n}）",
+    "rangeCleared": "已取消时间轴选区",
     "menuClearRange": "清除区间",
     "menuCloseGap": "合拢间隙",
     "menuCloseGaps": "批量闭合空隙",

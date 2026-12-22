@@ -1626,6 +1626,7 @@
     "pageFailed": "La página falló",
     "pageFailedHint": "Esta página no se puede dibujar: {why}",
     "menuAddStreams": "Añadir sus otros sonidos ({n})",
+    "rangeCleared": "Se ha quitado el rango de la línea de tiempo",
     "menuClearRange": "Quitar rango",
     "menuCloseGap": "Cerrar hueco",
     "menuCloseGaps": "Cerrar todos los huecos de esta pista",

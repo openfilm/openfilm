@@ -1627,6 +1627,7 @@
     "pageFailed": "Page failed",
     "pageFailedHint": "This page can’t be drawn: {why}",
     "menuAddStreams": "Add its other sounds ({n})",
+    "rangeCleared": "Timeline range cleared",
     "menuClearRange": "Clear range",
     "menuCloseGap": "Close gap",
     "menuCloseGaps": "Close all gaps on this track",

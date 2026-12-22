@@ -3379,8 +3379,14 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const markedRange = React.useMemo(() => rangeSelection
     && orderedRange(Math.min(totalMs, rangeSelection.startMs), Math.min(totalMs, rangeSelection.endMs)), [rangeSelection, totalMs]);
   const markTimelineRange = React.useCallback((point: 'in' | 'out', atMs = player.current.time() * 1000) => {
-    setMarkedRange((range) => markRange(range, point, snapToFrame(atMs), totalMs) ?? range);
+    const at = snapToFrame(atMs);
+    setMarkedRange((range) => markRange(range, point, at, totalMs));
   }, [totalMs]);
+  const hadRange = React.useRef(false);
+  React.useEffect(() => {
+    if (hadRange.current && !rangeSelection) toast.show(t('plugin.cut.timeline.rangeCleared'));
+    hadRange.current = Boolean(rangeSelection);
+  }, [rangeSelection, t, toast]);
   const rangeFromClips = React.useCallback(() => {
     if (!selectedBlocks.length) return;
     setMarkedRange(orderedRange(Math.min(...selectedBlocks.map((b) => b.startMs)), Math.max(...selectedBlocks.map((b) => b.endMs))));
@@ -4989,8 +4995,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       case 'mark-in': case 'mark-out':
         if (!(totalMs > 0)) return;
         take();
-        /* an end that would leave no range (I at the film's end) leaves the range as it was */
-        markTimelineRange(cmd === 'mark-in' ? 'in' : 'out', now);
+        if (once) markTimelineRange(cmd === 'mark-in' ? 'in' : 'out', now);
         return;
       case 'clear-range':
         if (!markedRange) return;
