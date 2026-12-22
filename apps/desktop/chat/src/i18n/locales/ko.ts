@@ -81,6 +81,16 @@ export const ko: Words = {
     },
     stillWorking: '아직 작업 중',
     thinking: '생각하는 중',
+    stall: {
+      label: '시간 초과로 중단됨', details: '상세 보기', hideDetails: '상세 접기',
+      stopped: '{agent} {m}분간 응답 없음',
+      stopping: '이번 턴 중지 중…',
+      manual: '{agent} 프로세스 연결 해제됨',
+      stopNow: '즉시 중지',
+      stepK: '단계', stepV: '{agent}가 답변 대기 단계에서 응답하지 않았습니다 ({step}).',
+      waitK: '대기 시간', waitV: '{s}초 동안 진행이 없었습니다 (제한 {m}분).',
+      logK: '로그', logV: '로그: {path}. problems에 기록되어 진단 보고서에 포함됩니다.',
+    },
     working: '작업 중',
   },
   actDone: {

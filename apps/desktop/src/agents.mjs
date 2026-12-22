@@ -1225,9 +1225,9 @@ export function agentPhase(update) {
   return typeof phase === 'string' ? phase : null;
 }
 
-function stallError(label, ms) {
+function stallError(label, ms, info) {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  return Object.assign(new Error(`${label} heard nothing back from its model for ${minutes} minute${minutes === 1 ? '' : 's'}: its connection may be blocked. The turn was stopped; send your message again to retry.`), { code: 'agent-stalled' });
+  return Object.assign(new Error(`${label} heard nothing back from its model for ${minutes} minute${minutes === 1 ? '' : 's'}: its connection may be blocked. The turn was stopped; send your message again to retry.`), { code: 'agent-stalled', ...(info ? { stall: info } : {}) });
 }
 
 /** What an agent sends while it answers or works: a turn with none of these said nothing. */
@@ -1496,6 +1496,7 @@ export class AgentSession {
    *           onUpdate?: (update: any) => void, onPermission?: (params: any) => Promise<string | null>,
    *           onQuestion?: (ask: { message: string, toolCallId: string | null, questions: any[] }) => Promise<Record<string, { label?: string, text?: string }> | null>,
    *           onExit?: (info: { code: number | null, stderr: string }) => void,
+   *           onStall?: (info: { step: string, waitedMs: number, timeoutMs: number, agentLabel: string }) => void,
    *           onSend?: (sent: { prompt: any[], _meta?: any }) => void, stallMs?: number, answerOnly?: boolean, forget?: boolean }} opts
    * `onSend` hears each message as it goes to the agent, whole (the app's words before the first one's, for an agent
    * told them there); `opened`, once started, says what it was started and opened with.
@@ -1640,20 +1641,33 @@ export class AgentSession {
     const stream = acp.ndJsonStream(Writable.toWeb(this.child.stdin), Readable.toWeb(this.child.stdout));
     this.conn = acp.client({ name: 'openfilm-desktop' })
       .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
-        /* a session that may only answer is never given a permission, not even what every agent is let do */
-        const optionId = (this.spec.approve && !this.opts.answerOnly ? allowOption(ctx.params) : null)
-          ?? (this.opts.onPermission ? await this.opts.onPermission(ctx.params) : null);
-        return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
+        this.asking = (this.asking ?? 0) + 1;
+        try {
+          /* a session that may only answer is never given a permission, not even what every agent is let do */
+          const optionId = (this.spec.approve && !this.opts.answerOnly ? allowOption(ctx.params) : null)
+            ?? (this.opts.onPermission ? await this.opts.onPermission(ctx.params) : null);
+          return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
+        } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onRequest(acp.methods.client.elicitation.create, async (ctx) => {
-        const questions = formQuestions(ctx.params);
-        if (!questions || !this.opts.onQuestion) return { action: 'decline' };
-        const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
-        return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
+        this.asking = (this.asking ?? 0) + 1;
+        try {
+          const questions = formQuestions(ctx.params);
+          if (!questions || !this.opts.onQuestion) return { action: 'decline' };
+          const answers = await this.opts.onQuestion({ message: ctx.params.message ?? '', toolCallId: ctx.params.toolCallId ?? null, questions });
+          return answers ? { action: 'accept', content: formContent(questions, answers) } : { action: 'decline' };
+        } finally { this.asking -= 1; this.heard = this.lastVisible = Date.now(); }
       })
       .onNotification(acp.methods.client.session.update, (ctx) => {
         const update = withToolKind(ctx.params.update, this.spec.toolKinds);
-        if (SPOKE.has(update?.sessionUpdate)) this.spoke = true;
+        if (SPOKE.has(update?.sessionUpdate)) { this.spoke = true; this.lastVisible = Date.now(); }
+        /* A render can run quietly for much longer than a model request. Calls may overlap, and a
+           partial update may omit status. Only the last tool's completion starts the wait again. */
+        if (this.activeTools && (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update')) {
+          const { toolCallId, status } = update;
+          if (status === 'completed' || status === 'failed' || status === 'cancelled') this.activeTools.delete(toolCallId);
+          else if (toolCallId && (update.sessionUpdate === 'tool_call' || status === 'in_progress' || status === 'pending')) this.activeTools.add(toolCallId);
+        }
         this.heard = Date.now();
         const phase = agentPhase(update);
         if (phase) this.phase = phase;
@@ -1815,22 +1829,32 @@ export class AgentSession {
     this.lastNotice = null;
     this.step = 'session/prompt';
     this.spoke = false;
-    this.heard = Date.now();
+    this.heard = this.lastVisible = Date.now();
     this.phase = null;
-    /* a model asked and never answering (CodeBuddy, its connection hung): the turn is stopped for the person */
+    /* Pi already manages its model's idle timeout and retries (pi-agent.mjs). */
+    this.activeTools = this.opts.harness ? null : new Set();
     let stalled = false;
+    let stallInfo = null;
     const stallMs = this.opts.stallMs ?? MODEL_STALL_MS;
     let giveUp = () => {};
     const gaveUp = new Promise((_, fail) => { giveUp = fail; });
     gaveUp.catch(() => {});
-    const watch = setInterval(() => {
-      if (stalled || this.phase !== 'model_requesting' || Date.now() - this.heard < stallMs) return;
+    let graceTimer = null;
+    const watch = this.opts.harness ? null : setInterval(() => {
+      if (stalled || this.asking > 0) return;
+      /* Trust an explicit phase. Without one, count only idle time outside tools, ignoring usage heartbeats. */
+      if (this.phase === null ? this.activeTools.size > 0 : this.phase !== 'model_requesting') return;
+      const waitedMs = Date.now() - (this.phase === null ? this.lastVisible : this.heard);
+      if (waitedMs < stallMs) return;
       stalled = true;
+      stallInfo = { step: this.step ?? 'session/prompt', waitedMs, timeoutMs: stallMs, agentLabel: this.spec.label };
+      this.opts.onStall?.(stallInfo);
       void this.cancel();
       /* one that does not stop when asked is left: the chat is not kept waiting on it */
-      setTimeout(() => giveUp(stallError(this.spec.label, stallMs)), 10_000).unref?.();
+      graceTimer = setTimeout(() => giveUp(stallError(this.spec.label, stallMs, stallInfo)), 10_000);
+      graceTimer.unref?.();
     }, Math.min(15_000, Math.max(50, stallMs / 4)));
-    watch.unref?.();
+    watch?.unref?.();
     const asking = this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
       .catch(async (e) => {
         /* the app's own agent: a service with no balance left is said the same for every service, with its page */
@@ -1842,10 +1866,12 @@ export class AgentSession {
         if (said.code === 'sign-in') noteSignedOut(this.opts.agent);
         throw await this.explain(said);
       });
-    const r = await Promise.race([asking, gaveUp]).finally(() => clearInterval(watch));
+    const r = await Promise.race([asking, gaveUp])
+      .catch((e) => { if (stalled) throw stallError(this.spec.label, stallMs, stallInfo); throw e; })
+      .finally(() => { clearInterval(watch); clearTimeout(graceTimer); this.activeTools = null; });
     /* it has what it was told now, unless it compacted its conversation meanwhile: then all again with the next */
     this.keepTold(this.compacted ? null : said?.told ?? this.wasTold);
-    if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs);
+    if (stalled && r.stopReason === 'cancelled') throw stallError(this.spec.label, stallMs, stallInfo);
     if (this.refused) throw codexRefusal(this.refused, this.cli?.path);
     /* a turn the agent gave up on with its reason beside it, not in its reply (CodeBuddy: a network error): said as
        the turn's error, or the chat would show an empty reply */

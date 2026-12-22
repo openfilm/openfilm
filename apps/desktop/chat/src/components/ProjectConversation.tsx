@@ -4,7 +4,7 @@ import React from 'react';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@openfilm/shared';
 import { BellRing, Check, ChevronRight, Copy, FolderOpen, KeyRound, Undo2 } from 'lucide-react';
-import { AgentActivityList, formatWorkDuration, StatusLine, type AgentActivityItem } from './AgentActivityRow';
+import { AgentActivityList, formatWorkDuration, StallLine, StatusLine, type AgentActivityItem } from './AgentActivityRow';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
 import { StickToBottomContext } from './useStickToBottom';
@@ -29,7 +29,7 @@ import { TurnLogButton } from './TurnLog';
 import { FileChangesList } from './FileChangesList';
 import { ChatProjectContext, useDeveloperMode, useShowChanges } from '@/lib/developer';
 import { isVideoAttachment } from '@/lib/composer-attachments';
-import { desktopBridge } from '@/lib/desktop-bridge';
+import { desktopBridge, type LocalStall } from '@/lib/desktop-bridge';
 import { attachmentPlace } from '@/lib/attachment-place';
 import { displayWithAttachments, storedFolderPath, withoutAttachmentTargets } from '@/lib/attachment-pills';
 import { ATTACHMENT_CARD, ATTACHMENT_THUMB, AttachmentCardBody, PlayMark } from './AttachmentCard';
@@ -67,6 +67,9 @@ export const ProjectConversation = React.memo(function ProjectConversation({
   sessionBreakAt = null,
   sessionBreakLabel = '',
   liveActivity,
+  stall = null,
+  stallTurnId = null,
+  onStallRetry,
   lastTurnRef,
 }: {
   turns: ProjectVersion[];
@@ -84,6 +87,10 @@ export const ProjectConversation = React.memo(function ProjectConversation({
    * and the text grows on its own, with no need to narrate it below (see useLiveActivity).
    */
   liveActivity: string | null;
+  /** Live timeout state of the turn in stallTurnId, drawn as one compact status row. */
+  stall?: LocalStall | null;
+  stallTurnId?: string | null;
+  onStallRetry?: () => void;
   /** Measures the last turn's height, which a running reply holds so it never shrinks (see useLiveTurnHold). */
   lastTurnRef?: (node: HTMLDivElement | null) => void;
 }) {
@@ -112,6 +119,8 @@ export const ProjectConversation = React.memo(function ProjectConversation({
           live={live}
           isLast={index === turns.length - 1}
           liveActivity={live ? liveActivity : null}
+          stall={stallTurnId && entry.assetId === stallTurnId ? stall : null}
+          onStallRetry={stallTurnId && entry.assetId === stallTurnId ? onStallRetry : undefined}
           {...(rootRef ? { rootRef } : {})}
         />
         {sessionBreakAt === entry.assetId ? (
@@ -126,7 +135,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
       </React.Fragment>
     );
   }), [
-    turns, keyOf, liveKey, liveActive, liveActivity,
+    turns, keyOf, liveKey, liveActive, liveActivity, stall, stallTurnId, onStallRetry,
     sessionBreakAt, sessionBreakLabel, lastTurnRef,
     ...(BENCH_REBUILD_LIST ? [liveTranscript] : []),
   ]);
@@ -228,6 +237,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
   entry,
   live,
   liveActivity,
+  stall = null,
+  onStallRetry,
   rootRef,
   isLast,
 }: {
@@ -235,6 +246,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
   live: boolean;
   isLast: boolean;
   liveActivity: string | null;
+  stall?: LocalStall | null;
+  onStallRetry?: () => void;
   rootRef?: (node: HTMLDivElement | null) => void;
 }) {
   const t = useT();
@@ -366,7 +379,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
       <div className="group/reply flex min-w-0 flex-col gap-2 empty:hidden">
       {/* What the agent did. Fully open while running; for turns you didn't watch, the process folds to one line and the answer stands out. */}
       <TurnBody rows={rows} collapsed={collapsed} {...(entry.durationMs ? { durationMs: entry.durationMs } : {})}
-        status={running ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'} /> : null} />
+        status={running && !stall ? <StatusLine items={rows ?? NO_ROWS} fallback={liveActivity} ownAgent={entry.agent === 'byok' || entry.agent === 'openfilm'} /> : null} />
+      {stall ? <StallLine stall={stall} turnId={entry.assetId} onRetry={onStallRetry} /> : null}
       {/* Only for older turns you didn't watch (after a reload, scrolling back). The turn you watched has its
           process in hand, even with no rows (stopped right after sending), and never says "loading": that line
           appearing and vanishing made the conversation jump on send and on finish. */}
@@ -396,7 +410,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
           onUndo={isLast && !running && entry.undoable && undo ? () => undo(entry) : undefined} />
       ) : null}
 
-      <TurnFooter entry={entry} items={items} running={running} last={isLast} listed={listed} />
+      {!stall ? <TurnFooter entry={entry} items={items} running={running} last={isLast} listed={listed} /> : null}
       </div>
     </div>
   );

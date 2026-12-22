@@ -2,8 +2,8 @@
 
 import * as React from 'react';
 import {
-  AudioLines, Captions, ChevronDown, CornerDownRight, ChevronRight, Circle, CircleCheck, CircleDot, Clapperboard, Ear, Eye, FilePen, FileSearch,
-  FileText, Globe, ImagePlus, Languages, Layers, MessageCircleQuestion, Mic, Music, Pause, PenLine, Play, Search, SquareTerminal,
+  AudioLines, Captions, ChevronDown, CornerDownRight, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, Clapperboard, Ear, Eye, FilePen, FileSearch,
+  FileText, Globe, ImagePlus, Languages, Layers, MessageCircleQuestion, Mic, Music, Pause, PenLine, Play, RotateCw, Search, SquareTerminal,
   UserRound, Video, type LucideIcon,
 } from 'lucide-react';
 import type { AgentActAsset } from '@openfilm/shared';
@@ -11,6 +11,9 @@ import { Markdown } from './Markdown';
 import { AttachmentPreview } from './AttachmentPreview';
 import { elapsedLabel, useTick } from './useTicker';
 import { useT } from '@/i18n';
+import type { LocalStall } from '@/lib/desktop-bridge';
+import { disconnectStalledSession } from '@/lib/local-agent-run';
+import { CopyDiagnostics } from './CopyDiagnostics';
 import { actGroupParts, buildRuns, EPHEMERAL_ACT_LABELS, idleStatus, pendingWork } from '@/lib/agent-activity-runs';
 import { StickToBottomContext } from './useStickToBottom';
 import { WaitingContext } from '@/lib/developer';
@@ -620,6 +623,56 @@ function togglePlayer(url: string, owner: string): void {
     });
   }
   notifyPlayer();
+}
+
+/** A timed-out turn's one-line status, replacing StatusLine (not a card above the composer): details on demand. */
+export function StallLine({ stall, turnId, onRetry }: { stall: LocalStall; turnId: string; onRetry?: () => void }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const stopping = stall.phase === 'stopping';
+  const m = Math.max(1, Math.round((stall.timeoutMs || stall.waitedMs || 300_000) / 60_000));
+  const s = Math.max(1, Math.round((stall.waitedMs || stall.timeoutMs || 0) / 1000));
+  const ms = stall.timeoutMs || 300_000;
+  const clock = `${Math.floor(ms / 60_000)}m ${String(Math.round(ms / 1000) % 60).padStart(2, '0')}s`;
+  const agent = stall.agentLabel || 'Codex';
+  const fill = (key: string) => t(key).replace('{agent}', agent).replace('{m}', String(m));
+  const cause = fill(stopping ? 'act.stall.stopping' : stall.manualStopped ? 'act.stall.manual' : 'act.stall.stopped');
+  return (
+    <div data-stall-row className="min-w-0">
+      <div className="flex min-h-6 min-w-0 flex-nowrap items-center gap-1 text-[13px] leading-6" data-stall-line>
+        <CircleAlert size={12} className="shrink-0 text-[var(--err)]" aria-hidden />
+        <span className="shrink-0 text-[12px] font-medium text-[var(--err)]">{t('act.stall.label')}</span>
+        <span className="shrink-0 text-[12px] text-[var(--text-faint)]">·</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]" title={cause}>{cause}</span>
+        <span className="flex shrink-0 items-center gap-0.5">
+          <span className="text-[11.5px] tabular-nums text-[var(--text-faint)]">{clock}</span>
+          <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+            className="flex h-6 shrink-0 items-center rounded-md px-1 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+            {t(open ? 'act.stall.hideDetails' : 'act.stall.details')}
+          </button>
+          {stopping && !stall.manualStopped ? (
+            <button type="button" onClick={() => { void disconnectStalledSession(turnId); }}
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--err)] px-1.5 text-[12px] font-medium text-white transition hover:brightness-110">
+              {t('act.stall.stopNow')}
+            </button>
+          ) : !stopping && onRetry ? (
+            <button type="button" onClick={onRetry}
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--primary)] px-1.5 text-[12px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
+              <RotateCw size={11} aria-hidden />{t('project.retry')}
+            </button>
+          ) : null}
+        </span>
+      </div>
+      {open ? (
+        <div className="ml-[19px] border-l-[1.5px] border-[var(--border-strong)] py-1 pl-2.5 text-[12px] leading-relaxed text-[var(--text-muted)]" data-stall-detail>
+          <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.stepK')}</span><span className="min-w-0 flex-1">{t('act.stall.stepV').replace('{agent}', agent).replace('{step}', stall.step)}</span></div>
+          <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.waitK')}</span><span className="min-w-0 flex-1">{t('act.stall.waitV').replace('{s}', String(s)).replace('{m}', String(m))}</span></div>
+          {stall.log ? <div className="flex gap-x-2"><span className="w-14 shrink-0 text-[var(--text-faint)]">{t('act.stall.logK')}</span><span className="min-w-0 flex-1 break-words">{t('act.stall.logV').replace('{path}', stall.log)}</span></div> : null}
+          {!stopping ? <CopyDiagnostics /> : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**

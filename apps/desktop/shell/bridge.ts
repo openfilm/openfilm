@@ -759,6 +759,7 @@ const ready = hello.then((h) => {
     connect: native.agents.connect,
     onChange: native.agents.onChange,
     refreshModels: native.agents.refreshModels,
+    copyReport: native.agents.copyReport,
   },
   localAgents: native.localAgents,
   openSettings: (section: string) => command?.({ type: 'settings', section: section === 'providers' ? 'providers' : 'agents' }),

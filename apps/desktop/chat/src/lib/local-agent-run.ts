@@ -45,6 +45,7 @@ import {
   type LocalAgentQuestion,
   type LocalAgentSessionInfo,
   type PromptImage,
+  type LocalStall,
 } from '@/lib/desktop-bridge';
 
 /** These turns exist only on this machine: anything that would ask the server about an id must recognize them and skip it. */
@@ -280,6 +281,8 @@ export interface LocalRunState {
   /** The question it asked the user (Claude Code's AskUserQuestion, Codex's request_user_input), waiting for an answer, or null. */
   question: { requestId: string; callId: string; questions: LocalAgentQuestion[] } | null;
   error: string | null;
+  /** live timeout state: drawn as one compact status row in place of StatusLine (not the big Notice card) */
+  stall: LocalStall | null;
   /** the service the app's own agent runs on had no balance left for this turn (lib/balance); then `error` is null */
   balance: Balance | null;
 }
@@ -289,7 +292,7 @@ type Listener = () => void;
 /** One local agent turn: the transcript and some state, both external stores, so only subscribers re-render. */
 export class LocalAgentTurn {
   items: TranscriptItem[] = [];
-  state: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null };
+  state: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null, stall: null };
   private listeners = new Set<Listener>();
   private part = 0;
   private lastWasText = false;
@@ -516,10 +519,14 @@ export class LocalAgentTurn {
   }
 
   /** Ends the turn: finalizes any text and acts still open. */
-  seal(): void {
+  seal(stall?: LocalStall): void {
     this.closeThought();
     this.items = this.items.map((item) => (item.pending ? { ...item, pending: false } : item));
-    this.state = { ...this.state, thinking: false, permission: null, question: null };
+    /* A cancellation request can race a normal answer. Only a confirmed timeout leaves the row. */
+    const finalStall = stall && !this.interrupted
+      ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
+      : null;
+    this.state = { ...this.state, thinking: false, permission: null, question: null, stall: finalStall };
     this.emit();
   }
 
@@ -721,20 +728,23 @@ function listen(): void {
       return;
     }
     const turn = turnByKey.get(event.key);
+    if (event.kind === 'stalled') {
+      if (turn && !turn.interrupted) turn.patch({ stall: { phase: 'stopping', step: event.step, waitedMs: event.waitedMs, timeoutMs: event.timeoutMs, agentLabel: event.agentLabel } });
+      return;
+    }
     if (event.kind === 'done') {
       if (event.sessionClosed) for (const [id, session] of sessions) if (session.key === event.key) sessions.delete(id);
       const waiter = doneWaiters.get(event.key);
       if (waiter) {
         doneWaiters.delete(event.key);
-        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'end_turn' }
-          : { ok: false, error: event.error ?? 'The agent stopped.', balance: event.balance, modelConnection: event.modelConnection });
+        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'end_turn' } : event);
       }
       return;
     }
     if (event.kind === 'exit') {
       endUnprompted(event.key);
       for (const [k, s] of sessions) if (s.key === event.key) sessions.delete(k);
-      if (turn && !turn.interrupted && !turn.state.error) {
+      if (turn && !turn.interrupted && !turn.state.error && !turn.state.stall) {
         turn.seal();
         turn.patch({ error: 'The agent stopped unexpectedly.' });
       }
@@ -783,7 +793,7 @@ export function createLocalAgentTurn(turnId: string, agent: LocalAgentId, turnNo
   return turn;
 }
 
-const IDLE: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null };
+const IDLE: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null, stall: null };
 const NOOP_SUB = () => () => {};
 
 /**
@@ -892,6 +902,7 @@ export async function runLocalAgentTurn({
   const key = session.key;
   /* A message sent while it ran may have joined this turn. */
   const last = () => turnByKey.get(key) ?? turn;
+  let stall: LocalStall | undefined;
   try {
     if (isStopped?.()) return { stopReason: 'cancelled', lastTurnId: turn.turnId };
     const setOption = async ([configId, value]: [string, unknown]) => {
@@ -927,16 +938,19 @@ export async function runLocalAgentTurn({
     /* The answer to the prompt can overtake its last updates (the closing words of its reply): stop
        listening only once they have stopped coming, or the saved reply ends mid-sentence. */
     if (!last().interrupted) await drain(last());
-    if (!r.ok) throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, balance: r.balance, modelConnection: r.modelConnection });
     if (r.sessionClosed && sessions.get(sessionKey)?.key === key) sessions.delete(sessionKey);
+    if (!r.ok) {
+      stall = r.stall;
+      throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, code: r.code, stall, balance: r.balance, modelConnection: r.modelConnection });
+    }
     started(turn);
     turn.model = last().model = r.model ?? null;
     return { stopReason: r.stopReason, lastTurnId: last().turnId };
   } finally {
     startedHooks.delete(turn);
     const ended = last();
-    turn.seal();
-    ended.seal();
+    if (turn !== ended) turn.seal();
+    ended.seal(stall);
     turnByKey.delete(key);
     turnEndedAt.set(key, Date.now());
     if (current === turn || current === ended) current = null;
@@ -1020,7 +1034,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
     }
     let finished: RecoveredLocalTurn['finished'];
     if (r.done) {
-      turn.seal();
+      turn.seal(r.done.ok ? undefined : r.done.stall);
       finished = Promise.resolve(r.done);
     } else {
       turnByKey.set(r.key, turn);
@@ -1034,7 +1048,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
         }, () => {});
       }).then(async (result) => {
         if (!turn.interrupted) await drain(turn);
-        turn.seal();
+        turn.seal(result.ok ? undefined : result.stall);
         turnByKey.delete(r.key);
         if (current === turn) current = null;
         return result as Awaited<RecoveredLocalTurn['finished']>;
@@ -1068,6 +1082,20 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
     if (background) endUnprompted(key, 'cancelled');
     await bridge.cancel(key, background ? undefined : turnId);
   }
+}
+
+/** End the grace period early. Wait for the prompt to settle before offering retry. */
+export async function disconnectStalledSession(turnId: string): Promise<void> {
+  const bridge = desktopBridge()?.localAgents;
+  const turn = turns.get(turnId);
+  const stall = turn?.state.stall;
+  if (!turn || stall?.phase !== 'stopping' || stall.manualStopped) return;
+  let key: string | null = null;
+  for (const [k, t] of turnByKey) if (t === turn) key = k;
+  if (!key) return;
+  turn.patch({ stall: { ...stall, manualStopped: true } });
+  for (const [id, s] of sessions) if (s.key === key) sessions.delete(id);
+  if (bridge) await bridge.close(key).catch(() => {});
 }
 
 export async function answerLocalAgentPermission(turnId: string, optionId: string | null): Promise<void> {

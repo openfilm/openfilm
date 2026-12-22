@@ -85,6 +85,16 @@ export const enUS = {
     },
     stillWorking: 'Still working',
     thinking: 'Thinking',
+    stall: {
+      label: 'Timed out', details: 'Details', hideDetails: 'Hide details',
+      stopped: '{agent} unresponsive for {m} min',
+      stopping: 'Stopping this turn…',
+      manual: '{agent} process disconnected',
+      stopNow: 'Stop now',
+      stepK: 'Step', stepV: '{agent} did not respond while waiting for a reply ({step}).',
+      waitK: 'Waited', waitV: 'No visible progress for {s}s (limit {m} min).',
+      logK: 'Logs', logV: 'Log: {path}. Recorded in problems and included in diagnostic reports.',
+    },
     working: 'Working',
   },
   actDone: {
