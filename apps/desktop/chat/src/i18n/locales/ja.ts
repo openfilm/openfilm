@@ -151,6 +151,7 @@ export const ja: Words = {
   composer: {
     contextFull: 'この会話は長くなっています。新しい会話のほうがうまくいきます。',
     contextFullNew: '新しい会話',
+    contextFullNever: 'このセッションでは表示しない',
     agentLoading: '読み込み中…',
     agentNone: 'エージェント',
     agentNoneShown: 'チャットで使えるエージェントがオンになっていません。',

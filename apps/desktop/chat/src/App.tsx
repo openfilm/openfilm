@@ -68,6 +68,7 @@ import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
 import type { TurnFileChanges } from '@/lib/file-changes';
 import { readBalance, type TurnBalance } from '@/lib/balance';
+import { contextNoticeNeverSaved, contextNoticeShown, saveContextNoticeNever } from '@/lib/context-notice';
 import { BalanceNotice } from '@/components/BalanceNotice';
 import { CopyDiagnostics } from '@/components/CopyDiagnostics';
 import { Notice, type NoticeTone } from '@/components/NoticeCard';
@@ -122,9 +123,6 @@ const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
 
 /** how often a running turn is kept, at most (it changes with every word); each keep writes the whole transcript */
 const KEEP_RUNNING_MS = 5000;
-
-/** how full the agent's context gets before the chat says a new conversation would work better */
-const CONTEXT_NOTICE_SHARE = 0.85;
 
 /** On a video's thumbnail: it plays, it is not a picture. */
 /* between the chat's root (the add-skill dialog) and the project's chat: a skill added, a skill to make */
@@ -535,7 +533,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /* how full the agent's context is in this conversation: said only once it is nearly full */
   const agentContext = useAgentContext(projectKey, sessionId, agent);
   const [contextNoticeOff, setContextNoticeOff] = React.useState<string | null>(null);
-  const contextFull = Boolean(agentContext && agentContext.size > 0 && agentContext.used / agentContext.size >= CONTEXT_NOTICE_SHARE) && contextNoticeOff !== sessionId;
+  const [contextNeverShow, setContextNeverShow] = React.useState(contextNoticeNeverSaved);
+  const contextFull = contextNoticeShown(agentContext, contextNoticeOff, sessionId, contextNeverShow);
 
   /* the skills this message can name (the Skills button, and `@`) */
   const [skillListing, setSkillListing] = React.useState<SkillListing | null>(null);
@@ -1835,7 +1834,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
                   {contextFull ? (
                     <Notice onClose={() => setContextNoticeOff(sessionId)}
-                      actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
+                      actions={<>
+                        <CardButton weight="quiet" onClick={() => { saveContextNoticeNever(); setContextNeverShow(true); }}>{t('composer.contextFullNever')}</CardButton>
+                        <CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>
+                      </>}>{t('composer.contextFull')}</Notice>
                   ) : null}
                   {editComposerCard}
                 </div>

@@ -151,6 +151,7 @@ export const zhCN: Words = {
   composer: {
     contextFull: '这段对话已经很长了，开个新对话效果更好。',
     contextFullNew: '新对话',
+    contextFullNever: '不再显示',
     agentLoading: '正在加载…',
     agentNone: '智能体',
     agentNoneShown: '对话中尚未开启任何智能体。',
