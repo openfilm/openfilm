@@ -64,7 +64,7 @@ export async function warmMain10(file, signal) {
  * @typedef {{ fps: number, num: number, den: number }} Rate a frame rate as rate.mjs has it
  * @typedef {import('./browser-color.mjs').Kind} Kind
  * @typedef {{ kind: 'pct' | 'px', v: number }} Offset one of object-position's two
- * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
+ * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, clockAt?: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
  *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
  *   cudaSource?: boolean, cudaResident?: boolean,
@@ -149,7 +149,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
         });
       }
     }
-    layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
+    layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.pictureAt ?? span?.at, clockAt: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
       rect: [r.x, r.y, r.width, r.height], fit: css.objectFit, position: css.objectPosition, filter: css.filter, why, moves });
     el.style.visibility = was;
   });
@@ -370,7 +370,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     if (range && (f.end <= range[0] || f.at > range[1])) return null;
     const row = rows.get(f.id);
     /** @type {Layer} */
-    const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, end: f.end, file: null, from: 0, speed: 1,
+    const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, clockAt: f.clockAt, end: f.end, file: null, from: 0, speed: 1,
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
       filter: lookFilter(f.filter), why: [...f.why], look: null };
     if (f.kind === 'page') return { f, row, layer };
@@ -579,7 +579,7 @@ const MOTION_READS = 9000;
  */
 async function motionOf(film, l, active, row, rate, duration) {
   const fps = rate.fps, step = 1000 / fps;
-  const local = (/** @type {number} */ g) => (secondOf(g, fps, duration) - l.at) * 1000;
+  const local = (/** @type {number} */ g) => Math.max(0, secondOf(g, fps, duration) - (l.clockAt ?? l.at)) * 1000;
   const moving = (/** @type {number} */ g) => active.some(([a, b]) => local(g) >= a - step && (b == null || local(g) <= b + step));
   /** @type {{ from: number, to: number, still: boolean }[]} */
   const stretches = [];
@@ -612,7 +612,7 @@ async function motionOf(film, l, active, row, rate, duration) {
     if (before && before[1] === s.from && v.every((n, k) => Math.abs(n - before[2 + k]) < 1e-4)) before[1] = s.to;
     else runs.push([s.from, s.to, ...v]);
   });
-  const length = l.end - l.at;
+  const length = l.end - (l.clockAt ?? l.at);
   const fade = fittedFade(clipFade(row), length);
   const B = { x: box[0], y: box[1], w: box[2], h: box[3] };
   const whole = (/** @type {number[]} */ r) => Math.abs(r[6] - 1) < 1e-4 && Math.abs(r[4] - B.w) < 1e-3 && Math.abs(r[5] - B.h) < 1e-3;
@@ -629,7 +629,7 @@ export function motionAt(l, g, fps) {
   let lo = 0, hi = m.runs.length - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (m.runs[mid][0] <= g) lo = mid; else hi = mid - 1; }
   const r = m.runs[lo];
-  const gain = m.fade ? fadeGain(secondOf(g, fps, m.duration) - l.at, m.length, m.fade) : 1;
+  const gain = m.fade ? fadeGain(Math.max(0, secondOf(g, fps, m.duration) - (l.clockAt ?? l.at)), m.length, m.fade) : 1;
   return { x: r[2], y: r[3], w: r[4], h: r[5], o: Math.max(0, Math.min(1, r[6] * gain)) };
 }
 
@@ -1082,7 +1082,7 @@ export function composePlan(film, states, f0, a, b, fps, duration) {
       const piece = pieces.get(l);
       if (piece && piece.first + piece.frames === f - a) { piece.frames++; continue; }
       if (piece) throw new Error(`clip "${l.id}" comes on twice in a part`);
-      pieces.set(l, { layer: l, first: f - a, frames: 1, want: l.from + (t - l.at) * l.speed, frame: f });
+      pieces.set(l, { layer: l, first: f - a, frames: 1, want: l.from + Math.max(0, t - (l.clockAt ?? l.at)) * l.speed, frame: f });
     }
     const state = states[f - f0];
     if (lit && lit.state !== state) close(f);
@@ -1744,7 +1744,7 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
         if (!neutral.has(cube)) neutral.set(cube, neutralDisplay(readFileSync(join(looksDir(), cube), 'utf8')));
         if (neutral.get(cube)) {
           const s = statSync(l.file);
-          revision = [nv12Fit(l.p010Turn, size, native), l.file, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, l.at, l.end, l.from, l.speed, fps, f0, f1];
+          revision = [nv12Fit(l.p010Turn, size, native), l.file, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, l.at, l.clockAt ?? l.at, l.end, l.from, l.speed, fps, f0, f1];
         }
       } catch { /* the normal 4:4:4 path still checks the actual film */ }
     }

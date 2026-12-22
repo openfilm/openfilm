@@ -69,6 +69,26 @@ test('flat video layers use the film clock for placement and the source clock fo
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('Metal draws the incoming picture at a rounded cut and keeps its original source clock', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-metal-cut-'));
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=160x90:r=30:d=2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', join(dir, 'shot.mp4')]);
+    const timeline = filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+      { clips: [{ id: 'tail', src: 'shot.mp4', time: [0, 32 / 30] }, { id: 'next', src: 'shot.mp4', time: [0.5, 1], at: 1.067 }] },
+    ] });
+    const session = await open(dir, { timeline });
+    try {
+      const { page, meta } = session.film;
+      const { frames } = await metalLayers(page, 2, 30, meta.duration, 31);
+      assert.deepEqual(frames.map(frame => frame.map(l => l.id)), [['tail'], ['next']]);
+      assert.equal(frames[1][0].time, 500000 + SEEK_NUDGE_SECONDS * 1e6);
+      const next = await metalLayers(page, 1, 30, meta.duration, 33);
+      assert.equal(next.frames[0][0].time, 533000 + SEEK_NUDGE_SECONDS * 1e6);
+    } finally { await session.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('Metal holds the last picture through a short overrun without moving the next cut', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-metal-trim-'));
   try {

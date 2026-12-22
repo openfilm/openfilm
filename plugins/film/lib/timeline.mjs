@@ -3623,6 +3623,8 @@ window.__filmCuts = () => clips.filter((c) => c.kind !== 'sound' && !c.hidden &&
    no size of its own (`reflows`: laid out at its clip's size, else the stage's), and how a picture looks */
 window.__filmSpans = () => clips.map((c) => ({
   id: c.id, src: c.src, track: c.track, at: c.at, end: c.end, native: Number.isFinite(c.native) ? c.native : null,
+  // Exporters draw from pictureAt but still sample the source against at.
+  ...(c.pictureAt < c.at ? { pictureAt: c.pictureAt } : {}),
   ...(c.kind !== 'sound' && c.nw > 0 && c.nh > 0 ? { w: c.nw, h: c.nh } : {}),
   ...(c.kind === 'page' && !c.own ? { reflows: true } : {}),
   ...(c.missingScript ? { missingScript: c.missingScript } : {}),

@@ -17,6 +17,28 @@ import { chunkFolder } from './render-resume.mjs';
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
 for (const compose of [true, false]) {
+  test(`a ${compose ? 'composed' : 'direct'} export shows the incoming picture at a rounded cut`, { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'of-render-cut-'));
+    try {
+      for (const color of ['gray', 'white']) {
+        execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=160x90:r=30:d=2`,
+          '-pix_fmt', 'yuv420p', join(dir, color + '.mp4')]);
+      }
+      writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
+        { clips: [{ id: 'first', src: 'gray.mp4', time: [0, 32 / 30] }, { id: 'next', src: 'white.mp4', at: 1.067, time: [0, 0.5] }] },
+      ] }));
+      const result = await render([dir], { out: join(dir, 'cut.mp4'), compose, fps: 30, workers: 1, hardware: false, silent: true, onProgress() {} });
+      assert.equal(compose ? result.composed : result.straight, 47, result.lines.join('\n'));
+      const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-vf', 'scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      assert.equal(rgb.length, 47 * 3);
+      assert.ok(rgb[31 * 3] > 80 && rgb[31 * 3] < 180, 'last gray frame');
+      assert.ok(rgb[32 * 3] > 200, 'first white frame at the cut');
+      assert.ok(rgb[33 * 3] > 200, 'next white frame');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test(`a single ${compose ? 'composed' : 'direct'} chunk keeps the cut's duration and drops source chapters and tags`, { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'of-render-chapters-'));
     try {
