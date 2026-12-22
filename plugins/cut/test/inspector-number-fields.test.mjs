@@ -97,6 +97,49 @@ test('selecting a still delays its grade read until the Adjust tab opens', { tim
   });
 });
 
+test('makeup shades start at a visible strength, undo together and keep the custom color field', { timeout: 120_000 }, async () => {
+  await withPicture('Makeup colors', async ({ page }) => {
+    // Exercise the controls without downloading or running a face model.
+    await page.route('**/__film/vision/**', route => route.abort());
+    await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Effects', exact: true }).click();
+    const beauty = page.locator('[data-section="beauty"]');
+    await beauty.getByRole('switch', { name: 'Retouch faces' }).click();
+    const amount = name => beauty.getByRole('slider', { name, exact: true });
+    const colors = name => beauty.getByRole('group', { name, exact: true });
+    assert.ok(await beauty.getByText('Less shine', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth));
+    const lip = colors('Lip color');
+    const coral = lip.getByRole('button', { name: 'Coral' });
+    assert.equal(await amount('Lip tint').inputValue(), '0');
+    await coral.press('Enter');
+    await lip.getByRole('button', { name: 'Coral', pressed: true }).waitFor();
+    assert.equal(await amount('Lip tint').inputValue(), '45');
+    assert.equal(await amount('Blush').inputValue(), '0');
+    await page.keyboard.press('ControlOrMeta+z');
+    await lip.getByRole('button', { name: 'Coral', pressed: false }).waitFor();
+    assert.equal(await amount('Lip tint').inputValue(), '0');
+    assert.equal(await lip.getByRole('textbox').inputValue(), 'A62138');
+    for (const [name, group, shade, strength] of [
+      ['Blush', 'Blush color', 'Peach', '30'],
+      ['Eye shadow', 'Eye shadow color', 'Bronze', '25'],
+    ]) {
+      const row = colors(group);
+      await row.getByRole('button', { name: shade }).click();
+      await row.getByRole('button', { name: shade, pressed: true }).waitFor();
+      assert.equal(await amount(name).inputValue(), strength);
+    }
+    await amount('Lip tint').press('End');
+    await page.keyboard.press('Tab');
+    await coral.click();
+    await lip.getByRole('button', { name: 'Coral', pressed: true }).waitFor();
+    assert.equal(await amount('Lip tint').inputValue(), '100', 'a shade preserves a manually set amount');
+    const custom = lip.getByRole('textbox');
+    await custom.fill('9e2d48');
+    await custom.press('Enter');
+    await lip.getByRole('button', { name: 'Coral', pressed: false }).waitFor();
+    assert.equal(await custom.inputValue(), '9E2D48');
+  });
+});
+
 test('a number field at a negative value: arrows and a drag step from it, a typed change is made once, and -500 typed is -500', { timeout: 180_000 }, async () => {
   await withPicture('Negative X', async ({ page, x, placed, shows }) => {
     assert.equal(await x.inputValue(), '0');

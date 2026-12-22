@@ -7,7 +7,9 @@ import { cachedAnalysis, storeAnalysis, clearAnalysisCache } from './vision-cach
 import { VISION_MODELS } from './vision-models.mjs';
 
 let memory = new AnalysisCache(64 * 1024 * 1024), compositor;
-const VERSION = '5:' + Object.values(VISION_MODELS).map((model) => model.sha256).join(':');
+const MODELS = Object.values(VISION_MODELS).map(model => model.sha256).join(':');
+// Version 5 can contain pre-forehead face masks. Unrelated mattes are still valid.
+const FACE_VERSION = '6:' + MODELS, MATTE_VERSION = '5:' + MODELS;
 let queue = Promise.resolve();
 self.onmessage = ({ data }) => {
   queue = queue.then(async () => {
@@ -35,7 +37,8 @@ self.onmessage = ({ data }) => {
       }
       const identity = sourceVersion ?? src;
       const shape = sourceSize ?? `${frame.width}/${frame.height}`;
-      const hqKey = `${VERSION}\0${identity}\0${time.toFixed(6)}\0${shape}\0${analysisVariant(settings)}\0quality`;
+      const version = hasBeauty(settings) ? FACE_VERSION : MATTE_VERSION;
+      const hqKey = `${version}\0${identity}\0${time.toFixed(6)}\0${shape}\0${analysisVariant(settings)}\0quality`;
       const key = plan.profile === 'quality' ? hqKey : `${hqKey}\0${plan.profile}\0${plan.settings.analysisSize ?? '-'}\0${plan.preview ? faceMaskKey(plan.settings) : 'all'}\0${exact ? `${frame.width}x${frame.height}` : ''}`;
       let analysis, hit = null, profile = plan.profile;
       if (!exact && policy === 'auto' && playing) {

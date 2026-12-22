@@ -66,3 +66,81 @@ test('face light fades over the forehead at both preview and export resolutions 
     }
   } finally { await browser.close(); await site.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('semantic forehead coverage respects the hairline and earlier masks are not reused (#789)', { timeout: 60000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-forehead-parsed-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'index.html'), '<!doctype html><body>Face masks</body>');
+  const site = await serve(root);
+  t.after(() => site.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(site.url + '/index.html');
+
+  await t.test('only confirmed skin above the landmark gains coverage, even with a tilted face', async () => {
+    // Supply deterministic segmentation logits without installing the optional model.
+    await page.route('**/vision-matting.mjs', route => route.fulfill({ contentType: 'text/javascript',
+      body: 'export async function visionSession() { return self.parseTask; }' }));
+    const results = await page.evaluate(async () => {
+      const { parseFaces } = await import('/__film/vision-parse.mjs');
+      const frame = new OffscreenCanvas(100, 100);
+      const runs = [];
+      for (const sideways of [false, true]) {
+        const point = (x, y) => sideways ? { x: 1 - y, y: x } : { x, y };
+        const face = Array.from({ length: 478 }, () => point(.5, .5));
+        face[10] = point(.5, .3); face[152] = point(.5, .7);
+        // The crop spans [21, 79) in both directions. Mark the first five rows as hair and hat.
+        const n = 58 * 58, data = new Float32Array(n * 19);
+        const index = (x, y, side) => sideways ? x * side + side - 1 - y : y * side + x;
+        for (let y = 0; y < 58; y++) for (let x = 0; x < 58; x++) {
+          const label = y < 5 ? (x < 29 ? 17 : 18) : 1;
+          data[label * n + index(x, y, 58)] = 1;
+        }
+        self.parseTask = { inputNames: ['input'], outputNames: ['mask'],
+          run: async () => ({ mask: { dims: [1, 19, 58, 58], getData: async () => data, dispose() {} } }) };
+        const analysis = { skin: { w: 100, h: 100, data: new Uint8Array(10000).fill(128) } };
+        await parseFaces(frame, [face], analysis);
+        const sample = (x, y) => analysis.skin.data[index(x, y, 100)];
+        runs.push({ hair: sample(40, 25), hat: sample(60, 25), forehead: sample(50, 27), cheek: sample(50, 55) });
+      }
+      return runs;
+    });
+    for (const { hair, hat, forehead, cheek } of results) {
+      assert.equal(hair, 0);
+      assert.equal(hat, 0);
+      assert.ok(forehead > 160 && forehead < 220, 'confident forehead skin retains a gradual fade');
+      assert.equal(cheek, 128);
+    }
+  });
+
+  await t.test('pre-forehead disk entries miss for beauty only, including automatic playback', async () => {
+    await page.route('**/vision-analyzer.mjs', route => route.fulfill({ contentType: 'text/javascript',
+      body: 'export async function analyzeFrame() { return {faceCount: 0}; } export function clearFrameAnalysis() {}' }));
+    const hits = await page.evaluate(async () => {
+      const { storeAnalysis } = await import('/__film/vision-cache.mjs');
+      const { analysisVariant } = await import('/__film/vision-preview.mjs');
+      const { VISION_MODELS } = await import('/__film/vision-models.mjs');
+      const oldVersion = '5:' + Object.values(VISION_MODELS).map(m => m.sha256).join(':');
+      const worker = new Worker('/__film/vision-worker.mjs', { type: 'module' });
+      const results = [];
+      for (const [id, light, playing] of [[1, 0, false], [2, .8, false], [3, .8, true]]) {
+        const settings = { light }, sourceVersion = 'clip-' + id;
+        const key = [oldVersion, sourceVersion, '0.000000', '8/8', analysisVariant(settings), 'quality'].join('\0');
+        await storeAnalysis(key, { faceCount: 0 }, 1);
+        const frame = await createImageBitmap(new ImageData(8, 8));
+        results.push(await new Promise((resolve, reject) => {
+          worker.onerror = event => reject(new Error(event.message));
+          worker.onmessage = ({ data }) => {
+            if (data.phase === 'error') reject(new Error(data.error));
+            if (data.phase === 'ready') { data.bitmap.close(); resolve(data.meta.cache); }
+          };
+          worker.postMessage({ id, sourceVersion, settings, time: 0, playing, frame }, [frame]);
+        }));
+      }
+      worker.terminate();
+      return results;
+    });
+    assert.deepEqual(hits, ['disk', null, null]);
+  });
+});
