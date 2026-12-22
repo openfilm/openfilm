@@ -22,6 +22,7 @@
  * browser. The parts composed here join the parts a browser draws, encoded the same way (render.mjs).
  */
 import { pageRead } from './page-read.mjs';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { macHeic } from 'openfilm/kernel/media-kind';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -309,7 +310,7 @@ function probed(file, still, signal) {
     { windowsHide: true, timeout: 20_000, signal }, (error, stdout) => {
       if (error) { done(undefined); return; }
       try {
-        const { streams, frames, format } = JSON.parse(String(stdout));
+        const { streams, frames, format } = parseFfprobeJson(String(stdout));
         if (!Array.isArray(streams)) { done(undefined); return; }
         if (!streams.length) { done(null); return; }
         const stream = streams[0];

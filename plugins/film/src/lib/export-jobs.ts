@@ -115,7 +115,7 @@ export interface ExportJob {
   /** A pooled renderer stopped on this NLE clip, optionally at a known instant on the individual render clock. */
   rendererClipFailure?: { clip: string; source: string; renderTime?: number };
   pageFrameFailure?: { clip: string; source: string; time: number };
-  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' };
+  unavailableMedia?: { clip: string; source: string; reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' | 'probeStart' | 'probeParse'; probeDetail?: string };
   /** The frames are drawn without a graphics chip (no driver that reaches it): the export is slow. */
   software?: boolean;
   /** Shared browser limit selected for an editing-project export. */

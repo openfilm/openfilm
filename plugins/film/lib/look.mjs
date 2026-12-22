@@ -1,6 +1,7 @@
 // openfilm film look: the agent's eyes. Draws the film (or one frame, or a range), checks it while drawing, and prints
 // what is wrong before the path of the picture.
 import { spawnSync } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { setTimeout as delay } from 'node:timers/promises';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -320,7 +321,7 @@ function listSounds(s, m, [a, b], warnings, heard = []) {
     if (!c?.src || !existsSync(file)) continue;
     const at = c.at ?? 0;
     const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
-    const facts = (() => { try { return JSON.parse(probe.stdout); } catch { return {}; } })();
+    const facts = (() => { try { return parseFfprobeJson(probe.stdout); } catch { return {}; } })();
     /* a video without a sound track is in the film's sounds too (the player cannot tell): it has nothing to hear */
     const sounds = facts.streams?.filter((st) => st.codec_type === 'audio').length;
     if (facts.streams && !sounds) continue;
@@ -636,7 +637,7 @@ async function lookMedia(target, at, range, opts, moments = []) {
   const dir = outDir(homeFor(dirname(file)), 'look');
   const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames:stream_disposition=attached_pic:stream_tags=alpha_mode', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
   let info;
-  try { info = JSON.parse(probe.stdout); } catch { return { ok: false, lines: [`✗ ${target}: ffprobe cannot read it`], files: [] }; }
+  try { info = parseFfprobeJson(probe.stdout); } catch { return { ok: false, lines: [`✗ ${target}: ffprobe cannot read it`], files: [] }; }
   /* a song's cover is no picture (host.mjs mediaFacts) */
   const video = (info.streams ?? []).find((x) => x.codec_type === 'video' && !x.disposition?.attached_pic);
   const audio = (info.streams ?? []).some((x) => x.codec_type === 'audio');

@@ -1,6 +1,7 @@
 // @ts-check
 // Lossless draft-media work. All analysis covers every stored frame, including alpha=1 shadows.
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -58,7 +59,7 @@ export async function compactDraftPng(file, { fps, signal }) {
   const temporary = `${file}.rle.mov`;
   const sample = `${file}.png-sample.mov`;
   const rate = exactRate(fps), before = (await stat(file)).size;
-  const probe = async (/** @type {string} */ path) => JSON.parse((await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+  const probe = async (/** @type {string} */ path) => parseFfprobeJson((await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
     '-show_entries', 'stream=codec_name,width,height:packet=pts_time,duration_time', '-of', 'json', path], { signal, maxBuffer: 32 << 20, windowsHide: true })).stdout);
   const pixels = async (/** @type {string} */ path) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', path,
     '-map', '0:v:0', '-vf', `fps=${ffmpegRate(rate)},format=rgba`, '-f', 'hash', '-hash', 'sha256', '-'], { signal, windowsHide: true })).stdout.trim();
@@ -300,7 +301,7 @@ async function finishShortDraftPicture(from, out, how, kept) {
     const { stdout } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
       'packet=pts_time,duration_time,size', '-of', 'json', path], { signal, windowsHide: true });
     /** @type {{ pts_time: string, duration_time: string, size: string }[]} */
-    const packets = JSON.parse(stdout).packets;
+    const packets = parseFfprobeJson(stdout).packets;
     return packets.map((p) => ({ at: Number(p.pts_time), duration: Number(p.duration_time), size: Number(p.size) }));
   };
   /** @param {'png' | 'qtrle'} codec */

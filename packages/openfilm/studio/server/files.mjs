@@ -9,6 +9,7 @@
  * what the person linked can be read.
  */
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from '../../src/ffprobe-json.mjs';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, statfs, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
@@ -555,7 +556,7 @@ async function freezeTransportFrame(file, seconds, output) {
   const info = await new Promise((resolve, reject) => execFile('ffprobe',
     ['-v', 'error', '-show_entries', 'format=start_time,duration', '-of', 'json', file], { timeout: 15_000, windowsHide: true },
     (error, stdout) => error ? reject(error) : resolve(stdout)));
-  const { format } = JSON.parse(String(info));
+  const { format } = parseFfprobeJson(String(info));
   if (seconds >= Number.parseFloat(format?.duration)) return;
   const target = (Number.parseFloat(format?.start_time) || 0) + seconds;
   const deadline = Date.now() + 60_000;

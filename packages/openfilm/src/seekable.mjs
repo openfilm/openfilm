@@ -39,6 +39,7 @@
 // A copy is kept for as long as it is used: each says when it was last used and what it is a copy of, and the ones no
 // one used for a month, or whose file or LUTs changed since, are swept away (sweepSeek, cache-sweep.mjs).
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
@@ -194,7 +195,7 @@ export async function keyFrameGap(file, signal) {
 export async function slowSeeking(file, { long = false, signal } = {}) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'], signal));
+    info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json'], signal));
   } catch { signal?.throwIfAborted(); return null; }
   const stream = info.streams?.[0];
   const seconds = Number(info.format?.duration);
@@ -287,7 +288,7 @@ export async function copyNeed(file, { plays, slow = true, played = null, signal
   let info;
   try {
     const camera = legacyCamera(file);
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json'], signal));
+    info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', ...(camera ? ['-read_intervals', '%+#64'] : []), '-show_entries', `stream=codec_name,width,height,avg_frame_rate,r_frame_rate,start_time,duration,nb_frames,field_order,color_space,color_primaries,color_transfer,${ALPHA_ENTRIES}:${CROP_ENTRIES}:format=start_time,duration` + (camera ? ':frame=best_effort_timestamp_time' : ''), '-of', 'json'], signal));
   } catch { signal?.throwIfAborted(); return null; }
   const stream = info.streams?.[0];
   if (!stream) return null;
@@ -376,7 +377,7 @@ export async function cameraProxyClock(/** @type {string} */ file, /** @type {Ab
   try {
     const info = await probe(file, ['-select_streams', 'v:0', '-read_intervals', '%+#64', '-show_entries',
       'stream=codec_name,start_time:format=start_time:frame=best_effort_timestamp_time', '-of', 'json'], signal);
-    return cameraTiming(JSON.parse(info));
+    return cameraTiming(parseFfprobeJson(info));
   } catch { signal.throwIfAborted(); return null; }
 }
 
@@ -672,7 +673,7 @@ export async function playbackColorTags(file, signal) {
     const text = await probe(file, ['-select_streams', 'v:0', '-show_entries',
       'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json'], signal ?? AbortSignal.timeout(20_000));
     signal?.throwIfAborted();
-    return JSON.parse(text).streams?.[0] ?? {};
+    return parseFfprobeJson(text).streams?.[0] ?? {};
   } catch { signal?.throwIfAborted(); return {}; }
 }
 
@@ -864,7 +865,7 @@ async function cameraKeyStart(file, from, origin, signal) {
   for (let window = 4; ; window *= 2) {
     const earliest = Math.max(0, from - window);
     const interval = `${earliest ? origin + earliest : ''}%${origin + from + 1}`;
-    const info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-read_intervals', interval,
+    const info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', '-read_intervals', interval,
       '-show_entries', 'packet=pts_time,dts_time,flags', '-of', 'json'], signal));
     const key = info.packets?.findLast((/** @type {{ flags?: string, pts_time?: string, dts_time?: string }} */ packet) =>
       packet.flags?.includes('K') && Number(packet.pts_time) <= origin + from && Number.isFinite(Number(packet.dts_time)));
@@ -1109,7 +1110,7 @@ function gradeNote({ file, luts }) {
 async function gradeNeed(file, signal) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,color_range,color_primaries,codec_name,field_order,duration,${ALPHA_ENTRIES}:stream_side_data=side_data_type`, '-of', 'json'], signal));
+    info = parseFfprobeJson(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,color_space,color_transfer,color_range,color_primaries,codec_name,field_order,duration,${ALPHA_ENTRIES}:stream_side_data=side_data_type`, '-of', 'json'], signal));
   } catch { return null; }
   const stream = info.streams?.[0];
   const w = Number(stream?.width), h = Number(stream?.height);
@@ -1880,7 +1881,7 @@ function streamOf(file, signal) {
     `stream=codec_name,profile,codec_tag_string,is_avc,has_b_frames,nb_frames,width,height,start_time,duration,field_order,sample_aspect_ratio,color_range,color_primaries,color_transfer,color_space,${ALPHA_ENTRIES},rotate:${CROP_ENTRIES}:format=duration,start_time${camera ? ':frame=best_effort_timestamp_time' : ''}`, '-of', 'json'], signal)
     .then((out) => {
       try {
-        const info = JSON.parse(out);
+        const info = parseFfprobeJson(out);
         return info.streams?.[0] ? { ...info.streams[0], seconds: Number(info.format?.duration), containerStart: Number(info.format?.start_time), firstDisplay: Number(info.frames?.[0]?.best_effort_timestamp_time) } : null;
       } catch { return null; }
     }, () => { signal?.throwIfAborted(); return null; }) };
@@ -2061,7 +2062,7 @@ export async function cameraCaptureFrames(file, copy, fps, count, signal) {
     if (!reorderedCameraFields(file, source) || source?.width !== 1440 || source.height !== 1080
       || source.sample_aspect_ratio !== '4:3' || !(Math.abs(source.firstDisplay - source.containerStart) <= 1e-6)
       || !(source.seconds > 0 && source.seconds <= 60)) return null;
-    const data = JSON.parse(await probe(copy, ['-select_streams', 'v:0', '-show_packets', '-show_entries',
+    const data = parseFfprobeJson(await probe(copy, ['-select_streams', 'v:0', '-show_packets', '-show_entries',
       'stream=codec_name,width,height,field_order,sample_aspect_ratio,time_base:packet=pts,duration', '-of', 'json'], bounded));
     const stream = data.streams?.[0];
     if (stream?.codec_name !== 'h264' || stream.width !== 1440 || stream.height !== 1080

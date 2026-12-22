@@ -6,6 +6,7 @@
  * knows a film: a sound is a file and where and how it plays.
  */
 import { execFile, spawn, spawnSync } from 'node:child_process';
+import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { createHash } from 'node:crypto';
 import { prepareTempoTails, preparedTempo, slowEndGuard } from './short-tempo.mjs';
 import { constants, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -220,7 +221,7 @@ function roundedAacClock(stream, rows, rate) {
 
 function readChannels(file, out) {
   if (!aacContainer(file)) return { channels: out ? Number.parseInt(out, 10) || 2 : 0, lead: 0 };
-  const data = JSON.parse(out);
+  const data = parseFfprobeJson(out);
   const stream = data.streams?.[0];
   const rows = data.packets_and_frames ?? [];
   const first = rows[0];
@@ -337,7 +338,7 @@ async function sourceClocks(clips, signal) {
       signal?.throwIfAborted();
       if (!text) continue;
       try {
-        const f = JSON.parse(text).frames?.[0];
+        const f = parseFfprobeJson(text).frames?.[0];
         info.confirmed = Number(f?.pts_time) === 0 && f?.nb_samples === 1024
           && f.side_data_list?.some((item) => item.side_data_type === 'Skip samples') === true;
       } catch { continue; }
@@ -691,7 +692,7 @@ async function repeatedPeriod(clips, duration, signal) {
   signal?.throwIfAborted();
   if (!out) return;
   try {
-    const { streams, frames } = JSON.parse(out);
+    const { streams, frames } = parseFfprobeJson(out);
     const track = streams[0];
     if (track.codec_name !== 'aac' || track.time_base !== '1/48000' || Number(track.sample_rate) !== RATE) return;
     let end = 0;

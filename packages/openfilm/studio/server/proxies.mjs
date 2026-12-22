@@ -26,6 +26,7 @@
  * a clip moved past it plays its file until the film's new parts have theirs. It goes a day after its last use.
  */
 import { execFile, spawn } from 'node:child_process';
+import { parseFfprobeJson } from '../../src/ffprobe-json.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism, freemem, setPriority } from 'node:os';
@@ -577,7 +578,7 @@ function cudaProxy(abs, size, signal) {
       if (signal.aborted) return fail(error ?? signal.reason);
       if (error) return done(null);
       try {
-        const { streams } = JSON.parse(String(stdout));
+        const { streams } = parseFfprobeJson(String(stdout));
         done(streams.length === 1 ? cudaProxyGraph(streams[0], size) : null);
       } catch { done(null); }
     });

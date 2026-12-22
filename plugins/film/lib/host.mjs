@@ -2,6 +2,7 @@
 // The browser it opens them in and its listening on this computer are the kernel's (browser.mjs, listen-local.mjs),
 // given here too for what took them from the host.
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
 import { hevcPreviewIndex } from './hevc-preview-index.mjs';
@@ -438,7 +439,7 @@ function frameClock(file) {
       { timeout: 20_000, windowsHide: true }, (error, stdout) => {
         if (error) { frameClocks.delete(key); done(null); return; }
         try {
-          const info = JSON.parse(String(stdout)), stream = info.streams?.[0];
+          const info = parseFfprobeJson(String(stdout)), stream = info.streams?.[0];
           const rate = [stream?.avg_frame_rate, stream?.r_frame_rate].map((r) => String(r ?? '').split('/').map(Number))
             .map(([n, d]) => (n > 0 && d > 0 ? n / d : 0)).find((r) => r > 0 && r <= 1000);
           const firstPicture = process.platform === 'darwin' ? pictureLead(info.frames?.[0]?.best_effort_timestamp_time ?? stream?.start_time, info.format?.start_time) : 0;
@@ -481,7 +482,7 @@ export function mediaFacts(file) {
         { timeout: 20_000, windowsHide: true }, (error, stdout) => {
           if (error) { mediaFactsOf.delete(key); done(null); return; }
           let said;
-          try { said = JSON.parse(String(stdout)); } catch { /* nothing to read */ }
+          try { said = parseFfprobeJson(String(stdout)); } catch { /* nothing to read */ }
           const duration = Number(said?.format?.duration);
           const video = said?.streams?.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
           const audio = Boolean(said?.streams?.some((s) => s.codec_type === 'audio'));

@@ -425,8 +425,8 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
       (_, key: keyof typeof track) => String(track[key]))
     : caption ? t(`plugin.cut.exportTray.captionSourceFailure.${caption.reason}`).replace(/\{(track|source)\}/g,
       (_, key: 'track' | 'source') => String(caption[key]))
-    : media ? t(`plugin.cut.exportTray.mediaError.${media.reason}`).replace(/\{(clip|source)\}/g,
-      (_, key: 'clip' | 'source') => media[key])
+    : media ? t(`plugin.cut.exportTray.mediaError.${media.reason}`).replace(/\{(clip|source|probeDetail)\}/g,
+      (_, key: 'clip' | 'source' | 'probeDetail') => String(media[key] ?? ''))
     : interrupted?.renderTime !== undefined ? [t('plugin.cut.exportTray.clipFrameFailure').replace(/\{(clip|source|time)\}/g,
       (_, key: 'clip' | 'source' | 'time') => String(key === 'time' ? Number(interrupted.renderTime?.toFixed(3)) : interrupted[key])), job.error].filter(Boolean).join('\n')
     : interrupted ? [t('plugin.cut.exportTray.rendererClipFailure').replace(/\{(clip|source)\}/g,

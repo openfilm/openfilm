@@ -14,6 +14,7 @@
  * footage in the browser. Anything else is drawn as before, and so is a part ffmpeg fails at.
  */
 import { encodeGraph, graphFailure } from './encoder-wait.mjs';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -89,7 +90,7 @@ function probed(file, signal) {
       'stream=codec_name,pix_fmt,width,height,start_time,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,time_base,avg_frame_rate,r_frame_rate:format=start_time,format_name', '-of', 'json', file],
     { windowsHide: true, timeout: 20_000, signal }, (error, stdout) => {
       try {
-        const info = error ? null : JSON.parse(String(stdout));
+        const info = error ? null : parseFfprobeJson(String(stdout));
         const stream = info?.streams?.[0];
         if (stream) { stream.container = info.format?.format_name; stream.containerStart = info.format?.start_time; }
         // The straight graph pads a leading gap with the first picture. Let the timeline composite the gap instead.

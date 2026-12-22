@@ -4,6 +4,7 @@
 // Options: --scene mixed|title|captions, --render PATH_TO_ANOTHER_CHECKOUT/plugins/film/lib/render.mjs
 // Pass --media PREVIOUS_RUN_FOLDER to reuse the exact same two prepared recordings on another machine.
 import assert from 'node:assert/strict';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -77,7 +78,7 @@ const result = await render([dir], { out, timeline, fps, workers, verifyDolbyPic
     else if (e.state !== 'started') routes.push(e);
   } });
 const elapsed = (performance.now() - start) / 1000;
-const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
+const { streams } = parseFfprobeJson(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
   'stream=codec_type,codec_name,width,height,duration,nb_frames,avg_frame_rate', '-of', 'json', out], { encoding: 'utf8' }));
 const frames = {};
 for (const { state, reason, from, to } of routes) if (state === 'completed') frames[reason] = (frames[reason] ?? 0) + to - from;
