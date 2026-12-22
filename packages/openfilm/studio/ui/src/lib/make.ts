@@ -46,6 +46,8 @@ export type VideoMode = typeof VIDEO_MODES[number];
  * picture's qualities (the finest last), and a clip made only from a clip or a recording. Nothing said: the usual.
  */
 export interface ModelSpec {
+  /** Audio with its voice and length already specified by the workflow. */
+  workflowAudio?: boolean;
   ratios?: string[]; seconds?: [number, number]; only?: number[]; refs?: number; frames?: boolean | 'first' | 'first-required'; qualities?: string[]; needs?: 'clip' | 'audio';
   /** a clip that takes a recording of whose voice speaks in it, a clip of its own to continue or change */
   voice?: boolean | number; voiceNeedsVisual?: boolean; clip?: boolean | number;
@@ -69,7 +71,7 @@ export const MAKE_SECONDS: Partial<Record<MakeKind, { min: number; max: number; 
 /** The lengths a model makes, in seconds, as a range: its own, else the kind's. */
 export function lengthRange(kind: MakeKind, spec?: ModelSpec, mode?: VideoMode): [number, number] | null {
   const usual = MAKE_SECONDS[kind];
-  if (!usual) return null;
+  if (!usual || spec?.workflowAudio) return null;
   if (spec?.only?.length) return [Math.min(...spec.only), Math.max(...spec.only)];
   const range = spec?.seconds ?? [usual.min, usual.max];
   const max = mode === 'firstLast' ? spec?.framedMaxSeconds

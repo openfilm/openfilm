@@ -411,7 +411,7 @@ export function makeRequest(node: CanvasNode & { make: MakeKind }, inputs: reado
   /* as `openfilm media get` is given them: words, as on its command line */
   const opts = node.opts ?? {};
   /* a voice-over: its words spoken in its voice; nothing wired in but words is used */
-  if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, voice: opts.voice ?? '' }, unused: pictures.length + clips.length + sounds.length };
+  if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, ...(spec?.workflowAudio ? {} : { voice: opts.voice ?? '' }) }, unused: pictures.length + clips.length + sounds.length };
   const args: Record<string, string | string[]> = { out: name, prompt: words };
   const videoMode = node.make === 'video' ? modeOf(opts, spec, pictures.length, clips.length > 0, sounds.length > 0) : undefined;
   const seconds = lengthOf(node.make, opts.sec, spec, videoMode);

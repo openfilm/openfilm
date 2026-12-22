@@ -1292,7 +1292,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               <button type="button" onClick={board.openSettings} className={`${PICK} whitespace-nowrap text-amber-500 hover:text-amber-400`}>{t('plugin.canvas.canvas.panel.connect')}</button>
             </Tooltip>
           )}
-          {data.make === 'tts' && every.length ? (
+          {data.make === 'tts' && !model?.workflowAudio && every.length ? (
             <Popover open={open === 'voice'} onOpenChange={(v) => setOpen(v ? 'voice' : null)} placement="top"
               trigger={(
                 <button type="button" className={PICK} onClick={() => setOpen(open === 'voice' ? null : 'voice')}>

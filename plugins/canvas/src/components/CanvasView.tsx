@@ -917,7 +917,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
         && !(clip && spec?.clip) && !(sound && spec?.voice && !spec.voiceNeedsVisual)) return fail('plugin.canvas.canvas.makeNeeds.omni');
     }
     const asked = askedNow(node as MakingNode, inputs);
-    if (asked.make === 'tts' && !asked.opts?.voice) return fail('plugin.canvas.canvas.make.noVoice');
+    if (asked.make === 'tts' && !spec?.workflowAudio && !asked.opts?.voice) return fail('plugin.canvas.canvas.make.noVoice');
     const request = makeRequest(asked, inputs, makeName(asked), spec);
     if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('plugin.canvas.canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
     /* the node's own model, the way it can run now (a model it names that cannot run says why: not swapped for another);

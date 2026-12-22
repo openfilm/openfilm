@@ -322,3 +322,11 @@ test('a group cannot feed its destination back into itself, even on an imported 
   ], edges: [{ id: 'e', from: 'g', to: 't' }] });
   assert.deepEqual(wireSources(doc, 't'), []);
 });
+
+test('ComfyUI audio keeps the workflow voice and duration when switching models', () => {
+  const base = { id: 'sound', x: 0, y: 0, prompt: 'Welcome', opts: { sec: 30, voice: 'other-service' } };
+  const speech = { ...base, make: 'tts' as const };
+  assert.deepEqual(makeRequest(speech, [], 'intro', { workflowAudio: true }).args, { out: 'intro', text: 'Welcome' });
+  assert.equal(makeRequest(speech, [], 'intro').args.voice, 'other-service');
+  assert.deepEqual(makeRequest({ ...base, make: 'music' }, [], 'theme', { workflowAudio: true }).args, { out: 'theme', prompt: 'Welcome' });
+});

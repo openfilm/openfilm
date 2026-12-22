@@ -8,7 +8,7 @@
  * its connection).
  */
 import React from 'react';
-import { Clapperboard, Image, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AudioLines, Clapperboard, Image, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useComfyUI, type ComfyRefusal, type ComfyWorkflow } from '@/lib/comfyui';
 import type { OwnProvider } from '@/lib/providers';
@@ -46,9 +46,9 @@ function about(w: Extract<ComfyWorkflow, { kind: string }>, t: (key: string) => 
     ? w.pictures === 0 ? t('settings.comfyui.fromText') : w.pictures === 1 ? t('settings.comfyui.fromFirst') : t('settings.comfyui.fromFrames')
     : w.pictures === 0 ? t('settings.comfyui.fromText') : t('settings.comfyui.fromPictures').replace('{n}', String(w.pictures));
   return [
-    t(w.kind === 'video' ? 'settings.comfyui.video' : 'settings.comfyui.image'),
-    takes,
-    ...(w.prompt ? [] : [t('settings.comfyui.noPrompt')]),
+    t(`settings.comfyui.${w.kind}`),
+    ...(w.prompt || w.pictures ? [takes] : []),
+    ...(w.prompt ? [] : [t(w.kind === 'image' || w.kind === 'video' ? 'settings.comfyui.noPrompt' : 'settings.comfyui.audioPrompt')]),
     ...(w.size ? [`${w.size.width}×${w.size.height}`] : []),
     ...(w.seconds ? [t('settings.comfyui.seconds').replace('{n}', String(w.seconds))] : []),
   ].join(' · ');
@@ -121,7 +121,7 @@ export function ComfyUIDialog({ onChanged, onClose }: { onChanged: () => void; o
         <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.comfyui.workflows')}</h3>
         <div className="flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]" data-comfyui-workflows="">
           {state?.workflows.map((w) => {
-            const Icon = w.kind === 'video' ? Clapperboard : Image;
+            const Icon = w.kind === 'video' ? Clapperboard : w.kind === 'image' ? Image : AudioLines;
             return (
               <div key={w.id} data-comfyui-workflow={w.id} className="group flex items-center gap-3 py-3">
                 <Icon size={16} strokeWidth={1.75} className={`shrink-0 ${w.problem ? 'text-[var(--text-faint)]' : 'text-[var(--text-muted)]'}`} />

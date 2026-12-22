@@ -8,7 +8,7 @@ import React from 'react';
 export type ComfyWorkflow = {
   id: string;
   name: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'tts' | 'music' | 'sfx';
   /** it takes a prompt */
   prompt: boolean;
   /** how many pictures it is made from; `last`: the last is an end frame */
