@@ -270,15 +270,53 @@ export type MakeInput = { from: string; text: string } | { from: string; path: s
 /** What a file is, as the board knows it: a picture, a clip, a sound; anything else is not an input. */
 export type MediaOf = (path: string) => 'image' | 'video' | 'audio' | null;
 
+/** A group owns one wire. Its members follow the board's saved order, independent of position and stacking.
+ * An explicit wire wins over a group reference to the same card, including its place in the order. */
+export function wireSources(doc: CanvasDoc, id: string) {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const into = doc.edges.filter((e) => e.to === id).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+  const direct = new Set(into.map((e) => e.from));
+  const sources: { edge: CanvasEdge; node: CanvasNode }[] = [];
+  for (const edge of into) {
+    const source = byId.get(edge.from);
+    if (!source || source.id === id) continue;
+    if (source.group == null) { sources.push({ edge, node: source }); continue; }
+    for (const node of doc.nodes) {
+      if (node.parent !== source.id || node.id === id || node.group != null || node.cut || direct.has(node.id)) continue;
+      sources.push({ edge, node });
+      direct.add(node.id);
+    }
+  }
+  return sources;
+}
+
+/** Keep the references when ungrouping, without splitting wires from other groups. */
+export function separateGroupEdges(doc: CanvasDoc, groups: ReadonlySet<string>): CanvasEdge[] {
+  const targets = new Set(doc.edges.filter((e) => groups.has(e.from)).map((e) => e.to));
+  const kept = doc.edges.filter((e) => !groups.has(e.to) && !targets.has(e.to));
+  for (const to of targets) {
+    if (groups.has(to)) continue;
+    const members = new Map<string, CanvasNode[]>();
+    for (const { edge, node } of wireSources(doc, to)) {
+      if (!groups.has(edge.from)) continue;
+      const list = members.get(edge.id) ?? [];
+      list.push(node);
+      members.set(edge.id, list);
+    }
+    let order = 0;
+    for (const edge of doc.edges.filter((e) => e.to === to).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))) {
+      if (groups.has(edge.from)) {
+        for (const node of members.get(edge.id) ?? []) kept.push({ id: canvasId('e'), from: node.id, to, order: order++ });
+      } else kept.push({ ...edge, order: order++ });
+    }
+  }
+  return kept;
+}
+
 /** What is wired into `id`, in the order its edges say (then as they were drawn). */
 export function inputsOf(doc: CanvasDoc, id: string, mediaOf: MediaOf): MakeInput[] {
-  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  const into = doc.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.to === id)
-    .sort((a, b) => (a.e.order ?? Infinity) - (b.e.order ?? Infinity) || a.i - b.i);
   const inputs: MakeInput[] = [];
-  for (const { e } of into) {
-    const n = byId.get(e.from);
-    if (!n) continue;
+  for (const { node: n } of wireSources(doc, id)) {
     if (n.make) { if (n.path) inputs.push({ from: n.id, path: n.path, media: MAKE_MEDIA[n.make] }); continue; }
     if (n.path != null) {
       const media = mediaOf(n.path);
@@ -373,7 +411,7 @@ export function makeRequest(node: CanvasNode & { make: MakeKind }, inputs: reado
   /* as `openfilm media get` is given them: words, as on its command line */
   const opts = node.opts ?? {};
   /* a voice-over: its words spoken in its voice; nothing wired in but words is used */
-  if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, voice: opts.voice ?? '' }, unused: pictures.length + clips.length + sounds.length };
+  if (node.make === 'tts') return { verb: 'tts', args: { out: name, text: words, ...(spec?.workflowAudio ? {} : { voice: opts.voice ?? '' }) }, unused: pictures.length + clips.length + sounds.length };
   const args: Record<string, string | string[]> = { out: name, prompt: words };
   const videoMode = node.make === 'video' ? modeOf(opts, spec, pictures.length, clips.length > 0, sounds.length > 0) : undefined;
   const seconds = lengthOf(node.make, opts.sec, spec, videoMode);

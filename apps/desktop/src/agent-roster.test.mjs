@@ -811,3 +811,32 @@ test("an agent found only as its maker's app: the app said, and its installer ru
   assert.deepEqual(await failed.install('cursor'), { ok: false, error: 'Terminal did not open.' });
   assert.equal(failed.list().find((a) => a.id === 'cursor').error, 'Terminal did not open.');
 });
+
+test('Muse installation stops waiting on failure, closed terminal, missing CLI, timeout and manual stop', async () => {
+  const missing = { id: 'muse', cli: null, signedIn: null };
+  let completion, installed = false;
+  const r = roster(mkdtempSync(join(tmpdir(), 'of-muse-install-')), undefined, {
+    localAgents: async () => [missing],
+    localAgent: async () => installed ? { ...missing, cli: { path: '/bin/muse' } } : missing,
+    openInstaller: async () => ({ ok: true, completion: async () => completion }),
+    signInWait: { ms: 100, pollMs: 5 },
+  });
+  const muse = () => r.list().find(a => a.id === 'muse');
+  await r.refresh();
+  for (const [exit, issue] of [[{ code: 1 }, 'failed'], [{ code: null }, 'closed'], [{ code: 0 }, 'notFound'], [null, 'timeout']]) {
+    completion = exit;
+    await r.install('muse');
+    for (let n = 0; n < 80 && muse().installing; n++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(muse().installing, undefined);
+    assert.equal(muse().installIssue, issue);
+  }
+  await r.install('muse');
+  r.stopInstallCheck('muse');
+  assert.equal(muse().installing, undefined);
+  assert.equal(muse().installIssue, undefined);
+  installed = true;
+  await r.install('muse');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(muse().status, 'off');
+  assert.equal(muse().installIssue, undefined);
+});

@@ -11,6 +11,7 @@
  * rows too. Publishing starts from the Community's Publish (lib/community-share askPublishKind), its steps in a window
  * over this page (PublishFlows).
  */
+import { reviewNote } from '@/lib/community-review';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, Copy, Ellipsis, EllipsisVertical, FileText, Loader2, PenLine, PencilLine, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
@@ -434,7 +435,7 @@ function WorkRow({ work: given, look, when, chosen, onChoose, onOpen, onDelete, 
             <span className="block truncate text-[14px] font-medium text-[var(--text)]">{look.title}</span>
             <span className={`block truncate text-[12.5px] ${work.state === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>
               {work.plays != null ? <span data-work-plays="">{t('film.viewCount').replace('{n}', work.plays.toLocaleString(language))} · </span> : null}
-              {work.state === 'changes' && work.note ? work.note : look.meta ?? t(`works.kind_${kindOf(work)}`)}
+              {work.state === 'changes' && work.note ? reviewNote(work.note, t).summary : look.meta ?? t(`works.kind_${kindOf(work)}`)}
             </span>
           </span>
         </span>
@@ -557,6 +558,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
   onBack: () => void; onDeleted: (gone: Work[], problem?: string) => void;
 }) {
   const t = useT();
+  const review = reviewNote(work.note || work.versions[0]?.note, t);
   const counted = useCounted(work, look);
   const gets = useGets()(work, look);
   const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
@@ -628,8 +630,14 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
       ) : work.state === 'changes' || work.pending === 'changes' ? (
         <div className={studio.changes} data-work-changes="">
           <b>{t('works.changesTitle')}</b>
-          <p>{work.note ?? work.versions[0]?.note ?? t('works.changesNone')}</p>
-          <p>{t('works.changesNext')}</p>
+          <p className="break-words">{review.summary}</p>
+          <p>{t(review.original && work.kind === 'film' ? 'works.checkSourceSteps' : 'works.changesNext')}</p>
+          {review.original ? (
+            <details className="mt-2 text-[13px] text-[var(--text-muted)]">
+              <summary className="cursor-pointer">{t('works.originalMessage')}</summary>
+              <p className="select-text break-words" dir="auto">{review.original}</p>
+            </details>
+          ) : null}
         </div>
       ) : work.state === 'rejected' || work.pending === 'rejected' ? (
         <div className={studio.changes} data-work-rejected="">
@@ -687,7 +695,7 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
                     {i === current ? <i>{t('works.current')}</i> : null}
                     <time>{when(v.at)}</time>
                   </p>
-                  {v.note ? <p className={studio.timelineNote}>{v.note}</p> : null}
+                  {v.note ? <p className={studio.timelineNote}>{reviewNote(v.note, t).summary}</p> : null}
                 </div>
               </li>
             ))}

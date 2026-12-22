@@ -13,6 +13,7 @@
  * followers and the guides at the right. One with nothing yet says what will be there and the next thing to do. There
  * is no chart: the Community keeps totals, not days.
  */
+import { reviewNote } from '@/lib/community-review';
 import React from 'react';
 import { ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Link2, ListVideo, Loader2, Search, SquareLibrary, UserRound, Users } from 'lucide-react';
 import { ReplyIcon, type IconComponent } from '../ReplyIcon';
@@ -193,7 +194,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
         row: (
           <button type="button" onClick={() => openWork(w)} data-studio-todo={w.key}>
             <span className={styles.thumb}>{l.cover}</span>
-            <span className={styles.todoWords}><b>{l.title}</b><small className={styles.todoWhy}>{w.note || w.versions[0]?.note || t('works.changesNone')}</small></span>
+            <span className={styles.todoWords}><b>{l.title}</b><small className={styles.todoWhy}>{reviewNote(w.note || w.versions[0]?.note, t).summary}</small></span>
             <span className={styles.todoGo}>{t('works.fix')}</span>
           </button>
         ),

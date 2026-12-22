@@ -958,32 +958,19 @@ export async function openAgentInstaller(id) {
   const spec = AGENTS[id];
   const command = spec ? installCommand(id) : null;
   if (!command) return { ok: false, error: `${spec?.label ?? id} has no installer to run here.` };
-  if (windows) {
-    try {
-      await powerShellWindow(`${id}-install.ps1`, powerShellLine(`${spec.label} install`, command), childEnvironment({ shell: await loginShellVariables() }));
-      return { ok: true };
-    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
-  }
-  if (process.platform === 'linux') {
-    try {
-      const spawnEnv = childEnvironment({ shell: await loginShellVariables() });
-      await linuxTerminalWindow(`${id}-install.sh`, {
-        title: `${spec.label} install`,
-        command,
-        ...(spawnEnv.PATH ? { env: { PATH: spawnEnv.PATH } } : {}),
-      }, spawnEnv);
-      return { ok: true };
-    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
-  }
-  const r = await run('/usr/bin/osascript', ['-e', terminalScript(command)], 15_000);
-  return r.ok ? { ok: true } : { ok: false, error: r.out.trim() || 'Terminal did not open.' };
+  return openAgentCommand(id, command, 'install');
 }
 
 /** An internally selected official update command, visible in the same terminal as installation/sign-in. */
 export async function openAgentUpdate(id, command) {
   if (!AGENTS[id] || typeof command !== 'string' || !command) return { ok: false, error: 'No update command for this agent.' };
+  return openAgentCommand(id, command, 'update');
+}
+
+/** The command is chosen in the main process. Only its exit status comes back from the terminal. */
+async function openAgentCommand(id, command, action) {
   const dir = SIGN_IN_DIR(); mkdirSync(dir, { recursive: true });
-  const receipt = join(dir, `${randomUUID()}-update-exit`), startedFile = `${receipt}.started`;
+  const receipt = join(dir, `${randomUUID()}-${action}-exit`), startedFile = `${receipt}.started`;
   let finished = null;
   const readReceipt = () => {
     try {
@@ -996,6 +983,8 @@ export async function openAgentUpdate(id, command) {
   const clearReceipt = () => {
     for (const file of [receipt, startedFile]) try { unlinkSync(file); } catch { /* already removed */ }
   };
+  // Detection can succeed or be stopped before the terminal writes its final status.
+  if (action === 'install') setTimeout(clearReceipt, 30 * 60_000).unref();
   const readCompletion = () => {
     if (finished) return finished;
     const current = readReceipt();
@@ -1011,15 +1000,15 @@ export async function openAgentUpdate(id, command) {
   };
   if (windows) {
     try {
-      const child = await powerShellWindow(`${id}-update.ps1`, powerShellLine(`${AGENTS[id].label} update`, updateWithReceipt(command, receipt, { win: true })), childEnvironment({ shell: await loginShellVariables() }), { track: true });
+      const child = await powerShellWindow(`${id}-${action}.ps1`, powerShellLine(`${AGENTS[id].label} ${action}`, updateWithReceipt(command, receipt, { win: true })), childEnvironment({ shell: await loginShellVariables() }), { track: true });
       return { ok: true, completion: async () => readCompletion() ?? (child.exitCode !== null ? unknownCompletion('process-exited') : null) };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   }
   if (process.platform === 'linux') {
     try {
       const spawnEnv = childEnvironment({ shell: await loginShellVariables() });
-      const launched = await linuxTerminalWindow(`${id}-update.sh`, {
-        title: `${AGENTS[id].label} update`,
+      const launched = await linuxTerminalWindow(`${id}-${action}.sh`, {
+        title: `${AGENTS[id].label} ${action}`,
         command: updateWithReceipt(command, receipt, { win: false }),
         ...(spawnEnv.PATH ? { env: { PATH: spawnEnv.PATH } } : {}),
       }, spawnEnv, { track: true });
@@ -1061,6 +1050,7 @@ export function updateWithReceipt(command, receipt, { win = false } = {}) {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   printf "%s" started > "$openfilm_update_started"
+  if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 ${command}
 )`;
   return `$openfilmUpdateReceipt = ${psq(receipt)}\r\n[System.IO.File]::WriteAllText($openfilmUpdateReceipt + '.started', 'started')\r\n$openfilmUpdateExitCode = 0\r\ntry {\r\n${command}\r\n$openfilmUpdateSucceeded = $?\r\n$openfilmLastExit = Get-Variable -Name LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue\r\nif ($null -ne $openfilmLastExit) { $openfilmUpdateExitCode = $openfilmLastExit } elseif (-not $openfilmUpdateSucceeded) { $openfilmUpdateExitCode = 1 }\r\n} catch {\r\nWrite-Host $_\r\n$openfilmUpdateExitCode = 1\r\n} finally {\r\n[System.IO.File]::WriteAllText($openfilmUpdateReceipt, [string]$openfilmUpdateExitCode)\r\n[System.IO.File]::Delete($openfilmUpdateReceipt + '.started')\r\n}`;

@@ -30,14 +30,14 @@ import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
 import {
-  askedNode, CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
+  askedNode, CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, wireSources, separateGroupEdges, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
   mergeCanvasDocs, nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
   type CanvasDoc, type CanvasHistory, type MakeInput, type MediaOf,
 } from '../lib/canvas';
 import { defaultVoice, serviceOf, voicesOf } from './voices';
 import { builtInTemplates, type CanvasTemplate } from '../lib/canvas-templates';
 import {
-  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
+  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, regroupCards, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
   numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
 } from './board';
 import { BottomToolbar, CornerBar, Dots, EmptyBoard, Outline, Ripples, ToolCorner, Viewer } from './chrome';
@@ -539,12 +539,19 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       ? { ...n, selected: false, parentId: id, position: { x: n.position.x - origin.x, y: n.position.y - origin.y } }
       : { ...n, selected: false }))] as BoardNode[]);
   };
+  const canWire = (source: string, target: string) => {
+    const node = now.current.nodes.find((n) => n.id === target);
+    return source !== target && node?.type !== 'frame' && node?.parentId !== source
+      && !now.current.edges.some((e) => e.source === source && e.target === target);
+  };
   /** the selected groups gone, what was in them left where it is */
   const ungroup = (only?: string) => {
     const frames = now.current.nodes.filter((n) => (only ? n.id === only : n.selected) && n.type === 'frame');
     if (!frames.length) return;
     willChange();
     const at = new Map(frames.map((f) => [f.id, f.position]));
+    const doc = docNow();
+    setEdges(toFlow({ nodes: [], edges: separateGroupEdges(doc, new Set(at.keys())) }).edges);
     setNodes((list) => list.filter((n) => !at.has(n.id)).map((n) => {
       const origin = n.parentId ? at.get(n.parentId) : undefined;
       if (!origin) return n;
@@ -858,7 +865,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     if (!node?.make || !folder) return Promise.resolve(false);
     const fail = (key: string) => { runErrors.set(`${projectId}/${id}`, t(key)); runsChanged(); return Promise.resolve(false); };
     /* what is wired in is used, so nothing wired in is left out unsaid: words still to write, a node still to make */
-    const wired = doc.edges.filter((e) => e.to === id).map((e) => doc.nodes.find((n) => n.id === e.from));
+    const wired = wireSources(doc, id).map(({ node }) => node);
     if (wired.some((n) => n && n.text != null && n.group == null && !n.text.trim())) return fail('plugin.canvas.canvas.make.emptyNote');
     if (wired.some((n) => n?.make && !n.path)) return fail('plugin.canvas.canvas.make.unmadeInput');
     const inputs = inputsOf(doc, id, mediaOf);
@@ -910,7 +917,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
         && !(clip && spec?.clip) && !(sound && spec?.voice && !spec.voiceNeedsVisual)) return fail('plugin.canvas.canvas.makeNeeds.omni');
     }
     const asked = askedNow(node as MakingNode, inputs);
-    if (asked.make === 'tts' && !asked.opts?.voice) return fail('plugin.canvas.canvas.make.noVoice');
+    if (asked.make === 'tts' && !spec?.workflowAudio && !asked.opts?.voice) return fail('plugin.canvas.canvas.make.noVoice');
     const request = makeRequest(asked, inputs, makeName(asked), spec);
     if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('plugin.canvas.canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
     /* the node's own model, the way it can run now (a model it names that cannot run says why: not swapped for another);
@@ -955,7 +962,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     const start = docNow();
     const members = start.nodes.filter((n) => n.parent === groupId && n.make).map((n) => n.id);
     const inGroup = new Set(members);
-    const feeds = new Map(members.map((id) => [id, start.edges.filter((e) => e.to === id && inGroup.has(e.from)).map((e) => e.from)]));
+    const feeds = new Map(members.map((id) => [id, wireSources(start, id).map(({ node }) => node.id).filter((source) => inGroup.has(source))]));
     const need = new Set(members.filter((id) => {
       const n = start.nodes.find((m) => m.id === id)!;
       const inputs = inputsOf(start, id, mediaOf);
@@ -1734,7 +1741,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     },
     wireIn: (id, from) => {
       if ('path' in from) { addFile(from.path, { at: spotBeside(id, 'target', FILE_W), from: { node: id, side: 'target' }, corner: true }); return; }
-      if (now.current.edges.some((e) => e.source === from.node && e.target === id)) return;
+      if (!canWire(from.node, id)) return;
       willChange();
       setEdges((list) => [...list, { id: canvasId('e'), source: from.node, target: id, data: { order: nextOrder(docNow(), id) } }]);
     },
@@ -2087,7 +2094,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
           }}
           onEdgesChange={onEdgesChange}
           onNodeDragStart={willChange}
-          onNodeDragStop={(_event, _node, moved) => setNodes((list) => fitGroups(raiseCards(list, moved)))}
+          onNodeDragStop={(_event, _node, moved) => setNodes((list) => fitGroups(raiseCards(regroupCards(list, moved, now.current.edges), moved)))}
           onSelectionDragStart={willChange}
           onConnect={(connection: Connection) => {
             willChange();
@@ -2105,16 +2112,16 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
             const onto = document.elementsFromPoint(point.clientX, point.clientY)
               .map((el) => el.closest<HTMLElement>('.react-flow__node')).find((el) => el && el.dataset.id !== state.fromNode!.id);
             const target = onto?.dataset.id ? now.current.nodes.find((n) => n.id === onto.dataset.id) : undefined;
-            if (target && target.type !== 'frame') {
+            if (target) {
               const [source, into] = from === 'source' ? [state.fromNode.id, target.id] : [target.id, state.fromNode.id];
-              if (now.current.edges.some((e) => e.source === source && e.target === into)) return;
+              if (!canWire(source, into)) return;
               willChange();
               setEdges((list) => [...list, { id: canvasId('e'), source, target: into, data: { order: nextOrder(docNow(), into) } }]);
               return;
             }
             openMenu(point.clientX, point.clientY, { node: state.fromNode.id, side: from });
           }}
-          isValidConnection={(c) => c.source !== c.target}
+          isValidConnection={(c) => canWire(c.source, c.target)}
           connectionDragThreshold={5}
           connectionLineComponent={DraggedWire}
           connectOnClick={false}
@@ -2139,7 +2146,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
             }
             /* picking: the node clicked goes into the one picking, and picking is done */
             event.stopPropagation();
-            if (node.id !== picking && node.type !== 'frame') board.wireIn(picking, { node: node.id });
+            if (node.id !== picking) board.wireIn(picking, { node: node.id });
             const into = picking;
             setPicking(null);
             setNodes((list) => list.map((n) => ({ ...n, selected: n.id === into })));

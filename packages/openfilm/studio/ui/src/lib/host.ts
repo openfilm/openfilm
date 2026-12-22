@@ -289,6 +289,7 @@ export interface StudioHost {
     setShown: (id: HostAgentId, shown: boolean) => Promise<unknown>;
     saveOpenFilmModels?: (config: { order: string[]; hidden: string[] }) => Promise<{ ok: boolean; error?: string }>;
     locate?: (id: HostAgentId, words?: { title?: string; button?: string; kind?: 'file' | 'folder' }) => Promise<{ ok: boolean; error?: string; path?: string; version?: string; code?: 'not-a-program' | 'did-not-start' | 'app' | 'not-cursor-agent' | 'not-doubao-cli' | string }>;
+    stopInstallCheck?: (id: HostAgentId) => Promise<unknown>;
     install?: (id: HostAgentId) => Promise<{ ok: boolean; error?: string }>;
     useAutomatic?: (id: HostAgentId) => Promise<unknown>;
     diagnose?: (id: HostAgentId) => Promise<HostAgentDiagnosis | null>;
@@ -508,6 +509,7 @@ export interface HostAgent {
   app?: string | null;
   installer?: string | null;
   /** Its installer is running in a terminal window: it is looked for again until it is there. */
+  installIssue?: 'timeout' | 'failed' | 'closed' | 'notFound';
   installing?: boolean;
   /** The program used (the person's own agents), and the one the person chose for it, if they did. */
   path?: string | null;

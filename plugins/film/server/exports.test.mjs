@@ -1297,6 +1297,9 @@ test('subtitles: SRT, WebVTT or a transcript of the film\'s cues; a film without
   assert.equal(readFileSync(vtt.out, 'utf8'), 'WEBVTT\n\n00:00:00.000 --> 00:00:00.600\nAnd welcome\n');
   const txt = await exported({ kind: 'subtitles', format: 'txt' }, 'Subs');
   assert.ok(txt.out.endsWith('Subs.txt'));
+  assert.equal(readFileSync(txt.out, 'utf8'), 'Ann:Hello there\n\nAnd welcome\n');
+  const timed = await exported({ kind: 'subtitles', format: 'txt', timecodes: true, range: [0.5, 1.5] }, 'Subs');
+  assert.equal(readFileSync(timed.out, 'utf8'), '[00:00:00.000] Ann:Hello there\n\n[00:00:00.300] And welcome\n');
   const silent = createExports({ captions: async () => ({ cues: [], style: parseFilmSubtitleStyle(null) }) });
   const none = await ended(silent, silent.start(project('Silent'), { kind: 'subtitles' }));
   assert.equal(none.status, 'failed');
@@ -2709,6 +2712,21 @@ test('standalone bilingual subtitles use the same timeline cues without a movie 
   assert.equal(await file({ format: 'vtt', sidecarTracks: 'visible', ranges: [[0.4, 0.6], [0, 0.2]] }),
     'WEBVTT\n\n00:00:00.000 --> 00:00:00.200\n午安\n\n00:00:00.200 --> 00:00:00.400\n早上好');
   assert.ok(!phases.includes('rendering'));
+});
+
+test('a TXT sidecar uses the exported clock and keeps plain text as the default', ffmpeg, async () => {
+  const q = createExports();
+  const pj = sidecarProject();
+  const ask = { kind: 'video', fps: 5, hardware: false, audio: false, captions: false, sidecar: 'txt' };
+  assert.throws(() => q.start(pj, { ...ask, sidecarTracks: 'visible' }), /sidecarTracks/);
+  assert.throws(() => q.start(pj, { ...ask, timecodes: 'true' }), /timecodes/);
+  assert.throws(() => q.start(pj, { ...ask, sidecar: 'srt', timecodes: true }), /timecodes/);
+  for (const timecodes of [false, true]) {
+    const done = await ended(q, q.start(pj, { ...ask, timecodes, ranges: [[0.6, 0.8], [0, 0.4]] }));
+    assert.equal(done.status, 'done', done.error);
+    assert.equal(done.outputs[1], done.outputs[0].replace(/\.mp4$/, '.txt'));
+    assert.equal(readFileSync(done.outputs[1], 'utf8'), timecodes ? '[00:00:00.200] Hello\n' : 'Hello\n');
+  }
 });
 
 test('a visible-track sidecar requires a movie with a sidecar format', () => {

@@ -874,15 +874,18 @@ export function filmSubtitleVtt(cues) {
   return blocks.length ? `WEBVTT\n\n${blocks.join('\n\n')}\n` : '';
 }
 
-/** A plain transcript: one line per cue, a blank line where the speaker changes. @param {readonly FilmSubtitleCue[]} cues */
-export function filmSubtitleTranscript(cues) {
+/** One line per cue, a blank line where the speaker changes. Times are relative to the exported cut.
+ * @param {readonly FilmSubtitleCue[]} cues @param {boolean} [timecodes] */
+export function filmSubtitleTranscript(cues, timecodes = false) {
   /** @type {string[]} */
   const lines = [];
   /** @type {string | undefined} */
   let lastSpeaker;
   for (const { cue } of filmSubtitleSequence(cues)) {
     if (lines.length && cue.speaker !== lastSpeaker) lines.push('');
-    lines.push(cue.speaker && cue.speaker !== lastSpeaker ? `${cue.speaker}:${cue.text.trim()}` : cue.text.trim());
+    const stamp = timecodes ? `[${srtStamp(cue.startMs).replace(',', '.')}] ` : '';
+    const speaker = cue.speaker && cue.speaker !== lastSpeaker ? `${cue.speaker}:` : '';
+    lines.push(stamp + speaker + cue.text.trim());
     lastSpeaker = cue.speaker;
   }
   return lines.length ? `${lines.join('\n')}\n` : '';

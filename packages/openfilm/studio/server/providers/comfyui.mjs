@@ -1,9 +1,9 @@
 // @ts-check
 /**
- * ComfyUI as a service: pictures and clips made by the person's own ComfyUI (on this computer, or one on their
+ * ComfyUI as a service: pictures, clips and audio made by the person's own ComfyUI (on this computer, or one on their
  * network), with their own models, free. ComfyUI runs what a workflow says; the person brings the workflows they made
  * there, each exported in ComfyUI's API format (Workflow → Export (API)), and each is a model OpenFilm offers for what
- * it makes, a picture or a clip: on the canvas, in Settings → Services and to `openfilm media get --via comfyui`.
+ * it makes: on the canvas, in Settings → Services and to `openfilm media get --via comfyui`.
  *
  * Kept for every OpenFilm here, in `<shared home>/comfyui/`:
  *   settings.json          { url }: where ComfyUI is; none, found where it usually is (127.0.0.1:8188, ComfyUI
@@ -18,9 +18,11 @@
  * rate, are the workflow's.
  *
  * A run uploads the pictures, queues the workflow, asks after it until ComfyUI says it ended, and fetches what it
- * saved: an MP4 for a clip (another video file made one here), a picture as saved. Stopped, it is taken off ComfyUI's
+ * saved: an MP4 for a clip, a picture or audio as saved. Stopped, it is taken off ComfyUI's
  * queue, or interrupted while it runs.
  */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -45,7 +47,7 @@ import { imageSize, landing, list, madePicture, mimeOf, mp4Facts, notes, number,
  * frame. `size`: the workflow's own size, and `sized`, the nodes that have it (none: its size is not one of its
  * inputs); `step`, what a size is a multiple of. `seconds`: a clip's length (null: not said). `seeds`: its seeds.
  * @typedef {{
- *   kind: 'image' | 'video',
+ *   kind: 'image' | 'video' | 'tts' | 'music' | 'sfx',
  *   prompt: { id: string, input: string, mark?: true }[],
  *   pictures: string[],
  *   last: boolean,
@@ -84,9 +86,12 @@ const isLink = (/** @type {unknown} */ v) => Array.isArray(v) && v.length === 2 
 const isNumber = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
 const titleOf = (/** @type {Node} */ node) => `${node._meta?.title ?? ''} ${node.class_type}`;
 
-/** Nodes that save a clip, and that save a picture. */
+/** Nodes producing files for the project. */
 const SAVES_VIDEO = /SaveVideo|SaveWEBM|SaveAnimated(WEBP|PNG)|VideoCombine/i;
-const SAVES_IMAGE = /SaveImage|PreviewImage|Image ?Save/i;
+const SAVES_IMAGE = /SaveImage|Image ?Save/i;
+const SAVES_AUDIO = /^SaveAudio(?:Advanced|MP3|Opus|WAV|FLAC)?$/i;
+const SPEECH = /tts|text[ _-]*to[ _-]*speech|voice[ _-]*clon|speech[ _-]*synth/i;
+const EFFECT = /sfx|sound[ _-]*effect|foley/i;
 /** The inputs a prompt's text is written in, by the nodes that encode or hold it. */
 const TEXT_INPUTS = ['text', 'prompt', 'text_g', 'text_l', 'positive_prompt', 'string', 'value'];
 /** The inputs conditioning comes through, followed back from a sampler's positive to its text. */
@@ -117,15 +122,37 @@ export function graphOf(raw) {
   return /** @type {Graph} */ (graph);
 }
 
+/** Only inspect the audio output's dependencies. Unrelated text, picture previews and loaders stay untouched.
+ * @param {Graph} graph @param {string[]} ids */
+function audioSources(graph, ids) {
+  const sources = new Set(ids.filter((id) => SAVES_AUDIO.test(graph[id].class_type)));
+  for (const id of sources) {
+    for (const value of Object.values(graph[id].inputs)) {
+      if (!isLink(value)) continue;
+      const parent = String(/** @type {unknown[]} */ (value)[0]);
+      if (Object.hasOwn(graph, parent)) sources.add(parent);
+    }
+  }
+  return [...sources];
+}
+
 /**
  * What a workflow makes and takes (see `Reading`). Throws a sentence when it saves nothing.
  * @param {Graph} graph @returns {Reading}
  */
 export function readWorkflow(graph) {
   const ids = Object.keys(graph).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+  const audio = audioSources(graph, ids);
   const kind = ids.some((id) => SAVES_VIDEO.test(graph[id].class_type)) ? 'video'
-    : ids.some((id) => SAVES_IMAGE.test(graph[id].class_type)) ? 'image' : null;
-  if (!kind) throw new Error('This workflow saves nothing: end it in a Save Image or Save Video node in ComfyUI, then export it again.');
+    : ids.some((id) => SAVES_IMAGE.test(graph[id].class_type)) ? 'image'
+    : audio.length ? audio.some((id) => SPEECH.test(titleOf(graph[id]))) ? 'tts'
+      : audio.some((id) => EFFECT.test(titleOf(graph[id]))) ? 'sfx' : 'music'
+    : ids.some((id) => /PreviewImage/i.test(graph[id].class_type)) ? 'image' : null;
+  if (!kind) throw new Error('This workflow saves nothing. End it in a Save Image, Save Video or Save Audio node in ComfyUI, then export it again.');
+  if (kind !== 'image' && kind !== 'video') {
+    return { kind, prompt: promptOf(graph, audio, kind), pictures: [], last: false, size: null, sized: [], step: 1,
+      seconds: null, seeds: seedsOf(graph, audio) };
+  }
   return {
     kind,
     prompt: promptOf(graph, ids),
@@ -143,9 +170,9 @@ const textInputs = (node) => TEXT_INPUTS.filter((name) => typeof node.inputs[nam
  * Where the prompt goes: wherever the workflow writes {prompt}; else the text its samplers' positive conditioning comes
  * from (followed back through what conditions it, to the node whose text it is, or the node that text comes from);
  * else a positive prompt by name; else the first text encoder not named negative. None: it takes no prompt.
- * @param {Graph} graph @param {string[]} ids
+ * @param {Graph} graph @param {string[]} ids @param {'tts' | 'music' | 'sfx'} [audio]
  */
-function promptOf(graph, ids) {
+function promptOf(graph, ids, audio) {
   /** @type {Reading['prompt']} */
   const marked = [];
   for (const id of ids) {
@@ -164,6 +191,20 @@ function promptOf(graph, ids) {
     for (const name of TEXT_INPUTS) { const v = node.inputs[name]; if (isLink(v)) visit(String(/** @type {unknown[]} */ (v)[0]), depth + 1); }
     for (const [name, v] of Object.entries(node.inputs)) if (CONDITIONING.test(name) && isLink(v)) visit(String(/** @type {unknown[]} */ (v)[0]), depth + 1);
   };
+  // Speech text and reference transcripts are distinct. Leave the voice, its sample and its transcript as exported.
+  if (audio) {
+    for (const id of ids) {
+      const node = graph[id];
+      if (audio === 'tts' ? !SPEECH.test(titleOf(node)) : !/audio|music|sfx|foley|ace.?step/i.test(titleOf(node))) continue;
+      const names = audio === 'tts' ? ['target_text', 'text_to_speak', 'tts_text', 'input_text', 'text', 'prompt'] : ['tags', 'prompt', 'text'];
+      for (const input of names) {
+        const value = node.inputs[input];
+        if (typeof value === 'string') return [{ id, input }];
+        if (isLink(value)) visit(String(/** @type {unknown[]} */ (value)[0]), 0);
+        if (found.size) return [...found].flatMap(([id, inputs]) => inputs.map((input) => ({ id, input })));
+      }
+    }
+  }
   for (const id of ids) {
     const node = graph[id];
     for (const [name, v] of Object.entries(node.inputs)) {
@@ -258,6 +299,7 @@ const VIDEO_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'];
 
 /** What a workflow makes, as the canvas offers it (contract.mjs ModelSpec). @param {Reading} r @returns {ModelSpec} */
 export function specOf(r) {
+  if (r.kind !== 'image' && r.kind !== 'video') return { workflowAudio: true };
   const ratios = r.size ? { ratios: r.kind === 'video' ? VIDEO_RATIOS : IMAGE_RATIOS } : {};
   if (r.kind === 'image') return { ...ratios, refs: r.pictures.length };
   return {
@@ -481,12 +523,13 @@ async function ended(base, id, ctx) {
 }
 
 const VIDEO_FILES = ['.mp4', '.mov', '.webm', '.mkv', '.gif', '.webp'];
+const AUDIO_FILES = ['.flac', '.wav', '.mp3', '.opus', '.ogg', '.m4a', '.aac'];
 const IMAGE_FILES = ['.png', '.jpg', '.jpeg', '.webp'];
 
 /**
  * The file a run saved that is what it made: of its saved outputs (else its previews), the first of the kind's
  * extensions in their order (a clip's MP4 before an animated picture).
- * @param {any} entry @param {'image' | 'video'} kind
+ * @param {any} entry @param {Reading['kind']} kind
  */
 export function madeFile(entry, kind) {
   /** @type {{ filename: string, subfolder: string, type: string }[]} */
@@ -497,7 +540,7 @@ export function madeFile(entry, kind) {
       for (const f of value) if (f && typeof f.filename === 'string') files.push({ filename: f.filename, subfolder: text(f.subfolder), type: text(f.type) || 'output' });
     }
   }
-  const order = kind === 'video' ? VIDEO_FILES : IMAGE_FILES;
+  const order = kind === 'video' ? VIDEO_FILES : kind === 'image' ? IMAGE_FILES : AUDIO_FILES;
   const rank = (/** @type {typeof files[number]} */ f) => (f.type === 'output' ? 0 : 100) + order.indexOf(extname(f.filename).toLowerCase());
   return files.filter((f) => order.includes(extname(f.filename).toLowerCase())).sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
@@ -507,6 +550,32 @@ export function hasSound(bytes) {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let at = b.indexOf('hdlr'); at !== -1; at = b.indexOf('hdlr', at + 4)) if (b.toString('latin1', at + 12, at + 16) === 'soun') return true;
   return false;
+}
+
+/** Check the saved stream without transcoding it. A streaming FLAC can omit its total sample count.
+ * @param {Uint8Array} bytes @param {string} ext @param {AbortSignal} signal */
+async function audioDuration(bytes, ext, signal) {
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-comfyui-'));
+  try {
+    const file = join(dir, `audio${ext}`);
+    await writeFile(file, bytes);
+    const probe = async (/** @type {string} */ fields) => {
+      const { stdout } = await promisify(execFile)('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file',
+        '-format_whitelist', 'wav,mp3,flac,aac,mov,ogg', '-select_streams', 'a:0', '-show_entries', fields, '-of', 'csv=p=0', file],
+      { timeout: 15_000, signal, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+      return stdout.trim().split(/\r?\n/);
+    };
+    const [kind, duration] = await probe('stream=codec_type:format=duration');
+    if (kind === 'audio') {
+      if (Number(duration) > 0) return round(Number(duration));
+      const packets = await probe('packet=pts_time,duration_time');
+      const [at, length] = packets[packets.length - 1].split(',').map(Number);
+      if (at + length > 0) return round(at + length);
+    }
+  } catch {
+    signal.throwIfAborted();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+  throw new Error('ComfyUI returned audio that could not be read. Check the saved file and ffprobe.');
 }
 
 /** A clip in another video file (WebM, a GIF, an animated WebP…) as an MP4 the editor plays. */
@@ -528,12 +597,12 @@ async function asMp4(/** @type {Uint8Array} */ bytes, /** @type {string} */ ext,
 }
 
 /**
- * A picture or a clip made by the workflow the run names (`ctx.model`; its kind's first when none).
+ * Media made by the workflow the run names (`ctx.model`; its kind's first when none).
  * @param {Verb} verb @param {Record<string, unknown>} args @param {RunContext} ctx
  */
 async function run(verb, args, ctx) {
-  if (verb !== 'image' && verb !== 'video') throw new Error(`${NAME} makes pictures and clips here.`);
-  const what = verb === 'video' ? 'clips' : 'pictures';
+  if (verb !== 'image' && verb !== 'video' && verb !== 'music' && verb !== 'tts' && verb !== 'sfx') throw new Error(`${NAME} makes pictures, clips and audio here.`);
+  const what = { video: 'clips', image: 'pictures', music: 'music', tts: 'voice-overs', sfx: 'sound effects' }[verb];
   const all = workflows().filter((w) => w.reading?.kind === verb);
   const flow = all.find((w) => w.id === ctx.model) ?? (ctx.model ? null : all[0]);
   if (!flow?.reading || !flow.graph) {
@@ -546,13 +615,16 @@ async function run(verb, args, ctx) {
   const graph = /** @type {Graph} */ (structuredClone(flow.graph));
   const said = /** @type {string[]} */ ([]);
 
-  const prompt = text(args.prompt);
+  const prompt = text(verb === 'tts' ? args.text : args.prompt);
+  if (verb === 'tts' && args.voice) throw new Error('ComfyUI uses the voice in the workflow. Omit --voice and set the voice in ComfyUI.');
   if (r.prompt.length) {
-    if (!prompt) throw new Error('--prompt: say what to make.');
+    if (!prompt) throw new Error(verb === 'tts' ? '--text: give the words to speak.' : '--prompt: say what to make.');
     for (const at of r.prompt) {
       const inputs = graph[at.id].inputs;
       inputs[at.input] = at.mark ? String(inputs[at.input]).replaceAll('{prompt}', prompt) : prompt;
     }
+  } else if (prompt && verb !== 'image' && verb !== 'video') {
+    throw new Error('Add {prompt} to the text input to use in ComfyUI, then export the workflow again.');
   } else if (prompt) said.push(`${flow.name} takes no prompt: it was left out`);
 
   /* a clip's first frame, its last, then references; a picture's references */
@@ -577,6 +649,7 @@ async function run(verb, args, ctx) {
     if (size) for (const id of r.sized) Object.assign(graph[id].inputs, size);
   } else if (!r.size && verb === 'video' && text(args['aspect-ratio'])) said.push(`${flow.name} makes the size its workflow says`);
   const asked = number(args.duration);
+  if ((verb === 'music' || verb === 'sfx') && args.sec != null) said.push(`${flow.name} uses the length set in ComfyUI`);
   if (verb === 'video' && asked !== null && r.seconds !== null && Math.abs(asked - r.seconds) >= 1) said.push(`${flow.name} makes ${r.seconds} s clips, as its workflow says`);
   for (const seed of r.seeds) graph[seed.id].inputs[seed.input] = Math.floor(Math.random() * 2 ** 48);
 
@@ -608,6 +681,7 @@ async function run(verb, args, ctx) {
   } finally { ctx.signal.removeEventListener('abort', stopHere); }
 
   const file = madeFile(entry, verb);
+  if (!file && verb !== 'image' && verb !== 'video') throw new Error(`ComfyUI ran ${flow.name} but saved no audio. End the workflow in a Save Audio node.`);
   if (!file) throw new Error(`ComfyUI ran ${flow.name} but saved no ${verb === 'video' ? 'clip' : 'picture'}: end the workflow in a ${verb === 'video' ? 'Save Video' : 'Save Image'} node.`);
   const view = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder, type: file.type });
   const got = await send(base, `/view?${view}`, {}, ctx);
@@ -620,6 +694,17 @@ async function run(verb, args, ctx) {
     const path = landing('image', args.out, ext === '.jpeg' ? 'jpg' : ext.slice(1));
     const made = madePicture({ path, bytes, prompt, provider: 'comfyui', model: flow.id, notes: said });
     return { ...made, index: made.index.map((row) => ({ ...row, from: { ...(/** @type {object} */ (row.from)), ...(pictures.length ? { refs: pictures } : {}) } })) };
+  }
+  if (verb !== 'video') {
+    const path = landing(verb === 'tts' ? 'audio/vo' : `audio/${verb}`, args.out, ext.slice(1));
+    const dur = await audioDuration(bytes, ext, ctx.signal);
+    const source = { provider: 'comfyui', model: flow.id };
+    return {
+      files: [{ path, bytes }],
+      index: [{ src: path, kind: 'audio', dur, ...(verb === 'tts' ? { text: prompt } : {}),
+        from: { mode: 'generate', ...source, prompt } }],
+      receipt: { ...source, src: path, dur, ...notes(said) },
+    };
   }
   if (ext !== '.mp4') bytes = await asMp4(bytes, ext, ctx.signal);
   const path = landing('video', args.out, 'mp4');
@@ -645,7 +730,7 @@ export default {
   env: '',
   keysUrl: '',
   billingUrl: '',
-  /* what its workflows make; with none yet, both, so a model menu offers it to set up */
+  /* what its workflows make; with none yet, pictures and clips, so a model menu offers it to set up */
   get verbs() {
     const kinds = /** @type {Verb[]} */ (Object.keys(byKind(now())));
     return kinds.length ? kinds : /** @type {Verb[]} */ (['image', 'video']);

@@ -29,10 +29,10 @@ function readLayers({ first, last, fps, end, scan, captions }) {
   };
   const active = [];
   for (const c of clips) {
-    const start = c.pictureAt ?? c.at;
-    if (c.hidden || c.disabled || c.missing || c.end <= at(first) || start > at(last - 1)) continue;
+    const start = c.pictureAt ?? c.at, stop = c.pictureEnd ?? c.end;
+    if (c.hidden || c.disabled || c.missing || stop <= at(first) || start > at(last - 1)) continue;
     if (!Number.isFinite(c.at) || !Number.isFinite(c.end)) return null;
-    const a = boundary(start), b = boundary(c.end);
+    const a = boundary(start), b = boundary(stop);
     if (a < b) active.push({ c, a, b });
   }
   const nudge = W.filmHost?.seekNudge;

@@ -2055,7 +2055,7 @@ async function warm() {
        begins once it stands again */
     for (;;) {
       const t = shownT;
-      const off = (c) => (t < c.pictureAt ? c.pictureAt - t : t >= c.end ? t - c.end : 0);
+      const off = (c) => (t < c.pictureAt ? c.pictureAt - t : t >= c.pictureEnd ? t - c.pictureEnd : 0);
       /* one open and never drawn (opened here, or ahead of the playhead) is drawn once first */
       let undrawn = null;
       let weight = 0, n = 0;
@@ -2099,7 +2099,7 @@ async function prime(c, t) {
 }
 
 function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, exact = false) {
-  const off = (c) => (t < c.pictureAt ? c.pictureAt - t : t >= c.end ? t - c.end : 0);
+  const off = (c) => (t < c.pictureAt ? c.pictureAt - t : t >= c.pictureEnd ? t - c.pictureEnd : 0);
   const all = kind === 'video' ? videoClips : pageClips;
   if (!all.length) return;
   const room = kind === 'video' && !exact ? decoderRoom() : Infinity;
@@ -2110,8 +2110,8 @@ function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, exact = false) {
     // A cut belongs to the incoming clip. Distance alone is zero on both sides of it. A preview jump should
     // neither open the outgoing page nor decode a discarded frame at its exclusive out point. Once the pointer
     // rests, keep recently used neighbours for a short scrub back without starting any cold ones behind it.
-    if (!exact && t >= c.end && (only || !c.awake)) continue;
-    if (only ? off(c) === 0 : t < c.pictureAt ? c.pictureAt - t <= ahead : t - c.end <= WAKE_BEHIND) wanted.push(c);
+    if (!exact && t >= c.pictureEnd && (only || !c.awake)) continue;
+    if (only ? off(c) === 0 : t < c.pictureAt ? c.pictureAt - t <= ahead : t - c.pictureEnd <= WAKE_BEHIND) wanted.push(c);
   }
   wanted.sort((a, b) => off(a) - off(b));
   const on = wanted.filter((c) => off(c) === 0).length;
@@ -2184,7 +2184,7 @@ function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, exact = false) {
 
 /** Open the pages a still seek needs before it takes the renderer's drawing slot. */
 const PAGE_PREPARE_MS = 400;
-const activeAt = (c, t) => !c.hidden && !c.disabled && !c.missing && t >= c.pictureAt && t < c.end;
+const activeAt = (c, t) => !c.hidden && !c.disabled && !c.missing && t >= c.pictureAt && t < c.pictureEnd;
 const pictureSourceAt = (c, t) => sourceAt(c.span, Math.max(0, t - c.at), c.row);
 // While the previous drag frame is still decoding, only the bridge knows
 // the next requested cut. Open its cold videos without moving any decoder
@@ -2620,14 +2620,23 @@ let videoClips = [], pageClips = [];
 // authored placements, audio clock, and gaps between distinct timeline milliseconds intact.
 function alignPictureCuts(records) {
   const ends = new Map();
+  const videoStarts = new Map();
   for (const c of records) {
     if (c.kind === 'sound' || c.hidden || c.disabled || c.missing) continue;
     const rounded = Math.round(c.end * 1000) / 1000;
     if (rounded > c.end) ends.set(c.ti + ':' + rounded, c.end);
+    // Records are in track order, so the last video at a time is the lowest one.
+    if (c.kind === 'video') videoStarts.set(c.at, c.ti);
   }
-  if (!ends.size) return;
   for (const c of records) {
-    if (c.kind !== 'sound') c.pictureAt = ends.get(c.ti + ':' + c.at) ?? c.at;
+    if (c.kind === 'sound') continue;
+    if (ends.size) c.pictureAt = ends.get(c.ti + ':' + c.at) ?? c.at;
+    // The opposite rounding direction can leave the previous shot on top of a new
+    // one for a frame. Only release it for a lower video starting at that exact
+    // timeline millisecond. A real overlap or an unrelated layer stays untouched.
+    if (c.kind !== 'video') continue;
+    const cut = Math.round(c.end * 1000) / 1000;
+    if (cut > c.at && cut < c.end && videoStarts.get(cut) > c.ti) c.pictureEnd = cut;
   }
 }
 
@@ -2677,6 +2686,7 @@ function settle(c, row, track, ti) {
   }
   c.volume = track.muted || c.hidden || c.disabled || c.missing ? 0 : (row.volume ?? 1);
   c.end = clipEnd(row, c.span.length);
+  c.pictureEnd = c.end;
   lengthNow = null;
   c.fade = fittedFade(clipFade(row), c.span.length);
   /* its volume over its time, at seconds into the clip (a video's or a sound's) */
@@ -3625,6 +3635,7 @@ window.__filmSpans = () => clips.map((c) => ({
   id: c.id, src: c.src, track: c.track, at: c.at, end: c.end, native: Number.isFinite(c.native) ? c.native : null,
   // Exporters draw from pictureAt but still sample the source against at.
   ...(c.pictureAt < c.at ? { pictureAt: c.pictureAt } : {}),
+  ...(c.pictureEnd < c.end ? { pictureEnd: c.pictureEnd } : {}),
   ...(c.kind !== 'sound' && c.nw > 0 && c.nh > 0 ? { w: c.nw, h: c.nh } : {}),
   ...(c.kind === 'page' && !c.own ? { reflows: true } : {}),
   ...(c.missingScript ? { missingScript: c.missingScript } : {}),

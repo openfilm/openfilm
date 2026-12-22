@@ -227,6 +227,7 @@ export function AgentsSection() {
       case 'waiting': return t('settings.agents.waiting');
       case 'missing':
         if (agent.setupRequired === 'code-tab') return t('settings.agents.claudeSetup');
+        if (agent.installIssue) return t(`settings.agents.installIssue_${agent.installIssue}`);
         if (agent.installing) return t('settings.agents.installing');
         return agent.app ? t('settings.agents.appOnly').replace('{app}', agent.app).replaceAll('{name}', agent.name) : t('settings.agents.missing');
       case 'key': return t('settings.agents.needsKey');
@@ -264,6 +265,11 @@ export function AgentsSection() {
       if (agent.setupRequired === 'code-tab') return host.openSetup ? (
         <SettingsButton disabled={working} onClick={() => act(agent.id, () => host.openSetup!(agent.id))}>{t('settings.agents.openClaude')}</SettingsButton>
       ) : null;
+      if (agent.installing && host.stopInstallCheck) return (
+        <SettingsButton variant="quiet" disabled={working} onClick={() => act(agent.id, () => host.stopInstallCheck!(agent.id))}>
+          {t('settings.agents.stopInstallCheck')}
+        </SettingsButton>
+      );
       const offer = missingActions(agent, { locate: Boolean(host.locate), install: Boolean(host.install) });
       if (!offer.install) return null;
       return (

@@ -1959,6 +1959,7 @@ async function start() {
   agentHandle('desktop:agents:usage', ({ id, fresh }) => agentUsage(String(id), { fresh: fresh === true }));
   agentHandle('desktop:agents:locate', ({ id, words }) => roster.locate(String(id), words));
   agentHandle('desktop:agents:automatic', ({ id }) => roster.useAutomatic(String(id)));
+  agentHandle('desktop:agents:stop-install-check', ({ id }) => { roster.stopInstallCheck(String(id)); return { ok: true }; });
   agentHandle('desktop:agents:install', ({ id }) => roster.install(String(id)));
   agentHandle('desktop:agents:diagnose', ({ id }) => roster.diagnose(String(id)));
   agentHandle('desktop:agents:update-check', async ({ id }) => {

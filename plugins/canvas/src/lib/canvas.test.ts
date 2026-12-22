@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  askedNode, canvasId, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, mergeCanvasDocs, modesFor, nextOrder, readCanvasDoc, receiptOf, redo, remember, reorder, undo, withVersion,
+  askedNode, canvasId, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, mergeCanvasDocs, modesFor, nextOrder, readCanvasDoc, receiptOf, redo, remember, reorder, separateGroupEdges, wireSources, undo, withVersion,
   type CanvasDoc,
 } from './canvas.ts';
 
@@ -284,4 +284,49 @@ test('a board changed here and by an agent meanwhile merges by node: each side k
   /* nothing changed on one side: the other's whole */
   assert.equal(canvasKey(mergeCanvasDocs(base, base, theirs)), canvasKey(readCanvasDoc(theirs)));
   assert.equal(canvasKey(mergeCanvasDocs(base, ours, base)), canvasKey(readCanvasDoc(ours)));
+});
+
+test('a single group wire follows member changes, preserves explicit inputs and survives ungrouping', () => {
+  const target = { id: 'v', x: 500, y: 0, make: 'video' as const, path: 'video.mp4' };
+  const doc: CanvasDoc = { nodes: [
+    { id: 'g', x: 0, y: 0, group: 'References' },
+    { id: 'a', x: 200, y: 0, parent: 'g', path: 'a.png' },
+    { id: 'b', x: 0, y: 0, parent: 'g', path: 'b.png' },
+    { id: 'c', x: 0, y: 200, parent: 'g', text: 'a quiet street' },
+    target,
+  ], edges: [{ id: 'group', from: 'g', to: 'v', order: 0 }] };
+  const inputs = () => inputsOf(doc, 'v', () => 'image');
+  assert.deepEqual(inputs().map((i) => i.from), ['a', 'b', 'c']);
+  const made = { ...target, made: inputsKey(target, inputs()) };
+  doc.nodes.push({ id: 'd', x: 0, y: 400, parent: 'g', make: 'image' });
+  assert.deepEqual(wireSources(doc, 'v').map(({ node }) => node.id), ['a', 'b', 'c', 'd']);
+  doc.nodes.at(-1)!.path = 'd.png';
+  assert.ok(inputsChanged(made, inputs()));
+  delete doc.nodes[2]!.parent;
+  assert.deepEqual(inputs().map((i) => i.from), ['a', 'c', 'd']);
+  doc.edges.push({ id: 'single', from: 'a', to: 'v', order: 1 });
+  const before = inputs();
+  assert.deepEqual(before.map((i) => i.from), ['c', 'd', 'a']);
+  assert.deepEqual(makeRequest(target, before, 'take', { refs: 3 }).args['input-reference'], ['d.png', 'a.png']);
+  doc.edges = separateGroupEdges(doc, new Set(['g']));
+  doc.nodes.shift();
+  assert.deepEqual(inputs(), before);
+  assert.equal(doc.edges.length, 3);
+  assert.equal(doc.edges[2]!.id, 'single');
+});
+
+test('a group cannot feed its destination back into itself, even on an imported board', () => {
+  const doc = readCanvasDoc({ nodes: [
+    { id: 'g', x: 0, y: 0, group: 'References' },
+    { id: 't', x: 0, y: 0, parent: 'g', text: 'target' },
+  ], edges: [{ id: 'e', from: 'g', to: 't' }] });
+  assert.deepEqual(wireSources(doc, 't'), []);
+});
+
+test('ComfyUI audio keeps the workflow voice and duration when switching models', () => {
+  const base = { id: 'sound', x: 0, y: 0, prompt: 'Welcome', opts: { sec: 30, voice: 'other-service' } };
+  const speech = { ...base, make: 'tts' as const };
+  assert.deepEqual(makeRequest(speech, [], 'intro', { workflowAudio: true }).args, { out: 'intro', text: 'Welcome' });
+  assert.equal(makeRequest(speech, [], 'intro').args.voice, 'other-service');
+  assert.deepEqual(makeRequest({ ...base, make: 'music' }, [], 'theme', { workflowAudio: true }).args, { out: 'theme', prompt: 'Welcome' });
 });

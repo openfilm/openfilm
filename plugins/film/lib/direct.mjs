@@ -212,7 +212,7 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
       if (!span || !(span.end > span.at)) return null;
       const el = els[ci];
       /** @type {Layer} */
-      const layer = { id: clip.id, kind, track: ti, at: span.pictureAt ?? span.at, clockAt: span.at, end: span.end, from: 0, speed: 1, file: null, fit: 'contain', own: { w: span.w ?? 0, h: span.h ?? 0 }, footage: null };
+      const layer = { id: clip.id, kind, track: ti, at: span.pictureAt ?? span.at, clockAt: span.at, end: span.pictureEnd ?? span.end, from: 0, speed: 1, file: null, fit: 'contain', own: { w: span.w ?? 0, h: span.h ?? 0 }, footage: null };
       layers.push(layer);
       // Keep the layer in the clock, but do not probe or color-match footage the timeline
       // has deliberately left unloaded. Untrimmed sources still need their native duration.

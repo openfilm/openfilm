@@ -697,6 +697,7 @@
     "rateByQuality": "By quality",
     "qualityTarget": "Set by {what} under Advanced",
     "sidecar": "Subtitle file",
+    "includeTimecodes": "Include timecodes",
     "sidecarHint": "Also save the subtitles as a file beside the video.",
     "mergeSidecar": "Merge all visible subtitle tracks",
     "mergeSidecarHint": "By default, only the first visible track is exported. Turn this on to save all visible tracks in one subtitle file.",

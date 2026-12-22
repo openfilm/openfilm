@@ -43,7 +43,33 @@ export function faceAnalysis(faces, width, height, preview = false, settings = {
   const skin = mask(() => {
     for (const face of faces) {
       ctx.globalCompositeOperation = 'source-over';
-      polygon(face, oval);
+      // Landmark 10 can sit well below the hairline. Follow the head's tilt and
+      // fade toward the hairline instead of ending the effect at that landmark.
+      // Only the upper arc moves. Keep the measured cheeks, chin and feature holes.
+      const top = face[10], chin = face[152];
+      const dx = top.x - chin.x, dy = top.y - chin.y;
+      const heightPx = Math.hypot(dx * w, dy * h);
+      const contour = face.slice();
+      const lift = [.16, .15, .12, .08, .04, .01];
+      for (let i = 0; i < oval.length; i++) {
+        const amount = lift[Math.min(i, oval.length - i)];
+        if (!amount) continue;
+        const id = oval[i];
+        contour[id] = { x: face[id].x + dx * amount, y: face[id].y + dy * amount };
+      }
+      ctx.save();
+      if (heightPx > 1) {
+        const fade = ctx.createLinearGradient((top.x + dx * .16) * w, (top.y + dy * .16) * h,
+          (top.x - dx * .03) * w, (top.y - dy * .03) * h);
+        fade.addColorStop(0, 'rgba(255,255,255,0)');
+        fade.addColorStop(.2, 'rgba(255,255,255,.1)');
+        fade.addColorStop(.8, 'rgba(255,255,255,.9)');
+        fade.addColorStop(1, '#fff');
+        ctx.fillStyle = fade;
+        ctx.filter = `blur(${Math.max(1, heightPx * .017)}px)`;
+      }
+      polygon(contour, oval);
+      ctx.restore();
       ctx.globalCompositeOperation = 'destination-out';
       for (const ids of [left, right, lips, ...brows]) polygon(face, ids);
     }

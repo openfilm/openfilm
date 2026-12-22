@@ -1061,7 +1061,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
         putName(r.label.replace(/\.[^.]+$/, ''));
       } }))
       : [
-        ...inputs.filter((i) => i.path).map((i) => ({ key: i.edge, name: board.nameOf(i.from), file: board.fileOf(i.path!) }))
+        ...inputs.filter((i) => i.path).map((i) => ({ key: i.edge + ':' + i.from, name: board.nameOf(i.from), file: board.fileOf(i.path!) }))
           .filter((x) => x.name && (!q || x.name.toLowerCase().includes(q)))
           .map((x) => ({ key: x.key, label: x.name, thumb: thumb(x.file), run: () => putName(x.name) })),
         { key: '+subjects', label: t('plugin.canvas.canvas.subjects.title'), icon: <UserRound size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'subjects', index: 0 } : null) },
@@ -1070,7 +1070,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   /* an input dropped on another: put before it, the order of what goes in as the references are numbered */
   const dropOn = (target: string) => {
     if (!dragging || dragging === target) return;
-    const order = inputs.map((i) => i.edge).filter((e) => e !== dragging);
+    const order = [...new Set(inputs.map((i) => i.edge))].filter((e) => e !== dragging);
     order.splice(order.indexOf(target), 0, dragging);
     board.reorderInputs(id, order);
     setDragging(null);
@@ -1143,7 +1143,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               const file = input?.path ? board.fileOf(input.path) : null;
               const src = thumb(file);
               return input ? (
-                <span key={input.edge} {...dragProps(input.edge)}><Tile label={`${t(`plugin.canvas.canvas.slots.${slot.label}`)} · ${file?.name ?? input.path ?? ''}`} onOpen={input.path ? () => board.view(input.path!) : undefined}
+                <span key={input.edge + ':' + input.from} {...dragProps(input.edge)}><Tile label={`${t(`plugin.canvas.canvas.slots.${slot.label}`)} · ${file?.name ?? input.path ?? ''}`} onOpen={input.path ? () => board.view(input.path!) : undefined}
                   onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
                   {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-label)]"><Images size={17} /></span>}
                   <span className="absolute inset-x-0 bottom-0 bg-black/60 py-px text-center text-[10px] font-medium text-white">{t(`plugin.canvas.canvas.slots.${slot.label}`)}</span>
@@ -1160,12 +1160,12 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
                 </Popover>
               );
             })}
-            {inputs.filter((input) => !slots.some((s) => s.input?.edge === input.edge)).map((input) => {
+            {inputs.filter((input) => !slots.some((s) => s.input === input)).map((input) => {
               const file = input.path ? board.fileOf(input.path) : null;
               const src = thumb(file);
               const name = input.text != null ? (input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80) : file?.name ?? input.path ?? '';
               return (
-                <span key={input.edge} {...dragProps(input.edge)}><Tile label={input.text != null ? `${t('plugin.canvas.canvas.write.locate')} · ${name}` : `${t('plugin.canvas.canvas.write.preview')} · ${name}`}
+                <span key={input.edge + ':' + input.from} {...dragProps(input.edge)}><Tile label={input.text != null ? `${t('plugin.canvas.canvas.write.locate')} · ${name}` : `${t('plugin.canvas.canvas.write.preview')} · ${name}`}
                   onOpen={input.text != null ? (board.locate ? () => board.locate?.(input.from) : undefined) : input.path ? () => board.view(input.path!) : undefined}
                   onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
                   {src ? <img src={src} alt="" className="h-full w-full object-cover" />
@@ -1292,7 +1292,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               <button type="button" onClick={board.openSettings} className={`${PICK} whitespace-nowrap text-amber-500 hover:text-amber-400`}>{t('plugin.canvas.canvas.panel.connect')}</button>
             </Tooltip>
           )}
-          {data.make === 'tts' && every.length ? (
+          {data.make === 'tts' && !model?.workflowAudio && every.length ? (
             <Popover open={open === 'voice'} onOpenChange={(v) => setOpen(v ? 'voice' : null)} placement="top"
               trigger={(
                 <button type="button" className={PICK} onClick={() => setOpen(open === 'voice' ? null : 'voice')}>
@@ -1522,7 +1522,7 @@ export function NotePanel({ id }: { id: string }) {
         <div className="flex min-h-12 flex-wrap items-center gap-2 pr-9">
           {/* a note wired in: its kind's mark; pressed, the note found on the board */}
           {texts.map((input) => (
-            <Tile key={input.edge} label={`${t('plugin.canvas.canvas.write.locate')} · ${(input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80)}`} onOpen={board.locate ? () => board.locate?.(input.from) : undefined}
+            <Tile key={input.edge + ':' + input.from} label={`${t('plugin.canvas.canvas.write.locate')} · ${(input.text || t('plugin.canvas.canvas.kinds.note')).slice(0, 80)}`} onOpen={board.locate ? () => board.locate?.(input.from) : undefined}
               onRemove={() => board.unwire(input.edge)} removeLabel={t('plugin.canvas.canvas.removeWire')}>
               <span className="flex h-full w-full items-center justify-center bg-[var(--cv-chip)] text-[var(--cv-ink)]"><TypeIcon size={20} strokeWidth={1.75} /></span>
             </Tile>

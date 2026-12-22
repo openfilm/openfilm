@@ -19,6 +19,7 @@ import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory'
 import { FILM_FILE } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { browserCopies, madeCopy } from 'openfilm/kernel/seekable';
+import { PreviewCopies } from './preview-copies.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
@@ -144,6 +145,7 @@ export function retryFilmFrames(root, base) {
  * @param {object[] | null} [overrides] @param {{ w: number, h: number } | null} [size] @param {boolean} [clear]
  */
 export async function pageFrame(root, base, rel, ms, width, overrides = null, size = null, clear = false) {
+  const queue = previews;
   clear &&= rel !== FILM_PAGE;
   const w = Math.max(32, Math.min(MAX_W, Math.round(width / 2) * 2 || 160));
   /* `rel` is the request's: a page of the project only, never one reached by `../` or a link out of the folder */
@@ -181,7 +183,11 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
   const made = (async () => {
     /* the film's footage this browser does not decode (ProRes; HEVC without a chip for it) gets a copy it plays first,
        served in its place (pages.mjs): drawn without one, the film shows nothing where it is */
-    if (rel === FILM_PAGE) await filmCopies(root, base, info);
+    if (rel === FILM_PAGE) {
+      queue.signal.throwIfAborted();
+      await filmCopies(queue, root, base, info, ms === FIRST_FRAME, w);
+      queue.signal.throwIfAborted();
+    }
     /* a page drawn with tweaks is one of its own: the page kept open for another clip of the same file has none */
     const drawn = tweaks ? `${version}:${createHash('sha256').update(tweaks).digest('hex').slice(0, 12)}` : version;
     const drawOnce = (/** @type {boolean} */ anew) => draw(pageUrl(base, rel), ms, w, drawn, base, tweaks ? overrides : null, laid ? size : null, clear, anew).catch((e) => {
@@ -233,27 +239,36 @@ async function stampOf(/** @type {string} */ root, /** @type {string[]} */ files
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 24);
 }
 
-/** @type {Map<string, {version:string, ready:Promise<void>}>} share preparation across the stage and strip. */
+let previews = new PreviewCopies();
+/** @type {Map<string, {version: string, ready: Promise<void>}>} */
 const copied = new Map();
 /**
- * The copies the film's footage needs to be drawn by this browser (seekable.mjs), made once for each version of
- * film.html (`info`); a footage file changed since gets its own when it is drawn next with a changed film.html.
- * @param {string} root @param {string} base @param {import('node:fs').Stats} info
+ * A card samples only the opening seconds. Its copies must not mark the rest of
+ * the film ready when a frame from later in the edit is requested.
+ * @param {PreviewCopies} queue @param {string} root @param {string} base
+ * @param {import('node:fs').Stats} info @param {boolean} first @param {number} width
  */
-async function filmCopies(root, base, info) {
+async function filmCopies(queue, root, base, info, first, width) {
   const version = `${info.mtimeMs}:${info.size}`;
-  const known = copied.get(root);
+  const key = first ? root + '\0first' : root;
+  const known = copied.get(key);
   if (known?.version === version) return known.ready;
-  const b = await started().catch(() => null);
-  if (!b) return;
-  // The first requests may all have been waiting on the same browser launch.
-  const pending = copied.get(root);
-  if (pending?.version === version) return pending.ready;
-  const ready = browserCopies(b, base, root, filmVideos(root, FILM_FILE)).then(() => {});
-  copied.set(root, { version, ready });
+  const ready = (async () => {
+    const files = filmVideos(root, FILM_FILE, first ? { renderRanges: [[0, Math.max(...FIRST_AT) + 0.001]] } : {});
+    for (const file of files) {
+      // One file per turn. The general batch copier can otherwise launch two
+      // FFmpeg workers per project before the browser's picture limit applies.
+      await queue.run(first && width <= POSTER_W, async signal => {
+        const b = await started();
+        signal.throwIfAborted();
+        await browserCopies(b, base, root, [file], { signal });
+      });
+    }
+  })();
+  copied.set(key, { version, ready });
   try { await ready; }
   catch (error) {
-    if (copied.get(root)?.ready === ready) copied.delete(root);
+    if (copied.get(key)?.ready === ready) copied.delete(key);
     throw error;
   }
 }
@@ -356,7 +371,10 @@ const pageUrl = (/** @type {string} */ base, /** @type {string} */ rel) => `${ba
 export async function closePageFrames() {
   for (const timer of warming.values()) clearTimeout(timer);
   warming.clear();
-  await closeBrowser();
+  const queue = previews;
+  copied.clear();
+  await Promise.all([queue.close(), closeBrowser()]);
+  if (previews === queue) previews = new PreviewCopies();
 }
 
 /** Close the browser (Studio is stopping, or nothing was drawn for a while). */
@@ -387,7 +405,7 @@ async function closeBrowser() {
   const b = browser;
   browser = null;
   open.clear();
-  if (b) await (await b).close().catch(() => {});
+  if (b) await b.then(opened => opened.close()).catch(() => {});
 }
 
 /**
@@ -719,11 +737,13 @@ const lengthOf = (/** @type {FilmPage} */ page) => {
  */
 function withPage(url, w, version, size, use, line = 'pictures', had, anew = false) {
   // A still of a timeline needs no mix. Keep its page separate from probes that read the sounds.
+  const signal = previews.signal;
   const pictureOnly = line === 'pictures' && new URL(url).pathname.endsWith('/' + FILM_PAGE);
   if (pictureOnly) version = 'picture:' + version;
   const key = keyOf(url, w, version, size);
   const once = async () => {
     const already = await had?.().catch(() => undefined);
+    signal.throwIfAborted();
     if (already !== undefined) return already;
     /* at its turn, so the page is in no one's use: let go, and opened again as its files are now */
     if (anew) forget(url, w, version, size);
@@ -844,7 +864,8 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
   const since = Date.now();
   const opening = (async () => {
     const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: 15_000, readyMs: FRAME_MS });
-    if (process.platform === 'win32' && url.endsWith(`/${FILM_PAGE}`)) {
+    // A card has no use for the decoders of neighbouring shots.
+    if ((pictureOnly || process.platform === 'win32') && url.endsWith(`/${FILM_PAGE}`)) {
       await page.page.evaluate(() => {
         const host = Reflect.get(window, 'filmHost');
         if (host) host.stillFrames = true;

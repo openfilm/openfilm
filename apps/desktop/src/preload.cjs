@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     refreshModels: (id, options) => ipcRenderer.invoke('desktop:agents:model-refresh', { id, ...options }),
     locate: (id, words) => ipcRenderer.invoke('desktop:agents:locate', { id, words }),
     useAutomatic: (id) => ipcRenderer.invoke('desktop:agents:automatic', { id }),
+    stopInstallCheck: (id) => ipcRenderer.invoke('desktop:agents:stop-install-check', { id }),
     install: (id) => ipcRenderer.invoke('desktop:agents:install', { id }),
     diagnose: (id) => ipcRenderer.invoke('desktop:agents:diagnose', { id }),
     checkUpdates: (id) => ipcRenderer.invoke('desktop:agents:update-check', { id }),

@@ -695,6 +695,7 @@
     "rateByQuality": "화질 기준",
     "qualityTarget": "고급 설정의 ‘{what}’에 따라 정해집니다",
     "sidecar": "자막 파일",
+    "includeTimecodes": "타임코드 포함",
     "sidecarHint": "영상 옆에 자막 파일도 저장합니다.",
     "mergeSidecar": "표시된 모든 자막 트랙 병합",
     "mergeSidecarHint": "기본으로 표시된 첫 번째 트랙만 내보냅니다. 이 옵션을 켜면 표시된 모든 트랙을 자막 파일 하나에 저장합니다.",

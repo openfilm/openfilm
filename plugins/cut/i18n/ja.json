@@ -695,6 +695,7 @@
     "rateByQuality": "画質で指定",
     "qualityTarget": "詳細設定の「{what}」で決まります",
     "sidecar": "字幕ファイル",
+    "includeTimecodes": "タイムコードを含める",
     "sidecarHint": "動画の横に字幕ファイルも保存します。",
     "mergeSidecar": "表示中の字幕トラックをすべて結合",
     "mergeSidecarHint": "オフの場合は、表示中の最初の字幕トラックだけを書き出します。オンにすると、表示中のすべての字幕を1つのファイルにまとめます。",

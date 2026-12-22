@@ -243,7 +243,7 @@ const ADD_ONE = () => `A service not listed is added as a provider: ${join(added
   + 'A model server on the person\'s own computer or network (a local video model\'s API, an all-in-one package) takes no key: give its provider `ready: () => true` '
   + 'and call its address with fetch; it is connected at once, free, and its models are on the canvas. ComfyUI needs no provider: the person adds a workflow '
   + 'exported from it (Workflow → Export (API)) in Settings → Services → ComfyUI, and each is a model (--via comfyui). '
-  + 'Try it with `openfilm media get <verb> --via <id>`.';
+  + 'For ComfyUI tts use --via comfyui --text without --voice. The workflow supplies its own voice. Try it with `openfilm media get <verb> --via <id>`.';
 
 /** How long the person has to answer a question about spending. */
 const ASK_WAIT_MS = 15 * 60_000;
@@ -335,6 +335,8 @@ export async function checkArgs(root, verb, given, via) {
   }
   for (const [name, option] of Object.entries(spec.options)) {
     if (args[name] === undefined && option.default !== undefined) args[name] = option.default;
+    // A ComfyUI speech workflow contains its own speaker or reference recording.
+    if (verb === 'tts' && via === 'comfyui' && name === 'voice') continue;
     if (args[name] === undefined && option.required) throw usage(`${verb} needs ${flagHelp(name, option)}`);
   }
   if (typeof args.out === 'string') {

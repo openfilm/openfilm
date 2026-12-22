@@ -113,6 +113,7 @@
  * a picture's `--format` beyond PNG (gif, svg); `mask` and `markup`, a picture redrawn where a mask leaves it clear
  * (`--mask`) or where changes are drawn on it (`--markup`).
  * @typedef {{
+ *   workflowAudio?: boolean,
  *   ratios?: string[],
  *   seconds?: [number, number],
  *   only?: number[],

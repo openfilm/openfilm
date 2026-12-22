@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import comfyui, { comfyuiRoute, graphOf, madeFile, polling, readWorkflow, sizeFor, specOf } from './comfyui.mjs';
-import { services } from '../get.mjs';
+import { runGet, services } from '../get.mjs';
+import { wav } from './common.mjs';
+import { spawnSync } from 'node:child_process';
 import { json } from '../http.mjs';
 
 polling.ms = 5;
@@ -118,7 +120,7 @@ const png = (w, h) => {
  * A ComfyUI that takes workflows and keeps what it was sent; `history` says what a prompt's history is when asked
  * (null: still running).
  */
-async function fakeComfy(t, { history = () => null, refuse = null, beforeReply } = {}) {
+async function fakeComfy(t, { history = () => null, refuse = null, beforeReply, audio } = {}) {
   const sent = { prompts: [], uploads: [], deleted: [], interrupted: [] };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -149,6 +151,7 @@ async function fakeComfy(t, { history = () => null, refuse = null, beforeReply }
     if (url.pathname === '/view') {
       const file = url.searchParams.get('filename');
       res.writeHead(200);
+      if (audio && url.searchParams.get('subfolder') === 'sound') return res.end(audio);
       return res.end(file.endsWith('.png') ? png(1360, 768) : Buffer.from('not really an mp4'));
     }
     reply(404, {});
@@ -314,4 +317,64 @@ test('Settings adds, renames and takes away workflows, and refuses one ComfyUI s
   state = await (await api('workflows/wan', 'DELETE')).json();
   assert.deepEqual(readdirSync(join(dir, 'comfyui', 'workflows')), ['Wan 2.2 first frame.json']);
   assert.equal(changes, 4);
+  res = await api('workflows', 'POST', { name: 'Voice.json', workflow: JSON.stringify(SPEAK) });
+  assert.equal(res.status, 200);
+  const speech = (await res.json()).workflows.find((w) => w.id === 'Voice');
+  assert.equal(speech.kind, 'tts');
+  assert.equal(speech.prompt, true);
+});
+
+
+const SPEAK = {
+  1: { class_type: 'LoadAudio', inputs: { audio: 'sample.wav' } },
+  2: { class_type: 'Qwen3TTS_VoiceClone', inputs: { ref_audio: ['1', 0], ref_text: 'sample words', text: 'old words' } },
+  3: { class_type: 'SaveAudio', inputs: { audio: ['2', 0], filename_prefix: 'sound/take' } },
+  4: { class_type: 'PreviewImage', inputs: { images: ['5', 0] } },
+  5: { class_type: 'LoadImage', inputs: { image: 'cover.png' } },
+};
+const MUSIC = {
+  1: { class_type: 'TextEncodeAceStepAudio', inputs: { tags: 'rock', lyrics: 'lyrics' } },
+  2: { class_type: 'SaveAudioAdvanced', inputs: { audio: ['1', 0], format: 'flac' } },
+};
+
+test('native Save Audio detects speech, music and effects and only uses appropriate text fields', () => {
+  assert.equal(readWorkflow(SPEAK).kind, 'tts');
+  assert.deepEqual(readWorkflow(SPEAK).prompt, [{ id: '2', input: 'text' }]);
+  assert.deepEqual(readWorkflow(SPEAK).pictures, []);
+  assert.equal(readWorkflow(MUSIC).kind, 'music');
+  assert.deepEqual(readWorkflow(MUSIC).prompt, [{ id: '1', input: 'tags' }]);
+  const marked = structuredClone(MUSIC);
+  marked[1].inputs.lyrics = 'Verse: {prompt}';
+  assert.deepEqual(readWorkflow(marked).prompt, [{ id: '1', input: 'lyrics', mark: true }]);
+  for (const variant of ['SaveAudioMP3', 'SaveAudioOpus']) {
+    const fx = readWorkflow({ 1: { class_type: 'Foley', inputs: { prompt: 'rain' } }, 2: { class_type: variant, inputs: { audio: ['1', 0] } } });
+    assert.equal(fx.kind, 'sfx');
+    assert.deepEqual(specOf(fx), { workflowAudio: true });
+  }
+  const files = { outputs: { 3: { audio: [{ filename: 'temp.flac', type: 'temp' }, { filename: 'take.opus', type: 'output' }] }, 4: { images: [{ filename: 'cover.png' }] } } };
+  assert.equal(madeFile(files, 'tts').filename, 'take.opus');
+  assert.throws(() => readWorkflow({ 1: SPEAK[1] }), /Save Audio/);
+});
+
+test('ComfyUI speech and music land the original audio with measured duration through media get', {
+  skip: spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status !== 0 || spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0,
+}, async (t) => {
+  const audio = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', '-f', 'flac', 'pipe:1'], { input: wav(new Uint8Array(48000)) }).stdout;
+  const comfy = await fakeComfy(t, { audio, history: () => ({ status: { completed: true },
+    outputs: { 3: { audio: [{ filename: 'take.flac', subfolder: 'sound', type: 'output' }] } } }) });
+  const root = home(t, comfy.url, { Voice: SPEAK, Theme: MUSIC });
+  await comfyui.refresh();
+  assert.deepEqual(comfyui.verbs.sort(), ['music', 'tts']);
+  const voice = await runGet(root, 'tts', { out: 'intro', text: 'Hello' }, { via: 'comfyui', model: 'Voice' });
+  assert.match(voice, /assets\/audio\/vo\/intro.flac/);
+  assert.match(voice, /"dur"\s*:\s*1/);
+  const graph = comfy.sent.prompts[0].prompt;
+  assert.deepEqual(graph[2].inputs, { ...SPEAK[2].inputs, text: 'Hello' });
+  assert.deepEqual(graph[1], SPEAK[1]);
+  assert.deepEqual(comfy.sent.uploads, []);
+  assert.deepEqual(readFileSync(join(root, 'assets/audio/vo/intro.flac')), audio);
+  const music = await runGet(root, 'music', { out: 'theme', prompt: 'Piano' }, { via: 'comfyui', model: 'Theme' });
+  assert.match(music, /assets\/audio\/music\/theme.flac/);
+  assert.deepEqual(comfy.sent.prompts[1].prompt[1].inputs, { tags: 'Piano', lyrics: 'lyrics' });
+  assert.deepEqual(readFileSync(join(root, 'assets/audio/music/theme.flac')), audio);
 });
