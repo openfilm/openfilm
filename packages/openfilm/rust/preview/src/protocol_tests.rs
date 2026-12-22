@@ -16,6 +16,10 @@ fn header(id: u32, word: u32) -> Vec<u8> {
 }
 
 fn burst(id: u32, progressive: bool, indexed: bool) -> Vec<u8> {
+    fixture(id, progressive, indexed, false)
+}
+
+fn fixture(id: u32, progressive: bool, indexed: bool, masked: bool) -> Vec<u8> {
     let mut b = header(id, if progressive { 0x70000003 } else { 0x50000003 });
     for i in 0..3 {
         let mut layer = [0f32; 64];
@@ -36,11 +40,18 @@ fn burst(id: u32, progressive: bool, indexed: bool) -> Vec<u8> {
     for ty in [32, 33, 34] {
         config.extend([ty, 0, 1, 0, 2, ty << 1, 1]);
     }
-    for _ in 0..3 {
-        let tag = if indexed { 0x80000004u32 } else { 4 };
+    for i in 0..3 {
+        let tag = if masked {
+            0xc0000004u32
+        } else if indexed {
+            0x80000004u32
+        } else {
+            4
+        };
         b.extend(tag.to_le_bytes());
+        let reverse = masked && i == 1;
         for t in 0..4i64 {
-            b.extend(t.to_le_bytes());
+            b.extend(if reverse { 3 - t } else { t }.to_le_bytes());
         }
         b.extend((config.len() as u32).to_le_bytes());
         b.extend(4u32.to_le_bytes());
@@ -48,6 +59,13 @@ fn burst(id: u32, progressive: bool, indexed: bool) -> Vec<u8> {
             b.extend([5; 32]);
             for i in 0..4u16 {
                 b.extend(i.to_le_bytes());
+            }
+            if masked {
+                b.extend(if reverse {
+                    [15, 7, 3, 1]
+                } else {
+                    [15, 14, 12, 8]
+                });
             }
         }
         b.extend(&config);
@@ -71,6 +89,142 @@ fn check_cancelled(cancel: &Cancel) {
     assert!(cancel.stopped());
     assert_eq!(cancel.check().unwrap_err().code().0 as u32, 0x800704c7);
     assert_eq!(cancel.close().unwrap_err().code().0 as u32, 0x800704c7);
+}
+
+#[test]
+fn each_masked_lane_can_start_before_the_next_payload_is_written() {
+    for progressive in [false, true] {
+        let (read, mut write) = io::pipe().unwrap();
+        let (start, ready) = mpsc::channel();
+        let writer = thread::spawn(move || {
+            let bytes = fixture(18, progressive, true, true);
+            let header = 12 + 3 * 64 * 4;
+            let length = (bytes.len() - header) / 3;
+            write.write_all(&bytes[..header]).unwrap();
+            for (i, lane) in bytes[header..].chunks_exact(length).enumerate() {
+                write.write_all(lane).unwrap();
+                assert_eq!(ready.recv_timeout(Duration::from_secs(3)).unwrap(), i);
+            }
+        });
+        let reader = Reader::start(read);
+        let req = request(&reader);
+        assert_eq!(req.jobs.len(), 1);
+        assert_eq!(req.progressive, progressive);
+        let mut rows = crate::Frame::rows(&req.jobs[0]).unwrap();
+        crate::dispatch(req.jobs, req.tail, 3, &mut rows, &req.cancel, |lane, _| {
+            start.send(lane).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(&rows[0].inputs[..3], &[0, 3, 0]);
+        assert_eq!(&rows[3].inputs[..3], &[3, 0, 3]);
+        writer.join().unwrap();
+        assert!(reader.next().is_none());
+        reader.finish().unwrap();
+    }
+}
+
+#[test]
+fn failed_dispatch_discards_partial_work_without_reusing_a_cursor() {
+    use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};
+    for mode in ["truncated", "different_pts", "worker_closed"] {
+        let mut bytes = fixture(7, true, true, true);
+        if mode == "truncated" {
+            bytes.pop();
+        } else {
+            bytes.extend(header(6, 0x80000000));
+        }
+        let reader = Reader::start(Cursor::new(bytes));
+        let mut req = request(&reader);
+        if mode == "different_pts" {
+            req.jobs[0].wanted[3] = 4;
+        }
+        let mut rows = crate::Frame::rows(&req.jobs[0]).unwrap();
+        let worker = req.cancel.clone();
+        let mut sent = 0;
+        let result = crate::dispatch(req.jobs, req.tail, 3, &mut rows, &req.cancel, |lane, _| {
+            if mode == "worker_closed" && lane == 1 {
+                return Err(E_FAIL.into());
+            }
+            sent += 1;
+            Ok(())
+        });
+        assert_eq!(sent, if mode == "truncated" { 2 } else { 1 });
+        assert_eq!(
+            result.unwrap_err().code(),
+            if mode == "worker_closed" {
+                E_FAIL
+            } else {
+                E_INVALIDARG
+            }
+        );
+        req.cancel.close().unwrap();
+        req.cancel.reject();
+        assert!(worker.discarded());
+        assert!(!worker.stopped());
+        if mode == "truncated" {
+            assert!(reader.next().is_none());
+            assert_eq!(
+                reader.finish().unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+        } else {
+            assert!(matches!(reader.next(), Some(Action::Release(6, 0))));
+            assert!(reader.next().is_none());
+            reader.finish().unwrap();
+        }
+    }
+}
+
+#[test]
+fn queued_masked_successor_cannot_block_cancel_or_a_busy_retry() {
+    let mut data = fixture(11, true, true, true);
+    data.extend(fixture(12, true, true, true));
+    data.extend(header(11, 0x90000000));
+    data.extend(fixture(13, false, true, true));
+    let reader = Reader::start(Cursor::new(data));
+    let first = request(&reader);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !first.cancel.stopped() && Instant::now() < deadline {
+        thread::yield_now();
+    }
+    check_cancelled(&first.cancel);
+    let mut rows = crate::Frame::rows(&first.jobs[0]).unwrap();
+    assert!(
+        crate::dispatch(
+            first.jobs,
+            first.tail,
+            3,
+            &mut rows,
+            &first.cancel,
+            |_, _| panic!()
+        )
+        .is_err()
+    );
+    // A busy batch is dropped before receiving any tail payload.
+    let busy = request(&reader);
+    assert_eq!(busy.id, 12);
+    busy.cancel.close().unwrap();
+    drop(busy);
+    let retry = request(&reader);
+    assert_eq!(retry.id, 13);
+    let mut sent = 0;
+    crate::dispatch(
+        retry.jobs,
+        retry.tail,
+        3,
+        &mut rows,
+        &retry.cancel,
+        |_, _| {
+            sent += 1;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(sent, 3);
+    retry.cancel.close().unwrap();
+    assert!(reader.next().is_none());
+    reader.finish().unwrap();
 }
 
 #[test]

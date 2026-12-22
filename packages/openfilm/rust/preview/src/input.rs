@@ -75,6 +75,32 @@ pub struct Stream {
 pub struct Sparse {
     pub source: [u8; 32],
     pub ids: Vec<u16>,
+    // Bit k marks a member of wanted[k]'s complete dependency set.
+    // Empty on legacy indexed bursts. Zeros are optional reordering input.
+    pub masks: Vec<u8>,
+}
+impl Sparse {
+    fn validate_masks(&self, packets: &[(i64, Vec<u8>)], wanted: &[i64]) -> io::Result<()> {
+        if self.masks.is_empty() {
+            return Ok(());
+        }
+        let allowed = ((1u16 << wanted.len()) - 1) as u8;
+        require(self.masks.len() == packets.len() && self.masks.iter().all(|m| m & !allowed == 0))?;
+        require(!self.masks.windows(2).any(|m| m[0] == 0 && m[1] != 0))?;
+        for (slot, &pts) in wanted.iter().enumerate() {
+            let bit = 1 << slot;
+            // Its own access unit is the last element of a verified plan.
+            let end = self
+                .masks
+                .iter()
+                .rposition(|m| m & bit != 0)
+                .ok_or(InvalidData)?;
+            require(
+                packets[end].0 == pts && packets.iter().filter(|(t, _)| *t == pts).count() == 1,
+            )?;
+        }
+        Ok(())
+    }
 }
 pub struct Job {
     pub sparse: Option<Sparse>,
@@ -91,11 +117,14 @@ impl Job {
         let sequential = matches!(mode, 0x60000000 | 0x20000000);
         let burst = matches!(mode, 0x50000000 | 0x70000000);
         let mut indexed = false;
+        let mut masked = false;
         let mut wanted = Vec::with_capacity(BURST);
         if burst {
             let tag = u32le(r)?;
             indexed = tag & 0x8000_0000 != 0;
-            let n = (tag & 0x7fff_ffff) as usize;
+            masked = tag & 0x4000_0000 != 0;
+            require(!masked || indexed)?;
+            let n = (tag & 0x3fff_ffff) as usize;
             require((indexed && n == 1) || (4..=BURST).contains(&n))?;
             for _ in 0..n {
                 let mut b = [0; 8];
@@ -142,7 +171,9 @@ impl Job {
                 require(i < 4096 && ids.last().is_none_or(|&prev| prev < i))?;
                 ids.push(i);
             }
-            Some(Sparse { source, ids })
+            let mut masks = vec![0; if masked { count } else { 0 }];
+            r.read_exact(&mut masks)?;
+            Some(Sparse { source, ids, masks })
         } else {
             None
         };
@@ -169,6 +200,9 @@ impl Job {
             packets.push((pts, data));
         }
         if sequential || burst {
+            if let Some(index) = &sparse {
+                index.validate_masks(&packets, &wanted)?;
+            }
             return Ok(Self {
                 sparse,
                 packets,
@@ -197,6 +231,8 @@ impl Job {
 pub enum Command {
     Batch(u32, Vec<Job>),
     Composite(u32, Vec<Job>, Vec<crate::composite::Layer>, bool),
+    // The reader will parse one remaining job for each subsequent layer.
+    Masked(u32, Job, Vec<crate::composite::Layer>, bool),
     Cancel(u32),
     Release(u32, usize),
 }
@@ -241,8 +277,12 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
         }
     }
     let mut jobs = Vec::with_capacity(n);
-    for _ in 0..n {
-        jobs.push(Job::read(r, mode)?);
+    for lane in 0..n {
+        let job = Job::read(r, mode)?;
+        if lane == 0 && job.sparse.as_ref().is_some_and(|s| !s.masks.is_empty()) {
+            return Ok(Command::Masked(id, job, layers, mode == 0x70000000));
+        }
+        jobs.push(job);
     }
     if mode == 0x20000000 {
         require(jobs.iter().all(|j| j.wanted.len() <= 2))?;
@@ -294,12 +334,56 @@ mod tests {
         let sparse = parse(&valid).unwrap().sparse.unwrap();
         assert_eq!(sparse.source, [9; 32]);
         assert_eq!(sparse.ids, [0, 3, 7, 4095]);
+        assert!(sparse.masks.is_empty());
+        let masked = |masks: [u8; 4]| {
+            let mut b = valid.clone();
+            b[3] |= 0x40;
+            let offset = 4 + 4 * 8 + 8 + 32 + 4 * 2;
+            b.splice(offset..offset, masks);
+            b
+        };
+        let tags = [15, 14, 12, 8];
+        let mut b = masked(tags);
+        let sparse = parse(&b).unwrap().sparse.unwrap();
+        assert_eq!(sparse.masks, tags);
+        for end in 0..b.len() {
+            assert!(parse(&b[..end]).is_err());
+        }
+        b[3] = 0x40;
+        assert!(parse(&b).is_err());
+        for masks in [
+            [31, 14, 12, 8],
+            [15, 0, 12, 8],
+            [15, 15, 12, 8],
+            [7, 6, 4, 0],
+        ] {
+            assert!(parse(&masked(masks)).is_err());
+        }
+        let mut reverse = masked([15, 7, 3, 1]);
+        for n in 0..4usize {
+            reverse[4 + n * 8] = (3 - n) as u8;
+        }
+        assert_eq!(parse(&reverse).unwrap().wanted, [3, 2, 1, 0]);
         for ids in [[1, 1, 2, 3], [0, 3, 2, 4], [0, 1, 2, 4096]] {
             assert!(parse(&packet(Some(ids))).is_err());
         }
         for end in 0..valid.len() {
             assert!(parse(&valid[..end]).is_err());
         }
+    }
+
+    #[test]
+    fn tail_masks_and_eight_slots_do_not_alias_targets() {
+        let mut packets = (0..10).map(|t| (t, vec![])).collect::<Vec<_>>();
+        let wanted = [0, 1, 2, 3, 4, 5, 6, 7];
+        let index = Sparse {
+            source: [1; 32],
+            ids: (0..10).collect(),
+            masks: vec![255, 254, 252, 248, 240, 224, 192, 128, 0, 0],
+        };
+        index.validate_masks(&packets, &wanted).unwrap();
+        packets[9].0 = 7;
+        assert!(index.validate_masks(&packets, &wanted).is_err());
     }
     #[test]
     fn lengths() {

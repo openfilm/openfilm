@@ -1,23 +1,23 @@
 //! GPU-only six-layer HLG compositor. No source text, paths or GPU handles
-//! are accepted from a project. D3DCompile reads only the embedded shader.
+//! are accepted from a project. The shader is compiled by Cargo's build script.
 use crate::gpu::{Gpu, HEIGHT, Surface, WIDTH};
 use windows::{
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG, E_POINTER, HANDLE, WAIT_OBJECT_0},
         Graphics::{
-            Direct3D::{D3D_SRV_DIMENSION_TEXTURE2DARRAY, Fxc::*},
+            Direct3D::D3D_SRV_DIMENSION_TEXTURE2DARRAY,
             Direct3D11::*,
             Dxgi::{Common::*, DXGI_ERROR_WAIT_TIMEOUT},
         },
         System::Threading::{CreateEventW, WaitForSingleObject},
     },
-    core::{Error, Interface, Owned, PCSTR, PCWSTR, Result, s},
+    core::{Error, Interface, Owned, PCWSTR, Result},
 };
 
 const LANES: usize = 6;
 const DATA: usize = 64;
 const WORDS: usize = DATA * LANES + 4;
-const PROGRAM: &[u8] = include_bytes!("composite.hlsl");
+const PROGRAM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/composite.cso"));
 
 /// Sixteen float4s: bounds, object position/rotation/opacity, RGB matrix,
 /// blend/mask/clip/vertex count, gradient geometry/stops/alpha, ellipse,
@@ -115,39 +115,10 @@ impl Layer {
 }
 
 fn program(gpu: &Gpu) -> Result<ID3D11ComputeShader> {
-    let (mut code, mut diagnostics, mut shader) = (None, None, None);
+    let mut shader = None;
     unsafe {
-        let status = D3DCompile(
-            PROGRAM.as_ptr().cast(),
-            PROGRAM.len(),
-            PCSTR::null(),
-            None,
-            None,
-            s!("main"),
-            s!("cs_5_0"),
-            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3,
-            0,
-            &mut code,
-            Some(&mut diagnostics),
-        );
-        if let Err(e) = status {
-            if let Some(log) = diagnostics {
-                let text = std::slice::from_raw_parts(
-                    log.GetBufferPointer().cast::<u8>(),
-                    log.GetBufferSize(),
-                );
-                return Err(Error::new(
-                    e.code(),
-                    String::from_utf8_lossy(text).trim_end_matches('\0'),
-                ));
-            }
-            return Err(e);
-        }
-        let code = code.ok_or(E_POINTER)?;
-        let bytes =
-            std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize());
         gpu.device
-            .CreateComputeShader(bytes, None, Some(&mut shader))?;
+            .CreateComputeShader(PROGRAM, None, Some(&mut shader))?;
     }
     shader.ok_or(E_POINTER.into())
 }

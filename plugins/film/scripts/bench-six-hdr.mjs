@@ -6,6 +6,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
 // node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native redirect
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
@@ -433,7 +434,9 @@ async function exercise({ kind, tracks, duration, desktop }) {
   const nudge = window.filmHost.seekNudge ?? 0;
   const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const surface = (c) => editor.previewSurface?.(c) ?? c.el;
-  const dragging = kind === "drag" || kind === "drag60" || kind === "dragVar";
+  const longDrag = kind === "drag60Long" || kind === "dragVarLong";
+  const dragging =
+    longDrag || kind === "drag" || kind === "drag60" || kind === "dragVar";
   const q = (values) => {
     if (!values.length) return null;
     const a = values.slice().sort((a, b) => a - b);
@@ -838,6 +841,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
   let previous = initialSample?.expectedPtsUs,
     lastDistinct,
     lastPresented,
+    dragTrace,
     dragMetrics;
   const start = now();
   let last = start;
@@ -950,7 +954,10 @@ async function exercise({ kind, tracks, duration, desktop }) {
         await draw(t, at);
       }
     };
-    for (let i = 0; i < 180; i++) {
+    // Keep the same cut and decoder state for five uninterrupted passes.
+    // Trace the eased path backwards on alternate passes to avoid a jump.
+    const count = longDrag ? 900 : 180;
+    for (let i = 0; i < count; i++) {
       // A live video stream can move Chromium to a 30 Hz presentation
       // cadence. Drive an independent 60 Hz input trace for a fair A/B.
       if (kind !== "drag")
@@ -959,10 +966,14 @@ async function exercise({ kind, tracks, duration, desktop }) {
         );
       else await next();
       releasedAt = now();
+      const phase = i % 180;
+      const ms = i === count - 1 ? count * (1000 / 60) : releasedAt - start;
       target =
-        kind === "dragVar"
+        kind === "dragVarLong"
+          ? variable(Math.min(ms % 6000, 6000 - (ms % 6000)))
+          : kind === "dragVar"
           ? variable(i === 179 ? 3000 : releasedAt - start)
-          : ((i < 90 ? i + 0.5 : 179.5 - i) * duration) / 90;
+          : ((phase < 90 ? phase + 0.5 : 179.5 - phase) * duration) / 90;
       submitted++;
       inputs.push({ t: target, at: releasedAt });
       pending = { t: target, at: releasedAt };
@@ -1027,6 +1038,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
       distinctIntervals: q(distinctIntervals),
       release: { target, ms: +releaseMs.toFixed(2), ...sample },
     };
+    dragTrace = { events, dragMs };
   } else if (kind === "redirect") {
     // Preempt one moving draw with another, then land on a third frame.
     // Unlike interrupt, keep the six-source composite alive between trials.
@@ -1211,7 +1223,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
     }
   } else throw Error("Unknown benchmark");
   const elapsedMs = Math.round(now() - start);
-  return {
+  const result = {
     firstMs,
     elapsedMs,
     draws,
@@ -1241,4 +1253,117 @@ async function exercise({ kind, tracks, duration, desktop }) {
     final,
     failures,
   };
+  // All clocks, presentation counters and existing measurements have
+  // stopped. Replay the observations without adding work to the drag.
+  if (dragTrace) {
+    const { held, reversals, gaps } = followMetrics(
+      dragTrace.events,
+      initialSample,
+      common,
+      clocked,
+      start,
+      dragTrace.dragMs,
+      q
+    );
+    result.pointer.held = held;
+    result.pointer.reversals = reversals;
+    result.surfaces.gaps = gaps;
+  }
+  return result;
+
+  function followMetrics(
+    events,
+    initialSample,
+    common,
+    clocked,
+    start,
+    dragMs,
+    q
+  ) {
+    // Use only pictures already observed by this input, including long
+    // holds. The first draw can precede registration of the callbacks.
+    const first = initialSample.actualPtsUs[0];
+    const initial =
+      initialSample.exact &&
+      initialSample.actualPtsUs.every((pts) => pts === first)
+        ? first
+        : null;
+    const errors = [],
+      turns = [];
+    let frame = 0,
+      visible = initial,
+      hits = 0,
+      direction = 0;
+    for (const [i, event] of events.entries()) {
+      while (clocked[frame] <= event.at) visible = common[frame++];
+      if (visible != null && Number.isFinite(event.pts)) {
+        errors.push(Math.abs(event.pts - visible) / 1000);
+        if (event.pts === visible) hits++;
+      }
+      // Repeated input PTS at a turning point do not establish a direction.
+      const step = i && Math.sign(event.pts - events[i - 1].pts);
+      if (!step) continue;
+      if (direction && step !== direction) turns.push({ at: event.at, step });
+      direction = step;
+    }
+    const responses = [];
+    const budget = 1000 / 30 + 1;
+    let late = 0,
+      last = start,
+      firstChange,
+      worst = 0,
+      turn = -1;
+    visible = initial;
+    for (const [i, stamp] of clocked.entries()) {
+      if (i && stamp - clocked[i - 1] > budget) late++;
+      const pts = common[i];
+      if (visible === pts) continue;
+      firstChange ??= stamp;
+      worst = Math.max(worst, stamp - last);
+      last = stamp;
+      // A later turn supersedes any unanswered one. Require both a move
+      // in the new direction and less error against the same live input.
+      while (turns[turn + 1]?.at <= stamp) turn++;
+      const pending = turns[turn];
+      if (
+        pending &&
+        !pending.seen &&
+        visible != null &&
+        (pts - visible) * pending.step > 0
+      ) {
+        const target = events.findLast((event) => event.at <= stamp).pts;
+        if (Math.abs(pts - target) < Math.abs(visible - target)) {
+          pending.seen = true;
+          responses.push(stamp - pending.at);
+        }
+      }
+      visible = pts;
+    }
+    // The fraction uses the same interframe intervals as surfaces.intervals.
+    // Also count the leading and trailing holds for worst-pause duration.
+    const count = Math.max(0, clocked.length - 1);
+    return {
+      held: {
+        samples: errors.length,
+        unknown: events.length - errors.length,
+        latestHits: hits,
+        sourceErrorMs: q(errors),
+      },
+      reversals: {
+        count: turns.length,
+        responded: responses.length,
+        unanswered: turns.length - responses.length,
+        responseMs: q(responses),
+      },
+      gaps: {
+        count,
+        budgetMs: budget,
+        overBudget: late,
+        fractionOverBudget: count ? +(late / count).toFixed(4) : null,
+        initialPauseMs:
+          firstChange == null ? null : +(firstChange - start).toFixed(2),
+        worstPauseMs: +Math.max(worst, start + dragMs - last).toFixed(2),
+      },
+    };
+  }
 }

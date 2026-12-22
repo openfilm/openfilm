@@ -232,7 +232,7 @@ impl Decoder {
         // A sibling may have observed cancellation after we delivered
         // the last picture. Never continue that batch's DPB. Keep the MFT
         // itself hot: each fresh seek or stream start flushes it below.
-        if self.cancel.stopped() {
+        if self.cancel.discarded() {
             self.sparse = Default::default();
             self.rolling = Default::default();
         }

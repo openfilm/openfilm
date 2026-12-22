@@ -1,6 +1,6 @@
-//! Reuse only an unbroken Media Foundation decoded picture buffer.
-//! This is lane-local. Never alias another source merely because a time,
-//! worker number, parameter set or frame ordinal happened to match.
+//! An unbroken DPB permits forward decoding. Independently, the preceding
+//! batch's pinned output samples are reusable across direction changes.
+//! Both are lane-local and tied to the host-verified source revision.
 use super::*;
 use crate::input::{Job, Sparse};
 
@@ -8,8 +8,105 @@ use crate::input::{Job, Sparse};
 pub(super) struct Cursor {
     active: Option<Sparse>,
     shown: i64,
+    held: Option<Exact>,
     #[cfg(test)]
     reused: usize,
+    #[cfg(test)]
+    hits: usize,
+    #[cfg(test)]
+    submitted: usize,
+}
+
+// Metadata only. Decoder::held owns the existing IMFSamples through the
+// compositor fence. This never allocates a texture or expands the MFT pool.
+struct Exact {
+    source: [u8; 32],
+    units: Vec<(u16, i64)>,
+}
+impl Exact {
+    fn new(index: &Sparse, packets: &[(i64, Vec<u8>)], wanted: &[i64]) -> Result<Self> {
+        let units = wanted
+            .iter()
+            .map(|&pts| {
+                let i = packets
+                    .iter()
+                    .position(|(t, _)| *t == pts)
+                    .ok_or(E_INVALIDARG)?;
+                Ok((index.ids[i], pts))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            source: index.source,
+            units,
+        })
+    }
+
+    fn matches(&self, prior: Option<&Self>, masks: &[u8]) -> [Option<usize>; MAX_OUTPUTS] {
+        let mut hits = [None; MAX_OUTPUTS];
+        if let Some(old) = prior.filter(|p| p.source == self.source) {
+            for (slot, unit) in self.units.iter().enumerate() {
+                hits[slot] = old.units.iter().position(|p| p == unit);
+            }
+        }
+        // A full hit does not touch the MFT. During a partial seek the
+        // transform needs surfaces for both reference pictures and reorder
+        // output. Keeping a nearly complete prior burst across a flush can
+        // exhaust its pool before the first missing sample is returned.
+        if hits[..self.units.len()].contains(&None) && hits.iter().flatten().count() > 2 {
+            // Pick the pair that removes the most complete input branches.
+            // The first pair wins ties so the target takes priority. At most
+            // 21 pairs of hits, with no allocations or texture copies.
+            let mut best = None;
+            for (i, a) in hits.iter().enumerate() {
+                if a.is_none() {
+                    continue;
+                }
+                for (j, b) in hits.iter().enumerate().skip(i + 1) {
+                    if b.is_none() {
+                        continue;
+                    }
+                    let pair: u8 = (1 << i) | (1 << j);
+                    let score = masks
+                        .iter()
+                        .filter(|&&bits| bits != 0 && bits & !pair == 0)
+                        .count();
+                    if best.is_none_or(|(n, _)| score > n) {
+                        best = Some((score, pair));
+                    }
+                }
+            }
+            if let Some((_, pair)) = best {
+                for (i, slot) in hits.iter_mut().enumerate() {
+                    if pair & (1 << i) == 0 {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+        hits
+    }
+}
+
+// If an independent seek can omit whole branches, omit their reorder
+// tail as well: a lookahead picture might itself reference a removed AU.
+// Keep the original plan across RAPs when the first packet (hvcC) would
+// disappear. The decoder can still return the cached slots immediately.
+fn prune(next: &mut Sparse, packets: &mut Vec<(i64, Vec<u8>)>, needed: u8) {
+    if next.masks.first().is_none_or(|m| m & needed == 0)
+        || !next.masks.iter().any(|&m| m != 0 && m & needed == 0)
+    {
+        return;
+    }
+    let mut i = 0;
+    packets.retain(|_| {
+        let keep = next.masks[i] & needed != 0;
+        i += 1;
+        keep
+    });
+    let mut masks = next.masks.iter();
+    next.ids
+        .retain(|_| masks.next().is_some_and(|m| m & needed != 0));
+    next.masks.clear();
 }
 impl Cursor {
     // The desktop sends the complete transitive dependency union on every
@@ -50,15 +147,15 @@ impl Decoder {
         send: &mut impl FnMut(usize, Picture) -> Result<()>,
     ) -> Result<()> {
         let Job {
-            packets,
+            mut packets,
             wanted,
             sparse,
             ..
         } = job;
-        let next = sparse.ok_or(E_INVALIDARG)?;
+        let mut next = sparse.ok_or(E_INVALIDARG)?;
         if next.ids.is_empty()
             || next.ids.len() != packets.len()
-            || wanted.windows(2).any(|v| v[0] >= v[1])
+            || (!next.masks.is_empty() && next.masks.len() != packets.len())
         {
             return Err(E_INVALIDARG.into());
         }
@@ -68,13 +165,43 @@ impl Decoder {
             .collect::<Vec<_>>();
         let ticks = requested_times(&list, &wanted)?;
         let ticks = &ticks[..wanted.len()];
-        let skip = prior.overlap(&next, &wanted);
+        let exact = Exact::new(&next, &packets, &wanted)?;
+        let hits = exact.matches(prior.held.as_ref(), &next.masks);
+        let mut previous = std::mem::take(&mut self.held);
+        let mut missing = Vec::with_capacity(wanted.len());
+        let mut needed = 0u8;
+        for (slot, &pts) in wanted.iter().enumerate() {
+            if let Some(i) = hits[slot] {
+                let sample = previous[i].take().ok_or(E_UNEXPECTED)?;
+                self.emit(slot, sample, send)?;
+            } else {
+                missing.push(pts);
+                needed |= 1 << slot;
+            }
+        }
+        // No unrequested sample can starve the MFT on a partial hit.
+        drop(previous);
+        self.rolling = Default::default();
+        #[cfg(test)]
+        {
+            self.sparse.hits = wanted.len() - missing.len();
+        }
+        if missing.is_empty() {
+            self.sparse.held = Some(exact);
+            self.sparse.active = prior.active;
+            self.sparse.shown = prior.shown;
+            return Ok(());
+        }
+        self.cancel.check()?;
+        if hits.iter().any(Option::is_some) && prior.overlap(&next, &missing) == 0 {
+            prune(&mut next, &mut packets, needed);
+        }
+        let skip = prior.overlap(&next, &missing);
         #[cfg(test)]
         {
             self.sparse.reused = skip;
         }
-        self.held = Default::default();
-        self.rolling = Default::default();
+        let last = *missing.iter().max().ok_or(E_INVALIDARG)?;
         let mut active = if skip == 0 {
             unsafe {
                 self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0)?;
@@ -84,6 +211,7 @@ impl Decoder {
             Sparse {
                 source: next.source,
                 ids: vec![],
+                masks: vec![],
             }
         } else {
             prior.active.ok_or(E_INVALIDARG)?
@@ -99,7 +227,7 @@ impl Decoder {
         // the unaccepted sample and drain ready output before resubmitting.
         let end = packets
             .iter()
-            .rposition(|(pts, _)| wanted.contains(pts))
+            .rposition(|(pts, _)| missing.contains(pts))
             .ok_or(E_INVALIDARG)?
             + 1;
         let mut retry = None;
@@ -124,16 +252,20 @@ impl Decoder {
                 let t = unsafe { sample.GetSampleTime()? };
                 watermark = watermark.max(t);
                 if let Some(i) = ticks.iter().position(|&stamp| stamp == t) {
+                    // A hit may still be decoded as a reference of a miss.
+                    if hits[i].is_some() {
+                        continue;
+                    }
                     self.emit(i, sample, send)?;
                     if self.held[..ticks.len()].iter().all(Option::is_some) {
-                        if !draining && active.ids.len() <= 120 && ticks.last() == Some(&watermark)
+                        self.sparse.held = Some(exact);
+                        #[cfg(test)]
                         {
-                            self.sparse = Cursor {
-                                active: Some(active),
-                                #[cfg(test)]
-                                reused: skip,
-                                shown: *wanted.last().ok_or(E_INVALIDARG)?,
-                            };
+                            self.sparse.submitted = consumed - skip;
+                        }
+                        if !draining && active.ids.len() <= 120 && watermark == last * 10 {
+                            self.sparse.active = Some(active);
+                            self.sparse.shown = last;
                         }
                         return Ok(());
                     }
@@ -172,7 +304,76 @@ mod tests {
         Sparse {
             source: [7; 32],
             ids: std::iter::once(rap).chain(ids.iter().copied()).collect(),
+            masks: vec![],
         }
+    }
+
+    #[test]
+    fn exact_matches_require_the_same_revision_ordinal_and_time() {
+        let packets = (0..6).map(|t| (t, vec![])).collect::<Vec<_>>();
+        let mut index = run(10, &[11, 12, 13, 14, 15]);
+        let prior = Exact::new(&index, &packets, &[1, 2, 3, 4]).unwrap();
+        let current = Exact::new(&index, &packets, &[4, 3, 2, 1]).unwrap();
+        assert_eq!(
+            &current.matches(Some(&prior), &[])[..4],
+            &[Some(3), Some(2), Some(1), Some(0)]
+        );
+        let current = Exact::new(&index, &packets, &[5, 4, 3, 0]).unwrap();
+        assert_eq!(
+            &current.matches(Some(&prior), &[])[..4],
+            &[None, Some(3), Some(2), None]
+        );
+        assert_eq!(current.matches(None, &[]), [None; MAX_OUTPUTS]);
+        index.source[31] ^= 1;
+        let edit = Exact::new(&index, &packets, &[1, 2, 3, 4]).unwrap();
+        assert_eq!(edit.matches(Some(&prior), &[]), [None; MAX_OUTPUTS]);
+        let changed = Exact {
+            source: prior.source,
+            units: vec![(11, 2), (14, 5)],
+        };
+        assert_eq!(changed.matches(Some(&prior), &[]), [None; MAX_OUTPUTS]);
+    }
+
+    #[test]
+    fn full_reversal_and_partial_reversal_have_different_surface_budgets() {
+        let pictures = |times: [u16; MAX_OUTPUTS]| Exact {
+            source: [9; 32],
+            units: times.into_iter().map(|t| (t, i64::from(t))).collect(),
+        };
+        let prior = pictures([33, 34, 36, 38, 40, 42, 44, 48]);
+        let reverse = pictures([48, 44, 42, 40, 38, 36, 34, 33]);
+        assert_eq!(
+            reverse.matches(Some(&prior), &[]).iter().flatten().count(),
+            8
+        );
+        let partial = pictures([49, 48, 44, 40, 36, 34, 33, 32]);
+        assert_eq!(
+            partial.matches(Some(&prior), &[255, 127, 96, 64, 15, 7, 3, 1, 1, 1]),
+            [None, None, None, None, None, Some(1), Some(0), None]
+        );
+    }
+
+    #[test]
+    fn pruning_keeps_shared_references_and_never_splits_off_hvcc() {
+        let mut index = run(0, &[1, 2, 4, 5, 6, 7, 8, 9]);
+        index.masks = vec![15, 15, 8, 8, 3, 3, 2, 0, 0];
+        let mut packets = index
+            .ids
+            .iter()
+            .map(|&id| (i64::from(id), vec![]))
+            .collect::<Vec<_>>();
+        prune(&mut index, &mut packets, 3);
+        assert_eq!(index.ids, [0, 1, 5, 6, 7]);
+        assert_eq!(
+            packets.into_iter().map(|(t, _)| t).collect::<Vec<_>>(),
+            [0, 1, 5, 6, 7]
+        );
+        let mut cross = run(0, &[1, 29, 33]);
+        cross.masks = vec![1, 1, 2, 2];
+        let mut packets = vec![(0, vec![]); 4];
+        prune(&mut cross, &mut packets, 2);
+        assert_eq!(cross.ids, [0, 1, 29, 33]);
+        assert_eq!(packets.len(), 4);
     }
 
     #[test]

@@ -532,7 +532,7 @@ test('an eight-frame backward drag reads one verified range per track and sends 
   assert.deepEqual(h.ranges, Array(3).fill([16, 103]));
   let pos = 12 + 3 * 64 * 4;
   for (let lane = 0; lane < 3; lane++) {
-    assert.equal(wire.readUInt32LE(pos), wanted.length);
+    assert.equal(wire.readUInt32LE(pos), 0xc0000000 + wanted.length);
     pos += 4;
     for (const pts of stamps) {
       assert.equal(wire.readBigInt64LE(pos), BigInt(pts));
@@ -540,7 +540,14 @@ test('an eight-frame backward drag reads one verified range per track and sends 
     }
     assert.equal(wire.readUInt32LE(pos), config.length);
     assert.equal(wire.readUInt32LE(pos + 4), 9);
-    pos += 8 + config.length;
+    pos += 8;
+    assert.equal(wire.subarray(pos, pos + 32).toString('hex'), track.identity);
+    pos += 32;
+    assert.deepEqual(Array.from({ length: 9 }, (_, i) => wire.readUInt16LE(pos + 2 * i)),
+      [0, 1, 3, 4, 5, 6, 7, 8, 9]);
+    pos += 18;
+    assert.deepEqual([...wire.subarray(pos, pos + 9)], [255, 36, 128, 64, 16, 12, 4, 2, 1]);
+    pos += 9 + config.length;
     for (const i of [0, 1, 3, 4, 5, 6, 7, 8, 9]) {
       assert.equal(wire.readBigInt64LE(pos), BigInt(h.table.packets[i].pts));
       assert.equal(wire[pos + 12], i);
@@ -1180,7 +1187,7 @@ test('forward bursts identify the exact revision and feed only proven future pac
     const expected = endOfGroup ? [0, 2, 3, 4, 5] : [0, 2, 3, 4, 5, 7, 8];
     let pos = 12 + 3 * 64 * 4;
     for (let lane = 0; lane < 3; lane++) {
-      assert.equal(wire.readUInt32LE(pos), 0x80000004);
+      assert.equal(wire.readUInt32LE(pos), 0xc0000004);
       pos += 4 + 4 * 8;
       assert.equal(wire.readUInt32LE(pos), config.length);
       assert.equal(wire.readUInt32LE(pos + 4), expected.length);
@@ -1191,7 +1198,9 @@ test('forward bursts identify the exact revision and feed only proven future pac
         assert.equal(wire.readUInt16LE(pos), i);
         pos += 2;
       }
-      pos += config.length;
+      assert.deepEqual([...wire.subarray(pos, pos + expected.length)],
+        [15, 1, 2, 4, 8, 0, 0].slice(0, expected.length));
+      pos += expected.length + config.length;
       for (const i of expected) {
         assert.equal(wire[pos + 12], i);
         pos += 19;
@@ -1221,7 +1230,7 @@ test('a forward burst can enter one self-contained RAP, never skip an intervenin
     await h.decoding.promise;
     const wire = Buffer.concat(h.writes);
     const at = 12 + 3 * 64 * 4;
-    assert.equal(wire.readUInt32LE(at), 0x80000004);
+    assert.equal(wire.readUInt32LE(at), 0xc0000004);
     const ids = at + 4 + 4 * 8 + 8 + 32;
     assert.deepEqual(
       Array.from({ length: 7 }, (_, i) => wire.readUInt16LE(ids + i * 2)),
@@ -1245,11 +1254,12 @@ test('the next single composite can consume a queued picture without starting a 
   const wire = Buffer.concat(h.writes);
   assert.equal(wire.readUInt32LE(8), 0x50000003);
   const at = 12 + 3 * 64 * 4;
-  assert.equal(wire.readUInt32LE(at), 0x80000001);
+  assert.equal(wire.readUInt32LE(at), 0xc0000001);
   assert.equal(wire.readBigInt64LE(at + 4), 5000n);
   assert.equal(wire.readUInt32LE(at + 16), 2);
   assert.equal(wire.readUInt16LE(at + 52), 0);
   assert.equal(wire.readUInt16LE(at + 54), 5);
+  assert.deepEqual([...wire.subarray(at + 56, at + 58)], [1, 1]);
   h.answer(reply(2, [5000]));
   await pending;
 });

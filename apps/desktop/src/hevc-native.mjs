@@ -310,10 +310,10 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   } else {
     // Adjacent drag targets may run backwards. Decode the union of their
     // proven dependencies once, retaining requested presentation order.
-    const key = packets[info.index].seek[0], ids = new Set();
+    const key = packets[info.index].seek[0], ids = new Map();
     const forward = pictures.every(({ pts }, i) => !i || pts > pictures[i - 1].pts);
     let boundary = key;
-    for (const i of requested) {
+    for (const [slot, i] of requested.entries()) {
       const plan = packets[i].seek;
       check(Array.isArray(plan) && plan.length <= 120 && plan.at(-1) === i);
       const next = plan[0];
@@ -329,17 +329,22 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
       let last = boundary - 1;
       for (const j of plan) {
         check(Number.isInteger(j) && j > last && j <= i);
-        ids.add(j);
+        ids.set(j, (ids.get(j) ?? 0) | (1 << slot));
         last = j;
       }
       check(ids.size <= 120);
     }
-    const sorted = [...ids].sort((a, b) => a - b);
-    if (forward && /^[0-9a-f]{64}$/.test(identity)) {
-      if (pictures.length > 1) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
-      sparse = Buffer.alloc(32 + 2 * sorted.length);
+    const sorted = [...ids.keys()].sort((a, b) => a - b);
+    if (/^[0-9a-f]{64}$/.test(identity)) {
+      if (forward && pictures.length > 1) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
+      sparse = Buffer.alloc(32 + 3 * sorted.length);
       sparse.write(identity, 0, 32, "hex");
-      sorted.forEach((id, i) => sparse.writeUInt16LE(id, 32 + i * 2));
+      // A bit per output records the complete dependency union in decode
+      // order, even on reversal. Only unrequested lookahead has no owner.
+      sorted.forEach((id, i) => {
+        sparse.writeUInt16LE(id, 32 + i * 2);
+        sparse[32 + 2 * sorted.length + i] = ids.get(id) ?? 0;
+      });
     }
     samples = sorted.map(i => packets[i]);
   }
@@ -359,9 +364,9 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   const offset = stream ? 4 : 0;
   const setup = Buffer.alloc(offset + 12 + 8 * pictures.length);
   if (stream) setup.writeUInt32LE((previous ? 0 : 1) | (cursor.next === packets.length ? 2 : 0));
-  // The high bit on a burst count marks the source revision and decode
-  // ordinals immediately following the normal setup. Streams never use it.
-  setup.writeUInt32LE((sparse ? 0x80000000 : 0) + pictures.length, offset);
+  // Indexed bursts carry a source revision, ordinals and per-packet
+  // dependency masks. Streams have no index and no dependency masks.
+  setup.writeUInt32LE((sparse ? 0xc0000000 : 0) + pictures.length, offset);
   for (const { slot, pts } of pictures) setup.writeBigInt64LE(BigInt(pts), offset + 4 + 8 * slot);
   setup.writeUInt32LE(config.length, setup.length - 8);
   setup.writeUInt32LE(samples.length, setup.length - 4);

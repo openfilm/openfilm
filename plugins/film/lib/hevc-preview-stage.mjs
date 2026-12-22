@@ -41,10 +41,14 @@ export function motionWindow(
   allow,
   fallback,
   targets,
-  step
+  step,
+  initial = false
 ) {
   if (from == null || goal === from) return fallback;
-  const distance = Math.abs(goal - from);
+  // On handoff the player's currentTime is useful for direction only.
+  // Give the first batch a bounded 300 ms search window even if the
+  // player was just cued. This never changes the requested timestamp.
+  const distance = Math.max(initial ? 300000 : 0, Math.abs(goal - from));
   // A pointer event carries seconds. Packet times and horizons use µs.
   const stride = Number.isFinite(step) ? Math.abs(step) * 1e6 : 0;
 
@@ -202,6 +206,9 @@ export function stagePreview({
     sequence = 0;
   const stats = {
     sceneShared: 0,
+    sceneQueued: 0,
+    sceneOverlap: 0,
+    sceneSkippedQueue: 0,
     sceneEarlyTargets: 0,
     sceneEarlyComplete: 0,
     sceneEarlyLeadMs: 0,
@@ -215,9 +222,20 @@ export function stagePreview({
     sceneTargets: 0,
     sceneMotionHints: 0,
   };
+  function discardNext(s) {
+    const next = s.next;
+    if (!next) return;
+    s.next = null;
+    next.controller.abort();
+    next.result.then((frames) => {
+      for (const frame of frames ?? []) frame.close();
+    });
+    stats.sceneSkippedQueue++;
+  }
   // A fenced target belongs to the writer. Speculative textures can arrive
   // after its presentation. Only their own cut may claim that remainder.
   function discardTail(s) {
+    discardNext(s);
     const tail = s.tail;
     if (!tail) return;
     s.tail = null;
@@ -252,7 +270,7 @@ export function stagePreview({
       !tail.times.some(
         (pts) =>
           pts === goal ||
-          (allow && (pts - tail.goal) * (goal - tail.goal) > 0 && allow(pts))
+          (allow && (pts - tail.goal) * (goal - pts) > 0 && allow(pts))
       )
     ) {
       cancel();
@@ -321,6 +339,47 @@ export function stagePreview({
     return tracks;
   }
 
+  // Once the previous composite is complete, the producer can accept a
+  // newer real pointer event while its consumer waits for presentation.
+  // One queued batch at most. Never advance the target being displayed.
+  function queueNext(s, batch, scene, goal, frames, allow, nudge) {
+    const live = pointerClock?.current();
+    if (!live || live.age > 32 || !live.step || !textures.canCompose()) return;
+    const { index, c } = batch[0][0];
+    const time = live.time + c.span.from - c.at + nudge;
+    const next = index.packets[packetFor(index, Math.round(time * 1e6))];
+    if (
+      !next?.seek ||
+      next.pts === goal ||
+      !allow(next.pts) ||
+      s.bank.has(next.pts) ||
+      frames.some((f) => f.timestamp === next.pts)
+    )
+      return;
+    const targets = priorities(index, packetFor, time, next.pts, goal, live);
+    const keep = motionWindow(
+      batch,
+      next.pts,
+      goal,
+      packetFor,
+      allow,
+      [],
+      targets,
+      live.step
+    );
+    // Leave room for both the current write and the visible frame in
+    // the native 18-surface pool. Never evict a texture awaiting release.
+    if (keep.length < 3 || frames.length + s.bank.size + keep.length + 1 > 16)
+      return;
+    const pts = [next.pts, ...keep];
+    const tracks = tracksFor(batch, pts);
+    if (!tracks) return;
+    const controller = new AbortController();
+    const result = textures.compose(tracks, scene, pts, controller.signal);
+    if (!result) return;
+    s.next = { pts, result, controller };
+    stats.sceneQueued++;
+  }
   async function seek(batch, nudge, allow, signal, current) {
     const previous = stage;
     if (previous) stopStream(previous);
@@ -331,7 +390,7 @@ export function stagePreview({
     if (
       signal.aborted ||
       !current() ||
-      (!previous?.tail && !textures.canCompose()) ||
+      (!previous?.tail && !previous?.next && !textures.canCompose()) ||
       batch.some(
         ([l]) =>
           !l.index?.selective ||
@@ -356,9 +415,41 @@ export function stagePreview({
     )
       return decline();
     const reuse = previous && !previous.invalid && same(previous.scene, scene);
+    let queued;
+    if (previous?.next) {
+      if (
+        reuse &&
+        previous.shown !== goal &&
+        !previous.bank.has(goal) &&
+        previous.next.pts.includes(goal) &&
+        (!allow || allow(goal))
+      ) {
+        queued = previous.next;
+      } else {
+        discardNext(previous);
+        if (!textures.canCompose()) return false;
+      }
+    }
+    const verifyAll = () =>
+      Promise.all(batch.map(([l], i) => verify(l, goals[i], signal)));
+    let verified = false;
     if (previous?.tail) {
-      if (reuse) await settleTail(previous, goal, allow, signal);
-      else discardTail(previous);
+      if (reuse) {
+        // Keep the original-file checks off the presentation critical path.
+        // A matching in-flight frame needs both its fence and all six reads.
+        const checkTail =
+          previous.tail.times.includes(goal) && (!allow || allow(goal));
+        try {
+          await Promise.all([
+            settleTail(previous, goal, allow, signal),
+            checkTail && verifyAll(),
+          ]);
+          verified = checkTail;
+        } catch {
+          if (!signal.aborted) stats.sceneErrors++;
+          return decline();
+        }
+      } else discardTail(previous);
       if (
         stage !== previous ||
         signal.aborted ||
@@ -405,8 +496,7 @@ export function stagePreview({
             allow,
             true
           );
-    // Prioritize a single exact frame when the scene changes. Allocating a
-    // complete float window here would delay the very first visible picture.
+    // An edit invalidates all predictions made against the previous scene.
     const from = reuse ? s.shown : null;
     const hint = pointerClock?.current();
     const fresh = !pointerClock || (hint && hint.age < 40);
@@ -422,17 +512,27 @@ export function stagePreview({
           )
         : undefined;
     if (targets?.size) stats.sceneMotionHints++;
+    const prevTime =
+      !previous && allow ? batch[0][0].c.el.currentTime : undefined;
+    const origin =
+      from ??
+      (Number.isFinite(prevTime) ? Math.round((prevTime + nudge) * 1e6) : null);
     const keep =
-      fresh && allow && plan?.exact == null && Number.isFinite(from)
+      !queued &&
+      fresh &&
+      allow &&
+      plan?.exact == null &&
+      Number.isFinite(origin)
         ? motionWindow(
             batch,
             goal,
-            from,
+            origin,
             packetFor,
             allow,
             plan?.keep ?? [],
             targets,
-            hint?.step
+            hint?.step,
+            !previous
           )
         : [];
     if (plan?.exact == null) {
@@ -480,6 +580,7 @@ export function stagePreview({
     const abort = () => {
       if (candidate !== attempt) return;
       unloaded.resolve();
+      discardNext(s);
       // The writer may have accepted a new texture before its presentation
       // callback. Even a return to the previous PTS must write it again.
       if (s.cancel) {
@@ -496,10 +597,23 @@ export function stagePreview({
         return true;
       }
       if (plan?.exact != null) {
-        await Promise.all(batch.map(([l], i) => verify(l, goals[i], signal)));
+        if (!verified) await verifyAll();
         if (!valid()) return false;
         frames = [take(goal)];
         stats.scenePromoted++;
+      } else if (queued) {
+        const began = wallNow();
+        const [ready] = await Promise.all([queued.result, verifyAll()]);
+        if (s.next !== queued) return false;
+        s.next = null;
+        frames = ready;
+        if (frames) {
+          const i = queued.pts.indexOf(goal);
+          if (i) frames.unshift(...frames.splice(i, 1));
+          if (!allow) for (const f of frames.splice(1)) f.close();
+          stats.sceneOverlap++;
+        }
+        stats.sceneDecodeMs += Math.round(wallNow() - began);
       } else {
         const pts = [goal, ...keep];
         const tracks = tracksFor(batch, pts);
@@ -510,7 +624,7 @@ export function stagePreview({
         // wait for references intended for a different pointer position.
         if (
           keep.length >= 3 &&
-          (!hint?.steady || Math.abs(goal - from) > 500000)
+          (from == null || !hint?.steady || Math.abs(goal - from) > 500000)
         ) {
           const controller = new AbortController();
           const early = Promise.withResolvers();
@@ -562,7 +676,13 @@ export function stagePreview({
       }
       if (!valid() || !same(scene, scenePlan(batch))) return false;
       const submitted = wallNow();
-      await present(s, frames.shift());
+      const showing = present(s, frames.shift());
+      try {
+        if (allow && !tail && valid())
+          queueNext(s, batch, scene, goal, frames, allow, nudge);
+      } finally {
+        await showing;
+      }
       stats.sceneTargets++;
       stats.scenePresentMs += Math.round(wallNow() - submitted);
       if (!valid() || !same(scene, scenePlan(batch))) {
@@ -585,6 +705,7 @@ export function stagePreview({
       }
       return true;
     } catch {
+      discardNext(s);
       if (!signal.aborted) stats.sceneErrors++;
       return false;
     } finally {
@@ -594,6 +715,15 @@ export function stagePreview({
         s.cancelMotion?.();
       }
       closed = true;
+      if (
+        s.next &&
+        (s.invalid ||
+          signal.aborted ||
+          attempt.invalid ||
+          s.next === queued ||
+          stage !== s)
+      )
+        discardNext(s);
       if (tail) {
         tail.controller.abort();
         tail.result.then((rest) => {

@@ -14,9 +14,52 @@ pub struct Frame {
     pub pts: i64,
     pub inputs: [usize; LANES],
 }
+
+impl Frame {
+    pub fn rows(first: &Job) -> Result<Vec<Self>> {
+        let limit = if first.stream.is_some() {
+            3
+        } else {
+            crate::input::BURST
+        };
+        if !(1..=limit).contains(&first.wanted.len()) {
+            return Err(E_INVALIDARG.into());
+        }
+        let mut rows = Vec::with_capacity(first.wanted.len());
+        for (i, &pts) in first.wanted.iter().enumerate() {
+            if first.wanted[..i].contains(&pts) {
+                return Err(E_INVALIDARG.into());
+            }
+            rows.push(Self {
+                pts,
+                inputs: [i; LANES],
+            });
+        }
+        Ok(rows)
+    }
+
+    pub fn bind(plan: &mut [Self], lane: usize, job: &Job) -> Result<()> {
+        if job.wanted.len() != plan.len() || lane >= LANES {
+            return Err(E_INVALIDARG.into());
+        }
+        for (k, row) in plan.iter_mut().enumerate() {
+            let slot = job
+                .wanted
+                .iter()
+                .position(|&t| t == row.pts)
+                .ok_or(E_INVALIDARG)?;
+            if job.stream.is_some() && slot != k {
+                return Err(E_INVALIDARG.into());
+            }
+            row.inputs[lane] = slot;
+        }
+        Ok(())
+    }
+}
+
 impl Clock {
-    // Validate and reserve the complete schedule before advancing any
-    // decoder. A seek is a discontinuity even if its last PTS coincides.
+    // Playback must validate the entire schedule before advancing any
+    // decoder. Independent seeks can bind each lane as it arrives.
     pub fn plan(&self, jobs: &[Job]) -> Result<(Vec<Frame>, Self)> {
         if !(3..=LANES).contains(&jobs.len()) {
             return Err(E_INVALIDARG.into());
@@ -32,39 +75,20 @@ impl Clock {
                 next.last = self.last;
             }
         }
-        let limit = if first.stream.is_some() {
-            3
-        } else {
-            crate::input::BURST
-        };
-        if !(1..=limit).contains(&first.wanted.len())
-            || jobs.iter().any(|job| {
-                job.wanted.len() != first.wanted.len()
-                    || job.stream.map(|s| s.start) != first.stream.map(|s| s.start)
-            })
-        {
-            return Err(E_INVALIDARG.into());
-        }
-        let mut frames = Vec::with_capacity(first.wanted.len());
-        for (k, &pts) in first.wanted.iter().enumerate() {
-            if first.wanted[..k].contains(&pts) || next.last.is_some_and(|prev| prev >= pts) {
+        let mut frames = Frame::rows(first)?;
+        for (lane, job) in jobs.iter().enumerate().skip(1) {
+            if job.stream.map(|s| s.start) != first.stream.map(|s| s.start) {
                 return Err(E_INVALIDARG.into());
             }
-            let mut inputs = [0; LANES];
-            for (lane, job) in jobs.iter().enumerate() {
-                inputs[lane] = job
-                    .wanted
-                    .iter()
-                    .position(|&t| t == pts)
-                    .ok_or(E_INVALIDARG)?;
-                if job.stream.is_some() && inputs[lane] != k {
+            Frame::bind(&mut frames, lane, job)?;
+        }
+        if first.stream.is_some() {
+            for &pts in &first.wanted {
+                if next.last.is_some_and(|prev| prev >= pts) {
                     return Err(E_INVALIDARG.into());
                 }
-            }
-            if first.stream.is_some() {
                 next.last = Some(pts)
             }
-            frames.push(Frame { pts, inputs });
         }
         Ok((frames, next))
     }

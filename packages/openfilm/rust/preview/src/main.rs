@@ -8,7 +8,7 @@ use publish::Publisher;
 mod gather;
 mod schedule;
 use composite::{Checkpoint, Compositor, Layer};
-use schedule::Clock;
+use schedule::{Clock, Frame};
 mod decoder;
 mod gpu;
 mod input;
@@ -24,7 +24,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{E_FAIL, ERROR_BUSY, ERROR_CANCELLED},
+        Foundation::{E_FAIL, E_INVALIDARG, ERROR_BUSY, ERROR_CANCELLED},
         Graphics::Direct3D11::ID3D11Device,
     },
     core::Result,
@@ -153,10 +153,36 @@ struct Stage {
 struct Request {
     id: u32,
     jobs: Vec<Job>,
+    tail: Option<mpsc::Receiver<Job>>,
     layers: Option<Vec<Layer>>,
     progressive: bool,
     cancel: Cancel,
 }
+
+// No GPU submission until all lanes have passed their PTS checks. A
+// disconnected tail is an incomplete batch, never a shorter valid one.
+fn dispatch(
+    jobs: Vec<Job>,
+    tail: Option<mpsc::Receiver<Job>>,
+    n: usize,
+    plan: &mut [Frame],
+    cancel: &Cancel,
+    mut send: impl FnMut(usize, Job) -> Result<()>,
+) -> Result<()> {
+    let staged = tail.is_some();
+    let mut incoming = jobs.into_iter().chain(tail.into_iter().flatten());
+    for i in 0..n {
+        cancel.check()?;
+        let job = incoming.next().ok_or(E_INVALIDARG)?;
+        if staged && i != 0 {
+            cancel.check()?;
+            Frame::bind(plan, i, &job)?;
+        }
+        send(i, job)?;
+    }
+    Ok(())
+}
+
 impl Stage {
     fn render(
         &mut self,
@@ -170,6 +196,7 @@ impl Stage {
         let Request {
             id,
             jobs,
+            tail,
             layers,
             progressive,
             cancel,
@@ -182,8 +209,10 @@ impl Stage {
             c.finish(gpu)?;
         }
         self.phase = "setup";
-        let n = jobs.len();
-        let (plan, next) = if layers.is_some() || jobs[0].stream.is_some() {
+        let n = layers.as_ref().map_or(jobs.len(), Vec::len);
+        let (mut plan, next) = if tail.is_some() {
+            (Frame::rows(&jobs[0])?, Clock::default())
+        } else if layers.is_some() || jobs[0].stream.is_some() {
             self.clock.plan(&jobs)?
         } else {
             (Vec::new(), Clock::default())
@@ -227,21 +256,17 @@ impl Stage {
             .collect::<Vec<_>>();
         let mut counts = [0usize; LANES];
         let (reply, replies) = mpsc::channel();
-        let submitted = lanes
-            .iter()
-            .zip(jobs)
-            .enumerate()
-            .try_for_each(|(i, (lane, job))| {
-                cancel.check()?;
-                counts[i] = job.wanted.len();
-                lane.send
-                    .send(Work {
-                        job,
-                        reply: reply.clone(),
-                        cancel: cancel.clone(),
-                    })
-                    .map_err(|_| windows::core::Error::from(E_FAIL))
-            });
+        let submitted = dispatch(jobs, tail, n, &mut plan, &cancel, |i, job| {
+            counts[i] = job.wanted.len();
+            lanes[i]
+                .send
+                .send(Work {
+                    job,
+                    reply: reply.clone(),
+                    cancel: cancel.clone(),
+                })
+                .map_err(|_| windows::core::Error::from(E_FAIL))
+        });
         // Only the current jobs have senders now. Channel closure marks
         // the end of this batch, never the beginning of the next one.
         drop(reply);
@@ -379,6 +404,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         Ok(line) => writeln!(output, "{line}")?,
                         Err(e) => {
                             if !duplicate {
+                                cancel.reject();
                                 if cancel.stopped() {
                                     stage.clock = Clock::default();
                                 }

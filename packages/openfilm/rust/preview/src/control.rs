@@ -3,7 +3,7 @@
 //! optional PART writer before sending each terminal response on stdout.
 use crate::{
     Request,
-    input::{self, Command, SLOTS},
+    input::{self, Command, Job, SLOTS},
 };
 use std::{
     io::{self, BufRead, BufReader, Read},
@@ -19,6 +19,7 @@ use windows::{Win32::Foundation::ERROR_CANCELLED, core::Result};
 const ACTIVE: u8 = 0;
 const CANCELLED: u8 = 1;
 const CLOSED: u8 = 2;
+const REJECTED: u8 = 3;
 
 /// A fresh token per request. Completed tokens cannot be cancelled by
 /// late commands even while retained by a decoder's continuity state.
@@ -33,6 +34,16 @@ impl Cancel {
     #[inline]
     pub fn stopped(&self) -> bool {
         self.0.load(Ordering::Acquire) == CANCELLED
+    }
+    // A truncated tail or sibling failure must invalidate even a successful
+    // lane's DPB and exact samples. Keep the original error for the host.
+    pub fn reject(&self) {
+        let _ = self
+            .0
+            .compare_exchange(CLOSED, REJECTED, Ordering::AcqRel, Ordering::Acquire);
+    }
+    pub fn discarded(&self) -> bool {
+        matches!(self.0.load(Ordering::Acquire), CANCELLED | REJECTED)
     }
     #[inline]
     pub fn check(&self) -> Result<()> {
@@ -110,6 +121,7 @@ fn read_commands(
     // Clean EOF ends at a packet boundary. A truncated command is an
     // error, and complete requests already read still get their responses.
     while !r.fill_buf()?.is_empty() {
+        let mut remaining = 0;
         let (id, jobs, layers, progressive) = match input::receive(r)? {
             Command::Cancel(id) => {
                 if let Some((_, cancel)) = pending.iter().rev().find(|(batch, _)| *batch == id) {
@@ -127,16 +139,27 @@ fn read_commands(
             Command::Composite(id, jobs, layers, progressive) => {
                 (id, jobs, Some(layers), progressive)
             }
+            Command::Masked(id, first, layers, progressive) => {
+                remaining = layers.len() - 1;
+                (id, vec![first], Some(layers), progressive)
+            }
         };
         pending.retain(|(_, cancel)| cancel.0.load(Ordering::Acquire) == ACTIVE);
         let cancel = Cancel::default();
         pending.push((id, cancel.clone()));
-        // Enqueue the payload before its notice. All releases remain ordered
-        // relative to render commands, including ACKs sent during PART.
+        // The same LANES * MAX budget as a complete request. A queued
+        // successor must fit in full or it could block a trailing cancel.
+        let (send, tail) = if remaining == 0 {
+            (None, None)
+        } else {
+            let (tx, rx) = mpsc::sync_channel(remaining);
+            (Some(tx), Some(rx))
+        };
         if submit
             .send(Request {
                 id,
                 jobs,
+                tail,
                 layers,
                 progressive,
                 cancel,
@@ -145,6 +168,14 @@ fn read_commands(
             || notify.send(Notice::Render).is_err()
         {
             break;
+        }
+        if let Some(send) = send {
+            let mode = if progressive { 0x70000000 } else { 0x50000000 };
+            for _ in 0..remaining {
+                // Always consume complete wire jobs, even after a busy
+                // rejection. On truncation, dropping send fails dispatch.
+                let _ = send.send(Job::read(r, mode)?);
+            }
         }
     }
     Ok(())
