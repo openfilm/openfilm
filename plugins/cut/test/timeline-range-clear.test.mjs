@@ -309,6 +309,12 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
         return el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: left + width / 2, ...delta }));
       }, delta);
     };
+    const duration = await ruler.getAttribute('aria-valuemax');
+    await wheel(scroll, { deltaX: 1_000_000 });
+    const gap = await scroll.evaluate(el => el.getBoundingClientRect().right - Math.max(
+      ...Array.from(el.querySelectorAll('[data-block-id]'), b => b.getBoundingClientRect().right)));
+    assert.ok(gap > panView.width * 0.18 && gap < panView.width * 0.27, `drop space after the last clip: ${gap}px`);
+    assert.equal(await ruler.getAttribute('aria-valuemax'), duration);
     for (const target of [ruler, marker, scroll]) {
       assert.equal(await wheel(target, { shiftKey: true, deltaY: 80 }), false);
       assert.deepEqual(await scrollAt(), [80, 0], 'Shift pans on the ruler, marker strip and tracks, including with a legacy Alt preference');

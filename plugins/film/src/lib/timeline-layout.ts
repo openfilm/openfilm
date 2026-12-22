@@ -101,10 +101,11 @@ export function zoomForPxPerMs(totalMs: number, width: number, pxPerMs: number):
   return clamp((pxPerMs * totalMs) / width, zoomMinOf(totalMs), zoomMaxOf(totalMs));
 }
 
-/** The time the canvas spans at this zoom: at least one view, so the ruler runs on past the end of the film. */
+/** Leave a quarter of the viewport after the last frame for the next drop. This space belongs to the ruler alone. */
 export function canvasTimeMs(totalMs: number, width: number, pxPerMs: number): number {
   if (!(pxPerMs > 0)) return Math.max(0, totalMs);
-  return Math.max(totalMs, width / pxPerMs);
+  const view = Math.max(0, width) / pxPerMs;
+  return Math.max(totalMs + view / 4, view);
 }
 
 /** The furthest the dragged clip (and those moving with it) reaches. 0 when nothing is being dragged. */
@@ -136,8 +137,7 @@ export function liveCanvasMs(args: {
 }
 
 /**
- * The thumb of the range bar under the timeline. Its width goes against the zoom: at 100% or less the film is all in
- * view, the thumb fills the bar and cannot move; above that it is bar / zoom, shortest at the highest zoom.
+ * The thumb covers the visible fraction of the scrollable canvas, including the space after the last clip.
  */
 export function filmZoomThumb(args: {
   zoom: number;

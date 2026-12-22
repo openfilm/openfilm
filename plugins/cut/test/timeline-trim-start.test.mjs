@@ -134,6 +134,34 @@ test('head trims close up on release at a shared cut and can extend the magnetic
       } else {
         assert.equal(await readFile(path, 'utf8'), unchanged);
       }
+      // A group trim keeps all three starts fixed even on the magnetic track.
+      await middle.click({ position: { x: 30, y: 8 } });
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.waitForFunction(() => document.querySelectorAll('[data-timeline] [data-block-frame]').length >= 3);
+      const hit = await middle.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const y = rect.y + rect.height / 2;
+        for (let x = rect.right - 1; x >= rect.right - 12; x--) {
+          const handle = document.elementFromPoint(x, y)?.closest('[data-trim="end"]');
+          if (handle && el.contains(handle)) return { x, y };
+        }
+        return null;
+      });
+      assert.ok(hit, 'a selected clip has a tail handle at the shared boundary');
+      await page.mouse.move(hit.x, hit.y);
+      await page.mouse.down();
+      await page.mouse.move(hit.x - pxPerSecond, hit.y, { steps: 8 });
+      await page.mouse.up();
+      await until(async () => (await clips())[1].time[1] < 5.5);
+      const group = await layout();
+      const change = 6 - group[1][2][1];
+      assert.ok(Math.abs(change - 1) < 0.06);
+      for (const [i, [id, at, time]] of group.entries()) {
+        assert.deepEqual([id, at, time[0]], [initial[i][0], initial[i][1], initial[i][2][0]]);
+        assert.ok(Math.abs(initial[i][2][1] - time[1] - change) < 0.002, id);
+      }
+      await page.keyboard.press('ControlOrMeta+z');
+      await until(async () => JSON.stringify(await layout()) === JSON.stringify(initial));
       assert.deepEqual(errors, []);
       await page.close();
     }

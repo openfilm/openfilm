@@ -5732,7 +5732,7 @@ export const Timeline = React.memo(function Timeline({
           </div>
           </div>
           <TimelineRangeBar
-            zoom={viewZoom}
+            zoom={hasLanes && laneW > 0 ? trackPx / laneW : 1}
             totalMs={hasLanes ? Math.max(totalMs, extentMs) : 0}
             fromMs={pxPerMs > 0 ? view.left / pxPerMs : 0}
             viewMs={pxPerMs > 0 ? laneW / pxPerMs : 0}

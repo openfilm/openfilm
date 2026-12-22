@@ -288,6 +288,9 @@ export const api = {
   loudness: (id: string, path: string, from: number, to: number, stream?: number) => call<{ lufs: number | null; peak: number | null }>(
     `${p(id)}/media?what=loudness&path=${encodeURIComponent(path)}&from=${from}&to=${to}${stream && stream > 1 ? `&track=${stream}` : ''}`,
   ),
+  sceneCuts: (id: string, path: string, from: number, to: number) => call<number[]>(
+    `${p(id)}/media?what=scene-cuts&path=${encodeURIComponent(path)}&from=${from}&to=${to}`,
+  ),
   /** a video's frame (`ms` of its own time) made a still beside it; answers its path */
   freezeFrame: (id: string, path: string, ms: number) => call<{ path: string }>(`${p(id)}/files/still`, { method: 'POST', json: { path, ms } }).then((r) => r.path),
   /** The project's own cover for its card (studio/server/cover.mjs): a picture from this computer, or a picture of the

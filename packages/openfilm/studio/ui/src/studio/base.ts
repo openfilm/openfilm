@@ -16,6 +16,6 @@ export { chromiumBased } from '@/lib/browser';
 export { libraryUrl } from '@/lib/library-url';
 
 export const projectCalls = {
-  read: api.read, readPage: api.readPage, writePage: api.writePage, loudness: api.loudness,
+  read: api.read, readPage: api.readPage, writePage: api.writePage, loudness: api.loudness, sceneCuts: api.sceneCuts,
   missingMedia: api.missingMedia, setCover: api.setCover, freezeFrame: api.freezeFrame,
 };

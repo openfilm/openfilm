@@ -77,7 +77,7 @@ async function fetchWhenReady(url: string, tries = 30): Promise<Response> {
   return fetchWhenReady(url, tries - 1);
 }
 
-async function loadWave(url: string, detail = false): Promise<Wave | null> {
+export async function loadWave(url: string, detail = false): Promise<Wave | null> {
   const cache = detail ? DETAIL : CACHE;
   if (cache.has(url)) return cache.get(url) ?? null;
   const already = PENDING.get(url);

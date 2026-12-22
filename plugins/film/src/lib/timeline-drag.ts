@@ -75,16 +75,18 @@ export function dragCompanions(id: string, selected: readonly string[]): string[
 /** A text clip on the timeline: a caption's cue, or a text of the library (its words shown on its block). */
 export const isTextBlock = (b: Pick<TimelineBlock, 'kind' | 'words'>): boolean => b.kind === 'caption' || b.words != null;
 
-/**
- * The selected text clips a text clip's edge takes along (#674): each trimmed at the same edge by the same amount,
- * keeping where they are to each other. None when the clip held is not text or not in the selection; the selection's
- * clips that are not text stay as they are.
- */
-export function textTrimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
+/** Resize selected media together. Keep text and captions separate so a music trim cannot move subtitles. */
+export function trimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
   const held = blocks.find((b) => b.id === id);
-  if (!held || !isTextBlock(held)) return [];
+  if (!held || !selected.includes(id)) return [];
   const others = new Set(dragCompanions(id, selected));
-  return blocks.filter((b) => others.has(b.id) && isTextBlock(b));
+  const text = isTextBlock(held);
+  return blocks.filter((b) => others.has(b.id) && isTextBlock(b) === text);
+}
+
+/** Existing callers that trim only captions and library text. */
+export function textTrimCompanions(id: string, selected: readonly string[], blocks: readonly TimelineBlock[]): TimelineBlock[] {
+  return trimCompanions(id, selected, blocks).filter(isTextBlock);
 }
 
 /**

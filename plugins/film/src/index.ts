@@ -91,6 +91,7 @@ export const filmApi = {
   /** a clip of project `from` brought into this one with the files it needs (layers pasted from there): its src here */
   bringClip: (id: string, from: string, clip: Record<string, unknown> & { src: string }) =>
     film().post<{ clip: Record<string, unknown> & { src: string } }>(`${p(id)}/bring`, { from, clip }).then((r) => r.clip),
+  get sceneCuts() { return projectCalls.sceneCuts; },
   get loudness() { return projectCalls.loudness; },
   /** how loud the film's sound is as mixed, before any loudness target or limiter: integrated LUFS (null: silent) and true peak */
   mixLoudness: (id: string, sounds: readonly unknown[], duration: number) =>

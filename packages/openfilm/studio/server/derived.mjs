@@ -397,6 +397,31 @@ const STRIP_DECODE_MOST = 20_000;
 /** Closer strips are made one at a time, apart from everything else ffmpeg is asked: each decodes a whole file. */
 /** @type {Slots} */
 const STRIP_SLOTS = { size: 1, busy: 0, waiting: [] };
+/** Hard cuts in one source range, in source seconds. Decode at the original cadence, but compare
+ * small RGB pictures so a color change with little change in brightness is still visible. Only cut
+ * timestamps leave FFmpeg. Share the single background strip slot for these full decodes.
+ * @param {string} root @param {string} rel @param {number} from @param {number} to
+ * @returns {Promise<number[]>}
+ */
+export async function sceneCuts(root, rel, from, to) {
+  if (!Number.isFinite(from) || from < 0 || !Number.isFinite(to) || to <= from) {
+    throw new MediaError('Expected a video range in seconds', 400);
+  }
+  const { abs } = await source(root, rel);
+  const output = await tool('ffmpeg', [
+    '-v', 'error', '-nostdin', '-threads', '2', '-filter_threads', '1', '-ss', String(from), '-t', String(to - from),
+    '-i', abs, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf',
+    "scale=160:90:flags=area,format=rgb24,select='gt(scene,0.30)',metadata=mode=print:key=lavfi.scene_score:file=-",
+    '-fps_mode', 'passthrough', '-f', 'null', '-',
+  ], STRIP_SLOTS, false, true);
+  const times = [];
+  for (const match of output.toString().matchAll(/\bpts_time:(\S+)/g)) {
+    const at = from + Number(match[1]);
+    if (at > from && at < to) times.push(at);
+  }
+  return times;
+}
+
 /** @typedef {{ cols: number, rows: number, w: number, h: number, times: number[] }} StripIndex its grid, each picture's size, and each one's moment in the file (ms), in the grid's order */
 /** @typedef {{ index: StripIndex, picture: string, part: 'keys' | 'all', closer: boolean }} Strip `part`: of its key frames alone, or all it will ever be; `closer`: a closer one is being made */
 /** @type {Map<string, Promise<{ index: StripIndex, picture: string }>>} strips being made, by their picture's file */

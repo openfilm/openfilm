@@ -17,7 +17,7 @@
  */
 import * as React from 'react';
 
-import { applyDrag, dragCompanions, dragLifted, textTrimCompanions, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, MOVE_SNAP_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
+import { applyDrag, dragCompanions, dragLifted, trimCompanions, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, MOVE_SNAP_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@openfilm/film/page';
 import { type Op } from '@openfilm/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
@@ -291,14 +291,15 @@ export function useBlockDrag(opts: {
       ])].filter((id) => id !== block.id).map((id) => blockById.get(id)).filter(writable)
       : [];
     const inHand = new Set([block.id, ...crowd.map((b) => b.id)]);
-    /* a text clip's edge takes the other selected text clips with it, the same edge by the same amount, unless ⌥ says
-       alone (#674); each held back by what its own track allows (planEdges) */
-    const textAlong = (edgeMode === 'trim-start' || edgeMode === 'trim-end') && !speedEdge && !alone
-      ? textTrimCompanions(block.id, selected ?? latest.current.selectedIds ?? [], allBlocks).filter((b) => Boolean(
-        (b.loc || b.cue) && b.clipId && b.anchor?.resize && (edgeMode === 'trim-end' || b.anchor?.move) && !locked.has(b.id)))
+    /* Leave a linked group on its normal ripple path unless the selection includes other clips too.
+       An explicit group trim keeps each clip in place. Alt trims the held clip alone. */
+    const linked = mode === 'move' ? [] : partnersOf(block);
+    const linkedSet = new Set(linked.map((b) => b.id));
+    const trimAlong = mode !== 'move' && !speedEdge && !alone
+      ? trimCompanions(block.id, selected ?? latest.current.selectedIds ?? [], allBlocks).filter((b) => Boolean(
+        !linkedSet.has(b.id) && (b.loc || b.cue) && b.clipId && b.anchor?.resize && (edgeMode === 'trim-end' || b.anchor.move) && !locked.has(b.id)))
       : [];
-    const partners = mode === 'move' ? [] : [...new Map([...partnersOf(block), ...textAlong]
-      .filter((b) => b.id !== block.id).map((b) => [b.id, b] as const)).values()];
+    const partners = [...linked, ...trimAlong];
     const ids = [block.clipId!, ...(mode === 'move' ? crowd : partners).map((b) => b.clipId!)];
     const movedClips = new Set(ids);
     const main = mainTrackOf(model);
@@ -323,7 +324,7 @@ export function useBlockDrag(opts: {
     /* a trim stops at the neighbors on the clip's own track (every row of it) */
     const fence = edgeMode === 'trim-start' || edgeMode === 'trim-end' ? trimFence(geom, singleLanes[homeLaneIndex]?.occupied ?? []) : undefined;
     /* on the main track with the magnet a trim ripples: what follows moves with the edge */
-    const ripple = !textAlong.length && magnetOn(model, homeLane?.docIndex, prefs.magnet) && (edgeMode === 'trim-start' || edgeMode === 'trim-end');
+    const ripple = !trimAlong.length && magnetOn(model, homeLane?.docIndex, prefs.magnet) && (edgeMode === 'trim-start' || edgeMode === 'trim-end');
 
     let dragging = false;
     let last: DragPreview | null = null;
@@ -719,7 +720,7 @@ export function useBlockDrag(opts: {
       pendingSaves.current += 1;
       setSaving(true);
       setPreview(held);
-      const label = copy ? `history.stepDuplicated|${block.clipId}` : stepOf(mode, ripple, block.clipId!, textAlong.map((b) => b.clipId!));
+      const label = copy ? `history.stepDuplicated|${block.clipId}` : stepOf(mode, ripple, block.clipId!, trimAlong.map((b) => b.clipId!));
       void Promise.resolve().then(() => commit(ops, label)).catch((err: unknown) => (
         err instanceof Error ? err.message : String(err)
       )).then((err) => {
