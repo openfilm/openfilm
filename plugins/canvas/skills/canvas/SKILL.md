@@ -13,9 +13,10 @@ canvases, and they are the project's: the same whichever of its timelines is sho
 you first read or change a canvas, and it stays yours while the person looks at others. `openfilm canvas` says which it
 is and names the others; when the person means another, name it with `--board <id or name>`.
 
-`openfilm canvas` prints the board. `openfilm canvas apply '<steps>'` adds, changes, wires and removes nodes, all at
-once, and the person sees it at once; `openfilm canvas apply --help` lists the steps. `openfilm canvas add <file…>` puts
-files of the project on it in a row.
+`openfilm canvas` prints the board. `openfilm canvas apply <steps.json>` adds, changes, wires and removes nodes, all at
+once, and the person sees it at once; `openfilm canvas apply --help` lists the steps. Write the steps array to that file
+with your file tool first, as UTF-8 without BOM: PowerShell strips JSON quotes, and `-` turns Chinese into `?` and still
+reports success. `openfilm canvas add <file…>` puts files of the project on it in a row.
 
 ## Laying out what the person asks for
 
