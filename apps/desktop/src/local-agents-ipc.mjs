@@ -394,6 +394,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
+        onStall: (info) => send(entry, key, { kind: 'stalled', ...info }),
       });
       sessions.set(key, entry);
       event.sender.once('destroyed', () => close(key));
@@ -460,6 +461,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         result = { ok: false, error: e instanceof Error ? e.message : String(e), ...(e?.balance ? { balance: e.balance } : {}),
           ...(modelConnection ? { modelConnection } : {}) };
         if (!e?.balance) noteProblem(entry, 'prompt', e, meta?.turnId ?? null);
+        if (e?.code === 'agent-stalled') {
+          result = { ...result, code: 'agent-stalled', stall: e.stall, sessionClosed: true };
+          close(key); /* a timed-out adapter may still hold the turn: next send opens a clean session */
+        }
       }
     } finally {
       clearTimeout(turn?.stopTimer);

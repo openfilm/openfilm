@@ -85,6 +85,16 @@ export const zhCN: Words = {
     },
     stillWorking: '仍在处理',
     thinking: '正在思考',
+    stall: {
+      label: '已超时中断', details: '查看详情', hideDetails: '收起详情',
+      stopped: '{agent} {m} 分钟未回应',
+      stopping: '正在停止本轮…',
+      manual: '{agent} 后台进程已断开',
+      stopNow: '立即停止', stopDisconnect: '停止并断开',
+      stepK: '哪一步', stepV: '{agent} 没有回应：卡在「发送消息并等待回复」（{step}）',
+      waitK: '等了多久', waitV: '连续 {s} 秒没有可见进展（阈值 {m} 分钟）',
+      logK: '日志诊断', logV: '本轮日志 .openfilm/logs/{id}.jsonl；已记入 problems，导出诊断包会自动附带',
+    },
     working: '正在处理',
   },
   actDone: {

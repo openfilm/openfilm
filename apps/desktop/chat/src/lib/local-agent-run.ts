@@ -45,6 +45,7 @@ import {
   type LocalAgentQuestion,
   type LocalAgentSessionInfo,
   type PromptImage,
+  type LocalStall,
 } from '@/lib/desktop-bridge';
 
 /** These turns exist only on this machine: anything that would ask the server about an id must recognize them and skip it. */
@@ -280,6 +281,8 @@ export interface LocalRunState {
   /** The question it asked the user (Claude Code's AskUserQuestion, Codex's request_user_input), waiting for an answer, or null. */
   question: { requestId: string; callId: string; questions: LocalAgentQuestion[] } | null;
   error: string | null;
+  /** live timeout state: drawn as one compact status row in place of StatusLine (not the big Notice card) */
+  stall: LocalStall | null;
   /** the service the app's own agent runs on had no balance left for this turn (lib/balance); then `error` is null */
   balance: Balance | null;
 }
@@ -289,7 +292,7 @@ type Listener = () => void;
 /** One local agent turn: the transcript and some state, both external stores, so only subscribers re-render. */
 export class LocalAgentTurn {
   items: TranscriptItem[] = [];
-  state: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null };
+  state: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null, stall: null };
   private listeners = new Set<Listener>();
   private part = 0;
   private lastWasText = false;
@@ -721,6 +724,10 @@ function listen(): void {
       return;
     }
     const turn = turnByKey.get(event.key);
+    if (event.kind === 'stalled') {
+      if (turn && !turn.interrupted) turn.patch({ stall: { phase: 'stopping', step: event.step, waitedMs: event.waitedMs, timeoutMs: event.timeoutMs, agentLabel: event.agentLabel } });
+      return;
+    }
     if (event.kind === 'done') {
       if (event.sessionClosed) for (const [id, session] of sessions) if (session.key === event.key) sessions.delete(id);
       const waiter = doneWaiters.get(event.key);
@@ -734,7 +741,7 @@ function listen(): void {
     if (event.kind === 'exit') {
       endUnprompted(event.key);
       for (const [k, s] of sessions) if (s.key === event.key) sessions.delete(k);
-      if (turn && !turn.interrupted && !turn.state.error) {
+      if (turn && !turn.interrupted && !turn.state.error && !turn.state.stall) {
         turn.seal();
         turn.patch({ error: 'The agent stopped unexpectedly.' });
       }
@@ -783,7 +790,7 @@ export function createLocalAgentTurn(turnId: string, agent: LocalAgentId, turnNo
   return turn;
 }
 
-const IDLE: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null };
+const IDLE: LocalRunState = { thinking: false, revision: 0, permission: null, question: null, error: null, balance: null, stall: null };
 const NOOP_SUB = () => () => {};
 
 /**
@@ -927,8 +934,14 @@ export async function runLocalAgentTurn({
     /* The answer to the prompt can overtake its last updates (the closing words of its reply): stop
        listening only once they have stopped coming, or the saved reply ends mid-sentence. */
     if (!last().interrupted) await drain(last());
-    if (!r.ok) throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, balance: r.balance, modelConnection: r.modelConnection });
     if (r.sessionClosed && sessions.get(sessionKey)?.key === key) sessions.delete(sessionKey);
+    if (!r.ok && r.stall) {
+      const prev = last().state.stall;
+      const nextStall: LocalStall = { ...r.stall, phase: 'stopped', ...(prev?.manualStopped ? { manualStopped: true } : {}) };
+      last().patch({ stall: nextStall });
+      throw Object.assign(new Error(r.error), { code: r.code ?? 'agent-stalled', stall: nextStall, lastTurnId: last().turnId });
+    }
+    if (!r.ok) throw Object.assign(new Error(r.error), { lastTurnId: last().turnId, balance: r.balance, modelConnection: r.modelConnection });
     started(turn);
     turn.model = last().model = r.model ?? null;
     return { stopReason: r.stopReason, lastTurnId: last().turnId };
@@ -1068,6 +1081,21 @@ export async function cancelLocalAgentTurn(turnId: string): Promise<void> {
     if (background) endUnprompted(key, 'cancelled');
     await bridge.cancel(key, background ? undefined : turnId);
   }
+}
+
+/** Force-close a timed-out turn's session now (立即停止 / 停止并断开): its process goes, its user message and row stay. */
+export async function disconnectStalledSession(turnId: string): Promise<void> {
+  const bridge = desktopBridge()?.localAgents;
+  const turn = turns.get(turnId);
+  const stall = turn?.state.stall;
+  if (!turn || !stall) return;
+  turn.patch({ stall: { ...stall, phase: 'stopped', manualStopped: true } });
+  let key: string | null = null;
+  for (const [k, t] of turnByKey) if (t === turn) key = k;
+  if (!key) return;
+  turnByKey.delete(key);
+  for (const [id, s] of sessions) if (s.key === key) sessions.delete(id);
+  if (bridge) await bridge.close(key).catch(() => {});
 }
 
 export async function answerLocalAgentPermission(turnId: string, optionId: string | null): Promise<void> {

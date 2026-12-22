@@ -85,6 +85,16 @@ export const ja: Words = {
     },
     stillWorking: 'まだ作業中',
     thinking: '考え中',
+    stall: {
+      label: 'タイムアウトで中断', details: '詳細を表示', hideDetails: '詳細を閉じる',
+      stopped: '{agent} が {m} 分間応答なし',
+      stopping: 'ターンを停止しています…',
+      manual: '{agent} の接続を切断しました',
+      stopNow: '今すぐ停止', stopDisconnect: '停止して切断',
+      stepK: 'ステップ', stepV: '{agent} が応答していません（{step} の返信待ち）。',
+      waitK: '経過時間', waitV: '{s} 秒間進展がありません（上限 {m} 分）。',
+      logK: 'ログ', logV: 'ログ: .openfilm/logs/{id}.jsonl。problems に記録済み（診断レポートに含まれます）',
+    },
     working: '作業中',
   },
   actDone: {

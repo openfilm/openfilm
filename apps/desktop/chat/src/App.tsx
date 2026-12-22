@@ -889,6 +889,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     resumeRequests.current.delete(id);
     if (restart) { renderResume(); restart(); }
   }
+  const retryStalledTurn = React.useCallback(() => {
+    if (!asset || active) return;
+    void runTurn(openTurn(makeLocalAgentTurnId(), asset.prompt, asset.promptDisplay ?? null, asset.attachments, { by: agent, conversation: sessionId }), Promise.resolve({ text: asset.prompt, images: [] }));
+  }, [asset, active, agent, sessionId]);
+
   const stopTurn = React.useCallback((id: string) => {
     if (resumeRequests.current.delete(id)) { renderResume(); return; }
     if (stopRequests.current.has(id)) return;
@@ -1093,6 +1098,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       ({ stopReason, lastTurnId }) => finish(lastTurnId, stopReason === 'cancelled' ? STOPPED : { status: 'ready' }),
       (error: unknown) => {
         if (stopped()) { finish(id, STOPPED); return; }
+        /* timeout: the compact row already holds the reason via turn.state.stall; no error Notice above composer */
+        if ((error as { code?: string } | null)?.code === 'agent-stalled') { finish(id, { status: 'cancelled' }); return; }
         /* the ACP adapter wraps the agent's own message as JSON-RPC "Internal error: …": the message is the reason */
         const reason = (error instanceof Error ? error.message : String(error)).replace(/^Internal error:\s*/i, '').trim() || String(error);
         /* the service the app's own agent runs on has no balance left: said as such, with its page, not as an error */
@@ -1748,6 +1755,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                                 liveAssetId={isActive(asset) ? asset!.id : null}
                                 liveActive={active}
                                 liveActivity={activity}
+                                stall={localTurn?.state.stall ?? null}
+                                stallTurnId={asset?.id ?? null}
+                                onStallRetry={retryStalledTurn}
                                 lastTurnRef={tail.lastTurnRef}
                               />
                             </ConversationMenuProvider>

@@ -579,6 +579,83 @@ test('a turn whose agent waits on its model with nothing coming is stopped, and 
   }
 });
 
+test('a turn with no agentPhase times out on silence, ignores heartbeats and reports the grace start', async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      globalThis.hb = setInterval(() => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'usage_update', used: 10, size: 100 } } }), 40);
+    } else if (m.method === 'session/cancel' && globalThis.pid) {
+      clearInterval(globalThis.hb);
+      send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'cancelled' } });
+    }
+  }`);
+  setChosenPaths({ deepseek: program });
+  const stalls = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 220, onStall: (info) => stalls.push(info) });
+  try {
+    await session.start();
+    const t0 = Date.now();
+    const failed = await session.prompt([{ type: 'text', text: 'hi' }]).then(() => null, (e) => e);
+    assert.equal(failed?.code, 'agent-stalled');
+    assert.equal(failed.stall?.step, 'session/prompt');
+    assert.equal(failed.stall?.timeoutMs, 220);
+    assert.equal(stalls.length, 1, 'onStall fires once when the grace period starts');
+    assert.ok(Date.now() - t0 < 2000, 'stops on cancel without waiting for the 10s give-up');
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('a turn with no agentPhase keeps running while visible progress arrives', async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method !== 'session/prompt') return;
+    let n = 0;
+    const timer = setInterval(() => {
+      n += 1;
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking ' + n } } } });
+      if (n >= 6) { clearInterval(timer); send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
+    }, 90);
+  }`);
+  setChosenPaths({ deepseek: program });
+  const stalls = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 250, onStall: (info) => stalls.push(info) });
+  try {
+    await session.start();
+    const stop = await session.prompt([{ type: 'text', text: 'hi' }]);
+    assert.equal(stop, 'end_turn');
+    assert.equal(stalls.length, 0);
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
+test('a turn with no agentPhase is not timed out while waiting for a permission answer', async () => {
+  const { dir, program } = await fakeAcpAgent('deepseek', `(m, send) => {
+    if (m.method === 'session/prompt') {
+      globalThis.pid = m.id;
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'need a file' } } } });
+      send({ jsonrpc: '2.0', id: 777, method: 'session/request_permission', params: { sessionId: 's1', toolCall: { title: 'Read file' }, options: [{ optionId: 'o1', name: 'Allow', kind: 'allow_once' }] } });
+    } else if (m.id === 777) {
+      setTimeout(() => send({ jsonrpc: '2.0', id: globalThis.pid, result: { stopReason: 'end_turn' } }), 80);
+    }
+  }`);
+  setChosenPaths({ deepseek: program });
+  const stalls = [];
+  const session = new AgentSession({ agent: 'deepseek', cwd: dir, stallMs: 200, answerOnly: true,
+    onPermission: () => new Promise((resolve) => setTimeout(() => resolve('o1'), 550)), onStall: (info) => stalls.push(info) });
+  try {
+    await session.start();
+    const stop = await session.prompt([{ type: 'text', text: 'hi' }]);
+    assert.equal(stop, 'end_turn');
+    assert.equal(stalls.length, 0, 'no stall while the person is answering permission');
+  } finally {
+    session.close();
+    setChosenPaths({});
+  }
+});
+
 test('DeepSeek Harness: each step reaches the chat as it happens, with the kind its tool is, not as one "Working"', async () => {
   /* dsh's ACP profile, as 0.0.1 sends a turn: its words as each message is done, every tool as kind `other` titled
      by its name, and the turn's answer a while after */
