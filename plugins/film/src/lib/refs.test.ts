@@ -78,6 +78,17 @@ test('I and O mark the ends of the range as editors do', () => {
   assert.deepEqual(markRange(null, 'out', 10001, 10000), { startMs: 0, endMs: 10000 });
 });
 
+test('placing both marks on one frame clears the range and crossing it starts a new range', () => {
+  for (const ms of [0, 1000 / 29.97, 2000]) {
+    assert.equal(markRange(markRange(null, 'in', ms, 4000), 'out', ms, 4000), null);
+    assert.equal(markRange(markRange(null, 'out', 4000 - ms, 4000), 'in', 4000 - ms, 4000), null);
+  }
+  const range = { startMs: 1000, endMs: 3000 };
+  assert.deepEqual(markRange(range, 'out', 500, 4000), { startMs: 0, endMs: 500 });
+  assert.deepEqual(markRange(range, 'out', 0, 4000), range);
+  assert.deepEqual(markRange(range, 'in', 4000, 4000), range);
+});
+
 test("the range's label says its ends, its length and its key", () => {
   assert.equal(rangeLabel({ startMs: 12600, endMs: 17200 }, '⌘L'), '00:12:18 – 00:17:06 · 4.6 s · ⌘L');
   assert.equal(rangeLabel({ startMs: 0, endMs: 1000 }), '00:00:00 – 00:01:00 · 1.0 s');

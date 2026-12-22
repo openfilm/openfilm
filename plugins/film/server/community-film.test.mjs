@@ -52,6 +52,7 @@ function project(t, { signedIn = true, more = {} } = {}) {
     '.openfilm/chat/a.json': '{"never":"shared"}',
     '.openfilm/logs/x.log': 'never shared',
     '.openfilm/cache/y.bin': 'never shared',
+    '.openfilm/cache/look/checks/session/openfilm_diag_nocap/film.html': 'never shared',
     '.openfilm/id': 'abc',
     ...more,
   };

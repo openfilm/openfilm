@@ -21,7 +21,8 @@
  *                                this one's folder
  *   projects/<p>/timelines       the project's timelines (server/timelines.mjs), asked of it or of any of them: GET →
  *                                { timelines }; POST { name, from? } → { timelines, made }; PATCH { folder, name } or
- *                                { order }; DELETE ?folder= (to the recycle bin); POST timelines/main { folder }: made
+ *                                { order }; POST timelines/copy { sourceId, folder, name } copies from another project;
+ *                                DELETE ?folder= (to the recycle bin); POST timelines/main { folder }: made
  *                                the main one. Each with the id of the project it is opened as
  *   projects/<p>/captions, subtitles[/…]   the film's lines and their look (captions.mjs): GET captions, PUT
  *                                captions/line, GET or PUT subtitles (their look), POST subtitles/transcribe and
@@ -77,6 +78,7 @@ import { reviewPreview } from './server/review-preview.mjs';
 import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
+import { copyTimeline } from './server/timeline-copy.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
 import { checkFilm, remixCheckState } from './server/remix-check.mjs';
@@ -893,6 +895,18 @@ export default (studio) => {
       const folder = await timelineCall(() => createTimeline(at, { name: body.name, from: typeof body.from === 'string' ? body.from : null }));
       const timelines = await timelinesOf(at);
       return { timelines, made: timelines.find((t) => t.folder === folder) ?? null };
+    },
+    'POST /projects/:project/timelines/copy': async ({ req, params }) => {
+      const at = timelineOuter(await root(params.project));
+      const body = /** @type {{ sourceId?: unknown, folder?: unknown, name?: unknown }} */ (await studio.readJson(req) ?? {});
+      if (typeof body.sourceId !== 'string' || !body.sourceId || typeof body.folder !== 'string' || typeof body.name !== 'string')
+        throw new studio.HttpError(400, 'Choose a source project, timeline and name.');
+      const source = timelineOuter(await root(body.sourceId));
+      const { folder: from, name } = body;
+      const folder = await timelineCall(() => copyTimeline(at, source, from, name));
+      const timelines = await timelinesOf(at);
+      studio.emit(at, { type: 'files', paths: [`${folder}/${FILM_FILE}`] });
+      return { timelines, made: timelines.find(t => t.folder === folder) ?? null };
     },
     'PATCH /projects/:project/timelines': async ({ req, params }) => {
       const at = timelineOuter(await root(params.project));

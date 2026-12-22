@@ -121,6 +121,9 @@ export const filmApi = {
   /** a new timeline: blank (`from` null), or a copy of the one in folder `from` ('' the main one); the list, and the one made */
   newTimeline: (id: string, name: string, from: string | null) =>
     film().post<{ timelines: FilmTimeline[]; made: FilmTimeline | null }>(`${p(id)}/timelines`, { name, ...(from === null ? {} : { from }) }),
+  /** Copy a timeline and its media to an independent timeline in a different project. */
+  copyTimeline: (targetId: string, sourceId: string, folder: string, name: string) =>
+    film().post<{ timelines: FilmTimeline[]; made: FilmTimeline | null }>(`${p(targetId)}/timelines/copy`, { sourceId, folder, name }),
   renameTimeline: (id: string, folder: string, name: string) =>
     film().patch<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`, { folder, name }).then((r) => r.timelines),
   orderTimelines: (id: string, order: string[]) => film().patch<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`, { order }).then((r) => r.timelines),

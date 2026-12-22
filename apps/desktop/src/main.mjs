@@ -1507,7 +1507,19 @@ async function start() {
   tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
     if (!Array.isArray(projectIds) || !projectIds.length) return {};
     const requested = new Set(projectIds);
+    const open = tabs;
     const { projects } = await studioApi(ALL_PROJECTS);
+    // A missing chat result alone says nothing about the folder. Check the full registration list twice
+    // before retiring an idle background tab, without holding up the other projects' conversations.
+    if (open && open === tabs) void open.forgetGoneSidebarTabs(requested, projects, async () => {
+      await new Promise(done => setTimeout(done, GONE_TOGETHER_MS));
+      return (await studioApi(ALL_PROJECTS)).projects;
+    }, tab => {
+      // Live pages have their own gone check. Leave detached windows and web sessions alone, too.
+      if (open !== tabs || views.has(tab.id) || benches.list().some(w => w.projectId === tab.projectId)) return true;
+      const web = browser?.state(tab.projectId);
+      return Boolean(web?.tabs.length || web?.downloads.length);
+    }).then(changed => { if (changed && open === tabs) tellTabs(); }, () => {});
     return Object.fromEntries(projects.filter(project => requested.has(project.id) && !project.missing)
       .map(project => [project.id, listConversations(project)]));
   });

@@ -120,7 +120,18 @@ type Edge = 'before' | 'after';
 type Drag = { kind: 'project'; id: string } | { kind: 'chat'; projectId: string; sessionId: string; pinned: boolean };
 /** where it would land: in `zone` (`projects`, `pinned`, or `chats:` and a project), before or after `key` (null: its top) */
 type Drop = { zone: string; key: string | null; edge: Edge };
+type DropIndicator = Drop | { zone: 'timeline'; key: string; edge?: never };
 const DRAG_TYPE = 'application/x-openfilm-sidebar';
+const TIMELINE_TYPE = 'application/x-openfilm-timeline-copy';
+type TimelineSource = { projectId: string; folder: string };
+function timelineSource(data: DataTransfer | null): TimelineSource | null {
+  if (!data?.types.includes(TIMELINE_TYPE) || data.types.includes('Files')) return null;
+  try {
+    const source = JSON.parse(data.getData(TIMELINE_TYPE));
+    return typeof source?.projectId === 'string' && source.projectId && typeof source.folder === 'string'
+      ? { projectId: source.projectId, folder: source.folder } : null;
+  } catch { return null; }
+}
 /** a pinned conversation's place among the pinned: its project's and its own */
 const pinKey = (projectId: string, sessionId: string) => `${projectId}\n${sessionId}`;
 /** the upper half of `element`: before it; the lower: after */
@@ -272,7 +283,23 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [menu, setMenu] = React.useState<Menu | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
-  const [drop, setDrop] = React.useState<Drop | null>(null);
+  const [drop, setDrop] = React.useState<DropIndicator | null>(null);
+  /* Only a drag that started in this window can ask its editor to copy a timeline. The data is
+     readable after the source sets it at dragstart and again on drop, not during dragover. */
+  const timeline = React.useRef<TimelineSource | null>(null);
+  React.useEffect(() => {
+    const start = (event: DragEvent) => { timeline.current = timelineSource(event.dataTransfer); };
+    const end = () => {
+      timeline.current = null;
+      setDrop(now => now?.zone === 'timeline' ? null : now);
+    };
+    window.addEventListener('dragstart', start);
+    window.addEventListener('dragend', end, true);
+    return () => {
+      window.removeEventListener('dragstart', start);
+      window.removeEventListener('dragend', end, true);
+    };
+  }, []);
   /* what is dragged, known at once (where it may land, what a drop does); `drag` draws it a frame later, once the
      browser has its picture: the row faint, Pinned come to take a conversation. Its end, or another start, makes a late
      one count for nothing */
@@ -285,7 +312,13 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const [expanded, setOpen] = useOpenProjects(projectId);
   const [collapsedSections, setSectionCollapsed] = useCollapsedSidebarSections();
   const pinnedOpen = !collapsedSections.includes('pinned');
-  const projectsOpen = !collapsedSections.includes('projects');
+  /* Searching a folded section opens it only for the search. */
+  const [filter, setFilter] = React.useState<string | null>(null);
+  const [active, setActive] = React.useState(0);
+  const filterButton = React.useRef<HTMLButtonElement>(null);
+  const selected = React.useRef<HTMLDivElement>(null);
+  const searching = filter !== null;
+  const projectsOpen = searching || !collapsedSections.includes('projects');
   const treeId = React.useId();
   const pinnedHeadingId = React.useId();
   const pinnedListId = React.useId();
@@ -322,7 +355,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const tree = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const el = tree.current;
-    if (!el) return undefined;
+    if (!el || searching) return undefined; // A short result list must not change where the other tabs are scrolled.
     const take = () => {
       try {
         const at = Number(localStorage.getItem(SCROLL_KEY));
@@ -345,7 +378,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
       window.removeEventListener('storage', told);
       document.removeEventListener('visibilitychange', shown);
     };
-  }, []);
+  }, [searching]);
   React.useEffect(() => {
     if (!error) return;
     /* a longer one (why a rename was refused, and what to do) stays long enough to be read */
@@ -400,6 +433,33 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     ...newest.map(project => ({ id: project.id, name: project.name || t('project.untitled'), path: project.path, tab: tabOf.get(project.id) })),
   ];
   const rows = inOrder(baseRows, row => row.id, order.projects);
+  /* Filter after ordering. The other lists (pinned, conversations and the startup cache) keep all their rows. */
+  const needle = filter?.trim().toLocaleLowerCase();
+  const matches = needle ? rows.filter(row => row.name.toLocaleLowerCase().includes(needle) || row.path?.toLocaleLowerCase().includes(needle)) : null;
+  const at = Math.min(active, (matches?.length ?? 0) - 1);
+  const optionId = (index: number) => `${projectListId}-result-${index}`;
+  React.useLayoutEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }); }, [at, needle]);
+  const closeFilter = () => {
+    setFilter(null);
+    filterButton.current?.focus({ preventScroll: true });
+  };
+  const openMatch = (id: string) => {
+    closeFilter();
+    leave();
+    if (id !== projectId) openProject(id);
+  };
+  const filterKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') {
+      if (filter) setFilter(''); else closeFilter();
+    } else if (event.key === 'Enter') {
+      if (matches?.[at]) openMatch(matches[at].id);
+    } else if (matches?.length && event.key === 'ArrowDown') setActive(Math.min(at + 1, matches.length - 1));
+    else if (matches?.length && event.key === 'ArrowUp') setActive(Math.max(at - 1, 0));
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain);
   /* a project's conversations under its heading: neither archived nor pinned, in the order dragged */
   const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned),
@@ -434,8 +494,32 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     setDrag(null);
     setDrop(null);
   };
-  const aim = (next: Drop | null) =>
+  const aim = (next: DropIndicator | null) =>
     setDrop(now => (now?.zone === next?.zone && now?.key === next?.key && now?.edge === next?.edge ? now : next));
+  /* The sidebar shows the enclosing project, even while the editor shows one of its sub-timelines. */
+  const timelineTarget = (targetId: string) => {
+    if (targetId === projectId || targetId === renaming) return;
+    return {
+      'data-timeline-over': (drop?.zone === 'timeline' && drop.key === targetId) || undefined,
+      onDragOver(event: React.DragEvent<HTMLElement>) {
+        const source = timeline.current;
+        if (!source || source.projectId === targetId || !event.dataTransfer.types.includes(TIMELINE_TYPE)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        aim({ zone: 'timeline', key: targetId });
+      },
+      onDrop(event: React.DragEvent<HTMLElement>) {
+        const source = timeline.current;
+        if (!source) return;
+        timeline.current = null;
+        aim(null);
+        const data = timelineSource(event.dataTransfer);
+        if (data?.projectId !== source.projectId || data.folder !== source.folder || source.projectId === targetId) return;
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent('openfilm:copy-timeline-to', { detail: { ...source, targetId } }));
+      },
+    };
+  };
   /* among the pinned: any conversation (one not pinned is pinned there) */
   const pinnedTarget = (event: React.DragEvent<HTMLElement>): Drop | null => {
     if (dragging.current?.kind !== 'chat') return null;
@@ -526,13 +610,33 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
         if (!projectsOpen && dragging.current?.kind === 'chat' && dragging.current.pinned) setSectionCollapsed('projects', false);
       }}>
         <h2><SectionDisclosure label={t('projects.sideProjects')} expanded={projectsOpen} controls={projectListId}
-          onToggle={() => setSectionCollapsed('projects', projectsOpen)} /></h2>
+          onToggle={() => { setFilter(null); setSectionCollapsed('projects', projectsOpen); }} /></h2>
+        <button type="button" ref={filterButton} className={styles.headingAction} data-navigation-project-search
+          aria-expanded={searching} aria-controls={projectListId} aria-label={t(searching ? 'searchPalette.close' : 'desktopNavigation.searchProjects')}
+          title={t(searching ? 'searchPalette.close' : 'desktopNavigation.searchProjects')} onClick={() => setFilter(searching ? null : '')}>
+          {searching ? <X size={14} aria-hidden /> : <Search size={14} aria-hidden />}
+        </button>
         <button type="button" className={styles.headingAction} data-navigation-new-project disabled={creating}
           aria-label={t('projects.newProject')} title={t('projects.newProject')} onClick={newProject}><Plus size={15} aria-hidden /></button>
       </div>
       <div id={projectListId} hidden={!projectsOpen}>
+        {searching && <input autoFocus type="search" className={styles.filter} value={filter} role="combobox" aria-autocomplete="list"
+          aria-label={t('desktopNavigation.searchProjects')} placeholder={t('desktopNavigation.searchProjects')}
+          aria-expanded={Boolean(matches)} aria-controls={matches ? `${projectListId}-results` : undefined}
+          aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+          onChange={event => { setFilter(event.target.value); setActive(0); }} onKeyDown={filterKey} />}
         {failed && <p className={styles.notice} role="status">{t('projects.loadFailed')}</p>}
-        {rows.map(({ id, name, path, tab }) => {
+        {matches && !matches.length && !failed && <p className={styles.notice} role="status">{t('library.noMatches')}</p>}
+        {matches ? <div id={`${projectListId}-results`} role="listbox" aria-label={t('desktopNavigation.searchProjects')}>
+          {matches.map(({ id, name, path }, index) => (
+            <div key={id} ref={index === at ? selected : undefined} id={optionId(index)} role="option" aria-selected={index === at} {...timelineTarget(id)}
+              className={styles.match} title={path || name} onMouseDown={event => event.preventDefault()} onClick={() => openMatch(id)}>
+              <FolderClosed size={16} aria-hidden />
+              <div><span>{name}</span>{path && <small><bdi>{path}</bdi></small>}</div>
+              {index === at && <span aria-hidden>↵</span>}
+            </div>
+          ))}
+        </div> : rows.map(({ id, name, path, tab }) => {
           const peers = locations.get(name)!;
           let location: string | undefined;
           if (peers.length > 1) {
@@ -567,7 +671,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           return <div key={id} className={styles.group} data-navigation-project-group={id} data-dragging={moving || undefined}
             data-drop-edge={drop?.zone === 'projects' && drop.key === id && !moving ? drop.edge : undefined}
             onDragOver={event => dragOver(event, projectTarget(event, id))} onDrop={event => land(event, projectTarget(event, id))}>
-            <div className={styles.projectRow} data-project-tab={tab?.id}
+            <div className={styles.projectRow} data-project-tab={tab?.id} {...timelineTarget(id)}
               data-drop-over={(drop?.zone === zone && drop.key === null) || undefined}
               data-renaming={renaming === id || undefined} data-menu-open={menu?.owner === `project:${id}` || undefined}
               onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, items, owner: `project:${id}` }); }}>

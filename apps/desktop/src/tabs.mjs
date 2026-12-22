@@ -135,6 +135,23 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       if (active && leaving.has(active)) active = null;
       return { closed: [...leaving], front: api.get(active ?? '') };
     },
+    /**
+     * A sidebar can still have a tab for a folder removed while its page was asleep. Confirm with Studio
+     * again before retiring the same idle tab. A failed listing, a busy tab or a reopened project must stay.
+     * @param {Set<string>} requested
+     * @param {Parameters<typeof projectGone>[0]} projects all registrations, including unlisted projects
+     * @param {() => Promise<Parameters<typeof projectGone>[0]>} recheck
+     * @param {(tab: Tab) => boolean} inUse
+     */
+    async forgetGoneSidebarTabs(requested, projects, recheck, inUse) {
+      const missing = (/** @type {Tab} */ tab, /** @type {typeof projects} */ all) =>
+        tab.id !== active && !tab.working && !tab.asking && !tab.generating && tab.exporting == null && projectGone(all, tab.projectId) && !inUse(tab);
+      const candidates = tabs.filter(tab => requested.has(tab.projectId) && missing(tab, projects));
+      if (!candidates.length) return false;
+      const confirmed = await recheck();
+      const gone = candidates.filter(tab => api.get(tab.id) === tab && missing(tab, confirmed)).map(tab => tab.projectId);
+      return gone.length > 0 && api.closeProjects(gone).closed.length > 0;
+    },
     /** The tab closed last, open again where it was (its project in front if it is open already). → the tab, or null */
     reopen() {
       while (closed.length) {

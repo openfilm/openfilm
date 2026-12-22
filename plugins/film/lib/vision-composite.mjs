@@ -21,7 +21,13 @@ vec2 bulge(vec2 p,vec2 c,vec2 r,float amount){return p-(p-c)*region(p,c,r)*amoun
 vec2 localPoint(vec2 p,vec2 center,vec2 axis,vec2 vertical,vec2 aspect){
   vec2 d=p*aspect-center;return vec2(dot(d,axis),dot(d,vertical));
 }
-vec2 warp(vec2 p){
+// Sample outwards at each measured contour. A compact falloff lets the edge move without
+// squeezing everything between the two landmarks, or stretching distant scenery.
+float contour(vec2 q,vec2 a,vec2 b,vec2 radius){
+  return sign(a.x-b.x)*(region(q,a,radius)-region(q,b,radius));
+}
+vec2 warp(vec2 p,out float faceScale){
+  faceScale=0.;float nearest=2.;
   vec2 aspect=vec2(pixel.y/pixel.x,1.);
   for(int i=0;i<4;i++){
     if(float(i)>=faceCount)break;
@@ -33,13 +39,28 @@ vec2 warp(vec2 p){
     vec2 q=localPoint(p,center,axis,vertical,aspect);
     vec2 le=localPoint(eyesAt.xy,center,axis,vertical,aspect),re=localPoint(eyesAt.zw,center,axis,vertical,aspect);
     vec2 np=localPoint(noseAt.xy,center,axis,vertical,aspect),chinAt=localPoint(ends.xy,center,axis,vertical,aspect);
-    float face=region(q,vec2(0.),size*vec2(.63,.65));
+    if(min(size.x,size.y)<=.0001)continue;
+    vec2 offset=q/size;
+    if(max(abs(offset.x),abs(offset.y))>.85)continue;
+    float distance2=dot(offset,offset);
+    if(distance2<nearest){faceScale=size.x;nearest=distance2;}
     // Suppress frontal reshape on strongly turned faces; protect spectacles from eye/nose warps.
     float pose=clamp(1.-abs(np.x-(le.x+re.x)*.5)/max(.0001,abs(re.x-le.x))*.85,.25,1.);
     float eyeGuard=1.-protectGlasses*glasses[i]*.85;
-    q.x+=q.x*slim*.18*face*pose;
-    float lower=region(q,vec2(0.,chinAt.y*.55),size*vec2(.6,.4));
-    q.x+=q.x*jaw*.17*lower*pose;
+    if(slim>0.||jaw>0.){
+      vec4 cheeks=anchors[i*6+4],corners=anchors[i*6+3];
+      vec2 ca=localPoint(cheeks.xy,center,axis,vertical,aspect),cb=localPoint(cheeks.zw,center,axis,vertical,aspect);
+      vec2 ja=localPoint(corners.xy,center,axis,vertical,aspect),jb=localPoint(corners.zw,center,axis,vertical,aspect);
+      vec2 mouth=localPoint(noseAt.zw,center,axis,vertical,aspect);
+      float side=contour(q,ca,cb,size*vec2(.28,.34));
+      float lower=contour(q,ja,jb,size*vec2(.25,.29));
+      // Protect the eyes and lips even where the visible contour comes close on a turned face.
+      vec2 d=(q-mouth)/(size*vec2(.32,.18));
+      float guard=smoothstep(.42,1.,dot(d,d));
+      vec2 dl=(q-le)/(size*vec2(.21,.14)),dr=(q-re)/(size*vec2(.21,.14));
+      guard*=smoothstep(.33,1.,min(dot(dl,dl),dot(dr,dr)));
+      q.x+=size.x*pose*guard*(slim*.046*side+jaw*.042*lower);
+    }
     q.y-=chin*size.y*.045*region(q,chinAt,size*vec2(.42,.24));
     q=bulge(q,le,size*vec2(.20,.14),eyes*.24*eyeGuard);
     q=bulge(q,re,size*vec2(.20,.14),eyes*.24*eyeGuard);
@@ -54,13 +75,13 @@ float rawAlpha(vec2 p,vec3 rgb){
   float a=texture2D(person,p).r;
   return a;
 }
-vec3 retouch(vec2 p,vec4 original){
+vec3 retouch(vec2 p,vec4 original,float faceScale){
   // Cutout-only frames do not sample face textures. Even when a face is
   // present, only pixels inside the soft skin mask use the 25-tap blur.
   if(faceCount<=0.)return original.rgb;
   float face=texture2D(skin,p).r;
   vec3 sum=vec3(0.);float weight=0.;vec2 stepSize=pixel*(2.+smooth*5.);
-  if(face>0.&&(smooth>0.||detail>0.||blemish>0.)){
+  if(face>0.&&(smooth>0.||detail>0.)){
   for(int x=-2;x<=2;x++)for(int y=-2;y<=2;y++){
     vec3 c=texture2D(source,p+vec2(float(x),float(y))*stepSize).rgb;
     vec3 diff=c-original.rgb;float w=exp(-dot(diff,diff)*48.-float(x*x+y*y)*.28);
@@ -70,49 +91,64 @@ vec3 retouch(vec2 p,vec4 original){
   vec3 blurred=sum/max(weight,.00001);
   // Reject highly saturated cosmetics and very dark hair inside the face oval.
   float spread=max(original.r,max(original.g,original.b))-min(original.r,min(original.g,original.b));
-  float skinWeight=face*smoothstep(.06,.20,luminance(original.rgb))*(1.-smoothstep(.5,.85,spread));
+  float lightness=luminance(original.rgb);
+  float skinWeight=face*smoothstep(.06,.20,lightness)*(1.-smoothstep(.5,.85,spread));
   vec4 feat=texture2D(features,p),paint=texture2D(makeup,p);
   // Frequency separation: smooth broad unevenness while retaining fine pores and protected feature edges.
-  vec3 fine=(texture2D(source,p+vec2(pixel.x,0.)).rgb+texture2D(source,p-vec2(pixel.x,0.)).rgb+
-    texture2D(source,p+vec2(0.,pixel.y)).rgb+texture2D(source,p-vec2(0.,pixel.y)).rgb)*.25;
-  vec3 micro=original.rgb-fine;
-  float blemishGate=smoothstep(.018,.09,luminance(blurred)-luminance(original.rgb));
-  vec3 retouched=mix(original.rgb,blurred,clamp(smooth*.8+blemish*blemishGate*.85,0.,.95));
-  retouched+=micro*texture*smooth*.65*(1.-blemishGate*blemish);
-  // Red blemishes: redder than the skin around them at any brightness; given that skin's tint and most of its light.
-  if(skinWeight>0.&&blemish>0.){
-    vec3 around=vec3(0.);float aroundWeight=0.,cover=0.;vec2 ring=vec2(pixel.x/pixel.y,1.)*.019;
+  vec3 micro=vec3(0.);
+  if(skinWeight>0.&&(smooth>0.||even>0.)){
+    vec3 fine=(texture2D(source,p+vec2(pixel.x,0.)).rgb+texture2D(source,p-vec2(pixel.x,0.)).rgb+
+      texture2D(source,p+vec2(0.,pixel.y)).rgb+texture2D(source,p-vec2(0.,pixel.y)).rgb)*.25;
+    micro=original.rgb-fine;
+  }
+  vec3 retouched=mix(original.rgb,blurred,smooth*.8)+micro*texture*smooth*.65;
+  retouched+=detail*(original.rgb-blurred)*.7;
+  // Two rings measured in face widths. Share the samples between spot repair and tone
+  // correction, ignoring masked features and large lighting discontinuities.
+  if(skinWeight>0.&&(blemish>0.||even>0.)){
+    float radius=max(2.*pixel.y,faceScale>0.?faceScale*.024:.019);
+    vec2 ring=vec2(pixel.x/pixel.y,1.)*radius;
+    vec3 around=vec3(0.);float cover=0.;vec2 votes=vec2(0.);
     for(int i=0;i<16;i++){
       float a=float(i)*.785398+(i<8?0.:.392699);
-      vec2 q=p+vec2(cos(a),sin(a))*ring*(i<8?1.:2.);
-      vec3 c=texture2D(source,q).rgb;float s=texture2D(skin,q).r,dl=(luminance(c)-luminance(original.rgb))/.12;
-      float w=s*exp(-(redness(c)-redness(original.rgb))*12.-dl*dl);
-      around+=c*w;aroundWeight+=w;cover+=s;
+      vec2 q=p+vec2(cos(a),sin(a))*ring*(i<8?1.:2.75);
+      vec3 c=texture2D(source,q).rgb;
+      float dl=luminance(c)-lightness;
+      float w=texture2D(skin,q).r*(1.-smoothstep(.24,.46,abs(dl)));
+      around+=c*w;cover+=w;
+      if(blemish>0.)votes+=w*smoothstep(vec2(.01,.02),vec2(.05,.075),vec2(redness(original.rgb)-redness(c),dl));
     }
-    if(cover>8.&&aroundWeight>.0001){
-      around/=aroundWeight;
-      // Smoothing and the dark-spot pass have already moved this pixel toward skin.
-      // Apply only the remaining correction, so the two controls cannot invert the spot.
-      float redGate=smoothstep(.01,.05,redness(retouched)-redness(around));
-      vec3 target=around+vec3(.4*(luminance(retouched)-luminance(around)));
-      retouched=mix(retouched,target,redGate*blemish);
+    if(cover>6.){
+      around/=cover;
+      float support=smoothstep(6.,12.,cover);
+      // A spot stands out on most sides. A broad blush or shadow edge does not.
+      vec2 spot=smoothstep(vec2(.45),vec2(.82),votes/cover);
+      vec3 delta=around-retouched;
+      float dy=luminance(delta);
+      retouched+=blemish*support*((delta-dy)*max(spot.x,.65*spot.y)+min(.22,max(0.,dy))*.85*spot.y);
+      // Even nearby skin tones without imposing a fixed tint or flattening pore detail.
+      delta=around-retouched+micro*(1.-blemish*support*max(spot.x,spot.y));
+      dy=luminance(delta);
+      float sameTone=1.-smoothstep(.09,.22,abs(luminance(around)-lightness));
+      retouched+=even*support*sameTone*(.8*clamp(delta-dy,-.12,.12)+.45*clamp(dy,-.07,.07));
     }
   }
   vec3 color=mix(original.rgb,retouched,skinWeight);
-  color+=skinWeight*detail*(original.rgb-blurred)*.7;
-  float l=luminance(color);
-  vec3 evenColor=mix(color,vec3(l),.12)+vec3(.012,.002,-.008);
-  color=mix(color,evenColor,skinWeight*even);
   color=mix(color,1.-(1.-color)*(1.-light*.23),skinWeight);
   // Reduce highlight intensity without inventing detail in clipped source pixels.
   float highlightGate=smoothstep(.68,.98,luminance(color));
   color*=1.-skinWeight*highlights*highlightGate*.22;
   color+=skinWeight*(warm*vec3(.055,.009,-.025)+rosy*vec3(.035,-.006,.009));
   color+=feat.a*darkCircles*(1.-color)*.13*skinWeight;
-  float whiteGate=smoothstep(.28,.65,luminance(original.rgb))*(1.-smoothstep(.14,.35,spread));
+  float whiteGate=smoothstep(.28,.65,lightness)*(1.-smoothstep(.14,.35,spread));
   color=mix(color,vec3(luminance(color)),feat.b*teeth*whiteGate*.65);
   color+=feat.b*teeth*whiteGate*(1.-color)*.32;
-  color+=feat.g*eyeBright*(1.-color)*whiteGate*.17;
+  // Lift the iris proportionally to preserve its hue. Only the brighter, neutral
+  // parts of the eye approach white. Keep dark pupils and lashes untouched.
+  float eyeGate=smoothstep(.10,.85,feat.g)*smoothstep(.12,.34,lightness);
+  float sclera=smoothstep(.28,.55,lightness)*(1.-smoothstep(.10,.28,spread));
+  vec3 irisLift=color*(1.-max(color.r,max(color.g,color.b)))*.55;
+  color+=eyeBright*eyeGate*mix(irisLift,(1.-color)*.42,sclera);
   // Luminance-preserving pigments retain skin texture and lighting.
   vec3 lipColor=lipPigment*(luminance(color)/max(.05,luminance(lipPigment)));
   color=mix(color,lipColor,feat.r*lip*.48);
@@ -122,8 +158,8 @@ vec3 retouch(vec2 p,vec4 original){
   return color;
 }
 void main(){
-  vec2 p=warp(uv);vec4 original=texture2D(source,p);
-  vec3 color=retouch(p,original);
+  float faceScale;vec2 p=warp(uv,faceScale);vec4 original=texture2D(source,p);
+  vec3 color=retouch(p,original,faceScale);
   float alpha=original.a;
   if(cutout>.5){
     float a=rawAlpha(p,original.rgb),sumA=a,total=1.,lo=a,hi=a;

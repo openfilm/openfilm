@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Ban, BookmarkPlus, Eye, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
+import { Ban, BookmarkPlus, Check, Eye, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
 import {
   BEAUTY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_DEFAULTS, VISION_PROPERTIES, writeEffectPreviewMode,
   type BeautyKey, type EffectPreviewMode, type VideoEffects,
@@ -29,6 +29,7 @@ const groups: { name: string; keys: BeautyKey[] }[] = [
   { name: 'reshape', keys: ['slim', 'jaw', 'chin', 'eyes', 'nose'] },
   { name: 'makeup', keys: ['lip', 'blush', 'shadow'] },
 ];
+const makeupStrengths = { lip: 0.45, blush: 0.3, shadow: 0.25 };
 const presets: Record<string, Partial<Record<BeautyKey, number>>> = {
   natural: { smooth: 0.28, blemish: .15, highlights: .15, light: 0.1, even: 0.2, darkCircles: 0.25, detail: 0.12 },
   portrait: {
@@ -41,7 +42,7 @@ const presets: Record<string, Partial<Record<BeautyKey, number>>> = {
     teeth: 0.2,
     slim: 0.12,
   },
-  makeup: { smooth: 0.25, light: 0.1, lip: 0.45, blush: 0.3, shadow: 0.25 },
+  makeup: { smooth: 0.25, light: 0.1, ...makeupStrengths },
 };
 const BEAUTY_EXTRA_KEYS = ['quality', 'texture', 'protectGlasses'] as const;
 const BEAUTY_COLOR_DEFAULTS = {
@@ -49,6 +50,11 @@ const BEAUTY_COLOR_DEFAULTS = {
   '--of-beauty-blush-color': '#c45970',
   '--of-beauty-shadow-color': '#72505b',
 } as const;
+const makeupShades = {
+  lip: { coral: '#dc604c', rose: '#bf5978', cherry: BEAUTY_COLOR_DEFAULTS['--of-beauty-lip-color'], plum: '#7b304e' },
+  blush: { peach: '#e99577', apricot: '#d47755', rose: BEAUTY_COLOR_DEFAULTS['--of-beauty-blush-color'], plum: '#a0546e' },
+  shadow: { bronze: '#a8764f', cocoa: '#684437', mauve: BEAUTY_COLOR_DEFAULTS['--of-beauty-shadow-color'], smoke: '#534f64' },
+};
 
 export function serializeBeautyVars(settings: VideoEffects): Record<string, string> {
   const vars: Record<string, string> = {};
@@ -192,6 +198,45 @@ export function VideoEffectsSection({
       onRevert={() => look.revert()}
     />
   );
+  const beautyControl = (key: BeautyKey) => {
+    if (key !== 'lip' && key !== 'blush' && key !== 'shadow') return slider(key);
+    const label = t(`plugin.cut.videoEffects.${key}Color`);
+    const color = settings[`${key}Color`];
+    const property = `--of-beauty-${key}-color`;
+    return (
+      <div key={key} className="flex min-w-0 flex-col gap-1">
+        {slider(key)}
+        <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+          <div className="grid flex-[1_1_144px] grid-cols-4 gap-0.5">
+            {Object.entries(makeupShades[key]).map(([shade, hex]) => {
+              const name = t(`plugin.cut.videoEffects.shades.${shade}`);
+              const active = settings[key] > 0 && hex === color.toLowerCase();
+              return (
+                <button key={shade} type="button" title={name} aria-pressed={active}
+                  className="flex min-w-0 flex-col items-center gap-1 rounded-md py-1 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] focus-visible:outline-1 focus-visible:outline-[var(--accent)] aria-pressed:text-[var(--text)]"
+                  /* A shade starts just this effect at its Makeup preset strength. Keep any amount already set. */
+                  onClick={() => look.commit(read => ({
+                    [property]: hex,
+                    ...(videoEffects(read)[key] === 0 ? { [VISION_PROPERTIES[key]]: String(makeupStrengths[key]) } : {}),
+                  }))}>
+                  <span aria-hidden style={{ backgroundColor: hex }}
+                    className={`grid size-5 place-items-center rounded-full ring-1 ${active ? 'ring-[var(--text)] ring-offset-1 ring-offset-[var(--bg-panel)]' : 'ring-inset ring-black/10'}`}>
+                    {active && <Check size={13} strokeWidth={3} className="text-white drop-shadow-sm" />}
+                  </span>
+                  <span className="max-w-full truncate">{name}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="w-[84px]">
+            <ColorField label={label} value={color}
+              onCommit={(value) => look.commit(() => ({ [property]: value }))}
+              onPreview={(value) => look.preview(() => ({ [property]: value }))} />
+          </div>
+        </div>
+      </div>
+    );
+  };
   const applyBeauty = (values: Partial<Record<BeautyKey, number>>, reset = false) =>
     look.commit(() => ({
       ...Object.fromEntries(
@@ -420,18 +465,7 @@ export function VideoEffectsSection({
                 <legend className="px-1 text-[11px] font-medium text-[var(--text-muted)]">
                   {t(`plugin.cut.videoEffects.group_${group.name}`)}
                 </legend>
-                {group.keys.map(slider)}
-                {group.name === 'makeup'
-                  ? (['lip', 'blush', 'shadow'] as const).map((key) => (
-                      <ColorField
-                        key={key}
-                        label={t(`plugin.cut.videoEffects.${key}Color`)}
-                        value={settings[`${key}Color`]}
-                        onCommit={(value) => look.commit(() => ({ [`--of-beauty-${key}-color`]: value }))}
-                        onPreview={(value) => look.preview(() => ({ [`--of-beauty-${key}-color`]: value }))}
-                      />
-                    ))
-                  : null}
+                {group.keys.map(beautyControl)}
               </fieldset>
             ))
           : null}

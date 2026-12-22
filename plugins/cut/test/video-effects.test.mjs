@@ -162,7 +162,7 @@ test(
       await page.getByRole('switch', { name: 'Retouch faces', exact: true }).click();
       await until(async () => (await style()).includes('--of-beauty-smooth: 0.35'), 'face retouching is saved');
       assert.equal(await page.getByRole('slider', { name: 'Reduce blemishes', exact: true }).count(), 1);
-      assert.equal(await page.getByRole('slider', { name: 'Reduce facial highlights', exact: true }).count(), 1);
+      assert.equal(await page.getByRole('slider', { name: 'Less shine', exact: true }).count(), 1);
       assert.equal(await page.getByRole('slider', { name: 'Retain skin texture', exact: true }).count(), 1);
       let heldParse;
       const blockedParse = '**/__film/vision/face-parse.onnx';

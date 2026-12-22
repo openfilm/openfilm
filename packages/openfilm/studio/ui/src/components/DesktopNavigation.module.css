@@ -48,9 +48,33 @@
 .headingToggle:hover { color: var(--text); }
 .headingToggle[aria-expanded='false'] svg { transform: rotate(-90deg); }
 .headingAction { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); opacity: 0; }
-.heading:hover .headingAction, .headingAction:focus-visible { opacity: 1; }
+.heading:hover .headingAction, .headingAction:focus-visible, .headingAction[data-navigation-project-search] { opacity: 1; }
 .headingAction:hover { background: var(--bg-pressed); color: var(--text); }
 .headingAction:disabled { opacity: .45; }
+
+.filter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 2px 0 5px;
+  padding: 0 8px;
+  border: 1px solid var(--frame-line);
+  border-radius: 7px;
+  background: var(--dialog-main);
+  font-size: 13px;
+  user-select: text;
+}
+.filter:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.match { display: flex; align-items: center; gap: 9px; padding: 5px 10px; min-height: 32px; scroll-margin-top: 34px; border-radius: 8px; cursor: pointer; }
+.match:hover { background: var(--nav-hover); }
+.match[aria-selected='true'] { background: var(--nav-selected); }
+.match > div { min-width: 0; flex: 1; }
+.match > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match small { direction: rtl; text-align: left; color: var(--text-muted); font-size: 11px; }
+.match > span { color: var(--text-muted); }
 
 .tree {
   min-height: 0;
@@ -99,7 +123,7 @@
 .projectRow:is(:hover, :has(:focus-visible), [data-menu-open]), .sessionRow:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-hover); }
 .sessionRow[aria-current] { background: var(--nav-selected); }
 .sessionRow[aria-current]:is(:hover, :has(:focus-visible), [data-menu-open]) { background: var(--nav-selected-hover); }
-.projectRow[data-drop-over] { background: var(--nav-selected); box-shadow: inset 0 0 0 1px var(--accent); }
+.projectRow[data-drop-over], .projectRow[data-timeline-over], .match[data-timeline-over] { background: var(--nav-selected); box-shadow: inset 0 0 0 1px var(--accent); }
 /* a project's folder, open while its conversations show, and its name: a click folds or unfolds them. Pointed at, the
    folder stays a folder. A project is never lit, the conversation shown is */
 .projectName { flex: 1; display: flex; align-items: center; gap: 10px; align-self: stretch; min-width: 0; padding: 0 8px 0 10px; color: var(--text); text-align: start; }

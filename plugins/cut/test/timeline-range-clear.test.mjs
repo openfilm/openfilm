@@ -49,6 +49,18 @@ test('timeline range selection, fixed markers and scrolling tracks and tabs', { 
     const scroll = page.locator('[data-timeline] .tl-scroll');
 
     const range = page.locator('[data-timeline-range]');
+    for (const time of [0, 2]) {
+      await page.evaluate((time) => window.studioCommand({ type: 'seek', time }), time);
+      await page.waitForFunction((time) => window.lastSelection?.moment?.data.time === time, time);
+      await page.keyboard.press('i');
+      await range.waitFor({ state: 'visible' });
+      await page.waitForFunction((time) => window.lastSelection?.range?.data.start === time, time);
+      await page.keyboard.press('o');
+      await range.waitFor({ state: 'detached' });
+      await page.waitForFunction((time) => window.lastSelection?.range === null && window.lastSelection.moment.data.time === time, time);
+      await page.getByText('Timeline range cleared', { exact: true }).first().waitFor();
+    }
+    await page.evaluate(() => window.studioCommand({ type: 'seek', time: 0 }));
     await page.keyboard.press('i');
     await range.waitFor({ state: 'visible' });
     const ruler = page.locator('[data-timeline] [role="slider"]').first();

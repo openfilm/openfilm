@@ -18,6 +18,34 @@ test('a tab per project, new ones beside the one in front, a project already ope
   assert.equal(tabs.list().find((t) => t.projectId === 'B').title, 'Chapter 2');
 });
 
+test('sidebar cleanup confirms missing folders and keeps busy, active, restored and reopened tabs (#785)', async () => {
+  const tabs = createTabs({ newId: ids() });
+  const projects = ['present', 'missing', 'removed', 'back', 'reopened', 'working', 'asking', 'exporting', 'generating', 'detached', 'browser', 'active'];
+  for (const projectId of projects) tabs.open({ projectId });
+  const requested = new Set(projects);
+  const listed = [{ id: 'present' }, { id: 'missing', missing: true }];
+  const active = tabs.activeId();
+  const inUse = new Set(['detached']);
+  const protectedTab = tab => inUse.has(tab.projectId);
+  assert.equal(await tabs.forgetGoneSidebarTabs(new Set(['present', 'detached']), listed, () => assert.fail('nothing missing'), protectedTab), false);
+  await assert.rejects(tabs.forgetGoneSidebarTabs(requested, listed, async () => { throw new Error('Studio offline'); }, protectedTab), /offline/);
+  assert.equal(tabs.list().length, projects.length);
+  const changed = await tabs.forgetGoneSidebarTabs(requested, listed, async () => {
+    inUse.add('browser');
+    tabs.setAgents(['working'], ['asking']);
+    tabs.report(tabs.byProject('exporting').id, { exporting: 0 });
+    tabs.report(tabs.byProject('generating').id, { generating: true });
+    tabs.close(tabs.byProject('reopened').id);
+    tabs.reopen();
+    tabs.activate(active);
+    return [...listed, { id: 'back' }];
+  }, protectedTab);
+  assert.equal(changed, true);
+  const gone = ['missing', 'removed'];
+  assert.equal(tabs.activeId(), active);
+  assert.deepEqual(tabs.list().map(t => t.projectId), projects.filter(id => !gone.includes(id)));
+});
+
 test('closing: the next to the right comes forward; the last closed leaves none; a closed one opens again', () => {
   const tabs = createTabs({ newId: ids() });
   const a = tabs.open({ projectId: 'A' }); const b = tabs.open({ projectId: 'B' }); const c = tabs.open({ projectId: 'C' });
