@@ -6,6 +6,78 @@ use super::*;
 use crate::decoder::Decoder;
 use std::{path::Path, process::Command};
 
+#[test]
+fn constant_uploads_are_bit_exact_and_local_to_the_buffer() {
+    let mut first = UploadedConstants::default();
+    let mut second = UploadedConstants::default();
+    let mut words = [0.0; WORDS];
+    let mut uploads = 0;
+    first.update(words, |_| uploads += 1);
+    first.update(words, |_| panic!("unchanged buffer"));
+    second.update(words, |_| uploads += 1);
+    assert_eq!(uploads, 2);
+    // A float equality check would miss all these one-word changes.
+    for i in 0..WORDS {
+        words[i] = -0.0;
+        first.update(words, |bits| {
+            assert_eq!(*bits, words.map(f32::to_bits));
+            uploads += 1;
+        });
+        first.update(words, |_| panic!("unchanged buffer"));
+    }
+    assert_eq!(uploads, 2 + WORDS);
+    second.update([0.0; WORDS], |_| panic!("unrelated buffer changed"));
+    first.update([0.0; WORDS], |_| uploads += 1);
+    assert_eq!(uploads, 3 + WORDS);
+}
+
+#[test]
+fn completed_final_fence_skips_event_only_for_its_exact_serial() {
+    for (serial, done) in [(7, 7), (7, 8), (7, u64::MAX), (u64::MAX, u64::MAX)] {
+        let mut batch = Batch::Sealed;
+        let result = batch.wait_for_serial(
+            serial,
+            || done,
+            || panic!("armed an already complete fence"),
+            || panic!("waited without an event"),
+        );
+        assert_eq!(result.is_ok(), done == serial && done != u64::MAX);
+        assert!(batch == Batch::Sealed);
+    }
+}
+
+#[test]
+fn timed_out_event_must_be_consumed_before_another_batch() -> Result<()> {
+    let mut batch = Batch::Sealed;
+    let failure = batch.wait_for_serial(9, || 8, || Ok(()), || false);
+    assert_eq!(failure.unwrap_err().code(), DXGI_ERROR_WAIT_TIMEOUT);
+    assert!(batch == Batch::Waiting);
+
+    // The original signal arrived after the timeout. Skipping the wait
+    // now would leave the auto-reset event set for the next serial.
+    let consumed = std::cell::Cell::new(false);
+    batch.wait_for_serial(
+        9,
+        || {
+            assert!(consumed.get());
+            9
+        },
+        || panic!("rearmed the original event"),
+        || {
+            consumed.set(true);
+            true
+        },
+    )?;
+    assert!(consumed.get() && batch == Batch::Sealed);
+    let stale = batch.wait_for_serial(10, || 9, || Ok(()), || true);
+    assert_eq!(stale.unwrap_err().code(), E_FAIL);
+    assert!(batch == Batch::Sealed);
+    let rejected = batch.wait_for_serial(11, || 9, || Err(E_POINTER.into()), || panic!("unarmed"));
+    assert_eq!(rejected.unwrap_err().code(), E_POINTER);
+    assert!(batch == Batch::Sealed);
+    Ok(())
+}
+
 // Snapshot of the six-camera scene at frame zero, indexed by source.
 // Each row contains the first three rows of the CSS affine color matrix.
 #[rustfmt::skip]

@@ -102,6 +102,159 @@ function cut(t) {
   });
 }
 
+// Keep the live clock between samples. The test chooses every exact
+// request explicitly and never synthesizes a predicted pointer event.
+function returningCut(t) {
+  const members = cut(t);
+  const verified = [],
+    decoded = [],
+    writes = [],
+    frames = [];
+  let check;
+  function picture(timestamp) {
+    const f = {
+      timestamp,
+      closed: false,
+      clone() {
+        assert.ok(!this.closed);
+        return picture(timestamp);
+      },
+      close() {
+        assert.ok(!this.closed);
+        this.closed = true;
+      },
+    };
+    frames.push(f);
+    return f;
+  }
+  const stage = stagePreview({
+    pointerClock: { current() {} },
+    packetFor,
+    textures: {
+      canCompose: () => true,
+      async compose(_tracks, _scene, times) {
+        decoded.push(times[0]);
+        return times.map(picture);
+      },
+    },
+    openTrack(s) {
+      s.video = { style: { setProperty() {} }, setAttribute() {} };
+      s.loaded = Promise.resolve();
+    },
+    activate() {},
+    disposeTrack() {},
+    verify(l, packet) {
+      verified.push([l, packet.pts]);
+      if (l === members.at(-1)) return check?.promise;
+    },
+    async present(s, f) {
+      assert.ok(!f.closed);
+      writes.push(f.timestamp);
+      s.shown = f.timestamp;
+      f.close();
+      return true;
+    },
+  });
+  const seek = (n, moving = true) =>
+    stage.seek(
+      members.map((l) => [l, pts(n) / 1e6]),
+      0,
+      moving && (() => true),
+      new AbortController().signal,
+      () => true
+    );
+  t.after(() => {
+    stage.detach();
+    assert.ok(frames.every((f) => f.closed));
+  });
+  return {
+    members,
+    stage,
+    seek,
+    verified,
+    decoded,
+    writes,
+    frames,
+    delay: () => (check = Promise.withResolvers()),
+  };
+}
+
+test("returning to a resident picture waits for every original and drops the rest on release", async (t) => {
+  const { stage, seek, decoded, verified, writes, delay, members } =
+    returningCut(t);
+  for (const i of [1, 10, 18]) assert.ok(await seek(i));
+  const gate = delay();
+  const pending = seek(1, false);
+  await turn();
+  assert.deepEqual(
+    verified,
+    members.map((l) => [l, pts(1)])
+  );
+  assert.deepEqual(writes, [1, 10, 18].map(pts));
+  gate.resolve();
+  assert.ok(await pending);
+  assert.deepEqual(decoded, [1, 10, 18].map(pts));
+  assert.deepEqual(writes, [1, 10, 18, 1].map(pts));
+  assert.equal(stage.stats.sceneHistory, 1);
+  assert.equal(stage.active.history.size, 0);
+});
+
+for (const edit of ["media", "effect", "invalidate"]) {
+  test(
+    "a " +
+      edit +
+      " change invalidates resident composites even at the same PTS",
+    async (t) => {
+      const { members, stage, seek, decoded, verified } = returningCut(t);
+      for (const i of [1, 10, 18]) assert.ok(await seek(i));
+      if (edit === "media") members[2].index.identity = "replacement";
+      if (edit === "effect") members[2].c.el.style.opacity = "0.65";
+      if (edit === "invalidate") stage.invalidate(members[2]);
+      assert.ok(await seek(1, false));
+      assert.deepEqual(decoded, [1, 10, 18, 1].map(pts));
+      assert.equal(stage.stats.sceneHistory, 0);
+      assert.equal(verified.length, 0);
+    }
+  );
+}
+
+test("an invalidated verification cannot offer its history to the sink", async (t) => {
+  const { members, stage, seek, writes, delay } = returningCut(t);
+  assert.ok(await seek(1));
+  assert.ok(await seek(11));
+  const gate = delay();
+  const waiting = seek(1);
+  await turn();
+  stage.invalidate(members.at(-1));
+  gate.resolve();
+  assert.equal(await waiting, false);
+  assert.deepEqual(writes, [1, 11].map(pts));
+  assert.equal(stage.active.history.size, 0);
+  assert.equal(stage.active.bank.size, 0);
+});
+
+test("history eviction and detach close each retained lease exactly once", async (t) => {
+  const { members, stage, seek, frames } = returningCut(t);
+  for (const { index } of members) {
+    for (let n = 20; n < 120; n++) {
+      index.order.push(n);
+      index.packets.push({
+        pts: pts(n),
+        seek: [0, n],
+        size: 16,
+        offset: n * 16,
+      });
+    }
+  }
+  for (let i = 1; i < 111; i += 9) {
+    assert.ok(await seek(i));
+    assert.ok(frames.filter((f) => !f.closed).length <= 7);
+  }
+  assert.equal(stage.active.history.size, 7);
+  stage.detach();
+  assert.ok(frames.every((f) => f.closed));
+});
+
 async function delivery(t, { lastCheck, sparse = false } = {}) {
   const members = cut(t);
   if (sparse) {
@@ -406,7 +559,7 @@ test("aborting a seek while waiting for its reference closes the returned tail",
 // Keep the decoder and the writer independently blocked. An input arrives
 // while composing the current target. Its successor must be submitted before
 // the writer acknowledges the current target, without a refresh callback.
-async function queuedDelivery(t) {
+async function queuedDelivery(t, lastCheck) {
   const members = cut(t);
   for (const lane of members)
     Object.assign(lane.c, { at: 0, span: { from: 0 } });
@@ -424,7 +577,7 @@ async function queuedDelivery(t) {
     textures: {
       canCompose: () =>
         submitted.every((batch) => batch.done || batch.signal.aborted),
-      compose(tracks, scene, times, signal) {
+      compose(tracks, scene, times, signal, stream, lanes, onTarget) {
         const ready = Promise.withResolvers();
         const frames = times.map((timestamp) => ({
           timestamp,
@@ -436,9 +589,24 @@ async function queuedDelivery(t) {
         const batch = {
           signal,
           frames,
+          part() {
+            assert.ok(!this.sent && !this.done);
+            this.sent = true;
+            onTarget(frames[0]);
+          },
           finish() {
+            if (this.done) return;
             this.done = true;
-            ready.resolve([...frames]);
+            ready.resolve(
+              this.sent ? [undefined, ...frames.slice(1)] : [...frames]
+            );
+          },
+          fail(error) {
+            this.done = true;
+            // The receiver still owns pictures it has not transferred.
+            for (const frame of frames.slice(this.sent ? 1 : 0)) frame.close();
+            if (error) ready.reject(error);
+            else ready.resolve(null);
           },
         };
         submitted.push(batch);
@@ -454,6 +622,7 @@ async function queuedDelivery(t) {
     disposeTrack() {},
     verify(lane, packet) {
       verified.push([lane, packet.pts]);
+      if (lane === members.at(-1)) return lastCheck;
     },
     async present(s, frame) {
       writes.push(frame);
@@ -577,11 +746,121 @@ test("releasing the pointer consumes only the exact verified queued frame", asyn
   assert.ok(queued.frames.every((f) => f.closes === 1));
 });
 
+test("a queued PART waits for all six checks but not the remaining pictures", async (t) => {
+  const check = Promise.withResolvers();
+  const { stage, current, display, seek, queued, writes, verified } =
+    await queuedDelivery(t, check.promise);
+  const [target, ...refs] = queued.frames;
+  queued.part();
+  display.resolve();
+  assert.ok(await current);
+  const hit = seek(target.timestamp);
+  await turn();
+  assert.equal(verified.length, 6);
+  assert.ok(!writes.includes(target));
+  assert.equal(target.closes, 0);
+  check.resolve();
+  assert.equal(await Promise.race([hit, turn()]), true);
+  assert.equal(writes.at(-1), target);
+  assert.equal(stage.stats.sceneQueuedSlot0, 1);
+  assert.equal(stage.stats.sceneQueuedEarlyTargets, 1);
+  assert.ok(refs.every((f) => !f.closes));
+  queued.finish();
+  await turn();
+  assert.equal(stage.stats.sceneQueuedEarlyComplete, 1);
+  for (const f of refs) assert.equal(stage.active.bank.get(f.timestamp), f);
+});
+
+test("a nonzero queue hit waits for the batch and restores the early frame", async (t) => {
+  const { stage, current, display, point, seek, queued, writes } =
+    await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  const [first, second] = queued.frames;
+  point(second.timestamp);
+  const hit = seek(second.timestamp);
+  queued.part();
+  await turn();
+  assert.ok(!writes.includes(first) && !writes.includes(second));
+  queued.finish();
+  assert.ok(await hit);
+  assert.equal(writes.at(-1), second);
+  assert.equal(stage.stats.sceneQueuedOther, 1);
+  assert.equal(stage.stats.sceneQueuedEarlyTargets, 0);
+  assert.equal(stage.active.bank.get(first.timestamp), first);
+});
+
+test("an exact release can publish PART and cancel the unneeded tail", async (t) => {
+  const { stage, current, display, seek, queued, writes } =
+    await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  const [first] = queued.frames;
+  const hit = seek(first.timestamp, undefined, false);
+  queued.part();
+  assert.equal(await Promise.race([hit, turn()]), true);
+  assert.equal(writes.at(-1), first);
+  assert.ok(queued.signal.aborted);
+  queued.finish();
+  await turn();
+  assert.equal(stage.active.bank.size, 0);
+  assert.ok(queued.frames.every((f) => f.closes === 1));
+});
+
+test("failed source verification closes the pending PART and any late frames", async (t) => {
+  const check = Promise.withResolvers();
+  const { current, display, seek, queued, writes } = await queuedDelivery(
+    t,
+    check.promise
+  );
+  display.resolve();
+  assert.ok(await current);
+  queued.part();
+  const hit = seek(queued.frames[0].timestamp);
+  check.reject(new Error("source changed"));
+  assert.equal(await hit, false);
+  assert.ok(queued.signal.aborted);
+  assert.equal(queued.frames[0].closes, 1);
+  queued.finish();
+  await turn();
+  assert.ok(queued.frames.every((f) => f.closes === 1 && !writes.includes(f)));
+});
+
+test("a timed out queue cannot publish a PART that was never claimed", async (t) => {
+  const { current, display, seek, queued, writes } = await queuedDelivery(t);
+  queued.part();
+  queued.fail();
+  display.resolve();
+  assert.ok(await current);
+  assert.equal(await seek(queued.frames[0].timestamp), false);
+  assert.ok(queued.frames.every((f) => f.closes === 1 && !writes.includes(f)));
+});
+
+test("a failed tail cannot revoke the earlier presentation lease", async (t) => {
+  const { stage, current, display, seek, queued, writes } =
+    await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  const [target] = queued.frames;
+  const hit = seek(target.timestamp);
+  queued.part();
+  assert.equal(await Promise.race([hit, turn()]), true);
+  queued.fail(new Error("receiver closed"));
+  await turn();
+  assert.equal(writes.at(-1), target);
+  assert.equal(stage.active.tail, null);
+  assert.equal(stage.active.bank.size, 0);
+  assert.equal(stage.stats.sceneQueuedEarlyComplete, 0);
+  assert.ok(queued.frames.every((f) => f.closes === 1));
+});
+
 test("invalidating the cut during presentation cancels its queued successor", async (t) => {
   const { stage, members, current, display, queued, writes } =
     await queuedDelivery(t);
+  queued.part();
   assert.ok(stage.invalidate(members[2]));
   assert.ok(queued.signal.aborted);
+  assert.equal(queued.frames[0].closes, 1);
   display.resolve();
   assert.equal(await current, false);
   queued.finish();
@@ -602,6 +881,8 @@ test("an aborted queue hit releases all frames that arrive after verification", 
   assert.equal(verified.length, 6);
   controller.abort();
   assert.ok(queued.signal.aborted);
+  // A transfer that crossed the cancellation still owns a separate frame.
+  queued.part();
   queued.finish();
   assert.equal(await next, false);
   assert.ok(queued.frames.every((f) => f.closes === 1 && !writes.includes(f)));

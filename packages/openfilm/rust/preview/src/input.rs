@@ -109,6 +109,38 @@ pub struct Job {
     pub wanted: Vec<i64>,
 }
 impl Job {
+    /// Confirm an independent single-layer IDR or CRA. For the first AU
+    /// also return the exact Annex B parameter prefix for a second decoder.
+    pub(crate) fn rap_header(&self, i: usize) -> Option<&[u8]> {
+        let data = self.packets.get(i)?.1.as_slice();
+        let mut pos = 0;
+        let mut prefix = 0;
+        let mut parameters = 0;
+        while pos <= CONFIG {
+            let nal = data.get(pos..)?.strip_prefix(&[0, 0, 0, 1])?;
+            let [a, b, first, ..] = *nal else { return None };
+            if a & 0x81 != 0 || b != 1 {
+                return None;
+            }
+            let kind = a >> 1;
+            match kind {
+                19..=21 if first & 0x80 != 0 && (i != 0 || parameters == 7) => {
+                    return Some(&data[..prefix]);
+                }
+                32..=34 if i == 0 && pos == prefix => parameters |= 1 << (kind - 32),
+                35 | 39 => {} // access-unit delimiter or prefix SEI
+                _ => return None,
+            }
+            pos += 4 + nal[..nal.len().min(CONFIG)]
+                .windows(4)
+                .position(|v| v == [0, 0, 0, 1])?;
+            if kind <= 34 {
+                prefix = pos;
+            }
+        }
+        None
+    }
+
     #[cfg(test)]
     pub fn target(&self) -> i64 {
         self.packets.last().unwrap().0

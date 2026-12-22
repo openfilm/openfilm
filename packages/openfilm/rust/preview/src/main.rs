@@ -7,6 +7,8 @@ mod publish;
 use publish::Publisher;
 mod gather;
 mod schedule;
+#[path = "decoder/split.rs"]
+mod split;
 use composite::{Checkpoint, Compositor, Layer};
 use schedule::{Clock, Frame};
 mod decoder;
@@ -19,7 +21,11 @@ use input::{Job, LANES, SLOTS};
 use std::{
     io::{self, Write},
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::mpsc::{self, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc::{self, Sender},
+    },
     thread,
 };
 use windows::{
@@ -32,19 +38,51 @@ use windows::{
 
 struct Work {
     job: Job,
+    lane: usize,
+    offset: usize,
+    helper: Option<Sender<Work>>,
     cancel: Cancel,
     reply: Sender<Result<Arrival<Picture>>>,
 }
 struct Lane {
     send: Sender<Work>,
     worker: thread::JoinHandle<()>,
+    state: Arc<AtomicU8>,
 }
 fn start(device: ID3D11Device, lane: usize) -> Lane {
+    spawn_worker(device, Some(lane)).expect("preview camera worker")
+}
+fn spawn_worker(device: ID3D11Device, primary: Option<usize>) -> io::Result<Lane> {
     let (send, jobs) = mpsc::channel::<Work>();
-    let worker = thread::spawn(move || {
-        let mut decoder = Decoder::new(&device, 3840, 2160).ok();
+    let state = Arc::new(AtomicU8::new(0));
+    let progress = state.clone();
+    let name = primary.map_or_else(
+        || "preview-gop".to_owned(),
+        |i| format!("preview-camera-{i}"),
+    );
+    let worker = thread::Builder::new().name(name).spawn(move || {
+        let open = || -> Result<Decoder> {
+            let mut decoder = Decoder::new(&device, 3840, 2160)?;
+            if primary.is_some() {
+                decoder.enable_residency();
+            }
+            Ok(decoder)
+        };
+        let mut decoder = open().ok();
+        if primary.is_none() && decoder.is_none() {
+            return;
+        }
+        progress.store(split::READY, Ordering::Release);
         let mut reset = false;
-        while let Ok(Work { job, reply, cancel }) = jobs.recv() {
+        while let Ok(Work {
+            mut job,
+            lane,
+            mut offset,
+            helper,
+            reply,
+            cancel,
+        }) = jobs.recv()
+        {
             // A new job is sent only after finish() succeeded. A failed
             // decode can still own earlier slices used by a queued dispatch.
             if reset {
@@ -55,31 +93,58 @@ fn start(device: ID3D11Device, lane: usize) -> Lane {
             let status = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
                 cancel.check()?;
                 if decoder.is_none() {
-                    decoder = Some(Decoder::new(&device, 3840, 2160)?);
+                    decoder = Some(open()?);
                 }
-                decoder
-                    .as_mut()
-                    .ok_or(E_FAIL)?
-                    .run(job, cancel, |slot, picture| {
-                        reply
-                            .send(Ok(Arrival {
-                                lane,
-                                slot,
-                                picture,
-                            }))
-                            .map_err(|_| E_FAIL.into())
-                    })
+                let decoder = decoder.as_mut().ok_or(E_FAIL)?;
+                if let Some(helper) = helper
+                    && let Some(plan) = split::Plan::new(&job)
+                    && !decoder.prefers_reuse(&job)
+                {
+                    let (older, newer) = plan.divide(job);
+                    cancel.check()?;
+                    helper
+                        .send(Work {
+                            lane,
+                            job: older.0,
+                            offset: older.1,
+                            helper: None,
+                            cancel: cancel.clone(),
+                            reply: reply.clone(),
+                        })
+                        .map_err(|_| E_FAIL)?;
+                    (job, offset) = newer;
+                }
+                decoder.run(job, cancel, |slot, picture| {
+                    reply
+                        .send(Ok(Arrival {
+                            lane,
+                            slot: offset + slot,
+                            picture,
+                        }))
+                        .map_err(|_| E_FAIL.into())
+                })
             }))
             .unwrap_or_else(|_| Err(E_FAIL.into()));
             reset = status
                 .as_ref()
                 .is_err_and(|e| e.code() != ERROR_CANCELLED.to_hresult());
+            if primary.is_none() && (status.is_ok() || reset) {
+                // Cancellation alone keeps the same MFT and its DPB.
+                progress.store(
+                    if reset { split::READY } else { split::DECODED },
+                    Ordering::Release,
+                );
+            }
             if let Err(e) = status {
                 let _ = reply.send(Err(e));
             }
         }
-    });
-    Lane { send, worker }
+    })?;
+    Ok(Lane {
+        send,
+        worker,
+        state,
+    })
 }
 /// A PART is a real presentation lease. Its terminal OK repeats the same
 /// handle; an ERR rolls back only the handles the parent has never seen.
@@ -147,6 +212,7 @@ fn early_target(enabled: bool, ordinal: usize, outstanding: usize) -> bool {
 #[derive(Default)]
 struct Stage {
     compositor: Option<Compositor>,
+    helpers: split::Pool,
     clock: Clock,
     phase: &'static str,
 }
@@ -255,12 +321,19 @@ impl Stage {
             .take(stamps.len())
             .collect::<Vec<_>>();
         let mut counts = [0usize; LANES];
+        // Only after the previous batch fence can helper decoders release
+        // their pinned pictures, or receive another job.
+        let fresh = slots.iter().filter(|s| s.surface.is_none()).count();
+        self.helpers.prepare(gpu, &jobs[0], fresh, n);
         let (reply, replies) = mpsc::channel();
         let submitted = dispatch(jobs, tail, n, &mut plan, &cancel, |i, job| {
             counts[i] = job.wanted.len();
             lanes[i]
                 .send
                 .send(Work {
+                    lane: i,
+                    offset: 0,
+                    helper: self.helpers.for_lane(i),
                     job,
                     reply: reply.clone(),
                     cancel: cancel.clone(),

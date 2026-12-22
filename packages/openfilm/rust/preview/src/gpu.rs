@@ -93,7 +93,31 @@ fn adapter() -> Result<IDXGIAdapter1> {
     Ok(adapter)
 }
 
+pub(crate) fn local_headroom(device: &ID3D11Device) -> Option<u64> {
+    use windows::Win32::Graphics::Dxgi::{
+        DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIDevice,
+    };
+    unsafe {
+        let adapter: IDXGIAdapter3 = device
+            .cast::<IDXGIDevice>()
+            .ok()?
+            .GetAdapter()
+            .ok()?
+            .cast()
+            .ok()?;
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        adapter
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+            .ok()?;
+        Some(info.Budget.saturating_sub(info.CurrentUsage))
+    }
+}
+
 impl Gpu {
+    pub(crate) fn local_headroom(&self) -> Option<u64> {
+        local_headroom(&self.device)
+    }
+
     pub fn new() -> Result<Self> {
         let (mut device, mut context) = (None, None);
         unsafe {

@@ -108,6 +108,7 @@ struct Rolling {
 }
 pub struct Decoder {
     cancel: Cancel,
+    retain: bool,
     sparse: seek::Cursor,
     rolling: Rolling,
     held: [Option<IMFSample>; MAX_OUTPUTS],
@@ -190,6 +191,7 @@ impl Decoder {
                 Ok(mft) => {
                     return Ok(Self {
                         cancel: Cancel::default(),
+                        retain: false,
                         held: Default::default(),
                         rolling: Default::default(),
                         sparse: Default::default(),
@@ -515,6 +517,7 @@ impl Decoder {
 impl Drop for Decoder {
     fn drop(&mut self) {
         self.held = Default::default();
+        self.sparse = Default::default();
         unsafe {
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);

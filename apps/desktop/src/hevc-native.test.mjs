@@ -1241,6 +1241,33 @@ test('a forward burst can enter one self-contained RAP, never skip an intervenin
   }
 });
 
+test('reverse windows keep increasing AU order across exactly one verified boundary', async t => {
+  for (const mode of ['valid', 'skip', 'turn', 'dependent']) {
+    const h = streaming(t);
+    const packets = h.table.packets;
+    Object.assign(packets[8], { key: true, seek: [8] });
+    for (let i = 9; i < packets.length; i++) packets[i].seek = [8, i];
+    if (mode === 'skip') packets[6].key = true;
+    if (mode === 'dependent') packets[8].seek = [0, 8];
+    const pending = h.request(cameras(10, mode === 'turn' ? [9, 6, 7] : [9, 7, 6]), 25, scene);
+    if (mode !== 'valid') {
+      await assert.rejects(pending);
+      assert.equal(h.writes.length, 0);
+      continue;
+    }
+    await h.decoding.promise;
+    const wire = Buffer.concat(h.writes);
+    const at = 12 + 3 * 64 * 4;
+    const ids = at + 4 + 4 * 8 + 8 + 32;
+    assert.equal(wire.readUInt32LE(at), 0xc0000004);
+    assert.equal(wire.readUInt32LE(ids - 36), 6);
+    assert.deepEqual(Array.from({ length: 6 }, (_, i) => wire.readUInt16LE(ids + i * 2)), [0, 6, 7, 8, 9, 10]);
+    assert.deepEqual([...wire.subarray(ids + 12, ids + 18)], [12, 8, 4, 3, 2, 1]);
+    h.answer(reply(1, [10000, 9000, 7000, 6000]));
+    await pending;
+  }
+});
+
 test('the next single composite can consume a queued picture without starting a playback stream', async t => {
   const h = streaming(t);
   const first = h.request(cameras(2, [3, 4, 1]), 11, scene);

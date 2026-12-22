@@ -164,6 +164,54 @@ enum Batch {
     Waiting,
 }
 
+impl Batch {
+    // A completed fence can skip event registration. Once armed, however,
+    // the auto-reset event must be consumed even if a retry sees completion.
+    fn wait_for_serial(
+        &mut self,
+        serial: u64,
+        completed: impl Fn() -> u64,
+        arm: impl FnOnce() -> Result<()>,
+        wait: impl FnOnce() -> bool,
+    ) -> Result<()> {
+        let exact = |value| {
+            if value == serial && value != u64::MAX {
+                Ok(())
+            } else {
+                Err(E_FAIL.into())
+            }
+        };
+        if *self != Self::Waiting {
+            let value = completed();
+            if value >= serial {
+                return exact(value);
+            }
+            arm()?;
+            *self = Self::Waiting;
+        }
+        if !wait() {
+            return Err(DXGI_ERROR_WAIT_TIMEOUT.into());
+        }
+        *self = Self::Sealed;
+        exact(completed())
+    }
+}
+
+// One private constant buffer per device/compositor. Its contents survive
+// unbinding. Compare all shader words, including signed zeros and control.
+#[derive(Default)]
+struct UploadedConstants(Option<[u32; WORDS]>);
+
+impl UploadedConstants {
+    fn update(&mut self, words: [f32; WORDS], upload: impl FnOnce(&[u32; WORDS])) {
+        let bits = words.map(f32::to_bits);
+        if self.0.as_ref() != Some(&bits) {
+            upload(&bits);
+            self.0 = Some(bits);
+        }
+    }
+}
+
 /// A read-only marker on the compositor's monotonic timeline. The final
 /// batch fence can pass it before the publisher wakes.
 pub struct Checkpoint {
@@ -197,6 +245,7 @@ impl Checkpoint {
 pub struct Compositor {
     shader: ID3D11ComputeShader,
     constants: ID3D11Buffer,
+    uploaded: UploadedConstants,
     context: ID3D11DeviceContext4,
     fence: ID3D11Fence,
     event: Owned<HANDLE>,
@@ -228,6 +277,7 @@ impl Compositor {
             Ok(Self {
                 shader,
                 constants: constants.ok_or(E_POINTER)?,
+                uploaded: UploadedConstants::default(),
                 context: gpu.context.cast()?,
                 fence: fence.ok_or(E_POINTER)?,
                 event: Owned::new(CreateEventW(None, false, false, PCWSTR::null())?),
@@ -336,7 +386,9 @@ impl Compositor {
         let ctx = &self.context;
         unsafe {
             self.batch = Batch::Queued;
-            ctx.UpdateSubresource(&self.constants, 0, None, words.as_ptr().cast(), 0, 0);
+            self.uploaded.update(words, |bits| {
+                ctx.UpdateSubresource(&self.constants, 0, None, bits.as_ptr().cast(), 0, 0);
+            });
             ctx.CSSetShader(&self.shader, None);
             ctx.CSSetShaderResources(0, Some(&views));
             ctx.CSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
@@ -403,20 +455,15 @@ impl Compositor {
             if self.batch != Batch::Waiting {
                 self.batch = Batch::Sealed;
                 self.signal()?;
-                self.fence.SetEventOnCompletion(self.serial, *self.event)?;
-                self.batch = Batch::Waiting;
             }
-            // A timeout leaves the original event armed. Wait for that same
-            // serial on retry, never let its signal satisfy a later batch.
-            if WaitForSingleObject(*self.event, 800) != WAIT_OBJECT_0 {
-                gpu.device.GetDeviceRemovedReason()?;
-                return Err(DXGI_ERROR_WAIT_TIMEOUT.into());
-            }
-            self.batch = Batch::Sealed;
+            let status = self.batch.wait_for_serial(
+                self.serial,
+                || self.fence.GetCompletedValue(),
+                || self.fence.SetEventOnCompletion(self.serial, *self.event),
+                || WaitForSingleObject(*self.event, 800) == WAIT_OBJECT_0,
+            );
             gpu.device.GetDeviceRemovedReason()?;
-            if self.fence.GetCompletedValue() != self.serial {
-                return Err(E_FAIL.into());
-            }
+            status?;
             self.batch = Batch::Idle;
             Ok(())
         }

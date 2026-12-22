@@ -1,14 +1,26 @@
-//! An unbroken DPB permits forward decoding. Independently, the preceding
-//! batch's pinned output samples are reusable across direction changes.
-//! Both are lane-local and tied to the host-verified source revision.
+//! Forward seeks can continue the HEVC reference picture buffer. A return
+//! to an already decoded position can also reuse the actual P010 sample
+//! across intervening seeks, even after the transform has flushed its DPB.
 use super::*;
 use crate::input::{Job, Sparse};
+
+const PIN_LIMIT: usize = 2;
+const MAX_AGE: u8 = 12;
+
+// The IMFSample owns the decoder array slice. Keeping a texture pointer
+// alone would allow the transform to write another picture into that slice.
+struct Anchor {
+    key: (u16, i64),
+    age: u8,
+    sample: IMFSample,
+}
 
 #[derive(Default)]
 pub(super) struct Cursor {
     active: Option<Sparse>,
     shown: i64,
     held: Option<Exact>,
+    anchors: Vec<Anchor>,
     #[cfg(test)]
     reused: usize,
     #[cfg(test)]
@@ -17,8 +29,7 @@ pub(super) struct Cursor {
     submitted: usize,
 }
 
-// Metadata only. Decoder::held owns the existing IMFSamples through the
-// compositor fence. This never allocates a texture or expands the MFT pool.
+// Metadata only. The current batch stays in Decoder::held until its fence.
 struct Exact {
     source: [u8; 32],
     units: Vec<(u16, i64)>,
@@ -41,18 +52,33 @@ impl Exact {
         })
     }
 
+    #[cfg(test)]
     fn matches(&self, prior: Option<&Self>, masks: &[u8]) -> [Option<usize>; MAX_OUTPUTS] {
+        self.locate(prior, &[], masks)
+    }
+
+    fn locate(
+        &self,
+        prior: Option<&Self>,
+        anchors: &[Anchor],
+        masks: &[u8],
+    ) -> [Option<usize>; MAX_OUTPUTS] {
         let mut hits = [None; MAX_OUTPUTS];
         if let Some(old) = prior.filter(|p| p.source == self.source) {
             for (slot, unit) in self.units.iter().enumerate() {
-                hits[slot] = old.units.iter().position(|p| p == unit);
+                hits[slot] = old.units.iter().position(|p| p == unit).or_else(|| {
+                    anchors
+                        .iter()
+                        .position(|a| a.key == *unit)
+                        .map(|i| MAX_OUTPUTS + i)
+                });
             }
         }
         // A full hit does not touch the MFT. During a partial seek the
         // transform needs surfaces for both reference pictures and reorder
         // output. Keeping a nearly complete prior burst across a flush can
         // exhaust its pool before the first missing sample is returned.
-        if hits[..self.units.len()].contains(&None) && hits.iter().flatten().count() > 2 {
+        if hits[..self.units.len()].contains(&None) && hits.iter().flatten().count() > PIN_LIMIT {
             // Pick the pair that removes the most complete input branches.
             // The first pair wins ties so the target takes priority. At most
             // 21 pairs of hits, with no allocations or texture copies.
@@ -84,6 +110,57 @@ impl Exact {
             }
         }
         hits
+    }
+
+    // Account for *all* old samples across a new decode, including hits.
+    // A full hit requires no decoder work. Never exceed the existing
+    // eight-output ownership bound even on a repeated full hit.
+    fn capacity(&self, hits: usize) -> usize {
+        let spare = MAX_OUTPUTS - self.units.len();
+        if hits == self.units.len() {
+            spare.min(PIN_LIMIT)
+        } else {
+            spare.min(PIN_LIMIT.saturating_sub(hits))
+        }
+    }
+
+    fn carry(
+        &self,
+        prior: &mut Cursor,
+        previous: &mut [Option<IMFSample>],
+        hits: usize,
+    ) -> Vec<Anchor> {
+        let limit = self.capacity(hits);
+        let Some(old) = prior
+            .held
+            .take()
+            .filter(|p| p.source == self.source && limit != 0)
+        else {
+            prior.anchors.clear();
+            return Vec::new();
+        };
+        let mut anchors = std::mem::take(&mut prior.anchors);
+        anchors.retain_mut(|a| {
+            a.age += 1;
+            a.age <= MAX_AGE && !self.units.contains(&a.key)
+        });
+        // Keep one older turning point and the most recent exact target.
+        // If the target was consumed, use the far edge of the last burst.
+        if let Some(i) = std::iter::once(0)
+            .chain((1..old.units.len()).rev())
+            .find(|&i| previous[i].is_some() && !self.units.contains(&old.units[i]))
+        {
+            if anchors.len() >= limit {
+                anchors.truncate(limit - 1);
+            }
+            anchors.push(Anchor {
+                key: old.units[i],
+                age: 1,
+                sample: previous[i].take().unwrap(),
+            });
+        }
+        anchors.truncate(limit);
+        anchors
     }
 }
 
@@ -140,10 +217,32 @@ impl Cursor {
 }
 
 impl Decoder {
+    pub(crate) fn enable_residency(&mut self) {
+        self.retain = true;
+    }
+
+    pub(crate) fn prefers_reuse(&self, job: &Job) -> bool {
+        if self.cancel.discarded() {
+            return false;
+        }
+        let Some(next) = &job.sparse else {
+            return false;
+        };
+        if self.sparse.overlap(next, &job.wanted) > 0 {
+            return true;
+        }
+        let Ok(key) = Exact::new(next, &job.packets, &job.wanted) else {
+            return false;
+        };
+        key.locate(self.sparse.held.as_ref(), &self.sparse.anchors, &next.masks)
+            .iter()
+            .any(Option::is_some)
+    }
+
     pub(super) fn sparse_each(
         &mut self,
         job: Job,
-        prior: Cursor,
+        mut prior: Cursor,
         send: &mut impl FnMut(usize, Picture) -> Result<()>,
     ) -> Result<()> {
         let Job {
@@ -166,20 +265,27 @@ impl Decoder {
         let ticks = requested_times(&list, &wanted)?;
         let ticks = &ticks[..wanted.len()];
         let exact = Exact::new(&next, &packets, &wanted)?;
-        let hits = exact.matches(prior.held.as_ref(), &next.masks);
+        let hits = exact.locate(prior.held.as_ref(), &prior.anchors, &next.masks);
         let mut previous = std::mem::take(&mut self.held);
         let mut missing = Vec::with_capacity(wanted.len());
         let mut needed = 0u8;
         for (slot, &pts) in wanted.iter().enumerate() {
             if let Some(i) = hits[slot] {
-                let sample = previous[i].take().ok_or(E_UNEXPECTED)?;
+                let sample = if i < MAX_OUTPUTS {
+                    previous[i].take().ok_or(E_UNEXPECTED)?
+                } else {
+                    prior.anchors[i - MAX_OUTPUTS].sample.clone()
+                };
                 self.emit(slot, sample, send)?;
             } else {
                 missing.push(pts);
                 needed |= 1 << slot;
             }
         }
-        // No unrequested sample can starve the MFT on a partial hit.
+        if self.retain {
+            self.sparse.anchors =
+                exact.carry(&mut prior, &mut previous, wanted.len() - missing.len());
+        }
         drop(previous);
         self.rolling = Default::default();
         #[cfg(test)]
@@ -305,6 +411,22 @@ mod tests {
             source: [7; 32],
             ids: std::iter::once(rap).chain(ids.iter().copied()).collect(),
             masks: vec![],
+        }
+    }
+
+    #[test]
+    fn carried_samples_cannot_expand_the_flush_or_output_budgets() {
+        for n in 1..=MAX_OUTPUTS {
+            let key = Exact {
+                source: [3; 32],
+                units: vec![(0, 0); n],
+            };
+            for hits in 0..=n {
+                assert!(key.capacity(hits) + n <= MAX_OUTPUTS);
+                if hits < n && hits <= PIN_LIMIT {
+                    assert!(key.capacity(hits) + hits <= PIN_LIMIT);
+                }
+            }
         }
     }
 

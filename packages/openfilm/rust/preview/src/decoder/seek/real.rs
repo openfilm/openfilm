@@ -411,6 +411,80 @@ fn overlapping_reverse_p010() -> std::result::Result<(), Box<dyn std::error::Err
 }
 
 #[test]
+#[ignore = "requires Windows HEVC hardware, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn returning_across_gops_preserves_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let mut decoder = Decoder::new(&gpu.device, 3840, 2160)?;
+    decoder.enable_residency();
+    let mut slot = None;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                "trim=start_frame=1",
+                "-frames:v",
+                "1",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        assert_eq!(reference.len(), 3840 * 2160 * 3);
+        let first = || source.indexed(camera, &[1], &[0, 1, 2, 3], &[1; 4]);
+        let last = Cancel::default();
+        for (step, job) in [
+            first(),
+            source.indexed(camera, &[32], &[29], &[1]),
+            source.indexed(camera, &[34], &[29, 33, 34], &[1; 3]),
+            source.indexed(camera, &[36], &[29, 33], &[1; 2]),
+            first(),
+            first(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let back = step == 4;
+            if step == 5 {
+                // A late cancellation of the sibling invalidates both the
+                // previous batch and its longer-lived turning points.
+                last.stop();
+            }
+            assert_eq!(decoder.prefers_reuse(&job), back);
+            let check = job.wanted[0] == 33_333;
+            let token = if back {
+                last.clone()
+            } else {
+                Cancel::default()
+            };
+            let mut seen = false;
+            decoder.run(job, token, |i, (texture, slice)| {
+                assert_eq!(i, 0);
+                assert!(!seen);
+                seen = true;
+                if check {
+                    gpu.copy(&texture, slice, &mut slot)?;
+                    assert!(slot.as_ref().unwrap().readback(&gpu)? == reference);
+                }
+                Ok(())
+            })?;
+            assert!(seen);
+            assert_eq!(decoder.sparse.hits, usize::from(back));
+            assert!(decoder.sparse.anchors.len() <= PIN_LIMIT);
+            if check {
+                assert_eq!(decoder.sparse.submitted, if back { 0 } else { 4 });
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires two-picture HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
 fn sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
@@ -568,6 +642,98 @@ fn interrupted_sparse_p010() -> std::result::Result<(), Box<dyn std::error::Erro
             assert!(seen.into_iter().all(|v| v));
             assert_eq!(decoder.sparse.reused, 0);
         }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires two Windows HEVC decoders, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn split_cross_gop_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    use std::sync::mpsc;
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let primary = crate::start(gpu.device.clone(), 0);
+    let helper = crate::spawn_worker(gpu.device.clone(), None)?;
+    let mut slot = None;
+    const SIZE: usize = 3840 * 2160 * 3;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                "trim=start_frame=28",
+                "-frames:v",
+                "8",
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        assert_eq!(reference.len(), 8 * SIZE);
+        for reverse in [false, true] {
+            // CRA 29 must reach both MFTs. Leading pictures 30..32 still
+            // depend on the old RAP. AU 37 is a forward-only reorder hint.
+            let mut frames = [28, 29, 30, 31, 32, 33, 34, 35];
+            let mut ids = vec![0, 1, 5, 9, 13, 17, 21, 25, 29, 30, 31, 32, 33, 34, 35, 36];
+            let mut masks = vec![15u8; 8];
+            masks.extend([254, 14, 2, 8, 224, 224, 32, 128]);
+            if reverse {
+                frames.reverse();
+                masks.iter_mut().for_each(|m| *m = m.reverse_bits());
+            } else {
+                ids.push(37);
+                masks.push(0);
+            }
+            // Use distinct revisions so both directions must be cold.
+            let job = source.indexed(camera + u8::from(reverse) * 6, &frames, &ids, &masks);
+            let cancel = Cancel::default();
+            let (reply, pictures) = mpsc::channel();
+            let (send, part) = mpsc::channel();
+            primary.send.send(crate::Work {
+                job,
+                lane: 0,
+                offset: 0,
+                helper: Some(send),
+                cancel: cancel.clone(),
+                reply,
+            })?;
+            // Explicitly observe the worker split. A silent fallback to
+            // serial decoding must never satisfy this regression.
+            let older = part.recv()?;
+            assert_eq!(older.offset, if reverse { 4 } else { 0 });
+            helper.send.send(older)?;
+            let mut seen = [false; 8];
+            for picture in pictures {
+                let crate::Arrival {
+                    lane,
+                    slot: i,
+                    picture: (texture, slice),
+                } = picture?;
+                assert_eq!(lane, 0);
+                assert!(!seen[i]);
+                seen[i] = true;
+                gpu.copy(&texture, slice, &mut slot)?;
+                let bytes = slot.as_ref().unwrap().readback(&gpu)?;
+                let start = (frames[i] as usize - 28) * SIZE;
+                assert!(
+                    bytes == reference[start..start + SIZE],
+                    "camera {camera} frame {}",
+                    frames[i]
+                );
+            }
+            assert!(seen.into_iter().all(|s| s));
+            cancel.close()?;
+        }
+    }
+    for worker in [primary, helper] {
+        drop(worker.send);
+        worker.worker.join().unwrap();
     }
     Ok(())
 }

@@ -165,7 +165,7 @@ test("an abandoned play cue returns every track and releases all queued frames",
   assert.deepEqual(returned, members);
 });
 
-test("only a forward burst can continue at a proven adjacent RAP in the cut", () => {
+test("only proven adjacent RAPs can extend a burst in either direction", () => {
   const clips = fixture(),
     batch = clips.map((l) => [l, 0]);
   for (const { index } of clips)
@@ -181,6 +181,23 @@ test("only a forward burst can continue at a proven adjacent RAP in the cut", ()
     motionWindow(batch, pts(21), pts(35), packetFor, () => true, []),
     []
   );
+  for (const { index } of clips)
+    Object.assign(index.packets[0], { key: true, seek: [0] });
+  const back = (allow) =>
+    motionWindow(batch, pts(21), pts(35), packetFor, allow, []);
+  const window = back(() => true);
+  assert.ok(window.some((t) => t < pts(20)));
+  assert.ok(window.every((t, i) => t < (window[i - 1] ?? pts(21))));
+  assert.deepEqual(
+    back((t) => t >= pts(20)),
+    []
+  );
+  clips[2].index.packets[12].key = true;
+  assert.deepEqual(
+    back(() => true),
+    []
+  );
+  clips[2].index.packets[12].key = false;
   clips[3].index.packets[20].key = false;
   assert.deepEqual(
     ahead(() => true),

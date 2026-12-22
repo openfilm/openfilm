@@ -312,6 +312,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     // proven dependencies once, retaining requested presentation order.
     const key = packets[info.index].seek[0], ids = new Map();
     const forward = pictures.every(({ pts }, i) => !i || pts > pictures[i - 1].pts);
+    const backward = pictures.every(({ pts }, i) => !i || pts < pictures[i - 1].pts);
     let boundary = key;
     for (const [slot, i] of requested.entries()) {
       const plan = packets[i].seek;
@@ -320,10 +321,12 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
       if (next !== boundary) {
         // Validate the transition independently of the editor. A CRA can
         // already be part of the dependencies of earlier leading pictures.
-        check(forward && boundary === key && Number.isInteger(next) &&
-          next > key && next - key <= 120 && packets[next]?.key &&
-          packets[next].seek?.length === 1 && packets[next].seek[0] === next &&
-          !packets.slice(key + 1, next).some(p => !p || p.key));
+        const lo = Math.min(key, next), hi = Math.max(key, next);
+        check(boundary === key && Number.isInteger(next) &&
+          ((forward && next > key) || (backward && next < key)) &&
+          lo >= 0 && hi - lo <= 120 && [lo, hi].every(i =>
+            packets[i]?.key && packets[i].seek?.length === 1 && packets[i].seek[0] === i) &&
+          !packets.slice(lo + 1, hi).some(p => !p || p.key));
         boundary = next;
       }
       let last = boundary - 1;
