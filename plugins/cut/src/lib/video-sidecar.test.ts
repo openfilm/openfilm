@@ -91,3 +91,14 @@ test('zero cues on the first track block the default file but do not block other
   assert.equal(subtitleFile({ ...empty, merge: true, visibleTracks: 1 }).count, 0);
   assert.equal(subtitleFile({ ...empty, captionCount: null }).count, null);
 });
+
+test('TXT timecodes are optional for video and standalone transcripts and do not leak to other formats', () => {
+  const plain = { ...bilingual, format: 'txt', merge: true } as const;
+  assert.deepEqual(videoSidecar(plain), { showFormat: true, showMerge: false, request: { sidecar: 'txt' } });
+  const timed = { ...plain, timecodes: true };
+  assert.deepEqual(videoSidecar(timed).request, { sidecar: 'txt', timecodes: true });
+  assert.deepEqual(subtitleFile(timed).request, { kind: 'subtitles', format: 'txt', timecodes: true });
+  assert.deepEqual(videoSidecar({ ...timed, format: 'vtt' }).request, { sidecar: 'vtt', sidecarTracks: 'visible' });
+  assert.deepEqual(videoSidecar({ ...timed, codec: 'png' }).request, {});
+  assert.deepEqual(videoSidecar({ ...timed, captionCount: 0 }).request, {});
+});

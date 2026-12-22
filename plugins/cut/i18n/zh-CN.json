@@ -697,6 +697,7 @@
     "rateByQuality": "按画质",
     "qualityTarget": "由高级设置里的「{what}」决定",
     "sidecar": "字幕文件",
+    "includeTimecodes": "包含时间码",
     "sidecarHint": "在视频旁边另存一份字幕文件。",
     "mergeSidecar": "合并所有可见字幕轨",
     "mergeSidecarHint": "关闭时只导出第一条可见字幕轨。开启后，所有可见字幕轨会写入同一个字幕文件。",

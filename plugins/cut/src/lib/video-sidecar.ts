@@ -1,7 +1,7 @@
 import type { ExportRequest, ExportVideoCodec } from '@openfilm/film/page';
 import type { VideoExportSettings } from './video-export-preset.ts';
 
-type SidecarRequest = Pick<Extract<ExportRequest, { kind: 'video' }>, 'sidecar' | 'sidecarTracks'>;
+type SidecarRequest = Pick<Extract<ExportRequest, { kind: 'video' }>, 'sidecar' | 'sidecarTracks' | 'timecodes'>;
 
 type CaptionOptions = {
   desktop: boolean;
@@ -9,6 +9,7 @@ type CaptionOptions = {
   visibleTracks: number;
   captionCount: number | null;
   merge: boolean;
+  timecodes?: boolean;
 };
 
 function canMerge({ desktop, platform, visibleTracks }: CaptionOptions): boolean {
@@ -20,11 +21,12 @@ export function videoSidecar(options: CaptionOptions & { codec: ExportVideoCodec
   const { captionCount, codec, format, merge } = options;
   const multiple = canMerge(options);
   const showFormat = codec !== 'png' && (multiple || (captionCount ?? 0) > 0);
-  const selected = codec !== 'png' && (format === 'srt' || format === 'vtt');
-  const showMerge = multiple && selected;
+  const selected = codec !== 'png' && (format === 'srt' || format === 'vtt' || format === 'txt');
+  const showMerge = multiple && selected && format !== 'txt';
   const request: SidecarRequest = {};
   if (selected && (captionCount == null || captionCount > 0 || (showMerge && merge))) {
     request.sidecar = format;
+    if (format === 'txt' && options.timecodes) request.timecodes = true;
     if (showMerge && merge) request.sidecarTracks = 'visible';
   }
   return { showFormat, showMerge, request };
@@ -36,7 +38,7 @@ export function subtitleFile(options: CaptionOptions & { format: 'srt' | 'vtt' |
   const showMerge = canMerge(options) && (format === 'srt' || format === 'vtt');
   const merged = showMerge && options.merge;
   const request: Extract<ExportRequest, { kind: 'subtitles' }> = format === 'txt'
-    ? { kind: 'subtitles', format }
+    ? { kind: 'subtitles', format, ...(options.timecodes ? { timecodes: true } : {}) }
     : { kind: 'subtitles', format, ...(merged ? { sidecarTracks: 'visible' as const } : {}) };
   return { showMerge, request, count: merged ? null : options.captionCount };
 }

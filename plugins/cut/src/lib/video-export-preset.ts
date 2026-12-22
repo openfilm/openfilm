@@ -20,7 +20,8 @@ export interface VideoExportSettings {
   fill: FilmFrameFill;
   audio: boolean;
   burn: boolean;
-  sidecar: 'none' | 'srt' | 'vtt';
+  sidecar: 'none' | 'srt' | 'vtt' | 'txt';
+  timecodes?: boolean;
   /** The whole film's loudness in LUFS, true peaks under -1 dBTP; null: as mixed, the default. What the preview is
       heard at too (lib/delivery-loudness). */
   loudness: number | null;

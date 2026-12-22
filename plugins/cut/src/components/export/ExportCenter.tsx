@@ -130,7 +130,7 @@ interface Settings {
     draftCaptions?: 'native' | 'srt';
     /** How the pages are written: for a draft, and for Premiere Pro or DaVinci Resolve (Final Cut Pro takes ProRes). */
     alphaDraft: NleAlpha; alphaXml: NleAlpha };
-  subtitles: { format: 'srt' | 'vtt' | 'txt' };
+  subtitles: { format: 'srt' | 'vtt' | 'txt'; timecodes?: boolean };
   images: { as: ImageOutput; format: 'png' | 'jpg'; shortEdge: number; frame: FrameChoice; fill: FilmFrameFill };
   /** The project itself: a zip or a folder, and which parts besides its work (conversations and logs are private). */
   project: { as: 'zip' | 'folder' } & Record<ProjectPart, boolean>;
@@ -569,11 +569,11 @@ export function ExportCenter(props: ExportCenterProps) {
     visibleTracks: props.visibleCaptionTracks ?? 0, captionCount,
   }), [props.visibleCaptionTracks, captionCount]);
   const sidecar = React.useMemo(() => videoSidecar({
-    ...captionOptions, codec: videoCodec, format: s.video.sidecar, merge: mergeSidecar,
-  }), [captionOptions, videoCodec, s.video.sidecar, mergeSidecar]);
+    ...captionOptions, codec: videoCodec, format: s.video.sidecar, timecodes: s.video.timecodes, merge: mergeSidecar,
+  }), [captionOptions, videoCodec, s.video.sidecar, s.video.timecodes, mergeSidecar]);
   const subtitles = React.useMemo(() => subtitleFile({
-    ...captionOptions, format: s.subtitles.format, merge: mergeSubtitles,
-  }), [captionOptions, s.subtitles.format, mergeSubtitles]);
+    ...captionOptions, format: s.subtitles.format, timecodes: s.subtitles.timecodes, merge: mergeSubtitles,
+  }), [captionOptions, s.subtitles.format, s.subtitles.timecodes, mergeSubtitles]);
   React.useEffect(() => {
     if (!sidecar.showMerge) setMergeSidecar(false);
     if (!subtitles.showMerge) setMergeSubtitles(false);
@@ -1287,11 +1287,18 @@ export function ExportCenter(props: ExportCenterProps) {
               { value: 'none', label: x('noSidecar') },
               { value: 'srt', label: 'SRT' },
               { value: 'vtt', label: 'VTT' },
+              { value: 'txt', label: 'TXT' },
             ]}
             onChange={(sidecar) => patch('video', { sidecar })}
           />
         </Field>,
       );
+      if (v.sidecar === 'txt') {
+        advanced.push(
+          <Toggle key="sidecar-timecodes" label={x('includeTimecodes')} note="[00:00:01.250]"
+            checked={!!v.timecodes} onChange={(timecodes) => patch('video', { timecodes })} />,
+        );
+      }
       if (sidecar.showMerge) {
         advanced.push(
           <Toggle key="merge-sidecar" label={x('mergeSidecar')} note={x('mergeSidecarHint')}
@@ -1644,6 +1651,10 @@ export function ExportCenter(props: ExportCenterProps) {
             onChange={(format) => patch('subtitles', { format })}
           />
         </Field>
+        {s.subtitles.format === 'txt' ? (
+          <Toggle label={x('includeTimecodes')} note="[00:00:01.250]"
+            checked={!!s.subtitles.timecodes} onChange={(timecodes) => patch('subtitles', { timecodes })} />
+        ) : null}
         {subtitles.showMerge ? (
           <Toggle label={x('mergeSidecar')} note={x('mergeSidecarHint')}
             checked={mergeSubtitles} onChange={setMergeSubtitles} />

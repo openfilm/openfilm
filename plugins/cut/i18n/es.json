@@ -695,6 +695,7 @@
     "rateByQuality": "Por calidad",
     "qualityTarget": "Lo fija «{what}» en Avanzado",
     "sidecar": "Archivo de subtítulos",
+    "includeTimecodes": "Incluir códigos de tiempo",
     "sidecarHint": "Guarda también los subtítulos en un archivo junto al vídeo.",
     "mergeSidecar": "Unir las pistas de subtítulos visibles",
     "mergeSidecarHint": "Por defecto solo se exporta la primera pista visible. Activa esta opción para guardar todas las pistas visibles en un archivo de subtítulos.",
