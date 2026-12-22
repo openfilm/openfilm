@@ -2,7 +2,7 @@
 /**
  * The film library's actions (its plugin.json `actions`, src/actions.mjs in openfilm): `look` and `render`, which an
  * agent, a person or a script runs as `openfilm film look` and `openfilm film render`. Each runs the film's own
- * look or render as its command does (`openfilm/plugin-command` runFilmCommand): the project shown in Studio first,
+ * look or render as its command does (`openfilm/plugin-command` runFilmCommand): a new terminal project shown in Studio first,
  * ffmpeg needed, the browser fetched once.
  */
 import { runFilmCommand } from './lib/film-command.mjs';

@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The film's look and render as commands run them (the film library's actions, actions.mjs): in the project around (or around what is looked at); a project Studio never showed is
- * shown first, so the person watches from the start; what the person changed in Studio meanwhile is said once last;
+ * Film look and render commands work in the current project or the one containing the target.
+ * In a terminal, a new project opens in Studio first. The command reports the person's edits once at the end.
  * ffmpeg is needed; the browser films are drawn in is fetched on the first run on a machine; a render runs below the
  * person's own apps. The answer is `{ ok, lines, usage? }`, as an action's is.
  */
@@ -39,10 +39,11 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
   const { lookProject } = await import('./plugin-look.mjs');
   const project = lookProject(args, cwd);
   if (!project) return { ok: false, usage: true, lines: [`${run} film ${cmd}: ${resolve(cwd)} is not in a project; \`${run} open\` makes one and shows it in Studio`] };
-  /* a project Studio has never shown (copied, cloned, forked): shown now, so the person watches from the start. A
-     timeline of one (an agent's, `timelines/<name>/`) is shown with the project it is part of, its tab there */
+  /* A desktop conversation already has its project open. Its agent may preview or render temporary films.
+     Opening them here would switch the user's view and leave a missing project after cleanup. A terminal
+     still shows a new film with the project it is part of, including timelines/<name>/. */
   const whole = outerProject(project);
-  if (!existsSync(join(whole, '.openfilm', 'opened'))) {
+  if (!process.env.OPENFILM_AGENT?.startsWith('app:') && !existsSync(join(whole, '.openfilm', 'opened'))) {
     try {
       const { openInStudio } = await import('openfilm/plugin-command');
       const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
