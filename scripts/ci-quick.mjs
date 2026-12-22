@@ -41,7 +41,7 @@ const groups = {
 };
 
 // Other providers use real FFmpeg fixtures in their full suites.
-const providers = ['azure', 'brave', 'cartesia', 'elevenlabs', 'fal', 'fishaudio', 'groq', 'inworld',
+const providers = ['azure', 'brave', 'cartesia', 'elevenlabs', 'fal', 'firecrawl', 'fishaudio', 'groq', 'inworld',
   'keenable', 'openai', 'pexels', 'pixabay', 'tavily', 'volcengine'];
 for (const id of providers) groups[`plugins/${id}/`] = [`plugins/${id}/*.test.mjs`];
 

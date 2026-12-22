@@ -19,6 +19,7 @@ const BRAND: Record<string, { bg: string; fg: string }> = {
   brave: { bg: '#fb542b', fg: '#ffffff' },
   cartesia: { bg: '#111111', fg: '#ffffff' },
   fishaudio: { bg: '#ffffff', fg: '#9b90e8' },
+  firecrawl: { bg: '#ffffff', fg: '#ff4d00' },
   fal: { bg: '#111111', fg: '#ffffff' },
   groq: { bg: '#f55036', fg: '#ffffff' },
   inworld: { bg: '#111111', fg: '#ffffff' },
