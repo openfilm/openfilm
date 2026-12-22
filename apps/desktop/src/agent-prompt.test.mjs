@@ -13,6 +13,7 @@ test("the app's own agent's prompt is OpenFilm's system prompt for an agent in t
   assert.equal(count(prompt, 'numbered links after their message'), 1, 'how Studio is pointed at, once: the system prompt says it');
   assert.equal(count(prompt, 'Reply in the language'), 1);
   assert.match(prompt, /Studio is open beside this chat/);
+  assert.match(prompt, /diagnostic copies.*OPENFILM_SCRATCH.*Never put them beside the project or open them in Studio/);
   assert.match(prompt, /Read those a task needs, whole, before you start: `openfilm skill <name>…` prints them, several at once\./);
   for (const word of ['npx', 'openfilm open']) assert.ok(!prompt.includes(word), `nothing a desktop agent never runs: ${word}`);
 });

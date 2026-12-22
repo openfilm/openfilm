@@ -352,7 +352,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `openfilm` commands it runs say so, and Studio tells it
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
-        env: { ...env, OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
+        env: {
+          ...env,
+          OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}`,
+          /* A diagnostic film beside the project is a new project to the library scanner. Give each
+             session its own path in the preview cache, protected from cleanup while the agent works. */
+          OPENFILM_SCRATCH: resolve(cwd, '.openfilm', 'cache', 'look', 'checks', key),
+        },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender, typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key),
         harness: await harnessFor(agent),

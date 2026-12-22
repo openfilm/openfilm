@@ -2978,6 +2978,7 @@ function fullProject() {
   put('.openfilm/chat/agent/s.jsonl');
   put('.openfilm/logs/t1.jsonl');
   put('.openfilm/cache/posters/x.jpg');
+  put('.openfilm/cache/look/checks/session/openfilm_diag_nocap/film.html');
   put('.git/HEAD');
   put('node_modules/x/index.js');
   put('.DS_Store');
