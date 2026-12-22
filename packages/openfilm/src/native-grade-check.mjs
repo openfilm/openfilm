@@ -2,6 +2,7 @@
 // Only a verified constant frame grid can be sent through an elementary
 // stream. The original timestamps are no longer available to that decoder.
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { createHash } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
@@ -194,7 +195,7 @@ async function probe(file, output, signal, deliveryGop) {
     'color_transfer,color_primaries,field_order,avg_frame_rate,r_frame_rate,time_base,duration_ts,nb_frames,start_pts,' +
     'view_ids_available,view_pos_available:stream_tags=rotate,alpha_mode:stream_side_data=side_data_type,displaymatrix,rotation:' +
     'format=format_name,start_time:packet=pts,dts,duration,size,pos,flags';
-  const { format, streams, packets } = JSON.parse(await run('ffprobe', ['-select_streams', 'v',
+  const { format, streams, packets } = parseFfprobeJson(await run('ffprobe', ['-select_streams', 'v',
     '-read_intervals', '%+#' + (MAX_FRAMES + 1), '-show_entries', fields, '-of', 'json=compact=1', '-i', resolve(file)], signal));
   const s = streams?.[0];
   check(format?.format_name?.split(',').includes('mov') && Number(format.start_time) === 0 && streams?.length === 1

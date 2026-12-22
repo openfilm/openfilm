@@ -51,6 +51,7 @@
     "./kernel/webvtt": "./src/webvtt.mjs",
     "./kernel/color/page-grade": "./src/color/page-grade.mjs",
     "./kernel/encoders": "./src/encoders.mjs",
+    "./kernel/ffprobe-json": "./src/ffprobe-json.mjs",
     "./kernel/video-index": "./src/video-index.mjs",
     "./kernel/folder-server": "./src/folder-server.mjs",
     "./kernel/listen-local": "./src/listen-local.mjs",

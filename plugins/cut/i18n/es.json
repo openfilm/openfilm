@@ -758,6 +758,8 @@
       "location": "El clip «{clip}» no puede acceder a «{source}» en su ubicación actual. Vuelve a conectar la unidad o a vincular el archivo en el proyecto y exporta de nuevo.",
       "missing": "No se encuentra «{source}», el archivo del clip «{clip}». Restáuralo o vuelve a vincularlo y exporta de nuevo.",
       "unreadable": "El clip «{clip}» no pudo leer «{source}». Comprueba el archivo, los permisos de lectura y el formato, y exporta de nuevo.",
+      "probeStart": "El clip «{clip}» no pudo iniciar la sonda multimedia para leer «{source}» ({probeDetail}). Comprueba si un software de seguridad lo bloqueó y exporta de nuevo.",
+      "probeParse": "El clip «{clip}» no pudo analizar la información multimedia de «{source}» (final de la salida: {probeDetail}). Vuelve a exportar; si sigue fallando, revisa la interferencia de software de seguridad o envía un archivo de diagnóstico.",
       "noAudio": "El clip de audio «{clip}» usa «{source}», que no contiene una pista de audio legible. Selecciona un archivo que tenga audio."
     },
     "pageFrameFailure": "El clip de página «{clip}» ({source}) no pudo dibujar el fotograma en el segundo {time} de la línea de tiempo. Revisa la función frame() de la página y sus recursos y vuelve a exportar.",

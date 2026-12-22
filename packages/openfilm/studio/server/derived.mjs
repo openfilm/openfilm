@@ -8,6 +8,7 @@
  * each file (soundOf) is made a few at a time of its own, so a long recording's does not hold up the thumbnails.
  */
 import { execFile, spawn } from 'node:child_process';
+import { parseFfprobeJson } from '../../src/ffprobe-json.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -166,7 +167,7 @@ export async function probe(root, rel) {
         return Buffer.from(JSON.stringify({ width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20), codec: 'heic', audio: false }));
       } finally { await picture.close(); }
     }
-    const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs])).toString());
+    const out = parseFfprobeJson((await tool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs])).toString());
     const video = out.streams?.find((/** @type {{ codec_type: string, disposition?: { attached_pic?: number } }} */ s) =>
       s.codec_type === 'video' && !s.disposition?.attached_pic);
     const held = out.streams?.filter((/** @type {{ codec_type: string }} */ s) => s.codec_type === 'audio') ?? [];
@@ -186,7 +187,7 @@ export async function probe(root, rel) {
         const [rn, rd] = String(rawRate).split('/').map(Number);
         const sample = await tool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#32',
           '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'json', abs]).catch(() => null);
-        const ticks = sample ? JSON.parse(sample.toString()).frames?.map((/** @type {{best_effort_timestamp_time?: string}} */ frame) => Number(frame.best_effort_timestamp_time)) : null;
+        const ticks = sample ? parseFfprobeJson(sample.toString()).frames?.map((/** @type {{best_effort_timestamp_time?: string}} */ frame) => Number(frame.best_effort_timestamp_time)) : null;
         // Stopping on a packet count can flush a reordered future frame across unread B-pictures.
         // Check consecutive instants well inside the bounded sample, before that flush.
         if (rd > 0 && ticks?.length >= 12 && ticks.slice(1, 9).every((/** @type {number} */ t, /** @type {number} */ i) =>
@@ -836,7 +837,7 @@ export async function playsAsIs(root, rel) {
   let known = decodedSounds.get(`${abs}\0${key}`);
   if (!known) {
     known = cached(root, 'probe', `${key}.sound-codec.json`, async () => {
-      const out = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'json', abs])).toString());
+      const out = parseFfprobeJson((await tool('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'json', abs])).toString());
       return Buffer.from(JSON.stringify({ codec: String(out.streams?.[0]?.codec_name ?? '') }));
     }).then((bytes) => {
       const { codec } = JSON.parse(bytes.toString());
@@ -906,7 +907,7 @@ export async function soundOf(root, rel, stream = 1, reverse, { copy = false } =
       const facts = await probe(root, rel);
       if (!facts.audio || index >= (facts.sounds ?? 1)) return null;
       if (reverse && reverse[1] > (facts.duration ?? 0) + 0.002) throw new MediaError('the reversed sound ends past the source', 400);
-      const info = JSON.parse((await tool('ffprobe', ['-v', 'error', '-select_streams', `a:${index}`, '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs])).toString());
+      const info = parseFfprobeJson((await tool('ffprobe', ['-v', 'error', '-select_streams', `a:${index}`, '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs])).toString());
       const stream = info.streams?.[0] ?? {};
       const channels = Number(stream.channels) || 2;
       /* AAC is what a browser decodes everywhere: kept as it is when it is that already (no loss, no time) */

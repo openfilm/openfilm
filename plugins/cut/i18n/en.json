@@ -759,6 +759,8 @@
       "location": "Clip “{clip}” cannot access “{source}” at its current location. Reconnect the drive or relink the media in the project, then export again.",
       "missing": "The file “{source}” for clip “{clip}” is missing. Restore or relink it, then export again.",
       "unreadable": "Clip “{clip}” could not read “{source}”. Check the file, its read permissions and its format, then export again.",
+      "probeStart": "Clip “{clip}” could not start the media probe to read “{source}” ({probeDetail}). Check whether security software blocked it, then export again.",
+      "probeParse": "Clip “{clip}” failed to parse the media information of “{source}” (output tail: {probeDetail}). Export again; if it keeps failing, check for security software interference or send a diagnostics file.",
       "noAudio": "Audio clip “{clip}” uses “{source}”, which has no readable audio stream. Choose a source with an audio stream."
     },
     "pageFrameFailure": "Page clip “{clip}” ({source}) could not draw the frame at {time} s on the timeline. Check the page’s frame() function and its resources, then export again.",

@@ -2,6 +2,7 @@
 // Calibrate both hardware encodes against the original SDR pipe. Multi-part
 // jobs must also match the browser encoder's avcC and decode clock on every cut.
 import { execFile, spawn } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -125,7 +126,7 @@ async function probeTrack(path, plan, delivery, options) {
   const raw = await readOutput('ffprobe', ['-v', 'error', '-show_streams', '-show_packets', '-show_data_hash', 'sha256',
     '-show_entries', 'stream=codec_name,codec_tag_string,profile,pix_fmt,width,height,color_range,color_space,color_transfer,color_primaries,sample_aspect_ratio,start_pts,nb_frames,avg_frame_rate,time_base,duration_ts,extradata_hash,has_b_frames:packet=pts,dts,duration,flags',
     '-of', 'json', path], options);
-  const metadata = JSON.parse(raw.toString());
+  const metadata = parseFfprobeJson(raw.toString());
   if (!validMetalMovie(metadata, plan, delivery)) throw new Error('incompatible VideoToolbox track');
   const s = metadata.streams[0];
   const header = /^SHA256:[0-9a-f]{64}$/i.test(s.extradata_hash) && Number.isInteger(s.has_b_frames)

@@ -37,6 +37,7 @@
  *     is footage to cut and grade in the editor (2026-11-30: a person found the video re-encoded in Premiere, with nothing to cut it from).
  */
 import { spawn } from 'node:child_process';
+import { parseFfprobeJson, FfprobeParseError, ffprobeOutputTail } from 'openfilm/kernel/ffprobe-json';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MEDIA_END_TOLERANCE, clipKind, declarations, levelAt, pictureRect, soundRole } from '../lib/film-doc.mjs';
@@ -50,7 +51,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {import('../lib/film-doc.mjs').FilmBox} FilmBox
  * @typedef {{ w?: number, h?: number, duration?: number, fps?: number, hasVideo?: boolean, hasAudio?: boolean,
  *   channels?: number, sampleRate?: number, audioCodec?: string, timedSourceTicks?: number, alpha?: boolean, timecode?: NleTimecode, sounds?: number,
- *   mp4Copy?: 'h264' | 'hevc' }} SourceFacts
+ *   mp4Copy?: 'h264' | 'hevc', probeError?: { kind: 'spawn' | 'exit' | 'parse', detail?: string, stderr?: string, stdoutTail?: string } }} SourceFacts
  *   `mp4Copy`: its picture (H.264 or HEVC, said here) and every sound (AAC or MP3 at 16 kHz or above) go into an MP4 as they are, without encoding
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
@@ -1305,23 +1306,27 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
     const proc = spawn('ffprobe', ['-v', 'error', '-show_entries',
       'format=duration,format_name:format_tags=timecode:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,pix_fmt,sample_aspect_ratio:stream_disposition=attached_pic:stream_tags=alpha_mode,timecode'
         + (draftDisplaySize ? ':format_tags=major_brand:stream=duration,start_time,time_base,color_transfer,color_space,color_primaries,color_range,field_order:stream_side_data=side_data_type,displaymatrix' : ''),
-      '-of', 'json', path], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      '-of', 'json', path], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     // A slow source may not return even the first byte. Wait for close after killing
     // this read-only child so the queue cannot mark the batch cancelled while it still runs.
     const stop = () => { proc.kill('SIGKILL'); };
     signal?.addEventListener('abort', stop, { once: true });
-    let out = '';
+    let out = '', err = '';
     proc.stdout.on('data', (c) => { out += c; });
-    proc.on('error', () => done({}));
+    proc.stderr.on('data', (c) => { err = (err + c).slice(-4000); });
+    /** @param {'spawn' | 'exit' | 'parse'} kind @param {string} detail */
+    const fail = (kind, detail) => done({ probeError: { kind, detail: ffprobeOutputTail(detail, 200), stderr: ffprobeOutputTail(err, 1000), stdoutTail: ffprobeOutputTail(out, 1000) } });
+    proc.on('error', (e) => { signal?.removeEventListener('abort', stop); if (signal?.aborted) done({}); else fail('spawn', String(e?.message ?? e)); });
     proc.on('close', (code) => {
       signal?.removeEventListener('abort', stop);
       if (signal?.aborted) { done({}); return; }
       /* ffprobe may print an empty JSON object even when opening the input failed. A failed probe
          cannot tell us whether this clip has an audio stream. */
-      if (code !== 0) { done({}); return; }
+      if (code !== 0) { fail('exit', `ffprobe exited with code ${code}`); return; }
+      /** @type {{ format?: { duration?: string, format_name?: string, tags?: Record<string, string> }, streams?: { codec_type?: string, codec_name?: string, width?: number, height?: number, avg_frame_rate?: string, r_frame_rate?: string, start_time?: string, duration?: string, time_base?: string, color_transfer?: string, color_space?: string, color_primaries?: string, color_range?: string, field_order?: string, channels?: number, sample_rate?: string, pix_fmt?: string, sample_aspect_ratio?: string, disposition?: { attached_pic?: number }, side_data_list?: { side_data_type?: string, displaymatrix?: string }[], tags?: Record<string, string> }[] }} */
+      let json;
+      try { json = parseFfprobeJson(out); } catch (e) { fail('parse', e instanceof FfprobeParseError ? e.tail : 'unparseable output'); return; }
       try {
-        /** @type {{ format?: { duration?: string, format_name?: string, tags?: Record<string, string> }, streams?: { codec_type?: string, codec_name?: string, width?: number, height?: number, avg_frame_rate?: string, r_frame_rate?: string, start_time?: string, duration?: string, time_base?: string, color_transfer?: string, color_space?: string, color_primaries?: string, color_range?: string, field_order?: string, channels?: number, sample_rate?: string, pix_fmt?: string, sample_aspect_ratio?: string, disposition?: { attached_pic?: number }, side_data_list?: { side_data_type?: string, displaymatrix?: string }[], tags?: Record<string, string> }[] }} */
-        const json = JSON.parse(out);
         const streams = json.streams ?? [];
         /* a cover picture kept in a song is no picture (host.mjs mediaFacts) */
         const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);

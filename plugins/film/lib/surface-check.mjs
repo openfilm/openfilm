@@ -1,5 +1,6 @@
 // @ts-check
 import { execFile } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 
 // Keep both tools bounded. Their command lines and stderr can include a
 // private output path, so only report the failed step to the fallback.
@@ -44,7 +45,7 @@ export async function checkedCompositeHash(file, options) {
 export async function checkHlgDelivery(file, {size:{w,h}, rate:{num,den}, count, signal}) {
   const fields = 'stream=codec_name,codec_tag_string,profile,pix_fmt,width,height,color_range,color_space,' +
     'color_primaries,color_transfer,nb_frames,time_base,duration_ts';
-  const {streams} = JSON.parse(await run('ffprobe',['-select_streams','v','-show_entries',fields,'-of','json','-i',file],signal));
+  const {streams} = parseFfprobeJson(await run('ffprobe',['-select_streams','v','-show_entries',fields,'-of','json','-i',file],signal));
   const s = streams?.[0];
   if (streams?.length !== 1 || s.codec_name !== 'hevc' || s.codec_tag_string !== 'hvc1' ||
       s.profile !== 'Main 10' || s.pix_fmt !== 'yuv420p10le' || s.width !== w || s.height !== h ||
@@ -66,7 +67,7 @@ async function checkPackets(file, { size: { w, h }, rate: { num, den }, count, s
   }
   const fields = 'stream=codec_name,profile,width,height,pix_fmt,has_b_frames,color_range,color_space,color_transfer,color_primaries,' +
     'time_base,nb_frames,duration_ts,extradata_hash:packet=pts,dts,duration,size,flags';
-  const { streams, packets } = JSON.parse(await run('ffprobe', ['-show_entries', fields,
+  const { streams, packets } = parseFfprobeJson(await run('ffprobe', ['-show_entries', fields,
     '-show_data_hash', 'sha256', '-of', 'json=compact=1', '-i', file], signal));
   const s = streams?.[0];
   if (streams?.length !== 1 || s.codec_name !== (hlg?'hevc':'h264') || s.profile !== (hlg?'Main 10':'High') || s.pix_fmt !== (hlg?'yuv420p10le':'yuv420p') ||

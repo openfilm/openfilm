@@ -79,6 +79,7 @@
  * order, with the picture, sound and subtitles on the joined clock. Choose either `range` or `ranges`.
  */
 import { execFile, spawn } from 'node:child_process';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { createInflate } from 'node:zlib';
@@ -198,7 +199,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -244,6 +245,7 @@ export function exportLog(job, phases, file = join(dirname(problemsFile()), 'exp
       phases: phases.map((p, i) => ({ phase: p.phase, seconds: Math.round(((phases[i + 1]?.at ?? end) - p.at) / 100) / 10 })),
       frames: job.framesTotal, encoder: job.encoder, bytes: job.bytes, ...(job.status === 'done' && job.hevcMasterDepth !== undefined ? { hevcMasterDepth: job.hevcMasterDepth } : {}), ...(job.renderWorkers != null ? { browsers: job.renderWorkers, postWorkers: job.postWorkers } : {}),
       ...(job.software ? { software: true } : {}), ...(job.error ? { error: redact(job.error).slice(0, 500) } : {}),
+      ...(job.probeFailure ? { probeFailure: { ...job.probeFailure, stderr: redact(job.probeFailure.stderr || ''), stdoutTail: redact(job.probeFailure.stdoutTail || '') } } : {}),
       ...(job.mediaStats?.length ? { pages: job.mediaStats } : {}),
       ...(interrupted ? { routes: interrupted } : {}),
       ...(drawn?.copies ? { mediaCopies: {
@@ -268,7 +270,7 @@ export function exportLog(job, phases, file = join(dirname(problemsFile()), 'exp
 }
 
 /** @typedef {{ clip: string, source: string, requested: number, available: number }} MissingAudioTrack */
-/** @typedef {{ clip: string, source: string, reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' }} UnavailableMedia */
+/** @typedef {{ clip: string, source: string, reason: 'location' | 'missing' | 'unreadable' | 'noAudio' | 'trimPastEnd' | 'probeStart' | 'probeParse', probeDetail?: string }} UnavailableMedia */
 
 export class ExportError extends Error {
   /** @param {string} message @param {number} status @param {string} [code] */
@@ -322,17 +324,21 @@ class ClipPageReadyError extends ExportError {
 }
 
 class UnavailableMediaError extends ExportError {
-  /** @param {UnavailableMedia} detail @param {string} [message] */
-  constructor(detail, message) {
+  /** @param {UnavailableMedia} detail @param {string} [message] @param {{ kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }} [probeFailure] */
+  constructor(detail, message, probeFailure) {
     const description = {
       location: 'the project cannot access the media at this location. Reconnect the drive or relink the media in the project.',
       missing: 'the file is missing. Restore it or relink the media in the project.',
       unreadable: 'the media could not be read. Check the file, its permissions and its format.',
       noAudio: 'an audio clip requires a source with a readable audio stream.',
       trimPastEnd: 'the trim extends past the end of the source. Adjust the trim or restore the original file.',
+      probeStart: `the media probe program (ffprobe) could not be started${detail.probeDetail ? ` (${detail.probeDetail})` : ''}.`,
+      probeParse: `the media information from ffprobe could not be parsed as JSON (output tail: ${detail.probeDetail || 'empty output'}). Check for security software interference.`,
     };
-    super(message ?? `Cannot export clip "${detail.clip}" (${detail.source}): ${description[detail.reason]}`, 422, 'nle-media-unavailable');
+    super(message ?? `Cannot export clip "${detail.clip}" (${detail.source}): ${description[detail.reason]}`, 422,
+      detail.reason === 'probeStart' ? 'nle-media-probe-spawn' : detail.reason === 'probeParse' ? 'nle-media-probe-parse' : 'nle-media-unavailable');
     this.detail = detail;
+    if (probeFailure) this.probeFailure = probeFailure;
   }
 }
 
@@ -1604,7 +1610,7 @@ export async function hevcMasterDepth(file, signal) {
   try {
     const { stdout } = await execFileP('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
       'stream=codec_name,pix_fmt', '-of', 'json', file], { signal, timeout: 5000, killSignal: 'SIGKILL', windowsHide: true });
-    const stream = JSON.parse(stdout).streams?.[0];
+    const stream = parseFfprobeJson(stdout).streams?.[0];
     if (stream?.codec_name !== 'hevc') return null;
     const format = /^yuvj?(?:420|422|444)p(?:(9|10|12|14|16)(?:le|be))?$/.exec(stream.pix_fmt);
     return format ? Number(format[1] ?? 8) : null;
@@ -1660,7 +1666,7 @@ async function stemSources(clips, signal) {
         const info = await execFileP('ffprobe', ['-v', 'error', '-select_streams', `a:${track}`, ...extra, '-show_entries',
           'stream=codec_name,sample_fmt,sample_rate,channels,time_base,start_time,duration_ts:format=start_time' + (dense ? ':frame=pts' : ''), '-of', 'json', first.file],
           { windowsHide: true, signal, timeout: 15_000 });
-        const facts = JSON.parse(info.stdout), a = facts.streams?.[0];
+        const facts = parseFfprobeJson(info.stdout), a = facts.streams?.[0];
         if (a?.codec_name !== 'aac' || a.sample_fmt !== 'fltp' || ![1, 2].includes(a.channels)
           || Number(a.sample_rate) !== 48000 || Number(a.start_time) !== 0 || Number(facts.format?.start_time) !== 0) continue;
         if (dense) {
@@ -2808,11 +2814,16 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     let stage = null;
     /** A probe could not identify this source. Preserve its project path and the authored clip through the tray.
      * @param {string} path @param {string} clip @param {string} source
+     * @param {import('./nle.mjs').SourceFacts | null} [probed]
      */
-    const unreadableSource = (path, clip, source) => {
+    const unreadableSource = (path, clip, source, probed) => {
       let missing = false;
       try { missing = !statSync(path, { throwIfNoEntry: false }); } catch { /* a denied file is unreadable */ }
-      return new UnavailableMediaError({ clip, source, reason: missing ? 'missing' : 'unreadable' });
+      const probe = missing ? undefined : probed?.probeError;
+      if (probe?.kind === 'parse' || probe?.kind === 'spawn') {
+        return new UnavailableMediaError({ clip, source, reason: probe.kind === 'parse' ? 'probeParse' : 'probeStart', probeDetail: probe.detail || '' }, undefined, probe);
+      }
+      return new UnavailableMediaError({ clip, source, reason: missing ? 'missing' : 'unreadable' }, undefined, probe);
     };
     /** @type {string[]} each timeline's scratch folder */
     const scratches = [];
@@ -2855,7 +2866,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         probeSignal?.throwIfAborted();
         for (const [index, { row, path }] of batch.entries()) {
           const source = sources[index];
-          if (source.hasAudio === undefined) throw unreadableSource(path, row.id, row.src);
+          if (source.hasAudio === undefined) throw unreadableSource(path, row.id, row.src, source);
           if (kindOf(row) === 'sound' && !source.hasAudio) throw new UnavailableMediaError({ clip: row.id, source: row.src, reason: 'noAudio' });
           /* another of its file's sounds than the first (film.html's #track=): one the file holds */
           const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
@@ -3128,9 +3139,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             const probed = kind === 'page' ? null : await factsOf(path);
             if (process.platform === 'darwin' && kind === 'still' && /\.(?:png|jpe?g)$/i.test(path)) {
               // A failed image falls back to the stage size in the timeline.
-              if (c.brokenImage && !(probed?.w && probed.h)) throw unreadableSource(path, row.id, row.src);
+              if (c.brokenImage && !(probed?.w && probed.h)) throw unreadableSource(path, row.id, row.src, probed);
               if (!checkedStills.has(path)) {
-                if (await truncatedStill(path, signal)) throw unreadableSource(path, row.id, row.src);
+                if (await truncatedStill(path, signal)) throw unreadableSource(path, row.id, row.src, probed);
                 checkedStills.add(path);
               }
             }
@@ -3185,7 +3196,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               if (!source) throw new ExportError(`Cannot export audio clip "${sound.clip}": ${sound.src} is not a project path.`);
               const src = relative(root, join(probe.root, servedPath)).split(sep).join('/');
               const f = await factsOf(source);
-              if (f.hasAudio === undefined) throw unreadableSource(source, sound.clip, src);
+              if (f.hasAudio === undefined) throw unreadableSource(source, sound.clip, src, f);
               const stream = sound.stream ?? 1;
               const held = f.sounds ?? (f.hasAudio ? 1 : 0);
               if (stream > 1 && stream > held) throw new MissingAudioTrackError({ clip: sound.clip, source: src, requested: stream, available: held });
@@ -4279,11 +4290,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const error = full ? 'the disk is full: free up some space, then export again'
         : lowMemory ? 'this computer is out of memory: close some apps, or lower the resolution, then export again'
         : graphicsStuck ? 'the graphics stopped answering as the export got ready: update the graphics driver, then export again' : said;
+      const probeFailure = e instanceof UnavailableMediaError ? e.probeFailure : undefined;
       update(job, abort.signal.aborted ? { ...ended, status: 'cancelled' } : { ...ended, status: 'failed', error,
         ...(e instanceof OutputFolderError ? { destinationAccess: e.reason } : {}),
         ...(full ? { diskFull: true } : {}), ...(lowMemory ? { lowMemory } : {}), ...(graphicsStuck ? { graphicsStuck } : {}),
         ...(e instanceof MissingAudioTrackError ? { missingAudioTrack: e.detail } : {}),
         ...(unavailable ? { unavailableMedia: unavailable } : {}),
+        ...(probeFailure ? { probeFailure } : {}),
         ...(e instanceof CaptionSourceError ? { captionSourceFailure: e.detail } : {}),
         ...(e instanceof MissingProjectFilesError ? { missingProjectFiles: e.files } : {}),
         ...(e instanceof TimelineContentError ? { timelineFailure: e.reason } : {}),
@@ -4292,6 +4305,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         ...(job.ask.kind === 'video' && !job.ask.clip && e instanceof PageFrameError && e.pageFrameFailure
           ? { pageFrameFailure: e.pageFrameFailure } : {}) });
       if (!abort.signal.aborted) recordProblem({ area: 'export', step: job.ask.kind, what: said, project: root,
+        stderr: probeFailure?.stderr, stdoutTail: probeFailure?.stdoutTail,
         code: full ? 'ENOSPC' : /** @type {{ code?: string }} */ (e)?.code ?? `export-${failedPhase}` });
     } finally {
       video?.worker?.discard();

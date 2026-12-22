@@ -759,6 +759,8 @@
       "location": "片段「{clip}」无法从当前位置读取素材「{source}」。请重新连接存储盘，或在工程中重新链接素材后再导出。",
       "missing": "片段「{clip}」的素材「{source}」已找不到。请恢复文件或在工程中重新链接后再导出。",
       "unreadable": "片段「{clip}」的素材「{source}」无法读取。请检查文件、读取权限及媒体格式后再导出。",
+      "probeStart": "片段「{clip}」的素材「{source}」无法启动媒体探测程序（{probeDetail}）。请检查是否有安全软件拦截后再导出。",
+      "probeParse": "片段「{clip}」的素材「{source}」媒体信息解析失败（输出末尾：{probeDetail}）。请再导出一次；若持续失败请检查是否有安全软件干扰，或导出诊断包反馈。",
       "noAudio": "片段「{clip}」指定为音频，但素材「{source}」没有可读取的音轨。请选择带音轨的素材。"
     },
     "pageFrameFailure": "时间线 {time} 秒处的网页片段「{clip}」（{source}）未能生成画面。请检查该页面的 frame() 脚本和引用资源，然后重新导出。",

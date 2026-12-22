@@ -1,5 +1,6 @@
 // @ts-check
 import { basename } from 'node:path';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -38,7 +39,7 @@ export async function matchesKdenliveSource(shot, path, signal) {
     const fields = 'stream=codec_type,codec_name,field_order,width,height,sample_aspect_ratio,color_primaries,color_transfer,color_space,color_range,start_pts,time_base,nb_frames:stream_tags=rotate:stream_side_data=side_data_type:packet=pts,duration';
     const { stdout } = await promisify(execFile)('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', fields,
       '-of', 'json', path], { signal, timeout: 1500, maxBuffer: 512 * 1024 });
-    const { streams, packets } = JSON.parse(stdout);
+    const { streams, packets } = parseFfprobeJson(stdout);
     if (streams?.length !== 1 || packets?.length !== shot.frames) return false;
     const [v] = streams;
     if (v.codec_name !== 'prores' || v.field_order !== 'progressive' || v.width !== shot.width || v.height !== shot.height

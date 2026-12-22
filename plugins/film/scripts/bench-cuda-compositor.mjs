@@ -1,6 +1,7 @@
 // Run on a disposable local project. Compare the real render pipeline,
 // including audio/mux. A fallback is a failed benchmark, never a fast run.
 import assert from 'node:assert/strict';
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ const tool = (command, args) => execFileSync(command, args, {
   encoding: 'utf8', windowsHide: true, maxBuffer: 32*1024**2,
 });
 function inspect(file) {
-  const {streams} = JSON.parse(tool('ffprobe',['-v','error','-show_entries',
+  const {streams} = parseFfprobeJson(tool('ffprobe',['-v','error','-show_entries',
     'stream=codec_type,codec_name,width,height,nb_frames,duration,avg_frame_rate,has_b_frames,pix_fmt,color_range,color_space,color_primaries,color_transfer',
     '-of','json',file]));
   const audio = streams.some(s=>s.codec_type === 'audio')

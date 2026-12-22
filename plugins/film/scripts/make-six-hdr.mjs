@@ -1,6 +1,7 @@
 // Build a disposable, deterministic timeline from original, local camera
 // files. The only generated image is the transparent title/label overlay.
 import { execFileSync } from "node:child_process";
+import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { createHash } from "node:crypto";
 import {
   constants,
@@ -19,7 +20,7 @@ const duration = 4.6;
 function probe(file) {
   const entries =
     "stream=width,height,codec_name,codec_tag_string,pix_fmt,profile,color_range,color_space,color_transfer,color_primaries,start_pts,duration,avg_frame_rate:stream_side_data=rotation:packet=pts_time";
-  const { streams, packets } = JSON.parse(
+  const { streams, packets } = parseFfprobeJson(
     execFileSync(
       "ffprobe",
       [
