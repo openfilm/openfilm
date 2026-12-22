@@ -390,11 +390,29 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const record = useCallback((label: string, outside: OutsideStep) => {
     setSteps((s) => pushStep(s, { undo: [], redo: [], label, at: Date.now(), outside }));
   }, [setSteps]);
+  /** Reserve the undo step at the gesture, before the file has finished saving. A quick undo
+   * waits behind the save and must never write an inverse for a rejected edit. */
+  const commitOutside = useCallback((label: string, outside: OutsideStep): Promise<string | null> => {
+    const saved = queue.current.then(outside.redo).catch((e: unknown) => e instanceof Error ? e.message : String(e));
+    const step: Step = {
+      undo: [], redo: [], label, at: Date.now(),
+      outside: { redo: outside.redo, undo: async () => (await saved) ?? outside.undo() },
+    };
+    const previous = stepsRef.current;
+    const added = pushStep(previous, step);
+    setSteps(() => added);
+    queue.current = saved.then((why) => {
+      if (!why) return;
+      setError(why);
+      setSteps(s => s === added ? previous : dropStep(s, step));
+    });
+    return saved;
+  }, [setSteps]);
   /** The film was replaced as a whole (an earlier version put back): the edits made before are not undone into it. */
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, undo, redo, rollbackTo, forget, steps,
+    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, commitOutside, undo, redo, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }

@@ -2556,7 +2556,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       ? [{ id: 'preset', label: t('plugin.cut.saved.preset'), icon: <Sparkles size={14} />, onSelect: () => { void savePreset(blocks, clicked); } }]
       : []);
   /* caption tracks' edits are steps of the editor's history; a file written, the picture reads it again */
-  React.useEffect(() => { if (inFront) configureCaptionTracks({ record: film.record, written: () => preview.current?.captions?.() }); }, [film.record, inFront]);
+  React.useEffect(() => {
+    if (!inFront) return;
+    return configureCaptionTracks(projectId, { commit: film.commitOutside, written: () => preview.current?.captions?.() });
+  }, [projectId, film.commitOutside, inFront]);
   /**
    * What is said in the film made a caption track (plugins/film/server/caption-tracks.mjs), on top: one undo step. False when
    * it was not (said why).

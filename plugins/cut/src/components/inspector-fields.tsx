@@ -560,7 +560,7 @@ export function MetricField({
  * double-click puts it back to neutral. The number beside it takes everything a number field takes.
  */
 export function SliderField({
-  label, value, min, max, neutral = min, step = 1, unit, fieldMin, fieldMax, fieldWidth = 56, onPreview, onCommit, onRevert, disabled, placeholder,
+  label, value, min, max, neutral = min, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth = 56, onPreview, onCommit, onRevert, disabled, placeholder,
 }: {
   label: string;
   value: number | undefined | Mixed;
@@ -569,6 +569,8 @@ export function SliderField({
   max: number;
   /** As is: where a double-click puts it, and where its fill starts. */
   neutral?: number;
+  /** Give either side of neutral half the track, even for asymmetric ranges like audio gain. */
+  centerNeutral?: boolean;
   step?: number;
   unit?: string;
   fieldMin?: number;
@@ -593,7 +595,15 @@ export function SliderField({
     setSlide(null);
   };
   React.useEffect(() => () => { if (keyTimer.current) clearTimeout(keyTimer.current); }, []);
-  const pct = (n: number) => ((n - min) / (max - min || 1)) * 100;
+  const balanced = centerNeutral && neutral > min && neutral < max;
+  const side = (positive: boolean) => positive ? max - neutral : neutral - min;
+  const position = (n: number) => (n - neutral) / side(n >= neutral);
+  const pct = (n: number) => balanced ? 50 + 50 * position(n) : ((n - min) / (max - min || 1)) * 100;
+  const preview = (value: number) => {
+    const n = balanced ? Math.max(min, Math.min(max, round3(Math.round(value / step) * step))) : value;
+    setSlide(n);
+    onPreview?.(n, () => n);
+  };
   const from = Math.min(pct(neutral), pct(shown));
   const to = Math.max(pct(neutral), pct(shown));
   const centred = neutral > min && neutral < max;
@@ -609,16 +619,25 @@ export function SliderField({
         </div>
         <input
           type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={shown}
+          min={balanced ? -1 : min}
+          max={balanced ? 1 : max}
+          step={balanced ? 'any' : step}
+          value={balanced ? position(shown) : shown}
+          {...(balanced ? { 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': shown, 'aria-valuetext': [shown, unit].join(' ').trim() } : {})}
           disabled={disabled}
           aria-label={label}
           onChange={(e) => {
             const n = Number(e.target.value);
-            setSlide(n);
-            onPreview?.(n, () => n);
+            preview(balanced ? neutral + n * side(n >= 0) : n);
+          }}
+          onKeyDown={(e) => {
+            if (!balanced) return;
+            const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1
+              : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1
+                : e.key === 'PageUp' ? 10 : e.key === 'PageDown' ? -10 : 0;
+            if (!delta) return;
+            e.preventDefault();
+            preview(shown + step * delta);
           }}
           onPointerUp={() => settle(slide)}
           onKeyUp={() => {

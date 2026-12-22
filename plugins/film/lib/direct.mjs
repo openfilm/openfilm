@@ -30,7 +30,7 @@ import { fileOf, kill } from './shared.mjs';
  * @typedef {'none' | 'screen' | 'video'} Tone how a browser shows a file's tones (TONES)
  * @typedef {{ codec: string, pix: string, w: number, h: number, range: 'tv' | 'pc', matrix: 'bt709' | 'bt601', srgb: boolean, tone: Tone, packetClock?: import('./rate.mjs').PacketClock }} Footage a file ffmpeg carries over as the browser shows it
  *   (`srgb`: its transfer is sRGB's; `tone`: how this browser shows its tones, once a frame of it has told)
- * @typedef {{ id: string, kind: 'video' | 'page' | 'still', track: number, at: number, end: number, from: number, speed: number,
+ * @typedef {{ id: string, kind: 'video' | 'page' | 'still', track: number, at: number, clockAt?: number, end: number, from: number, speed: number,
  *   file: string | null, fit: 'contain' | 'cover', own: { w: number, h: number }, footage: Footage | null }} Layer
  *   a picture clip that is drawn: where it is on the film, a video's file, and for one that is plain what the file is (`footage`)
  * @typedef {{ tracks: { track: number, cues: { start: number, end: number }[] }[], still: boolean }} Captions
@@ -212,7 +212,7 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
       if (!span || !(span.end > span.at)) return null;
       const el = els[ci];
       /** @type {Layer} */
-      const layer = { id: clip.id, kind, track: ti, at: span.at, end: span.end, from: 0, speed: 1, file: null, fit: 'contain', own: { w: span.w ?? 0, h: span.h ?? 0 }, footage: null };
+      const layer = { id: clip.id, kind, track: ti, at: span.pictureAt ?? span.at, clockAt: span.at, end: span.end, from: 0, speed: 1, file: null, fit: 'contain', own: { w: span.w ?? 0, h: span.h ?? 0 }, footage: null };
       layers.push(layer);
       // Keep the layer in the clock, but do not probe or color-match footage the timeline
       // has deliberately left unloaded. Untrimmed sources still need their native duration.
@@ -354,7 +354,7 @@ export function straightPlan(film, a, b, fps, duration) {
       const t = secondOf(run.first, fps, duration);
       const footage = /** @type {Footage} */ (layer.footage);
       segments.push({ file: /** @type {string} */ (layer.file), range: footage.range, matrix: footage.matrix, tone: footage.tone, fit: layer.fit,
-        ...(footage.packetClock ? { packetClock: footage.packetClock } : {}), bars: layer.fit === 'contain' && !fills(layer.own, film.stage), want: layer.from + (t - layer.at) * layer.speed, speed: layer.speed, frames });
+        ...(footage.packetClock ? { packetClock: footage.packetClock } : {}), bars: layer.fit === 'contain' && !fills(layer.own, film.stage), want: layer.from + Math.max(0, t - (layer.clockAt ?? layer.at)) * layer.speed, speed: layer.speed, frames });
     }
   };
   for (const f of straightStarts(film, a, b, fps, duration)) {
