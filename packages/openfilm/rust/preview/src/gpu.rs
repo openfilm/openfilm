@@ -272,6 +272,16 @@ fn acquire(mutex: &IDXGIKeyedMutex) -> Result<()> {
 }
 
 impl Surface {
+    // Preallocate empty slots while all their decoders are working.
+    // Neither acquire the keyed mutex nor duplicate the shared handle
+    // here. Both require a validated, complete set of decoder outputs.
+    pub(crate) fn reserve(gpu: &Gpu, slot: &mut Option<Self>, rgb: bool) -> Result<()> {
+        if slot.is_none() {
+            *slot = Some(Self::new(gpu, rgb)?);
+        }
+        Ok(())
+    }
+
     fn available<'a>(gpu: &Gpu, slot: &'a mut Option<Self>, rgb: bool) -> Result<&'a Self> {
         if let Some(s) = slot {
             if s.remote.is_some() {
@@ -522,7 +532,10 @@ mod tests {
         let consumer = Gpu::new()?;
         let (source, pattern) = array_fixture(&gpu)?;
         let (mut a, mut b) = (None, None);
+        Surface::reserve(&gpu, &mut a, false)?;
+        let original = a.as_ref().unwrap().texture.clone();
         gpu.copy_batch([(&source, 1, &mut a), (&source, 0, &mut b)])?;
+        assert_eq!(a.as_ref().unwrap().texture, original);
         let handle = HANDLE(b.as_mut().unwrap().share(std::process::id())? as usize as _);
         let device: ID3D11Device1 = consumer.device.cast()?;
         let opened: ID3D11Texture2D = unsafe { device.OpenSharedResource1(handle)? };

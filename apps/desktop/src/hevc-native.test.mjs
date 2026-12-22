@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess, { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import http, { get } from 'node:http';
+import os from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
@@ -1071,6 +1072,64 @@ test('paired seek reads only the missing sample and preserves exact decode order
   assert.equal(wire.length, pos);
   h.answer(reply(2, Array(3).fill([5000, 1000, 4000]).flat()));
   await second;
+});
+
+test('multi-camera seeks keep up to 12 MiB per source and shed older bytes on playback or low memory', async t => {
+  let free = 4 * 1024 ** 3;
+  const memory = t.mock.method(os, 'freemem', () => free);
+  if (process.availableMemory) t.mock.method(process, 'availableMemory', () => 4 * 1024 ** 3);
+  t.after(() => { memory.mock.restore(); syncBuiltinESMExports(); });
+  const h = fixture(t);
+  const large = '/p/test/0.mov', size = of => of === large ? 2 * 1024 ** 2 : 7;
+  const order = Array.from({ length: 7 }, (_, i) => i);
+  h.index = url => {
+    const n = size(url.searchParams.get('of'));
+    return { ...h.table, order, bytes: order.length * n,
+      packets: order.map(i => ({ pts: i * 33333, offset: i * n, size: n, key: true, seek: [i] })) };
+  };
+  h.packets = url => {
+    const n = size(url.searchParams.get('of'));
+    return new Response(Buffer.alloc(n, Number(url.searchParams.get('frame'))),
+      { headers: { 'content-length': String(n) } });
+  };
+  h.range = (url, options) => {
+    assert.equal(options.headers.Range, 'bytes=0-0');
+    return new Response(Buffer.alloc(1), { status: 206, headers: {
+      'content-length': '1', 'x-openfilm-media-id': track.identity,
+      'content-range': 'bytes 0-0/' + (order.length * size(url.pathname)),
+    } });
+  };
+  let serial = 0;
+  async function load(index, expected, playback = false) {
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const tracks = cameras(index);
+    if (playback) {
+      // Reuse a small source on two tracks. The inactive large camera
+      // still needs to release its extra samples on playback.
+      tracks[0] = { ...tracks[0], of: tracks[1].of };
+    }
+    const start = h.fetches.length;
+    const pending = h.request(tracks, index, undefined, undefined, playback ? 9 : undefined);
+    await h.decoding.promise;
+    const fresh = h.fetches.slice(start).filter(u => !u.pathname.endsWith('/hevc-index'));
+    assert.equal(fresh.length, 3);
+    assert.equal(fresh[0].pathname, expected);
+    if (!playback) assert.equal(h.writes.find(b => b.length === size(large))[0], index);
+    h.answer(reply(++serial, Array(3).fill(index * 33333)));
+    await pending;
+  }
+  const read = '/p/test/__film/hevc-packets';
+  for (const i of order) await load(i, read);
+  await load(1, large); // 2..6 are more recent, but all six still fit.
+  await load(0, read); // The seventh packet displaced 0.
+  free = 1024 ** 3;
+  await load(1, large);
+  free = 4 * 1024 ** 3;
+  await load(6, read); // 6 is gone after the low-memory seek.
+  await load(5, read);
+  await load(6, cameras(0)[1].of, true);
+  await load(1, read);
 });
 
 test('the 4 MiB camera window evicts by last use and never skips a fresh server check', async t => {

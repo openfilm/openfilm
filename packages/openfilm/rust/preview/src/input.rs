@@ -262,6 +262,9 @@ impl Job {
 }
 pub enum Command {
     Batch(u32, Vec<Job>),
+    // Mode zero has one to three outputs per lane. Each lane is
+    // independently decodable, even if their presentation times differ.
+    Planar(u32, Job, usize),
     Composite(u32, Vec<Job>, Vec<crate::composite::Layer>, bool),
     // The reader will parse one remaining job for each subsequent layer.
     Masked(u32, Job, Vec<crate::composite::Layer>, bool),
@@ -311,6 +314,9 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
     let mut jobs = Vec::with_capacity(n);
     for lane in 0..n {
         let job = Job::read(r, mode)?;
+        if mode == 0 && n > 1 {
+            return Ok(Command::Planar(id, job, n));
+        }
         if lane == 0 && job.sparse.as_ref().is_some_and(|s| !s.masks.is_empty()) {
             return Ok(Command::Masked(id, job, layers, mode == 0x70000000));
         }

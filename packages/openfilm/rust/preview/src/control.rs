@@ -136,6 +136,10 @@ fn read_commands(
                 continue;
             }
             Command::Batch(id, jobs) => (id, jobs, None, false),
+            Command::Planar(id, first, lanes) => {
+                remaining = lanes - 1;
+                (id, vec![first], None, false)
+            }
             Command::Composite(id, jobs, layers, progressive) => {
                 (id, jobs, Some(layers), progressive)
             }
@@ -155,9 +159,15 @@ fn read_commands(
             let (tx, rx) = mpsc::sync_channel(remaining);
             (Some(tx), Some(rx))
         };
+        let mode = match (&layers, progressive) {
+            (None, _) => 0,
+            (Some(_), false) => 0x50000000,
+            (Some(_), true) => 0x70000000,
+        };
         if submit
             .send(Request {
                 id,
+                lanes: jobs.len() + remaining,
                 jobs,
                 tail,
                 layers,
@@ -170,7 +180,6 @@ fn read_commands(
             break;
         }
         if let Some(send) = send {
-            let mode = if progressive { 0x70000000 } else { 0x50000000 };
             for _ in 0..remaining {
                 // Always consume complete wire jobs, even after a busy
                 // rejection. On truncation, dropping send fails dispatch.

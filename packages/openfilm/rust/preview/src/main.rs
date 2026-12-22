@@ -218,6 +218,7 @@ struct Stage {
 }
 struct Request {
     id: u32,
+    lanes: usize,
     jobs: Vec<Job>,
     tail: Option<mpsc::Receiver<Job>>,
     layers: Option<Vec<Layer>>,
@@ -242,7 +243,9 @@ fn dispatch(
         let job = incoming.next().ok_or(E_INVALIDARG)?;
         if staged && i != 0 {
             cancel.check()?;
-            Frame::bind(plan, i, &job)?;
+            if !plan.is_empty() {
+                Frame::bind(plan, i, &job)?;
+            }
         }
         send(i, job)?;
     }
@@ -261,6 +264,7 @@ impl Stage {
     ) -> Result<String> {
         let Request {
             id,
+            lanes: n,
             jobs,
             tail,
             layers,
@@ -275,16 +279,18 @@ impl Stage {
             c.finish(gpu)?;
         }
         self.phase = "setup";
-        let n = layers.as_ref().map_or(jobs.len(), Vec::len);
-        let (mut plan, next) = if tail.is_some() {
+        let staged_planar = layers.is_none() && tail.is_some();
+        let (mut plan, next) = if tail.is_some() && !staged_planar {
             (Frame::rows(&jobs[0])?, Clock::default())
         } else if layers.is_some() || jobs[0].stream.is_some() {
             self.clock.plan(&jobs)?
         } else {
             (Vec::new(), Clock::default())
         };
-        let stamps = if layers.is_some() {
+        let mut stamps = if layers.is_some() {
             plan.iter().map(|row| row.pts).collect::<Vec<_>>()
+        } else if staged_planar {
+            Vec::with_capacity(n * 3)
         } else {
             jobs.iter()
                 .flat_map(|job| job.wanted.iter().copied())
@@ -309,17 +315,22 @@ impl Stage {
             slot.surface = None;
             slot.composed = layers.is_some();
         }
-        if pool.iter().filter(|s| s.lease.batch == 0).count() < stamps.len() {
+        // Reserve at least one output per camera. A planar request can
+        // also ask for two references per lane. Their counts arrive with
+        // the tail, so check each addition before dispatching that lane.
+        let minimum = if staged_planar { n } else { stamps.len() };
+        let maximum = if staged_planar { n * 3 } else { stamps.len() };
+        let mut slots = pool
+            .iter_mut()
+            .filter(|s| s.lease.batch == 0)
+            .take(maximum)
+            .collect::<Vec<_>>();
+        if slots.len() < minimum {
             return Err(ERROR_BUSY.to_hresult().into());
         }
         // A busy retry cannot advance the decode cursor. Once work starts
         // only a successful complete batch may establish continuity.
         self.clock = Clock::default();
-        let mut slots = pool
-            .iter_mut()
-            .filter(|s| s.lease.batch == 0)
-            .take(stamps.len())
-            .collect::<Vec<_>>();
         let mut counts = [0usize; LANES];
         // Only after the previous batch fence can helper decoders release
         // their pinned pictures, or receive another job.
@@ -327,6 +338,12 @@ impl Stage {
         self.helpers.prepare(gpu, &jobs[0], fresh, n);
         let (reply, replies) = mpsc::channel();
         let submitted = dispatch(jobs, tail, n, &mut plan, &cancel, |i, job| {
+            if staged_planar {
+                if stamps.len() + job.wanted.len() + (n - i - 1) > slots.len() {
+                    return Err(ERROR_BUSY.to_hresult().into());
+                }
+                stamps.extend_from_slice(&job.wanted);
+            }
             counts[i] = job.wanted.len();
             lanes[i]
                 .send
@@ -343,10 +360,22 @@ impl Stage {
         // Only the current jobs have senders now. Channel closure marks
         // the end of this batch, never the beginning of the next one.
         drop(reply);
+        slots.truncate(stamps.len());
         let setup = submitted.and_then(|()| {
             cancel.check()?;
-            if layers.is_some() && self.compositor.is_none() {
-                self.compositor = Some(Compositor::new(gpu)?);
+            if layers.is_some() {
+                if self.compositor.is_none() {
+                    self.compositor = Some(Compositor::new(gpu)?);
+                }
+                // Prepare the requested picture. Speculative references
+                // stay lazy so their allocations cannot hold up the target.
+                Surface::reserve(gpu, &mut slots[0].surface, true)?;
+            } else if staged_planar {
+                // The entire planar batch is delivered atomically.
+                for slot in &mut slots {
+                    cancel.check()?;
+                    Surface::reserve(gpu, &mut slot.surface, false)?;
+                }
             }
             Ok(())
         });

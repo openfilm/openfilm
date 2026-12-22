@@ -124,6 +124,85 @@ fn each_masked_lane_can_start_before_the_next_payload_is_written() {
     }
 }
 
+fn planar_lane() -> Vec<u8> {
+    // Reuse only the config and four access units of a non-indexed
+    // fixture. Ordinary jobs carry reference ordinals instead of PTS.
+    let wire = fixture(1, false, false, false);
+    let body = &wire[12 + 3 * 64 * 4..];
+    body[4 + 4 * 8..body.len() / 3].to_vec()
+}
+
+#[test]
+fn truncated_planar_tail_rejects_the_whole_batch() {
+    let mut bytes = header(7, 2);
+    bytes.extend(planar_lane());
+    bytes.extend(planar_lane());
+    bytes.pop();
+    let reader = Reader::start(Cursor::new(bytes));
+    let req = request(&reader);
+    let mut sent = 0;
+    let result = crate::dispatch(
+        req.jobs,
+        req.tail,
+        req.lanes,
+        &mut [],
+        &req.cancel,
+        |_, _| {
+            sent += 1;
+            Ok(())
+        },
+    );
+    assert_eq!(sent, 1);
+    assert_eq!(
+        result.unwrap_err().code(),
+        windows::Win32::Foundation::E_INVALIDARG
+    );
+    assert!(reader.next().is_none());
+    assert_eq!(
+        reader.finish().unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+}
+
+#[test]
+fn planar_seeks_overlap_the_reader_and_keep_each_cameras_wire_order() {
+    let payload = planar_lane();
+    let (read, mut write) = io::pipe().unwrap();
+    let (started, ready) = mpsc::channel();
+    let writer = thread::spawn(move || {
+        write.write_all(&header(4, 3)).unwrap();
+        for (i, refs) in [[0, 0], [3, 2], [1, 0]].iter().enumerate() {
+            let mut bytes = payload.clone();
+            bytes[6..8].copy_from_slice(refs);
+            write.write_all(&bytes).unwrap();
+            assert_eq!(ready.recv_timeout(Duration::from_secs(3)).unwrap(), i);
+        }
+        write.write_all(&header(4, 0x80000005)).unwrap();
+    });
+    let reader = Reader::start(read);
+    let req = request(&reader);
+    assert!(req.layers.is_none() && req.jobs.len() == 1 && req.lanes == 3);
+    let mut stamps = Vec::new();
+    crate::dispatch(
+        req.jobs,
+        req.tail,
+        req.lanes,
+        &mut [],
+        &req.cancel,
+        |lane, job| {
+            stamps.extend(job.wanted);
+            started.send(lane).unwrap();
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(stamps, [3, 3, 2, 1, 3, 0]);
+    writer.join().unwrap();
+    assert!(matches!(reader.next(), Some(Action::Release(4, 5))));
+    assert!(reader.next().is_none());
+    reader.finish().unwrap();
+}
+
 #[test]
 fn failed_dispatch_discards_partial_work_without_reusing_a_cursor() {
     use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};

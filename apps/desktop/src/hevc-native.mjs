@@ -3,12 +3,27 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { Agent, get } from "node:http";
+import { freemem } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
 const MAX = 12 * 1024 ** 2;
 const WINDOW = 4 * 1024 ** 2;
+// A six-camera seek must wait for its slowest HTTP range. A small window
+// often drops the first reference of the previous GOP just before a turn.
+// Retain up to one full input budget per camera while seeking, only when
+// there is RAM to spare. Never read ahead or retain a full HTTP response.
+function seekBudget(tables, tracks, stream) {
+  if (!stream && tracks.length >= 3 &&
+      Math.min(freemem(), process.availableMemory?.() ?? Infinity) >= 2 * 1024 ** 3)
+    return MAX;
+  // Release the extra capacity on playback and under pressure, including
+  // any cameras no longer participating in this cut.
+  for (const table of tables.values())
+    while (table.held > WINDOW) evictSample(table, false);
+  return WINDOW;
+}
 const CONTINUOUS_US = 350_000; // Same forward continuity window as the Film stage.
 const HEADER = Symbol("packet header");
 const LAST_USE = Symbol("last dependent presentation rank");
@@ -187,7 +202,7 @@ function emitSample(table, buffers, p, hit, append, offset, jump) {
   const window = table.window;
   if (!window.delete(p)) table.held += p.size;
   window.set(p, hit);
-  while (table.held > WINDOW) evictSample(table, jump);
+  while (table.held > table.budget) evictSample(table, jump);
 }
 
 // Snapshot hits before awaiting I/O. A concurrent lane using the same
@@ -380,7 +395,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   return { buffers, pictures, cursor, indexed: !!sparse };
 }
 
-async function packets(info, base, cache, signal, stream, previous, drag) {
+async function packets(info, base, cache, signal, stream, previous, drag, budget) {
   const { of, identity, index } = info;
   check(
     typeof of === "string" &&
@@ -413,6 +428,7 @@ async function packets(info, base, cache, signal, stream, previous, drag) {
     if (cache.size >= 6 && !cache.has(of)) cache.delete(cache.keys().next().value);
     cache.set(of, table);
   }
+  table.budget = budget;
   let list = table.packets[index]?.seek;
   check(
     Array.isArray(list) &&
@@ -765,8 +781,9 @@ export function createNativePreview({ sharedTexture }) {
       if (worker?.closed) worker = null;
       worker ??= helper(exe);
       const engine = worker;
+      const budget = seekBudget(tables, tracks, stream);
       const data = await Promise.all(
-        tracks.map((t, i) => packets(t, base, tables, controller.signal, stream, previous?.[i], drag))
+        tracks.map((t, i) => packets(t, base, tables, controller.signal, stream, previous?.[i], drag, budget))
       );
       const first = data[0].pictures;
       if (scene || stream) {

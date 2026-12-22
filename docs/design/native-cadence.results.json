@@ -1,0 +1,2378 @@
+{
+  "conditions": {
+    "source": "Six different HEVC Main 10 3840x2160 30 Hz originals, BT.2020 NCL HLG, 4.6 s project",
+    "adapter": "NVIDIA GeForce RTX 5060 Ti",
+    "desktop": true,
+    "browser": "156.0.8078.100",
+    "standardSrgb": true,
+    "displayHigh": false,
+    "deviceScaleFactor": 1,
+    "baseline": "cb0b30e7",
+    "sha256": {
+      "before": {
+        "engine": "aaea4c1d44a3fe4499b646a6e0691e9c69debf7c9edf23c825aa2f436b0df007",
+        "desktop": "eb3aebb853107713002c6ba444f543a639147bb0d96ffda16d97addb5a567ee2",
+        "stage": "6aa29cd339512e927548c5e6139f3ca610d01c704951e7f0872d7af2f7a8916c",
+        "motion": "029476f5fc4e74eaed6968bdfcba859dcf85aa299a87ffdc29b5368c204dcd2d",
+        "bench": "d8f9072d93bacff17b50d88aa0a7dc21539640442936897bd9a9b77ead257336"
+      },
+      "after": {
+        "engine": "57f4e124c134e38d2ee3a9bd1281ebc2853cee36b741fb19df3ed4fa0b0c0a56",
+        "desktop": "f739b93400c5b34fd315c4ad985507cbf25e6069ba4b5f3fbd17d5aa5292e157",
+        "stage": "b5a41771bfaa0711157464a42bce852fb6b300ae84b1342c5fde364846f97e94",
+        "motion": "c3916363bfa3d4926578788fec4a5c360d1beff9f536dc9d0382191ded76b276",
+        "bench": "d8f9072d93bacff17b50d88aa0a7dc21539640442936897bd9a9b77ead257336"
+      }
+    },
+    "order": [
+      "before",
+      "after",
+      "after",
+      "before",
+      "before",
+      "after"
+    ]
+  },
+  "before": {
+    "summary": {
+      "dragVarLong": {
+        "inputs": 900,
+        "exactChecksTotal": 2454,
+        "elapsedMs": 15124.6,
+        "syncFps": 33.06,
+        "exactFps": 8.4,
+        "p95": 116.6,
+        "overBudgetPct": 16.63,
+        "firstChange": 405.6,
+        "worstPause": 405.6,
+        "release": 124.2,
+        "held50": 766.67,
+        "held95": 2133.33,
+        "unknownTotal": 24,
+        "source50": 833.33,
+        "source95": 1933.33,
+        "matched50": 153.9,
+        "matched95": 368,
+        "latestHitsTotal": 26,
+        "samplesTotal": 1491,
+        "skewTotal": 12,
+        "turnsTotal": 102,
+        "unansweredTotal": 3,
+        "turn50": 142.7,
+        "turn95": 230.6,
+        "targets": 127,
+        "decodeMs": 13217,
+        "presentMs": 679,
+        "promotions": 20,
+        "history": 3,
+        "shared": 374,
+        "batches": 108,
+        "frames": 673,
+        "cancelled": 8,
+        "overlap": 51
+      },
+      "drag60Long": {
+        "inputs": 900,
+        "exactChecksTotal": 2496,
+        "elapsedMs": 15028.6,
+        "syncFps": 35.86,
+        "exactFps": 9.26,
+        "p95": 91.8,
+        "overBudgetPct": 14.68,
+        "firstChange": 573.4,
+        "worstPause": 573.4,
+        "release": 29.3,
+        "held50": 466.67,
+        "held95": 800,
+        "unknownTotal": 69,
+        "source50": 433.33,
+        "source95": 666.67,
+        "matched50": 147.3,
+        "matched95": 221.9,
+        "latestHitsTotal": 15,
+        "samplesTotal": 1607,
+        "skewTotal": 12,
+        "turnsTotal": 27,
+        "unansweredTotal": 0,
+        "turn50": 66.3,
+        "turn95": 160.4,
+        "targets": 139,
+        "decodeMs": 13113,
+        "presentMs": 837,
+        "promotions": 30,
+        "history": 5,
+        "shared": 414,
+        "batches": 103,
+        "frames": 676,
+        "cancelled": 2,
+        "overlap": 64
+      },
+      "dragVar": {
+        "inputs": 180,
+        "exactChecksTotal": 534,
+        "elapsedMs": 3143.9,
+        "syncFps": 31.27,
+        "exactFps": 8.06,
+        "p95": 132,
+        "overBudgetPct": 14.42,
+        "firstChange": 398.8,
+        "worstPause": 398.8,
+        "release": 144.7,
+        "held50": 733.33,
+        "held95": 3466.67,
+        "unknownTotal": 47,
+        "source50": 733.33,
+        "source95": 3200,
+        "matched50": 162,
+        "matched95": 365.6,
+        "latestHitsTotal": 14,
+        "samplesTotal": 293,
+        "skewTotal": 0,
+        "turnsTotal": 18,
+        "unansweredTotal": 0,
+        "turn50": 147.5,
+        "turn95": 194.1,
+        "targets": 25,
+        "decodeMs": 2660,
+        "presentMs": 138,
+        "promotions": 5,
+        "history": 0,
+        "shared": 73,
+        "batches": 21,
+        "frames": 132,
+        "cancelled": 2,
+        "overlap": 5
+      },
+      "drag60": {
+        "inputs": 180,
+        "exactChecksTotal": 504,
+        "elapsedMs": 3038.2,
+        "syncFps": 34.56,
+        "exactFps": 8.85,
+        "p95": 83.6,
+        "overBudgetPct": 11.11,
+        "firstChange": 396,
+        "worstPause": 396,
+        "release": 38.2,
+        "held50": 466.67,
+        "held95": 1000,
+        "unknownTotal": 23,
+        "source50": 400,
+        "source95": 666.67,
+        "matched50": 136.3,
+        "matched95": 232.3,
+        "latestHitsTotal": 4,
+        "samplesTotal": 318,
+        "skewTotal": 0,
+        "turnsTotal": 3,
+        "unansweredTotal": 0,
+        "turn50": 86.5,
+        "turn95": 86.5,
+        "targets": 27,
+        "decodeMs": 2654,
+        "presentMs": 173,
+        "promotions": 6,
+        "history": 0,
+        "shared": 80,
+        "batches": 21,
+        "frames": 142,
+        "cancelled": 0,
+        "overlap": 12
+      },
+      "seek": {
+        "ms": 1789,
+        "p50": 91.5,
+        "p95": 136.5,
+        "max": 155.9,
+        "checkedTotal": 360,
+        "groups": 19,
+        "composed": 0
+      },
+      "isolated": {
+        "ms": 1895,
+        "p50": 89.1,
+        "p95": 159.9,
+        "max": 328.2,
+        "checkedTotal": 360,
+        "groups": 19,
+        "composed": 0
+      },
+      "interrupt": {
+        "countTotal": 72,
+        "p50": 85.1,
+        "p95": 155.8,
+        "max": 180.8,
+        "checkedTotal": 468
+      },
+      "redirect": {
+        "countTotal": 60,
+        "p50": 134.5,
+        "p95": 184.1,
+        "max": 197.1,
+        "checkedTotal": 738
+      }
+    },
+    "extension": {
+      "step": {
+        "ms": 2292,
+        "p50": 16.6,
+        "p95": 152.8,
+        "max": 326,
+        "checked": 384,
+        "groups": 0,
+        "composed": 11
+      },
+      "resume": {
+        "runs": 4,
+        "cueMs": {
+          "p50": 125,
+          "p95": 182,
+          "max": 182
+        },
+        "expected": 1026,
+        "observed": 1008,
+        "mixed": 0,
+        "wrong": 0,
+        "reverse": 0,
+        "maxRepeatMs": 38.5,
+        "skewUs": 0,
+        "browserDropped": 0,
+        "noCounter": 0
+      },
+      "sustain": {
+        "runs": 3,
+        "cueMs": {
+          "p50": 157,
+          "p95": 164,
+          "max": 164
+        },
+        "expected": 2322,
+        "observed": 2310,
+        "mixed": 0,
+        "wrong": 0,
+        "reverse": 0,
+        "maxRepeatMs": 33.5,
+        "skewUs": 0,
+        "browserDropped": 0,
+        "noCounter": 0
+      }
+    },
+    "runs": [
+      {
+        "dragVarLong": {
+          "inputs": 900,
+          "exactChecks": 822,
+          "releaseExact": true,
+          "elapsedMs": 15104.6,
+          "syncFps": 32.18,
+          "exactFps": 8.08,
+          "p95": 123.3,
+          "overBudgetPct": 17.11,
+          "firstChange": 405.6,
+          "worstPause": 405.6,
+          "release": 104.7,
+          "held50": 833.33,
+          "held95": 2200,
+          "unknown": 0,
+          "source50": 833.33,
+          "source95": 1933.33,
+          "matched50": 151.9,
+          "matched95": 362.7,
+          "latestHits": 11,
+          "samples": 486,
+          "skew": 0,
+          "turns": 34,
+          "unanswered": 1,
+          "turn50": 143.4,
+          "turn95": 230.6,
+          "targets": 122,
+          "decodeMs": 13217,
+          "presentMs": 549,
+          "promotions": 20,
+          "history": 4,
+          "shared": 365,
+          "batches": 99,
+          "frames": 634,
+          "cancelled": 8,
+          "overlap": 51
+        },
+        "drag60Long": {
+          "inputs": 900,
+          "exactChecks": 774,
+          "releaseExact": true,
+          "elapsedMs": 15028.6,
+          "syncFps": 35.86,
+          "exactFps": 8.45,
+          "p95": 91.8,
+          "overBudgetPct": 14.68,
+          "firstChange": 461.7,
+          "worstPause": 461.7,
+          "release": 29.3,
+          "held50": 500,
+          "held95": 833.33,
+          "unknown": 0,
+          "source50": 466.67,
+          "source95": 666.67,
+          "matched50": 155.7,
+          "matched95": 221.9,
+          "latestHits": 4,
+          "samples": 539,
+          "skew": 6,
+          "turns": 9,
+          "unanswered": 0,
+          "turn50": 66.3,
+          "turn95": 160.4,
+          "targets": 126,
+          "decodeMs": 13054,
+          "presentMs": 790,
+          "promotions": 25,
+          "history": 5,
+          "shared": 414,
+          "batches": 101,
+          "frames": 674,
+          "cancelled": 2,
+          "overlap": 61
+        },
+        "dragVar": {
+          "inputs": 180,
+          "exactChecks": 162,
+          "releaseExact": true,
+          "elapsedMs": 3181.5,
+          "syncFps": 33,
+          "exactFps": 7.23,
+          "p95": 92.3,
+          "overBudgetPct": 14.42,
+          "firstChange": 369.5,
+          "worstPause": 369.5,
+          "release": 180,
+          "held50": 700,
+          "held95": 3200,
+          "unknown": 0,
+          "source50": 733.33,
+          "source95": 2933.33,
+          "matched50": 169.4,
+          "matched95": 352.1,
+          "latestHits": 4,
+          "samples": 105,
+          "skew": 0,
+          "turns": 6,
+          "unanswered": 0,
+          "turn50": 147.5,
+          "turn95": 185.3,
+          "targets": 23,
+          "decodeMs": 2791,
+          "presentMs": 123,
+          "promotions": 2,
+          "history": 0,
+          "shared": 83,
+          "batches": 21,
+          "frames": 143,
+          "cancelled": 3,
+          "overlap": 5
+        },
+        "drag60": {
+          "inputs": 180,
+          "exactChecks": 162,
+          "releaseExact": true,
+          "elapsedMs": 3038.2,
+          "syncFps": 34.56,
+          "exactFps": 8.56,
+          "p95": 87.9,
+          "overBudgetPct": 10.58,
+          "firstChange": 435.6,
+          "worstPause": 435.6,
+          "release": 38.2,
+          "held50": 466.67,
+          "held95": 1066.67,
+          "unknown": 0,
+          "source50": 400,
+          "source95": 666.67,
+          "matched50": 136.3,
+          "matched95": 218.9,
+          "latestHits": 1,
+          "samples": 105,
+          "skew": 0,
+          "turns": 1,
+          "unanswered": 0,
+          "turn50": 86.5,
+          "turn95": 86.5,
+          "targets": 26,
+          "decodeMs": 2680,
+          "presentMs": 166,
+          "promotions": 5,
+          "history": 0,
+          "shared": 80,
+          "batches": 21,
+          "frames": 142,
+          "cancelled": 0,
+          "overlap": 12
+        },
+        "seek": {
+          "ms": 1806,
+          "p50": 92.9,
+          "p95": 136.5,
+          "max": 155.9,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "isolated": {
+          "ms": 1870,
+          "p50": 89.1,
+          "p95": 134.1,
+          "max": 332.5,
+          "checked": 120,
+          "groups": 18,
+          "composed": 0
+        },
+        "interrupt": {
+          "count": 24,
+          "p50": 98.5,
+          "p95": 177.8,
+          "max": 180.8,
+          "checked": 156
+        },
+        "redirect": {
+          "count": 20,
+          "p50": 140.2,
+          "p95": 184.1,
+          "max": 197.1,
+          "checked": 246
+        }
+      },
+      {
+        "dragVarLong": {
+          "inputs": 900,
+          "exactChecks": 816,
+          "releaseExact": true,
+          "elapsedMs": 15124.6,
+          "syncFps": 33.06,
+          "exactFps": 8.4,
+          "p95": 116.6,
+          "overBudgetPct": 16.63,
+          "firstChange": 393.3,
+          "worstPause": 393.3,
+          "release": 124.2,
+          "held50": 766.67,
+          "held95": 2066.67,
+          "unknown": 0,
+          "source50": 833.33,
+          "source95": 1966.67,
+          "matched50": 153.9,
+          "matched95": 368,
+          "latestHits": 7,
+          "samples": 500,
+          "skew": 6,
+          "turns": 34,
+          "unanswered": 1,
+          "turn50": 142.7,
+          "turn95": 229.2,
+          "targets": 127,
+          "decodeMs": 13197,
+          "presentMs": 692,
+          "promotions": 18,
+          "history": 2,
+          "shared": 374,
+          "batches": 108,
+          "frames": 699,
+          "cancelled": 11,
+          "overlap": 48
+        },
+        "drag60Long": {
+          "inputs": 900,
+          "exactChecks": 858,
+          "releaseExact": true,
+          "elapsedMs": 15018.3,
+          "syncFps": 37.89,
+          "exactFps": 9.26,
+          "p95": 84.8,
+          "overBudgetPct": 12.32,
+          "firstChange": 573.4,
+          "worstPause": 573.4,
+          "release": 19.2,
+          "held50": 466.67,
+          "held95": 700,
+          "unknown": 34,
+          "source50": 433.33,
+          "source95": 633.33,
+          "matched50": 147.3,
+          "matched95": 214.9,
+          "latestHits": 7,
+          "samples": 569,
+          "skew": 0,
+          "turns": 9,
+          "unanswered": 0,
+          "turn50": 57,
+          "turn95": 163.4,
+          "targets": 139,
+          "decodeMs": 13113,
+          "presentMs": 860,
+          "promotions": 30,
+          "history": 4,
+          "shared": 431,
+          "batches": 109,
+          "frames": 725,
+          "cancelled": 0,
+          "overlap": 72
+        },
+        "dragVar": {
+          "inputs": 180,
+          "exactChecks": 198,
+          "releaseExact": true,
+          "elapsedMs": 3143.9,
+          "syncFps": 28.94,
+          "exactFps": 8.27,
+          "p95": 132.1,
+          "overBudgetPct": 20,
+          "firstChange": 405.1,
+          "worstPause": 405.1,
+          "release": 144.7,
+          "held50": 733.33,
+          "held95": 3533.33,
+          "unknown": 24,
+          "source50": 766.67,
+          "source95": 3300,
+          "matched50": 154.9,
+          "matched95": 379.5,
+          "latestHits": 5,
+          "samples": 91,
+          "skew": 0,
+          "turns": 6,
+          "unanswered": 0,
+          "turn50": 143.1,
+          "turn95": 194.1,
+          "targets": 26,
+          "decodeMs": 2641,
+          "presentMs": 146,
+          "promotions": 5,
+          "history": 0,
+          "shared": 66,
+          "batches": 21,
+          "frames": 130,
+          "cancelled": 1,
+          "overlap": 5
+        },
+        "drag60": {
+          "inputs": 180,
+          "exactChecks": 174,
+          "releaseExact": true,
+          "elapsedMs": 3032.6,
+          "syncFps": 34.29,
+          "exactFps": 9.23,
+          "p95": 83.6,
+          "overBudgetPct": 11.65,
+          "firstChange": 396,
+          "worstPause": 396,
+          "release": 33.6,
+          "held50": 433.33,
+          "held95": 800,
+          "unknown": 23,
+          "source50": 400,
+          "source95": 666.67,
+          "matched50": 133.8,
+          "matched95": 232.3,
+          "latestHits": 2,
+          "samples": 104,
+          "skew": 0,
+          "turns": 1,
+          "unanswered": 0,
+          "turn50": 147.6,
+          "turn95": 147.6,
+          "targets": 28,
+          "decodeMs": 2620,
+          "presentMs": 178,
+          "promotions": 6,
+          "history": 0,
+          "shared": 77,
+          "batches": 22,
+          "frames": 142,
+          "cancelled": 0,
+          "overlap": 13
+        },
+        "seek": {
+          "ms": 1789,
+          "p50": 91.5,
+          "p95": 129.7,
+          "max": 180.1,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "isolated": {
+          "ms": 1895,
+          "p50": 99.5,
+          "p95": 159.9,
+          "max": 195.8,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "interrupt": {
+          "count": 24,
+          "p50": 85.1,
+          "p95": 155.8,
+          "max": 189.8,
+          "checked": 156
+        },
+        "redirect": {
+          "count": 20,
+          "p50": 128.4,
+          "p95": 193.3,
+          "max": 201.3,
+          "checked": 246
+        }
+      },
+      {
+        "dragVarLong": {
+          "inputs": 900,
+          "exactChecks": 816,
+          "releaseExact": true,
+          "elapsedMs": 15171.2,
+          "syncFps": 33.29,
+          "exactFps": 8.44,
+          "p95": 112.1,
+          "overBudgetPct": 15.67,
+          "firstChange": 405.6,
+          "worstPause": 405.6,
+          "release": 171.8,
+          "held50": 766.67,
+          "held95": 2133.33,
+          "unknown": 24,
+          "source50": 700,
+          "source95": 1866.67,
+          "matched50": 160.1,
+          "matched95": 373.6,
+          "latestHits": 8,
+          "samples": 505,
+          "skew": 6,
+          "turns": 34,
+          "unanswered": 1,
+          "turn50": 128.5,
+          "turn95": 277.4,
+          "targets": 128,
+          "decodeMs": 13468,
+          "presentMs": 679,
+          "promotions": 20,
+          "history": 3,
+          "shared": 378,
+          "batches": 108,
+          "frames": 673,
+          "cancelled": 4,
+          "overlap": 59
+        },
+        "drag60Long": {
+          "inputs": 900,
+          "exactChecks": 864,
+          "releaseExact": true,
+          "elapsedMs": 15052.2,
+          "syncFps": 33.15,
+          "exactFps": 9.43,
+          "p95": 122.4,
+          "overBudgetPct": 15.06,
+          "firstChange": 596.3,
+          "worstPause": 596.3,
+          "release": 52.6,
+          "held50": 466.67,
+          "held95": 800,
+          "unknown": 35,
+          "source50": 400,
+          "source95": 733.33,
+          "matched50": 141,
+          "matched95": 250.3,
+          "latestHits": 4,
+          "samples": 499,
+          "skew": 6,
+          "turns": 9,
+          "unanswered": 0,
+          "turn50": 113.1,
+          "turn95": 157.9,
+          "targets": 142,
+          "decodeMs": 13143,
+          "presentMs": 837,
+          "promotions": 38,
+          "history": 6,
+          "shared": 358,
+          "batches": 103,
+          "frames": 676,
+          "cancelled": 6,
+          "overlap": 64
+        },
+        "dragVar": {
+          "inputs": 180,
+          "exactChecks": 174,
+          "releaseExact": true,
+          "elapsedMs": 3101.7,
+          "syncFps": 31.27,
+          "exactFps": 8.06,
+          "p95": 132,
+          "overBudgetPct": 11.46,
+          "firstChange": 398.8,
+          "worstPause": 398.8,
+          "release": 101.6,
+          "held50": 733.33,
+          "held95": 3466.67,
+          "unknown": 23,
+          "source50": 700,
+          "source95": 3200,
+          "matched50": 162,
+          "matched95": 365.6,
+          "latestHits": 5,
+          "samples": 97,
+          "skew": 0,
+          "turns": 6,
+          "unanswered": 0,
+          "turn50": 150.6,
+          "turn95": 215.6,
+          "targets": 25,
+          "decodeMs": 2660,
+          "presentMs": 138,
+          "promotions": 5,
+          "history": 0,
+          "shared": 73,
+          "batches": 20,
+          "frames": 132,
+          "cancelled": 2,
+          "overlap": 5
+        },
+        "drag60": {
+          "inputs": 180,
+          "exactChecks": 168,
+          "releaseExact": true,
+          "elapsedMs": 3050.5,
+          "syncFps": 35.73,
+          "exactFps": 8.85,
+          "p95": 65.1,
+          "overBudgetPct": 11.11,
+          "firstChange": 380.8,
+          "worstPause": 380.8,
+          "release": 50.6,
+          "held50": 500,
+          "held95": 1000,
+          "unknown": 0,
+          "source50": 433.33,
+          "source95": 933.33,
+          "matched50": 164,
+          "matched95": 248.4,
+          "latestHits": 1,
+          "samples": 109,
+          "skew": 0,
+          "turns": 1,
+          "unanswered": 0,
+          "turn50": 81,
+          "turn95": 81,
+          "targets": 27,
+          "decodeMs": 2654,
+          "presentMs": 173,
+          "promotions": 6,
+          "history": 1,
+          "shared": 83,
+          "batches": 21,
+          "frames": 131,
+          "cancelled": 1,
+          "overlap": 11
+        },
+        "seek": {
+          "ms": 1788,
+          "p50": 86.2,
+          "p95": 143.7,
+          "max": 146,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "isolated": {
+          "ms": 1964,
+          "p50": 86.9,
+          "p95": 195.9,
+          "max": 328.2,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "interrupt": {
+          "count": 24,
+          "p50": 81.2,
+          "p95": 147.8,
+          "max": 162.7,
+          "checked": 156
+        },
+        "redirect": {
+          "count": 20,
+          "p50": 134.5,
+          "p95": 181.1,
+          "max": 192.2,
+          "checked": 246
+        }
+      }
+    ]
+  },
+  "after": {
+    "summary": {
+      "dragVarLong": {
+        "inputs": 900,
+        "exactChecksTotal": 3024,
+        "elapsedMs": 15143.9,
+        "syncFps": 31.7,
+        "exactFps": 10.17,
+        "p95": 108.8,
+        "overBudgetPct": 19.54,
+        "firstChange": 385.7,
+        "worstPause": 385.7,
+        "release": 144.1,
+        "held50": 666.67,
+        "held95": 1833.33,
+        "unknownTotal": 46,
+        "source50": 633.33,
+        "source95": 1533.33,
+        "matched50": 121.4,
+        "matched95": 320.7,
+        "latestHitsTotal": 37,
+        "samplesTotal": 1450,
+        "skewTotal": 8,
+        "turnsTotal": 102,
+        "unansweredTotal": 1,
+        "turn50": 106.1,
+        "turn95": 180.2,
+        "targets": 154,
+        "decodeMs": 13314,
+        "presentMs": 760,
+        "promotions": 29,
+        "history": 10,
+        "shared": 338,
+        "batches": 123,
+        "frames": 603,
+        "cancelled": 16,
+        "overlap": 44
+      },
+      "drag60Long": {
+        "inputs": 900,
+        "exactChecksTotal": 2970,
+        "elapsedMs": 15058.3,
+        "syncFps": 34.1,
+        "exactFps": 10.56,
+        "p95": 107.6,
+        "overBudgetPct": 16.35,
+        "firstChange": 426.8,
+        "worstPause": 426.8,
+        "release": 58.7,
+        "held50": 400,
+        "held95": 733.33,
+        "unknownTotal": 73,
+        "source50": 366.67,
+        "source95": 600,
+        "matched50": 123.9,
+        "matched95": 211.5,
+        "latestHitsTotal": 17,
+        "samplesTotal": 1512,
+        "skewTotal": 10,
+        "turnsTotal": 27,
+        "unansweredTotal": 0,
+        "turn50": 68.5,
+        "turn95": 211.6,
+        "targets": 159,
+        "decodeMs": 13118,
+        "presentMs": 1005,
+        "promotions": 48,
+        "history": 5,
+        "shared": 348,
+        "batches": 115,
+        "frames": 720,
+        "cancelled": 4,
+        "overlap": 69
+      },
+      "dragVar": {
+        "inputs": 180,
+        "exactChecksTotal": 552,
+        "elapsedMs": 3212.9,
+        "syncFps": 30.5,
+        "exactFps": 9.29,
+        "p95": 103.7,
+        "overBudgetPct": 17.53,
+        "firstChange": 364.3,
+        "worstPause": 364.3,
+        "release": 212.7,
+        "held50": 666.67,
+        "held95": 2866.67,
+        "unknownTotal": 0,
+        "source50": 600,
+        "source95": 1800,
+        "matched50": 120.5,
+        "matched95": 309.3,
+        "latestHitsTotal": 11,
+        "samplesTotal": 287,
+        "skewTotal": 0,
+        "turnsTotal": 18,
+        "unansweredTotal": 0,
+        "turn50": 91.2,
+        "turn95": 167,
+        "targets": 30,
+        "decodeMs": 2892,
+        "presentMs": 149,
+        "promotions": 5,
+        "history": 2,
+        "shared": 69,
+        "batches": 24,
+        "frames": 117,
+        "cancelled": 3,
+        "overlap": 10
+      },
+      "drag60": {
+        "inputs": 180,
+        "exactChecksTotal": 594,
+        "elapsedMs": 3048.1,
+        "syncFps": 30.96,
+        "exactFps": 9.9,
+        "p95": 106.7,
+        "overBudgetPct": 15.05,
+        "firstChange": 382.5,
+        "worstPause": 382.5,
+        "release": 47.5,
+        "held50": 400,
+        "held95": 933.33,
+        "unknownTotal": 23,
+        "source50": 366.67,
+        "source95": 633.33,
+        "matched50": 130.6,
+        "matched95": 212.5,
+        "latestHitsTotal": 7,
+        "samplesTotal": 276,
+        "skewTotal": 0,
+        "turnsTotal": 3,
+        "unansweredTotal": 0,
+        "turn50": 112.4,
+        "turn95": 112.4,
+        "targets": 30,
+        "decodeMs": 2633,
+        "presentMs": 172,
+        "promotions": 10,
+        "history": 2,
+        "shared": 65,
+        "batches": 21,
+        "frames": 126,
+        "cancelled": 1,
+        "overlap": 13
+      },
+      "seek": {
+        "ms": 1747,
+        "p50": 93.6,
+        "p95": 148.6,
+        "max": 190,
+        "checkedTotal": 360,
+        "groups": 19,
+        "composed": 0
+      },
+      "isolated": {
+        "ms": 1818,
+        "p50": 89.9,
+        "p95": 158.5,
+        "max": 182.9,
+        "checkedTotal": 360,
+        "groups": 19,
+        "composed": 0
+      },
+      "interrupt": {
+        "countTotal": 72,
+        "p50": 85.2,
+        "p95": 149,
+        "max": 159.3,
+        "checkedTotal": 468
+      },
+      "redirect": {
+        "countTotal": 60,
+        "p50": 128,
+        "p95": 163.9,
+        "max": 180.9,
+        "checkedTotal": 738
+      }
+    },
+    "extension": {
+      "step": {
+        "ms": 2309,
+        "p50": 16.6,
+        "p95": 143.2,
+        "max": 361.1,
+        "checked": 384,
+        "groups": 0,
+        "composed": 11
+      },
+      "resume": {
+        "runs": 4,
+        "cueMs": {
+          "p50": 114,
+          "p95": 190,
+          "max": 190
+        },
+        "expected": 1026,
+        "observed": 1002,
+        "mixed": 0,
+        "wrong": 0,
+        "reverse": 0,
+        "maxRepeatMs": 33.5,
+        "skewUs": 0,
+        "browserDropped": 0,
+        "noCounter": 0
+      },
+      "sustain": {
+        "runs": 3,
+        "cueMs": {
+          "p50": 149,
+          "p95": 156,
+          "max": 156
+        },
+        "expected": 2322,
+        "observed": 2304,
+        "mixed": 0,
+        "wrong": 0,
+        "reverse": 0,
+        "maxRepeatMs": 33.5,
+        "skewUs": 0,
+        "browserDropped": 0,
+        "noCounter": 0
+      }
+    },
+    "runs": [
+      {
+        "dragVarLong": {
+          "inputs": 900,
+          "exactChecks": 942,
+          "releaseExact": true,
+          "elapsedMs": 15205,
+          "syncFps": 31.7,
+          "exactFps": 9.54,
+          "p95": 107.5,
+          "overBudgetPct": 19.54,
+          "firstChange": 395.6,
+          "worstPause": 395.6,
+          "release": 204.6,
+          "held50": 666.67,
+          "held95": 1833.33,
+          "unknown": 23,
+          "source50": 633.33,
+          "source95": 1533.33,
+          "matched50": 121.4,
+          "matched95": 300.7,
+          "latestHits": 11,
+          "samples": 482,
+          "skew": 0,
+          "turns": 34,
+          "unanswered": 1,
+          "turn50": 114.2,
+          "turn95": 174.8,
+          "targets": 145,
+          "decodeMs": 13613,
+          "presentMs": 760,
+          "promotions": 17,
+          "history": 4,
+          "shared": 338,
+          "batches": 123,
+          "frames": 603,
+          "cancelled": 17,
+          "overlap": 44
+        },
+        "drag60Long": {
+          "inputs": 900,
+          "exactChecks": 1074,
+          "releaseExact": true,
+          "elapsedMs": 15050,
+          "syncFps": 34.55,
+          "exactFps": 11.56,
+          "p95": 98,
+          "overBudgetPct": 16.76,
+          "firstChange": 451.9,
+          "worstPause": 451.9,
+          "release": 50.1,
+          "held50": 400,
+          "held95": 633.33,
+          "unknown": 27,
+          "source50": 333.33,
+          "source95": 533.33,
+          "matched50": 117.6,
+          "matched95": 182,
+          "latestHits": 8,
+          "samples": 520,
+          "skew": 0,
+          "turns": 9,
+          "unanswered": 0,
+          "turn50": 54.6,
+          "turn95": 153.8,
+          "targets": 173,
+          "decodeMs": 12731,
+          "presentMs": 1005,
+          "promotions": 54,
+          "history": 5,
+          "shared": 348,
+          "batches": 119,
+          "frames": 746,
+          "cancelled": 3,
+          "overlap": 72
+        },
+        "dragVar": {
+          "inputs": 180,
+          "exactChecks": 192,
+          "releaseExact": true,
+          "elapsedMs": 3212.9,
+          "syncFps": 30.5,
+          "exactFps": 9.34,
+          "p95": 107.9,
+          "overBudgetPct": 17.53,
+          "firstChange": 348.2,
+          "worstPause": 348.2,
+          "release": 212.7,
+          "held50": 633.33,
+          "held95": 2733.33,
+          "unknown": 0,
+          "source50": 566.67,
+          "source95": 1900,
+          "matched50": 116.8,
+          "matched95": 309.3,
+          "latestHits": 2,
+          "samples": 98,
+          "skew": 0,
+          "turns": 6,
+          "unanswered": 0,
+          "turn50": 91.1,
+          "turn95": 166.2,
+          "targets": 30,
+          "decodeMs": 2892,
+          "presentMs": 135,
+          "promotions": 5,
+          "history": 2,
+          "shared": 69,
+          "batches": 24,
+          "frames": 117,
+          "cancelled": 3,
+          "overlap": 10
+        },
+        "drag60": {
+          "inputs": 180,
+          "exactChecks": 174,
+          "releaseExact": true,
+          "elapsedMs": 3068.8,
+          "syncFps": 30.96,
+          "exactFps": 9.12,
+          "p95": 110.9,
+          "overBudgetPct": 14.89,
+          "firstChange": 382.5,
+          "worstPause": 382.5,
+          "release": 68,
+          "held50": 433.33,
+          "held95": 933.33,
+          "unknown": 0,
+          "source50": 366.67,
+          "source95": 633.33,
+          "matched50": 131.5,
+          "matched95": 209.1,
+          "latestHits": 2,
+          "samples": 95,
+          "skew": 0,
+          "turns": 1,
+          "unanswered": 0,
+          "turn50": 117,
+          "turn95": 117,
+          "targets": 28,
+          "decodeMs": 2775,
+          "presentMs": 155,
+          "promotions": 7,
+          "history": 2,
+          "shared": 68,
+          "batches": 21,
+          "frames": 126,
+          "cancelled": 1,
+          "overlap": 10
+        },
+        "seek": {
+          "ms": 1747,
+          "p50": 95.1,
+          "p95": 145.5,
+          "max": 195.6,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "isolated": {
+          "ms": 1818,
+          "p50": 89.9,
+          "p95": 166.1,
+          "max": 182.9,
+          "checked": 120,
+          "groups": 18,
+          "composed": 0
+        },
+        "interrupt": {
+          "count": 24,
+          "p50": 83.3,
+          "p95": 139.6,
+          "max": 159.3,
+          "checked": 156
+        },
+        "redirect": {
+          "count": 20,
+          "p50": 128,
+          "p95": 165.6,
+          "max": 179.4,
+          "checked": 246
+        }
+      },
+      {
+        "dragVarLong": {
+          "inputs": 900,
+          "exactChecks": 1032,
+          "releaseExact": true,
+          "elapsedMs": 15143.9,
+          "syncFps": 30.9,
+          "exactFps": 10.17,
+          "p95": 117,
+          "overBudgetPct": 20.77,
+          "firstChange": 378.9,
+          "worstPause": 378.9,
+          "release": 144.1,
+          "held50": 633.33,
+          "held95": 1933.33,
+          "unknown": 0,
+          "source50": 666.67,
+          "source95": 1566.67,
+          "matched50": 122.5,
+          "matched95": 320.7,
+          "latestHits": 17,
+          "samples": 468,
+          "skew": 3,
+          "turns": 34,
+          "unanswered": 0,
+          "turn50": 106.1,
+          "turn95": 180.2,
+          "targets": 154,
+          "decodeMs": 13314,
+          "presentMs": 740,
+          "promotions": 30,
+          "history": 10,
+          "shared": 315,
+          "batches": 121,
+          "frames": 595,
+          "cancelled": 16,
+          "overlap": 44
+        },
+        "drag60Long": {
+          "inputs": 900,
+          "exactChecks": 960,
+          "releaseExact": true,
+          "elapsedMs": 15058.3,
+          "syncFps": 31.74,
+          "exactFps": 10.56,
+          "p95": 128.7,
+          "overBudgetPct": 16.35,
+          "firstChange": 426.8,
+          "worstPause": 426.8,
+          "release": 58.7,
+          "held50": 400,
+          "held95": 733.33,
+          "unknown": 25,
+          "source50": 366.67,
+          "source95": 600,
+          "matched50": 123.9,
+          "matched95": 214.3,
+          "latestHits": 3,
+          "samples": 478,
+          "skew": 4,
+          "turns": 9,
+          "unanswered": 0,
+          "turn50": 85.3,
+          "turn95": 211.6,
+          "targets": 159,
+          "decodeMs": 13118,
+          "presentMs": 1016,
+          "promotions": 48,
+          "history": 7,
+          "shared": 319,
+          "batches": 111,
+          "frames": 677,
+          "cancelled": 4,
+          "overlap": 62
+        },
+        "dragVar": {
+          "inputs": 180,
+          "exactChecks": 168,
+          "releaseExact": true,
+          "elapsedMs": 3110.9,
+          "syncFps": 28.29,
+          "exactFps": 8.68,
+          "p95": 103.7,
+          "overBudgetPct": 17.24,
+          "firstChange": 403.1,
+          "worstPause": 403.1,
+          "release": 111.7,
+          "held50": 666.67,
+          "held95": 2866.67,
+          "unknown": 0,
+          "source50": 666.67,
+          "source95": 1800,
+          "matched50": 120.5,
+          "matched95": 353.4,
+          "latestHits": 3,
+          "samples": 88,
+          "skew": 0,
+          "turns": 6,
+          "unanswered": 0,
+          "turn50": 91.2,
+          "turn95": 188.8,
+          "targets": 27,
+          "decodeMs": 2719,
+          "presentMs": 188,
+          "promotions": 4,
+          "history": 1,
+          "shared": 62,
+          "batches": 22,
+          "frames": 110,
+          "cancelled": 3,
+          "overlap": 5
+        },
+        "drag60": {
+          "inputs": 180,
+          "exactChecks": 234,
+          "releaseExact": true,
+          "elapsedMs": 3048.1,
+          "syncFps": 28.54,
+          "exactFps": 12.47,
+          "p95": 101.4,
+          "overBudgetPct": 22.09,
+          "firstChange": 361.9,
+          "worstPause": 361.9,
+          "release": 47.5,
+          "held50": 366.67,
+          "held95": 833.33,
+          "unknown": 0,
+          "source50": 300,
+          "source95": 633.33,
+          "matched50": 106.5,
+          "matched95": 212.5,
+          "latestHits": 2,
+          "samples": 87,
+          "skew": 0,
+          "turns": 1,
+          "unanswered": 0,
+          "turn50": 112.4,
+          "turn95": 112.4,
+          "targets": 38,
+          "decodeMs": 2498,
+          "presentMs": 177,
+          "promotions": 15,
+          "history": 1,
+          "shared": 50,
+          "batches": 23,
+          "frames": 140,
+          "cancelled": 1,
+          "overlap": 13
+        },
+        "seek": {
+          "ms": 1726,
+          "p50": 88.3,
+          "p95": 148.6,
+          "max": 157.1,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "isolated": {
+          "ms": 1834,
+          "p50": 85.6,
+          "p95": 158.5,
+          "max": 196.6,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "interrupt": {
+          "count": 24,
+          "p50": 85.2,
+          "p95": 149,
+          "max": 153.6,
+          "checked": 156
+        },
+        "redirect": {
+          "count": 20,
+          "p50": 127.4,
+          "p95": 162.4,
+          "max": 183.1,
+          "checked": 246
+        }
+      },
+      {
+        "dragVarLong": {
+          "inputs": 900,
+          "exactChecks": 1050,
+          "releaseExact": true,
+          "elapsedMs": 15142.9,
+          "syncFps": 33.02,
+          "exactFps": 10.5,
+          "p95": 108.8,
+          "overBudgetPct": 17.03,
+          "firstChange": 385.7,
+          "worstPause": 385.7,
+          "release": 142.8,
+          "held50": 666.67,
+          "held95": 1633.33,
+          "unknown": 23,
+          "source50": 633.33,
+          "source95": 1400,
+          "matched50": 113.7,
+          "matched95": 359.2,
+          "latestHits": 9,
+          "samples": 500,
+          "skew": 5,
+          "turns": 34,
+          "unanswered": 0,
+          "turn50": 94.3,
+          "turn95": 219.3,
+          "targets": 159,
+          "decodeMs": 13109,
+          "presentMs": 932,
+          "promotions": 29,
+          "history": 11,
+          "shared": 342,
+          "batches": 129,
+          "frames": 623,
+          "cancelled": 11,
+          "overlap": 53
+        },
+        "drag60Long": {
+          "inputs": 900,
+          "exactChecks": 936,
+          "releaseExact": true,
+          "elapsedMs": 15073.8,
+          "syncFps": 34.1,
+          "exactFps": 10.08,
+          "p95": 107.6,
+          "overBudgetPct": 15.2,
+          "firstChange": 359.1,
+          "worstPause": 359.1,
+          "release": 74.4,
+          "held50": 433.33,
+          "held95": 733.33,
+          "unknown": 21,
+          "source50": 366.67,
+          "source95": 633.33,
+          "matched50": 125.7,
+          "matched95": 211.5,
+          "latestHits": 6,
+          "samples": 514,
+          "skew": 6,
+          "turns": 9,
+          "unanswered": 0,
+          "turn50": 68.5,
+          "turn95": 239.9,
+          "targets": 152,
+          "decodeMs": 13248,
+          "presentMs": 937,
+          "promotions": 37,
+          "history": 4,
+          "shared": 363,
+          "batches": 115,
+          "frames": 720,
+          "cancelled": 4,
+          "overlap": 69
+        },
+        "dragVar": {
+          "inputs": 180,
+          "exactChecks": 192,
+          "releaseExact": true,
+          "elapsedMs": 3228.2,
+          "syncFps": 31.29,
+          "exactFps": 9.29,
+          "p95": 95.6,
+          "overBudgetPct": 19,
+          "firstChange": 364.3,
+          "worstPause": 364.3,
+          "release": 228.2,
+          "held50": 666.67,
+          "held95": 2933.33,
+          "unknown": 0,
+          "source50": 600,
+          "source95": 1466.67,
+          "matched50": 131.9,
+          "matched95": 243.2,
+          "latestHits": 6,
+          "samples": 101,
+          "skew": 0,
+          "turns": 6,
+          "unanswered": 0,
+          "turn50": 94.6,
+          "turn95": 167,
+          "targets": 30,
+          "decodeMs": 2922,
+          "presentMs": 149,
+          "promotions": 5,
+          "history": 2,
+          "shared": 72,
+          "batches": 25,
+          "frames": 119,
+          "cancelled": 0,
+          "overlap": 12
+        },
+        "drag60": {
+          "inputs": 180,
+          "exactChecks": 186,
+          "releaseExact": true,
+          "elapsedMs": 3031.1,
+          "syncFps": 31.01,
+          "exactFps": 9.9,
+          "p95": 106.7,
+          "overBudgetPct": 15.05,
+          "firstChange": 394.6,
+          "worstPause": 394.6,
+          "release": 31.9,
+          "held50": 400,
+          "held95": 933.33,
+          "unknown": 23,
+          "source50": 366.67,
+          "source95": 900,
+          "matched50": 130.6,
+          "matched95": 261.9,
+          "latestHits": 3,
+          "samples": 94,
+          "skew": 0,
+          "turns": 1,
+          "unanswered": 0,
+          "turn50": 96.2,
+          "turn95": 96.2,
+          "targets": 30,
+          "decodeMs": 2633,
+          "presentMs": 172,
+          "promotions": 10,
+          "history": 2,
+          "shared": 65,
+          "batches": 20,
+          "frames": 125,
+          "cancelled": 1,
+          "overlap": 13
+        },
+        "seek": {
+          "ms": 1845,
+          "p50": 93.6,
+          "p95": 176.2,
+          "max": 190,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "isolated": {
+          "ms": 1726,
+          "p50": 91.2,
+          "p95": 143.7,
+          "max": 156,
+          "checked": 120,
+          "groups": 19,
+          "composed": 0
+        },
+        "interrupt": {
+          "count": 24,
+          "p50": 86.6,
+          "p95": 155.3,
+          "max": 203.1,
+          "checked": 156
+        },
+        "redirect": {
+          "count": 20,
+          "p50": 128.6,
+          "p95": 163.9,
+          "max": 180.9,
+          "checked": 246
+        }
+      }
+    ]
+  },
+  "quality": {
+    "p010": {
+      "frames": 180,
+      "cameras": 6,
+      "distinctFramesPerCamera": 26,
+      "matchingBytes": 4478976000,
+      "format": "P010",
+      "differentFrames": 0
+    },
+    "shared": {
+      "frames": 120,
+      "targets": 48,
+      "references": 72,
+      "pixels": 995328000,
+      "different": 0,
+      "targetDifferent": 0,
+      "referenceDifferent": 0,
+      "maxAbs": 0,
+      "overOneIn1023": 0,
+      "invalidMetadata": 0,
+      "incomplete": 0,
+      "negativeControls": 6
+    },
+    "surface": {
+      "frames": 24,
+      "targets": 24,
+      "references": 0,
+      "pixels": 199065600,
+      "different": 0,
+      "targetDifferent": 0,
+      "referenceDifferent": 0,
+      "maxAbs": 0,
+      "overOneIn1023": 0,
+      "invalidMetadata": 0,
+      "incomplete": 0,
+      "negativeControls": 6
+    },
+    "hlg": [
+      {
+        "css": false,
+        "samples": 508923,
+        "max": 0.000489563372704227,
+        "superwhite": 22840,
+        "overOneIn1023": 0
+      },
+      {
+        "css": true,
+        "samples": 508923,
+        "max": 0.0004883049145121277,
+        "superwhite": 25250,
+        "overOneIn1023": 0
+      }
+    ],
+    "before": {
+      "scrubVsCSS": {
+        "channels": 124416000,
+        "mae": 0.6252373167438272,
+        "rms": 1.1500987737707629,
+        "psnr": 46.91610080053745,
+        "p95": 2,
+        "p99": 4,
+        "max": 48,
+        "different": 63201418,
+        "over4": 1058448,
+        "pixelsOver4": 769900
+      },
+      "commitVsCSS": {
+        "channels": 124416000,
+        "mae": 3.2953960905349795e-7,
+        "rms": 0.0005740554059091317,
+        "psnr": 112.95172738722317,
+        "p95": 0,
+        "p99": 0,
+        "max": 1,
+        "different": 41,
+        "over4": 0,
+        "pixelsOver4": 0
+      },
+      "comparison": [
+        {
+          "action": "scrub",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996983,
+            "psnr": 47.088464
+          },
+          "cam01": {
+            "ssim": 0.997795,
+            "psnr": 48.914581
+          },
+          "cam02": {
+            "ssim": 0.997899,
+            "psnr": 49.450276
+          },
+          "cam03": {
+            "ssim": 0.997637,
+            "psnr": 49.894192
+          },
+          "cam04": {
+            "ssim": 0.997755,
+            "psnr": 50.943345
+          },
+          "cam05": {
+            "ssim": 0.99747,
+            "psnr": 47.494526
+          },
+          "cam06": {
+            "ssim": 0.997547,
+            "psnr": 50.5803
+          }
+        },
+        {
+          "action": "commit",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 1,
+            "psnr": 105.962027
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": 99.025616
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 3.73,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996972,
+            "psnr": 47.457404
+          },
+          "cam01": {
+            "ssim": 0.997766,
+            "psnr": 48.932387
+          },
+          "cam02": {
+            "ssim": 0.997844,
+            "psnr": 49.318492
+          },
+          "cam03": {
+            "ssim": 0.997681,
+            "psnr": 50.130946
+          },
+          "cam04": {
+            "ssim": 0.997793,
+            "psnr": 51.214352
+          },
+          "cam05": {
+            "ssim": 0.997465,
+            "psnr": 47.753336
+          },
+          "cam06": {
+            "ssim": 0.997546,
+            "psnr": 50.278616
+          }
+        },
+        {
+          "action": "commit",
+          "t": 3.73,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.39,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996474,
+            "psnr": 47.035824
+          },
+          "cam01": {
+            "ssim": 0.997898,
+            "psnr": 49.393081
+          },
+          "cam02": {
+            "ssim": 0.997877,
+            "psnr": 49.405813
+          },
+          "cam03": {
+            "ssim": 0.997675,
+            "psnr": 50.021968
+          },
+          "cam04": {
+            "ssim": 0.997797,
+            "psnr": 51.163969
+          },
+          "cam05": {
+            "ssim": 0.997257,
+            "psnr": 47.045005
+          },
+          "cam06": {
+            "ssim": 0.997618,
+            "psnr": 51.173479
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.39,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.4666666666666667,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996748,
+            "psnr": 46.726784
+          },
+          "cam01": {
+            "ssim": 0.997812,
+            "psnr": 49.131332
+          },
+          "cam02": {
+            "ssim": 0.997839,
+            "psnr": 49.380921
+          },
+          "cam03": {
+            "ssim": 0.997624,
+            "psnr": 49.768338
+          },
+          "cam04": {
+            "ssim": 0.997785,
+            "psnr": 51.158997
+          },
+          "cam05": {
+            "ssim": 0.997392,
+            "psnr": 47.51492
+          },
+          "cam06": {
+            "ssim": 0.997616,
+            "psnr": 51.202233
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.4666666666666667,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.6666666666666666,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996813,
+            "psnr": 46.35189
+          },
+          "cam01": {
+            "ssim": 0.997686,
+            "psnr": 48.886652
+          },
+          "cam02": {
+            "ssim": 0.997768,
+            "psnr": 49.174656
+          },
+          "cam03": {
+            "ssim": 0.997563,
+            "psnr": 49.598886
+          },
+          "cam04": {
+            "ssim": 0.997721,
+            "psnr": 51.081075
+          },
+          "cam05": {
+            "ssim": 0.997415,
+            "psnr": 47.773107
+          },
+          "cam06": {
+            "ssim": 0.997582,
+            "psnr": 50.938452
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.6666666666666666,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        }
+      ]
+    },
+    "after": {
+      "scrubVsCSS": {
+        "channels": 124416000,
+        "mae": 0.6252373167438272,
+        "rms": 1.1500987737707629,
+        "psnr": 46.91610080053745,
+        "p95": 2,
+        "p99": 4,
+        "max": 48,
+        "different": 63201418,
+        "over4": 1058448,
+        "pixelsOver4": 769900
+      },
+      "commitVsCSS": {
+        "channels": 124416000,
+        "mae": 4.42065329218107e-7,
+        "rms": 0.0006648799359419015,
+        "psnr": 111.6759390594781,
+        "p95": 0,
+        "p99": 0,
+        "max": 1,
+        "different": 55,
+        "over4": 0,
+        "pixelsOver4": 0
+      },
+      "comparison": [
+        {
+          "action": "scrub",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996983,
+            "psnr": 47.088464
+          },
+          "cam01": {
+            "ssim": 0.997795,
+            "psnr": 48.914581
+          },
+          "cam02": {
+            "ssim": 0.997899,
+            "psnr": 49.450276
+          },
+          "cam03": {
+            "ssim": 0.997637,
+            "psnr": 49.894192
+          },
+          "cam04": {
+            "ssim": 0.997755,
+            "psnr": 50.943345
+          },
+          "cam05": {
+            "ssim": 0.99747,
+            "psnr": 47.494526
+          },
+          "cam06": {
+            "ssim": 0.997547,
+            "psnr": 50.5803
+          }
+        },
+        {
+          "action": "commit",
+          "t": 1.42,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 1,
+            "psnr": 107.176249
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": 111.066815
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 3.73,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996972,
+            "psnr": 47.457404
+          },
+          "cam01": {
+            "ssim": 0.997766,
+            "psnr": 48.932387
+          },
+          "cam02": {
+            "ssim": 0.997844,
+            "psnr": 49.318492
+          },
+          "cam03": {
+            "ssim": 0.997681,
+            "psnr": 50.130946
+          },
+          "cam04": {
+            "ssim": 0.997793,
+            "psnr": 51.214352
+          },
+          "cam05": {
+            "ssim": 0.997465,
+            "psnr": 47.753336
+          },
+          "cam06": {
+            "ssim": 0.997546,
+            "psnr": 50.278616
+          }
+        },
+        {
+          "action": "commit",
+          "t": 3.73,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.39,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996474,
+            "psnr": 47.035824
+          },
+          "cam01": {
+            "ssim": 0.997898,
+            "psnr": 49.393081
+          },
+          "cam02": {
+            "ssim": 0.997877,
+            "psnr": 49.405813
+          },
+          "cam03": {
+            "ssim": 0.997675,
+            "psnr": 50.021968
+          },
+          "cam04": {
+            "ssim": 0.997797,
+            "psnr": 51.163969
+          },
+          "cam05": {
+            "ssim": 0.997257,
+            "psnr": 47.045005
+          },
+          "cam06": {
+            "ssim": 0.997618,
+            "psnr": 51.173479
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.39,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 1,
+            "psnr": 108.287753
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": 102.035916
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.4666666666666667,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996748,
+            "psnr": 46.726784
+          },
+          "cam01": {
+            "ssim": 0.997812,
+            "psnr": 49.131332
+          },
+          "cam02": {
+            "ssim": 0.997839,
+            "psnr": 49.380921
+          },
+          "cam03": {
+            "ssim": 0.997624,
+            "psnr": 49.768338
+          },
+          "cam04": {
+            "ssim": 0.997785,
+            "psnr": 51.158997
+          },
+          "cam05": {
+            "ssim": 0.997392,
+            "psnr": 47.51492
+          },
+          "cam06": {
+            "ssim": 0.997616,
+            "psnr": 51.202233
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.4666666666666667,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        },
+        {
+          "action": "scrub",
+          "t": 0.6666666666666666,
+          "pngIdentical": false,
+          "full": {
+            "ssim": 0.996813,
+            "psnr": 46.35189
+          },
+          "cam01": {
+            "ssim": 0.997686,
+            "psnr": 48.886652
+          },
+          "cam02": {
+            "ssim": 0.997768,
+            "psnr": 49.174656
+          },
+          "cam03": {
+            "ssim": 0.997563,
+            "psnr": 49.598886
+          },
+          "cam04": {
+            "ssim": 0.997721,
+            "psnr": 51.081075
+          },
+          "cam05": {
+            "ssim": 0.997415,
+            "psnr": 47.773107
+          },
+          "cam06": {
+            "ssim": 0.997582,
+            "psnr": 50.938452
+          }
+        },
+        {
+          "action": "commit",
+          "t": 0.6666666666666666,
+          "pngIdentical": true,
+          "full": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam01": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam02": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam03": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam04": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam05": {
+            "ssim": 1,
+            "psnr": "inf"
+          },
+          "cam06": {
+            "ssim": 1,
+            "psnr": "inf"
+          }
+        }
+      ]
+    },
+    "beforeVsAfter": {
+      "scrub": {
+        "channels": 124416000,
+        "mae": 0,
+        "rms": 0,
+        "psnr": "inf",
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "different": 0,
+        "over4": 0,
+        "pixelsOver4": 0
+      },
+      "commit": {
+        "channels": 124416000,
+        "mae": 7.716049382716049e-7,
+        "rms": 0.0008784104611578831,
+        "psnr": 109.25685362402484,
+        "p95": 0,
+        "p99": 0,
+        "max": 1,
+        "different": 96,
+        "over4": 0,
+        "pixelsOver4": 0
+      }
+    }
+  }
+}

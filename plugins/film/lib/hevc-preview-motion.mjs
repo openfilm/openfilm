@@ -6,10 +6,11 @@ export const wallNow = () => globalThis.filmHost?.now?.() ?? performance.now();
 export function motionClock(now = wallNow) {
   let last,
     step,
+    period,
     run = 0,
     stamp;
   function reset() {
-    last = step = stamp = undefined;
+    last = step = period = stamp = undefined;
     run = 0;
   }
   function sample(t) {
@@ -20,6 +21,11 @@ export function motionClock(now = wallNow) {
     if (last === t) return;
     if (at - stamp > 80) reset();
     if (last != null) {
+      // A coalesced event can arrive with the same wall-clock timestamp.
+      // Only independent samples should move the cadence estimate.
+      const elapsed = at - stamp;
+      if (elapsed >= 2)
+        period = period == null ? elapsed : period * 0.75 + elapsed * 0.25;
       const delta = t - last;
       if (
         step == null ||
@@ -39,7 +45,7 @@ export function motionClock(now = wallNow) {
   function current() {
     if (stamp == null) return;
     const age = now() - stamp;
-    if (age <= 80) return { time: last, step, steady: run >= 3, age };
+    if (age <= 80) return { time: last, step, period, steady: run >= 3, age };
   }
   return { sample, reset, current };
 }

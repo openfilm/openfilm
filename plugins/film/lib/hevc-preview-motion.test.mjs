@@ -44,6 +44,69 @@ test("only fresh independent pointer events establish a direction", () => {
 
 const packetFor = (idx, t) =>
   idx.order.findLast((i) => idx.packets[i].pts <= t) ?? -1;
+test("cadence ignores duplicate draws and expires with the gesture", () => {
+  let now = 0;
+  const clock = motionClock(() => now);
+  clock.sample(0);
+  now = 16;
+  clock.sample(0.05);
+  now = 23;
+  clock.sample(0.05);
+  assert.equal(clock.current().period, 16);
+  now = 40;
+  clock.sample(0.1);
+  assert.equal(clock.current().period, 18);
+  clock.sample(0.15);
+  assert.equal(clock.current().period, 18);
+  now = 140;
+  clock.sample(0.2);
+  assert.equal(clock.current().period, undefined);
+  assert.equal(clock.current().steady, false);
+});
+
+test("a longer measured handoff promotes a later real PTS without exceeding the input budget", () => {
+  const stamp = (i) => Math.round((i * 1e6) / 30);
+  const order = Array.from({ length: 50 }, (_, i) => i);
+  const batch = Array.from({ length: 6 }, () => [
+    {
+      index: {
+        order,
+        packets: order.map((i) => ({
+          pts: stamp(i),
+          offset: i * 100,
+          size: 100,
+          seek: [0, i],
+        })),
+      },
+    },
+    0,
+  ]);
+  const times = new Set([14, 15, 17, 18, 20, 21, 23, 24, 26, 27].map(stamp));
+  const plan = (lead, end = Infinity) =>
+    motionWindow(
+      batch,
+      stamp(12),
+      stamp(1),
+      packetFor,
+      (t) => t < end,
+      [],
+      times,
+      0.05,
+      false,
+      lead
+    );
+  const early = plan(2),
+    late = plan(8);
+  assert.ok(early.includes(stamp(15)));
+  assert.ok(!early.includes(stamp(24)));
+  assert.ok(late.includes(stamp(24)));
+  assert.ok(early.length <= 5 && late.length <= 5);
+  assert.ok(plan(8, stamp(23)).every((t) => t < stamp(23)));
+  // One camera exceeds the input budget. Its predicted hit is ineligible.
+  batch[5][0].index.packets[24].seek = [0, 1, 2, 3, 4, 5, 6, 7, 24];
+  assert.ok(!plan(8).includes(stamp(24)));
+});
+
 const index = {
   order: [0, 2, 1, 4, 3, 5],
   packets: [0, 127000, 26000, 221000, 149000, 333000].map((pts) => ({ pts })),

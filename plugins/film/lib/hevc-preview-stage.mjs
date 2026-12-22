@@ -42,7 +42,8 @@ export function motionWindow(
   fallback,
   targets,
   step,
-  initial = false
+  initial = false,
+  lead = 6
 ) {
   if (from == null || goal === from) return fallback;
   // On handoff the player's currentTime is useful for direction only.
@@ -104,7 +105,7 @@ export function motionWindow(
   const horizon = Math.max(
     200000,
     Math.min(
-      direction > 0 ? 350000 : steady ? 500000 : 800000,
+      steady ? 500000 : direction > 0 ? 350000 : 800000,
       distance + 166667
     )
   );
@@ -112,7 +113,8 @@ export function motionWindow(
   // Forward seeks have fewer future references in their existing chains.
   // Fast reversals can already use leading references. Spending
   // extra input slots on B pictures delays the requested picture.
-  const extra = direction > 0 ? 5 : stride > 66667 ? 1 : 3;
+  const extra =
+    direction > 0 ? (steady ? 5 : braking ? 4 : 3) : stride > 66667 ? 1 : 3;
   // Permit at most one additional access unit on already deep chains.
   const budget = rows.map((r) =>
     Math.min(
@@ -147,12 +149,26 @@ export function motionWindow(
       })
     )
       break;
-    candidates.push({ t, sample });
+    // A steady gesture often advances several inputs before the target
+    // reaches the display. Prefer a real presentation time close to that
+    // handoff. Never extend a source's dependency budget for a prediction.
+    let priority = 0;
+    if (targets?.has(t)) {
+      priority = 0.8;
+      if (steady && stride) {
+        const error = Math.abs(Math.abs(t - goal) / stride - lead);
+        priority += Math.max(0, 2.4 - 1.1 * error);
+      }
+    }
+    candidates.push({ t, sample, priority });
   }
   const keep = [];
   // Prefer existing references, then the cheapest midpoint. This avoids
   // decoding every disposable B-picture to travel several times normal speed.
-  while (candidates.length && keep.length < 7) {
+  // At a turn, avoid spending the next target's decode time on a full
+  // burst in a direction that may already be obsolete.
+  const limit = steady ? 7 : 4;
+  while (candidates.length && keep.length < limit) {
     let best,
       score = Infinity;
     for (const item of candidates) {
@@ -170,7 +186,7 @@ export function motionWindow(
         cost * (direction > 0 ? 1.35 : 2.4) -
         Math.min(4, spacing / (direction > 0 ? 66667 : 100000)) -
         (direction < 0 && !steady ? Math.abs(item.t - goal) / 500000 : 0) -
-        (targets?.has(item.t) ? 0.8 : 0);
+        item.priority;
       if (rank < score) {
         score = rank;
         best = item;
@@ -263,19 +279,14 @@ export function stagePreview({
       history.delete(key);
     }
   }
-  function remember(s, frames) {
-    // Spread positions across the gesture, rather than retaining a whole
-    // burst of adjacent frames that the playhead has just passed.
+  function remember(s, frame) {
+    // Retain the requested turn positions, including an early target
+    // whose remaining references are still being composed.
+    if (typeof frame.clone !== "function") return;
     const h = (s.history ??= new Map());
-    for (const f of frames) {
-      if (
-        typeof f.clone !== "function" ||
-        [...h.keys()].some((t) => Math.abs(t - f.timestamp) < 200000)
-      )
-        continue;
-      trim(s, 6);
-      h.set(f.timestamp, f.clone());
-    }
+    for (const t of h.keys()) if (Math.abs(t - frame.timestamp) < 90000) return;
+    trim(s, 6);
+    h.set(frame.timestamp, frame.clone());
   }
   function discardNext(s) {
     const next = s.next;
@@ -394,6 +405,12 @@ export function stagePreview({
     return tracks;
   }
 
+  // Estimate how many distinct inputs will arrive during a decode. The
+  // initial 100 ms estimate is replaced by the cut's measured service time.
+  function lead(s, hint) {
+    const period = hint?.period ?? 1000 / 60;
+    return Math.max(2, Math.min(12, (s.arrivalMs ?? 100) / period));
+  }
   // Once the previous composite is complete, the producer can accept a
   // newer real pointer event while its consumer waits for presentation.
   // One queued batch at most. Never advance the target being displayed.
@@ -421,7 +438,9 @@ export function stagePreview({
       allow,
       [],
       targets,
-      live.step
+      live.step,
+      false,
+      lead(s, live)
     );
     // Leave room for both the current write and the visible frame in
     // the native 18-surface pool. Never evict a texture awaiting release.
@@ -563,6 +582,7 @@ export function stagePreview({
       bank: new Map(),
       shown: null,
     };
+    const started = wallNow();
     const attempt = (candidate = { batch, invalid: false });
     const valid = () =>
       candidate === attempt &&
@@ -649,7 +669,8 @@ export function stagePreview({
             plan?.keep ?? [],
             targets,
             hint?.step,
-            !previous
+            !previous,
+            lead(s, hint)
           )
         : [];
     if (plan?.exact == null) {
@@ -856,7 +877,7 @@ export function stagePreview({
       }
       if (!valid() || !same(scene, scenePlan(batch))) return false;
       const submitted = wallNow();
-      if (allow && pointerClock && !tail) remember(s, frames);
+      if (allow && pointerClock) remember(s, frames[0]);
       const showing = present(s, frames.shift());
       try {
         if (allow && !tail && valid())
@@ -869,6 +890,11 @@ export function stagePreview({
       if (!valid() || !same(scene, scenePlan(batch))) {
         s.invalid = true;
         return false;
+      }
+      if (!reuse) s.arrivalMs = undefined;
+      else if (allow && plan?.exact == null && (keep.length >= 3 || queued)) {
+        const elapsed = Math.min(180, wallNow() - started);
+        s.arrivalMs = 0.75 * (s.arrivalMs ?? 100) + 0.25 * elapsed;
       }
       s.scene = scene;
       s.sources = sources;
