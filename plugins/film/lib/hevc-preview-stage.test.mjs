@@ -252,3 +252,62 @@ test("a decelerating forward pointer limits new work to the nearest pictures", (
   );
   assert.deepEqual(keep, [20, 21, 22, 23].map(pts));
 });
+
+test("a fast reverse burst fills spare slots only from all six dependency chains", () => {
+  const clips = fixture(),
+    batch = clips.map((l) => [l, 0]);
+  for (const { index } of clips) {
+    index.packets[0].seek = [0];
+    index.packets[19].seek = [0, 3, 6, 9, 12, 15, 18, 19];
+  }
+  const back = () =>
+    motionWindow(
+      batch,
+      pts(19),
+      pts(36),
+      packetFor,
+      () => true,
+      [],
+      undefined,
+      -0.09
+    );
+  const window = back();
+  assert.equal(window.length, 6);
+  assert.ok(window.every((stamp, i) => stamp < (window[i - 1] ?? pts(19))));
+  for (const { index } of clips) {
+    const wanted = new Set(index.packets[19].seek);
+    for (const t of window)
+      for (const id of index.packets[packetFor(index, t)].seek)
+        assert.ok(wanted.has(id));
+  }
+  // A single camera can't support the extra references. Its input
+  // limit applies to the entire cut, even if the other five can.
+  clips[5].index.packets[19].seek = [0, 3, 6, 9, 19];
+  assert.equal(back().length, 4);
+});
+
+test("a variable reversal cannot pull a deep prior GOP into a shallow seek", () => {
+  const clips = fixture(),
+    batch = clips.map((l) => [l, 0]);
+  for (const { index } of clips) {
+    for (const k of [0, 20])
+      Object.assign(index.packets[k], { key: true, seek: [k] });
+    for (let j = 10; j < 20; j++)
+      index.packets[j].seek = [0, 1, 2, 3, 4, 5, 6, 7, 8, j];
+  }
+  const back = () =>
+    motionWindow(
+      batch,
+      pts(21),
+      pts(28),
+      packetFor,
+      () => true,
+      [],
+      undefined,
+      -0.04
+    );
+  assert.deepEqual(back(), []);
+  for (const { index } of clips)
+    for (let j = 10; j < 20; j++) index.packets[j].seek = [0, j];
+  assert.ok(back().some((t) => t < pts(20)));
+});

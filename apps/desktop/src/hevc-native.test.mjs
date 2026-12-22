@@ -995,6 +995,50 @@ test('the 18-surface RGB limit is independent of the larger P010 pool', async t 
   assert.equal(h.sends.length, 21);
 });
 
+for (const outcome of ['released', 'aborted', 'timeout', 'early ACK']) {
+  test('a saturated seek waits for the last required ACK: ' + outcome, async t => {
+    const h = streaming(t);
+    for (let i = 1; i <= 6; i++) {
+      h.decoding = Promise.withResolvers();
+      const held = h.stream(0, 3, i);
+      await h.decoding.promise;
+      h.answer(reply(i, [0, 1000, 2000]));
+      await held;
+    }
+    h.writes.length = 0;
+    h.decoding = Promise.withResolvers();
+    const stop = new AbortController();
+    const { pending } = await progressiveBurst(h, stop);
+    h.decoding = Promise.withResolvers();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    if (outcome !== 'early ACK') h.answer('ERR 7 800700aa');
+    for (const tex of h.imports.slice(0, 3)) tex.allReferencesReleased();
+    await new Promise(r => setImmediate(r));
+    t.mock.timers.tick(20);
+    await new Promise(r => setImmediate(r));
+    assert.equal(h.writes.length, 3);
+    if (outcome === 'timeout') {
+      t.mock.timers.tick(30);
+      await assert.rejects(pending, /surface release timeout/);
+      assert.equal(h.writes.length, 3);
+      return;
+    }
+    if (outcome === 'aborted') stop.abort();
+    h.imports[3].allReferencesReleased();
+    if (outcome === 'early ACK') h.answer('ERR 7 800700aa');
+    if (outcome === 'aborted') {
+      assert.equal(await pending, false);
+      assert.equal(h.writes.length, 4);
+    } else {
+      await h.decoding.promise;
+      assert.equal(h.writes[4].readUInt32LE(8), 0x70000003);
+      h.answer(reply(8, burstPts));
+      await pending;
+      assert.equal(h.sends.length, 22);
+    }
+  });
+}
+
 test('waiting for a texture release is bounded, with no cursor advance or blind retry on timeout', async t => {
   const h = streaming(t);
   const pending = h.stream(0, 1);
@@ -1327,6 +1371,73 @@ test('reverse windows keep increasing AU order across exactly one verified bound
   }
 });
 
+// Leave a large hole in one validated camera index without allocating
+// its padding. Every seven-byte sample still carries its own ordinal.
+function sparseMovie(t, split) {
+  const h = streaming(t);
+  const gap = 2 * 1024 ** 2;
+  h.table.bytes += gap;
+  for (const p of h.table.packets.slice(split)) p.offset += gap;
+  h.range = (_, options) => {
+    const [lo, hi] = options.headers.Range.slice(6).split('-').map(Number);
+    h.ranges.push([lo, hi]);
+    const bytes = Buffer.alloc(hi - lo + 1);
+    for (const [i, p] of h.table.packets.entries())
+      if (p.offset >= lo && p.offset <= hi) bytes[p.offset - lo] = i;
+    return new Response(bytes, { status: 206, headers: {
+      'content-range': 'bytes ' + lo + '-' + hi + '/' + h.table.bytes,
+      'content-length': String(bytes.length), 'x-openfilm-media-id': track.identity,
+    } });
+  };
+  return h;
+}
+
+for (const stale of [false, true]) {
+  test('six reverse lanes skip a 2 MiB gap at a second RAP, stale second range=' + stale, async t => {
+    const h = sparseMovie(t, 8);
+    const packets = h.table.packets;
+    Object.assign(packets[8], { key: true, seek: [8] });
+    for (let i = 9; i < packets.length; i++) packets[i].seek = [8, i];
+    const start = packets[8].offset;
+    const read = h.range;
+    h.range = (url, options) => {
+      const response = read(url, options);
+      if (stale && url.pathname.endsWith('/5.mov') && options.headers.Range.startsWith('bytes=' + start + '-'))
+        response.headers.set('x-openfilm-media-id', 'b'.repeat(64));
+      return response;
+    };
+    h.split = 3;
+    const layers = cameras(10, [], 6).map((_, lane) => {
+      const layer = scene[0].slice();
+      layer[60] = lane;
+      return layer;
+    });
+    const pending = h.request(cameras(10, [9, 7, 6], 6), 25, layers);
+    if (stale) {
+      await assert.rejects(pending, /Unverified HEVC response/);
+      assert.equal(h.writes.length, 0);
+      return;
+    }
+    await h.decoding.promise;
+    assert.deepEqual(h.ranges, Array.from({ length: 6 }, () => [
+      [16, packets[7].offset + 6], [start, packets[10].offset + 6],
+    ]).flat());
+    const wire = Buffer.concat(h.writes);
+    let pos = 12 + 6 * 64 * 4;
+    for (let lane = 0; lane < 6; lane++) {
+      pos += 4 + 4 * 8 + 8 + 32 + 6 * 3 + config.length;
+      for (const i of [0, 6, 7, 8, 9, 10]) {
+        assert.equal(wire.readBigInt64LE(pos), BigInt(packets[i].pts));
+        assert.equal(wire[pos + 12], i);
+        pos += 19;
+      }
+    }
+    assert.equal(pos, wire.length);
+    h.answer(reply(1, [10000, 9000, 7000, 6000]));
+    await pending;
+  });
+}
+
 async function afterBurst(h, cancelled, index) {
   const stop = new AbortController();
   const first = h.request(cameras(2, [3, 4, 1]), 11, scene, stop.signal);
@@ -1349,6 +1460,27 @@ async function afterBurst(h, cancelled, index) {
 
 for (const cancelled of [false, true]) {
   const state = cancelled ? 'cancelled' : 'complete';
+  test('a sparse release keeps indexed ordinals with packed bytes after a ' + state + ' burst', async t => {
+    const h = sparseMovie(t, 12);
+    h.table.packets[12].seek = [0, 8, 12];
+    h.packets = url => {
+      assert.equal(url.searchParams.get('frame'), '12');
+      assert.equal(url.searchParams.get('identity'), track.identity);
+      assert.equal(url.searchParams.get('skip'), '1');
+      const data = Buffer.concat([Buffer.alloc(7, 8), Buffer.alloc(7, 12)]);
+      return new Response(data, { headers: { 'content-length': String(data.length) } });
+    };
+    h.split = 5;
+    const { wire, pending } = await afterBurst(h, cancelled, 12);
+    assert.equal(wire.readUInt32LE(8), 0x50000003);
+    assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 3);
+    const ids = 12 + 3 * 64 * 4 + 20 + 32;
+    assert.deepEqual([0, 2, 4].map(i => wire.readUInt16LE(ids + i)), [0, 8, 12]);
+    const sample = ids + 9 + config.length + 12;
+    assert.deepEqual([0, 19, 38].map(i => wire[sample + i]), [0, 8, 12]);
+    h.answer(reply(2, [12000]));
+    await pending;
+  });
   test('a single composite can use indexed pictures after a ' + state + ' burst', async t => {
     const h = streaming(t);
     const { wire, pending } = await afterBurst(h, cancelled, 5);

@@ -208,15 +208,20 @@ function emitSample(table, buffers, p, hit, append, offset, jump) {
 // Snapshot hits before awaiting I/O. A concurrent lane using the same
 // source may evict them, but cannot change these immutable bytes.
 function missing(samples, hits) {
-  let lo, end;
+  let lo, end, left, right, gap = 0;
   for (let i = 0; i < samples.length; i++) {
     if (hits[i]) continue;
     const p = samples[i];
     lo ??= p.offset;
+    if (end != null && p.offset - end > gap) {
+      gap = p.offset - end;
+      left = end;
+      right = p.offset;
+    }
     end = p.offset + p.size;
   }
   // An empty tail or full hit still requires a fresh media revision check.
-  return { lo: lo ?? 0, end: end ?? 1 };
+  return { lo: lo ?? 0, end: end ?? 1, gap, left, right };
 }
 
 async function originalRange(of, base, table, signal, lo, end) {
@@ -228,6 +233,50 @@ async function originalRange(of, base, table, signal, lo, end) {
   return compressed(await body(url, signal, end - lo, end - lo, false, {
     span: lo + "-" + (end - 1), bytes, identity,
   }));
+}
+
+function packetRoute(base, { of, identity, index }) {
+  const route = new URL("__film/hevc-packets", base);
+  route.searchParams.set("of", of);
+  route.searchParams.set("identity", identity);
+  route.searchParams.set("frame", String(index));
+  return route;
+}
+
+// Preserve the indexed wire even when the original contains large gaps.
+// The verified packed endpoint can serve exactly one dependency chain.
+// A multi-target union may have two independent RAPs, so omit only the
+// largest gap and bound each lane to two concurrent revision-checked reads.
+async function indexedRead(info, base, table, signal, samples, hits, seekCount) {
+  const { lo, end, gap, left, right } = missing(samples, hits);
+  const span = end - lo;
+  const threshold = 512 * 1024;
+  if (span > threshold && seekCount === 1) {
+    const skip = hits.findIndex(hit => !hit);
+    const positions = new Map();
+    let length = 0;
+    for (let j = skip; j < samples.length; j++) {
+      positions.set(samples[j].offset, length);
+      length += samples[j].size;
+    }
+    if (span - length >= threshold) {
+      const route = packetRoute(base, info);
+      if (skip) route.searchParams.set("skip", String(skip));
+      const append = compressed(await body(route, signal, length, length, true));
+      return (buffers, offset, size) => append(buffers, positions.get(offset), size);
+    }
+  }
+  if (seekCount && gap >= threshold && gap * 3 >= span) {
+    const [a, b] = await Promise.all([
+      originalRange(info.of, base, table, signal, lo, left),
+      originalRange(info.of, base, table, signal, right, end),
+    ]);
+    return (buffers, offset, size) => offset < left
+      ? a(buffers, offset - lo, size)
+      : b(buffers, offset - right, size);
+  }
+  const append = await originalRange(info.of, base, table, signal, lo, end);
+  return (buffers, offset, size) => append(buffers, offset - lo, size);
 }
 
 // The verified seek graph already includes transitive dependencies. Walk in
@@ -376,8 +425,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   }
   check(limit - start <= MAX);
   const hits = samples.map(p => table.window.get(p));
-  const { lo, end } = missing(samples, hits);
-  const append = await originalRange(info.of, base, table, signal, lo, end);
+  const append = await indexedRead(info, base, table, signal, samples, hits, stream ? 0 : pictures.length);
   signal.throwIfAborted();
   const offset = stream ? 4 : 0;
   const setup = Buffer.alloc(offset + 12 + 8 * pictures.length);
@@ -390,7 +438,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   setup.writeUInt32LE(samples.length, setup.length - 4);
   const buffers = sparse ? [setup, sparse, config] : [setup, config];
   const jump = !stream && Math.abs(pictures[0].pts - table.lastPts) > CONTINUOUS_US;
-  for (const [i, p] of samples.entries()) emitSample(table, buffers, p, hits[i], append, p.offset - lo, jump);
+  for (const [i, p] of samples.entries()) emitSample(table, buffers, p, hits[i], append, p.offset, jump);
   table.lastPts = (stream ? pictures.at(-1) : pictures[0]).pts;
   return { buffers, pictures, cursor, indexed: !!sparse };
 }
@@ -480,10 +528,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
     length += p.size;
   }
   check(length <= MAX);
-  const route = new URL("__film/hevc-packets", base);
-  route.searchParams.set("of", of);
-  route.searchParams.set("identity", identity);
-  route.searchParams.set("frame", String(index));
+  const route = packetRoute(base, info);
   // Keep the host's packed endpoint for cold and sparse seeks, including
   // its validation of paired plans. On a hit use a single verified original
   // range only when that transfers less than the packed response.
@@ -687,16 +732,21 @@ function helper(executable) {
     released++;
     waiter?.check();
   }
-  function waitForSlots({ since, n, composite }, signal) {
+  function waitForSlots({ since, n, composite }, signal, seek) {
     signal.throwIfAborted();
     check(!closed && !waiter);
-    const enough = () => released > since && inUse + n <= SURFACE_SLOTS &&
+    const fits = () => inUse + n <= SURFACE_SLOTS &&
       (!composite || composed + n <= COMPOSITE_SLOTS);
+    const enough = () => released > since && fits();
     // An ACK can be written after the command but before its BUSY reply.
     if (enough()) return;
+    // A seek can race a planar-to-composite handoff. When the previous
+    // pictures still occupy the pool, retry on the actual last required
+    // release. Keep the short fallback for BUSY without local pressure.
+    if (seek && fits()) return delay(10, undefined, { signal });
     return new Promise((resolve, reject) => {
       const abort = () => stop(signal.reason);
-      const timer = setTimeout(() => stop(Error("HEVC surface release timeout")), 320);
+      const timer = setTimeout(() => stop(Error("HEVC surface release timeout")), seek ? 50 : 320);
       function stop(error) {
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
@@ -858,8 +908,7 @@ export function createNativePreview({ sharedTexture }) {
         if (result.retryDecode) {
           controller.signal.throwIfAborted();
           console.warn("HEVC seek decode failed (80004005:decode), retrying once");
-        } else if (stream) await engine.waitForSlots(result, controller.signal);
-        else await delay(10, undefined, { signal: controller.signal });
+        } else await engine.waitForSlots(result, controller.signal, !stream);
         check(!closed && frame.url === base.href);
         result = await engine.decode(data, scene, stream, controller.signal, pictures, onPart);
         check(!result.busy && !result.retryDecode);

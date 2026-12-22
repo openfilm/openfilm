@@ -583,6 +583,94 @@ fn cancellation_keeps_only_previous_verified_p010()
 }
 
 #[test]
+#[ignore = "requires Windows HEVC hardware, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn planar_ping_pong_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let mut decoder = Decoder::new(&gpu.device, 3840, 2160)?;
+    decoder.enable_residency();
+    let mut surface = None;
+    const SIZE: usize = 3840 * 2160 * 3;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                r"select=eq(n\,0)+eq(n\,1)+eq(n\,4)+eq(n\,32)",
+                "-frames:v",
+                "4",
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        assert_eq!(reference.len(), 4 * SIZE);
+        for (frame, hit, stop) in [
+            (4, false, false),
+            (0, true, false),
+            (32, false, false),
+            (4, true, false),
+            (32, true, false),
+            (1, false, true),
+            (32, true, false),
+            (1, false, false),
+            (1, true, false),
+        ] {
+            let (at, ids): (usize, &[u16]) = match frame {
+                0 => (0, &[0]),
+                1 => (1, &[0, 1, 2, 3]),
+                4 => (2, &[0, 1]),
+                32 => (3, &[29]),
+                _ => unreachable!(),
+            };
+            let mut job = source.indexed(camera, &[frame], ids, &vec![1; ids.len()]);
+            job.sparse = None;
+            if hit {
+                assert!(decoder.planar.recall(&job).is_some());
+                // A matching target PTS or final packet alone cannot
+                // validate a changed parameter set or a retimed reference.
+                job.packets[0].1[6] ^= 1;
+                assert!(decoder.planar.recall(&job).is_none());
+                job.packets[0].1[6] ^= 1;
+                job.packets[0].0 += 1;
+                assert!(decoder.planar.recall(&job).is_none());
+                job.packets[0].0 -= 1;
+                let tail = job.packets.last_mut().unwrap();
+                *tail.1.last_mut().unwrap() ^= 1;
+                assert!(decoder.planar.recall(&job).is_none());
+                *job.packets.last_mut().unwrap().1.last_mut().unwrap() ^= 1;
+            }
+            let token = Cancel::default();
+            let mut seen = false;
+            decoder.run(job, token.clone(), |i, (texture, slice)| {
+                assert_eq!(i, 0);
+                assert!(!seen);
+                seen = true;
+                gpu.copy(&texture, slice, &mut surface)?;
+                assert!(
+                    surface.as_ref().unwrap().readback(&gpu)?
+                        == reference[at * SIZE..(at + 1) * SIZE]
+                );
+                Ok(())
+            })?;
+            assert!(seen);
+            if stop {
+                token.stop();
+            }
+            assert_eq!(token.close().is_err(), stop);
+            assert_eq!(decoder.planar.hit, hit, "camera {camera}, frame {frame}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires two-picture HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
 fn sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;

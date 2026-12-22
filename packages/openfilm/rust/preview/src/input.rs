@@ -270,7 +270,7 @@ pub enum Command {
     Planar(u32, Job, usize),
     Composite(u32, Vec<Job>, Vec<crate::composite::Layer>, bool),
     // The reader will parse one remaining job for each subsequent layer.
-    Masked(u32, Job, Vec<crate::composite::Layer>, bool),
+    CompositeSeek(u32, Job, Vec<crate::composite::Layer>, usize),
     Cancel(u32),
     Release(u32, usize),
 }
@@ -320,8 +320,8 @@ pub fn receive(r: &mut impl Read) -> io::Result<Command> {
         if mode == 0 && n > 1 {
             return Ok(Command::Planar(id, job, n));
         }
-        if lane == 0 && job.sparse.as_ref().is_some_and(|s| !s.masks.is_empty()) {
-            return Ok(Command::Masked(id, job, layers, mode == 0x70000000));
+        if lane == 0 && matches!(mode, 0x40000000 | 0x50000000 | 0x70000000) {
+            return Ok(Command::CompositeSeek(id, job, layers, mode));
         }
         jobs.push(job);
     }

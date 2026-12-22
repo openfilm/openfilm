@@ -119,10 +119,13 @@ export function motionWindow(
   const extra =
     direction > 0 ? (steady ? 5 : braking ? 4 : 3) : stride > 66667 ? 1 : 3;
   // Permit at most one additional access unit on already deep chains.
+  // A variable gesture can reverse before a deep chain has drained.
+  // Keep mandatory packets and spend less on speculative B pictures.
   const budget = rows.map((r) =>
     Math.min(
       120,
-      r.steps.size + Math.min(extra, Math.max(1, 14 - r.steps.size))
+      r.steps.size +
+        Math.min(extra, Math.max(1, (steady ? 14 : 11) - r.steps.size))
     )
   );
   const candidates = [];
@@ -158,7 +161,7 @@ export function motionWindow(
     let priority = 0;
     if (targets?.has(t)) {
       priority = 0.8;
-      if (steady && stride) {
+      if ((steady || direction < 0) && stride) {
         const error = Math.abs(Math.abs(t - goal) / stride - lead);
         priority += Math.max(0, 2.4 - 1.1 * error);
       }
@@ -170,7 +173,7 @@ export function motionWindow(
   // decoding every disposable B-picture to travel several times normal speed.
   // At a turn, avoid spending the next target's decode time on a full
   // burst in a direction that may already be obsolete.
-  const limit = steady ? 7 : 4;
+  const limit = steady ? 7 : direction < 0 ? 6 : 4;
   while (candidates.length && keep.length < limit) {
     let best,
       score = Infinity;
@@ -200,6 +203,9 @@ export function motionWindow(
       best.sample.some((p, j) => {
         const { steps, index } = rows[j];
         const plan = new Set([...steps, ...p.seek]);
+        // A reverse seek can supply additional crossed pictures from its
+        // existing dependencies. Never extend the chain for those slots.
+        if (!steady && keep.length >= 4 && plan.size > steps.size) return true;
         // Crossing back into a long dependency chain delays all six
         // cameras. Use the previous GOP only to complete a short burst
         // and bound the total input across both RAPs.
@@ -210,7 +216,7 @@ export function motionWindow(
           ![...steps].some((i) => i < rows[j].start)
         )
           return true;
-        if (plan.size > (bridge ? 12 : budget[j])) return true;
+        if (plan.size > (bridge ? (steady ? 12 : 10) : budget[j])) return true;
         const first = index.packets[Math.min(...plan)],
           last = index.packets[Math.max(...plan)];
         return last.offset + last.size - first.offset > 12 * 1024 ** 2;

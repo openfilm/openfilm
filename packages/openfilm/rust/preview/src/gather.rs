@@ -14,8 +14,8 @@ pub struct Arrival<T> {
 }
 
 /// The worker returns a slot in its own wanted list. The clock maps that
-/// slot to a unique output PTS. Queue the first complete row, regardless
-/// of its wire ordinal. Without a scene, retain planar batch copy order.
+/// slot to a unique output PTS. Prefer a complete target already waiting
+/// in the channel. Without a scene, retain planar batch copy order.
 pub fn gather<T>(
     counts: &[usize],
     plan: &[Frame],
@@ -29,9 +29,12 @@ pub fn gather<T>(
     let mut inputs = Vec::with_capacity(counts.len());
     let mut received = 0;
     let mut queued = 0;
+    let mut ready = 0u8;
+    let mut target_sent = false;
+    let mut next = None;
     // Each worker owns a sender for exactly one job. Even a partial send
     // failure, a bad frame or a GPU error must drain all jobs before reuse.
-    for message in replies {
+    while let Some(message) = next.take().or_else(|| replies.recv().ok()) {
         if status.is_err() {
             continue;
         }
@@ -61,15 +64,30 @@ pub fn gather<T>(
                 .find(|(_, f)| f.inputs[lane] == slot)
                 .ok_or(E_FAIL)?;
             let row = &frame.inputs[..counts.len()];
-            if row.iter().enumerate().any(|(i, &k)| !seen[i][k]) {
-                return Ok(());
+            if row.iter().enumerate().all(|(i, &k)| seen[i][k]) {
+                ready |= 1 << ordinal;
             }
-            inputs.clear();
-            for (i, &k) in row.iter().enumerate() {
-                inputs.push(images[i][k].take().ok_or(E_FAIL)?);
+            while ready != 0 {
+                // During a reverse seek several earlier PTS can arrive
+                // while the GPU is allocating surfaces. Before submitting
+                // such a reference, check for an already decoded target.
+                // Never wait for a missing camera or stall an idle GPU.
+                if !target_sent && ready & 1 == 0 {
+                    next = replies.try_recv().ok();
+                    if next.is_some() {
+                        break;
+                    }
+                }
+                let first = ready.trailing_zeros() as usize;
+                ready &= ready - 1;
+                inputs.clear();
+                for (i, &k) in plan[first].inputs[..counts.len()].iter().enumerate() {
+                    inputs.push(images[i][k].take().ok_or(E_FAIL)?);
+                }
+                queue(first, &inputs)?;
+                target_sent |= first == 0;
+                queued += 1;
             }
-            queue(ordinal, &inputs)?;
-            queued += 1;
             Ok(())
         })();
     }
@@ -96,6 +114,33 @@ mod tests {
             slot,
             picture: lane * 100 + slot,
         })
+    }
+
+    #[test]
+    fn a_ready_target_overtakes_backlogged_references_without_reordering_cameras() {
+        let plan: Vec<_> = (0..BURST)
+            .map(|i| Frame {
+                pts: (BURST - i) as i64,
+                inputs: std::array::from_fn(|lane| (i + lane) % BURST),
+            })
+            .collect();
+        let (tx, rx) = mpsc::channel();
+        for row in plan.iter().rev() {
+            for (lane, &slot) in row.inputs.iter().enumerate().rev() {
+                tx.send(frame(lane, slot)).unwrap();
+            }
+        }
+        drop(tx);
+        let mut order = vec![];
+        gather(&[BURST; LANES], &plan, rx, Ok(()), |ordinal, pictures| {
+            for (lane, &picture) in pictures.iter().enumerate() {
+                assert_eq!(picture, lane * 100 + plan[ordinal].inputs[lane]);
+            }
+            order.push(ordinal);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(order, (0..BURST).collect::<Vec<_>>());
     }
 
     #[test]

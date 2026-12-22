@@ -7,6 +7,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native redirect
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native release
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native revisit dragReverse
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
@@ -365,6 +366,7 @@ try {
         result.previewStats &&
         kind !== "play" &&
         kind !== "seek" &&
+        kind !== "revisit" &&
         kind !== "interrupt" &&
         (process.env.OPENFILM_GPU_EFFECTS === "1" ||
           (!result.displayHigh && result.displaySrgb)) &&
@@ -438,8 +440,13 @@ async function exercise({ kind, tracks, duration, desktop }) {
   const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const surface = (c) => editor.previewSurface?.(c) ?? c.el;
   const longDrag = kind === "drag60Long" || kind === "dragVarLong";
+  const reverse = kind === "dragReverse";
   const dragging =
-    longDrag || kind === "drag" || kind === "drag60" || kind === "dragVar";
+    reverse ||
+    longDrag ||
+    kind === "drag" ||
+    kind === "drag60" ||
+    kind === "dragVar";
   const q = (values) => {
     if (!values.length) return null;
     const a = values.slice().sort((a, b) => a - b);
@@ -632,7 +639,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
       video.cancelVideoFrameCallback(id);
     watched.clear();
   }
-  const initialSample = verify(0.01, final);
+  let initialSample = verify(0.01, final);
   for (const [i, c] of clips.entries()) {
     const v = surface(c),
       style = getComputedStyle(v);
@@ -839,6 +846,33 @@ async function exercise({ kind, tracks, duration, desktop }) {
       previewStats: editor.previewStats?.(),
     };
   }
+  // Isolate reverse motion from the initial jump to the end. The first
+  // exact picture can be six individual 10-bit surfaces. Keep the cost
+  // of switching to a shared GPU composite in that timed gesture.
+  let cue;
+  if (reverse) {
+    const cueStart = now();
+    const t = duration * 0.98;
+    if (
+      !(await watch(t, null, { scrub: true, moving: true })) ||
+      !(await watch(t))
+    )
+      throw Error("Reverse cue failed");
+    await next();
+    await next();
+    initialSample = verify(t, final);
+    const videos = clips.map(surface);
+    const composed = videos[0].hasAttribute("data-film-composite");
+    if (
+      !initialSample.exact ||
+      (composed
+        ? !videos.every((v) => v === videos[0])
+        : videos.some((v) => v.hasAttribute("data-film-composite")) ||
+          new Set(videos).size !== clips.length)
+    )
+      throw Error("Inexact or mixed reverse cue");
+    cue = { ms: +(now() - cueStart).toFixed(2), composed };
+  }
   // One picture means all six sources advanced to the requested, verified
   // PTS. A return trip counts for cadence, but not as a new unique tuple.
   const distinct = new Set(),
@@ -962,7 +996,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
     };
     // Keep the same cut and decoder state for five uninterrupted passes.
     // Trace the eased path backwards on alternate passes to avoid a jump.
-    const count = longDrag ? 900 : 180;
+    const count = reverse ? 60 : longDrag ? 900 : 180;
     for (let i = 0; i < count; i++) {
       // A live video stream can move Chromium to a 30 Hz presentation
       // cadence. Drive an independent 60 Hz input trace for a fair A/B.
@@ -974,12 +1008,13 @@ async function exercise({ kind, tracks, duration, desktop }) {
       releasedAt = now();
       const phase = i % 180;
       const ms = i === count - 1 ? count * (1000 / 60) : releasedAt - start;
-      target =
-        kind === "dragVarLong"
-          ? variable(Math.min(ms % 6000, 6000 - (ms % 6000)))
-          : kind === "dragVar"
-          ? variable(i === 179 ? 3000 : releasedAt - start)
-          : ((phase < 90 ? phase + 0.5 : 179.5 - phase) * duration) / 90;
+      target = reverse
+        ? duration * (0.5 + 0.48 * Math.cos((Math.PI * (i + 1)) / count))
+        : kind === "dragVarLong"
+        ? variable(Math.min(ms % 6000, 6000 - (ms % 6000)))
+        : kind === "dragVar"
+        ? variable(i === 179 ? 3000 : releasedAt - start)
+        : ((phase < 90 ? phase + 0.5 : 179.5 - phase) * duration) / 90;
       submitted++;
       inputs.push({ t: target, at: releasedAt });
       pending = { t: target, at: releasedAt };
@@ -1019,6 +1054,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
       if (match && stamp - match.at <= 500) ages.push(stamp - match.at);
     }
     dragMetrics = {
+      ...(reverse ? { cue } : {}),
       pointer: {
         samples: offsets.length,
         latestHits,
@@ -1314,6 +1350,35 @@ async function exercise({ kind, tracks, duration, desktop }) {
       await draw(t, now());
     }
     await settle(1 / 30);
+  } else if (kind === "revisit") {
+    // The same twenty random positions as seek. For each pair, alternate
+    // between the two points twice more. Keep the initial visits separate
+    // from repeats. Include the exact commit in both latency samples.
+    const rows = [];
+    for (let i = 0; i < 20; i += 2) {
+      for (let j = 0; j < 6; j++) {
+        const point = i + (j % 2);
+        const t = ((((point * 11 + 3) % 20) + 0.5) * duration) / 20;
+        const at = now();
+        submitted++;
+        await draw(t, at);
+        await settle(t);
+        rows.push({ point, repeat: j >= 2, ms: +(now() - at).toFixed(2) });
+      }
+    }
+    // final also includes the initial six-camera verification at 0.01 s.
+    if (
+      completed !== 60 ||
+      accuracy.checked !== 360 ||
+      final.checked !== 366 ||
+      [accuracy, final].some((s) => s.wrongPts || s.invalidHdr || s.unavailable)
+    )
+      throw Error("Incomplete or inaccurate random revisit");
+    dragMetrics = {
+      rows,
+      initialMs: q(rows.filter((r) => !r.repeat).map((r) => r.ms)),
+      returnMs: q(rows.filter((r) => r.repeat).map((r) => r.ms)),
+    };
   } else if (kind === "seek") {
     for (let i = 0; i < 20; i++) {
       const t = ((((i * 11 + 3) % 20) + 0.5) * duration) / 20;

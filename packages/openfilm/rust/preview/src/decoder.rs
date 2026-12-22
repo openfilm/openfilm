@@ -1,5 +1,6 @@
 //! Synchronous Media Foundation HEVC decoder. Keep the decoder sample alive
 //! until the renderer fences its GPU reads. Never fall back to CPU pixels.
+mod planar;
 pub(super) mod seek;
 use crate::control::Cancel;
 use std::mem::ManuallyDrop;
@@ -108,6 +109,7 @@ struct Rolling {
 }
 pub struct Decoder {
     cancel: Cancel,
+    planar: planar::History,
     retain: bool,
     sparse: seek::Cursor,
     rolling: Rolling,
@@ -191,6 +193,7 @@ impl Decoder {
                 Ok(mft) => {
                     return Ok(Self {
                         cancel: Cancel::default(),
+                        planar: Default::default(),
                         retain: false,
                         held: Default::default(),
                         rolling: Default::default(),
@@ -235,6 +238,7 @@ impl Decoder {
         // the last picture. Never continue that batch's DPB. Keep the MFT
         // itself hot: each fresh seek or stream start flushes it below.
         cancel.check()?;
+        let planar = self.retain && self.planar.begin(&job, &self.cancel);
         if self.cancel.stopped() {
             self.sparse.interrupted();
             self.rolling = Default::default();
@@ -251,12 +255,28 @@ impl Decoder {
         if job.stream.is_some() {
             return self.advance_each(job, &mut send);
         }
+        if planar {
+            if let Some(sample) = self.planar.recall(&job) {
+                #[cfg(test)]
+                {
+                    self.planar.hit = true;
+                }
+                self.held = Default::default();
+                return self.emit(0, sample, &mut send);
+            }
+            self.planar.prepare();
+        }
         let packets = job
             .packets
             .iter()
             .map(|(t, b)| (*t, b.as_slice()))
             .collect::<Vec<_>>();
-        self.seek_each(&packets, &job.wanted, &mut send)
+        let result = self.seek_each(&packets, &job.wanted, &mut send);
+        if planar {
+            self.planar
+                .finish(job, result.as_ref().ok().and(self.held[0].as_ref()));
+        }
+        result
     }
 
     /// Pin before notifying the renderer. The worker also keeps these
@@ -435,6 +455,7 @@ impl Decoder {
             };
             let pts = unsafe { sample.GetSampleTime()? };
             let Some(id) = ticks.iter().position(|&t| t == pts) else {
+                self.planar.observe(pts, sample);
                 continue;
             };
             self.emit(id, sample, send)?;
@@ -521,6 +542,7 @@ impl Drop for Decoder {
     fn drop(&mut self) {
         self.held = Default::default();
         self.sparse = Default::default();
+        self.planar = Default::default();
         unsafe {
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);

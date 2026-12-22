@@ -122,6 +122,7 @@ fn read_commands(
     // error, and complete requests already read still get their responses.
     while !r.fill_buf()?.is_empty() {
         let mut remaining = 0;
+        let mut tail_mode = 0;
         let (id, jobs, layers, progressive) = match input::receive(r)? {
             Command::Cancel(id) => {
                 if let Some((_, cancel)) = pending.iter().rev().find(|(batch, _)| *batch == id) {
@@ -143,9 +144,13 @@ fn read_commands(
             Command::Composite(id, jobs, layers, progressive) => {
                 (id, jobs, Some(layers), progressive)
             }
-            Command::Masked(id, first, layers, progressive) => {
+            Command::CompositeSeek(id, first, layers, mode) => {
                 remaining = layers.len() - 1;
-                (id, vec![first], Some(layers), progressive)
+                // A release can be an ordinary one-picture seek even
+                // after a masked drag. Preserve this request's wire layout
+                // for every later camera, independently of PART delivery.
+                tail_mode = mode;
+                (id, vec![first], Some(layers), mode == 0x70000000)
             }
         };
         pending.retain(|(_, cancel)| cancel.0.load(Ordering::Acquire) == ACTIVE);
@@ -158,11 +163,6 @@ fn read_commands(
         } else {
             let (tx, rx) = mpsc::sync_channel(remaining);
             (Some(tx), Some(rx))
-        };
-        let mode = match (&layers, progressive) {
-            (None, _) => 0,
-            (Some(_), false) => 0x50000000,
-            (Some(_), true) => 0x70000000,
         };
         if submit
             .send(Request {
@@ -183,7 +183,7 @@ fn read_commands(
             for _ in 0..remaining {
                 // Always consume complete wire jobs, even after a busy
                 // rejection. On truncation, dropping send fails dispatch.
-                let _ = send.send(Job::read(r, mode)?);
+                let _ = send.send(Job::read(r, tail_mode)?);
             }
         }
     }

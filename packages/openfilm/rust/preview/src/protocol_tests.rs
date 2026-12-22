@@ -132,6 +132,115 @@ fn planar_lane() -> Vec<u8> {
     body[4 + 4 * 8..body.len() / 3].to_vec()
 }
 
+fn release_header() -> Vec<u8> {
+    let mut bytes = header(32, 0x40000006);
+    let example = fixture(1, false, false, false);
+    for i in 0..6 {
+        let mut layer = example[12..12 + 64 * 4].to_vec();
+        layer[60 * 4..61 * 4].copy_from_slice(&(i as f32).to_le_bytes());
+        bytes.extend(layer);
+    }
+    bytes
+}
+
+#[test]
+fn playback_still_receives_the_whole_schedule_before_advancing() {
+    for mode in [0x20000000u32, 0x60000000u32] {
+        let mut bytes = header(32, mode | 6);
+        let composed = mode == 0x60000000;
+        if composed {
+            bytes.extend_from_slice(&release_header()[12..]);
+        }
+        for _ in 0..6 {
+            bytes.extend(1u32.to_le_bytes()); // initial stream batch
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(3i64.to_le_bytes());
+            bytes.extend(planar_lane());
+        }
+        let reader = Reader::start(Cursor::new(bytes));
+        let req = request(&reader);
+        assert_eq!(req.layers.is_some(), composed);
+        assert!(req.tail.is_none());
+        assert_eq!(req.jobs.len(), 6);
+        assert!(req.jobs.iter().all(|j| j.stream.is_some_and(|s| s.start)));
+        assert!(reader.next().is_none());
+        reader.finish().unwrap();
+    }
+}
+
+#[test]
+fn six_camera_release_starts_each_decode_before_the_next_lane_arrives() {
+    for refs in [false, true] {
+        let (read, mut write) = io::pipe().unwrap();
+        let (started, ready) = mpsc::channel();
+        let writer = thread::spawn(move || {
+            write.write_all(&release_header()).unwrap();
+            for i in 0..6 {
+                let mut lane = planar_lane();
+                if refs {
+                    lane[6..8].copy_from_slice(if i % 2 == 0 { &[1, 3] } else { &[3, 1] });
+                }
+                write.write_all(&lane).unwrap();
+                assert_eq!(ready.recv_timeout(Duration::from_secs(3)).unwrap(), i);
+            }
+            write.write_all(&header(32, 0x80000000)).unwrap();
+        });
+        let reader = Reader::start(read);
+        let req = request(&reader);
+        assert_eq!(req.lanes, 6);
+        assert_eq!(req.layers.unwrap().len(), 6);
+        assert!(!req.progressive);
+        let mut rows = crate::Frame::rows(&req.jobs[0]).unwrap();
+        crate::dispatch(req.jobs, req.tail, 6, &mut rows, &req.cancel, |i, job| {
+            assert_eq!(job.wanted[0], 3);
+            started.send(i).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(rows.len(), if refs { 3 } else { 1 });
+        assert_eq!(rows[0].inputs, [0; 6]);
+        if refs {
+            assert_eq!(rows[1].inputs, [1, 2, 1, 2, 1, 2]);
+            assert_eq!(rows[2].inputs, [2, 1, 2, 1, 2, 1]);
+        }
+        writer.join().unwrap();
+        assert!(matches!(reader.next(), Some(Action::Release(32, 0))));
+        assert!(reader.next().is_none());
+        reader.finish().unwrap();
+    }
+}
+
+#[test]
+fn a_mismatched_release_lane_fails_before_composition_and_drains_later_inputs() {
+    let mut bytes = release_header();
+    for i in 0..6 {
+        let mut lane = planar_lane();
+        if i == 2 {
+            lane[6] = 1;
+        }
+        bytes.extend(lane);
+    }
+    bytes.extend(burst(33, true, true));
+    let reader = Reader::start(Cursor::new(bytes));
+    let req = request(&reader);
+    let mut rows = crate::Frame::rows(&req.jobs[0]).unwrap();
+    let mut sent = 0;
+    let result = crate::dispatch(req.jobs, req.tail, 6, &mut rows, &req.cancel, |_, _| {
+        sent += 1;
+        Ok(())
+    });
+    assert_eq!(sent, 2);
+    assert_eq!(
+        result.unwrap_err().code(),
+        windows::Win32::Foundation::E_INVALIDARG
+    );
+    let next = request(&reader);
+    assert_eq!(next.id, 33);
+    assert_eq!(next.tail.unwrap().into_iter().count(), 2);
+    assert!(reader.next().is_none());
+    reader.finish().unwrap();
+}
+
 #[test]
 fn truncated_planar_tail_rejects_the_whole_batch() {
     let mut bytes = header(7, 2);
@@ -311,19 +420,23 @@ fn progressive_mode_uses_the_burst_payload_and_cancel_is_exact() {
     for progressive in [false, true] {
         for indexed in [false, true] {
             let data = burst(81, progressive, indexed);
-            let Command::Composite(id, jobs, layers, early) =
-                input::receive(&mut &data[..]).unwrap()
-            else {
-                panic!()
-            };
-            assert_eq!(
-                (id, jobs.len(), layers.len(), early),
-                (81, 3, 3, progressive)
-            );
-            assert!(
-                jobs.iter()
-                    .all(|job| job.sparse.is_some() == indexed && job.wanted == [0, 1, 2, 3])
-            );
+            let reader = Reader::start(Cursor::new(data));
+            let req = request(&reader);
+            assert_eq!((req.id, req.lanes, req.progressive), (81, 3, progressive));
+            assert_eq!(req.layers.unwrap().len(), 3);
+            assert_eq!(req.jobs.len(), 1);
+            let mut rows = crate::Frame::rows(&req.jobs[0]).unwrap();
+            let mut sent = 0;
+            crate::dispatch(req.jobs, req.tail, 3, &mut rows, &req.cancel, |_, job| {
+                assert_eq!(job.sparse.is_some(), indexed);
+                assert_eq!(job.wanted, [0, 1, 2, 3]);
+                sent += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(sent, 3);
+            assert!(reader.next().is_none());
+            reader.finish().unwrap();
         }
     }
     assert!(matches!(
@@ -407,7 +520,18 @@ fn eof_drains_complete_requests_but_rejects_truncation() {
         let reader = Reader::start(Cursor::new(bytes));
         let req = request(&reader);
         assert_eq!(req.id, 77);
+        assert_eq!(req.tail.unwrap().into_iter().count(), 2);
         req.cancel.close().unwrap();
+        if end == data.len() - 1 {
+            // A staged job can start, but a truncated third camera
+            // can never turn into a complete composite.
+            let bad = request(&reader);
+            let mut rows = crate::Frame::rows(&bad.jobs[0]).unwrap();
+            assert!(
+                crate::dispatch(bad.jobs, bad.tail, 3, &mut rows, &bad.cancel, |_, _| Ok(()))
+                    .is_err()
+            );
+        }
         assert!(reader.next().is_none());
         let result = reader.finish();
         if end == 0 {
