@@ -58,7 +58,7 @@ import { access, mkdir, readFile, readdir, rename, rmdir } from 'node:fs/promise
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
-  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, clipTag, compoundOuter, configurePersonEdits, editProjectFilm, filesWritten, isPage, noteFor, noteSaid,
+  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, clipTag, kindOf, compoundOuter, configurePersonEdits, editProjectFilm, filesWritten, isPage, noteFor, noteSaid,
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, studioWrote, writePartFilm,
 } from './lib/film-core.mjs';
 import {
@@ -308,13 +308,14 @@ export async function close() {
  * What a project's page is given of its film as it opens (plugin-hooks.mjs `opened`): the film as it reads now, the
  * person's edits kept over an agent's write (film.mjs settleProjectFilm: text, rev, value, doc, problems); `filmMissing`
  * when film.html is not there (read as an empty film, see watch.mjs `film-missing`); `outer`, the project a compound
- * clip's or a cover's film is part of, which its editor goes back to. A film with clips gets its poster drawn ahead, so
- * its card in the projects list has a picture before the list first shows it.
+ * clip's or a cover's film is part of, which its editor goes back to. Only warm posters for films without video. Restoring an
+ * editor tab must not start compatibility copies before the project card is requested.
  * @param {string} root @param {{ folder: string }} context
  */
 export async function opened(root, { folder }) {
   const film = await settleProjectFilm(root);
-  if (film.doc?.tracks.some((t) => t.clips.length)) warmFilmPoster(root, folder);
+  const tracks = film.doc?.tracks;
+  if (tracks?.some(t => t.clips.length) && !tracks.some(t => t.clips.some(c => kindOf(c) === 'video'))) warmFilmPoster(root, folder);
   const outer = await outerOf(root);
   const missing = !statSync(join(root, FILM_FILE), { throwIfNoEntry: false })?.isFile();
   return { ...film, ...(missing ? { filmMissing: true } : {}), ...(outer ? { outer } : {}) };
