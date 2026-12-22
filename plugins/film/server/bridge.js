@@ -208,6 +208,15 @@
     try {
       const f = await loaded;
       if (!f) { drawing = false; return; }
+      // A release that arrived before watch started could not signal
+      // yieldScrubDraw yet. Skip this obsolete preview without taking
+      // over a behind load or acknowledging an incomplete frame.
+      if (seek?.scrub && !behind && !seek.publish && editor()?.watch &&
+          next && next === currentSeek && !next.scrub) {
+        drawing = false;
+        draw();
+        return;
+      }
       if (seek) seek.drew = applied;
       /* a person is watching: the timeline draws for them (a scrub does not wait for its videos to be composited); a
          page on its own draws its frame. A load behind the picture draws its first frame whole, as an exact frame is

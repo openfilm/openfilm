@@ -559,7 +559,7 @@ test("aborting a seek while waiting for its reference closes the returned tail",
 // Keep the decoder and the writer independently blocked. An input arrives
 // while composing the current target. Its successor must be submitted before
 // the writer acknowledges the current target, without a refresh callback.
-async function queuedDelivery(t, lastCheck) {
+async function queuedDelivery(t, lastCheck, holdDirect = false) {
   const members = cut(t);
   for (const lane of members)
     Object.assign(lane.c, { at: 0, span: { from: 0 } });
@@ -610,7 +610,12 @@ async function queuedDelivery(t, lastCheck) {
           },
         };
         submitted.push(batch);
-        if (submitted.length !== 2 && submitted.length !== 3) batch.finish();
+        if (
+          submitted.length !== 2 &&
+          submitted.length !== 3 &&
+          !(holdDirect && submitted.length === 4)
+        )
+          batch.finish();
         return ready.promise;
       },
     },
@@ -726,6 +731,136 @@ for (const slot of [0, 1])
     }
   );
 
+const releaseTargets = (members, stamp) =>
+  new Map(members.map((l) => [l.c, stamp / 1e6]));
+
+for (const outcome of ["adopt", "invalidate", "other"]) {
+  test(
+    "the owner of a directly submitted burst can yield to a release: " +
+      outcome,
+    async (t) => {
+      const {
+        stage,
+        members,
+        current,
+        display,
+        point,
+        queued,
+        seek,
+        submitted,
+        writes,
+        verified,
+      } = await queuedDelivery(t, undefined, true);
+      display.resolve();
+      assert.ok(await current);
+      // Finish the queued group, then block a fresh non-queued submission.
+      queued.finish();
+      assert.ok(await seek(queued.frames[0].timestamp, undefined, false));
+      point(pts(4));
+      const stop = new AbortController();
+      const old = seek(pts(4), stop.signal);
+      await turn();
+      const direct = submitted[3];
+      assert.ok(direct && !direct.done);
+      const goal = direct.frames[1].timestamp;
+      stage.reserveRelease(releaseTargets(members, goal), 0);
+      stop.abort();
+      assert.equal(await Promise.race([old, turn()]), false);
+      assert.equal(direct.signal.aborted, false);
+      if (outcome === "invalidate") stage.invalidate(members[2]);
+      const target = outcome === "other" ? pts(16) : goal;
+      const releasing = seek(target, undefined, false);
+      await turn();
+      assert.equal(direct.signal.aborted, outcome !== "adopt");
+      direct.finish();
+      assert.ok(await releasing);
+      assert.equal(writes.at(-1).timestamp, target);
+      assert.equal(submitted.length, outcome === "adopt" ? 4 : 5);
+      if (outcome === "adopt") {
+        assert.equal(writes.at(-1), direct.frames[1]);
+        assert.deepEqual(
+          verified.slice(-6),
+          members.map((l) => [l, target])
+        );
+      }
+    }
+  );
+}
+
+for (const slot of [0, 1]) {
+  test(
+    "release takes over an in-flight queue and verifies slot " + slot,
+    async (t) => {
+      const {
+        stage,
+        members,
+        current,
+        display,
+        seek,
+        queued,
+        verified,
+        submitted,
+        writes,
+      } = await queuedDelivery(t);
+      display.resolve();
+      assert.ok(await current);
+      const stop = new AbortController();
+      const old = seek(queued.frames[2].timestamp, stop.signal);
+      await turn();
+      const target = queued.frames[slot];
+      stage.reserveRelease(releaseTargets(members, target.timestamp), 0);
+      stop.abort();
+      assert.equal(await Promise.race([old, turn()]), false);
+      assert.equal(queued.signal.aborted, false);
+      const final = seek(target.timestamp, undefined, false);
+      await turn();
+      assert.deepEqual(
+        verified.slice(-6),
+        members.map((l) => [l, target.timestamp])
+      );
+      queued.part();
+      await turn();
+      if (slot !== 0) assert.ok(!writes.includes(queued.frames[0]));
+      queued.finish();
+      assert.ok(await final);
+      assert.equal(writes.at(-1), target);
+      assert.equal(submitted.length, 3);
+      assert.equal(stage.stats.sceneReleaseDelivered, 1);
+    }
+  );
+}
+
+for (const variant of [
+  "another camera",
+  "effect",
+  "source",
+  "cut",
+  "different target",
+]) {
+  test("an in-flight release refuses a changed " + variant, async (t) => {
+    const { stage, members, current, display, seek, queued } =
+      await queuedDelivery(t);
+    display.resolve();
+    assert.ok(await current);
+    const stop = new AbortController();
+    const old = seek(queued.frames[0].timestamp, stop.signal);
+    await turn();
+    const targets = releaseTargets(members, queued.frames[1].timestamp);
+    if (variant === "another camera") targets.set(members[4].c, 0);
+    if (variant === "effect") members[4].c.el.style.opacity = "0.5";
+    if (variant === "source") members[4].index.identity = "another";
+    if (variant === "cut") stage.invalidate(members[1]);
+    if (variant === "different target")
+      for (const key of targets.keys()) targets.set(key, 0);
+    stage.reserveRelease(targets, 0);
+    stop.abort();
+    assert.equal(await old, false);
+    assert.equal(queued.signal.aborted, true);
+    assert.equal(stage.stats.sceneReleaseAdopted, 0);
+    assert.equal(stage.active.next, null);
+  });
+}
+
 test("releasing the pointer consumes only the exact verified queued frame", async (t) => {
   const { stage, members, current, display, seek, queued, writes, verified } =
     await queuedDelivery(t);
@@ -744,6 +879,36 @@ test("releasing the pointer consumes only the exact verified queued frame", asyn
   assert.equal(stage.active.bank.size, 0);
   assert.equal(stage.stats.sceneOverlap, 1);
   assert.ok(queued.frames.every((f) => f.closes === 1));
+});
+
+test("a release saves one exact resident frame while cancelling unrelated work", async (t) => {
+  const { stage, members, current, display, seek, queued, writes, verified } =
+    await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  const saved = {
+    timestamp: pts(19),
+    closes: 0,
+    close() {
+      this.closes++;
+    },
+  };
+  stage.active.history = new Map([[saved.timestamp, saved]]);
+  const stop = new AbortController();
+  const old = seek(queued.frames[0].timestamp, stop.signal);
+  await turn();
+  stage.reserveRelease(releaseTargets(members, saved.timestamp), 0);
+  stop.abort();
+  assert.equal(await old, false);
+  assert.equal(queued.signal.aborted, true);
+  assert.equal(await seek(saved.timestamp, undefined, false), true);
+  assert.equal(writes.at(-1), saved);
+  assert.deepEqual(
+    verified.slice(-6),
+    members.map((l) => [l, saved.timestamp])
+  );
+  assert.equal(saved.closes, 1);
+  assert.equal(stage.stats.sceneReleaseResident, 1);
 });
 
 test("a queued PART waits for all six checks but not the remaining pictures", async (t) => {
@@ -913,3 +1078,48 @@ test("a different request supersedes a pending queue even if its pictures arrive
   assert.equal(stage.stats.sceneOverlap, 0);
   assert.ok(queued.frames.every((f) => f.closes === 1 && !writes.includes(f)));
 });
+
+for (const cancel of [false, true]) {
+  test(
+    "a paced intermediate wait yields immediately on " +
+      (cancel ? "preemption" : "target arrival"),
+    async (t) => {
+      const { stage, current, display, seek, queued, writes, point } =
+        await queuedDelivery(t);
+      display.resolve();
+      assert.ok(await current);
+      // Force a known pair of already crossed real pictures.
+      const bank = stage.active.bank;
+      for (const f of bank.values()) f.close();
+      bank.clear();
+      const pair = [5, 8].map((i) => ({
+        timestamp: pts(i),
+        closes: 0,
+        close() {
+          this.closes++;
+        },
+      }));
+      for (const f of pair) bank.set(f.timestamp, f);
+      const goal = queued.frames[0].timestamp;
+      point(goal);
+      const stop = new AbortController();
+      const timer = {};
+      t.mock.method(performance, "now", () => 10);
+      const start = t.mock.method(globalThis, "setTimeout", () => timer);
+      const clear = t.mock.method(globalThis, "clearTimeout", () => {});
+      const old = seek(goal, stop.signal);
+      await turn();
+      assert.equal(start.mock.callCount(), 1);
+      assert.ok(start.mock.calls[0].arguments[1] <= 18);
+      assert.equal(writes.at(-1), pair[0]);
+      if (cancel) stop.abort();
+      else queued.finish();
+      assert.equal(await Promise.race([old, turn()]), !cancel);
+      assert.equal(clear.mock.calls[0].arguments[0], timer);
+      assert.ok(!writes.includes(pair[1]));
+      if (!cancel) assert.equal(writes.at(-1).timestamp, goal);
+      stage.detach();
+      for (const f of pair) assert.equal(f.closes, 1);
+    }
+  );
+}

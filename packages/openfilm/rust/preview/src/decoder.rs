@@ -234,12 +234,15 @@ impl Decoder {
         // A sibling may have observed cancellation after we delivered
         // the last picture. Never continue that batch's DPB. Keep the MFT
         // itself hot: each fresh seek or stream start flushes it below.
-        if self.cancel.discarded() {
+        cancel.check()?;
+        if self.cancel.stopped() {
+            self.sparse.interrupted();
+            self.rolling = Default::default();
+        } else if self.cancel.discarded() {
             self.sparse = Default::default();
             self.rolling = Default::default();
         }
         self.cancel = cancel;
-        self.cancel.check()?;
         let prior = std::mem::take(&mut self.sparse);
         if job.sparse.is_some() {
             return self.sparse_each(job, prior, &mut send);

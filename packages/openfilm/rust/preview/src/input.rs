@@ -112,7 +112,10 @@ impl Job {
     /// Confirm an independent single-layer IDR or CRA. For the first AU
     /// also return the exact Annex B parameter prefix for a second decoder.
     pub(crate) fn rap_header(&self, i: usize) -> Option<&[u8]> {
-        let data = self.packets.get(i)?.1.as_slice();
+        Self::rap_prefix(&self.packets.get(i)?.1, i == 0)
+    }
+
+    pub(crate) fn rap_prefix(data: &[u8], first_packet: bool) -> Option<&[u8]> {
         let mut pos = 0;
         let mut prefix = 0;
         let mut parameters = 0;
@@ -124,10 +127,10 @@ impl Job {
             }
             let kind = a >> 1;
             match kind {
-                19..=21 if first & 0x80 != 0 && (i != 0 || parameters == 7) => {
+                19..=21 if first & 0x80 != 0 && (!first_packet || parameters == 7) => {
                     return Some(&data[..prefix]);
                 }
-                32..=34 if i == 0 && pos == prefix => parameters |= 1 << (kind - 32),
+                32..=34 if first_packet && pos == prefix => parameters |= 1 << (kind - 32),
                 35 | 39 => {} // access-unit delimiter or prefix SEI
                 _ => return None,
             }

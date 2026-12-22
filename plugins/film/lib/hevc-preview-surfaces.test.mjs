@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { planMotion, surfacePool } from "./hevc-preview-surfaces.mjs";
+import { planMotion, present, surfacePool } from "./hevc-preview-surfaces.mjs";
 const packetFor = (index, time) =>
   index.packets.findLastIndex((p) => p.pts <= time);
 
@@ -318,3 +318,56 @@ test("a closer forward pair must fit a single second dependency chain", () => {
   index.packets[5].seek = [0, 1, 2, 4, 5];
   assert.deepEqual(plan(), [260000, 290000]);
 });
+
+for (const optional of [true, false]) {
+  test(
+    "release after the video callback preempts a pending " +
+      (optional ? "motion" : "target") +
+      " write",
+    async () => {
+      const delayed = Promise.withResolvers();
+      let callback;
+      const lane = {
+        shown: 1000,
+        writer: {
+          write: (frame) =>
+            frame.timestamp === 2000 ? delayed.promise : Promise.resolve(),
+        },
+        video: {
+          requestVideoFrameCallback(note) {
+            callback = note;
+            return 1;
+          },
+          cancelVideoFrameCallback() {
+            assert.fail("callback already fired");
+          },
+        },
+      };
+      const closed = [];
+      const frame = (timestamp) => ({
+        timestamp,
+        close() {
+          closed.push(timestamp);
+        },
+      });
+      const first = present(lane, frame(2000), optional);
+      callback(0, { mediaTime: 0.002 });
+      await Promise.resolve();
+      if (optional) lane.cancelMotion();
+      else lane.cancel();
+      assert.equal(lane.shown, null);
+      const next = present(lane, frame(1000));
+      const owner = lane.cancel;
+      delayed.resolve();
+      if (optional) assert.equal(await first, false);
+      else await assert.rejects(first);
+      assert.equal(lane.cancel, owner);
+      assert.equal(lane.shown, null);
+      callback(0, { mediaTime: 0.001 });
+      assert.ok(await next);
+      assert.equal(lane.shown, 1000);
+      assert.deepEqual(closed, [2000, 1000]);
+      assert.equal(lane.cancel, null);
+    }
+  );
+}

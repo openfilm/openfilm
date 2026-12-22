@@ -123,6 +123,43 @@ test('only waiting scrubs can pre-open the new cut, the committed seek still int
   for (const d of page.drawn) d.done();
 });
 
+test('release during load drops a drag that never reached the decoder and draws the whole latest frame', async () => {
+  for (const end of [2, 4]) {
+    const page = filmPage();
+    let open;
+    page.window.film.ready = new Promise(done => { open = done; });
+    page.window.__filmEditor.seekingNative = () => true;
+    page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+    await page.settle();
+    page.send({ type: 'seek', t: 7, seq: 2, scrub: true });
+    page.send({ type: 'seek', t: end, seq: 3 });
+    open();
+    await page.settle();
+    assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[end, false]]);
+    assert.equal(page.said.some(m => m.type === 'seeked'), false);
+    page.drawn[0].done(true);
+    await page.settle();
+    assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => [m.seq, m.drawn]), [[3, true]]);
+  }
+});
+
+test('release during scrub startup still waits for the committed chapter', async () => {
+  const page = filmPage();
+  await page.settle();
+  const opened = Promise.withResolvers();
+  page.window.__filmEditor.prepareSeekPages = t => t === 4 ? opened.promise : null;
+  page.send({ type: 'seek', t: 2, seq: 1, scrub: true });
+  page.send({ type: 'seek', t: 4, seq: 2 });
+  await page.settle();
+  assert.deepEqual(page.drawn, []);
+  opened.resolve();
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[4, false]]);
+  page.drawn[0].done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => [m.seq, m.drawn]), [[2, true]]);
+});
+
 test('releasing on the in-flight native target keeps its decode and still requires a whole committed draw', async () => {
   const page = filmPage();
   await page.settle();

@@ -10,7 +10,10 @@ const MAX_AGE: u8 = 12;
 // The IMFSample owns the decoder array slice. Keeping a texture pointer
 // alone would allow the transform to write another picture into that slice.
 struct Anchor {
+    source: [u8; 32],
     key: (u16, i64),
+    // Zero means an incidental decoder output. It may satisfy the next
+    // request but must not displace a long-lived user-selected target.
     age: u8,
     sample: IMFSample,
 }
@@ -64,23 +67,24 @@ impl Exact {
         masks: &[u8],
     ) -> [Option<usize>; MAX_OUTPUTS] {
         let mut hits = [None; MAX_OUTPUTS];
-        if let Some(old) = prior.filter(|p| p.source == self.source) {
-            for (slot, unit) in self.units.iter().enumerate() {
-                hits[slot] = old.units.iter().position(|p| p == unit).or_else(|| {
+        let old = prior.filter(|p| p.source == self.source);
+        for (slot, unit) in self.units.iter().enumerate() {
+            hits[slot] = old
+                .and_then(|p| p.units.iter().position(|u| u == unit))
+                .or_else(|| {
                     anchors
                         .iter()
-                        .position(|a| a.key == *unit)
+                        .position(|a| a.source == self.source && a.key == *unit)
                         .map(|i| MAX_OUTPUTS + i)
                 });
-            }
         }
         // A full hit does not touch the MFT. During a partial seek the
         // transform needs surfaces for both reference pictures and reorder
         // output. Keeping a nearly complete prior burst across a flush can
         // exhaust its pool before the first missing sample is returned.
         if hits[..self.units.len()].contains(&None) && hits.iter().flatten().count() > PIN_LIMIT {
-            // Pick the pair that removes the most complete input branches.
-            // The first pair wins ties so the target takes priority. At most
+            // Prefer delivering the requested picture immediately, then
+            // maximize the number of complete input branches removed. At most
             // 21 pairs of hits, with no allocations or texture copies.
             let mut best = None;
             for (i, a) in hits.iter().enumerate() {
@@ -92,10 +96,11 @@ impl Exact {
                         continue;
                     }
                     let pair: u8 = (1 << i) | (1 << j);
-                    let score = masks
+                    let removed = masks
                         .iter()
                         .filter(|&&bits| bits != 0 && bits & !pair == 0)
                         .count();
+                    let score = (i == 0, removed);
                     if best.is_none_or(|(n, _)| score > n) {
                         best = Some((score, pair));
                     }
@@ -131,19 +136,22 @@ impl Exact {
         hits: usize,
     ) -> Vec<Anchor> {
         let limit = self.capacity(hits);
-        let Some(old) = prior
-            .held
-            .take()
-            .filter(|p| p.source == self.source && limit != 0)
-        else {
+        if limit == 0 {
             prior.anchors.clear();
             return Vec::new();
-        };
+        }
         let mut anchors = std::mem::take(&mut prior.anchors);
         anchors.retain_mut(|a| {
+            if a.age == 0 {
+                return false;
+            }
             a.age += 1;
-            a.age <= MAX_AGE && !self.units.contains(&a.key)
+            a.source == self.source && a.age <= MAX_AGE && !self.units.contains(&a.key)
         });
+        anchors.truncate(limit);
+        let Some(old) = prior.held.take().filter(|p| p.source == self.source) else {
+            return anchors;
+        };
         // Keep one older turning point and the most recent exact target.
         // If the target was consumed, use the far edge of the last burst.
         if let Some(i) = std::iter::once(0)
@@ -154,25 +162,42 @@ impl Exact {
                 anchors.truncate(limit - 1);
             }
             anchors.push(Anchor {
+                source: self.source,
                 key: old.units[i],
                 age: 1,
                 sample: previous[i].take().unwrap(),
             });
         }
-        anchors.truncate(limit);
         anchors
     }
 }
 
 // If an independent seek can omit whole branches, omit their reorder
 // tail as well: a lookahead picture might itself reference a removed AU.
-// Keep the original plan across RAPs when the first packet (hvcC) would
-// disappear. The decoder can still return the cached slots immediately.
+// If every old-GOP slot hit, reattach the original parameter sets to
+// the independently verified IDR/CRA for all the remaining slots.
 fn prune(next: &mut Sparse, packets: &mut Vec<(i64, Vec<u8>)>, needed: u8) {
-    if next.masks.first().is_none_or(|m| m & needed == 0)
-        || !next.masks.iter().any(|&m| m != 0 && m & needed == 0)
-    {
+    if !next.masks.iter().any(|&m| m != 0 && m & needed == 0) {
         return;
+    }
+    let Some(first) = next.masks.iter().position(|m| m & needed != 0) else {
+        return;
+    };
+    if first > 0 {
+        let Some(config) = Job::rap_prefix(&packets[0].1, true) else {
+            return;
+        };
+        if next.masks[first] & needed != needed
+            || Job::rap_prefix(&packets[first].1, false).is_none()
+            || next.ids[first]
+                .checked_sub(next.ids[0])
+                .is_none_or(|n| n > 120)
+        {
+            return;
+        }
+        let mut bytes = config.to_vec();
+        bytes.extend_from_slice(&packets[first].1);
+        packets[first].1 = bytes;
     }
     let mut i = 0;
     packets.retain(|_| {
@@ -186,6 +211,16 @@ fn prune(next: &mut Sparse, packets: &mut Vec<(i64, Vec<u8>)>, needed: u8) {
     next.masks.clear();
 }
 impl Cursor {
+    // A cancelled request cannot supply pictures, a decoder cursor or a
+    // live DPB. Samples carried into that request were already complete
+    // before it started and are owned independently of its decode work.
+    pub(super) fn interrupted(&mut self) {
+        self.anchors.retain(|a| a.age > 0);
+        self.held = None;
+        self.active = None;
+        self.shown = 0;
+    }
+
     // The desktop sends the complete transitive dependency union on every
     // request, in original decode order. A previously skipped subtree can
     // never be inserted before the hardware decoder's input cursor.
@@ -222,18 +257,23 @@ impl Decoder {
     }
 
     pub(crate) fn prefers_reuse(&self, job: &Job) -> bool {
-        if self.cancel.discarded() {
-            return false;
-        }
         let Some(next) = &job.sparse else {
             return false;
         };
-        if self.sparse.overlap(next, &job.wanted) > 0 {
+        if !self.cancel.discarded() && self.sparse.overlap(next, &job.wanted) > 0 {
             return true;
         }
         let Ok(key) = Exact::new(next, &job.packets, &job.wanted) else {
             return false;
         };
+        if self.cancel.discarded() {
+            return self.cancel.stopped()
+                && self
+                    .sparse
+                    .anchors
+                    .iter()
+                    .any(|a| a.age > 0 && a.source == key.source && key.units.contains(&a.key));
+        }
         key.locate(self.sparse.held.as_ref(), &self.sparse.anchors, &next.masks)
             .iter()
             .any(Option::is_some)
@@ -337,6 +377,14 @@ impl Decoder {
             .ok_or(E_INVALIDARG)?
             + 1;
         let mut retry = None;
+        // Fill spare holds with real decode outputs before the target.
+        // On reversal the next request can use such a picture
+        // even though it was not a displayed slot in this request.
+        let spare = if self.retain && !next.masks.is_empty() {
+            exact.capacity(wanted.len() - missing.len())
+        } else {
+            0
+        };
         // Drivers have different reorder depths. Feed only as far as needed.
         // When the verified tail runs out, drain once and leave no live cursor.
         for _ in 0..512 {
@@ -374,6 +422,30 @@ impl Decoder {
                             self.sparse.shown = last;
                         }
                         return Ok(());
+                    }
+                } else if spare > 0
+                    && t >= 0
+                    && t % 10 == 0
+                    && t < ticks[0]
+                    && let Some(i) = packets[..consumed]
+                        .iter()
+                        .position(|(pts, _)| *pts == t / 10)
+                    && packets.iter().filter(|(pts, _)| *pts == t / 10).count() == 1
+                {
+                    let key = (next.ids[i], t / 10);
+                    let anchors = &mut self.sparse.anchors;
+                    if (spare > 1 || anchors.first().is_none_or(|a| a.age == 0))
+                        && !anchors
+                            .iter()
+                            .any(|a| a.key == key || (a.age == 0 && a.key.1 > key.1))
+                    {
+                        anchors.truncate(spare - 1);
+                        anchors.push(Anchor {
+                            source: next.source,
+                            key,
+                            age: 0,
+                            sample,
+                        });
                     }
                 }
             } else if let Some((pts, bytes)) = packets.get(consumed) {
@@ -476,7 +548,23 @@ mod tests {
     }
 
     #[test]
-    fn pruning_keeps_shared_references_and_never_splits_off_hvcc() {
+    fn requested_picture_wins_over_costlier_reference_hits() {
+        let prior = Exact {
+            source: [2; 32],
+            units: vec![(0, 0), (1, 1), (2, 2)],
+        };
+        let next = Exact {
+            source: prior.source,
+            units: vec![(0, 0), (1, 1), (2, 2), (3, 3)],
+        };
+        // The first AU is needed by the missing fourth picture. Reusing
+        // 1 and 2 would eliminate more input but delay the exact target.
+        let hits = next.matches(Some(&prior), &[15, 2, 4, 8]);
+        assert_eq!(&hits[..4], &[Some(0), Some(1), None, None]);
+    }
+
+    #[test]
+    fn pruning_keeps_shared_references_and_requires_a_proven_rap_to_move_hvcc() {
         let mut index = run(0, &[1, 2, 4, 5, 6, 7, 8, 9]);
         index.masks = vec![15, 15, 8, 8, 3, 3, 2, 0, 0];
         let mut packets = index
@@ -496,6 +584,23 @@ mod tests {
         prune(&mut cross, &mut packets, 2);
         assert_eq!(cross.ids, [0, 1, 29, 33]);
         assert_eq!(packets.len(), 4);
+        let config = [32, 33, 34]
+            .into_iter()
+            .flat_map(|kind| [0, 0, 0, 1, kind << 1, 1, 1])
+            .collect::<Vec<_>>();
+        packets[0].1 = config
+            .iter()
+            .copied()
+            .chain([0, 0, 0, 1, 38, 1, 128])
+            .collect();
+        packets[2].1 = vec![0, 0, 0, 1, 2, 1, 128];
+        prune(&mut cross, &mut packets, 2);
+        assert_eq!(cross.ids, [0, 1, 29, 33]);
+        let cra = vec![0, 0, 0, 1, 42, 1, 128];
+        packets[2].1 = cra.clone();
+        prune(&mut cross, &mut packets, 2);
+        assert_eq!(cross.ids, [29, 33]);
+        assert_eq!(packets[0].1, [config, cra].concat());
     }
 
     #[test]

@@ -102,10 +102,13 @@ export function motionWindow(
     direction > 0 && stride > 0 && distance > stride * 12 && !targets?.size;
   const anchor = first.order.indexOf(packetFor(first, goal));
   const steady = !!targets?.size && stride <= 66667;
+  // At short delivery times keep the lookahead close to the pointer.
+  // Leave up to four more inputs for real pictures between exact targets.
+  const steadyRange = stride ? Math.min(400000, (lead + 4) * stride) : 400000;
   const horizon = Math.max(
     200000,
     Math.min(
-      steady ? 500000 : direction > 0 ? 350000 : 800000,
+      steady ? steadyRange : direction > 0 ? 350000 : 800000,
       distance + 166667
     )
   );
@@ -241,6 +244,9 @@ export function stagePreview({
     sceneRevisited: 0,
     sceneQueued: 0,
     sceneOverlap: 0,
+    sceneReleaseAdopted: 0,
+    sceneReleaseDelivered: 0,
+    sceneReleaseResident: 0,
     sceneQueuedSlot0: 0,
     sceneQueuedOther: 0,
     sceneQueuedSlot0WaitMs: 0,
@@ -450,6 +456,15 @@ export function stagePreview({
     const tracks = tracksFor(batch, pts);
     if (!tracks) return;
     trim(s, 16 - frames.length - s.bank.size - pts.length);
+    const queued = submit(tracks, scene, pts, true);
+    if (!queued) return;
+    s.next = queued;
+    stats.sceneQueued++;
+  }
+  // The lifetime of a GPU batch is independent of the draw that requested
+  // it. A release may claim a pending exact picture before cancelling that
+  // draw. The new owner must verify the cut and all originals again.
+  function submit(tracks, scene, pts, progressive) {
     const controller = new AbortController();
     const first = Promise.withResolvers();
     const queued = { pts, controller, ready: first.promise };
@@ -462,11 +477,13 @@ export function stagePreview({
       controller.signal,
       undefined,
       undefined,
-      (frame) => {
-        if (controller.signal.aborted) return frame.close();
-        queued.target = frame;
-        first.resolve();
-      }
+      progressive
+        ? (frame) => {
+            if (controller.signal.aborted) return frame.close();
+            queued.target = frame;
+            first.resolve();
+          }
+        : undefined
     );
     if (!result) return;
     // The receiver normally resolves null on failure. Observe a rejection
@@ -484,8 +501,53 @@ export function stagePreview({
         return null;
       }
     );
-    s.next = queued;
-    stats.sceneQueued++;
+    return queued;
+  }
+  function reserveRelease(targets, nudge) {
+    const request = candidate?.waiting;
+    if (
+      !request ||
+      !stage ||
+      stage.invalid ||
+      candidate.invalid ||
+      candidate.reserved ||
+      candidate.saved ||
+      candidate.owner !== stage ||
+      request.controller.signal.aborted ||
+      targets.size !== stage.members.length ||
+      (stage.next && stage.next !== request)
+    )
+      return;
+    let goal;
+    for (const [i, lane] of stage.members.entries()) {
+      const time = targets.get(lane.c);
+      if (
+        !Number.isFinite(time) ||
+        !lane.index ||
+        lane.index.identity !== stage.sources[i]
+      )
+        return;
+      const t =
+        lane.index.packets[
+          packetFor(lane.index, Math.round((time + nudge) * 1e6))
+        ]?.pts;
+      if (t == null || (i && t !== goal)) return;
+      goal = t;
+    }
+    if (!same(stage.scene, scenePlan(candidate.batch))) return;
+    // Save just the requested complete picture across cancellation.
+    // Its new owner will recheck all camera sources before promotion.
+    for (const cache of [stage.bank, stage.history]) {
+      if (!cache?.has(goal)) continue;
+      candidate.saved = cache.get(goal);
+      cache.delete(goal);
+      return;
+    }
+    if (!request.pts.includes(goal) || goal === stage.shown) return;
+    stage.next = request;
+    request.release = goal;
+    candidate.reserved = request;
+    stats.sceneReleaseAdopted++;
   }
   async function seek(batch, nudge, allow, signal, current) {
     const previous = stage;
@@ -583,7 +645,11 @@ export function stagePreview({
       shown: null,
     };
     const started = wallNow();
-    const attempt = (candidate = { batch, invalid: false });
+    const attempt = (candidate = {
+      batch,
+      invalid: false,
+      owner: reuse && allow ? s : null,
+    });
     const valid = () =>
       candidate === attempt &&
       !attempt.invalid &&
@@ -719,8 +785,37 @@ export function stagePreview({
           .sort((a, b) => (a - b) * dir)
           .slice(-7);
     }
+    // Spread short runs of real intermediate pictures over the measured
+    // decode time. A completed exact target or cancellation wakes the wait
+    // immediately. Recheck direction and the live pointer after every wait.
+    let wake;
     const optional = async () => {
-      for (const pts of plan?.use ?? []) {
+      const use = plan?.use ?? [];
+      const pace =
+        plan?.exact == null &&
+        use.length >= 2 &&
+        use.length <= 6 &&
+        hint?.steady &&
+        targets?.size;
+      for (let i = 0; i < use.length; i++) {
+        const pts = use[i];
+        if (i && pace && !closed && valid()) {
+          const due =
+            Math.min((s.arrivalMs ?? 100) / (use.length + 0.2), 31) * i;
+          const gap = due - (wallNow() - started);
+          if (gap >= 6)
+            await new Promise((resolve) => {
+              const id = setTimeout(() => {
+                wake = null;
+                resolve();
+              }, Math.min(gap, 18));
+              wake = () => {
+                clearTimeout(id);
+                wake = null;
+                resolve();
+              };
+            });
+        }
         if (closed || !valid()) break;
         const live = pointerClock?.current();
         if (
@@ -742,8 +837,14 @@ export function stagePreview({
     const unloaded = Promise.withResolvers();
     const abort = () => {
       if (candidate !== attempt) return;
+      wake?.();
       unloaded.resolve();
-      discardNext(s);
+      s.cancelMotion?.();
+      if (!attempt.reserved) {
+        if (attempt.waiting && attempt.waiting !== s.next)
+          attempt.waiting.controller.abort();
+        discardNext(s);
+      }
       // The writer may have accepted a new texture before its presentation
       // callback. Even a return to the previous PTS must write it again.
       if (s.cancel) {
@@ -765,96 +866,88 @@ export function stagePreview({
         frames = [take(goal)];
         stats.scenePromoted++;
         if (recalled) stats.sceneHistory++;
-      } else if (queued) {
-        const began = wallNow();
-        const i = queued.pts.indexOf(goal);
-        await Promise.all([
-          i ? queued.result : queued.ready,
-          verifyAll().then(() => {
-            verified = true;
-          }),
-        ]);
-        if (s.next !== queued || !valid() || queued.frames === null)
-          return false;
-        s.next = null;
-        const wait = Math.round(wallNow() - began);
-        if (i) {
-          stats.sceneQueuedOther++;
-          stats.sceneQueuedOtherWaitMs += wait;
-        } else {
-          stats.sceneQueuedSlot0++;
-          stats.sceneQueuedSlot0WaitMs += wait;
+      } else {
+        let request = queued;
+        if (!request) {
+          const pts = [goal, ...keep];
+          trim(s, 16 - s.bank.size - pts.length - 1);
+          const tracks = tracksFor(batch, pts);
+          if (!tracks) return false;
+          const progressive =
+            keep.length >= 3 &&
+            (from == null || !hint?.steady || Math.abs(goal - from) > 500000);
+          request = submit(tracks, scene, pts, progressive);
+          if (!request) return false;
         }
-        if (queued.frames) {
-          // The full result has a hole at zero after a PART. Restore it
-          // before promoting a reference or releasing the other slots.
-          frames = queued.frames;
-          if (queued.target) frames[0] = queued.target;
+        const began = wallNow();
+        const i = request.pts.indexOf(goal);
+        attempt.waiting = request;
+        const ready = i ? request.result : request.ready;
+        const checked = queued
+          ? Promise.all([
+              ready,
+              verifyAll().then(() => {
+                verified = true;
+              }),
+            ])
+          : ready;
+        await Promise.race([checked, unloaded.promise]);
+        if (
+          attempt.reserved ||
+          (queued && s.next !== queued) ||
+          !valid() ||
+          request.frames === null
+        )
+          return false;
+        attempt.waiting = null;
+        if (queued) s.next = null;
+        const wait = Math.round(wallNow() - began);
+        if (queued) {
+          if (i) {
+            stats.sceneQueuedOther++;
+            stats.sceneQueuedOtherWaitMs += wait;
+          } else {
+            stats.sceneQueuedSlot0++;
+            stats.sceneQueuedSlot0WaitMs += wait;
+          }
+          stats.sceneOverlap++;
+        }
+        if (request.frames) {
+          frames = request.frames;
+          if (request.target) frames[0] = request.target;
           if (i) frames.unshift(...frames.splice(i, 1));
           if (!allow) for (const f of frames.splice(1)) f.close();
         } else {
-          // Only a verified slot-zero hit may leave the tail in flight.
-          frames = [queued.target];
-          stats.sceneQueuedEarlyTargets++;
-          if (!allow) discardRemainder(queued);
+          // Only slot zero may have left the compositor before the tail.
+          frames = [request.target];
+          if (queued) stats.sceneQueuedEarlyTargets++;
+          else stats.sceneEarlyTargets++;
+          if (!allow) discardRemainder(request);
           else {
             const received = wallNow();
-            queued.result.then((rest) => {
+            request.result.then((rest) => {
               if (!rest) return;
-              stats.sceneQueuedEarlyComplete++;
-              stats.sceneQueuedEarlyLeadMs += Math.round(wallNow() - received);
+              const delta = Math.round(wallNow() - received);
+              if (queued) {
+                stats.sceneQueuedEarlyComplete++;
+                stats.sceneQueuedEarlyLeadMs += delta;
+              } else {
+                stats.sceneEarlyComplete++;
+                stats.sceneEarlyLeadMs += delta;
+              }
             });
             tail = {
-              controller: queued.controller,
-              result: queued.result,
-              times: queued.pts.slice(1),
+              controller: request.controller,
+              result: request.result,
+              times: request.pts.slice(1),
               goal,
             };
           }
         }
-        stats.sceneOverlap++;
         stats.sceneDecodeMs += wait;
-      } else {
-        const pts = [goal, ...keep];
-        trim(s, 16 - s.bank.size - pts.length - 1);
-        const tracks = tracksFor(batch, pts);
-        if (!tracks) return false;
-        const began = wallNow();
-        // Short, steady moves are more likely to consume the entire window.
-        // Split longer jumps and reversals so the first picture need not
-        // wait for references intended for a different pointer position.
-        if (
-          keep.length >= 3 &&
-          (from == null || !hint?.steady || Math.abs(goal - from) > 500000)
-        ) {
-          const controller = new AbortController();
-          const early = Promise.withResolvers();
-          const result = textures.compose(
-            tracks,
-            scene,
-            pts,
-            AbortSignal.any([signal, controller.signal]),
-            undefined,
-            undefined,
-            (frame) => early.resolve([frame])
-          );
-          frames = await Promise.race([early.promise, result]);
-          if (frames?.length === 1) {
-            const received = wallNow();
-            result.then((rest) => {
-              if (!rest) return;
-              stats.sceneEarlyComplete++;
-              stats.sceneEarlyLeadMs += Math.round(wallNow() - received);
-            });
-            tail = { controller, result, times: keep, goal };
-            stats.sceneEarlyTargets++;
-          }
-        } else {
-          frames = await textures.compose(tracks, scene, pts, signal);
-        }
-        stats.sceneDecodeMs += Math.round(wallNow() - began);
       }
       closed = true;
+      wake?.();
       s.cancelMotion?.();
       await pending;
       if (plan?.exact == null) closeAll(s.bank);
@@ -886,6 +979,7 @@ export function stagePreview({
         await showing;
       }
       stats.sceneTargets++;
+      if (!allow && queued?.release === goal) stats.sceneReleaseDelivered++;
       stats.scenePresentMs += Math.round(wallNow() - submitted);
       if (!valid() || !same(scene, scenePlan(batch))) {
         s.invalid = true;
@@ -924,16 +1018,35 @@ export function stagePreview({
         s.cancelMotion?.();
       }
       closed = true;
+      wake?.();
       if (recalled && s.bank.has(goal)) take(goal).close();
       if (s.invalid || signal.aborted || attempt.invalid || stage !== s)
         trim(s);
+      if (attempt.saved) {
+        const f = attempt.saved;
+        if (
+          s.invalid ||
+          attempt.invalid ||
+          stage !== s ||
+          s.bank.has(f.timestamp)
+        )
+          f.close();
+        else {
+          s.bank.set(f.timestamp, f);
+          stats.sceneReleaseResident++;
+        }
+      }
+      if (attempt.waiting && !queued && !attempt.reserved) {
+        attempt.waiting.target?.close();
+        discardRemainder(attempt.waiting);
+      }
       if (
         s.next &&
         (s.invalid ||
-          signal.aborted ||
           attempt.invalid ||
-          s.next === queued ||
-          stage !== s)
+          stage !== s ||
+          (s.next !== attempt.reserved &&
+            (signal.aborted || s.next === queued)))
       )
         discardNext(s);
       if (tail) {
@@ -1173,6 +1286,7 @@ export function stagePreview({
   }
   return {
     seek,
+    reserveRelease,
     cue,
     tick,
     detach,

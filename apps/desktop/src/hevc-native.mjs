@@ -761,8 +761,18 @@ export function createNativePreview({ sharedTexture }) {
     // A release can request a single picture still queued behind the
     // preceding burst. Use the same full dependency wire so the decoder
     // can continue, or independently seek on any discontinuity.
+    // The indexed wire needs a bounded contiguous range on every lane.
+    // A sparse dependency chain can fit the packed endpoint even when
+    // unrelated samples in the gaps push the original range over MAX.
     const follow = scene && !stream && burst?.length === tracks.length &&
-      tracks.every((t, i) => !t.refs?.length && t.identity === burst[i]);
+      tracks.every((t, i) => {
+        if (t.refs?.length || t.identity !== burst[i]) return false;
+        const table = tables.get(t.of);
+        if (table?.identity !== t.identity) return false;
+        const target = table.packets[t.index];
+        const first = table.packets[target?.seek?.[0]];
+        return first && target.offset + target.size - first.offset <= MAX;
+      });
     burst = null;
     const drag = follow || (scene && !stream && tracks[0].refs?.length > 2);
     check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
@@ -835,6 +845,12 @@ export function createNativePreview({ sharedTexture }) {
             target = send(batch, 0, handle, true).catch(err => controller.abort(err));
           }
         : undefined;
+      // Remember only the validated revisions, never a cursor. The renderer
+      // can cancel before OK and submit the release in the same turn. Rust
+      // decides which completed samples survived, with a full seek as fallback.
+      controller.signal.throwIfAborted();
+      if (drag && !follow && data.every(lane => lane.indexed))
+        burst = tracks.map(t => t.identity);
       let result = await engine.decode(data, scene, stream, controller.signal, pictures, onPart);
       if (result.busy || result.retryDecode) {
         // Keep the seek latency budget short. Playback can wait for real
@@ -852,14 +868,13 @@ export function createNativePreview({ sharedTexture }) {
       const sent = pictures.map((_, i) => i === 0 && target ? target : send(batch, i, values[2 * i]));
       await untilAborted(Promise.all(sent), controller.signal);
       controller.signal.throwIfAborted();
-      if (drag && !follow && data.every(lane => lane.indexed))
-        burst = tracks.map(t => t.identity);
       if (stream) cursor = { id: stream, composite: !!scene, lanes: data.map(l => l.cursor) };
     } catch (e) {
       controller.abort();
       // A renderer preemption is normal control flow. The bridge observes
       // the aborted signal and deliberately does not publish this group.
       if (cancel?.aborted) return false;
+      if (active === controller) burst = null;
       // Keep the native target lease alive across a later decode error.
       // Corrupt replies and process failures close the helper themselves.
       if (active === controller && !target) {
@@ -877,6 +892,7 @@ export function createNativePreview({ sharedTexture }) {
         idle = setTimeout(() => {
           worker?.close();
           worker = null;
+          burst = null;
           cursor = null;
           tables.clear();
         }, 1800);

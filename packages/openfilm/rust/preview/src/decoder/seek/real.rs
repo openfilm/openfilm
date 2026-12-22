@@ -485,6 +485,104 @@ fn returning_across_gops_preserves_p010() -> std::result::Result<(), Box<dyn std
 }
 
 #[test]
+#[ignore = "requires Windows HEVC hardware, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
+fn cancellation_keeps_only_previous_verified_p010()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;
+    let gpu = Gpu::new()?;
+    let mut decoder = Decoder::new(&gpu.device, 3840, 2160)?;
+    decoder.enable_residency();
+    let mut slot = None;
+    const SIZE: usize = 3840 * 2160 * 3;
+    for camera in 1..=6 {
+        let file = Path::new(&root).join(format!("assets/cam{camera:02}.mov"));
+        let source = units(&file);
+        let reference = extract(
+            &file,
+            &[],
+            &[
+                "-vf",
+                r"select=eq(n\,0)+eq(n\,4)+eq(n\,32)+eq(n\,34)+eq(n\,36)",
+                "-frames:v",
+                "5",
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "p010le",
+                "-f",
+                "rawvideo",
+            ],
+        );
+        assert_eq!(reference.len(), 5 * SIZE);
+        for (rev, frame, feeds, cancel) in [
+            // Frame zero is a dependency of 4 but is not requested.
+            (camera, 4, 2, false),
+            (camera, 0, 0, false),
+            // A sibling stops this newer batch after our output arrived.
+            (camera, 32, 1, true),
+            (camera, 0, 0, false),
+            (camera, 32, 1, false),
+            // A revision boundary cannot transfer the old sample, and
+            // even incidental output of a cancelled batch is forbidden.
+            (camera + 6, 4, 2, true),
+            (camera + 6, 0, 1, false),
+        ] {
+            let (ids, at): (&[u16], usize) = match frame {
+                0 => (&[0], 0),
+                4 => (&[0, 1], 1),
+                32 => (&[29], 2),
+                _ => unreachable!(),
+            };
+            let job = source.indexed(rev, &[frame], ids, &vec![1; ids.len()]);
+            assert_eq!(decoder.prefers_reuse(&job), feeds == 0);
+            let token = Cancel::default();
+            let mut seen = false;
+            decoder.run(job, token.clone(), |i, (texture, slice)| {
+                assert!(!seen && i == 0);
+                gpu.copy(&texture, slice, &mut slot)?;
+                assert!(
+                    slot.as_ref().unwrap().readback(&gpu)? == reference[at * SIZE..(at + 1) * SIZE]
+                );
+                seen = true;
+                Ok(())
+            })?;
+            assert!(seen);
+            if cancel {
+                token.stop();
+            }
+            assert_eq!(token.close().is_err(), cancel);
+            assert_eq!(
+                decoder.sparse.submitted, feeds,
+                "camera {camera}, frame {frame}"
+            );
+            assert!(decoder.sparse.anchors.len() <= PIN_LIMIT);
+        }
+        // Return slot zero immediately and rebase the remaining three
+        // outputs onto an independently decodable CRA in the next GOP.
+        let job = source.indexed(
+            camera + 6,
+            &[0, 32, 34, 36],
+            &[0, 29, 33, 34],
+            &[1, 14, 12, 4],
+        );
+        let mut order = Vec::new();
+        decoder.run(job, Cancel::default(), |i, (texture, slice)| {
+            assert!(!order.contains(&i));
+            order.push(i);
+            let offset = [0, 2, 3, 4][i] * SIZE;
+            gpu.copy(&texture, slice, &mut slot)?;
+            assert!(slot.as_ref().unwrap().readback(&gpu)? == reference[offset..offset + SIZE]);
+            Ok(())
+        })?;
+        assert_eq!(order.len(), 4);
+        assert_eq!(order[0], 0);
+        assert_eq!(decoder.sparse.hits, 1);
+        assert_eq!(decoder.sparse.submitted, 3);
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires two-picture HEVC hardware reorder, OPENFILM_SIX_HDR_PROJECT and FFmpeg"]
 fn sparse_p010() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let root = std::env::var_os("OPENFILM_SIX_HDR_PROJECT").ok_or("missing six-camera fixture")?;

@@ -5,6 +5,59 @@
 const LIMIT = 2;
 const HORIZON_US = 300000;
 
+// The video callback can beat the writer. Keep ownership until both finish:
+// a release in between must invalidate the previous PTS immediately, and
+// the late write must neither publish it nor clear a newer callback.
+export async function present(lane, frame = lane.pending, optional = false) {
+  if (!frame) return;
+  const { video } = lane;
+  const stamp = frame.timestamp;
+  const visible = Promise.withResolvers();
+  const note = (_now, meta) => {
+    if (lane.cancel !== cancel) return;
+    if (Math.abs(meta.mediaTime * 1e6 - stamp) <= 2) {
+      id = null;
+      visible.resolve(true);
+    } else id = video.requestVideoFrameCallback(note);
+  };
+  let id;
+  function clear() {
+    if (lane.cancel !== cancel) return;
+    if (id != null) video.cancelVideoFrameCallback(id);
+    lane.cancel = lane.cancelMotion = null;
+  }
+  function cancel() {
+    if (lane.cancel !== cancel) return;
+    clear();
+    lane.shown = null;
+    visible.reject(new Error("Presentation cancelled"));
+  }
+  lane.cancel = cancel;
+  if (optional)
+    lane.cancelMotion = () => {
+      if (lane.cancel !== cancel) return;
+      clear();
+      lane.shown = null;
+      visible.resolve(false);
+    };
+  try {
+    id = video.requestVideoFrameCallback(note);
+    const [, seen] = await Promise.all([
+      lane.writer.write(frame),
+      visible.promise,
+    ]);
+    if (!seen || (optional && lane.cancel !== cancel)) return false;
+    if (lane.cancel !== cancel || video !== lane.video || lane.failed)
+      throw new Error("HEVC preview surface unavailable");
+    lane.shown = stamp;
+    return true;
+  } finally {
+    clear();
+    frame.close();
+    if (lane.pending === frame) lane.pending = null;
+  }
+}
+
 export function planMotion(batch, nudge, packetFor, allow, extend) {
   const rows = batch.map(([lane, t]) => {
     const { index } = lane;

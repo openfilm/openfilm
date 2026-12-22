@@ -1327,28 +1327,70 @@ test('reverse windows keep increasing AU order across exactly one verified bound
   }
 });
 
-test('the next single composite can consume a queued picture without starting a playback stream', async t => {
-  const h = streaming(t);
-  const first = h.request(cameras(2, [3, 4, 1]), 11, scene);
+async function afterBurst(h, cancelled, index) {
+  const stop = new AbortController();
+  const first = h.request(cameras(2, [3, 4, 1]), 11, scene, stop.signal);
   await h.decoding.promise;
-  h.answer(reply(1, [1000, 2000, 3000, 4000]));
-  await first;
+  if (cancelled) stop.abort();
+  else {
+    h.answer(reply(1, [1000, 2000, 3000, 4000]));
+    await first;
+  }
   h.decoding = Promise.withResolvers();
   h.writes.length = 0;
-  const pending = h.request(cameras(5), 12, scene, undefined, undefined, true);
+  const pending = h.request(cameras(index), 12, scene, undefined, undefined, true);
+  if (cancelled) {
+    h.answer('ERR 1 800704C7');
+    assert.equal(await first, false);
+  }
   await h.decoding.promise;
-  const wire = Buffer.concat(h.writes);
-  assert.equal(wire.readUInt32LE(8), 0x50000003);
-  const at = 12 + 3 * 64 * 4;
-  assert.equal(wire.readUInt32LE(at), 0xc0000001);
-  assert.equal(wire.readBigInt64LE(at + 4), 5000n);
-  assert.equal(wire.readUInt32LE(at + 16), 2);
-  assert.equal(wire.readUInt16LE(at + 52), 0);
-  assert.equal(wire.readUInt16LE(at + 54), 5);
-  assert.deepEqual([...wire.subarray(at + 56, at + 58)], [1, 1]);
-  h.answer(reply(2, [5000]));
-  await pending;
-});
+  return { wire: Buffer.concat(h.writes), pending };
+}
+
+for (const cancelled of [false, true]) {
+  const state = cancelled ? 'cancelled' : 'complete';
+  test('a single composite can use indexed pictures after a ' + state + ' burst', async t => {
+    const h = streaming(t);
+    const { wire, pending } = await afterBurst(h, cancelled, 5);
+    assert.equal(wire.readUInt32LE(8), 0x50000003);
+    const at = 12 + 3 * 64 * 4;
+    assert.equal(wire.readUInt32LE(at), 0xc0000001);
+    assert.equal(wire.readBigInt64LE(at + 4), 5000n);
+    assert.equal(wire.readUInt32LE(at + 16), 2);
+    assert.equal(wire.readUInt16LE(at + 52), 0);
+    assert.equal(wire.readUInt16LE(at + 54), 5);
+    assert.deepEqual([...wire.subarray(at + 56, at + 58)], [1, 1]);
+    h.answer(reply(2, [5000]));
+    await pending;
+  });
+
+  test('one oversized span selects packed seeks for every lane after a ' + state + ' burst', async t => {
+    const h = streaming(t);
+    const wide = structuredClone(h.table);
+    const gap = 13 * 1024 ** 2;
+    wide.bytes += gap;
+    for (const p of wide.packets.slice(12)) p.offset += gap;
+    h.index = url => url.searchParams.get('of') === '/p/test/1.mov' ? wide : h.table;
+    const read = h.range;
+    h.range = (url, options) => {
+      const r = read(url, options);
+      if (url.pathname === '/p/test/1.mov')
+        r.headers.set('content-range', r.headers.get('content-range').replace(/\/\d+$/, '/' + wide.bytes));
+      return r;
+    };
+    h.packets = url => {
+      assert.equal(url.searchParams.get('frame'), '12');
+      assert.equal(url.searchParams.get('skip'), '1');
+      return new Response(Buffer.alloc(7, 12), { headers: { 'content-length': '7' } });
+    };
+    const { wire, pending } = await afterBurst(h, cancelled, 12);
+    assert.equal(wire.readUInt32LE(8), 0x40000003);
+    assert.equal(h.fetches.filter(u => u.pathname.endsWith('/hevc-packets')).length, 3);
+    h.answer(reply(2, [12000]));
+    await pending;
+    assert.equal(h.sends.at(-1).pts, 12000);
+  });
+}
 
 test('a trailing CRA may prime a release only when its leading picture needs it', async t => {
   const h = streaming(t);

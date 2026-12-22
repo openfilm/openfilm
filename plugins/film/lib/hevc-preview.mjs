@@ -12,7 +12,7 @@ import {
 import { textureReceiver } from "./hevc-preview-native.mjs";
 import { motionClock } from "./hevc-preview-motion.mjs";
 import { stagePreview } from "./hevc-preview-stage.mjs";
-import { surfacePool } from "./hevc-preview-surfaces.mjs";
+import { present, surfacePool } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
 
 export { commonSamples };
@@ -621,45 +621,6 @@ function validPicture(f, index, pts) {
   );
 }
 
-async function present(lane, frame = lane.pending, optional = false) {
-  const { video } = lane;
-  if (!frame) return;
-  const stamp = frame.timestamp;
-  const visible = new Promise((resolve, reject) => {
-    const note = (_now, meta) => {
-      if (Math.abs(meta.mediaTime * 1e6 - stamp) <= 2) {
-        lane.cancel = lane.cancelMotion = null;
-        resolve(true);
-      } else id = video.requestVideoFrameCallback(note);
-    };
-    let id = video.requestVideoFrameCallback(note);
-    // The exact target wins immediately. Drain only an outstanding write,
-    // never wait a refresh for an optional frame the compositor may skip.
-    if (optional)
-      lane.cancelMotion = () => {
-        video.cancelVideoFrameCallback(id);
-        lane.cancel = lane.cancelMotion = null;
-        lane.shown = null;
-        resolve(false);
-      };
-    lane.cancel = () => {
-      video.cancelVideoFrameCallback(id);
-      lane.cancel = lane.cancelMotion = null;
-      reject(new Error("Presentation cancelled"));
-    };
-  });
-  try {
-    const [, seen] = await Promise.all([lane.writer.write(frame), visible]);
-    if (!seen) return false;
-  } finally {
-    frame.close();
-    if (lane.pending === frame) lane.pending = null;
-  }
-  check(video === lane.video && !lane.failed);
-  lane.shown = stamp;
-  return true;
-}
-
 // Commit only complete multi-camera batches. Re-evaluate the CSS at the
 // requested film time, including transforms, masks, blend mode and filters.
 export function showPreview(c, park = false) {
@@ -927,7 +888,7 @@ export async function seekPreviews(
   while (flight) {
     // Each preemption closure rechecks its owner's live draw token.
     // A newer moving draw supersedes old work just like a final commit.
-    if (current()) preempt?.(targets);
+    if (current()) preempt?.(targets, moving, nudge);
     await flight;
     if (!current()) return null;
   }
@@ -1020,8 +981,9 @@ async function runBatch(targets, current, nudge, moving, share) {
             pointerClock.current()?.step != null)))
     ) {
       if (moving)
-        preempt = () => {
+        preempt = (next, nextMoving, nextNudge) => {
           if (!current() && valid() && !signal.aborted) {
+            if (!nextMoving) composition.reserveRelease(next, nextNudge);
             transferStats.preemptions++;
             work.abort();
           }

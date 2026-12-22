@@ -6,6 +6,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] [play drag60 seek]
 // node bench-six-hdr.mjs PROJECT NEW.json drag60 dragVar step interrupt
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native redirect
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native release
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
@@ -92,6 +93,8 @@ const cases = args
   .filter((a) => a !== "--desktop" && a !== "--native")
   .filter((a) => !/^--(baseline|preview|playback|surfaces|packets)=/.test(a));
 if (!cases.length) cases.push("play", "drag60", "seek");
+if (cases.includes("release") && !effects)
+  throw Error("Release requires --desktop --native with GPU effects enabled");
 if (cases.includes("shots") && cases.length !== 1)
   throw Error("Run screenshots separately from timed tests");
 const site = await serve(root);
@@ -514,7 +517,10 @@ async function exercise({ kind, tracks, duration, desktop }) {
   }
   function verify(t, stats) {
     const sample =
-      dragging || kind === "interrupt" || kind === "redirect"
+      dragging ||
+      kind === "interrupt" ||
+      kind === "redirect" ||
+      kind === "release"
         ? { expectedPtsUs: [], actualPtsUs: [], exact: true }
         : null;
     for (const [i, c] of clips.entries()) {
@@ -1039,6 +1045,153 @@ async function exercise({ kind, tracks, duration, desktop }) {
       release: { target, ms: +releaseMs.toFixed(2), ...sample },
     };
     dragTrace = { events, dragMs };
+  } else if (kind === "release") {
+    // Mirror the Studio bridge's one moving watch and latest pending
+    // pointer. A release replaces the pending input and immediately issues
+    // a full watch. The long drag cases above intentionally drain first.
+    const moving = (t) => watch(t, null, { scrub: true, moving: true });
+    const composite = () => {
+      const video = surface(clips[0]);
+      return (
+        video.hasAttribute("data-film-composite") &&
+        clips.every((c) => surface(c) === video)
+      );
+    };
+    for (const t of [0.4, 0.62, 0.87, 1.13]) {
+      editor.prepareScrub(t - 0.1);
+      if (!(await moving(t))) throw Error("Failed native warm-up");
+      if (composite()) break;
+    }
+    if (!composite()) throw Error("Release requires native GPU composition");
+    const paths = {
+      reverse: (u, round) => 0.94 - (0.68 + round * 0.014) * u,
+      variable: (u, round) =>
+        0.5 + (0.35 - round * 0.015) * Math.cos(2.8 * Math.PI * u),
+      // Fixed permutation, independent of wall time and decode speed.
+      shuffle: (_u, round, i) => (((17 * i + 23 * round) % 43) + 0.5) / 43,
+    };
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const rows = [];
+    const samples = 24;
+    const delays = [0, 2, 5, 9, 14];
+    for (let round = 0; round < 2 * delays.length; round++) {
+      for (const [path, position] of Object.entries(paths)) {
+        let drawing, pending, inFlight, target, lastInput, drawError;
+        let released = false;
+        let draws = 0,
+          overlap = 0,
+          superseded = 0;
+        const drain = async () => {
+          while (pending != null) {
+            inFlight = pending;
+            pending = null;
+            draws++;
+            const ok = await moving(inFlight);
+            if (ok === false && released) superseded++;
+            else if (ok !== true || editor.rendering())
+              throw Error("Invalid moving draw");
+          }
+        };
+        const delay = delays[round % delays.length];
+        const before = editor.previewStats().preemptions;
+        const start = now();
+        for (let i = 0; i < samples; i++) {
+          if (i) await wait(Math.max(0, start + (i * 1000) / 60 - now()));
+          if (drawError) throw drawError;
+          target = position(i / (samples - 1), round, i) * duration;
+          lastInput = now();
+          pending = target;
+          if (!drawing)
+            drawing = drain()
+              .catch((err) => {
+                drawError = err;
+              })
+              .finally(() => {
+                drawing = null;
+                inFlight = null;
+              });
+          else {
+            editor.prepareScrub(target);
+            overlap++;
+          }
+        }
+        if (delay) await wait(delay);
+        const at = now();
+        released = true;
+        pending = null;
+        const busy = editor.seekingNative();
+        const same = busy && inFlight === target;
+        // A matching native seek already owns the exact target. As in
+        // bridge.js, let it finish and still issue the full watch.
+        if (same) await drawing;
+        const landed = await settle(target);
+        const ms = now() - at;
+        if (!landed?.exact || !composite())
+          throw Error(
+            "Inexact release " + JSON.stringify({ path, round, landed })
+          );
+        await drawing;
+        if (drawError) throw drawError;
+        for (let i = 0; i < 2; i++) {
+          await next();
+          const held = verify(target, final);
+          if (!held.exact || !composite() || editor.rendering())
+            throw Error(
+              "Late frame after release " +
+                JSON.stringify({ path, round, i, held })
+            );
+        }
+        rows.push({
+          path,
+          round,
+          target,
+          delay,
+          actualDelay: +(at - lastInput).toFixed(2),
+          dragMs: +(lastInput - start).toFixed(2),
+          submitted: samples,
+          draws,
+          overlap,
+          busy,
+          same,
+          superseded,
+          preemptions: editor.previewStats().preemptions - before,
+          ms: +ms.toFixed(2),
+        });
+      }
+    }
+    const summary = (trials) => ({
+      trials: trials.length,
+      busy: trials.filter((r) => r.busy).length,
+      same: trials.filter((r) => r.same).length,
+      superseded: trials.reduce((n, r) => n + r.superseded, 0),
+      preemptions: trials.reduce((n, r) => n + r.preemptions, 0),
+      releaseMs: q(trials.map((r) => r.ms)),
+    });
+    const totals = summary(rows);
+    if (!totals.preemptions || !totals.superseded)
+      throw Error("No moving seeks were interrupted on release");
+    return {
+      ...totals,
+      byPath: Object.fromEntries(
+        Object.keys(paths).map((path) => [
+          path,
+          summary(rows.filter((r) => r.path === path)),
+        ])
+      ),
+      byDelay: Object.fromEntries(
+        delays.map((delay) => [
+          delay,
+          summary(rows.filter((r) => r.delay === delay)),
+        ])
+      ),
+      rows,
+      displayHigh,
+      displaySrgb,
+      rendered,
+      final,
+      failures,
+      previewStats: editor.previewStats(),
+    };
   } else if (kind === "redirect") {
     // Preempt one moving draw with another, then land on a third frame.
     // Unlike interrupt, keep the six-source composite alive between trials.
