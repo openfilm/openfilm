@@ -1405,6 +1405,9 @@
     "previewPreparingWait": "Preparando este clip para reproducirlo…",
     "previewPreparingWhy": "Este navegador no puede decodificar {file}, así que Studio crea una copia que sí puede reproducir. Las exportaciones usan el original.",
     "previewPrevious": "Se muestra la última versión disponible",
+    "previewPaused": "Proyecto abierto sin vista previa",
+    "previewPausedHint": "Puedes editar la línea de tiempo. Para ahorrar memoria, se han pausado la reproducción y la carga de miniaturas y formas de onda.",
+    "resumePreview": "Activar vista previa",
     "previewStageMount": "Dibujando el primer fotograma",
     "ungraded": "Original (sin color)"
   },

@@ -49,6 +49,16 @@ import { useWindowProject } from '@/lib/workbench-start';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, EditorPending, InPanesPlace, useWorkbenchShown } from './workbenches';
 
+const isPreviewPaused = () => document.documentElement.hasAttribute('data-openfilm-preview-paused');
+function watchPreviewPause(changed: () => void) {
+  window.addEventListener('openfilm:preview-paused', changed);
+  window.addEventListener('openfilm:preview-resumed', changed);
+  return () => {
+    window.removeEventListener('openfilm:preview-paused', changed);
+    window.removeEventListener('openfilm:preview-resumed', changed);
+  };
+}
+
 /* the app's commands go to the frame in front (lib/page-front via lib/host-commands) */
 
 /**
@@ -96,9 +106,12 @@ export function useProjectFrame(projectId: string, front = true) {
   const failedAt = React.useRef(new Map<string, number>());
   /* `sources`: the film's files, asked for first (the timeline waits on them to draw a clip's length and sound); the
      project's other files behind everything else */
+  const previewPaused = React.useSyncExternalStore(watchPreviewPause, isPreviewPaused);
   const probeMedia = React.useCallback((sources: readonly string[]) => {
     const first = new Set(sources.map((src) => src.split(/[?#]/)[0]));
     for (const { path, page, version } of mediaProbeTargets(rawListing, sources, filesTick)) {
+      // Probing an HTML clip runs the page. Static media metadata is still useful for editing.
+      if (page && previewPaused) continue;
       const key = `${path}@${version}`;
       const priority = first.has(path) ? 'visible' : 'background';
       if (failedAt.current.get(key) === filesTick) continue;
@@ -130,7 +143,7 @@ export function useProjectFrame(projectId: string, front = true) {
           factsIn.set(path, facts);
         }, () => {});
     }
-  }, [rawListing, filesTick, projectId, factsIn]);
+  }, [rawListing, filesTick, projectId, factsIn, previewPaused]);
   React.useEffect(() => { probeMedia([]); }, [probeMedia]);
 
   /*
@@ -277,7 +290,9 @@ export function useProjectFrame(projectId: string, front = true) {
     () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made, rawListing.assets ?? 'assets') : null),
     [rawListing, facts, proxies],
   );
-  React.useEffect(() => { if (listing) warmProjectMedia(projectId, listing, mediaSources); }, [projectId, listing, mediaSources]);
+  React.useEffect(() => {
+    if (listing && !previewPaused) warmProjectMedia(projectId, listing, mediaSources, isPreviewPaused);
+  }, [projectId, listing, mediaSources, previewPaused]);
   /* how the project's media was made (studio/server/media-made.mjs), by path: read with the files, and again when a
      run of `get` has put what it landed on record. A file pointed at for the agent says it too */
   const [mediaMade, setMediaMade] = React.useState<Record<string, MediaMade>>({});

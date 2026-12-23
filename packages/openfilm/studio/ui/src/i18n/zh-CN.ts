@@ -554,6 +554,7 @@ export const zhCN: Words = {
     duplicate: '复制为新工程',
     more: '更多',
     open: '打开',
+    openWithoutPreview: '跳过预览打开',
     rename: '重命名',
     history: '版本历史',
     delete: '删除',

@@ -555,6 +555,7 @@ export const en = {
     duplicate: 'Duplicate project',
     more: 'More',
     open: 'Open',
+    openWithoutPreview: 'Open without preview',
     rename: 'Rename',
     history: 'Version history',
     delete: 'Delete',

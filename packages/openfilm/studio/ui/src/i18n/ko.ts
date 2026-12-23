@@ -547,6 +547,7 @@ export const ko: Words = {
     duplicate: '프로젝트 복제',
     more: '더 보기',
     open: '열기',
+    openWithoutPreview: '미리보기 없이 열기',
     rename: '이름 변경',
     history: '버전 기록',
     delete: '삭제',

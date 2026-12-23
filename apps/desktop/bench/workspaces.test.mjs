@@ -744,6 +744,12 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     await waitForCdp(app.cdp);
     browser=await chromium.connectOverCDP(app.cdp);
     const run=await until(async()=>JSON.parse(await readFile(join(dir,'home','run.json'),'utf8')),60_000);
+    // Start in English on every host. Keep the explicit switch to Chinese on the last reload.
+    await browser.contexts()[0].addInitScript(origin => {
+      if (window === window.top && location.origin === origin && !localStorage.getItem('openfilm.language')) {
+        localStorage.setItem('openfilm.language', 'en');
+      }
+    }, run.origin);
     // The Studio service can be ready before the Projects page subscribes to open requests.
     const response=await fetch(`${run.origin}/api/open`,{method:'POST',headers:{'content-type':'application/json','x-studio-key':run.key},body:JSON.stringify({path:root,fallback:0,pages:1})});
     assert.equal(response.ok,true);
@@ -881,5 +887,45 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
   } finally {
     await browser?.close();if(app)await quit(app.child);
     await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  }
+});
+
+test('a project can start without preview, reload safely, then resume from the editor', { timeout: 90_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'of-desktop-recovery-'));
+  let app, browser;
+  try {
+    prepare(dir);
+    app = await launch({ dir, cdpPort: await port() });
+    await waitForCdp(app.cdp);
+    browser = await chromium.connectOverCDP(app.cdp);
+    const context = browser.contexts()[0];
+    const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    const home = await until(async () => context.pages().find(p => p.url().startsWith(run.origin)));
+    await home.locator('[data-project-browser]').waitFor();
+    await home.evaluate(() => localStorage.setItem('openfilm.language', 'en'));
+    const response = await fetch(`${run.origin}/api/projects`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
+      body: JSON.stringify({ name: 'Recovery film' }),
+    });
+    assert.ok(response.ok);
+    const { project: { id } } = await response.json();
+    await home.reload();
+    await home.locator(`[data-browser-item="project:${id}"]`).click({ button: 'right' });
+    await home.getByRole('menuitem', { name: 'Open without preview', exact: true }).click();
+    const page = await until(async () => context.pages().find(p => new URL(p.url()).pathname === `/projects/${id}`));
+    await page.locator('[data-preview-paused]').waitFor();
+    assert.equal(await page.locator('[data-viewer-picture] iframe').count(), 0);
+    assert.equal(await home.evaluate(async () => (await window.openfilmNative.hello()).previewPaused), false);
+    await page.reload();
+    await page.locator('[data-resume-preview]').click();
+    await page.waitForFunction(async () => !(await window.openfilmNative.hello()).previewPaused);
+    assert.equal(await page.locator('[data-preview-paused]').count(), 0);
+    await home.evaluate(id => window.openfilmNative.tabs.openWithoutPreview(id), id);
+    await page.locator('[data-preview-paused]').waitFor();
+    assert.equal(await page.locator('[data-viewer-picture] iframe').count(), 0);
+  } finally {
+    await browser?.close();
+    if (app) await quit(app.child);
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

@@ -1,6 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatClipDuration, mediaListingOf, mediaNameMatches, renameChangesKind, renamedPath, safeName, srcHitsAsset, usesStudioPoster } from './workspace-resources.ts';
+import { formatClipDuration, mediaListingOf, mediaNameMatches, renameChangesKind, renamedPath, safeName, srcHitsAsset, usesStudioPoster, warmProjectMedia, type MediaSources } from './workspace-resources.ts';
+
+test('skipping preview defers waveform warm-up, including the next file of a running scan', async (t) => {
+  const files = ['assets/a.wav', 'assets/b.wav'].map((path) => ({ path, kind: 'audio', size: 1, mtime: 1 }));
+  const listing = mediaListingOf({ files, folders: [], pages: [] });
+  const sources: MediaSources = { file: (f) => f.path, wave: (f) => f.path };
+  const requested: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requested.push(url);
+    return Response.json({ peaks: [0.2] });
+  });
+  let paused = true;
+  const warm = () => warmProjectMedia('recovering', listing, sources, () => paused);
+  warm();
+  await new Promise(setImmediate);
+  assert.deepEqual(requested, []);
+  paused = false;
+  warm();
+  paused = true;
+  await new Promise(setImmediate);
+  assert.deepEqual(requested, ['assets/a.wav']);
+  paused = false;
+  warm();
+  await new Promise(setImmediate);
+  assert.deepEqual(requested, ['assets/a.wav', 'assets/b.wav']);
+});
 
 test('names keep spaces and every script; only what file systems refuse goes (the server’s rule, files.mjs)', () => {
   assert.equal(safeName('镜头 01.mp4'), '镜头 01.mp4');

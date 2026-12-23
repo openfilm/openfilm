@@ -130,6 +130,33 @@ test('a pending UHD cut keeps the old layer visible until the native seek comple
   assert.deepEqual(result, [[true,false],true,false,true,true]);
 });
 
+test('paused scrubs and dense playback keep only a bounded set of cached preview decoders', options, async () => {
+  const result = await preview(async () => {
+    const { watch, renders, showCachedSeek } = window.__filmEditor;
+    const segments = Array.from({ length: 12 }, (_, i) => ({ a: i / 8, b: (i + 1) / 8, src: 'clip.mp4?part=' + i }));
+    renders(segments);
+    const loaded = () => document.querySelectorAll('body > video[src*="?part="]').length;
+    let peak = 0;
+    for (const { a } of segments) {
+      const t = a + 0.05;
+      await showCachedSeek(t, () => true);
+      peak = Math.max(peak, loaded());
+      await watch(t, null, { scrub: true });
+    }
+    renders([]);
+    renders(segments);
+    await watch(0.05, { rate: 1, now: 0.05 });
+    const playing = loaded();
+    const first = await showCachedSeek(0.05, () => true);
+    const visible = document.querySelector('body > video[src$="?part=0"]').style.visibility;
+    return { peak, playing, first, visible };
+  });
+  assert.ok(result.peak > 0 && result.peak <= 4, JSON.stringify(result));
+  assert.ok(result.playing >= 2 && result.playing <= 4, JSON.stringify(result));
+  assert.equal(result.first, true);
+  assert.equal(result.visible, 'visible');
+});
+
 test('a newer seek wins if a native 4K drag has not finished', options, async () => {
   const result = await preview(async () => {
     const { watch, stage } = window.__filmEditor;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Copy, FolderInput, FolderOpen, FolderSearch, ListX, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { Copy, EyeOff, FolderInput, FolderOpen, FolderSearch, ListX, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { useT } from '@/i18n';
@@ -66,6 +66,7 @@ export function ProjectMenu({
 export interface ProjectMenuActions {
   /** Open the project or folder. */
   onOpen?: () => void;
+  onOpenWithoutPreview?: () => void;
   onRename?: () => void;
   onDuplicate?: () => void;
   /** Pick a folder of the Projects list to put it in. */
@@ -87,6 +88,7 @@ export function projectMenuItems(t: ReturnType<typeof useT>, actions: ProjectMen
     if (run) entries.push({ id, icon, label, onSelect: run });
   };
   add('open', <FolderOpen size={15} />, t('projectMenu.open'), onOpen);
+  add('open-without-preview', <EyeOff size={15} />, t('projectMenu.openWithoutPreview'), actions.onOpenWithoutPreview);
   if (onRename) entries.push({ id: 'rename', icon: <Pencil size={15} />, label: t('projectMenu.rename'), shortcut: 'F2', onSelect: onRename });
   add('duplicate', <Copy size={15} />, t('projectMenu.duplicate'), onDuplicate);
   add('move', <FolderInput size={15} />, t('projects.moveToFolder'), onMoveToFolder);
