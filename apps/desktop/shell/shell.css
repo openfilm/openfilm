@@ -44,3 +44,22 @@
   border-inline: 1px solid var(--desktop-frame-line);
   pointer-events: none;
 }
+
+/* Selection quote highlights: only apply to named Highlight entries registered by chat. */
+::highlight(of-quote-draft) {
+  background-color: color-mix(in srgb, var(--accent) 7%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+::highlight(of-quote-active) {
+  background-color: color-mix(in srgb, var(--accent) 21%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+::highlight(of-quote-flash) {
+  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
