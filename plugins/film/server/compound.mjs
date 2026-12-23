@@ -168,14 +168,17 @@ export function dissolvedOf(value, id, film, folder) {
       const clip = /** @type {Clip} */ (structuredClone(inner));
       clip.src = srcOutOf(inner.src, folder);
       /* cut where the clip's part starts and ends (in the file's own seconds) */
-      let lo = start;
-      if (start < from) {
-        lo = from;
-        clip.time = [round((own[0] ?? 0) + (from - start) * speed), ...(own.length === 2 ? [own[1]] : [])];
-      }
-      if (end > to) {
-        const head = Array.isArray(clip.time) ? /** @type {number[]} */ (clip.time)[0] : (own[0] ?? 0);
-        clip.time = [head, round((own[0] ?? 0) + (to - start) * speed)];
+      const lo = Math.max(start, from);
+      const hi = Math.min(end, to);
+      if (inner.reverse && own.length === 2) {
+        /* it plays its part from the end back */
+        if (lo > start || hi < end) clip.time = [round(own[1] - (hi - start) * speed), round(own[1] - (lo - start) * speed)];
+      } else {
+        if (lo > start) clip.time = [round((own[0] ?? 0) + (lo - start) * speed), ...(own.length === 2 ? [own[1]] : [])];
+        if (hi < end) {
+          const head = Array.isArray(clip.time) ? /** @type {number[]} */ (clip.time)[0] : (own[0] ?? 0);
+          clip.time = [head, round((own[0] ?? 0) + (hi - start) * speed)];
+        }
       }
       const when = round(at + (lo - from) / k);
       if (k !== 1) sped(clip, k);
