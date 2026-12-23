@@ -47,7 +47,7 @@ test('multi-selected media pane files dropped together all land on the timeline;
     await dropzone.locator('[data-media-folder]', { hasText: 'footage' }).dblclick();
     await dropzone.locator(`[data-media-path="${files[9]}"]`).waitFor();
 
-    const dropPoint = async () => {
+    const dropPoint = async (inside) => {
       const timeline = page.locator('[data-timeline]');
       const tl = await timeline.boundingBox();
       const empty = page.locator('[data-timeline-empty]:visible');
@@ -57,12 +57,12 @@ test('multi-selected media pane files dropped together all land on the timeline;
       }
       const blocks = page.locator('[data-block-kind="video"]');
       const b = await blocks.last().boundingBox();
-      return { target: timeline, position: { x: b.x + b.width + 40 - tl.x, y: b.y + b.height / 2 - tl.y } };
+      return { target: timeline, position: { x: b.x + (inside ? b.width * 0.45 : b.width + 40) - tl.x, y: b.y + b.height / 2 - tl.y } };
     };
-    const dragPaths = async (paths, grabPath) => {
+    const dragPaths = async (paths, grabPath, inside = false) => {
       await dropzone.locator(`[data-media-path="${grabPath}"]`).waitFor({ state: 'visible' });
       for (const path of paths) await dropzone.locator(`[data-media-path="${path}"]`).scrollIntoViewIfNeeded();
-      const { target, position } = await dropPoint();
+      const { target, position } = await dropPoint(inside);
       await dropzone.locator(`[data-media-path="${grabPath}"]`).dragTo(target, { targetPosition: position });
     };
     const addedSrcs = async (before, n, label) => {
@@ -79,6 +79,19 @@ test('multi-selected media pane files dropped together all land on the timeline;
     let after = await addedSrcs(before, 1, 'single drop');
     assert.deepEqual(after.map((c) => c.src), [files[0]]);
 
+    // The magnet previews an insert before the first clip. Dropping inside it must not split it.
+    assert.equal(await page.locator('[data-timeline-magnet]').first().getAttribute('data-timeline-magnet'), '1');
+    await dropzone.locator(`[data-media-path="${files[1]}"]`).click();
+    await dropzone.locator(`[data-media-path="${files[2]}"]`).click({ modifiers: ['ControlOrMeta'] });
+    await dragPaths(files.slice(1, 3), files[2], true);
+    await until(async () => (await clips()).length > 1, 'insert before the original');
+    const placed = (await clips()).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    assert.deepEqual(placed.map(c => [c.src, c.at ?? 0]), [[files[2], 0], [files[1], 2], [files[0], 4]]);
+    assert.equal(placed[2].time, undefined, 'the original still plays its entire source');
+    await page.locator('[data-block-kind="video"]').last().click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await clips()).length === 1, 'undo the insert');
+
     // 2. Two selected with click + Cmd/Ctrl-click, drag from the second.
     await dropzone.locator(`[data-media-path="${files[0]}"]`).click();
     await dropzone.locator(`[data-media-path="${files[1]}"]`).click({ modifiers: ['ControlOrMeta'] });
@@ -87,6 +100,8 @@ test('multi-selected media pane files dropped together all land on the timeline;
     await dragPaths(files.slice(0, 2), files[1]);
     after = await addedSrcs(before, 2, '2 selected drop');
     assert.deepEqual(after.slice(before.length).map((c) => c.src).sort(), files.slice(0, 2).sort());
+
+    assert.deepEqual(after.map(c => c.at), [0, 2, 4], 'past the last clip the whole run snaps to its end');
 
     // 3. Three selected via shift range, drag from the first.
     await dropzone.locator(`[data-media-path="${files[2]}"]`).click();
