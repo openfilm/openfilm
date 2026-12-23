@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { cloneFile } from 'openfilm/kernel/server/clone';
-import { FILM_FILE } from '../lib/film-doc.mjs';
+import { FILM_FILE, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { STUDIO_STATE, timelineFiles, timelineFilePath } from './closure.mjs';
 import { TIMELINES, TIMELINES_MAX, TimelineError, publishTimeline, timelineEntries, timelineName } from './timelines.mjs';
 
@@ -24,12 +24,14 @@ function importedText(text, from, media) {
     const file = end === -1 ? url : url.slice(0, end);
     return '../../' + posix.join(media, base, file) + url.slice(file.length);
   };
-  return text.replace(
-    /(\s(?:src|poster|href|overrides)\s*=\s*|@import\s+)(["'])(.*?)\2|url\(\s*(&quot;|&#39;|["']?)(.*?)\4\s*\)/gis,
-    (all, attr, quote, value, cssQuote, url) => {
-      if (!attr) return `url(${cssQuote}${move(url)}${cssQuote})`;
-      return /overrides/i.test(attr) ? all : attr + quote + move(value) + quote;
-    });
+  // Skip comments and quoted CSS strings. Leave spacing, casing and HTML quoting as written.
+  return rewriteFilmResources(text, move, css => css.replace(
+    /\/\*.*?\*\/|(@import\s+)(["'])(.*?)\2|(\burl\(\s*)(&quot;|&apos;|&#39;|&#34;|["']?)(.*?)\5(\s*\))|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gis,
+    (all, rule, quote, path, open, cssQuote, url, close) => {
+      if (rule) return rule + quote + move(path) + quote;
+      if (open) return open + cssQuote + move(url) + cssQuote + close;
+      return all;
+    }));
 }
 
 /** A link in the receiving project must never redirect writes into another folder.
