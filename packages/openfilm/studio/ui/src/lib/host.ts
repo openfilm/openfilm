@@ -36,8 +36,9 @@ export interface HostTab { id: string; projectId: string; title: string; active:
 export interface HostConversationList {
   current: string | null;
   /** `archived`: put away (the project's Archived page shows it); `state`: an agent working in it, or one waiting on the
-      person's answer (a question, a permission); `unread`: answered since it was last read */
-  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
+      person's answer (a question, a permission); `unread`: answered since it was last read.
+      A session with `hasDraft` has unsent text. If `draftOnly`, it has no history to edit or move yet. */
+  sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; hasDraft?: boolean; draftOnly?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
 }
 export interface HostProjectConversations extends HostConversationList { projectId: string }
 /**
@@ -390,6 +391,7 @@ export interface StudioHost {
     removeFromSidebar: (projectId: string) => void;
     /** a project's tab: shown, opened when it is not */
     open: (projectId: string) => void;
+    openWithoutPreview?: (projectId: string) => void;
     move: (id: string, index: number) => void;
     report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean; toProjects?: boolean }) => void;
     /** projects this page deleted or took off the list: their tabs close together, none of them to be opened again */

@@ -11,8 +11,8 @@
  * `sounds` is the timeline's own list (plugins/film/lib/timeline.mjs `__filmSounds`): each sound clip's sound and each video's own,
  * already placed and cut to its clip, with its volume and speed. Each file's sound is fetched small (`?sound`, see
  * studio/server/pages.mjs): a video's is a copy of its sound alone, never the whole video. A sound heard at its own
- * speed (its clip's speed by the viewer's is 1) is decoded and played sample-accurate, unless it is longer than
- * LONG_SOUND (a recording of hours would not fit in memory decoded): that one streams, as below. One heard faster or
+ * speed (its clip's speed by the viewer's is 1) is decoded and played sample-accurate if its length is known and
+ * it fits the page's decode budget. Otherwise it streams, as below. One heard faster or
  * slower is played by the browser's own media element with its pitch kept (`preservesPitch`), in the same mix:
  * another speed is heard at once, with nothing made for it, and its place is checked against the film as it plays.
  * One whose rate is beyond what a browser plays (faster than 16×, slower than 1/16×) is not heard: its picture goes
@@ -64,18 +64,20 @@ const HANDOVER = 0.03;
 /**
  * Sounds longer than this (s) are not decoded: a media element plays them as they stream (see voice). Decoded, a
  * sound is held whole at the context's rate, 32-bit, each channel: a 3-hour recording would be some 5 GB. Up to
- * 30 minutes (about 690 MB in stereo at 48 kHz) it is still decoded, so a talking head of that length stays in sync
- * sample for sample.
+ * 30 minutes (about 690 MB in stereo at 48 kHz) it can still be decoded, so a talking head of that length stays in
+ * sync sample for sample.
  */
 export const LONG_SOUND = 30 * 60;
-// Per player. Allow one full length 48 kHz stereo recording and reserve space for concurrent decodes.
+// Timelines kept open and version previews share one renderer. Charge pending reads, decodes and retained buffers
+// together, even before any player has opened the audio device.
 const PCM_BUDGET = 768 * 1024 * 1024;
+let pageSoundBytes = 0;
 /** The header the projects' origin tells a sound's length in (s), see studio/server/pages.mjs SOUND_LENGTH. */
 const SOUND_LENGTH = 'x-sound-length';
 
-/** Whether a sound of `length` seconds is decoded (not known: it is, as before lengths were told). */
+/** A missing probe cannot bound a whole-file decode. The browser can still play the stream. */
 export function decodes(length: number | null): boolean {
-  return length == null || !Number.isFinite(length) || length <= LONG_SOUND;
+  return length != null && length > 0 && length <= LONG_SOUND;
 }
 
 /**
@@ -265,10 +267,13 @@ async function soundOf(url: string, signal: AbortSignal, reserve: (bytes: number
   const r = await fetch(url, { signal });
   if (r.status === 204) return null;
   if (!r.ok) throw new Error(String(r.status));
-  const told = r.headers.get(SOUND_LENGTH);
-  const seconds = Number(told);
-  const estimate = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * RATE) * 2 * Float32Array.BYTES_PER_ELEMENT : 0;
-  if (decodes(seconds) && reserve(estimate)) return r.arrayBuffer();
+  const seconds = Number(r.headers.get(SOUND_LENGTH));
+  const encoded = Number(r.headers.get('content-length'));
+  const pcm = Math.ceil(seconds * RATE) * 2 * Float32Array.BYTES_PER_ELEMENT;
+  // Allow for both the downloaded bytes and a temporary decoded copy during resampling. A large recording
+  // that fits by itself can use the whole budget while decoding, but cannot overlap another decode.
+  if (decodes(seconds) && encoded >= 0 && pcm + encoded <= PCM_BUDGET
+    && reserve(Math.min(PCM_BUDGET, pcm * 2 + encoded))) return r.arrayBuffer();
   void r.body?.cancel().catch(() => {});
   return 'stream';
 }
@@ -317,6 +322,11 @@ interface BufferedSound {
   decoded?: AudioBuffer | null;
 }
 
+function releaseSound(entry: BufferedSound) {
+  pageSoundBytes -= entry.bytes;
+  entry.bytes = 0;
+}
+
 export class Player {
   private ctx: AudioContext | null = null;
   /* what decodes the sounds until there is a context (decoding), and whether the player was closed */
@@ -327,7 +337,6 @@ export class Player {
    * known then); 'stream' for one too long to decode (LONG_SOUND), played by a media element
    */
   private buffers = new Map<string, BufferedSound>();
-  private pcmBytes = 0;
   private origin = '';
   private versionOf: (src: string) => number | undefined = () => undefined;
   private sounds: Sound[] = [];
@@ -424,7 +433,8 @@ export class Player {
         pending.delete(key);
       } else {
         had.controller.abort();
-        this.pcmBytes -= had.bytes;
+        // Aborting fetch does not interrupt decodeAudioData. Pending entries return their bytes on settlement.
+        if (had.decoded !== undefined) releaseSound(had);
         this.buffers.delete(key);
       }
     }
@@ -440,11 +450,10 @@ export class Player {
       const url = this.soundUrl(s);
       const controller = new AbortController();
       const { signal } = controller;
-      // The copy retry replaces the reservation. A cancelled decode may complete after
-      // another file has taken its place, in which case its budget was already returned.
+      // The compatible copy retry and the final AudioBuffer each replace this entry's previous reservation.
       const reserve = (bytes: number) => {
-        if (signal.aborted || this.pcmBytes - entry.bytes + bytes > PCM_BUDGET) return false;
-        this.pcmBytes += bytes - entry.bytes;
+        if (signal.aborted || pageSoundBytes - entry.bytes + bytes > PCM_BUDGET) return false;
+        pageSoundBytes += bytes - entry.bytes;
         entry.bytes = bytes;
         return true;
       };
@@ -472,7 +481,7 @@ export class Player {
         .then((got) => {
           const actual = got && got !== 'stream' ? got.length * got.numberOfChannels * Float32Array.BYTES_PER_ELEMENT : 0;
           if (!reserve(actual)) {
-            reserve(0);
+            releaseSound(entry);
             got = 'stream';
           }
           entry.decoded = got === 'stream' ? null : got;

@@ -92,6 +92,21 @@ function statusOf(asset: Turn, hasFilm: boolean): ProjectVersionEntry['status'] 
   return hasFilm ? 'ready' : 'failed';
 }
 
+/** A saved message can predate the current pill format. Without its references, show the expanded prompt
+ * and the attachment row, just as for a message that had no display copy. */
+function readableDisplay(display: Turn['promptDisplay']): display is PromptDisplay {
+  return typeof display?.text === 'string' && Array.isArray(display.references)
+    && display.references.every(pill => typeof pill?.id === 'string' && typeof pill.kind === 'string'
+      && typeof pill.label === 'string' && (pill.detail == null || typeof pill.detail === 'string'));
+}
+
+function readableAttachments(files: Turn['attachments']): TurnAttachment[] {
+  if (!Array.isArray(files)) return [];
+  const usable = (file: TurnAttachment) => typeof file?.name === 'string' && (file.kind === 'document' || file.kind === 'image')
+    && (file.thumb == null || typeof file.thumb === 'string');
+  return files.every(usable) ? files : files.filter(usable);
+}
+
 export function deriveProjectTurns(
   turns: Turn[],
   videos: LibraryVideo[],
@@ -111,8 +126,8 @@ export function deriveProjectTurns(
       label: film ? `v${filmCount}` : '',
       title: asset.prompt,
       prompt: asset.prompt,
-      ...(asset.promptDisplay ? { promptDisplay: asset.promptDisplay } : {}),
-      attachments: asset.attachments ?? [],
+      ...(readableDisplay(asset.promptDisplay) ? { promptDisplay: asset.promptDisplay } : {}),
+      attachments: readableAttachments(asset.attachments),
       ...(film?.result.posterUrl ? { posterUrl: film.result.posterUrl } : {}),
       status: statusOf(asset, Boolean(film)),
       current: asset.id === selectedId,

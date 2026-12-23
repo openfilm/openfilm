@@ -237,9 +237,11 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
       ? <InlineName value={session.title} label={t('desktopNavigation.rename')} onCancel={() => setRenaming(false)}
           onDone={name => { setRenaming(false); change({ title: name }); }} />
       : <button type="button" className={styles.session} data-navigation-session={session.id} data-unread={session.unread || undefined}
+          data-has-draft={session.hasDraft || undefined}
           aria-current={active ? 'page' : undefined} onClick={() => onOpen(projectId, session.id === NEW_CHAT ? null : session.id)}
           draggable={draggable} onDragStart={draggable ? onDragStart : undefined} onDragEnd={draggable ? onDragEnd : undefined}>
           <span>{title}</span>
+          {session.hasDraft && <span className={styles.draftBadge}>{t('desktopNavigation.draft')}</span>}
         </button>}
     {light && !renaming && <span className={styles.light} data-light={light} role="img"
       aria-label={t(light === 'running' ? 'desktopNavigation.stateRunning' : light === 'waiting' ? 'desktopNavigation.stateWaiting' : 'desktopNavigation.stateDone')} />}
@@ -462,7 +464,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   };
   const chats = useConversationLists(rows.map(row => row.id).sort().join('\n'), shownAgain);
   /* a project's conversations under its heading: neither archived nor pinned, in the order dragged */
-  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned),
+  const listedOf = (id: string) => inOrder((chats.list(id)?.sessions ?? []).filter(session => !session.archived && !session.pinned && !session.draftOnly),
     session => session.id, order.chats?.[id]);
   const change: SessionChange = async (id, sessionId, edit) => {
     try {
@@ -650,8 +652,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
           const list = chats.list(id);
           const all = list?.sessions ?? [];
           const listed = listedOf(id);
-          /* A draft is listed while it is shown. A project without any conversations has its own entry for starting one. */
-          const draft = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
+          /* Only synthesize a blank row until the current chat has a draft or history of its own. */
+          const blank = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
             : list && !all.some(session => !session.archived) ? NEW_CHAT : null;
           const childrenId = `${treeId}-${encodeURIComponent(id)}`;
           const zone = `chats:${id}`;
@@ -697,7 +699,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
             </div>
             {isExpanded && <div id={childrenId}>
               {list === null && <p role="status" className={styles.notice}>{t('desktopNavigation.loadChatsFailed')}</p>}
-              {draft && conversationRow(id, { id: draft, title: '' }, zone)}
+              {blank && conversationRow(id, { id: blank, title: '' }, zone)}
+              {all.filter(session => session.draftOnly).map(session => conversationRow(id, session, zone))}
               {listed.map(session => conversationRow(id, session, zone, session.id))}
             </div>}
           </div>;

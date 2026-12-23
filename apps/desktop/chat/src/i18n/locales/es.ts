@@ -287,6 +287,7 @@ export const es: Words = {
     failed: "No se pudo empezar la conversación: {error}",
   },
   project: {
+    draftSaveFailed: "No se pudo guardar el borrador en este dispositivo. Copia el contenido antes de salir.",
     assets: "Recursos",
     backToChat: 'Volver al chat',
     addAttachment: "Archivos locales…",
@@ -305,6 +306,7 @@ export const es: Words = {
     jumpToLatest: 'Ir a lo más reciente',
     loadingMessages: 'Cargando la conversación…',
     messagesLoadFailed: 'No se pudo cargar la conversación',
+    turnRenderFailed: 'No se pudo mostrar este mensaje',
     historyReadFailed: 'No se pudo leer el historial de chats de este proyecto. No se ha cambiado nada.',
     retry: 'Reintentar',
     sendFollowUp: 'Enviar instrucción de edición',

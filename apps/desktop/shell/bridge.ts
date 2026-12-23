@@ -25,7 +25,9 @@ type Theme = 'light' | 'dark';
 
 interface Native {
   platform: string;
-  hello(): Promise<{ flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
+  onPausePreview(listener: () => void): Stop;
+  previewResumed(): void;
+  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; update: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
   pathForFile(file: File): string;
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
@@ -735,7 +737,14 @@ if (native.windows) {
 (window as unknown as { openfilmHost: StudioHost }).openfilmHost = host;
 
 /* the layout the app kept: the panel starts as it was, before Studio first reads it */
-const ready = hello.then((h) => {
+const pausePreview = () => {
+  document.documentElement.setAttribute('data-openfilm-preview-paused', '');
+  window.dispatchEvent(new CustomEvent('openfilm:preview-paused'));
+};
+native.onPausePreview(pausePreview);
+window.addEventListener('openfilm:preview-resumed', () => native.previewResumed());
+export const ready = hello.then((h) => {
+  if (h.previewPaused) pausePreview();
   layout.open = h.chatOpen;
   layout.width = h.chatWidth;
   layout.min = h.chatMin;

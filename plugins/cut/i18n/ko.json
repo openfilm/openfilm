@@ -1405,6 +1405,9 @@
     "previewPreparingWait": "이 클립을 재생할 수 있도록 준비 중…",
     "previewPreparingWhy": "이 브라우저는 {file}을(를) 디코딩할 수 없어 Studio가 재생 가능한 사본을 만들고 있습니다. 내보내기에는 원본을 사용합니다.",
     "previewPrevious": "마지막으로 표시할 수 있었던 버전입니다",
+    "previewPaused": "미리보기 없이 프로젝트를 열었습니다",
+    "previewPausedHint": "타임라인을 편집할 수 있습니다. 메모리를 절약하기 위해 재생과 타임라인 썸네일 및 파형 로딩을 일시 중지했습니다.",
+    "resumePreview": "미리보기 켜기",
     "previewStageMount": "첫 프레임을 그리는 중",
     "ungraded": "원본(보정 전)"
   },

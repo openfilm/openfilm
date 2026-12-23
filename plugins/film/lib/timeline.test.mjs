@@ -3177,6 +3177,50 @@ c2
   }
 });
 
+test('a caption background covers every wrapped line and stays narrow for short text', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-wrap-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'bg.html'), page('bg', 4));
+  writeFileSync(join(dir, 'text.vtt'), `WEBVTT
+
+STYLE
+::cue { --box: #ff0; --box-pad: 2px 8px; --size: 18px; }
+
+00:00:00.000 --> 00:00:01.000 size:60%
+These words need more than one line
+
+00:00:01.000 --> 00:00:02.000 size:60%
+First line
+Second line
+
+00:00:02.000 --> 00:00:03.000 size:60%
+oneLongWordWithoutAnySpaces
+
+00:00:03.000 --> 00:00:04.000 size:60%
+Short
+`);
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [], captions: { src: 'text.vtt' } }, { clips: [{ id: 'bg', src: 'bg.html' }] },
+  ] });
+  const { film, close } = await open(dir, { timeline });
+  t.after(() => close());
+  for (const time of [0.5, 1.5, 2.5, 3.5]) {
+    await film.seek(time);
+    const { cue, bg, words, color } = await film.page.locator('.cue-text').evaluate(el => ({
+      cue: el.parentElement.getBoundingClientRect().toJSON(),
+      bg: el.getBoundingClientRect().toJSON(),
+      words: el.querySelector('.cue-words').getBoundingClientRect().toJSON(),
+      color: getComputedStyle(el).backgroundColor,
+    }));
+    assert.equal(color, 'rgb(255, 255, 0)');
+    assert.equal(words.height > 30, time < 3, 'the first three cues wrap');
+    assert.ok(bg.top <= words.top - 2 && bg.bottom >= words.bottom + 2, 'the background covers all lines and their padding');
+    assert.ok(bg.left >= cue.left && bg.right <= cue.right, 'padding fits inside the cue width');
+    assert.equal(bg.width, words.width + 16, 'the background follows the words');
+    if (time > 3) assert.ok(bg.width < cue.width, 'short text keeps a compact background');
+  }
+});
+
 test('a clip that is not on draws none of its filter (Chromium paints a hidden element\'s filter, a mask\'s stroke with it)', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'of-hidden-filter-'));
   writeFileSync(join(dir, 'bg.html'), '<!doctype html><body style="margin:0;background:#000"><script>window.film={duration:3,width:320,height:180,frame(){}}</script></body>');

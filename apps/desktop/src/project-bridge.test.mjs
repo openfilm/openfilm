@@ -24,11 +24,12 @@ function harness(pathname = '/projects/a') {
     platform: 'linux',
     hello: async () => ({ chatOpen: true, chatWidth: 420, chatMin: 340, studioMin: 640, fullScreen: false }),
     agents: {}, localAgents: {}, chat: {}, skills: {},
+    onPausePreview() {}, previewResumed() {},
     conversations: { onSelect() {}, onEdit() {} },
     setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {}, zoomFactor: () => 1, zoomed() {},
   };
   const context = vm.createContext({
-    window: { openfilmNative: native },
+    window: { openfilmNative: native, addEventListener: (name, listener) => events.set(name, listener) },
     location,
     history: Object.fromEntries(['pushState', 'replaceState'].map((method) => [method, (_state, _title, url) => { location.pathname = url; }])),
     document: { documentElement: element(), getElementById: () => column, createElement: element, head: { append() {} } },
@@ -76,6 +77,19 @@ async function opened(h) {
   h.requests[0].respond({ projects: [project()] });
   await h.bridge.hello();
 }
+
+test('a sidebar click while local drafts load opens the requested draft once and only in its project', async () => {
+  const h = harness();
+  await opened(h);
+  const selected = [];
+  const select = (id, message) => selected.push([id, message]);
+  await h.host.conversations.open('a', 'unsent');
+  h.bridge.onSelectConversation('other', select)();
+  assert.deepEqual(selected, []);
+  h.bridge.onSelectConversation('a', select)();
+  h.bridge.onSelectConversation('a', select)();
+  assert.deepEqual(selected, [['unsent', undefined]]);
+});
 
 test('the conversation is docked at the window edge below the project titlebar', async () => {
   const h = harness();

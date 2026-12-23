@@ -309,6 +309,11 @@ try {
   await send('Start work in this conversation.');
   await page.getByText('Start work in this conversation.', { exact: true }).and(page.locator('p')).waitFor();
   await waitForSent(9);
+  const draftIds = await page.evaluate(async () => {
+    const id = location.pathname.split('/')[2];
+    return (await window.openfilmNative.chat.loadDrafts(id)).drafts.map(row => row.id);
+  });
+  assert.deepEqual(draftIds, ['saved'], 'sending cleared only this conversation’s draft');
   assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), beforeSwitch, 'the first conversation\'s request is not stopped');
   // the fixture's held reply is still the first conversation's ("Start work…" ends at once): it finishes now
   await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));

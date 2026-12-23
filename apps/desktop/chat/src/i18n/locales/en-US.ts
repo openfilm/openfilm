@@ -288,6 +288,7 @@ export const enUS = {
     failed: "Couldn’t start the conversation: {error}",
   },
   project: {
+    draftSaveFailed: "Could not save the draft on this device. Copy the text before quitting.",
     assets: "Assets",
     backToChat: 'Back to chat',
     addAttachment: "Local files…",
@@ -306,6 +307,7 @@ export const enUS = {
     jumpToLatest: 'Jump to latest',
     loadingMessages: 'Loading conversation…',
     messagesLoadFailed: 'Couldn’t load conversation',
+    turnRenderFailed: 'Couldn’t display this message',
     historyReadFailed: 'This project’s chats couldn’t be read. Nothing in them was changed.',
     retry: 'Retry',
     sendFollowUp: 'Send edit instruction',

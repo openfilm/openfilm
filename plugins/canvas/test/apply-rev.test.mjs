@@ -108,8 +108,10 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
       if (url.pathname === '/api/plugins/canvas/agent') return void await agentCanvasRoute(req, res, (/** @type {string} */ r, /** @type {string} */ b) => told.push(`${r}:${b}`));
       if (url.pathname === '/boards/main') return void await canvasRoute(req, res, film, 'canvas');
       res.writeHead(404); res.end('{}');
-    } catch (e) {
-      res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e) }));
+    } catch (error) {
+      t.diagnostic(error instanceof Error ? error.message : 'Unexpected canvas fixture error');
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Canvas test server failed' }));
     }
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));

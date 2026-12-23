@@ -23,7 +23,7 @@ export interface ChatQuoteAnchor extends ChatQuoteStoredAnchor {
   turnLabel?: string;
 }
 
-/** Unsent draft item in memory (never written to storage: reopening the window does not bring it back). */
+/** Unsent selection and comment, kept with this conversation's local draft. */
 export interface ChatQuoteDraftItem {
   id: string;
   key: string;
@@ -158,6 +158,21 @@ function isValidStoredAnchor(value: unknown): value is ChatQuoteStoredAnchor {
     && typeof a.startOffset === 'number' && Number.isInteger(a.startOffset) && a.startOffset >= 0
     && typeof a.endOffset === 'number' && Number.isInteger(a.endOffset) && a.endOffset > a.startOffset
     && typeof a.quotedText === 'string' && a.quotedText.length > 0;
+}
+
+export function readDraftQuotes(value: unknown): ChatQuoteDraftItem[] {
+  if (!Array.isArray(value)) return [];
+  const drafts: ChatQuoteDraftItem[] = [];
+  for (const item of value) {
+    if (typeof item?.id !== 'string' || !item.id || typeof item.comment !== 'string'
+      || !Array.isArray(item.anchors) || !item.anchors.every(isValidStoredAnchor) || !anchorsInOneMessage(item.anchors)) continue;
+    const anchors: ChatQuoteAnchor[] = item.anchors.map((a: ChatQuoteAnchor) => ({
+      messageId: a.messageId, blockIndex: a.blockIndex, startOffset: a.startOffset, endOffset: a.endOffset,
+      quotedText: a.quotedText, ...(typeof a.turnLabel === 'string' ? { turnLabel: a.turnLabel } : {}),
+    }));
+    drafts.push({ id: item.id, key: quoteDraftKey(anchors), anchors, comment: item.comment });
+  }
+  return drafts;
 }
 
 /** Validates persisted `Turn.chatQuotes` read back from disk, dropping corrupted entries. */

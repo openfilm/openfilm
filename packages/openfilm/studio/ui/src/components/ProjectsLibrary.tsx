@@ -359,9 +359,14 @@ export function ProjectsPopover({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, embedded, close, pendingDelete, pendingFolder, pendingBatch, askStart]);
 
-  const go = (projectId: string, kind: 'creating' | 'opening') => {
+  const go = (projectId: string, kind: 'creating' | 'opening', withoutPreview = false) => {
     /* the project already open: nowhere to go, and an "Opening" that would never end */
-    if (projectId === currentProjectId) { close(); return; }
+    if (projectId === currentProjectId) {
+      if (withoutPreview) studioHost?.tabs?.openWithoutPreview?.(projectId);
+      setBusy(null);
+      close();
+      return;
+    }
     /* with tabs it opens in its own tab, not this page: this window stays until that tab covers it (closed first, the
        page behind would show for a moment), then it is done here; a few seconds at most. The app's Projects page
        (`embedded`: the home's, or one beside a project's sidebar) says it is opening it until then too: it went on
@@ -374,7 +379,8 @@ export function ProjectsPopover({
       const timer = setTimeout(() => done(), COVER_WAIT_MS);
       const done = () => { stop(); clearTimeout(timer); setBusy(null); close(); };
       stop = tabs.onCovered?.(done) ?? (() => {});
-      onOpen(projectId);
+      if (withoutPreview && tabs.openWithoutPreview) tabs.openWithoutPreview(projectId);
+      else onOpen(projectId);
       return;
     }
     /* a Studio without tabs: it goes to the project in this page */
@@ -384,7 +390,7 @@ export function ProjectsPopover({
   };
 
   /** The card may have gone since the last refresh: check before opening a tab or entering the editor. */
-  async function openListed(project: LibraryProject) {
+  async function openListed(project: LibraryProject, withoutPreview = false) {
     if (project.missing) { lib.flash(t('projects.missingOpen')); return; }
     setBusy('opening');
     try {
@@ -395,7 +401,7 @@ export function ProjectsPopover({
         lib.flash(t('projects.missingOpen'));
         return;
       }
-      go(project.id, 'opening');
+      go(project.id, 'opening', withoutPreview);
     } catch (e) {
       setBusy(null);
       lib.retryLoad();
@@ -588,6 +594,7 @@ export function ProjectsPopover({
                 onLocate={(project) => void locate(project)}
                 /* presence is checked again before opening the editor */
                 onOpen={(project) => { void openListed(project); }}
+                onOpenWithoutPreview={studioHost?.tabs?.openWithoutPreview ? (project) => { void openListed(project, true); } : undefined}
                 onRename={(projectId, name) => void lib.renameProject(projectId, name)}
                 onDuplicate={(project) => void duplicateProject(project)}
                 onRemoveFromList={(ids) => void lib.removeFromList(ids)}

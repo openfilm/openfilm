@@ -101,7 +101,7 @@ test('edits keep a shared recording, drop removed audio and never fetch obsolete
   } as unknown as BaseAudioContext;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     requests.push(new URL(url).pathname);
-    return new Response(new Uint8Array([1]));
+    return new Response(new Uint8Array([1]), { headers: { 'x-sound-length': '1' } });
   });
   const origin = 'https://film.test';
   const sounds = ['a', 'a', 'b', 'c', 'discard', 'also-discard'].map((src, at) => ({ src, at, from: 0, to: 1, volume: 1, speed: 1 }));
@@ -149,13 +149,14 @@ test('changing file versions and switching origins abort in-flight reads of the 
 
 test('concurrent recordings reserve PCM once, stream overflow and release reservations on edits', async (t) => {
   const player = new Player();
+  const seconds = 15 * 60 + 42;
   let cancelled = 0, decodes = 0;
   player['decoder'] = { decodeAudioData: async () => {
     decodes++;
-    return { length: 1200 * 48000, numberOfChannels: 2 };
+    return { length: seconds * 48000, numberOfChannels: 2 };
   } } as unknown as BaseAudioContext;
   t.mock.method(globalThis, 'fetch', async () => ({
-    ok: true, headers: new Headers({ 'x-sound-length': '1200' }),
+    ok: true, headers: new Headers({ 'x-sound-length': String(seconds) }),
     body: { async cancel() { cancelled++; } }, async arrayBuffer() { return new ArrayBuffer(1); },
   }));
   const sounds = ['a', 'a', 'b', 'c'].map((src, at) => ({ src, at, from: 0, to: 1, volume: 1, speed: 1 }));
@@ -164,12 +165,21 @@ test('concurrent recordings reserve PCM once, stream overflow and release reserv
   assert.equal(buffers.filter((b) => b === 'stream').length, 2);
   assert.equal(decodes, 1);
   assert.equal(cancelled, 2);
-  assert.equal(player['pcmBytes'], 1200 * 48000 * 8);
+  const entry = player['buffers'].get('a')!;
+  assert.equal(entry.bytes, seconds * 48000 * 8);
+  const other = new Player();
+  other['decoder'] = player['decoder'];
+  other.load('https://film.test', sounds.slice(-1), 5);
+  assert.equal(await other['buffers'].get('c')!.buffer, 'stream', 'a second timeline shares the same budget');
   player.load('https://film.test', [], 5);
-  assert.equal(player['pcmBytes'], 0);
+  assert.equal(entry.bytes, 0);
+  other.load('https://film.test', sounds.slice(0, 1), 5);
+  await other['buffers'].get('a')!.buffer;
+  assert.equal(decodes, 2, 'the other timeline can now use the budget');
+  other.load('https://film.test', [], 5);
 });
 
-test('a stale decode cannot release the next reservation, and oversized multichannel PCM streams', async (t) => {
+test('an obsolete decode holds its reservation until settled, and oversized multichannel PCM streams', async (t) => {
   const player = new Player();
   const finish: Array<(channels: number) => void> = [];
   player['decoder'] = {
@@ -182,14 +192,35 @@ test('a stale decode cannot release the next reservation, and oversized multicha
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
   player.load('https://first.test', clip, 1);
   await tick();
+  const first = player['buffers'].get('audio.wav')!;
   player.load('https://second.test', clip, 1);
-  await tick();
+  assert.equal(await player['buffers'].get('audio.wav')!.buffer, 'stream');
+  assert.equal(finish.length, 1);
   finish[0]!(2);
+  assert.equal(await first.buffer, 'stream');
+  assert.equal(first.bytes, 0);
+  player.load('https://third.test', clip, 1);
   await tick();
-  assert.equal(player['pcmBytes'], 1200 * 48000 * 8);
   finish[1]!(6);
   assert.equal(await player['buffers'].get('audio.wav')?.buffer, 'stream');
-  assert.equal(player['pcmBytes'], 0);
+  assert.equal(player['buffers'].get('audio.wav')!.bytes, 0);
+});
+
+test('unknown lengths and oversized downloads stream without reading the response into memory', async (t) => {
+  const player = new Player();
+  player['decoder'] = {} as BaseAudioContext;
+  let reads = 0, cancelled = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => ({
+    ok: true,
+    headers: new Headers(new URL(url).pathname === '/huge'
+      ? { 'x-sound-length': '1200', 'content-length': String(400 * 1024 * 1024) } : {}),
+    body: { async cancel() { cancelled++; } }, async arrayBuffer() { reads++; return new ArrayBuffer(1); },
+  }));
+  const sounds = ['unknown', 'huge'].map((src) => ({ src, at: 0, from: 0, to: 1, volume: 1, speed: 1 }));
+  player.load('https://film.test', sounds, 1);
+  assert.deepEqual(await Promise.all([...player['buffers'].values()].map((e) => e.buffer)), ['stream', 'stream']);
+  assert.equal(reads, 0);
+  assert.equal(cancelled, 2);
 });
 
 test('sounds are started a few seconds ahead of the film, each once, solo leaving the others out', () => {
@@ -251,14 +282,13 @@ test('a sound whose file is ready only late joins where the film is then, not wh
   assert.equal(joinAt(s, heard, 15.5, 1, 2), null);
 });
 
-test('a sound longer than LONG_SOUND is streamed by a media element, not decoded whole; one of unknown length is decoded', () => {
+test('only sounds with a known positive length up to LONG_SOUND can be decoded whole', () => {
   assert.equal(decodes(3), true);
   assert.equal(decodes(LONG_SOUND), true);
   assert.equal(decodes(LONG_SOUND + 1), false);
   assert.equal(decodes(20 * 60), true, 'a 20-minute talking head is still decoded, sample for sample in sync');
   assert.equal(decodes(13436), false, 'a 3 h 43 min recording: some 5 GB decoded');
-  assert.equal(decodes(null), true, 'not told: decoded, as before');
-  assert.equal(decodes(Number.NaN), true);
+  for (const length of [null, 0, -1, Number.NaN, Infinity]) assert.equal(decodes(length), false);
 });
 
 test('each of a file\'s sounds is fetched and kept apart (film.html\'s #track=); the first by the file\'s own name', () => {

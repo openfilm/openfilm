@@ -16,7 +16,7 @@ import {
 } from 'openfilm/studio/react';
 import { cut, laneHeight, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, reverseTrimSource, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { frameQueue, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -24,7 +24,7 @@ import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, sh
 import {
   ApiError, appHost as studioHost, attachedBlocks, blockKey, blockScope, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
-  libraryUrl, makeMedia, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
+  libraryUrl, makeMedia, mediaFetch, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
   revealInLibrary, savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer,
   type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions, type LibraryItem,
   type LibraryVoice, type MediaSources, type ProjectFile as WorkspaceResource, type ProjectListing as Listing,
@@ -236,6 +236,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   onProject: (id: string) => void;
 }) {
   const t = useT();
+  /* Desktop recovery must skip the very first mount of Preview. Keep other open timelines dormant when one resumes. */
+  const [previewPaused, setPreviewPaused] = React.useState(() => document.documentElement.hasAttribute('data-openfilm-preview-paused'));
   /* what the shell holds of the project (shell/ProjectFrame): the project and its files as read there, how they were
      made, the media pane's operations on them, the toast. What is read of the project here is put there with its
      operations (adoptFilm, readFilm, listFiles) */
@@ -349,9 +351,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
   const { candidate, present, showUndrawn } = film;
-  /* the picture could not draw the film (a page of it failed to load): the timeline shows it all the same, its clips
-     where film.html puts them and the pages that failed marked, rather than an empty timeline */
-  React.useEffect(() => { if (previewError && candidate) showUndrawn(); }, [previewError, candidate, showUndrawn]);
+  /* When the picture is deliberately skipped or a page fails to load, edit the clips where film.html puts them
+     without waiting for a frame. On resume the viewer draws the current revision, including any edits made here. */
+  React.useEffect(() => { if ((previewPaused || previewError) && candidate) showUndrawn(); }, [previewPaused, previewError, candidate, showUndrawn]);
   const value = film.film ?? candidate?.value ?? null;
   /* On open, use the first read for the transport and pane layout while the preview draws that revision. */
   const layoutFilm = value ?? (film.broken ? null : initial?.value);
@@ -502,7 +504,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      supersede the cue while the decoder is working. */
   const startPlayback = React.useCallback((from = player.current.time()) => {
     const p = player.current;
-    if (!(p.duration > 0)) return;
+    if (previewPaused || !(p.duration > 0)) return;
     const playAt = from >= p.duration - 1e-3 ? 0 : Math.max(0, from);
     const request = {};
     playPending.current = request;
@@ -526,7 +528,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const cue = preview.current?.cue?.(pictureAt(playAt));
     if (cue) void cue.then(start);
     else start(true);
-  }, [pictureAt]);
+  }, [pictureAt, previewPaused]);
   const seek = React.useCallback((ms: number) => {
     const p = player.current;
     const t = Math.max(0, Math.min(ms / 1000, p.duration || ms / 1000));
@@ -589,6 +591,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [pause, startPlayback, stopShuttle]);
   /** J, K or L pressed (see lib/timeline-keys shuttleRate). */
   const shuttle = React.useCallback((key: 'j' | 'k' | 'l') => {
+    if (previewPaused) return;
     const was = shuttleRateRef.current || (player.current.playing ? player.current.rate : 0);
     const rate = shuttleRate(was, key);
     if (rate === 0) { stopShuttle(); pause(); return; }
@@ -617,22 +620,24 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       shuttleFrame.current = requestAnimationFrame(step);
     };
     shuttleFrame.current = requestAnimationFrame(step);
-  }, [pause, seek, startPlayback, stopShuttle]);
+  }, [pause, seek, startPlayback, stopShuttle, previewPaused]);
   React.useEffect(() => () => { if (shuttleFrame.current) cancelAnimationFrame(shuttleFrame.current); }, []);
   /* Play range (its key, the ruler's menu): from its start, stopping at its end */
   const playRange = React.useCallback((range: FilmRange) => {
+    if (previewPaused) return;
     stopPlayback();
     if (!(player.current.duration > 0)) return;
     stopAtRef.current = range.endMs;
     startPlayback(range.startMs / 1000);
-  }, [startPlayback, stopPlayback]);
+  }, [startPlayback, stopPlayback, previewPaused]);
   /* a browser that held the sound back lets it start on the next click or key anywhere on the page */
   React.useEffect(() => {
+    if (previewPaused) return;
     const wake = () => player.current.wake();
     window.addEventListener('pointerdown', wake, true);
     window.addEventListener('keydown', wake, true);
     return () => { window.removeEventListener('pointerdown', wake, true); window.removeEventListener('keydown', wake, true); };
-  }, []);
+  }, [previewPaused]);
   /* scrubbing the timeline pauses, and stays paused */
   /* while scrubbing, the picture and the timecode follow each step the timeline tells (every frame); the rest of the
      editor, which renders whole each time, hears the time a few times a second, and once more as the scrub ends */
@@ -731,8 +736,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const factsRef = React.useRef(facts);
   factsRef.current = facts;
   React.useEffect(() => {
+    if (previewPaused) return;
     probeMedia(layoutFilm?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []);
-  }, [layoutFilm, probeMedia]);
+  }, [layoutFilm, probeMedia, previewPaused]);
   const [pendingDrops, setPendingDrops] = React.useState<PendingDrop[]>([]);
   const [generationDrop, setGenerationDrop] = React.useState<PendingDrop | null>(null);
   const [generationTrack, setGenerationTrack] = React.useState<number | null>(null);
@@ -815,7 +821,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (event.type !== 'files' || (event.paths?.length && event.paths.every(isCoverPath))) return;
     setPageFilesTick((n) => n + 1);
   }), [projectId]);
-  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: rendersOn, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
+  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: rendersOn && !previewPaused, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
   /* Settings → Developer: how playing goes, in the viewer's corner, said about once a second */
   const showingStats = statsOn && playing;
   const [played, setPlayed] = React.useState<PlayedReport | null>(null);
@@ -1645,12 +1651,33 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (!folder || !block.clipId) return null;
     try {
       const { film: inner } = await filmApi.readPartFilm(projectId, folder);
-      const ops = dissolvedOf(filmRef.current as unknown as FilmValue, block.clipId, inner as unknown as FilmValue, folder);
+      const current = filmRef.current;
+      const outer = current?.tracks.flatMap(tr => tr.clips).find(c => c.id === block.clipId);
+      if (!current || !outer || compoundFolder(outer.src) !== folder) return null;
+      // Most clips carry both endpoints. Only look up lengths for open-ended reverse trims,
+      // once per source even when the same footage appears on several tracks.
+      const sources = new Set<string>();
+      for (const track of inner.tracks) for (const clip of track.clips) {
+        const path = reverseTrimSource(outer, clip, folder);
+        if (path != null) sources.add(path);
+      }
+      const durations = new Map<string, number>();
+      if (sources.size) {
+        await Promise.all([...sources].map(async path => {
+          const ms = factsRef.current.get(path)?.durationMs;
+          const seconds = ms ? ms / 1000 : await mediaFetch(`${projectApi}/media?what=probe&path=${encodeURIComponent(path)}`, undefined, 'visible')
+            .then(async r => r.ok ? (await r.json()).duration : null).catch(() => null);
+          if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(t('plugin.cut.project.previewDurationUnknown').replace('{file}', path));
+          durations.set(path, seconds);
+        }));
+        if (filmRef.current !== current) return t('plugin.cut.timeline.editFail');
+      }
+      const ops = dissolvedOf(current as unknown as FilmValue, block.clipId, inner as unknown as FilmValue, folder, durations);
       return ops ? await edit(ops as Op[], clipStep('plugin.cut.history.stepUncompound', [block.clipId])) : null;
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }
-  }, [edit, projectId]);
+  }, [edit, projectApi, projectId, t]);
   /* a compound clip double-clicked: its film opened as a project of its own, which leads back here; another timeline
      held as a clip: that timeline shown, as its tab shows it */
   const enterCompound = React.useCallback((block: TimelineBlock) => {
@@ -2251,6 +2278,31 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     });
   }, []);
   const beginLibraryPreview = React.useCallback(() => { pause(); pickMedia(null); }, [pause, pickMedia]);
+  /* A project already kept open behind the library can enter recovery in place. Flush stage edits and let go of
+     decoded sound (including queued loads), keeping the player, playhead and edit history for this timeline. */
+  React.useLayoutEffect(() => {
+    const skipPreview = () => {
+      stageControl.current?.flushPending();
+      stopShuttle();
+      pause();
+      dismissLibraryPreview.current();
+      pickMedia(null);
+      dropSpansSoon();
+      player.current.load('', [], player.current.duration);
+      setInfo(null);
+      setPreviewError(null);
+      setPreviewPaused(true);
+    };
+    window.addEventListener('openfilm:preview-paused', skipPreview);
+    return () => window.removeEventListener('openfilm:preview-paused', skipPreview);
+  }, [pause, stopShuttle, pickMedia, dropSpansSoon]);
+  const resumePreview = () => {
+    dismissLibraryPreview.current();
+    pickMedia(null);
+    document.documentElement.removeAttribute('data-openfilm-preview-paused');
+    setPreviewPaused(false);
+    window.dispatchEvent(new CustomEvent('openfilm:preview-resumed'));
+  };
   /* tried again, it starts again */
   const [libraryTrialRound, setLibraryTrialRound] = React.useState(0);
   /* playing, the film is what is watched: the try goes */
@@ -4208,7 +4260,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }), [film.canUndo, film.canRedo, stepHistory, film.rollbackTo, sessionTimeline]);
 
   /* ── thumbnails: video frames from ffmpeg, page frames drawn headless (server), stills as they are ── */
-  const [thumbView, setThumbView] = React.useState<{ fromMs: number; toMs: number; pxPerMs: number } | null>(null);
+  const [timelineView, setThumbView] = React.useState<{ fromMs: number; toMs: number; pxPerMs: number } | null>(null);
+  const thumbView = previewPaused ? null : timelineView;
   /* a sound made again in place is heard as it is now, not as it was decoded */
   React.useEffect(() => { player.current.setVersions((src) => mtimeOf.get(src)); }, [mtimeOf]);
   /* the preview heard at the loudness the film is delivered at (lib/delivery-loudness): as mixed (each sound as loud
@@ -4249,13 +4302,14 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* each video's strip (lib/thumb-strips): every clip of the file draws its pictures from it at once */
   const stripWanted = React.useMemo(() => {
     const out = new Map<string, number>();
+    if (previewPaused) return out;
     for (const track of timelineTracks) {
       for (const b of track.blocks) {
         if (b.kind === 'video' && b.src && !filmSrcIsStill(b.src) && !out.has(b.src)) out.set(b.src, mtimeOf.get(b.src) ?? 0);
       }
     }
     return out;
-  }, [timelineTracks, mtimeOf]);
+  }, [timelineTracks, mtimeOf, previewPaused]);
   const strips = useThumbStrips(projectId, stripWanted);
   /* each picture clip in or near view: its file's small copy (lib/still-thumbs), which its cells are drawn from */
   const stillWanted = React.useMemo(() => {
@@ -4372,6 +4426,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [loadedThumbs, strips, thumbView, timelineTracks, mtimeOf, tweakTokens]);
   const posters = React.useMemo(() => {
     const out: Record<string, string> = {};
+    if (previewPaused) return out;
     for (const b of blocksRef.current) {
       if (!b.src || out[b.src] || failedPages.has(b.src)) continue;
       if (b.kind === 'mg' || (b.kind === 'video' && !/\.(png|jpe?g|webp|avif|gif|bmp|svg)$/i.test(b.src))) {
@@ -4380,7 +4435,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timelineTracks, projectId, mtimeOf, failedPages]);
+  }, [timelineTracks, projectId, mtimeOf, failedPages, previewPaused]);
   /* each drawn once it has had its turn among Studio's media requests (lib/media-queue) */
   const shownPosters = useMediaImages(posters);
   /* the film's picture at the playhead, for the library's filter and effect cards to show themselves on: the frame of
@@ -4390,6 +4445,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   if (!playing) frameSecRef.current = Math.floor(timeMs / 1000);
   const frameSec = frameSecRef.current;
   const libraryFrame = React.useMemo(() => {
+    if (previewPaused) return null;
     const film = blocksRef.current.filter((b) => b.kind === 'video' && b.src && !isLibraryClip(b.src));
     if (!film.length) {
       /* none of the person's own in the film: the first video or picture of theirs in the project, never the
@@ -4408,7 +4464,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (PICTURE_FILE.test(b.src!)) return `${folder}${b.src!.split('/').map(encodeURIComponent).join('/')}?v=${mtimeOf.get(b.src!) ?? 0}`;
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src!)}&ms=${ms}&w=360&v=${mtimeOf.get(b.src!) ?? 0}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frameSec, timelineTracks, projectId, mtimeOf, folder, listing]);
+  }, [frameSec, timelineTracks, projectId, mtimeOf, folder, listing, previewPaused]);
   /* clips whose files are gone, and where the same name may be now. A file a clip names that the listing does not have
      is gone only once a listing read after it was first named still lacks it: one just brought in as its clip was put
      on the timeline (from Saved, the library) is not in the listing read before, and is not shown missing meanwhile */
@@ -5720,7 +5776,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     if (!picked || !block) return;
                     void onImport([picked], 'assets', () => {}).then(([landed]) => relinkBlock(block, landed ?? `assets/${picked.name}`), (err: Error) => toast.show(err.message));
                   }} />
-                {pickedMedia ? (
+                {pickedMedia && !previewPaused ? (
                   <div className="absolute inset-x-0 bottom-0 top-8 z-20">
                     {/* a bundle of Saved plays its page as its clip had it; any other bundle shows its picture */}
                     <SourcePreview file={pickedSaved && pickedMedia.bundle && !pickedMedia.bundle.page && !pickedMedia.bundle.file ? { ...pickedMedia, kind: 'image' } : pickedMedia} saved={pickedSaved} sources={pickedFrom?.sources ?? (pickedSaved ? savedSources : mediaSources)} onClose={() => pickMedia(null)} onPlace={placeFromSource} {...(chat.refer ? { onRefer: referFromSource } : {})} />
@@ -5743,7 +5799,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     browser's own text selection went with it over the film's video and frames and tinted them blue */}
                 <div className="relative flex min-h-0 flex-1 select-none items-center justify-center px-3 py-2.5" style={{ containerType: 'size' }} {...pictureDropProps}
                   data-viewer-picture="" data-viewer-focus={viewerFocus ? '1' : '0'}>
-                  <div ref={setLibraryPreviewPicture} className="contents" />
+                  {!previewPaused ? <div ref={setLibraryPreviewPicture} className="contents" /> : null}
                   {coverVeil ? <img src={coverVeil} alt="" aria-hidden draggable={false} data-cover-veil="" className="pointer-events-none absolute inset-0 z-40 h-full w-full" /> : null}
                   {pictureDrop ? (
                     <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] ring-2 ring-inset ring-[var(--accent)]">
@@ -5755,7 +5811,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                       <p role="status" className="max-w-[min(30rem,90%)] rounded-lg bg-black/70 px-3.5 py-2 text-center text-[12.5px] leading-snug text-white/90">{t('plugin.cut.project.filmMissing')}</p>
                     </div>
                   ) : null}
-                  {value ? (
+                  {previewPaused ? (
+                    <div data-preview-paused="" className="flex max-h-full max-w-sm flex-col items-center gap-2 overflow-auto px-3 text-center">
+                      <p role="status" className="text-[14px] font-medium text-[var(--text)]">{t('plugin.cut.project.previewPaused')}</p>
+                      <p className="text-[12.5px] leading-snug text-[var(--text-muted)]">{t('plugin.cut.project.previewPausedHint')}</p>
+                      <button type="button" data-resume-preview="" onClick={resumePreview}
+                        className="mt-1 shrink-0 rounded-md bg-[var(--primary)] px-3 py-1.5 text-[13px] text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
+                        {t('plugin.cut.project.resumePreview')}
+                      </button>
+                    </div>
+                  ) : value ? (
                     <div ref={stageFullRef} className={`relative flex h-full w-full items-center justify-center ${fullscreen ? 'bg-black' : ''}`}
                       data-cover-live={coverLive ? '' : undefined}
                       style={coverLive ? {
@@ -5920,8 +5985,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     </div>
                   </div>
                 ) : null}
-                <div ref={setLibraryPreviewBar} data-library-preview-bar="" className="peer empty:hidden" />
-                <div data-project-player="" hidden={Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">
+                {!previewPaused ? <div ref={setLibraryPreviewBar} data-library-preview-bar="" className="peer empty:hidden" /> : null}
+                <div data-project-player="" hidden={previewPaused || Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">
                   <ViewerBar
                     timeMs={timeMs}
                     clock={clock}
@@ -6003,7 +6068,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                         pause();
                         setTracking({ block, file, id, apply, timeMs: player.current.time() * 1000 });
                       }}
-                      visionPreview={visionPreview}
+                      {...(!previewPaused ? { visionPreview } : {})}
                       visionStatus={async (id, retry) => {
                         if (retry) await preview.current?.visionRetry?.(id);
                         return preview.current?.stage?.('vision', { id });
@@ -6091,14 +6156,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     onCaptions={toggleCaptions}
                     captionsOpen={makingCaptions}
                     onDuplicate={duplicateBlocks}
-                    onPlayRange={playRange}
-                    thumbs={shownThumbs}
-                    posters={shownPosters}
+                    {...(!previewPaused ? { onPlayRange: playRange, thumbs: shownThumbs, posters: shownPosters, onViewChange: setThumbView, waveUrl } : {})}
                     mediaTrouble={timelineTrouble}
                     failedPages={failedPages}
                     relinkCandidates={relinkCandidates}
                     onRelink={(block, path) => void relinkBlock(block, path)}
-                    onViewChange={setThumbView}
                     tracks={editTracks}
                     clipLanes={clipLanes}
                     totalMs={totalMs}
@@ -6143,7 +6205,6 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     selected={selectedIds}
                     onSelectedChange={onTimelineSelected}
                     onTargetChange={setGenerationTrack}
-                    waveUrl={waveUrl}
                     history={timelineHistory}
                     {...tools.timeline}
                     rulerMenu={timelineRulerMenu}

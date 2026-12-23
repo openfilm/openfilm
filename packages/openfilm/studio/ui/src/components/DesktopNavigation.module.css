@@ -134,6 +134,16 @@
 /* a conversation's name lines up with its project's name (10 + 16 + 10 px in) */
 .session { flex: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; min-width: 0; padding: 0 8px 0 36px; color: var(--text); text-align: start; }
 .session span { flex: 0 1 auto; min-width: 0; }
+.session .draftBadge {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 500;
+}
 /* a conversation not read since its agent answered (or marked unread): a dot in the indent before its title */
 .session { position: relative; }
 

@@ -381,14 +381,17 @@ export function loadWavePeaks(url: string, background = false): Promise<number[]
 const WARMED = new Set<string>();
 
 /** Warm a project's waveforms one at a time in the background. Only visible cards ask for their posters. */
-export function warmProjectMedia(projectId: string, listing: MediaListing | null, sources: MediaSources): void {
+export function warmProjectMedia(projectId: string, listing: MediaListing | null, sources: MediaSources, paused: () => boolean): void {
   if (!projectId || !listing || WARMED.has(projectId)) return;
   /* an empty project has nothing to warm: try again once it has media */
   if (!listing.files.length) return;
   WARMED.add(projectId);
   void (async () => {
     for (const file of listing.files) {
-      if (file.kind === 'audio') await loadWavePeaks(sources.wave(file), true);
+      if (file.kind !== 'audio') continue;
+      /* A pause can arrive while the previous file loads. Resume from cached peaks when the preview returns. */
+      if (paused()) { WARMED.delete(projectId); return; }
+      await loadWavePeaks(sources.wave(file), true);
     }
   })().catch(() => {});
 }
