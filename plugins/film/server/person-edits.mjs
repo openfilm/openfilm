@@ -849,5 +849,25 @@ export const keptVersions = (/** @type {string} */ root) => {
 /** A film's hash as its versions are kept (tests). */
 export const versionHash = (/** @type {FilmValue} */ film) => keptHash(keepFilm(film));
 
-/** Forget a project (tests). */
-export function forget(/** @type {string} */ root) { projects.delete(root); sent.delete(root); }
+/** What is remembered by a film's folder. */
+const byFolder = [projects, sent];
+const isWithin = (/** @type {string} */ path, /** @type {string} */ folder) => path === folder || path.startsWith(folder + sep);
+
+/** Another film is in this folder now: what was remembered of the one before is not its. */
+export function forget(/** @type {string} */ root) { for (const kept of byFolder) kept.delete(root); }
+
+/** A new project is in this folder: nothing is remembered of it, nor of the films in it (its timelines, its covers). */
+export function forgetWithin(/** @type {string} */ folder) {
+  for (const kept of byFolder) for (const root of [...kept.keys()]) if (isWithin(root, folder)) kept.delete(root);
+}
+
+/** A project is in another folder now (renamed): the person's edits of its films, and the notes given out of them, go with it. */
+export function folderMoved(/** @type {string} */ from, /** @type {string} */ to) {
+  if (from === to) return;
+  const there = (/** @type {string} */ root) => to + root.slice(from.length);
+  forgetWithin(to);
+  for (const [root, state] of [...projects]) if (isWithin(root, from)) { projects.delete(root); projects.set(there(root), state); }
+  /* the worker has their versions by the old folder: sent again when next needed */
+  for (const root of [...sent.keys()]) if (isWithin(root, from)) sent.delete(root);
+  for (const note of notes.values()) if (isWithin(note.root, from)) note.root = there(note.root);
+}

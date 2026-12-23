@@ -400,7 +400,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** where each project's exports report their progress: the pages watching it */
   const exportRoots = new Map();
   /** films fetched from GitHub into the library (fetch-repo.mjs), each opened as a project when it lands */
-  const fetches = createFetches({ library: libraryRoot, preview: (root, check) => pages.preview(root, check), open: (folder) => openProject(folder) });
+  const fetches = createFetches({ library: libraryRoot, preview: (root, check) => pages.preview(root, check), open: async (folder) => {
+    const project = await openProject(folder);
+    await tellPlugins('created', [project.path, {}]);
+    return project;
+  } });
   /** the Community's pictures as this Studio keeps them (community-pictures.mjs), stopped when it closes */
   const pictures = communityPictures();
 
@@ -2158,7 +2162,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     if (parts.length === 3 && parts[2] === 'duplicate' && req.method === 'POST') {
       const { name } = /** @type {{ name?: string }} */ (await readJson(req));
-      return json(res, 200, { project: await duplicateProject(parts[1], name) });
+      const project = await duplicateProject(parts[1], name);
+      await tellPlugins('created', [project.path, {}]);
+      return json(res, 200, { project });
     }
     if (parts.length === 3 && parts[2] === 'listing' && req.method === 'DELETE') {
       await unlistProject(parts[1]);
@@ -2221,7 +2227,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           pages.moved(item);
         }
         for (const { id, from, path } of moved) {
-          await tellPlugins('moved', [id, path]);
+          /* the folder renamed took what is in it along: `from` is told once */
+          await tellPlugins('moved', id === renamed.id ? [id, path, from] : [id, path]);
           if (!watched.has(from)) continue;
           const snapshot = id === renamed.id ? { project: renamed } : await projectSnapshot(id);
           watchers.emit(path, { type: 'project', ...snapshot });
@@ -2427,6 +2434,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const copy = await createProject(String(name ?? '').trim() || `${project.name} copy`, async (folder) => {
           Object.assign(left, await copyVersion(project.path, String(target ?? ''), folder, { onProgress: onProgress('copy') }));
         });
+        await tellPlugins('created', [copy.path, {}]);
         return json(res, 200, { project: copy, ...left });
       }
       throw new HttpError(404, 'no such history action');

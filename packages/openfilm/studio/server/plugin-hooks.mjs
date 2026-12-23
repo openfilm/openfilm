@@ -50,7 +50,7 @@
  *                                            path in the project, and the stretch of it played, seconds, when it is
  *                                            not all): what the preview's proxies and strips are made for first, and
  *                                            what is missing when it is not there
- *   created(root, asked)  a project made new, with what the page asked it with (the film's: the subtitle look the
+ *   created(root, asked)  a project made new or as a copy, with what the page asked it with (the film's: the subtitle look the
  *                                            person used last, written before its first version); `asked.begun`: a
  *                                            template of the library it begins with, as it landed (begin.mjs), which the
  *                                            film library makes the project's film of, answering `{ made }`: what an
@@ -63,7 +63,8 @@
  *   busy(id?)             → { error, code } | null   what it runs that must not be cut off, in the project with that id
  *                                            or any (the film's: an export queued or running); Studio is not stopped,
  *                                            updated or the project renamed or its cache cleared meanwhile
- *   moved(id, path)       the project with that id is in another folder now (renamed)
+ *   moved(id, path, from) the project with that id is in another folder now (renamed), which was `from`; no `from`
+ *                                            for one inside it, which went along
  *   saving                { clip(root, id, o), group(root, ids, o) }   what Saved keeps of what it plays (the film's
  *                                            clips, saved-clips.mjs), each a bundle's path
  *   needs(root, path)     → string[]   the files a page of the project needs: it and what it loads (saved.mjs)
