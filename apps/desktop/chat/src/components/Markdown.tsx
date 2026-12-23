@@ -26,12 +26,12 @@ const linkStyle = 'break-all text-[var(--accent)] underline underline-offset-2 h
  * thoughts), blocks sit close together, headings differ only by weight and a touch of size, with no anchors or
  * line numbers.
  */
-export function Markdown({ text, muted = false }: { text: string; muted?: boolean }) {
+export function Markdown({ text, muted = false, selectionAnchor = false }: { text: string; muted?: boolean; selectionAnchor?: boolean }) {
   const blocks = useMarkdownBlocks(text);
   if (!blocks.length) return null;
   return (
     <div className={`flex min-w-0 flex-col gap-2 text-[14px] leading-[1.65] ${muted ? 'text-[var(--text-faint)]' : 'text-[var(--text)]'}`}>
-      {blocks.map((block, index) => <MarkdownRow key={index} block={block} />)}
+      {blocks.map((block, index) => <MarkdownRow key={index} block={block} blockIndex={index} selectionAnchor={selectionAnchor} />)}
     </div>
   );
 }
@@ -58,22 +58,34 @@ function useMarkdownBlocks(text: string): MarkdownBlock[] {
   return rows.current;
 }
 
-const MarkdownRow = React.memo(function MarkdownRow({ block }: { block: MarkdownBlock }) {
+const MarkdownRow = React.memo(function MarkdownRow({
+  block,
+  blockIndex,
+  selectionAnchor,
+}: {
+  block: MarkdownBlock;
+  blockIndex: number;
+  selectionAnchor: boolean;
+}) {
+  const anchorFor = (subIndex = 0) => selectionAnchor
+    ? { 'data-selection-anchor': 'text', 'data-block-index': blockIndex * 1000 + subIndex }
+    : undefined;
+  const anchorAttrs = anchorFor();
   if (block.kind === 'heading') {
     // No room for an h1 in a conversation: a heading only leads a few lines, a little top space is enough.
     const cls = block.level <= 2
       ? 'pt-1 text-[1.07em] font-semibold text-[var(--text)]'
       : 'pt-0.5 font-semibold text-[var(--text)]';
-    return <p className={cls}>{inline(block.text)}</p>;
+    return <p className={cls} {...anchorAttrs}>{inline(block.text)}</p>;
   }
   if (block.kind === 'paragraph') {
     // In chat a single newline is a line break (not a space as in CommonMark): three lines the model wrote
     // separately must not run into one sentence.
-    return <p className="whitespace-pre-wrap break-words">{inline(block.text)}</p>;
+    return <p className="whitespace-pre-wrap break-words" {...anchorAttrs}>{inline(block.text)}</p>;
   }
   if (block.kind === 'quote') {
     return (
-      <blockquote className="whitespace-pre-wrap break-words border-l-2 border-[var(--border)] pl-2.5 text-[var(--text-muted)]">
+      <blockquote className="whitespace-pre-wrap break-words border-l-2 border-[var(--border)] pl-2.5 text-[var(--text-muted)]" {...anchorAttrs}>
         {inline(block.text)}
       </blockquote>
     );
@@ -88,7 +100,7 @@ const MarkdownRow = React.memo(function MarkdownRow({ block }: { block: Markdown
         }`}
       >
         {block.lines.map((line, index) => (
-          <li key={index} className="break-words">{inline(line)}</li>
+          <li key={index} className="break-words" {...anchorFor(index + 1)}>{inline(line)}</li>
         ))}
       </Tag>
     );

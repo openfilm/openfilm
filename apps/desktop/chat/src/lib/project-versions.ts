@@ -1,6 +1,7 @@
 import type { Turn, LibraryVideo, PromptDisplay, TurnAttachment } from '@openfilm/shared';
 import { readFileChanges, type FileChange, type TurnFileChanges } from './file-changes.ts';
 import { readBalance, type Balance, type TurnBalance } from './balance.ts';
+import { readChatQuotes, type ChatQuoteItem, type TurnChatQuotes } from './chat-quotes.ts';
 
 /**
  * A project's conversation: each of its turns, in time order.
@@ -52,6 +53,8 @@ export interface ProjectVersionEntry {
   changesUndone?: boolean;
   /** 'background': the agent started it by itself, a background task of its own having come back (no message) */
   origin?: 'background';
+  /** Assistant reply quotes and comments attached to this user message (lib/chat-quotes). */
+  chatQuotes?: ChatQuoteItem[];
 }
 
 /** Longest believable turn: anything longer most likely means a later write touched updatedAt. */
@@ -102,6 +105,7 @@ export function deriveProjectTurns(
     const film = videos.find((item) => item.turnId === asset.id);
     if (film) filmCount += 1;
     const fileChanges = readFileChanges((asset as Turn & TurnFileChanges).fileChanges);
+    const chatQuotes = readChatQuotes((asset as Turn & TurnChatQuotes).chatQuotes);
     return {
       assetId: asset.id,
       label: film ? `v${filmCount}` : '',
@@ -114,6 +118,7 @@ export function deriveProjectTurns(
       current: asset.id === selectedId,
       ...frameOf(asset),
       ...(fileChanges ? { fileChanges } : {}),
+      ...(chatQuotes ? { chatQuotes } : {}),
       ...((asset as Turn & { undoable?: unknown }).undoable === true ? { undoable: true } : {}),
       ...((asset as Turn & { changesUndone?: unknown }).changesUndone === true ? { changesUndone: true } : {}),
       ...((asset as Turn & { origin?: unknown }).origin === 'background' ? { origin: 'background' as const } : {}),

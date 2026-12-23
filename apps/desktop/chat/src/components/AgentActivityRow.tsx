@@ -30,6 +30,14 @@ import { WaitingContext } from '@/lib/developer';
  * fold into one row that opens on click, including while they run, like Cursor's step summary.
  */
 
+export interface ChatTurnAnchorInfo {
+  turnId: string;
+  turnLabel: string;
+}
+
+/** Provides the enclosing turn's anchor identity to assistant text blocks without breaking ROW_ELEMENTS caching. */
+export const ChatTurnAnchorContext = React.createContext<ChatTurnAnchorInfo | null>(null);
+
 export interface AgentActivityItem {
   /** thought / plan only come from an agent on the user's machine (see TranscriptItem in agent-transcript). */
   kind: 'text' | 'act' | 'notice' | 'thought' | 'plan';
@@ -137,6 +145,7 @@ const AgentActivityRow = React.memo(function AgentActivityRow({
   items: AgentActivityItem[];
 }) {
   const t = useT();
+  const turnAnchor = React.useContext(ChatTurnAnchorContext);
   const item = items[0];
   if (!item) return null;
 
@@ -161,9 +170,17 @@ const AgentActivityRow = React.memo(function AgentActivityRow({
        need splitting by hand; block parsing also drops extra blank lines. */
     const text = item.text ?? '';
     if (!text.trim()) return null;
+    const messageId = turnAnchor ? `${turnAnchor.turnId}:${item.id ?? 'text'}` : undefined;
     return (
-      <div className="py-1.5">
-        <Markdown text={text} />
+      <div
+        className="py-1.5"
+        {...(messageId ? {
+          'data-role': 'assistant',
+          'data-message-id': messageId,
+          'data-turn-label': turnAnchor?.turnLabel ?? '',
+        } : {})}
+      >
+        <Markdown text={text} selectionAnchor={Boolean(messageId)} />
       </div>
     );
   }
