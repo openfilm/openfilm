@@ -40,6 +40,38 @@ test('matching filenames in different folders still resolve by their selected pa
   assert.equal(askedNode(node, wired, { nameOf: () => '山谷', sizeOf: () => undefined }).prompt, '山谷 (reference picture 2)');
 });
 
+test('two copies of a picture keep distinct references through saving, changing versions and rewiring', () => {
+  const cards = pictures.slice(0, 2).map(p => ({ ...p, path: 'assets/dusk.png' }));
+  const picked = pictureMentions(cards, new Set(), '山');
+  const refs = picked.map(p => ({ name: p.mention, from: p.id }));
+  const prompt = picked.map(p => '@' + p.mention).join(' then ');
+  const doc = readCanvasDoc({ nodes: [{ id: 'out', x: 0, y: 0, make: 'image', prompt, pictureRefs: refs }] });
+  const out = doc.nodes[0]!;
+  assert.deepEqual(out.pictureRefs, refs);
+  const inputs = pictures.slice(0, 2).map(p => ({ from: p.id, path: p.path, media: 'image' as const }));
+  const view = { nameOf: () => '山谷', sizeOf: () => undefined };
+  const request = makeRequest(askedNode(out, inputs, view), inputs, 'scene');
+  assert.deepEqual(request.args.ref, ['assets/dawn.png', 'assets/dusk.png']);
+  assert.equal(request.args.prompt, '山谷 (reference picture 1) then 山谷 (reference picture 2)');
+  assert.equal(askedNode(out, inputs.slice().reverse(), view).prompt, '山谷 (reference picture 2) then 山谷 (reference picture 1)');
+  assert.equal(askedNode(out, inputs.slice(1), view).prompt, '@' + picked[0]!.mention + ' then 山谷 (reference picture 1)');
+  const edited = readCanvasDoc({ nodes: [{ ...out, prompt: '@' + picked[1]!.mention }] });
+  assert.deepEqual(edited.nodes[0]!.pictureRefs, [refs[1]]);
+});
+
+test('a later pick cannot reuse a label bound to another card after a rename or a disconnect', () => {
+  const old = [{ name: '山谷', from: 'a' }];
+  const [other] = pictureMentions([pictures[1]!], new Set(), '山', old);
+  assert.notEqual(other!.mention, old[0]!.name);
+  const picked = { name: other!.mention, from: other!.id };
+  const refs = [...old, picked];
+  const saved = (prompt: string) => readCanvasDoc({ nodes: [{ id: 'out', x: 0, y: 0, make: 'image', prompt, pictureRefs: refs }] });
+  assert.deepEqual(saved('@' + picked.name + ' and @山谷').nodes[0]!.pictureRefs, refs);
+  assert.deepEqual(saved('@' + picked.name).nodes[0]!.pictureRefs, [picked]);
+  const [same] = pictureMentions([pictures[0]!], new Set(), '山', old);
+  assert.equal(same!.mention, old[0]!.name);
+});
+
 test('adding a picture through @ stays within the reference or frame capacity of the current mode', () => {
   const options: Array<['image' | 'video', MakeOptions, ModelSpec]> = [
     ['image', {}, { refs: 2 }], ['image', {}, { refs: 0 }], ['video', {}, { frames: 'first-required' }],

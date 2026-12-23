@@ -26,16 +26,26 @@ export function matchesPicture(p: PictureSource, query: string) {
  * Include its project folder only when both the title and the filename collide. */
 export const pictureName = (name: string, file: string) => `${name} [${file}]`;
 
-export function pictureMentions(pictures: readonly PictureSource[], wired: ReadonlySet<string>, query: string) {
+export function pictureMentions(pictures: readonly PictureSource[], wired: ReadonlySet<string>, query: string,
+  refs: readonly { name: string; from: string }[] = []) {
   const counts = new Map<string, number>();
   for (const { name, path } of pictures) {
     for (const key of [name, pictureName(name, filename(path))]) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return pictures.filter(p => matchesPicture(p, query))
-    .map(p => {
-      const file = filename(p.path);
-      const note = counts.get(p.name)! <= 1 ? undefined : counts.get(pictureName(p.name, file))! > 1 ? p.path : file;
-      return { ...p, connected: wired.has(p.id), note, mention: note ? pictureName(p.name, note) : p.name };
-    })
+  // Copies can share even the full path. Reserve labels already in the prompt
+  // (including detached cards), then assign the rest before sorting by connection.
+  const owners = new Map(refs.map(ref => [ref.name, ref.from]));
+  return pictures.map(p => {
+    const file = filename(p.path);
+    let note = counts.get(p.name)! <= 1 ? undefined : counts.get(pictureName(p.name, file))! > 1 ? p.path : file;
+    const base = note ?? file;
+    let mention = note ? pictureName(p.name, note) : p.name;
+    for (let n = 2; owners.has(mention) && owners.get(mention) !== p.id; n++) {
+      note = `${base} #${n}`;
+      mention = pictureName(p.name, note);
+    }
+    owners.set(mention, p.id);
+    return { ...p, connected: wired.has(p.id), note, mention };
+  }).filter(p => matchesPicture(p, query))
     .sort((a, b) => Number(b.connected) - Number(a.connected) || Number(b.renamed) - Number(a.renamed));
 }

@@ -11,7 +11,11 @@ export function pictureRefs(prompt, value) {
   for (const ref of value) {
     if (typeof ref?.from !== 'string' || !ref.from || ref.from.length > 64 ||
         typeof ref.name !== 'string' || !ref.name || ref.name.length > 1200) continue;
-    if (prompt.includes('@' + ref.name)) refs.set(ref.name, ref.from);
+    // Match the same way as askedNode: @Hill [night.png] alone cannot keep @Hill alive.
+    const token = '@' + ref.name;
+    let at = prompt.indexOf(token);
+    while (at >= 0 && prompt.startsWith(' [', at + token.length)) at = prompt.indexOf(token, at + token.length);
+    if (at >= 0) refs.set(ref.name, ref.from);
   }
   if (refs.size) return [...refs].map(([name, from]) => ({ name, from }));
 }

@@ -1077,7 +1077,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
      counts as connected too. Picking it again should only add its name to the prompt. */
   const room = canAddPicture(data.make, data.opts, model, pictureCount, inputs.some(i => i.media === 'video'), inputs.some(i => i.media === 'audio'));
   const pictures = shown && mention && takesSubjects && !mention.view
-    ? pictureMentions(board.picturesOnBoard(id), new Set(inputs.map(i => i.from)), q) : [];
+    ? pictureMentions(board.picturesOnBoard(id), new Set(inputs.map(i => i.from)), q, data.pictureRefs) : [];
   const mentionList = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     mentionList.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
