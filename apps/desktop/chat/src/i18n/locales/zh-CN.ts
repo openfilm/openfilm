@@ -363,6 +363,7 @@ export const zhCN: Words = {
     other: '其他…',
     otherPlaceholder: '输入你的回答',
     send: '发送',
+    closed: '已关闭，等你回复',
     skipped: '已跳过，它按自己的判断继续了',
     timedOut: '未及时回答，它按自己的判断继续了',
   },

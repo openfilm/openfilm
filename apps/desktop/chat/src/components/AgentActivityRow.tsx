@@ -58,7 +58,7 @@ export interface AgentActivityItem {
   detail?: string;
   plan?: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>;
   /** The question the agent asks the user (chat.ask). */
-  ask?: { question: string; options: Array<{ label: string; description?: string }>; answer?: string; status?: 'answered' | 'skipped' | 'timeout' };
+  ask?: { question: string; options: Array<{ label: string; description?: string }>; answer?: string; status?: 'answered' | 'skipped' | 'closed' | 'timeout' };
   /** The asset this step made. */
   asset?: AgentActAsset;
   turnNo?: number;
@@ -463,7 +463,7 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
   );
 }
 
-/** After a question: the answer (verbatim), or skipped / timed out, in which case the agent went on with its own judgment. */
+/** After a question: the answer (verbatim), closed (the agent still waits), or skipped / timed out. */
 function AskOutcome({ ask }: { ask: NonNullable<AgentActivityItem['ask']> }) {
   const t = useT();
   if (ask.status === 'answered' && ask.answer) {
@@ -474,10 +474,11 @@ function AskOutcome({ ask }: { ask: NonNullable<AgentActivityItem['ask']> }) {
       </div>
     );
   }
+  const key = ask.status === 'timeout' ? 'turnAsk.timedOut' : ask.status === 'closed' ? 'turnAsk.closed' : 'turnAsk.skipped';
   return (
     <div className="mt-1 flex items-center gap-1.5 text-[var(--text-faint)]">
       <CornerDownRight size={13} aria-hidden className="shrink-0" />
-      <span>{t(ask.status === 'timeout' ? 'turnAsk.timedOut' : 'turnAsk.skipped')}</span>
+      <span>{t(key)}</span>
     </div>
   );
 }

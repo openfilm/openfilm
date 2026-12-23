@@ -41,6 +41,7 @@ import { isEmptyBackgroundTurn } from '@/lib/unprompted';
 import {
   answerLocalAgentPermission,
   answerLocalAgentQuestion,
+  closeLocalAgentQuestion,
   cancelLocalAgentTurn,
   createLocalAgentTurn,
   finishRunningLocalTurn,
@@ -1918,11 +1919,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       own trouble, the asks waiting on the person, then this conversation's */}
                   {assetsOverlay ? null : banners}
                   {spendAsk ? <SpendAskCard key={spendAsk.id} ask={spendAsk} /> : null}
-                  {localTurn?.state.question ? (
+                  {localTurn?.state.question && !localTurn.state.question.closed ? (
                     <LocalAgentQuestionCard
                       key={localTurn.state.question.requestId}
                       questions={localTurn.state.question.questions}
                       onDone={(answers) => { if (asset) void answerLocalAgentQuestion(asset.id, answers); }}
+                      onClose={() => { if (asset) closeLocalAgentQuestion(asset.id); }}
                     />
                   ) : null}
                   {localTurn?.state.permission ? (

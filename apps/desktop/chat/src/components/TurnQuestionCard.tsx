@@ -109,9 +109,12 @@ export function TurnQuestionCard({
 export function LocalAgentQuestionCard({
   questions,
   onDone,
+  onClose,
 }: {
   questions: LocalAgentQuestion[];
   onDone: (answers: Record<string, LocalAgentAnswer> | null) => void;
+  /** Closing the card: it stops waiting on screen without skipping for the agent. */
+  onClose?: () => void;
 }) {
   const [at, setAt] = React.useState(0);
   const answers = React.useRef<Record<string, LocalAgentAnswer>>({});
@@ -127,7 +130,7 @@ export function LocalAgentQuestionCard({
         if (at + 1 < questions.length) setAt(at + 1);
         else onDone(answers.current);
       }}
-      onSkip={() => onDone(null)}
+      onSkip={() => (onClose ? onClose() : onDone(null))}
     />
   );
 }

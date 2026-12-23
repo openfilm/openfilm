@@ -363,6 +363,7 @@ export const ja: Words = {
     other: 'その他…',
     otherPlaceholder: '回答を入力',
     send: '送信',
+    closed: '閉じました — あなたの返信を待っています',
     skipped: 'スキップしました — エージェントが自分で判断して続けました',
     timedOut: '時間内に回答がありませんでした — エージェントが自分で判断して続けました',
   },
