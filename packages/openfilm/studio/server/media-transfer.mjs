@@ -89,7 +89,7 @@ export async function mediaTransfer(/** @type {string} */ root, /** @type {Abort
       if (!fresh && !old && await lstat(file).catch(() => null)) throw new Error('The saved media request is damaged. Check its outcome before intentionally starting a new take with --fresh.');
       if (old && (typeof old.key !== 'string' || !/^[\w-]{20,80}$/.test(old.key) || !Number.isFinite(old.created))) throw new Error('Invalid saved media request.');
       const row = old ?? { key: randomUUID(), created: Date.now(), ...(about ? { about } : {}) };
-      if (old && Date.now() - old.created > DAY) throw new Error('An earlier identical media request expired. Its outcome must be checked before starting another paid generation; use --fresh only to intentionally create a new take.');
+      if (old && Date.now() - old.created > DAY) throw Object.assign(new Error('An earlier identical media request expired. Its outcome must be checked before starting another paid generation; use --fresh only to intentionally create a new take.'), { expired: true });
       await writeAtomic(file, JSON.stringify(row), { mode: 0o600 });
       return { key: row.key, resumed: Boolean(old), reply: row.reply, release,
         async remember(/** @type {any} */ reply) { row.reply = reply; await writeAtomic(file, JSON.stringify(row), { mode: 0o600 }); },

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { steadily, takenJob } from 'openfilm/service';
 import google, { polling } from './google.mjs';
 
 const KEY = 'AIza-test-0123456789';
@@ -27,6 +28,8 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   process.env.OPENFILM_GOOGLE_URL = base;
   polling.ms = 5;
+  steadily.first = 5;
+  takenJob.patience = 30;
 });
 after(() => server.close());
 
@@ -305,7 +308,24 @@ test('a video kept with its run: kept as Google takes it; started again, the sam
   assert.equal(Buffer.from(resumed.files[0].bytes).toString(), 'kept mp4');
   assert.equal(starts, 0, 'no second interaction');
   assert.equal(asks, 1, 'asked at once, not after a wait');
-  assert.equal(deleted, 1, 'deleted once collected');
+  assert.equal(deleted, 0, 'kept at Google until the clip is saved in the project');
+  await resumed.complete();
+  assert.equal(deleted, 1, 'deleted once it is saved');
+
+  /* its file could not be fetched: still there to be collected */
+  asks = 0; deleted = 0;
+  const lost = { ...done, steps: [{ type: 'model_output', content: [{ type: 'video', uri: `${base}/v1beta/files/lost:download?alt=media` }] }] };
+  reply = (call) => call.url.pathname === at && call.method === 'GET' ? [200, lost] : fake(() => true)(call);
+  await assert.rejects(google.run('video', { out: 'x', prompt: 'y' }, { ...keeping(), resume: { id: 'v1_kept' } }));
+  assert.equal(deleted, 0);
+
+  /* one that failed, or made no clip, is over: said so, and deleted at once */
+  for (const end of [{ status: 'failed', error: { message: 'blocked' } }, { status: 'completed', steps: [] }]) {
+    deleted = 0;
+    reply = (call) => call.url.pathname === at && call.method === 'GET' ? [200, { id: 'v1_kept', ...end }] : fake(() => true)(call);
+    await assert.rejects(google.run('video', { out: 'x', prompt: 'y' }, { ...keeping(), resume: { id: 'v1_kept' } }), (e) => e.rejected === true);
+    assert.equal(deleted, 1);
+  }
 
   /* stopped: a kept one goes on being made, to be collected; it is neither cancelled nor deleted */
   starts = 0; asks = 0; deleted = 0;

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { steadily } from 'openfilm/service';
 import openrouter, { polling, videoModelSpec, renewResult } from './openrouter.mjs';
 
 const KEY = 'sk-or-v1-test0123456789';
@@ -26,6 +27,7 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   process.env.OPENFILM_OPENROUTER_URL = base;
   polling.ms = 5;
+  steadily.first = 5;
 });
 after(() => server.close());
 
@@ -209,9 +211,19 @@ test('each model\'s lengths and shapes: Gemini Omni makes 3 to 15 s, 10 between 
 
 test('a clip that failed says why; the key goes only to OpenRouter\'s own addresses', async () => {
   reply = clip(1, { status: 'failed', error: 'Content policy violation' });
-  await assert.rejects(openrouter.run('video', { prompt: 'x', out: 'x' }, ctx()), /could not make it: Content policy violation/);
+  await assert.rejects(openrouter.run('video', { prompt: 'x', out: 'x' }, ctx()), (e) => /could not make it: Content policy violation/.test(e.message) && e.rejected === true);
   reply = clip(1, { status: 'completed', unsigned_urls: () => ['https://elsewhere.example/v.mp4'] });
   await assert.rejects(openrouter.run('video', { prompt: 'x', out: 'x' }, ctx()), /not its own; your key was not sent there/);
+});
+
+test('a job taken is asked after again when OpenRouter is away for a moment', async () => {
+  seen.length = 0;
+  const usual = clip(2);
+  let away = 2;
+  reply = (call) => call.method === 'GET' && away-- > 0 ? [502, {}] : usual(call);
+  const made = await openrouter.run('video', { prompt: 'x', out: 'x' }, ctx());
+  assert.equal(Buffer.from(made.files[0].bytes).toString(), 'mp4');
+  assert.equal(seen.filter((c) => c.method === 'POST').length, 1);
 });
 
 test('mischief requires a single first frame, while Grok can also start from text', async () => {

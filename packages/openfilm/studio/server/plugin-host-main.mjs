@@ -375,6 +375,7 @@ async function runService(plugin, body, req, res) {
     ...(body.resume !== undefined ? { resume: body.resume } : {}),
     ...(body.fresh === true ? { fresh: true } : {}),
     ...(Number.isFinite(body.networkTimeoutMs) ? { networkTimeoutMs: body.networkTimeoutMs } : {}),
+    ...(Number.isFinite(body.patience) ? { patience: body.patience } : {}),
     ...(body.checkpoint === true ? { checkpoint: async (/** @type {unknown} */ job) => {
       await asking('checkpoint', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job: job ?? null }) });
     } } : {}),

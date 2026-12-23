@@ -128,6 +128,9 @@ export function hostedProvider({ id, plugin, decl, shown }) {
       const project = await projectAt(ctx.root);
       const run = randomBytes(12).toString('hex');
       runs.set(run, { uid: plugin.uid, ctx });
+      /* not let run, or no host: its code never ran, so nothing was sent to the service; a job it took before is as it was */
+      const notRun = (/** @type {string} */ why, /** @type {number} */ status) =>
+        Object.assign(new Error(`${name}: ${why}`), ctx.resume === undefined ? { rejected: true, status } : { mediaUncertain: true });
       /** @type {any} */
       let done = null;
       try {
@@ -137,17 +140,16 @@ export function hostedProvider({ id, plugin, decl, shown }) {
           res = await programs.fetch(plugin, project, 's/run', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
             body: JSON.stringify({ run, verb, args, model: ctx.model ?? null, root: ctx.root, key: decl.key, account: ctx.door.account, keyless: ctx.door.keyless,
               ...(ctx.about ? { about: ctx.about } : {}), ...(ctx.recoverOnly ? { recoverOnly: true } : {}), ...(ctx.resume !== undefined ? { resume: ctx.resume } : {}),
-              ...(ctx.checkpoint ? { checkpoint: true } : {}), ...(ctx.fresh ? { fresh: true } : {}), ...(ctx.networkTimeoutMs ? { networkTimeoutMs: ctx.networkTimeoutMs } : {}) }),
+              ...(ctx.checkpoint ? { checkpoint: true } : {}), ...(ctx.fresh ? { fresh: true } : {}), ...(ctx.networkTimeoutMs ? { networkTimeoutMs: ctx.networkTimeoutMs } : {}), ...(ctx.patience ? { patience: ctx.patience } : {}) }),
             signal: ctx.signal });
         } catch (e) {
           if (ctx.signal.aborted) throw e;
-          /* not let run, or no host: its code never ran, so nothing was sent to the service */
-          if (e instanceof HttpError) throw Object.assign(new Error(`${name}: ${e.message}`), { rejected: true, status: e.status });
+          if (e instanceof HttpError) throw notRun(e.message, e.status);
           throw Object.assign(new Error(`${name}: the plugins' host could not be asked (${e instanceof Error ? e.message : String(e)}).`), { mediaUncertain: true });
         }
         if (!res.ok || !res.body) {
           const said = /** @type {any} */ (await res.json().catch(() => ({})));
-          throw Object.assign(new Error(`${name}: ${typeof said?.error === 'string' ? said.error : `the plugins' host answered ${res.status}`}`), { rejected: true, status: res.status });
+          throw notRun(typeof said?.error === 'string' ? said.error : `the plugins' host answered ${res.status}`, res.status);
         }
         /** @type {any} */
         let failed = null;

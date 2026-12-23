@@ -11,6 +11,7 @@ const result = 'dashscope-result-test.oss-cn-beijing.aliyuncs.com';
 
 test('Filetrans keeps the API key on DashScope, uploads privately, and reads the signed result over HTTPS', async (t) => {
   const seen = [];
+  let spoken = [{ text: 'Timed', begin_time: 100, end_time: 700 }, { text: 'speech', punctuation: '.', begin_time: 700, end_time: 1500 }];
   const server = createServer(async (req, res) => {
     const data = [];
     for await (const bytes of req) data.push(bytes);
@@ -31,8 +32,7 @@ test('Filetrans keeps the API key on DashScope, uploads privately, and reads the
         results: [{ subtask_status: 'SUCCEEDED', transcription_url: 'http://' + result + '/output.json?Signature=fixture' }] } }));
     } else {
       res.end(JSON.stringify({ properties: { original_duration_in_milliseconds: 4000 }, transcripts: [{text: 'Timed speech.',
-        sentences: [{ words: [{ text: 'Timed', begin_time: 100, end_time: 700 },
-          { text: 'speech', punctuation: '.', begin_time: 700, end_time: 1500 }] }] }] }));
+        sentences: [{ words: spoken }] }] }));
     }
   });
   server.listen(0, '127.0.0.1');
@@ -74,4 +74,8 @@ test('Filetrans keeps the API key on DashScope, uploads privately, and reads the
   const before = seen.length;
   await dashscope.run('asr', { src: 'sample.mp3' }, { ...ctx, resume: checkpoints[0], read: async () => { throw Error('unexpected upload on resume'); } });
   assert.deepEqual(seen.slice(before).map(req => req.path), ['/api/v1/tasks/' + task, '/output.json?Signature=fixture']);
+
+  /* a task whose words will never come is over, not one to be asked after for a day */
+  spoken = [];
+  await assert.rejects(dashscope.run('asr', { src: 'sample.mp3' }, { ...ctx, resume: checkpoints[0] }), (e) => /without word timestamps/.test(e.message) && e.rejected === true);
 });

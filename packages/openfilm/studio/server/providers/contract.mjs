@@ -97,6 +97,7 @@
  *   root: string,
  *   signal: AbortSignal,
  *   networkTimeoutMs?: number,
+ *   patience?: number,
  *   say: (line: string) => void,
  *   read: (path: string) => Promise<Uint8Array>,
  *   inputSize?: (path: string) => number | undefined,

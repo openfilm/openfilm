@@ -7,7 +7,7 @@
  * A picture comes in the answer, billed by its size and the pictures it was made from. Sound comes when it is made, at
  * an address of Ark's storage, billed by the length the model made (`usage.duration_ms`).
  */
-import { billedBy, call, clamp, dataUri, download, landing, list, madePicture, mediaSeconds, modelOf, mp4Facts, needed, notes, number, pictureSize, RATIO_SIZE, service, serviceUrl, sleep, text } from 'openfilm/service';
+import { billedBy, call, clamp, dataUri, download, landing, list, madePicture, mediaSeconds, modelOf, mp4Facts, needed, notes, number, pictureSize, RATIO_SIZE, service, serviceUrl, sleep, takenJob, text } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
@@ -102,7 +102,7 @@ const definition = {
     try {
       return verb === 'image' ? await image(args, ctx) : verb === 'video' ? await video(args, ctx) : await audio(verb, args, ctx);
     } catch (e) {
-      if (e instanceof Error && ACCOUNT.test(e.message)) throw Object.assign(new Error(`${NAME} has no balance for this: ${e.message}`), { code: 'balance' });
+      if (e instanceof Error && ACCOUNT.test(e.message)) throw Object.assign(new Error(`${NAME} has no balance for this: ${e.message}`), { code: 'balance', ...('rejected' in e ? { rejected: true } : {}) });
       throw e;
     }
   },
@@ -195,14 +195,14 @@ async function video(args, ctx) {
   await ctx.checkpoint?.(created);
   let state = created;
   while (state?.status !== 'succeeded') {
-    if (['failed', 'expired', 'cancelled'].includes(state?.status)) throw new Error(`${NAME} could not make it: ${text(state.error?.message) || text(state.error?.code) || state.status}`);
+    if (['failed', 'expired', 'cancelled'].includes(state?.status)) throw Object.assign(new Error(`${NAME} could not make it: ${text(state.error?.message) || text(state.error?.code) || state.status}`), { rejected: true });
     await sleep(polling.ms, ctx.signal);
-    state = /** @type {any} */ (await (await call(NAME, `${tasks()}/${encodeURIComponent(id)}`, { headers: AUTH }, ctx)).json());
+    state = /** @type {any} */ (await (await call(NAME, `${tasks()}/${encodeURIComponent(id)}`, { headers: AUTH }, ctx, takenJob)).json());
   }
   const address = text(state.content?.video_url);
-  if (!address) throw new Error(`${NAME} made it but gave no file.`);
+  if (!address) throw Object.assign(new Error(`${NAME} made it but gave no file.`), { rejected: true });
   /* a signed address of its own storage, fetched without the key: by whoever ran it, when it fetches files itself */
-  const bytes = ctx.handOff ? null : (await download(NAME, address, ctx)).bytes;
+  const bytes = ctx.handOff ? null : (await download(NAME, address, ctx, {}, takenJob)).bytes;
   const facts = bytes ? mp4Facts(bytes) : null;
   const dur = facts?.seconds ?? number(state.duration) ?? (seconds > 0 ? seconds : 0);
   const size = facts?.w && facts.h ? { w: facts.w, h: facts.h } : {};
@@ -301,7 +301,7 @@ async function audio(verb, args, ctx) {
   const dur = made === null ? 0 : made / 1000;
   const path = landing(verb === 'sfx' ? 'audio/sfx' : 'audio/music', args.out, 'mp3');
   /* a signed address of its own storage, fetched without the key: by whoever ran it, when it fetches files itself */
-  const bytes = ctx.handOff ? null : (await download(NAME, address, ctx)).bytes;
+  const bytes = ctx.handOff ? null : (await download(NAME, address, ctx, {}, takenJob)).bytes;
   return {
     files: [bytes ? { path, bytes } : { path, url: address, type: 'audio/mpeg' }],
     index: [{ src: path, kind: 'audio', dur, from: { mode: 'generate', prompt, ...(sec !== null ? { sec } : {}), provider: 'volcengine', model } }],

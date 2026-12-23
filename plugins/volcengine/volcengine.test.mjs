@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { steadily } from 'openfilm/service';
 import volcengine, { polling, videoModelSpec } from './volcengine.mjs';
 
 const KEY = 'ark-test-0123456789';
@@ -22,6 +23,7 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   process.env.OPENFILM_ARK_URL = base;
   polling.ms = 5;
+  steadily.first = 5;
 });
 after(() => server.close());
 
@@ -150,11 +152,23 @@ test('Seedance 2.5 is no longer offered: 2.6 is in its place', () => {
 
 test('a failed task says why; an account without balance is the service\'s, not the person\'s', async () => {
   reply = task(1, { status: 'failed', error: { code: 'OutputVideoSensitiveContentDetected', message: 'The output video may contain sensitive information.' } });
-  await assert.rejects(volcengine.run('video', { prompt: 'p', out: 'x' }, ctx()), /could not make it: The output video may contain sensitive information/);
+  await assert.rejects(volcengine.run('video', { prompt: 'p', out: 'x' }, ctx()), (e) => /could not make it: The output video may contain sensitive information/.test(e.message) && e.rejected === true);
+  reply = task(1, { status: 'failed', error: { code: 'AccountOverdueError', message: 'Your account has an overdue balance.' } });
+  await assert.rejects(volcengine.run('video', { prompt: 'p', out: 'x' }, ctx()), (e) => e.code === 'balance' && e.rejected === true, 'a task that failed for it is over');
   reply = () => [400, { error: { code: 'AccountOverdueError', message: 'Your account has an overdue balance.' } }];
   await assert.rejects(volcengine.run('video', { prompt: 'p', out: 'x' }, ctx()), (e) => e.code === 'balance');
   reply = () => [403, { error: { code: 'AuthenticationError', message: 'The API key is invalid.' } }];
   await assert.rejects(volcengine.run('video', { prompt: 'p', out: 'x' }, ctx()), /did not accept your key/);
+});
+
+test('a task taken is asked after again when Ark is away for a moment', async () => {
+  seen.length = 0;
+  const usual = task(2);
+  let away = 2;
+  reply = (call) => call.method === 'GET' && away-- > 0 ? [502, {}] : usual(call);
+  const made = await volcengine.run('video', { prompt: 'p', out: 'x' }, ctx());
+  assert.equal(Buffer.from(made.files[0].bytes).toString(), 'mp4');
+  assert.equal(seen.filter((c) => c.method === 'POST').length, 1);
 });
 
 test('what each model offers: sizes, lengths, references, with recordings and clips only where the run can link them', () => {
