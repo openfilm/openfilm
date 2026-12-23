@@ -12,6 +12,7 @@ import { lengthOf, lengthRange } from '../lib/canvas';
 import { STYLES } from '../lib/canvas-library';
 import type { ClipChoice, ClipTool } from '../lib/canvas-clip';
 import { isOwn } from '../lib/canvas-clip';
+import { tenthsClock } from '../lib/clock';
 import { CanvasModal, stylePicture } from './libraries';
 import { LengthPicker } from './panels';
 import { Filmstrip } from './trim';
@@ -22,7 +23,7 @@ export interface ClipMade { choice: ClipChoice; words: string; sec?: number; ext
 export const CLIP_REFERENCE_MAX = 15;
 /** the shortest part sent */
 const PART_MIN = 2;
-const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const clock = tenthsClock;
 
 export function ClipToolEditor({ tool, file, sources, frameAt, models, first, files, srcOf, onClose, onMake }: {
   tool: ClipTool;
