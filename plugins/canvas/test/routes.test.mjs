@@ -43,7 +43,8 @@ test('the canvas\'s routes answer while its plugin is on', { timeout: 60_000 }, 
   setPluginOn('canvas', true);
   assert.equal((await call(board)).status, 200);
   /* an agent's steps, through the plugin's route, as `openfilm canvas` sends them */
-  const steps = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, ops: [{ op: 'add', kind: 'note', text: 'dawn' }] } })).json();
+  const { rev } = await (await call(board)).json();
+  const steps = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, base: rev, ops: [{ op: 'add', kind: 'note', text: 'dawn' }] } })).json();
   assert.equal(steps.ok, true);
   assert.equal((await (await call(board)).json()).nodes[0].text, 'dawn');
 });

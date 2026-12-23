@@ -686,16 +686,17 @@ function onBoard(canvas) {
 }
 
 /**
- * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, by? }` → the board after the steps,
- * kept and shown at once (`changed`), or why not. Without steps: the board as it is. A folder that is a part of a
- * project (a timeline's, run there) works on the project's boards, its files named from there. `ready`: what is done
- * first in the project (its parts' boards brought in, adopt.mjs).
+ * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, base?, by?, board? }` → the board after the steps,
+ * kept and shown at once (`changed`), or why not. Without steps: the board and its `rev` as it is. With steps: `base`
+ * is the `rev` they were made on; a board changed since is refused (`stale: true`, nothing written). A folder that is
+ * a part of a project (a timeline's, run there) works on the project's boards, its files named from there. `ready`:
+ * what is done first in the project (its parts' boards brought in, adopt.mjs).
  * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {(root: string, board: string) => void} changed
  * @param {{ ready?: (root: string) => Promise<unknown> }} [o]
  */
 export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');
-  const body = /** @type {{ folder?: unknown, ops?: unknown, by?: unknown, board?: unknown }} */ (await readJson(req));
+  const body = /** @type {{ folder?: unknown, ops?: unknown, base?: unknown, by?: unknown, board?: unknown }} */ (await readJson(req));
   const folder = resolve(String(body.folder ?? ''));
   /* a project, film or none (src/project-folder.mjs): a board needs no film */
   if (!isProjectFolder(folder)) return json(res, 200, { ok: false, code: 2, text: `${folder} is not a project; \`openfilm open\` makes one` });
@@ -711,13 +712,22 @@ export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
       const boards = await listBoards(root);
       const own = boards.find((b) => b.id === board);
       const which = { id: board, ...(own?.name ? { name: own.name } : {}) };
-      const canvas = await readCanvas(root, board);
-      if (body.ops === undefined) return { canvas: named(onBoard(canvas), naming.out), added: [], board: which, boards, wrote: false };
+      const { canvas, rev } = await readCanvasRev(root, board);
+      if (body.ops === undefined) return { canvas: named(onBoard(canvas), naming.out), rev, added: [], board: which, boards, wrote: false };
+      /* taken on the revision the agent read: a write since (the person's, or another agent's) is not blinded over */
+      if (typeof body.base !== 'string') throw new CanvasOpError('base: pass the rev `openfilm canvas` printed (the board you read, "" before its first write); without it steps could overwrite changes made since');
+      if (body.base !== rev) return { stale: true, base: body.base, rev, canvas: named(onBoard(canvas), naming.out), added: [], board: which, boards, wrote: false };
       const exists = async (/** @type {string} */ path) => Boolean((await stat(join(root, path)).catch(() => null))?.isFile());
       const after = await applyCanvasOps(canvas, stepsNamed(body.ops, naming.in), { by: body.by, exists });
       const kept = await keepCanvas(root, after.canvas, board, part);
-      return { canvas: named(onBoard(kept.canvas), naming.out), added: after.added, board: which, boards, wrote: true };
+      return { canvas: named(onBoard(kept.canvas), naming.out), rev: kept.rev, added: after.added, board: which, boards, wrote: true };
     });
+    if ('stale' in done) {
+      return json(res, 200, {
+        ok: false, code: 'stale', stale: true, base: done.base, rev: done.rev, canvas: done.canvas, board: done.board, boards: done.boards,
+        text: `the board changed since rev ${done.base} (now rev ${done.rev}); nothing was written. Read it again (openfilm canvas) and take the steps on that board with its rev as base`,
+      });
+    }
     if (done.wrote) changed(root, done.board.id);
     const { wrote: _wrote, ...answer } = done;
     return json(res, 200, { ok: true, ...answer });

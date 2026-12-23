@@ -108,14 +108,15 @@ test('an agent in a timeline\'s folder works on the project\'s boards, its files
   const ready = [];
   /** @type {string[]} */
   const changed = [];
-  const answer = await call(agentCanvasRoute, 'POST', { folder: part, ops: [{ op: 'add', kind: 'file', path: '../../assets/a.png' }] },
+  const base = (await call(agentCanvasRoute, 'POST', { folder: part }, () => {})).rev;
+  const answer = await call(agentCanvasRoute, 'POST', { folder: part, base, ops: [{ op: 'add', kind: 'file', path: '../../assets/a.png' }] },
     (/** @type {string} */ at) => { changed.push(at); }, { ready: async (/** @type {string} */ at) => { ready.push(at); } });
   assert.equal(answer.ok, true, answer.text);
   assert.deepEqual(answer.canvas.nodes.map((n) => n.path), ['../../assets/a.png']);
   assert.deepEqual((await readCanvas(root)).nodes.map((n) => n.path), ['assets/a.png']);
   assert.deepEqual(ready, [root]);
   assert.deepEqual(changed, [root], 'told as the project\'s');
-  const refused = await call(agentCanvasRoute, 'POST', { folder: part, ops: [{ op: 'add', kind: 'file', path: '../../assets/none.png' }] }, () => {});
+  const refused = await call(agentCanvasRoute, 'POST', { folder: part, base: answer.rev, ops: [{ op: 'add', kind: 'file', path: '../../assets/none.png' }] }, () => {});
   assert.equal(refused.ok, false);
 });
 

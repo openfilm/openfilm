@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { CANVAS_FILE, CanvasOpError, agentCanvasRoute, applyCanvasOps, canvasRoute, parseCanvas, readCanvas, writeCanvas } from '../boards.mjs';
+import { CANVAS_FILE, CanvasOpError, agentCanvasRoute, applyCanvasOps, canvasRoute, parseCanvas, readCanvas, readCanvasRev, writeCanvas } from '../boards.mjs';
 import { mergeBoard } from '../board-merge.mjs';
 
 test('a canvas keeps notes and project files as nodes, and edges between nodes it has', () => {
@@ -197,7 +197,8 @@ test('a project has as many canvases as are made: named, copied, renamed, the fi
     await assert.rejects(call('GET', 'canvas/nope'), (e) => e.status === 404);
     /* an agent's steps go to the board shown */
     let changed = '';
-    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ops: [{ op: 'add', kind: 'note', text: 'from the agent' }] }))]), { method: 'POST' });
+    const base = (await readCanvasRev(root, copy.id)).rev;
+    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, base, ops: [{ op: 'add', kind: 'note', text: 'from the agent' }] }))]), { method: 'POST' });
     const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
     await agentCanvasRoute(/** @type {any} */ (ask), /** @type {any} */ (res), (r) => { changed = r; });
     assert.equal(changed, root);
@@ -250,11 +251,15 @@ test('two writers at once: the board is read and written one at a time, a write 
   };
   /** @type {string[]} */
   const told = [];
-  const agent = async (body) => {
-    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...body }))]), { method: 'POST' });
+  const agent = async (body, tries = 0) => {
+    const send = body.ops !== undefined && body.base === undefined ? { ...body, base: (await agent({ ...body, ops: undefined })).rev } : body;
+    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...send }))]), { method: 'POST' });
     const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
     await agentCanvasRoute(/** @type {any} */ (ask), /** @type {any} */ (res), (_r, board) => { told.push(board); });
-    return JSON.parse(res.body);
+    const answer = JSON.parse(res.body);
+    /* concurrent agents that read the same rev conflict with each other; an agent reads the new board and tries again */
+    if (answer.stale && tries < 10) return agent({ ...body, base: undefined }, tries + 1);
+    return answer;
   };
   try {
     writeFileSync(join(root, 'film.html'), '<!doctype html>');
@@ -319,7 +324,7 @@ test("an agent's set on a making node changes only the opts fields it names, lik
   try {
     writeFileSync(join(root, 'film.html'), '<!doctype html>');
     await writeCanvas(root, board);
-    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ops: [{ op: 'set', id: 'm', opts: { ratio: '9:16' } }] }))]), { method: 'POST' });
+    const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, base: (await readCanvasRev(root)).rev, ops: [{ op: 'set', id: 'm', opts: { ratio: '9:16' } }] }))]), { method: 'POST' });
     const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
     await agentCanvasRoute(/** @type {any} */ (ask), /** @type {any} */ (res), () => {});
     const answer = JSON.parse(res.body);
@@ -356,7 +361,8 @@ test("an agent's set refuses unknown or invalid opts fields and says which field
     writeFileSync(join(root, 'film.html'), '<!doctype html>');
     await writeCanvas(root, before);
     const agent = async (ops) => {
-      const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ops }))]), { method: 'POST' });
+      const base = (await readCanvasRev(root)).rev;
+      const ask = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, base, ops }))]), { method: 'POST' });
       const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
       await agentCanvasRoute(/** @type {any} */ (ask), /** @type {any} */ (res), () => { throw new Error('must not announce a refused write'); });
       return JSON.parse(res.body);
@@ -391,7 +397,8 @@ test("the person's whole-board PUT keeps writing opts as it did (not the agent's
 test('agent reads a grouped node at its board position, and a set of what it read plus a nudge lands there', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-boards-group-xy-'));
   const agent = async (/** @type {Record<string, unknown>} */ body) => {
-    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...body }))]), { method: 'POST' });
+    const send = body.ops !== undefined && body.base === undefined ? { ...body, base: (await readCanvasRev(root)).rev } : body;
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...send }))]), { method: 'POST' });
     const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
     await agentCanvasRoute(/** @type {any} */ (req), /** @type {any} */ (res), () => {});
     return JSON.parse(res.body);
@@ -448,7 +455,8 @@ test('agent reads a grouped node at its board position, and a set of what it rea
 test('agent add with group reads back at the board x, y it was given', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-boards-add-group-xy-'));
   const agent = async (/** @type {Record<string, unknown>} */ body) => {
-    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...body }))]), { method: 'POST' });
+    const send = body.ops !== undefined && body.base === undefined ? { ...body, base: (await readCanvasRev(root)).rev } : body;
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...send }))]), { method: 'POST' });
     const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
     await agentCanvasRoute(/** @type {any} */ (req), /** @type {any} */ (res), () => {});
     return JSON.parse(res.body);
