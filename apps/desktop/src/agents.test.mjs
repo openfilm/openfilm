@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentSession, CLIENT_CAPABILITIES, agentDefaults, closeEverySession, ownAgentPrompt, planProblem, probeFolder, CODEX_UTF8_CMD, agentShell, allowOption, codexDeveloperInstructions, codexLaunchEnv, codexSessionConfig, distinctOptions, errorCause, legacyOptions, optionsForModel, powerShellScript, powerShellLine, powerShellWindowLaunch, terminalScript, checkAgentProgram, readAgentStatus, setChosenPaths, signInScript, turnError, signInError, codexTooOld, ANTIGRAVITY_TESTED, antigravityTooOld, AGENTS, ownSignIn, codexServiceError, codexRefusal, codexNotice, explainFailure, stderrReason, withToolKind, OWN_GROUP, stopTree, winArg, CLAUDE_TESTED, claudeOutdated, keyFileRules, PATH_KEPT } from './agents.mjs';
 import { spawn } from 'node:child_process';
-import { acpSignedIn, agentPatch, signOutAgent } from './agents.mjs';
+import { acpSignedIn, agentPatch, signOutAgent, formQuestions, formContent } from './agents.mjs';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1106,4 +1106,77 @@ setInterval(() => {}, 1000);
     await quitting.ended();
     assert.equal(said(), '', 'the app quitting ends it at once');
   } finally { setChosenPaths({}); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('question card options use the schema title as their label, and answers carry the const value back', () => {
+  /* MiniMax Code's ACP bridge turns an option into { const: option.id, title: option.label, description }. */
+  const params = {
+    mode: 'form',
+    message: '《还差一个》的优化范围',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        q1_6e4604cd: {
+          type: 'string',
+          title: '这次你希望我把《还差一个》改到哪一步？第一版都会保留。',
+          oneOf: [
+            { const: 'q1_6e4604cd_opt1', title: '先做一段「取景框追鼠标」的动画小样', description: '用约 10 秒试出新的光影、动作、笑点和声音，看完再决定整片。' },
+            { const: 'q1_6e4604cd_opt2', title: '沿着「取景框追鼠标」直接做完整第二版', description: '保留圣诞合影的主题，重写中段，连同角色表演、画面和配乐一起调整。' },
+            { const: 'q1_6e4604cd_opt3', title: '先讨论整体创意，暂时不制作', description: '先比较保留鼠标和换主角的两种故事，看看哪一个真正值得拍。' },
+            { const: 'q1_6e4604cd_opt4', title: '保留现有故事，先优化画面、表演和节奏', description: '保留礼盒、玩具熊和牵手的情节，把角色动机和动作拍得更清楚。' },
+          ],
+        },
+      },
+      required: ['q1_6e4604cd'],
+    },
+  };
+  const questions = formQuestions(params);
+  assert.deepEqual(questions[0].options.map((o) => o.label), [
+    '先做一段「取景框追鼠标」的动画小样',
+    '沿着「取景框追鼠标」直接做完整第二版',
+    '先讨论整体创意，暂时不制作',
+    '保留现有故事，先优化画面、表演和节奏',
+  ]);
+  assert.equal(questions[0].options[0].description, '用约 10 秒试出新的光影、动作、笑点和声音，看完再决定整片。');
+  assert.deepEqual(formContent(questions, { q1_6e4604cd: { label: '沿着「取景框追鼠标」直接做完整第二版' } }), { q1_6e4604cd: 'q1_6e4604cd_opt2' });
+});
+
+test('question card options fall back to const when title is missing/empty, for oneOf, anyOf and enum', () => {
+  const questions = formQuestions({
+    mode: 'form',
+    message: 'Pick',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        a: { type: 'string', oneOf: [{ const: 'plain-a' }, { const: 'labelled-b', title: 'Title B' }, { const: 'empty-c', title: '' }] },
+        m: { type: 'array', title: 'Many', items: { anyOf: [{ const: 'm-id-1', title: 'Multi one' }, { const: 'm-id-2', title: 'Multi two' }] } },
+        e: { type: 'string', enum: ['E1', 'E2'] },
+      },
+    },
+  });
+  assert.deepEqual(questions[0].options.map((o) => o.label), ['plain-a', 'Title B', 'empty-c']);
+  assert.deepEqual(questions[1].options.map((o) => o.label), ['Multi one', 'Multi two']);
+  assert.deepEqual(formContent(questions, { a: { label: 'Title B' }, m: { label: 'Multi two' }, e: { label: 'E2' } }), { a: 'labelled-b', m: ['m-id-2'], e: 'E2' });
+});
+
+test('MiniMax keeps Other on the same card and returns only the chosen field', () => {
+  const questions = formQuestions({ requestedSchema: { properties: {
+    intro: { type: 'string', title: '片头怎么开场？', oneOf: [{ const: 'opt1', title: '从全景开始' }, { const: 'opt2', title: '从特写开始' }] },
+    intro__other: { type: 'string', title: '片头怎么开场？ — Other' },
+  } } });
+  assert.deepEqual(questions.map((q) => [q.id, q.customId]), [['intro', 'intro__other']]);
+  assert.deepEqual(formContent(questions, { intro: { text: '先听到雨声' } }), { intro__other: '先听到雨声' });
+  assert.deepEqual(formContent(questions, { intro: { label: '从全景开始' } }), { intro: 'opt1' });
+});
+
+test('question replies identify a choice by position, even with duplicate or padded titles', () => {
+  const questions = formQuestions({ requestedSchema: { properties: {
+    q: { type: 'string', anyOf: [{ const: 'a', title: 'Make' }, { const: 'b', title: 'Make' }, { const: 'c', title: ' Padded ' }] },
+    q__other: { type: 'string' },
+  } } });
+  assert.deepEqual(formContent(questions, { q: { index: 1, label: 'Make' } }), { q: 'b' });
+  assert.deepEqual(formContent(questions, { q: { index: 2, label: ' Padded ' } }), { q: 'c' });
+  assert.deepEqual(formContent(questions, { q: { text: 'Make' } }), { q__other: 'Make' });
+  assert.deepEqual(formContent(questions, { q: { label: 'Make' } }), {});
+  assert.deepEqual(formContent(questions, { q: { index: 9, label: 'Make' } }), {});
 });

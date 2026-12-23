@@ -41,6 +41,7 @@ import { isEmptyBackgroundTurn } from '@/lib/unprompted';
 import {
   answerLocalAgentPermission,
   answerLocalAgentQuestion,
+  closeLocalAgentQuestion,
   cancelLocalAgentTurn,
   createLocalAgentTurn,
   finishRunningLocalTurn,
@@ -1923,6 +1924,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       key={localTurn.state.question.requestId}
                       questions={localTurn.state.question.questions}
                       onDone={(answers) => { if (asset) void answerLocalAgentQuestion(asset.id, answers); }}
+                      onClose={() => { if (asset) closeLocalAgentQuestion(asset.id); }}
+                      onResume={localTurn.state.question.closed ? () => localTurn.turn.resumeQuestion() : undefined}
                     />
                   ) : null}
                   {localTurn?.state.permission ? (

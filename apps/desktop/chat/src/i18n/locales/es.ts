@@ -363,6 +363,8 @@ export const es: Words = {
     other: 'Otra cosa…',
     otherPlaceholder: 'Escribe tu respuesta',
     send: 'Enviar',
+    resume: 'Continuar respuesta',
+    closed: 'Cerrada: esperando tu respuesta',
     skipped: 'Omitida: siguió con su propio criterio',
     timedOut: 'No hubo respuesta a tiempo: siguió con su propio criterio',
   },

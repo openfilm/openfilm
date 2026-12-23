@@ -1145,6 +1145,9 @@ function adapterLaunch(id, cliPath) {
  * Read into a list of questions for the chat; the answers are put back in the fields they came from. A form that is
  * not one of these (numbers, booleans, nesting) is declined: the agent takes it as skipped and carries on. */
 
+/** A choice's schema value (`const`) by its option object, so formContent answers with `const` even when its label is `title`. */
+const choiceValues = new WeakMap();
+
 /** A form, as questions; null when it is not one this chat can show. */
 export function formQuestions(params) {
   if (params?.mode !== undefined && params.mode !== 'form') return null;
@@ -1156,6 +1159,9 @@ export function formQuestions(params) {
     const target = prop?._meta?._askUserQuestionCustomAnswer?.questionId
       ?? (prop?._meta?.codex?.role === 'user_note' ? prop._meta.codex.questionId : undefined);
     if (typeof target === 'string' && properties[target]) customOf.set(target, id);
+    /* MiniMax Code pairs a choice with a text field by name, without _meta. */
+    const other = `${id}__other`;
+    if ((prop?.oneOf || prop?.anyOf || prop?.enum || prop?.items?.anyOf || prop?.items?.oneOf) && properties[other]?.type === 'string') customOf.set(id, other);
   }
   const custom = new Set(customOf.values());
   const fields = entries.filter(([id]) => !custom.has(id));
@@ -1165,7 +1171,12 @@ export function formQuestions(params) {
     const multi = prop?.type === 'array';
     const choices = multi ? (prop.items?.anyOf ?? prop.items?.oneOf) : (prop?.oneOf ?? prop?.anyOf);
     const options = Array.isArray(choices)
-      ? choices.filter((c) => typeof c?.const === 'string').map((c) => ({ label: c.const, ...(c.description ? { description: String(c.description) } : {}) }))
+      ? choices.filter((c) => typeof c?.const === 'string').map((c) => {
+          /* title is the choice's text when the schema gives one (MiniMax puts option ids in const); const otherwise */
+          const option = { label: typeof c.title === 'string' && c.title.trim() ? c.title : c.const, ...(c.description ? { description: String(c.description) } : {}) };
+          choiceValues.set(option, c.const);
+          return option;
+        })
       : Array.isArray(prop?.enum) ? prop.enum.filter((v) => typeof v === 'string').map((label) => ({ label })) : [];
     if (prop?.type !== 'string' && !multi) return null;
     if (multi && options.length === 0) return null;
@@ -1183,14 +1194,20 @@ export function formQuestions(params) {
   return questions;
 }
 
-/** The chat's answers, as the form's content. `answers[id]` is `{ label }` (a choice) or `{ text }` (own words). */
+/** The chat's answers, as the form's content. `answers[id]` is `{ label, index }` (a choice) or `{ text }` (own words). */
 export function formContent(questions, answers) {
   const content = {};
   for (const q of questions) {
     const a = answers?.[q.id];
     if (!a) continue;
-    if (typeof a.label === 'string' && q.options.some((o) => o.label === a.label)) {
-      content[q.id] = q.multi ? [a.label] : a.label;
+    // The renderer gets a copy of this exact list. Labels need not be unique, and
+    // free text matching a label is still free text. Accept older, unambiguous replies.
+    const matches = a.index === undefined && typeof a.label === 'string'
+      ? q.options.filter((o) => o.label === a.label) : [];
+    const picked = Number.isInteger(a.index) ? q.options[a.index] : matches.length === 1 ? matches[0] : undefined;
+    if (picked && picked.label === a.label) {
+      const value = choiceValues.get(picked) ?? picked.label;
+      content[q.id] = q.multi ? [value] : value;
     } else if (typeof a.text === 'string' && a.text.trim()) {
       const text = a.text.trim();
       if (q.customId) content[q.customId] = text;
