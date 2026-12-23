@@ -24,6 +24,7 @@ function harness(pathname = '/projects/a') {
     platform: 'linux',
     hello: async () => ({ chatOpen: true, chatWidth: 420, chatMin: 340, studioMin: 640, fullScreen: false }),
     agents: {}, localAgents: {}, chat: {}, skills: {},
+    social: { bilibili: async request => ({ status: 'opened', request }) },
     onPausePreview() {}, previewResumed() {},
     conversations: { onSelect() {}, onEdit() {} },
     setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {}, zoomFactor: () => 1, zoomed() {},
@@ -77,6 +78,12 @@ async function opened(h) {
   h.requests[0].respond({ projects: [project()] });
   await h.bridge.hello();
 }
+
+test('the built-in creator browser receives the same account-scoped request through the Studio bridge', async () => {
+  const h = harness();
+  const request = { op: 'login', owner: 'local', accountId: 'bilibili' };
+  assert.deepEqual(await h.host.social.bilibili(request), { status: 'opened', request });
+});
 
 test('a sidebar click while local drafts load opens the requested draft once and only in its project', async () => {
   const h = harness();
