@@ -552,6 +552,7 @@ export const ja: Words = {
     duplicate: 'プロジェクトを複製',
     more: 'その他',
     open: '開く',
+    openWithoutPreview: 'プレビューなしで開く',
     rename: '名前を変更',
     history: 'バージョン履歴',
     delete: '削除',

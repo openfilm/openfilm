@@ -390,6 +390,7 @@ export interface StudioHost {
     removeFromSidebar: (projectId: string) => void;
     /** a project's tab: shown, opened when it is not */
     open: (projectId: string) => void;
+    openWithoutPreview?: (projectId: string) => void;
     move: (id: string, index: number) => void;
     report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean; toProjects?: boolean }) => void;
     /** projects this page deleted or took off the list: their tabs close together, none of them to be opened again */

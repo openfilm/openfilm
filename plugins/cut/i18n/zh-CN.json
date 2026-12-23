@@ -1406,6 +1406,9 @@
     "previewPreparingWait": "素材优化中，即将可以播放…",
     "previewPreparingWhy": "这个浏览器无法解码 {file}，Studio 正在制作一份能播放的副本。导出仍使用原文件。",
     "previewPrevious": "当前显示上一可用版本",
+    "previewPaused": "已跳过预览",
+    "previewPausedHint": "你可以继续编辑时间线。为节省内存，已暂停播放，暂不加载时间线缩略图和波形。",
+    "resumePreview": "启用预览",
     "previewStageMount": "正在绘制第一帧",
     "ungraded": "原片（未调色）"
   },

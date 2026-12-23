@@ -552,6 +552,7 @@ export const es: Words = {
     duplicate: 'Duplicar proyecto',
     more: 'Más',
     open: 'Abrir',
+    openWithoutPreview: 'Abrir sin vista previa',
     rename: 'Cambiar nombre',
     history: 'Historial de versiones',
     delete: 'Eliminar',

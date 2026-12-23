@@ -1411,6 +1411,33 @@ let cachedSeekOn = null;
 let liveDraws = 0;
 let liveDrawnAt = null;
 
+// Cached preview segments use their own video elements, outside nearOf's decoder budget. Keep room for
+// the picture on screen, a pending seek, the next cut and a short scrub back, even while paused.
+const RENDERS_AWAKE = 4;
+const awakeRenders = new Set();
+function restRender(r) {
+  awakeRenders.delete(r);
+  r.el.pause();
+  r.el.preload = 'none';
+  r.el.removeAttribute('src');
+  r.el.load();
+  r.awake = null;
+  r.lastWant = r.cued = r.quality = undefined;
+  r.steer = r.off = 0;
+}
+function wakeRender(r) {
+  awakeRenders.delete(r);
+  if (awakeRenders.size >= RENDERS_AWAKE) {
+    for (const old of awakeRenders) {
+      if (old.el.style.visibility !== 'hidden') continue;
+      restRender(old);
+      break;
+    }
+  }
+  awakeRenders.add(r);
+  if (!r.awake) { r.el.preload = 'auto'; r.el.src = r.row.src; r.awake = true; }
+}
+
 /** The renders the film has now (each a video clip of its own, kept while it is the same stretch of the same file). */
 function setRenders(list) {
   const kept = new Map(renders.map((r) => [`${r.row.src}\0${r.at}\0${r.end}`, r]));
@@ -1426,7 +1453,8 @@ function setRenders(list) {
     next.push({ kind: 'video', id: `render ${a}-${b}`, el, at: a, end: b, span: { from: 0, to: b - a, speed: 1, length: b - a }, row: { src }, awake: null });
   }
   for (const r of kept.values()) {
-    r.el.pause(); r.el.removeAttribute('src'); r.el.load(); r.el.remove();
+    if (r.awake) restRender(r);
+    r.el.remove();
     if (renderOn === r) renderOn = null;
     if (cachedSeekOn?.render === r) cachedSeekOn = null;
   }
@@ -1444,7 +1472,7 @@ function showCachedSeek(t, isCurrent) {
     if (!current()) return false;
     const v = r.el;
     if (!v.paused) v.pause();
-    if (!r.awake) { v.preload = 'auto'; v.src = r.row.src; r.awake = true; }
+    wakeRender(r);
     const when = t - r.at;
     if (Math.abs(v.currentTime - when) >= CACHE_SEEK_SLOP) v.currentTime = when;
     if (!await sought(v, CACHE_SEEK_MS) || v.error || Math.abs(v.currentTime - when) >= CACHE_SEEK_SLOP || !current()) return false;
@@ -1461,23 +1489,26 @@ function showCachedSeek(t, isCurrent) {
  */
 function playRenders(t, play) {
   const on = play ? renders.find((r) => play.now >= r.at && play.now < r.end) ?? null : null;
+  // Preloading every short segment within WAKE_AHEAD would continually evict the next cut.
+  let next = null;
+  if (play) for (const r of renders) if (r.at > play.now && (!next || r.at < next.at)) next = r;
+  if (on) wakeRender(on);
   for (const r of renders) {
     if (r.w !== stage.w || r.h !== stage.h || r.tracks !== doc.tracks.length) {
       r.w = stage.w; r.h = stage.h; r.tracks = doc.tracks.length;
       Object.assign(r.el.style, { width: r.w + 'px', height: r.h + 'px', zIndex: String(r.tracks + 1) });
     }
     if (r === on) continue;
-    if (play && r.at > play.now && r.at - play.now < WAKE_AHEAD * play.rate) {
-      if (!r.awake) { r.el.preload = 'auto'; r.el.src = r.row.src; r.awake = true; }
+    if (play && r === next && r.at - play.now < WAKE_AHEAD * play.rate) {
+      wakeRender(r);
       if (r.at - play.now < CUE_AHEAD * play.rate) getReady(r, r.at - play.now, play.rate);
       continue;
     }
     if (!r.el.paused) r.el.pause();
     /* far from where the film plays: its file let go, as a video clip's (see near) */
-    if (r !== cachedSeekOn?.render && r.awake && play && (r.at - play.now > KEEP || play.now - r.end > KEEP)) { r.el.removeAttribute('src'); r.el.load(); r.awake = null; }
+    if (r !== cachedSeekOn?.render && r.awake && play && (r.at - play.now > KEEP || play.now - r.end > KEEP)) restRender(r);
   }
   if (!on) { renderOn = null; return false; }
-  if (!on.awake) { on.el.preload = 'auto'; on.el.src = on.row.src; on.awake = true; }
   roll(on, play.now - on.at, play.rate);
   if (on.el.readyState < 2) { renderOn = null; return false; }
   // Page scripts still get warm-up draws. Direct muted video layers can

@@ -148,9 +148,23 @@ test('a compound clip shows its mixed audio and opens from its menu or a double-
     assert.equal(response.status(), 200);
     const envelope = await response.json();
     assert.equal(envelope.duration, 4);
-    assert.ok(envelope.peaks.slice(0, 39).every((peak) => peak === 0), 'the source mix keeps the lead-in');
-    assert.ok(envelope.peaks.slice(41, 98).some((peak) => peak > 0), 'the compound includes its background music');
-    assert.ok(envelope.peaks.slice(101).every((peak) => peak === 0), 'the source mix keeps the tail');
+    // The mixed track occupies 1.0–2.5 s. Peak spacing varies with the duration of the recording.
+    assert.ok(envelope.peakMs > 0);
+    const atMs = ms => Math.round(ms / envelope.peakMs);
+    assert.equal(atMs(4000), envelope.peaks.length);
+    assert.ok(envelope.peaks.slice(0, atMs(975)).every((peak) => peak === 0), 'the source mix keeps the lead-in');
+    assert.ok(envelope.peaks.slice(atMs(1025), atMs(2450)).some((peak) => peak > 0), 'the compound includes its background music');
+    assert.ok(envelope.peaks.slice(atMs(2525)).every((peak) => peak === 0), 'the source mix keeps the tail');
+
+    // Opening this already loaded tab without preview removes its waveform. Resuming restores it in place.
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-openfilm-preview-paused', '');
+      window.dispatchEvent(new CustomEvent('openfilm:preview-paused'));
+    });
+    await page.locator('[data-preview-paused]').waitFor();
+    await wave.waitFor({ state: 'detached', timeout: 5000 });
+    await page.locator('[data-resume-preview]').click();
+    await wave.waitFor();
 
     const back = page.locator('[data-compound-back]');
     await compound.click({ button: 'right' });

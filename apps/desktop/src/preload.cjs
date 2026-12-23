@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('openfilmNative', {
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
   hello: () => ipcRenderer.invoke('desktop:hello'),
+  onPausePreview: on('desktop:pause-preview'),
+  previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   revealPath: (path) => ipcRenderer.invoke('desktop:reveal', String(path)),
   /* a folder the person picks (Studio's "Open…" on its Projects list, the export's "Save to"): its path, or null */
@@ -61,6 +63,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     close: (id) => ipcRenderer.invoke('desktop:tabs:close', { id }),
     removeFromSidebar: (projectId) => ipcRenderer.invoke('desktop:tabs:remove-from-sidebar', { projectId }),
     open: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId }),
+    openWithoutPreview: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId, withoutPreview: true }),
     move: (id, index) => ipcRenderer.invoke('desktop:tabs:move', { id, index }),
     report: (state) => ipcRenderer.invoke('desktop:tabs:report', state ?? {}),
     gone: (projectIds) => ipcRenderer.invoke('desktop:tabs:gone', { projectIds }),
