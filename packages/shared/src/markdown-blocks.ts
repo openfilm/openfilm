@@ -95,7 +95,9 @@ export function scanMarkdownBlocks(
     if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length) {
       const sep = (lines[i + 1] ?? '').trim();
       if (TABLE_SEP.test(sep)) {
-        const splitRow = (row: string): string[] => row.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        // `\|` is a pipe inside a cell, not the end of it (GFM)
+        const splitRow = (row: string): string[] =>
+          row.replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|'));
         const rows: string[][] = [splitRow(trimmed)];
         i += 2;
         while (i < lines.length) {

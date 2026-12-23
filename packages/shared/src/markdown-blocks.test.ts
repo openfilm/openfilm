@@ -56,6 +56,13 @@ test('tables keep empty top-left headers and rows starting with empty, dash, or 
   assert.deepEqual(stream.blocks[0]?.block, { kind: 'table', rows: expectedRows });
 });
 
+test('an escaped pipe stays inside its table cell', () => {
+  const table = ['| Flag | Values |', '| --- | --- |', '| `--fit` | `cover \\| contain` |', '| a \\| b | c |'];
+  assert.deepEqual(scanMarkdownBlocks(table).map(({ block }) => block), [
+    { kind: 'table', rows: [['Flag', 'Values'], ['`--fit`', '`cover | contain`'], ['a | b', 'c']] },
+  ]);
+});
+
 test('pipe lines without a full separator row are not parsed as tables', () => {
   const notTable = ['| Key | Value |', '| - | Something |'].join('\n');
   const blocks = scanMarkdownBlocks(notTable.split('\n'));
