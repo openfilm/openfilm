@@ -1,8 +1,8 @@
 /**
  * A skill named in a message (its pill) is for that message. Its SKILL.md goes to the agent with it, unseen in the
  * chat, once per conversation: the agent keeps it in its own session from then on, so naming the skill again sends only
- * its name. What each agent's session was given is kept with the conversation (`skillsGiven`, by agent); a session the
- * agent could not take up again starts with nothing. Reads nothing, so `node --test` can use it.
+ * its name. What each agent's session was given is kept with the conversation (`skillsGiven`, by agent), as the message
+ * leaves; a session the agent could not take up again starts with nothing. Reads nothing, so `node --test` can use it.
  */
 
 /** Per agent: its own session id (null before it has one) and the skills whose pages that session was given. */
