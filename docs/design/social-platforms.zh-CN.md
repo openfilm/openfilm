@@ -1,6 +1,6 @@
 # 从 OpenFilm 发到社媒 · 平台接入与统计调研
 
-核验于 2026-12-23，服务 [#736](https://github.com/openfilm/openfilm/issues/736)。首批对象是剪好一条片子、自己运营国内多个账号的创作者。[入口、交互与验收方案](social-publishing.zh-CN.md)另列。
+核验于 2026-12-23，服务 [#736](https://github.com/openfilm/openfilm/issues/736)。首批对象是剪好一条片子、自己运营国内多个账号的创作者。另见[入口、交互与验收方案](social-publishing.zh-CN.md)和[桌面实测、五站网页协议与数据边界](social-browser.zh-CN.md)。
 
 **先让创作者在一处准备五站的成片和发布信息。** 国内优先验证 B 站投稿与数据回传，抖音走获批的扫码投稿。其余账号保留本地发布包和官方工作台入口。海外优先验证 YouTube 的原生定时和单片留存，再考虑 Instagram 专业账号及 TikTok。多站覆盖可以通过合作服务加速，授权、确认和发布记录仍由 OpenFilm 管理。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | 哔哩哔哩 | 准备视频、封面、分区和投稿信息，去创作中心 | 开发主体获批后由 UP 主授权，直接提交审核 | 先留稿件链接，另获授权后按单稿 ID 取数 |
 | 抖音 | 打开创作者中心，复制最终描述和话题 | 创作工具获批后，符合场景的小文件可扫码到手机确认 | 有回调则关联作品，分析权另验 |
-| 小红书 | 选笔记封面，分开复制标题和正文，打开创作服务平台 | 关注账号开放平台内测 | 用户录数或导入已验证的报表 |
+| 小红书 | 选笔记封面，分开复制标题和正文，打开创作服务平台 | 关注账号开放平台内测 | 先在原站查看，核定导出文件使用范围 |
 | 微信视频号 | 备好描述、封面、成片，在视频号助手发表 | 优先验证原生下载的作品明细 | 用户导入，账号与作品分开 |
 | 快手 | 备好视频、封面、标题，在官方工作台完成 | 仅向满足条件的内部或签约场景提供代发试点 | 个人默认手动，获批场景单独核对数据权限 |
 | 微博（扩展） | 去微博发布，保留链接 | 验证认证、套餐和原生视频命令 | 博文互动和视频播放分别核对 |
@@ -126,7 +126,7 @@
 | --- | --- |
 | 视频号助手下载作品明细 | [视频号助手](https://channels.weixin.qq.com/login.html)明确支持，格式、ID、日界、累计口径待样表验证 |
 | B 站数据中心导出 | [官方旧版教程](https://www.bilibili.com/opus/640637304779571202)有概览导出，[稿件留存](https://www.bilibili.com/blackboard/activity-0ONDyIXVCl.html)可以查看。现版是否能导出逐稿或曲线待验 |
-| 抖音、小红书、快手查看后台 | [抖音](https://creator.douyin.com/)、[小红书](https://creator.xiaohongshu.com/login)、[快手](https://cp.kuaishou.com/profile)均提供分析能力。没有普通创作者稳定下载字段证据时，允许手填和记录统计截至时间 |
+| 抖音、小红书、快手查看后台 | [抖音](https://creator.douyin.com/)、[小红书](https://creator.xiaohongshu.com/login)、[快手](https://cp.kuaishou.com/profile)均提供分析能力。[小红书协议 §4](https://agree.xiaohongshu.com/h5/terms/ZXXY20260422001/-1)允许本人按约定导出并限制使用范围，未确认前只看原站。其他站另验手填和导入 |
 | YouTube 高级模式导出 | [当前视图上限 500 行](https://support.google.com/youtube/answer/9717005?hl=en)。[Reporting API](https://developers.google.com/youtube/reporting/v1/reports/channel_reports)提供带日期、频道、视频维度的日报，不能把它当作 Studio 导出表头 |
 | TikTok 商业账号、Meta、LinkedIn | [TikTok](https://ads.tiktok.com/resources/help/article/navigate-web-business-suite?lang=en)概览和受众可下载，单视频文件待验。[Meta Business Suite](https://en-gb.facebook.com/business/learn/lessons/meta-business-suite-inbox-insights)可导出洞察。[LinkedIn](https://www.linkedin.com/help/linkedin/answer/a701208)成员可导出 XLSX。后台区间热门帖与按发布时间筛选的累计表现是不同口径，具体导出列待验 |
 | Vimeo 下载分段观看 | [互动分析 CSV](https://help.vimeo.com/hc/en-us/articles/44934439084561-About-engagement-analytics)有 1%、25%、50%、75%、100% 处播放次数，只显示这五个观测点 |
