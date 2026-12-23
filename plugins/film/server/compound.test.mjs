@@ -89,6 +89,23 @@ test('a compound clip at a speed taken apart: its clips play as it played them',
   assert.throws(() => dissolvedOf(held, 'compound-1', inner, 'parts/compound-1'), /"a" would play at 120×, and a clip plays at 0.1× to 100×/);
 });
 
+test('a trimmed compound clip taken apart: its reversed video keeps the part that played', () => {
+  /* plays its file's 12 s back to 2 s, at 2×, from 1 to 6 of the compound */
+  const inner = { stage: { w: 1920, h: 1080 }, tracks: [
+    { clips: [{ id: 'a', src: '../../assets/a.mp4', at: 1, time: [2, 12], speed: 2, reverse: true }] },
+  ] };
+  const partOf = (time) => {
+    const held = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'compound-1', src: 'parts/compound-1/film.html', at: 10, ...(time ? { time } : {}) }] }] };
+    const [clip] = applyOps(structuredClone(held), dissolvedOf(held, 'compound-1', inner, 'parts/compound-1')).tracks[0].clips;
+    assert.equal(clip.reverse, true);
+    return [clip.at ?? 0, clip.time];
+  };
+  assert.deepEqual(partOf(), [11, [2, 12]], 'whole');
+  assert.deepEqual(partOf([2, 9]), [10, [2, 10]], 'its start cut');
+  assert.deepEqual(partOf([0, 4]), [11, [6, 12]], 'its end cut');
+  assert.deepEqual(partOf([2, 4]), [10, [6, 10]], 'both cut');
+});
+
 test('a clip of its film whose name is taken here gets another, its keyframes renamed with it', () => {
   const value = film();
   const made = compoundOf(value, ['title'], ends, 'parts/compound-1');
