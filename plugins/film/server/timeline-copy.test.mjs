@@ -169,3 +169,46 @@ test('a sub-timeline still renders its local and shared media after removing the
   assert.ok(rgb[18 * 3] < 30 && rgb[18 * 3 + 2] > 180, 'local footage');
   assert.ok(rgb.at(-3) > 180 && rgb.at(-1) < 30, 'the nested timeline');
 });
+
+test('copy only moves resource references, preserving titles, track metadata and comments verbatim', async t => {
+  const { source, target } = pair(t);
+  const title = '<title>Demo url(logo.png) and @import "note"</title>';
+  const comment = '<!-- src="ignored.png" url(another.png) -->';
+  const attrs = `title="CSS url(logo.png)" data-note="url(my-art) src='not-a-file'" aria-label="@import 'words'"`;
+  const css = `<style>@import 'base.css'; /* url(ignored.png) */ .a { background: url( "cover.png" ) }</style>`;
+  const doc = film([{ id: 'shot', src: 'assets/sample.mp4', time: [0, 1] }])
+    .replace('</head>', title + css + '</head>')
+    .replace('<section', comment + '<section ' + attrs);
+  put(source, 'film.html', doc);
+  put(source, 'assets/sample.mp4', 'sample');
+  put(source, 'base.css', '.a {}');
+  put(source, 'cover.png', 'cover');
+  const folder = await copyTimeline(target, source, '', 'Copy');
+  const moved = text(target, folder, 'film.html');
+  const track = readFilmFile(moved).value.tracks[0];
+  assert.deepEqual(track.attrs, readFilmFile(doc).value.tracks[0].attrs);
+  const prefix = track.clips[0].src.split('assets/sample.mp4')[0];
+  assert.match(prefix, /^\.\.\/\.\.\/assets\/timeline-[a-f0-9]+\/$/);
+  assert.equal(moved, doc.replace('assets/sample.mp4', prefix + 'assets/sample.mp4')
+    .replace('base.css', prefix + 'base.css').replace('cover.png', prefix + 'cover.png'));
+  assert.equal(text(target, folder, prefix, 'cover.png'), 'cover');
+});
+
+test('page override URLs stay relative to the copied page while inline clip styles follow the film', async t => {
+  const { source, target } = pair(t);
+  const overrides = [{ at: '.title', style: { content: 'url(../art/page.png)' } }];
+  const doc = film([
+    { id: 'card', src: 'pages/card.html', time: [0, 1], overrides },
+    { id: 'video', src: 'video.mp4', at: 1, time: [0, 1], style: '--of-lut: url("grade.cube");' },
+  ]);
+  put(source, 'film.html', doc);
+  put(source, 'pages/card.html', '<div class="title"></div>');
+  put(source, 'art/page.png', 'logo');
+  put(source, 'video.mp4', 'sample');
+  put(source, 'grade.cube', 'grade');
+  const folder = await copyTimeline(target, source, '', 'Copy');
+  const [card, video] = readFilmFile(text(target, folder, 'film.html')).value.tracks[0].clips;
+  assert.deepEqual(card.overrides, overrides);
+  assert.equal(text(target, folder, dirname(card.src), '../art/page.png'), 'logo');
+  assert.ok(video.style.includes(dirname(video.src) + '/grade.cube'));
+});

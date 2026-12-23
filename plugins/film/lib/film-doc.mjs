@@ -1011,10 +1011,14 @@ function markup(text) {
         if (q === '"' || q === "'") {
           const close = text.indexOf(q, k + 1);
           const stop = close < 0 ? text.length : close;
+          attr.valueStart = k + 1;
+          attr.valueEnd = stop;
           attr.value = decode(text.slice(k + 1, stop));
           j = Math.min(text.length, stop + 1);
         } else {
           const bare = /^[^\s>]*/.exec(text.slice(k))[0];
+          attr.valueStart = k;
+          attr.valueEnd = k + bare.length;
           attr.value = decode(bare);
           j = k + bare.length;
         }
@@ -1034,6 +1038,30 @@ function markup(text) {
     }
   }
   return out;
+}
+
+/**
+ * Rewrite the raw resource attributes and CSS of a film in document order. Preserve the rest byte for byte,
+ * including timestamps, track labels and overrides (whose URLs resolve against the embedded page).
+ */
+export function rewriteFilmResources(text, url, css) {
+  const marks = markup(text);
+  let out = '', cursor = 0;
+  const replace = (start, end, edit) => {
+    out += text.slice(cursor, start) + edit(text.slice(start, end));
+    cursor = end;
+  };
+  for (const [i, mark] of marks.entries()) {
+    if (mark.type !== 'open') continue;
+    for (const attr of mark.attrs) {
+      if (attr.bare) continue;
+      if (attr.name === 'style') replace(attr.valueStart, attr.valueEnd, css);
+      else if (['src', 'poster', 'href'].includes(attr.name)) replace(attr.valueStart, attr.valueEnd, url);
+    }
+    const inner = marks[i + 1];
+    if (mark.name === 'style' && inner?.raw) replace(inner.start, inner.end, css);
+  }
+  return out + text.slice(cursor);
 }
 
 /**
