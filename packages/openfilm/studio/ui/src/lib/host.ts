@@ -102,9 +102,28 @@ export type HostSkillLook =
 /** Kept: each one now the person's own, by its uid. */
 export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
 
+/** A completed primary video export. The desktop checks its own receipt before granting access. */
+export type HostSocialExport = { projectId: string; jobId: string; path: string; name: string; finishedAt: number };
+
 export interface StudioHost {
   /** the version of this interface the app speaks */
   version: 1;
+  /** Local video preparation in Creator Studio. An export receipt or the system picker grants access to one file. */
+  social?: {
+    load: (owner: string) => Promise<Record<string, string>>;
+    save: (owner: string, key: string, previous: number, json: string | null) => Promise<boolean>;
+    open: (url: string) => Promise<void>;
+    fromExport: (source: HostSocialExport) => Promise<void>;
+    recent: (projectId: string) => Promise<HostSocialExport[]>;
+    pickVideo: () => Promise<string | null>;
+    /** Modification time in milliseconds, video duration in seconds. */
+    inspect: (path: string) => Promise<{ bytes: number; modified: number; duration: number } | null>;
+    /** A JPEG data URL, or null if the file changed or the frame could not be decoded. */
+    frame: (path: string, seconds: number) => Promise<string | null>;
+    reveal: (path: string) => Promise<void>;
+    dragVideo: (path: string) => void;
+    dragCover: (dataURL: string) => void;
+  };
   /** The desktop chat supplies its current title control and the projects' conversations. */
   conversations?: {
     get: () => HostProjectConversations | null;

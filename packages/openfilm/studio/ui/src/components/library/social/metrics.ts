@@ -1,0 +1,124 @@
+import type { Platform } from './model.ts';
+
+const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
+export type Metric = typeof common[number] | 'coins' | 'danmaku';
+export type Values = Partial<Record<Metric, number>>;
+export type Scope = { period: 'lifetime' | 'daily'; traffic: 'unknown' | 'organic' | 'all' };
+
+/** Nested in one version's platform/account task. A date without time keeps the report's precision.
+ * All supported report days and times are in China standard time (UTC+8). Never infer missing values. */
+export type Observation = Scope & {
+  asOf: string;
+  values: Values;
+  recordedAt: number;
+  source: 'manual' | 'csv';
+  batch?: string;
+};
+
+export function metricsFor(platform: Platform): readonly Metric[] {
+  if (platform === 'xiaohongshu') return [];
+  return platform === 'bilibili' ? [...common, 'coins', 'danmaku'] : common;
+}
+
+export function reportTime(now: number): string {
+  return new Date(now + 8 * 3600_000).toISOString().slice(0, 16);
+}
+
+function parseDate(value: string, period: Scope['period'], now: number): string | null {
+  const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(value.trim());
+  if (!match || (period === 'daily' && match[4])) return null;
+  const [, year, month, day, hour, minute, second] = match;
+  const date = [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-');
+  const time = hour ? 'T' + hour.padStart(2, '0') + ':' + minute + (second && second !== '00' ? ':' + second : '') : '';
+  const asOf = date + time;
+  const stamp = Date.parse(date + (time || 'T00:00') + '+08:00');
+  if (!Number.isFinite(stamp) || stamp > now) return null;
+  // Date.parse silently carries February 30 or 24:00 into the following day.
+  return new Date(stamp + 8 * 3600_000).toISOString().startsWith(asOf) ? asOf : null;
+}
+
+function readValue(key: Metric, value: string): number | null {
+  if (key === 'completion' || key === 'watch') {
+    const decimal = key === 'completion' ? value.replace(/\s*[%％]$/, '') : value;
+    if (!/^\d+(?:[.,]\d+)?$/.test(decimal)) return null;
+    const count = Number(decimal.replace(',', '.'));
+    return count <= (key === 'completion' ? 100 : Number.MAX_SAFE_INTEGER) ? count : null;
+  }
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value)) return null;
+  const count = Number(value.replaceAll(',', ''));
+  return Number.isSafeInteger(count) ? count : null;
+}
+
+type Problem = 'invalidDate' | 'invalidValue' | 'missingValues' | 'mismatch' | 'duplicate' | 'conflict';
+type Candidate = Pick<Observation, 'asOf' | 'values'>;
+type Result = { status: 'ready'; record: Candidate } | { status: Problem };
+
+export function readMetrics(fields: Partial<Record<Metric | 'asOf', string>>, keys: readonly Metric[], period: Scope['period'], now: number): Result {
+  const asOf = parseDate(fields.asOf || '', period, now);
+  if (!asOf) return { status: 'invalidDate' };
+  const values: Values = {};
+  for (const key of keys) {
+    const cell = fields[key]?.trim();
+    if (!cell || /^(?:[-—–]+|N\/A)$/i.test(cell)) continue;
+    const value = readValue(key, cell);
+    if (value === null) return { status: 'invalidValue' };
+    values[key] = value;
+  }
+  return Object.keys(values).length ? { status: 'ready', record: { asOf, values } } : { status: 'missingValues' };
+}
+
+function series(observations: Observation[], scope: Scope) {
+  const points = new Map<string, Values>();
+  for (const row of observations) {
+    if (row.period !== scope.period || row.traffic !== scope.traffic) continue;
+    if (!points.has(row.asOf)) points.set(row.asOf, {});
+    Object.assign(points.get(row.asOf)!, row.values);
+  }
+  return points;
+}
+
+/** Compare only two actual readings from this task with the same scope. A day-only reading cannot
+ * establish an ordering against a timestamp on the same day. */
+export function latestReadings(observations: Observation[]) {
+  const latest = observations.reduce<Observation | undefined>((best, row) =>
+    !best || row.asOf > best.asOf || (row.asOf === best.asOf && row.recordedAt > best.recordedAt) ? row : best, undefined);
+  if (!latest) return;
+  const points = series(observations, latest);
+  const sources = new Set(observations.filter(row => row.asOf === latest.asOf && row.period === latest.period &&
+    row.traffic === latest.traffic).map(row => row.source));
+  const previous = [...points.keys()].sort().reverse().find(at =>
+    at < latest.asOf && !(at.length === 10 && latest.asOf.startsWith(at)));
+  return { latest, sources: [...sources], values: points.get(latest.asOf)!, previous, before: previous ? points.get(previous) : undefined };
+}
+
+/** Ignore exact duplicates, accept supplemental fields, never overwrite a reading. With contradictory
+ * rows in one file, reject all conflicting claims rather than letting file order pick the winner. */
+export function checkReadings(rows: Result[], observations: Observation[], scope: Scope): Result[] {
+  const saved = series(observations, scope);
+  const incoming = new Map<string, Map<Metric, Set<number>>>();
+  for (const row of rows) {
+    if (row.status !== 'ready') continue;
+    const { asOf, values } = row.record;
+    if (!incoming.has(asOf)) incoming.set(asOf, new Map());
+    const claims = incoming.get(asOf)!;
+    for (const key of Object.keys(values) as Metric[]) {
+      if (!claims.has(key)) claims.set(key, new Set());
+      claims.get(key)!.add(values[key]!);
+    }
+  }
+  return rows.map(row => {
+    if (row.status !== 'ready') return row;
+    const { asOf, values } = row.record;
+    const existing = saved.get(asOf) ?? {};
+    const extra: Values = {};
+    for (const key of Object.keys(values) as Metric[]) {
+      if (existing[key] !== undefined) {
+        if (existing[key] !== values[key]) return { status: 'conflict' };
+      } else if (incoming.get(asOf)!.get(key)!.size > 1) return { status: 'conflict' };
+      else extra[key] = values[key];
+    }
+    if (!Object.keys(extra).length) return { status: 'duplicate' };
+    saved.set(asOf, { ...existing, ...extra });
+    return { status: 'ready', record: { asOf, values: extra } };
+  });
+}

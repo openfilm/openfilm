@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -39,6 +39,8 @@ import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
+import { registerSocialMediaIpc } from './social-media.mjs';
+import { registerSocialStoreIpc } from './social-store.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
 import { createOpenFilmAgent } from './openfilm-agent.mjs';
@@ -2106,6 +2108,11 @@ async function start() {
   /* on the window of the page that asks (an editor's own one: its export's "Save to") */
   ipcMain.handle('desktop:pick-folder', (event, options) => (fromPage(event) ? pickFolder(options, pageOf(event.sender)?.window) : null));
   ipcMain.handle('desktop:pick-files', (event, options) => (fromPage(event) ? pickFiles(options, pageOf(event.sender)?.window) : []));
+  registerSocialStoreIpc({ ipcMain, fromPage, dataDir: DATA });
+  registerSocialMediaIpc({
+    ipcMain, app, dialog, shell, nativeImage, studioApi, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
+    dataDir: DATA, env: { ...process.env, PATH: env.PATH },
+  });
   /* a picture of part of the window (the viewer, for a reference in the chat): what the person sees at the screen's
      pixels, as JPEG; as PNG with `how.lossless` (a moment kept as a cover's picture, drawn again pixel for pixel: Cut's
      cover design; a JPEG's color is half as fine, and a red line went soft) */

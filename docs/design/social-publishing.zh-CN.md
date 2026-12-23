@@ -1,6 +1,6 @@
 # 多平台发布与作品复盘 · Issue 736 产品评审稿
 
-2026-12-23 · [用户原帖](https://github.com/openfilm/openfilm/issues/736) · [逐平台依据、竞品和授权限制](social-platforms.zh-CN.md) · [创作者中心桌面预览、内置浏览器实测与站点规则](social-browser.zh-CN.md)。最新入口预览基于 `b1d487a7`，仍是拟议体验，未上线。
+2026-12-23 · [用户原帖](https://github.com/openfilm/openfilm/issues/736) · [逐平台依据、竞品和授权限制](social-platforms.zh-CN.md) · [创作者中心桌面预览、内置浏览器实测与站点规则](social-browser.zh-CN.md)。本页保留设计目标与早期原型。已开发的功能、实测截图和平台限制见[桌面版验收记录](social-desktop.zh-CN.md)。
 
 **第一位用户**是一个人完成剪片、发片和复盘的创作者。她导出一条 42 秒视频，准备发抖音、小红书和 B 站。今天只想改一次公共文案、给小红书换封面，在 B 站选好分区。晚上需要知道哪个站没发完。隔天希望看清哪一版、哪张封面、哪句标题带来了什么表现，再决定下一条怎么剪。
 

@@ -749,6 +749,8 @@
     "close": "Close"
   },
   "exportTray": {
+    "more": "More",
+    "social": "Publish to multiple platforms…",
     "showFailureDetails": "Export failed. Open the error details to read or copy them.",
     "almostDone": "Almost done…",
     "cancel": "Cancel",

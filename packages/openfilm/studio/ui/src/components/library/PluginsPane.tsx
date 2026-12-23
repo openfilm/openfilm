@@ -108,6 +108,7 @@ export function usePluginWords() {
 }
 
 const Beta = Badge;
+const StudioHome = React.lazy(() => import('./social/StudioHome').then(m => ({ default: m.StudioHome })));
 
 /** What a plugin does (its `details`), a line each: when to use it, how, and so on, each line's lead a shade brighter, to find at a glance. */
 export function PluginDetails({ text, className = '', small = false }: { text: string; className?: string; small?: boolean }) {
@@ -642,9 +643,19 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>{body}</PluginsPage>;
   }
 
-  /* the creator studio (创作者中心): its dashboard, the comments on the person's works, their followers (`sub`); its
-     works are 'publish' above. It needs their Community page: with none, the way to make one, as their profile has */
+  // Local publishing works before sign-in. Only the community sections below depend on the profile.
   if (line === 'studio') {
+    if (studioHost?.social && (!sub || sub.startsWith('social:'))) {
+      return (
+        <React.Suspense fallback={<div className="grid flex-1 place-items-center" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>}>
+          <StudioHome profile={me.profile} projectId={projectId} sub={sub ?? ''}>
+            <CreatorStudio section="overview" profile={me.profile} actions={<StudioProfileLink />}>
+              <StudioOverview profile={me.profile} look={lookOfWork} />
+            </CreatorStudio>
+          </StudioHome>
+        </React.Suspense>
+      );
+    }
     const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : sub === 'collections' ? 'collections' : sub?.startsWith('guide') ? 'guide' : 'overview';
     /* a page of the guide (`guide:<kind>`, or `guide:rules`): its own page, the way back to the guide at its top */
     const asked = sub?.startsWith('guide:') ? sub.slice('guide:'.length) : '';

@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkReadings, latestReadings, metricsFor, readMetrics, reportTime, type Observation, type Scope } from './library/social/metrics.ts';
+import { guessColumn, previewReport, readReport } from './library/social/report.ts';
+
+const now = Date.parse('2026-04-10T16:03:10Z');
+const scope: Scope = { period: 'lifetime', traffic: 'unknown' };
+const target = { platform: 'bilibili' as const, link: 'https://www.bilibili.com/video/BV1xyz/?share_source=copy' };
+const keys = metricsFor(target.platform);
+const saved: Observation = { ...scope, asOf: '2026-04-08', source: 'manual', values: { views: 0 }, recordedAt: now };
+const preview = (text: string, readings: Observation[] = []) => {
+  const file = readReport(text)!;
+  return previewReport(file, file.headers.map(key => guessColumn(key, target.platform)), target, scope, readings, now);
+};
+
+test('a real zero survives and a missing or unsupported metric stays absent', () => {
+  assert.deepEqual(readMetrics({ asOf: '2026/4/1', likes: '0', comments: '', shares: '—', completion: '48.6%', watch: '12.2', coins: '3' },
+    metricsFor('weixin'), scope.period, now), {
+    status: 'ready', record: { asOf: '2026-04-01', values: { likes: 0, completion: 48.6, watch: 12.2 } },
+  });
+  assert.equal(readMetrics({ asOf: '2026-04-01', views: '0' }, metricsFor('xiaohongshu'), scope.period, now).status, 'missingValues');
+  for (const views of ['1.5', '-1', '=1+2', '1,02', '0xA', '1e3', '9007199254740992']) {
+    assert.equal(readMetrics({ asOf: '2026-04-01', views }, keys, scope.period, now).status, 'invalidValue');
+  }
+  assert.equal(readMetrics({ asOf: '2026-04-01', completion: '101%' }, keys, scope.period, now).status, 'invalidValue');
+});
+
+test('China report days survive a machine in another timezone, invalid or future dates do not', () => {
+  assert.equal(reportTime(now), '2026-04-11T00:03');
+  for (const asOf of ['2026-04-11T00:04', '2026/2/29', '2026-04-02T24:00', '10/04/2026', '']) {
+    assert.equal(readMetrics({ asOf, views: '1' }, keys, 'lifetime', now).status, 'invalidDate');
+  }
+  assert.equal(readMetrics({ asOf: '2026-04-11', views: '1' }, keys, 'daily', now).status, 'ready');
+  assert.equal(readMetrics({ asOf: '2026-04-11 00:01', views: '1' }, keys, 'daily', now).status, 'invalidDate');
+});
+
+test('only compare adjacent actual points of the same scope, independent of import order', () => {
+  const history: Observation[] = [
+    { ...saved, asOf: '2026-04-10T11:30', values: { views: 12 } },
+    { ...saved, asOf: '2026-04-10T11:30', values: { comments: 0 } },
+    { ...saved, asOf: '2026-04-10', values: { views: 9 } },
+    { ...saved, asOf: '2026-04-09', traffic: 'all', values: { views: 8 } },
+    { ...saved, asOf: '2026-04-09', period: 'daily', values: { views: 4 } },
+    saved,
+  ];
+  assert.deepEqual(latestReadings(history)?.values, { views: 12, comments: 0 });
+  assert.deepEqual(latestReadings(history)?.before, { views: 0 });
+  assert.equal(latestReadings(history)?.previous, saved.asOf);
+  assert.equal(latestReadings([]), undefined);
+});
+
+test('read a spreadsheet with BOM, escaped quotes, line breaks and quoted thousands without shifting columns', () => {
+  const file = readReport('\ufeff日期,标题,播放量\r\n2026-04-03,"This, ""works""\r\nhere","1,002"\r\n');
+  assert.deepEqual(file?.rows, [['2026-04-03', 'This, "works"\r\nhere', '1,002']]);
+  assert.equal(preview('统计日期;播放量;完播率（%）\n2026-04-03;400;22,3%').rows[0].status, 'ready');
+  assert.equal(preview('统计日期\t播放量\n2026-04-03\t"1,002"').rows[0].status, 'ready');
+  for (const text of ['date,views', 'date,views\n2026-04-03,"1', 'date,views\n2026-04-03,1,2', 'date,views\n2026-04-03,"1"2',
+    'date,views\n' + '2026-04-01,1\n'.repeat(1001)]) assert.equal(readReport(text), null);
+});
+
+test('manually mapped columns require a date and unique metrics', () => {
+  const report = readReport('a,b,c\n2026-04-01,3,4')!;
+  assert.equal(previewReport(report, ['asOf', 'likes', 'likes'], target, scope, [], now).error, 'invalidMapping');
+  assert.equal(previewReport(report, ['asOf', '', ''], target, scope, [], now).error, 'invalidMapping');
+  assert.deepEqual(previewReport(report, ['asOf', 'comments', 'likes'], target, scope, [], now).rows, [
+    { status: 'ready', record: { asOf: '2026-04-01', values: { comments: 3, likes: 4 } } },
+  ]);
+});
+
+test('protect post identity and never join on a shared title or a local alias', () => {
+  const csv = '日期,视频链接,播放量\n2026-04-01,https://m.bilibili.com/video/BV1xyz,12\n2026-04-02,https://www.bilibili.com/video/BV2other,34';
+  assert.deepEqual(preview(csv).rows.map(row => row.status), ['ready', 'mismatch']);
+  assert.equal(previewReport(readReport(csv)!, ['asOf', '', 'views'], target, scope, [], now).error, 'invalidMapping');
+  assert.equal(preview('日期,标题,作品ID,播放量\n2026-04-01,Same,BV2other,2').rows[0].status, 'mismatch');
+  assert.equal(preview('日期,账号,播放量\n2026-04-01,A,2\n2026-04-02,B,3').error, 'mixedReport');
+});
+
+test('a batch can fill missing cells once without adding up repeats or overwriting conflicting values', () => {
+  const csv = '日期,播放量,评论数\n2026-04-08,0,5\n2026-04-08,0,5\n2026-04-08,9,\n2026-04-09,2,\n2026-04-09,3,';
+  const { rows } = preview(csv, [saved]);
+  assert.deepEqual(rows.map(row => row.status), ['ready', 'duplicate', 'conflict', 'conflict', 'conflict']);
+  assert.deepEqual(rows[0], { status: 'ready', record: { asOf: saved.asOf, values: { comments: 5 } } });
+  const next: Observation = { ...saved, source: 'csv', values: { comments: 5 } };
+  assert.equal(preview(csv, [saved, next]).rows[0].status, 'duplicate');
+  assert.deepEqual(saved.values, { views: 0 });
+  const anotherScope = checkReadings(rows.slice(0, 1), [saved, next], { ...scope, traffic: 'organic' });
+  assert.equal(anotherScope[0].status, 'ready');
+});

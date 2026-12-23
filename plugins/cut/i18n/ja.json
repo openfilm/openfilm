@@ -748,6 +748,8 @@
     "close": "閉じる"
   },
   "exportTray": {
+    "more": "その他",
+    "social": "複数のプラットフォームに投稿…",
     "showFailureDetails": "書き出しに失敗しました。エラーの詳細を開くと、内容を確認してコピーできます。",
     "almostDone": "まもなく完了…",
     "cancel": "キャンセル",

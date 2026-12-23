@@ -1,7 +1,7 @@
-import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, RotateCw, X } from 'lucide-react';
+import { Ban, Check, CircleAlert, FolderOpen, Loader2, MoreHorizontal, Play, RotateCw, Share2, X } from 'lucide-react';
 import React from 'react';
 
-import { Popover } from 'openfilm/studio/ui';
+import { ContextMenu, Popover } from 'openfilm/studio/ui';
 
 import { usePageInFront, useT } from 'openfilm/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
@@ -47,6 +47,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
   const [open, setOpen] = React.useState(false);
+  const [more, setMore] = React.useState<{ job: ExportJob; trigger: HTMLButtonElement; x: number; y: number } | null>(null);
   const id = React.useId();
   const trigger = React.useRef<HTMLButtonElement>(null);
   const panel = React.useCallback((node: HTMLElement | null) => { node?.focus({ preventScroll: true }); }, []);
@@ -194,8 +195,8 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
         : <Check size={14} className="shrink-0 text-[var(--ok)]" />;
 
   return (
-    <Popover open={open} onOpenChange={setOpen} align="end" clampToViewport layer={10060}
-      onEscapeKeyDown={() => { setOpen(false); trigger.current?.focus({ preventScroll: true }); }}
+    <Popover open={open} onOpenChange={(next) => { if (!next) setMore(null); setOpen(next); }} align="end" clampToViewport layer={10060}
+      onEscapeKeyDown={() => { if (more) return; setOpen(false); trigger.current?.focus({ preventScroll: true }); }}
       trigger={
       <button ref={trigger} type="button" data-export-queue-trigger="" aria-expanded={open} aria-controls={open ? id : undefined}
         aria-label={statusLabel}
@@ -265,6 +266,19 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                     >
                       <FolderOpen size={13} />
                     </button>
+                    {studioHost?.social && job.kind === 'video' && !(job.ask && 'clip' in job.ask && job.ask.clip)
+                      && /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(job.outputs[0]) ? (
+                      <button type="button" data-export-more="" aria-haspopup="menu" aria-expanded={more?.job.id === job.id}
+                        title={t('plugin.cut.exportTray.more')} aria-label={t('plugin.cut.exportTray.more')}
+                        className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                        onClick={(event) => {
+                          const button = event.currentTarget;
+                          const r = button.getBoundingClientRect();
+                          setMore(more?.job.id === job.id ? null : { job, trigger: button, x: r.right, y: r.bottom + 4 });
+                        }}>
+                        <MoreHorizontal size={13} />
+                      </button>
+                    ) : null}
                   </span>
                 ) : null}
               </div>
@@ -272,6 +286,19 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
             </li>
           ))}
         </ul>
+        {more ? <ContextMenu x={more.x} y={more.y} align="end" trigger={{ current: more.trigger }} onClose={(event) => {
+          setMore(null);
+          if (event) more.trigger.focus({ preventScroll: true });
+        }} items={[{
+          id: 'social', icon: <Share2 size={15} />, label: t('plugin.cut.exportTray.social'),
+          onSelect: () => {
+            const { job } = more;
+            const social = studioHost?.social;
+            if (!social || !job.outputs[0]) return;
+            setOpen(false);
+            fileAction(social.fromExport({ projectId: job.project || projectId, jobId: job.id, path: job.outputs[0], name: job.name, finishedAt: job.finishedAt ?? 0 }));
+          },
+        }]} /> : null}
       </section>
     </Popover>
   );

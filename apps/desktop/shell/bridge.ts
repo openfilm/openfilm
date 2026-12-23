@@ -10,7 +10,7 @@
  * (src/preload.cjs). Imported before Studio's modules and the chat's: Studio reads its host as it loads.
  */
 import { flushSync } from 'react-dom';
-import type { HostSkillKept, HostSkillLook } from 'openfilm/studio-ui/lib/host.ts';
+import type { HostSkillKept, HostSkillLook, HostSocialExport } from 'openfilm/studio-ui/lib/host.ts';
 import { linkIntoPart, referenceIntoPart, referenceOutOfPart } from 'openfilm/studio-ui/lib/references.ts';
 import { answerPartTabs, partTabs, setPartAim, setRunningTurns, showPart, type PartAimBy, type PartTabsAsk, type PartTabsShown, type PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
@@ -32,6 +32,9 @@ interface Native {
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
+  social: Omit<NonNullable<StudioHost['social']>, 'fromExport' | 'reveal'> & {
+    authorizeExport(source: HostSocialExport): Promise<HostSocialExport | null>;
+  };
   /* base64: a JPEG, or a PNG with `lossless` */
   capture(rect: { x: number; y: number; width: number; height: number }, how?: { lossless?: boolean }): Promise<string | null>;
   appFocused(): Promise<boolean>;
@@ -644,6 +647,24 @@ export const host: StudioHost = {
   ...(native.platform === 'win32' ? { tray } : {}),
   update,
   folders: { pick: native.pickFolder, pickFiles: native.pickFiles, pathOf: native.pathForFile },
+  social: {
+    load: native.social.load,
+    save: native.social.save,
+    open: native.social.open,
+    async fromExport(source) {
+      const approved = await native.social.authorizeExport(source);
+      if (!approved) throw new Error('Export unavailable');
+      const { openSocialExport } = await import('openfilm/studio-ui/lib/social-open.ts');
+      openSocialExport(approved);
+    },
+    recent: native.social.recent,
+    pickVideo: native.social.pickVideo,
+    inspect: native.social.inspect,
+    frame: native.social.frame,
+    dragVideo: native.social.dragVideo,
+    dragCover: native.social.dragCover,
+    reveal: native.revealPath,
+  },
   tabs: native.tabs,
   useSkill: (skill) => { setChatOpen(true); skillPicked.set(skill); },
   skills: {

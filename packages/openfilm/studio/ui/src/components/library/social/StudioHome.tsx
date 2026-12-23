@@ -1,0 +1,182 @@
+import * as React from 'react';
+import { ArrowLeft, Loader2, Scissors, Plus } from 'lucide-react';
+import { api as studio } from '@/api';
+import { useLanguage, useT } from '@/i18n';
+import { socialWords } from '@/i18n/social';
+import type { CommunityProfile } from '@/lib/community-share';
+import { studioHost } from '@/lib/host';
+import { closePlugins, showPluginsLine } from '@/lib/plugins-window';
+import { finishImport, requestedExport } from '@/lib/social-open';
+import { openProject } from '@/lib/navigate';
+import { CreatorStudio } from '../CreatorStudio';
+import { Analytics } from './Analytics';
+import { Composer } from './Composer';
+import { Accounts, go, Library, Picker, resume } from './Library';
+import { createDraft, sameFile, sites, withAccounts, type Draft, type Platform, type Source } from './model';
+import { Review, SourceBar } from './Review';
+import { useOwner, useRecords } from './store';
+import styles from './Social.module.css';
+
+interface Props {
+  projectId: string | null;
+  sub: string;
+  profile: CommunityProfile | null;
+  children: React.ReactNode;
+}
+
+export function StudioHome({ profile, projectId, sub, children }: Props) {
+  const owner = useOwner();
+  const { records, error, saving, store } = useRecords(owner);
+  const lang = useLanguage();
+  const s = socialWords(lang);
+  const t = useT();
+  const api = studioHost!.social!;
+  const [, step, id = '', target] = sub.split(':');
+  const [issue, setIssue] = React.useState<'noFile' | 'failedOpen' | 'noProject' | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [ready, setReady] = React.useState(false);
+  const [invalid, setInvalid] = React.useState(false);
+  const current = React.useRef<string | null>(sub);
+  const found = records?.drafts.find(d => d.id === id);
+  const source = found?.source;
+  React.useLayoutEffect(() => {
+    current.current = sub;
+    setReady(false);
+    setBusy(false);
+    setInvalid(false);
+    setIssue(null);
+    return () => { current.current = null; store.flush(); };
+  }, [sub, store]);
+
+  async function pick(file: Pick<Source, 'path' | 'name'> & Partial<Source>) {
+    if (!records || current.current !== sub) return;
+    setBusy(true);
+    setIssue(null);
+    try {
+      const info = await api.inspect(file.path);
+      if (current.current !== sub) return;
+      if (!info) { setIssue('noFile'); return; }
+      if (step === 'import') finishImport(id);
+      const known = records.drafts.find(d => d.source.path === file.path && sameFile(d.source, info) &&
+        (!file.jobId || !d.source.jobId || (file.jobId === d.source.jobId && file.projectId === d.source.projectId)));
+      if (known) {
+        if (file.jobId && !known.source.jobId) {
+          if (!await store.save({ ...known, source: { ...file, ...info } }) || current.current !== sub) return;
+        }
+        resume(known);
+        return;
+      }
+      const draft = createDraft({ ...file, ...info }, records.accounts);
+      if (await store.save(draft) && current.current === sub) go('edit', draft.id);
+    } catch {
+      setIssue('noFile');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const imported = step === 'import' ? requestedExport(id) : null;
+  const loaded = Boolean(records);
+  React.useEffect(() => {
+    if (!loaded || !imported) return;
+    // Defer until the mount has survived Strict Mode's cleanup.
+    const timer = setTimeout(() => void pick(imported), 0);
+    return () => clearTimeout(timer);
+  }, [imported, loaded]);
+
+  React.useEffect(() => {
+    if (!source || (step !== 'edit' && step !== 'review')) return;
+    let live = true;
+    const check = async () => {
+      const info = await api.inspect(source.path).catch(() => null);
+      if (!live) return;
+      const valid = Boolean(info && sameFile(source, info));
+      setInvalid(!valid);
+      setReady(valid);
+    };
+    void check();
+    window.addEventListener('focus', check);
+    return () => { live = false; window.removeEventListener('focus', check); };
+  }, [source, step, sub]);
+
+  if (!records) return <div role="status" className="grid flex-1 place-items-center">{error ?
+    <button onClick={() => void store.reload()}>{s(error)} · {s('reload')}</button> : <Loader2 className="animate-spin" size={20} />}</div>;
+  const { drafts, accounts } = records;
+  const first = !drafts.length && !accounts.some(a => a.label);
+  if (!sub && profile && first && !error) return <>{children}</>;
+  const onOpen = (platform: Platform) => {
+    setIssue(null);
+    void api.open(sites[platform][0]).catch(() => setIssue('failedOpen'));
+  };
+  const editProject = async (d: Draft) => {
+    const from = d.source.projectId;
+    if (!from) return;
+    if (from !== projectId) {
+      const projects = await studio.projects(true).catch(() => []);
+      if (current.current !== sub) return;
+      if (!projects.some(p => p.id === from && !p.missing)) { setIssue('noProject'); return; }
+    }
+    closePlugins();
+    if (projectId !== from) openProject(from);
+  };
+  const back = (onClick: () => void, label = s('back')) => <button className={styles.button} onClick={onClick}><ArrowLeft size={14} />{label}</button>;
+  const choose = <button className={styles.primary} onClick={() => go('choose')}><Plus size={14} />{s('choose')}</button>;
+  let title = t('studio.overview');
+  let active: 'overview' | 'works' | 'analytics' | 'accounts' = 'overview';
+  let actions: React.ReactNode = null;
+  let body: React.ReactNode;
+  if (step === 'accounts') {
+    active = 'accounts';
+    title = s('accounts');
+    if (found) actions = back(() => go('edit', found.id), s('prepare'));
+    body = <Accounts accounts={accounts} onChange={rows => void store.accounts(rows)} onOpen={onOpen} />;
+  } else if (step === 'analytics') {
+    active = 'analytics';
+    title = s('analytics');
+    const rows = drafts.filter(d => d.targets.some(x => x.selected && (x.status === 'submitted' || x.status === 'live' || x.link)));
+    const draft = rows.find(d => d.id === id) ?? rows[0];
+    actions = back(() => go('works'), t('studio.works'));
+    body = draft ? <>
+      <select className={styles.version} value={draft.id} aria-label={s('videos')} onChange={e => go('analytics', e.target.value)}>
+        {rows.map(d => <option value={d.id} key={d.id}>{d.common.title || d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</option>)}
+      </select>
+      <Analytics key={draft.id} draft={draft} onOpen={onOpen} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
+        onObservations={(accountId, observations) => void store.save({ ...draft, targets: draft.targets.map(x => x.account.id === accountId ? { ...x, observations } : x) })} />
+    </> : <p>{s('noData')}</p>;
+  } else if ((step === 'edit' || step === 'review') && found) {
+    active = 'works';
+    const draft = withAccounts(found, accounts);
+    const review = step === 'review';
+    title = s(review ? 'review' : 'distribute');
+    actions = <>
+      {found.source.projectId && <button className={styles.button} onClick={() => editProject(found)}><Scissors size={14} />{s('timeline')}</button>}
+      {review ? back(() => go('edit', id), s('prepare')) : back(() => go('works'), t('studio.works'))}
+    </>;
+    body = <>
+      <SourceBar draft={draft} ready={ready} />
+      {invalid && <div className={styles.row} role="alert"><p className={styles.warning}>{s('noFile')}</p>{choose}</div>}
+      {review ? <Review draft={draft} ready={ready} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
+        focus={target} onInvalid={() => { setReady(false); setInvalid(true); }} onAnalytics={() => go('analytics', id)} /> :
+        <Composer draft={draft} initialTarget={target} onChange={store.edit} onReview={() => go('review', id)} onAccounts={() => go('accounts', id)} />}
+    </>;
+  } else if (step === 'choose' || step === 'import' || (!step && first)) {
+    title = s('choose');
+    if (step) actions = back(() => showPluginsLine('studio'));
+    else actions = <button className={styles.button} onClick={() => go('accounts')}>{s('accounts')}</button>;
+    body = busy ? <Loader2 size={18} className="animate-spin" /> :
+      <Picker projectId={projectId} busy={busy} onPick={path => void pick({ path, name: path.split(/[\\/]/).pop() || path })} onError={() => setIssue('noFile')} />;
+  } else {
+    if (step === 'works') { active = 'works'; title = t('studio.works'); }
+    actions = choose;
+    body = <Library drafts={drafts} works={step === 'works'} owner={owner} onDelete={d => void store.save(d, true)} />;
+  }
+  return <CreatorStudio section="overview" social={active} title={title} profile={profile}
+    actions={<div className={styles.row}>{actions}</div>}>
+    <div className={styles.page} key={sub} data-social-step={step || 'overview'}>
+      {error ? <div role="alert" className={styles.warning}>{s(error)} <button className={styles.button} onClick={() => void store.reload()}>{s('reload')}</button></div> :
+        (drafts.length > 0 || !first) && <small className={styles.saved} data-social-saved={!saving}>{s(saving ? 'saving' : 'saved')}</small>}
+      {issue && <p role="alert" className={styles.warning}>{s(issue)}</p>}
+      {body}
+    </div>
+  </CreatorStudio>;
+}

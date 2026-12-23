@@ -130,7 +130,7 @@ const menuEntries = (items: readonly CommunityMenuItem[], withNotes = true): Con
 /**
  * The title bar uses single-line actions. The creator studio's wider button also offers an explanation of each kind.
  */
-export function PublishMenu({ label, items, wide = false, page = false }: { label: string; items: readonly CommunityMenuItem[]; wide?: boolean; /** in a page (the first page's row, a store's bar): a filled pill as the films' Publish */ page?: boolean }) {
+export function PublishMenu({ label, items, wide = false, page = false, local = false }: { local?: boolean; label: string; items: readonly CommunityMenuItem[]; wide?: boolean; /** in a page (the first page's row, a store's bar): a filled pill as the films' Publish */ page?: boolean }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number; flipTo: number } | null>(null);
   const close = (escape?: KeyboardEvent) => {
@@ -142,11 +142,12 @@ export function PublishMenu({ label, items, wide = false, page = false }: { labe
   const only = items.length === 1 && first && 'onPick' in first && !first.submenu ? first : null;
   return (
     <div className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
-      <button ref={trigger} type="button" className={wide ? styles.publishWideButton : page ? styles.publishPage : 'side-page-primary'} data-community-publish {...(only ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': Boolean(at) })}
+      <button ref={trigger} type="button" aria-label={label} className={wide ? styles.publishWideButton : page ? styles.publishPage : 'side-page-primary'} data-community-publish {...(only ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': Boolean(at) })}
         onClick={(event) => {
           if (only) { only.onPick(); return; }
           /* publishing is the account's: no one signed in, signing in is asked first, the menu opening once they are */
-          if (!at && !requireAccount('publish', () => trigger.current?.click())) return;
+          // The studio's local option needs no account. askPublishKind still gates each community action.
+          if (!at && !local && !requireAccount('publish', () => trigger.current?.click())) return;
           const box = event.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6, flipTo: box.top - 6 });
         }}>

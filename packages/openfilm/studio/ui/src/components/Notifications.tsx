@@ -12,6 +12,9 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, CheckCheck, CircleAlert, CircleCheck, Download } from 'lucide-react';
+import { socialWords } from '@/i18n/social';
+import { extended, useOwner } from './library/social/store';
+import type { Draft } from './library/social/model';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
@@ -80,6 +83,24 @@ function Face({ actor }: { actor: CommunityNotification['actor'] }) {
   return <span className={styles.letter} style={{ background: `oklch(0.62 0.13 ${hue})` }}>{(actor.displayName || actor.name).slice(0, 1).toUpperCase()}</span>;
 }
 
+// Pending handoffs live only on this computer. Check when the panel opens, without adding an unread badge.
+function usePendingPosts(open: boolean) {
+  const owner = useOwner();
+  const [pending, setPending] = React.useState<{ owner: string; rows: Draft[] }>();
+  React.useEffect(() => {
+    if (!open || !studioHost?.social || !extended(owner)) return;
+    let active = true;
+    void studioHost.social.load(owner).then(records => {
+      if (!active) return;
+      const rows = Object.entries(records).filter(([key]) => key !== 'accounts')
+        .map(([, data]) => JSON.parse(data) as Draft).filter(d => d.targets.some(x => x.status === 'checking'));
+      setPending({ owner, rows });
+    }).catch(() => {});
+    return () => { active = false; setPending(undefined); };
+  }, [open, owner]);
+  return pending?.owner === owner ? pending.rows : [];
+}
+
 export function NotificationsButton() {
   const t = useT();
   const language = useLanguage();
@@ -87,6 +108,8 @@ export function NotificationsButton() {
   const service = useCommunityService();
   const { all, unread } = noticesOf(told);
   const [open, setOpen] = React.useState(false);
+  const pending = usePendingPosts(open);
+  const s = socialWords(language);
   const [tab, setTab] = React.useState<Tab>('all');
   const [place, setPlace] = React.useState<{ left: number; bottom: number; height: number } | null>(null);
   const button = React.useRef<HTMLButtonElement>(null);
@@ -193,6 +216,16 @@ export function NotificationsButton() {
       </li>
     );
   };
+  const posts = tab === 'updates' ? [] : pending.flatMap(d => d.targets.filter(x => x.status === 'checking').map(x =>
+    <li key={d.id + x.account.id}>
+      <button type="button" className={styles.news} data-notification="social" onClick={() => {
+        setOpen(false);
+        openPlugins({ line: 'studio', sub: ['social', 'review', d.id, x.account.id].join(':') });
+      }}>
+        <span className={styles.newsHead}><b>{[s(x.account.platform), x.account.label, s('checking')].filter(Boolean).join(' · ')}</b></span>
+        <span className={styles.newsText}>{x.overrides.title || d.source.name}</span>
+      </button>
+    </li>));
   const empty = tab === 'updates' ? t('notifications.none') : service === 'unavailable' && tab === 'activity' ? t('notifications.noCommunity')
     : !told.signedIn && tab === 'activity' ? t('notifications.signIn') : t('notifications.none');
   const label = unread ? t('notifications.titleUnread').replace('{n}', String(unread)) : t('notifications.title');
@@ -224,10 +257,10 @@ export function NotificationsButton() {
             ))}
           </div>
           <div ref={list} id={`${ids}-list`} role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`} className={styles.list}>
-            {told.list === null && tab !== 'updates' && told.signedIn ? (
+            {!posts.length && told.list === null && tab !== 'updates' && told.signedIn ? (
               /* read for the first time on this computer: the rows' shape while they come */
               <div className={styles.ghosts} aria-busy="true">{[0, 1, 2, 3].map((n) => <div key={n} className={styles.ghost}><i /><span><b /><b /></span></div>)}</div>
-            ) : shown.length ? <ol>{shown.map((row) => item(row))}</ol> : (
+            ) : posts.length || shown.length ? <ol>{posts}{shown.map((row) => item(row))}</ol> : (
               <div className={styles.empty}>
                 <Bell size={28} strokeWidth={1.6} aria-hidden />
                 <p>{empty}</p>

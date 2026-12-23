@@ -1,0 +1,315 @@
+import * as React from 'react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, FileSpreadsheet, History, Plus, Scissors } from 'lucide-react';
+import { useLanguage } from '@/i18n';
+import { analyticsWords } from '@/i18n/social-analytics';
+import { copyFor, platformLabel, type Draft, type Platform, type Target } from './model';
+import { checkReadings, latestReadings, metricsFor, readMetrics, reportTime, type Metric, type Observation, type Scope } from './metrics';
+import { guessColumn, identityColumn, maxFileBytes, previewReport, readReport, type Column, type Report } from './report';
+import styles from './Analytics.module.css';
+
+interface Props {
+  draft: Draft;
+  onObservations: (accountId: string, observations: Observation[]) => void;
+  onOpen: (platform: Platform) => void;
+  onTimeline?: () => void;
+}
+
+const displayTime = (at: string) => at.replace('T', ' ');
+
+export function Analytics({ draft, onObservations, onOpen, onTimeline }: Props) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const targets = draft.targets.filter(t => t.selected && (t.status === 'submitted' || t.status === 'live' || t.link.trim()));
+  return (
+    <div className={styles.stack} data-social-analytics="">
+      <div className={styles.head}>
+        <p>{w.note}</p>
+        {onTimeline && <button type="button" onClick={onTimeline}><Scissors size={14} aria-hidden />{w.timeline}</button>}
+      </div>
+      {!targets.length && <p className={styles.empty}>{w.none}</p>}
+      {targets.map(target => {
+        const { platform, id, label } = target.account;
+        const name = [platformLabel(platform, lang), label].filter(Boolean).join(' · ');
+        const title = copyFor(draft, target).title || draft.source.name;
+        return (
+          <section className={styles.card} key={draft.id + ':' + id} aria-label={name} data-social-readings={id}>
+            <header className={styles.head}>
+              <div><h3>{name}</h3><p>{title}</p></div>
+              <button type="button" onClick={() => onOpen(platform)}>{w.open}<ArrowUpRight size={14} aria-hidden /></button>
+            </header>
+            {platform === 'xiaohongshu' ? <p>{w.restricted}</p> :
+              <Readings key={target.link} target={target} onChange={rows => onObservations(id, rows)} />}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+interface RecordProps {
+  target: Target;
+  onChange: (rows: Observation[]) => void;
+}
+
+function Readings({ target, onChange }: RecordProps) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const { observations, account } = target;
+  const [mode, setMode] = React.useState<'manual' | 'csv'>();
+  const point = latestReadings(observations);
+  const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 4 });
+  const metrics = metricsFor(account.platform);
+  const apply = (rows: Observation[]) => {
+    onChange([...observations, ...rows]);
+    setMode(undefined);
+  };
+  return (
+    <>
+      {point ? (
+        <div>
+          <p className={styles.scope}>
+            {w.asOf} {displayTime(point.latest.asOf)} (UTC+8) · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
+            {point.previous && <span>{w.compare} {displayTime(point.previous)}</span>}
+          </p>
+          <dl className={styles.numbers}>
+            {metrics.map(key => {
+              const value = point.values[key];
+              const before = point.before?.[key];
+              if (value === undefined && before === undefined) return null;
+              const delta = before !== undefined && value !== undefined ? value - before : undefined;
+              return (
+                <div key={key}>
+                  <dt>{w[key]}</dt>
+                  <dd>{value === undefined ? '—' : format.format(value)}</dd>
+                  {delta !== undefined && <dd className={styles.delta} data-positive={delta > 0}>
+                    {delta > 0 ? '+' : ''}{format.format(delta)}{key === 'completion' ? ' ' + w.points : ''}
+                  </dd>}
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      ) : <p>{w.empty}</p>}
+      {mode ? (
+        <Editor target={target} mode={mode} onChange={apply} onCancel={() => setMode(undefined)} />
+      ) : (
+        <div className={styles.actions}>
+          <button type="button" className={styles.primary} onClick={() => setMode('manual')} data-social-add-reading="">
+            <Plus size={14} aria-hidden />{w.add}
+          </button>
+          <button type="button" onClick={() => setMode('csv')} data-social-import-report="">
+            <FileSpreadsheet size={14} aria-hidden />{w.upload}
+          </button>
+        </div>
+      )}
+      {!!observations.length && <HistoryList target={target} onChange={onChange} />}
+    </>
+  );
+}
+
+function HistoryList({ target, onChange }: RecordProps) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const [open, setOpen] = React.useState(false);
+  const [remove, setRemove] = React.useState<{ row: Observation; batch?: string }>();
+  const [page, setPage] = React.useState(0);
+  const rows = target.observations;
+  const metrics = metricsFor(target.account.platform);
+  const start = Math.min(page, Math.floor((rows.length - 1) / 8)) * 8;
+  const visible = open ? [...rows].sort((a, b) => b.asOf.localeCompare(a.asOf) || b.recordedAt - a.recordedAt).slice(start, start + 8) : [];
+  return (
+    <details className={styles.history} onToggle={e => { setOpen(e.currentTarget.open); setRemove(undefined); }}>
+      <summary><History size={14} aria-hidden />{w.history} · {rows.length}</summary>
+      {visible.map((row, index) => (
+        <div className={styles.entry} key={start + index}>
+          <p>{displayTime(row.asOf)} (UTC+8) · {w[row.period]} · {w[row.traffic]}</p>
+          <div className={styles.values}>
+            {metrics.map(key => row.values[key] !== undefined &&
+              <span key={key}>{w[key]} <b>{row.values[key]!.toLocaleString(lang, { maximumFractionDigits: 8 })}</b></span>)}
+          </div>
+          <div className={styles.head}>
+            <p>{w[row.source]} · {w.recorded} {displayTime(reportTime(row.recordedAt))} (UTC+8)</p>
+            {remove?.row === row ? (
+              <div className={styles.actions}>
+                <span>{w.confirmDelete}</span>
+                <button type="button" onClick={() => setRemove(undefined)}>{w.cancel}</button>
+                <button type="button" className={styles.warn} onClick={() => {
+                  onChange(rows.filter(item => remove.batch ? item.batch !== remove.batch : item !== row));
+                  setRemove(undefined);
+                }}>{remove.batch ? w.undo + ' (' + rows.filter(item => item.batch === remove.batch).length + ')' : w.remove}</button>
+              </div>
+            ) : (
+              <div className={styles.actions}>
+                <button type="button" onClick={() => setRemove({ row })}>{w.remove}</button>
+                {row.batch && <button type="button" onClick={() => setRemove({ row, batch: row.batch })}>{w.undo}</button>}
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+      {open && <Pages start={start} total={rows.length} onPage={n => { setPage(n); setRemove(undefined); }} />}
+    </details>
+  );
+}
+
+function Pages({ start, total, onPage }: { start: number; total: number; onPage: (n: number) => void }) {
+  const w = analyticsWords[useLanguage()];
+  if (total <= 8) return null;
+  return (
+    <div className={styles.actions}>
+      <button type="button" disabled={!start} aria-label={w.previous} onClick={() => onPage(start / 8 - 1)}><ChevronLeft size={14} /></button>
+      {start + 1}–{Math.min(start + 8, total)} / {total}
+      <button type="button" disabled={start + 8 >= total} aria-label={w.next} onClick={() => onPage(start / 8 + 1)}><ChevronRight size={14} /></button>
+    </div>
+  );
+}
+
+interface EditorProps extends RecordProps {
+  mode: 'manual' | 'csv';
+  onCancel: () => void;
+}
+
+function Editor({ target, mode, onChange, onCancel }: EditorProps) {
+  const w = analyticsWords[useLanguage()];
+  const [scope, setScope] = React.useState<Scope>({ period: 'lifetime', traffic: 'unknown' });
+  const [asOf, setAsOf] = React.useState(() => reportTime(Date.now()));
+  const [fields, setFields] = React.useState<Partial<Record<Metric, string>>>({});
+  const [error, setError] = React.useState<keyof typeof w>();
+  const daily = scope.period === 'daily';
+  const metrics = metricsFor(target.account.platform);
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    const now = Date.now();
+    const reading = readMetrics({ asOf: daily ? asOf.slice(0, 10) : asOf, ...fields }, metrics, scope.period, now);
+    const [result] = checkReadings([reading], target.observations, scope);
+    if (result.status !== 'ready') setError(result.status);
+    else onChange([{ ...result.record, ...scope, source: 'manual', recordedAt: now }]);
+  };
+  return (
+    <div className={styles.editor} onChange={() => setError(undefined)}>
+      <div className={styles.head}>
+        <h4>{mode === 'csv' ? w.upload : w.add} · UTC+8</h4>
+        <button type="button" onClick={onCancel}>{w.cancel}</button>
+      </div>
+      <div className={styles.fields}>
+        <label>{w.period}
+          <select value={scope.period} onChange={e => setScope({ ...scope, period: e.target.value as Scope['period'] })}>
+            <option value="lifetime">{w.lifetime}</option><option value="daily">{w.daily}</option>
+          </select>
+        </label>
+        <label>{w.traffic}
+          <select value={scope.traffic} onChange={e => setScope({ ...scope, traffic: e.target.value as Scope['traffic'] })}>
+            {(['unknown', 'organic', 'all'] as const).map(traffic => <option key={traffic} value={traffic}>{w[traffic]}</option>)}
+          </select>
+        </label>
+      </div>
+      {mode === 'csv' ? <ImportReport target={target} scope={scope} onChange={onChange} /> : (
+        <form onSubmit={save} className={styles.stack}>
+          <label>{w.asOf}
+            <input type={daily ? 'date' : 'datetime-local'} required value={daily ? asOf.slice(0, 10) : asOf}
+              onChange={e => setAsOf(e.target.value && daily ? e.target.value + 'T' + (asOf.slice(11) || '00:00') : e.target.value)} />
+          </label>
+          <p>{w.fields}</p>
+          <div className={styles.fields}>
+            {metrics.map(key => <label key={key}>{w[key]}
+              <input inputMode={key === 'completion' || key === 'watch' ? 'decimal' : 'numeric'} value={fields[key] ?? ''}
+                data-social-metric={key} onChange={e => setFields({ ...fields, [key]: e.target.value })} />
+            </label>)}
+          </div>
+          {error && <p role="alert" className={styles.warn}>{w[error]}</p>}
+          <div className={styles.actions}><button type="submit" className={styles.primary}>{w.save}</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function ImportReport({ target, scope, onChange }: RecordProps & { scope: Scope }) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const { platform } = target.account;
+  const file = React.useRef<HTMLInputElement>(null);
+  const [report, setReport] = React.useState<Report | null>();
+  const [mapping, setMapping] = React.useState<Column[]>([]);
+  const [page, setPage] = React.useState(0);
+  const start = page * 8;
+  const columns: Column[] = ['', 'asOf', ...metricsFor(platform), 'link', 'postId', 'account', 'title'];
+  const pick = async (selected: File | undefined) => {
+    setReport(undefined);
+    if (!selected) return;
+    let parsed: Report | null = null;
+    try {
+      if (selected.size <= maxFileBytes) parsed = readReport(await selected.text());
+    } catch { /* Show the file error in the form. */ }
+    if (file.current?.files?.[0] !== selected) return;
+    setPage(0);
+    setMapping(parsed?.headers.map(header => guessColumn(header, platform)) || []);
+    setReport(parsed);
+  };
+  const preview = React.useMemo(() => report && previewReport(report, mapping, { platform, link: target.link },
+    scope, target.observations, Date.now()), [report, mapping, platform, target.link, scope, target.observations]);
+  const ready = preview?.rows.flatMap(row => row.status === 'ready' ? [row.record] : []) ?? [];
+  const duplicates = preview?.rows.filter(row => row.status === 'duplicate').length ?? 0;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready.length) return;
+    const batch = crypto.randomUUID(), recordedAt = Date.now();
+    onChange(ready.map(row => ({ ...row, ...scope, source: 'csv', batch, recordedAt })));
+  };
+  return (
+    <div className={styles.stack}>
+      <p>{w.format}</p>
+      <label>{w.file}
+        <input type="file" accept=".csv,.tsv,text/csv" ref={file} onChange={e => void pick(e.target.files?.[0])} />
+      </label>
+      {report === null && <p role="alert" className={styles.warn}>{w.invalidFile}</p>}
+      {report && preview && (
+        <>
+          <div className={styles.head}>
+            <h4>{w.preview} · {w.mapping}</h4>
+            <Pages total={report.rows.length} start={start} onPage={setPage} />
+          </div>
+          <div className={styles.scroll}>
+            <table>
+              <thead><tr>
+                <th>{w.row}</th><th>{w.preview}</th>
+                {report.headers.map((header, index) => (
+                  <th key={index}>
+                    <label>{header || '#' + (index + 1)}
+                      <select value={mapping[index]} disabled={identityColumn(guessColumn(header, platform))}
+                        onChange={e => setMapping(mapping.map((value, i) => i === index ? e.target.value as Column : value))}>
+                        {columns.map(key => <option key={key} value={key}>{key ? w[key] : w.ignore}</option>)}
+                      </select>
+                    </label>
+                  </th>
+                ))}
+              </tr></thead>
+              <tbody>
+                {report.rows.slice(start, start + 8).map((row, i) => {
+                  const status = preview.rows[start + i]?.status;
+                  return (
+                    <tr key={i}>
+                      <td>{start + i + 1}</td><td data-status={status}>{status ? w[status] : '—'}</td>
+                      {row.map((cell, index) => <td key={index}>{cell}</td>)}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {preview.error ? <p role="alert" className={styles.warn}>{w[preview.error]}</p> :
+            <p role="status">{w.ready} {ready.length} · {w.duplicate} {duplicates} · {w.ignored} {report.rows.length - ready.length - duplicates}</p>}
+          {!!ready.length &&
+            <form className={styles.stack} onSubmit={submit} key={JSON.stringify([scope, mapping, ready.length])}>
+              <label className={styles.confirm}><input type="checkbox" required />
+                {w.confirm} · {platformLabel(platform, lang)} {target.account.label}
+              </label>
+              <div className={styles.actions}>
+                <button type="submit" className={styles.primary}>{w.upload} ({ready.length})</button>
+              </div>
+            </form>}
+        </>
+      )}
+    </div>
+  );
+}
