@@ -256,3 +256,25 @@ test('empty or unreadable library folders keep 存入资源库 visible with a re
     routePlaces: (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'unreadable' }) }),
   });
 });
+
+test('a late failed library lookup does not hide folders from a newer refresh', { timeout: 60_000 }, async () => {
+  await openBoard(async ({ page }) => {
+    const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.getByTestId('rf__node-pic').click({ button: 'right' });
+    const save = page.locator('#ctxmenu-save');
+    await save.waitFor();
+    const first = new Promise(resolve => {
+      void page.route('**/api/saved/places*', route => resolve(route), { times: 1 }).then(focus);
+    });
+    const old = await first;
+    await page.route('**/api/saved/places*', route => route.fulfill({ json: {
+      places: [{ path: 'saved/A' }, { path: 'saved/B' }], shelf: ['saved/A', 'saved/B'],
+    } }));
+    await focus();
+    await page.locator('#ctxmenu-save[aria-haspopup="menu"]').waitFor();
+    await old.fulfill({ status: 500, json: { error: 'late' } });
+    await old.request().response().then(response => response?.finished());
+    await save.click();
+    await page.locator('#ctxmenu-sub-B').waitFor();
+  });
+});

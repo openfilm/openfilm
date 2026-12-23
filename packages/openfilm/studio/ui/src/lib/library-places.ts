@@ -22,11 +22,11 @@ let failed = false;
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of listeners) fn(); };
 
-async function read(name: string, revision: number) {
+async function read(name: string, request: { revision: number }) {
   const response = await fetch(`/api/saved/places?name=${encodeURIComponent(name)}`, { cache: 'no-store' });
   if (!response.ok) throw new Error('places');
   const body = await response.json() as { places: LibraryPlace[]; shelf: string[]; hidden?: string[] };
-  if (asked?.revision === revision) { failed = false; state = { ...body, hidden: body.hidden ?? [] }; tell(); }
+  if (asked === request) { failed = false; state = { ...body, hidden: body.hidden ?? [] }; tell(); }
 }
 
 export const nameOf = (path: string) => path.split('/').at(-1) ?? path;
@@ -50,8 +50,14 @@ export function useLibraryPlaces() {
   React.useEffect(() => { listeners.add(rerender); return () => { listeners.delete(rerender); }; }, []);
   React.useEffect(() => {
     if (asked?.revision === revision) return;
-    asked = { revision };
-    void read(t('saved.firstFolder'), revision).catch(() => { asked = null; failed = true; tell(); });
+    const request = { revision };
+    asked = request;
+    void read(t('saved.firstFolder'), request).catch(() => {
+      if (asked !== request) return;
+      asked = null;
+      failed = true;
+      tell();
+    });
   }, [revision, t]);
   React.useEffect(() => {
     const back = () => refreshSaved();

@@ -14,13 +14,13 @@ import { join } from 'node:path';
 import { OPENFILM_BIN } from 'openfilm/plugin-server';
 import { after, before, test } from 'node:test';
 
-const REAL_HOME = process.env.HOME;
+// Locate the installed browser before redirecting HOME to the isolated project.
+import { chromium } from 'playwright-core';
 const scratch = await realpath(await mkdtemp(join(tmpdir(), 'of-save-lib-agent-')));
-const ENV_KEYS = ['HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED', 'OPENFILM_EXPORTS', 'OPENFILM_TRASH_DIR', 'OPENFILM_AGENT', 'OPENFILM_SESSION', 'OPENFILM_AGENT_NAME'];
+const ENV_KEYS = ['HOME', 'OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED', 'OPENFILM_EXPORTS', 'OPENFILM_TRASH_DIR', 'OPENFILM_AGENT', 'OPENFILM_SESSION', 'OPENFILM_AGENT_NAME'];
 const savedEnv = new Map(ENV_KEYS.map((k) => [k, process.env[k]]));
 
 process.env.HOME = join(scratch, 'os-home');
-process.env.PLAYWRIGHT_BROWSERS_PATH = join(REAL_HOME, 'Library/Caches/ms-playwright');
 process.env.OPENFILM_HOME = join(scratch, 'ohome');
 process.env.OPENFILM_SHARED_HOME = process.env.OPENFILM_HOME;
 process.env.OPENFILM_LIBRARY = join(scratch, 'projects');
@@ -36,7 +36,6 @@ delete process.env.OPENFILM_AGENT_NAME;
 const { startStudio } = await import('openfilm/server');
 const { openProject, agentKeyOf } = await import('openfilm/kernel/server/projects');
 const { showWorkbench } = await import('openfilm/testing/show-workbench');
-const { chromium } = await import('playwright-core');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const PNG_ALT = Buffer.concat([PNG, Buffer.from('same-name-different-bytes')]);
@@ -190,10 +189,29 @@ test('bad inputs save nothing: nonexistent into never creates a folder, bad file
   const fileAsInto = await cli(['--files', 'assets/pic.png', '--into', 'saved/我的文件/v1.png']);
   assert.equal(fileAsInto.status, 1, fileAsInto.stderr + fileAsInto.stdout);
 
+  const bundle = join(savedRoot, 'clip');
+  await mkdir(join(bundle, 'files'), { recursive: true });
+  await writeFile(join(bundle, 'saved.json'), '{}');
+  const nested = await cli(['--files', 'assets/pic.png', '--into', 'saved/clip/files']);
+  assert.equal(nested.status, 1);
+  assert.deepEqual(await readdir(join(bundle, 'files')), []);
+
   const partial = await cli(['--files', 'assets/pic.png', '--files', 'assets/does-not-exist.png', '--into', 'saved/道具']);
   assert.equal(partial.status, 1, partial.stderr + partial.stdout);
   assert.match(partial.stdout, /no file in the project/);
   assert.deepEqual(await libraryFiles('道具'), beforeDir, 'valid sibling file was not partially saved');
+
+  await writeFile(join(root, 'assets', 'empty.mp4'), '');
+  const files = ['assets/from-part-shared.png', 'assets/empty.mp4'];
+  const empty = await cli(['--files', JSON.stringify(files), '--into', 'saved/道具']);
+  assert.equal(empty.status, 1);
+  assert.match(empty.stdout, /empty/);
+  assert.deepEqual(await libraryFiles('道具'), beforeDir);
+  const result = await agentApi('POST', `/api/projects/${project.id}/saved`, {
+    files: files.map(path => ({ path })), into: 'saved/道具',
+  });
+  assert.equal(result.status, 400);
+  assert.deepEqual(await libraryFiles('道具'), beforeDir, 'Studio validates the entire batch before copying');
 
   for (const id of ['note', 'pending', 'ghost']) {
     const r = await cli(['--nodes', id, '--into', 'saved/道具']);
@@ -210,12 +228,13 @@ test('result matches right-click Save to Library on a real board in Chromium', {
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
-    await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+    const part = await openProject(partDir);
+    await page.goto(`${studio.origin}/projects/${part.id}?key=${studio.key}`);
     await page.locator('[data-work-mode="cut"]').waitFor();
     await showWorkbench(page, 'canvas');
     await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
 
-    await page.getByTestId('rf__node-pic').click({ button: 'right' });
+    await page.getByRole('application').getByTestId('rf__node-pic').click({ button: 'right' });
     const save = page.locator('#ctxmenu-save');
     await save.waitFor();
     await page.waitForFunction(() => {
@@ -227,7 +246,9 @@ test('result matches right-click Save to Library on a real board in Chromium', {
     await target.waitFor();
     const resp = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/saved'));
     await target.click();
-    const uiJson = await (await resp).json();
+    const response = await resp;
+    assert.equal(response.request().postDataJSON().files[0].path, '../../assets/pic.png');
+    const uiJson = await response.json();
     assert.deepEqual(uiJson, { paths: ['saved/我的文件/pic.png'] });
 
     /* agent saves the exact same node into the same folder: same library path, independent copy, same bytes */
@@ -236,7 +257,18 @@ test('result matches right-click Save to Library on a real board in Chromium', {
     assert.match(agent.stdout, /saved\/我的文件\/pic\.png/);
     assert.deepEqual(await readFile(join(savedRoot, '我的文件', 'pic.png')), PNG);
     assert.deepEqual(await libraryFiles('我的文件'), ['pic.png', 'v1.png']);
+
+    // Pick another version and ask the CLI straight away, before the normal save timer.
+    const multi = page.getByRole('application').getByTestId('rf__node-multi');
+    await multi.hover();
+    await multi.locator('button[aria-expanded]').filter({ hasText: '2' }).first().click();
+    await multi.locator('button[title]').filter({ hasText: /^2$/ }).click();
+    const current = await cli(['--nodes', 'multi', '--into', 'saved/我的文件'], partDir);
+    assert.equal(current.status, 0, current.stdout + current.stderr);
+    assert.match(current.stdout, /v2\.png/);
+    assert.deepEqual(await readFile(join(savedRoot, '我的文件', 'v2.png')), PNG_ALT);
   } finally {
+    for (const page of context.pages()) await page.goto('about:blank');
     await context.close();
   }
 });

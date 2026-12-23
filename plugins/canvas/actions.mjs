@@ -20,14 +20,15 @@ import { checkSaveLibraryInput, saveLibraryProjectPaths } from './save-library.m
  * The board, or steps taken on it, all or none (boards.mjs applyCanvasOps): Studio shows them on the board at once.
  * @param {unknown[] | undefined} ops @param {Context} context @param {string} [named] the board, by its id or name
  * @param {string} [base] the rev the steps were made on (boards.mjs agentCanvasRoute)
+ * @param {boolean} [flush] wait for the visible version before copying a node
  * @returns {Promise<Answer>}
  */
-async function board(ops, { project, say }, named, base) {
+async function board(ops, { project, say }, named, base, flush = false) {
   if (!project) return { ok: false, usage: true, lines: ['the canvas is a project\'s: run it in a film\'s folder; `openfilm open` makes one'] };
   const by = agentWho();
   const run = await ensureStudio(say);
   /* named in the address too: its server code answers it for that project (server.mjs) */
-  const answer = await post(run, `/api/plugins/canvas/agent?project=${encodeURIComponent(project)}`, { folder: project, ...(ops === undefined ? {} : { ops, ...(base !== undefined ? { base } : {}) }), ...(by ? { by } : {}), ...(named ? { board: named } : {}) });
+  const answer = await post(run, `/api/plugins/canvas/agent?project=${encodeURIComponent(project)}`, { folder: project, ...(flush ? { flush } : {}), ...(ops === undefined ? {} : { ops, ...(base !== undefined ? { base } : {}) }), ...(by ? { by } : {}), ...(named ? { board: named } : {}) });
   if (answer?.stale) {
     return {
       ok: false,
@@ -100,7 +101,7 @@ export async function saveLibrary(input, context) {
     const home = homeOf(project);
     let canvas;
     if (plan.nodes) {
-      const read = await board(undefined, context, plan.board);
+      const read = await board(undefined, context, plan.board, undefined, true);
       if (!read.ok) return read;
       canvas = /** @type {{ nodes?: any[] }} */ (read.data);
     }
@@ -112,6 +113,7 @@ export async function saveLibrary(input, context) {
     for (const rel of files) {
       const st = await stat(join(home.root, ...rel.split('/'))).catch(() => null);
       if (!st?.isFile()) missing.push(rel);
+      else if (!st.size) return { ok: false, lines: [`save-library: the file is empty: ${rel} (nothing was saved)`] };
     }
     if (missing.length) return { ok: false, lines: [`save-library: no file in the project at ${missing.join(', ')} (nothing was saved)`] };
 
@@ -119,11 +121,11 @@ export async function saveLibrary(input, context) {
       const loc = await getJson(run, '/api/locations');
       const savedRoot = loc?.saved?.path;
       if (typeof savedRoot !== 'string') return { ok: false, lines: ['save-library: Studio did not say where the library folder is (nothing was saved)'] };
-      const relInto = plan.into.split('/').slice(1).join('/');
-      const dir = relInto ? join(savedRoot, ...relInto.split('/')) : savedRoot;
+      const parts = plan.into.split('/').slice(1);
+      const dir = join(savedRoot, ...parts);
       const st = await stat(dir).catch(() => null);
       /* A bundle folder (it has saved.json) holds one saved clip or page, not loose files of its own. */
-      if (!st?.isDirectory() || existsSync(join(dir, 'saved.json'))) {
+      if (!st?.isDirectory() || parts.some((_, i) => existsSync(join(savedRoot, ...parts.slice(0, i + 1), 'saved.json')))) {
         return { ok: false, lines: [`save-library: ${plan.into} is not an existing folder in the library (nothing was saved). Pick an existing folder, create one in Library first, or omit --into for the default place.`] };
       }
     }
