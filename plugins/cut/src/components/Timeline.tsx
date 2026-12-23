@@ -68,7 +68,7 @@ import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
   computerFileDragItem, hideDragPicture, isComputerFileDrag, keyAction, nameOf,
-  peekResourceDrag, readResourceDragData, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId,
+  peekResourceDrag, peekResourceDragItems, readResourceDragData, readResourceDragItems, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId,
   type ResourceDragItem,
 } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -722,6 +722,8 @@ export interface TimelineProps {
    * assetDropSpot) — the preview drew exactly it — with its edit mode onto a track (room made by planRoom). Null = done.
    */
   onDropAsset?: (file: ResourceDragItem, target: AssetDropTarget, atMs: number) => Promise<string | null>;
+  /** Several project files dragged together from the media pane: placed as one run from the landing, like files from the computer. */
+  onDropAssets?: (files: ResourceDragItem[], hit: AssetLaneHit | null, atMs: number, edit?: EditMode, target?: AssetDropTarget) => Promise<string | null>;
   /**
    * What goes on a clip or a cut rather than on a track (a drag's `apply`, lib/library): a look dropped on a clip (its
    * block id), a fade on the cut nearest where it was let go. Null = done.
@@ -1098,6 +1100,7 @@ export const Timeline = React.memo(function Timeline({
   onExportBlock,
   onExportMedia,
   onDropAsset,
+  onDropAssets,
   onApplyDrop,
   onDropFiles,
   hasClipboard,
@@ -2889,7 +2892,7 @@ export const Timeline = React.memo(function Timeline({
       e.dataTransfer.dropEffect = at ? 'copy' : 'none';
       return;
     }
-    const single = !external || [...e.dataTransfer.items].filter((item) => item.kind === 'file').length === 1;
+    const single = external ? [...e.dataTransfer.items].filter((item) => item.kind === 'file').length === 1 : peekResourceDragItems().length <= 1;
     const canReplaceHere = single && Boolean(external ? onDropFiles : onReplaceDrop);
     const at = file ? assetLanding(file, e.clientX, e.clientY, e.altKey, canReplaceHere) : null;
     const next = at && 'hint' in at ? at.hint : null;
@@ -2937,8 +2940,10 @@ export const Timeline = React.memo(function Timeline({
         .then((err) => { if (err) setDropError(err); });
       return;
     }
+    const items = external ? [] : readResourceDragItems(e.dataTransfer);
+    const multi = items.length > 1 && Boolean(onDropAssets);
     const pointerMs = dropMsAtClientX(e.clientX);
-    const canReplaceHere = external ? files.length === 1 && Boolean(onDropFiles) : Boolean(onReplaceDrop);
+    const canReplaceHere = external ? files.length === 1 && Boolean(onDropFiles) : !multi && Boolean(onReplaceDrop);
     const at = file ? assetLanding(file, e.clientX, e.clientY, e.altKey, canReplaceHere) : null;
     if (at && ('replace' in at ? at.refused : at.hint.error)) return;
     if (external && onDropFiles && files.length) {
@@ -2951,12 +2956,16 @@ export const Timeline = React.memo(function Timeline({
         const mode = onEditOps ? dropModeAt(hit, e.altKey, file) : undefined;
         saveAssetDrop(onDropFiles(files, hit, dropAt(pointerMs).ms, mode));
       }
-    } else if (file && at && 'replace' in at && onReplaceDrop) {
+    } else if (file && at && 'replace' in at && onReplaceDrop && !multi) {
       setReplaceRequest({ kind: 'asset', source: file, target: at.replace, atMs: pointerMs });
+    } else if (multi && at && 'hint' in at && onDropAssets) {
+      const hit = laneHitAtY(e.clientY);
+      if (at.hint.anchored) saveAssetDrop(onDropAssets(items, hit, at.hint.startMs, at.target.edit, at.target));
+      else saveAssetDrop(onDropAssets(items, hit, dropAt(pointerMs).ms, onEditOps ? dropModeAt(hit, e.altKey, file) : undefined));
     } else if (file && at && 'hint' in at && onDropAsset) {
       saveAssetDrop(onDropAsset(file, at.target, at.hint.startMs));
     }
-  }, [acceptAssetDrag, assetLanding, clearAssetHover, dropAt, dropModeAt, dropMsAtClientX, laneHitAtY, onDropAsset, onDropFiles, onEditOps, onReplaceDrop, onApplyDrop, applyTarget, saveAssetDrop, t]);
+  }, [acceptAssetDrag, assetLanding, clearAssetHover, dropAt, dropModeAt, dropMsAtClientX, laneHitAtY, onDropAsset, onDropAssets, onDropFiles, onEditOps, onReplaceDrop, onApplyDrop, applyTarget, saveAssetDrop, t]);
 
   const confirmReplace = React.useCallback(() => {
     if (!replaceRequest) return;

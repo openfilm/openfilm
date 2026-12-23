@@ -65,7 +65,7 @@ import { useT } from '@/i18n';
 import { saveToEntry, type OwnFolder } from '@/lib/library-places';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { FileViewControl } from './FileViewControl';
-import { clearResourceDrag, dragLocalMedia, dragPicture, isDragSource, setResourceDragData } from '@/lib/resource-drag';
+import { clearResourceDrag, dragLocalMedia, dragPicture, isDragSource, setResourceDragData, type ResourceDragItem } from '@/lib/resource-drag';
 import { carryLocalMedia } from '@/lib/local-media';
 import { STUDIO_REF_TYPE, type StudioRef } from '@/lib/host';
 import { referenceOf } from '@/lib/own-references';
@@ -1520,6 +1520,7 @@ export function MediaPool({
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
                 fromProject={browser?.fromProject}
                 moving={() => dragKeys(item.file.path)}
+                dragFiles={() => inSaved || browser?.fromProject ? [] : dragKeys(item.file.path).flatMap(key => { const entry = itemByKey.get(key); return entry?.type === 'file' ? [entry.file] : []; })}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
                 typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
@@ -1732,6 +1733,8 @@ function FileTile(p: {
   carryReferences: (data: DataTransfer, keys: readonly string[]) => void;
   /** What a drag of it moves into a folder: it, or every one picked with it. */
   moving: () => readonly string[];
+  /** Plain project files a multi-drag carries to the timeline (empty when not one multi-drop handles). */
+  dragFiles: () => ResourceDragItem[];
   onOpen?: (() => void) | undefined;
   onPress: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; onRename: (name: string) => void; onCancelRename: () => void;
   /** A link to media kept elsewhere: what to say of it (where it is kept, or that it cannot be reached). */
@@ -1778,7 +1781,7 @@ function FileTile(p: {
       /* a drag picks nothing: picking opens the inspector, and the pane laid out again under the pointer (or hidden for
          room) would lose the drag */
       onDragStart={(e) => {
-        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file);
+        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file, p.dragFiles());
         dragPicture(e);
         const keys = p.moving();
         p.carryReferences(e.dataTransfer, keys);
