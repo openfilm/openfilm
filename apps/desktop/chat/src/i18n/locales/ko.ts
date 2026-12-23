@@ -301,6 +301,7 @@ export const ko: Words = {
     jumpToLatest: '최신 메시지로 이동',
     loadingMessages: '대화를 불러오는 중…',
     messagesLoadFailed: '대화를 불러오지 못했습니다',
+    turnRenderFailed: '이 메시지를 표시할 수 없습니다',
     historyReadFailed: '이 프로젝트의 대화 기록을 읽지 못했습니다. 기록은 변경되지 않았습니다.',
     retry: '다시 시도',
     sendFollowUp: '수정 요청 보내기',

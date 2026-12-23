@@ -327,7 +327,9 @@ export const CAPTION_BASE_CSS = `
 [data-film-captions] .cue-auto > .cue { position: relative; width: 100%; }
 [data-film-captions] .cue-region { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 [data-film-captions] .cue-region > .cue { position: relative; width: 100%; }
-[data-film-captions] .cue-text { color: var(--color, #fff); background: var(--box, rgba(0, 0, 0, .8)); padding: var(--box-pad, 0 .25em);
+/* The words wrap inside their own animation box. Give the background its full height even on a multi-line cue. */
+[data-film-captions] .cue-text { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere;
+  color: var(--color, #fff); background: var(--box, rgba(0, 0, 0, .8)); padding: var(--box-pad, 0 .25em);
   border-radius: var(--box-radius, 0); font-family: var(--font, sans-serif); font-size: var(--size, 5cqh); font-weight: var(--weight, normal);
   font-style: var(--italic, normal); letter-spacing: var(--spacing, normal); line-height: 1.25;
   -webkit-text-stroke: var(--stroke, 0) var(--stroke-color, transparent); paint-order: stroke fill; text-shadow: var(--shadow, none);

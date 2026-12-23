@@ -306,6 +306,7 @@ export const enUS = {
     jumpToLatest: 'Jump to latest',
     loadingMessages: 'Loading conversation…',
     messagesLoadFailed: 'Couldn’t load conversation',
+    turnRenderFailed: 'Couldn’t display this message',
     historyReadFailed: 'This project’s chats couldn’t be read. Nothing in them was changed.',
     retry: 'Retry',
     sendFollowUp: 'Send edit instruction',

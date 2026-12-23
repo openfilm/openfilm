@@ -9,7 +9,7 @@ const chatSrc = new URL('../chat/src/', import.meta.url);
 /* one bridge module for every import of the store (a data: module is read once): it reads the test's app as it is asked */
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '../app-bridge') return { url: `data:text/javascript,${encodeURIComponent('export const app = new Proxy({}, { get: (_, key) => globalThis.chatRecordTestApp[key] });')}`, shortCircuit: true };
+    if (specifier === '../app-bridge' || specifier === '@/app-bridge') return { url: `data:text/javascript,${encodeURIComponent('export const app = new Proxy({}, { get: (_, key) => globalThis.chatRecordTestApp[key] });')}`, shortCircuit: true };
     if (specifier.startsWith('@/')) return { url: new URL(`${specifier.slice(2)}.ts`, chatSrc).href, shortCircuit: true };
     return nextResolve(specifier, context);
   },
@@ -25,7 +25,7 @@ async function harness(t, { fails = 0 } = {}) {
   globalThis.chatRecordTestApp = { chat: {
     load: async () => { if (failing > 0) { failing -= 1; throw new Error("Error invoking remote method 'desktop:chat:load': Error: not a project of Studio's"); } return structuredClone(disk); },
     saveSessions: async (_project, sessions, last) => { writes.push({ sessions: sessions.map((s) => s.id), last }); },
-    saveTurn: async () => {},
+    saveTurn: async (_project, turn, items) => { writes.push({ turn, items }); },
   } };
   t.after(() => { delete globalThis.chatRecordTestApp; });
   const store = await import(`../chat/src/lib/chat-store.ts?test=${serial++}`);
@@ -77,4 +77,34 @@ test('another project in the folder: a change still waiting to be written for th
   await reading;
   assert.deepEqual(writes, [], 'nothing written between the two reads');
   assert.deepEqual(store.chatSessions('/p').map((s) => s.id), ['old1', 'old2']);
+});
+
+test('a malformed row leaves the prompt, the rest of the reply and the original record available', async (t) => {
+  const { store, writes, disk } = await harness(t);
+  const reply = { id: 'text:1', kind: 'text', text: 'Here is the cut.' };
+  const old = { kind: 'text', text: 'An earlier reply without an id.' };
+  const turn = { id: 'local:1', sessionId: 'old1', prompt: 'Show it' };
+  const bad = { turn, items: [null, reply, { id: 'plan', kind: 'plan', plan: [null] }, old, { kind: 'text', text: {} }] };
+  const good = { turn: { ...turn, id: 'local:2' }, items: [reply] };
+  disk.turns = [null, {}, { turn: { id: 3 }, items: [] }, bad, good];
+  await store.openProjectChat('/p', 'id1');
+  const [first, second] = store.chatTurns('/p');
+  assert.deepEqual(store.readableTranscript(first.items), [reply, { ...old, id: 'saved:3' }]);
+  assert.deepEqual(store.readableTranscript([null]), []);
+  assert.equal(store.readableTranscript(second.items), second.items, 'valid rows keep their identities');
+  assert.deepEqual(store.chatTurns('/p'), [bad, good], 'undo and fork still see the originals');
+  assert.deepEqual(writes, []);
+});
+
+test('multiple timelines ignore bad file changes and still mark the last changed timeline', async () => {
+  const { partsLastChanged } = await import('../chat/src/lib/part-tabs.ts');
+  const tabs = [{ file: 'one.html' }, { file: 'two.html' }];
+  const turns = [
+    { fileChanges: [null, { path: 'two.html' }] },
+    { fileChanges: [{ path: 'one.html' }], changesUndone: true },
+    { fileChanges: [null, {}, { path: 2 }] },
+    { fileChanges: 'one.html' },
+  ];
+  assert.deepEqual(partsLastChanged(null, turns), []);
+  assert.deepEqual(partsLastChanged({ tabs }, turns), [tabs[1]]);
 });

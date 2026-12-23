@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import shellConfig from '../shell/vite.config.ts';
 
-test('retry sends the picture, Studio reference and skill again, and a late answer clears the stopping row', { timeout: 60_000 }, async () => {
+async function withChat(run) {
   const server = await createServer({
     ...shellConfig, configFile: false, root: fileURLToPath(new URL('..', import.meta.url)),
     server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
@@ -70,9 +70,16 @@ test('retry sends the picture, Studio reference and skill again, and a late answ
         onSelectConversation: subscribe, onEditConversation: subscribe, publishConversations: noop, setComposerHeight: noop,
         highlightInStudio: noop, draftRefsInStudio: noop,
       };
-      const { mount } = await import('/bench/stall-mount.tsx');
-      mount();
     });
+    const mount = () => page.evaluate(async () => (await import('/bench/stall-mount.tsx')).mount());
+    await run(page, mount);
+    assert.deepEqual(errors, []);
+  } finally { await browser?.close(); await server.close(); }
+}
+
+test('retry sends the picture, Studio reference and skill again, and a late answer clears the stopping row', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await mount();
     const editor = page.locator('[contenteditable="true"]').first();
     await editor.click();
     await page.keyboard.type('Use the picture ');
@@ -100,6 +107,82 @@ test('retry sends the picture, Studio reference and skill again, and a late answ
     assert.deepEqual(second.images, first.images);
     assert.equal(second.text, first.text);
     await page.locator('[data-stall-line]').waitFor({ state: 'detached' });
-    assert.deepEqual(errors, []);
-  } finally { await browser?.close(); await server.close(); }
-});
+  }));
+
+test('a failed message or pane never strands the sidebar or replaces saved chats', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      const app = window.openfilmDesktop;
+      const stamp = new Date().toISOString();
+      const session = id => ({ id, title: id, turns: 1, createdAt: stamp, updatedAt: stamp });
+      const turn = (id, sessionId) => ({ id: 'local:' + id, sessionId, status: 'ready', prompt: id, createdAt: stamp, updatedAt: stamp });
+      const file = { kind: 'document', name: 'notes.txt', get sha256() {
+        if (window.failPreview) throw Error('unavailable attachment preview');
+        return null;
+      } };
+      window.failPreview = true;
+      app.chat.load = async () => ({
+        last: 'first', sessions: [session('first'), session('second')],
+        turns: [
+          { turn: { ...turn('Notes', 'first'), attachments: [file], promptDisplay: { text: 'Notes' } }, items: [null] },
+          { turn: turn('More', 'first'), items: [null, { id: 'reply', kind: 'text', text: 'Still here' }] },
+          { turn: turn('Other chat', 'second'), items: [] },
+        ],
+      });
+      window.saved = [];
+      app.chat.saveTurn = async (_, turn) => window.saved.push(turn);
+      app.switchingConversation = () => {};
+      app.publishConversations = list => { window.list = list; };
+      const listen = key => (_, callback) => {
+        window[key] = callback;
+        return () => { if (window[key] === callback) delete window[key]; };
+      };
+      app.onSelectConversation = listen('select');
+      app.onEditConversation = listen('edit');
+      app.workbench = () => {
+        if (window.failPane) throw Error('unavailable workbench');
+        return null;
+      };
+    });
+    await mount();
+    const editor = page.locator('[data-prompt-editor]').first();
+    const retry = page.getByRole('button', { name: 'Retry', exact: true });
+    await page.getByText('Couldn’t display this message').waitFor();
+    await page.getByText('Still here').waitFor();
+    await editor.waitFor();
+    await page.evaluate(() => { window.failPreview = false; });
+    await retry.click();
+    await page.getByText('Notes', { exact: true }).waitFor();
+
+    const fail = async () => {
+      await page.evaluate(() => {
+        window.failPane = true;
+        window.select(window.list.current === 'first' ? 'second' : 'first');
+      });
+      await page.getByRole('alert').filter({ hasText: 'Couldn’t load conversation' }).waitFor();
+      await page.waitForFunction(() => !window.list && window.select && window.edit);
+      await page.evaluate(() => { window.failPane = false; });
+    };
+    await fail();
+    await page.evaluate(() => window.select('second'));
+    await page.getByText('Other chat', { exact: true }).waitFor();
+    await fail();
+    await page.evaluate(() => window.select(null));
+    await editor.waitFor();
+    await page.waitForFunction(() => window.list?.current && !['first', 'second'].includes(window.list.current));
+    assert.deepEqual(await page.evaluate(() => window.saved), []);
+    await fail();
+    assert.equal(await page.evaluate(() => window.edit('first', { fork: 'Copy' })), true);
+    await page.getByText('Still here').waitFor();
+    await page.waitForFunction(() => window.list?.sessions.length === 3);
+    const { list, saved } = await page.evaluate(() => ({ list: window.list, saved: window.saved }));
+    assert.equal(list.sessions.find(s => s.title === 'Copy').id, list.current);
+    assert.deepEqual(saved.map(t => t.sessionId), [list.current, list.current]);
+    assert.deepEqual(saved.map(t => t.forkOf).sort(), ['local:More', 'local:Notes']);
+    await fail();
+    await page.getByRole('alert').getByRole('button', { name: 'New chat' }).click();
+    await editor.waitFor();
+    await fail();
+    await retry.click();
+    await editor.waitFor();
+  }));

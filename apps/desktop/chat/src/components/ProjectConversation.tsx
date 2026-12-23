@@ -7,6 +7,7 @@ import { BellRing, Check, ChevronRight, Copy, FolderOpen, KeyRound, Undo2 } from
 import { AgentActivityList, ChatTurnAnchorContext, formatWorkDuration, StallLine, StatusLine, type AgentActivityItem } from './AgentActivityRow';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
+import { ChatBoundary } from './ChatBoundary';
 import { StickToBottomContext } from './useStickToBottom';
 import { answerStart, countedSteps } from '@/lib/agent-activity-runs';
 import {
@@ -119,16 +120,18 @@ export const ProjectConversation = React.memo(function ProjectConversation({
     const rootRef = index === turns.length - 1 ? lastTurnRef : undefined;
     return (
       <React.Fragment key={key}>
-        <ConversationTurn
-          entry={entry}
-          turnNo={index + 1}
-          live={live}
-          isLast={index === turns.length - 1}
-          liveActivity={live ? liveActivity : null}
-          stall={stallTurnId && entry.assetId === stallTurnId ? stall : null}
-          onStallRetry={stallTurnId && entry.assetId === stallTurnId ? onStallRetry : undefined}
-          {...(rootRef ? { rootRef } : {})}
-        />
+        <ChatBoundary>
+          <ConversationTurn
+            entry={entry}
+            turnNo={index + 1}
+            live={live}
+            isLast={index === turns.length - 1}
+            liveActivity={live ? liveActivity : null}
+            stall={stallTurnId && entry.assetId === stallTurnId ? stall : null}
+            onStallRetry={stallTurnId && entry.assetId === stallTurnId ? onStallRetry : undefined}
+            {...(rootRef ? { rootRef } : {})}
+          />
+        </ChatBoundary>
         {sessionBreakAt === entry.assetId ? (
           <div className="flex items-center gap-2.5 py-0.5">
             <span className="h-px flex-1 bg-[var(--border)]" />
