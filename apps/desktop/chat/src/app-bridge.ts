@@ -131,6 +131,10 @@ interface AppBridge {
   setMenuOpen(open: boolean): void;
   /** the project's chat record, in its folder: conversations and finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
   chat: {
+    loadDrafts(projectId: string): Promise<{ last: string | null; drafts: Array<{ id: string; data: unknown }>; failed?: boolean }>;
+    /** Undefined only selects, null clears. A background attachment can finish after switching away. */
+    saveDraft(projectId: string, sessionId: string, data: unknown, current: boolean): Promise<boolean>;
+    onDraftError(listener: (projectId: string) => void): () => void;
     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
     /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */

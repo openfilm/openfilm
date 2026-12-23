@@ -100,6 +100,8 @@ import { draftRefs, linkOfRef, localReferencesText, pillCard, refFromPill, refPi
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
 import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
+import { useComposerDrafts, useDraftBook } from './lib/use-composer-drafts';
+import type { DraftBook } from './lib/composer-drafts';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
@@ -239,9 +241,14 @@ function ProjectChat(props: PaneProps) {
     <ChatBoundary fallback={retry => (
       <ChatRecovery project={props.project} resume={next => { setStart(next); retry(); }} />
     )}>
-      <ChatPane {...props} start={start} />
+      <RestoredChat {...props} start={start} />
     </ChatBoundary>
   );
+}
+
+function RestoredChat(props: PaneProps & { start?: StartChat }) {
+  const book = useDraftBook(props.project.id);
+  return book ? <ChatPane {...props} book={book} /> : null;
 }
 
 /** The failed pane took its listeners with it. Let the sidebar open a different chat directly,
@@ -251,6 +258,9 @@ function ChatRecovery({ project, resume }: { project: Project; resume: (next?: S
   React.useEffect(() => app.onSelectConversation(project.id, (id, message) => {
     if (id === null) resume({ id: newSession().id, message });
     else if (loadSessions(project.path).some(s => s.id === id)) resume({ id });
+    else void app.chat.loadDrafts?.(project.id).then(book => {
+      if (book.drafts.some(row => row.id === id)) resume({ id });
+    }).catch(() => {});
   }), [project.id, project.path, resume]);
   React.useEffect(() => app.onEditConversation(project.id, (id, edit) => {
     if (!edit.fork) return false;
@@ -274,7 +284,7 @@ function ChatRecovery({ project, resume }: { project: Project; resume: (next?: S
 const noPlacementChange = () => () => {};
 
 /** One project's conversation column: the session bar, the conversation, the composer and its agent. */
-function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, start }: PaneProps & { start?: StartChat }) {
+function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, start, book }: PaneProps & { start?: StartChat; book: DraftBook }) {
   const t = useT();
   const projectKey = project.path;
 
@@ -282,13 +292,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
      made from would write over conversations it did not have ── */
   const sessions = useSessions(projectKey);
   const [sessionId, setSessionId] = React.useState<string>(() => {
-    if (start) return start.id;
-    const last = loadLastSession(projectKey);
     const list = loadSessions(projectKey);
+    if (start) return start.id;
+    if (book.last) return book.last;
+    const last = loadLastSession(projectKey);
     return last && list.some((s) => s.id === last) ? last : list[0]?.id ?? newSession().id;
   });
+  const [initial] = React.useState(() => book.rows.get(sessionId));
   const shownSession = React.useRef(sessionId);
-  React.useEffect(() => { saveLastSession(projectKey, sessionId); }, [projectKey, sessionId]);
+  React.useEffect(() => {
+    if (sessions.some(s => s.id === sessionId)) saveLastSession(projectKey, sessionId);
+  }, [projectKey, sessionId, sessions]);
   const touchSession = React.useCallback((id: string, patch: (s: ProjectSessionItem) => Partial<ProjectSessionItem>) => {
     updateSessions(projectKey, (list) => {
       const now = new Date().toISOString();
@@ -415,6 +429,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   /* the agent this conversation used and its options, whatever was picked since in another one; a new conversation
      takes the one picked last (lib/conversation-agent). A conversation from before they kept it: its last turn's agent */
   const shownSessionItem = sessions.find((s) => s.id === sessionId);
+  const hasHistory = (shownSessionItem?.turns ?? 0) > 0;
   const overrides = conversationAgentOverrides(shownSessionItem);
   const lastTurnAgent = asset?.sessionId === sessionId ? asset.localAgent?.id : undefined;
   const usedAgent = [overrides?.agent, lastTurnAgent].find((id): id is LocalAgentId => Boolean(id) && isAgentId(id));
@@ -443,6 +458,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const [scrolled, setScrolled] = React.useState(false);
   const tail = useLiveTurnHold(thread.pinIfFollowing, active);
   const composerRef = React.useRef<PromptEditorHandle>(null);
+  const previousSession = React.useRef(sessionId);
+  React.useLayoutEffect(() => {
+    if (previousSession.current !== sessionId) composerRef.current?.focus();
+    previousSession.current = sessionId;
+  }, [sessionId]);
   /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
      are open, the drawer above meeting it */
   const composerBlockRef = React.useRef<HTMLDivElement>(null);
@@ -463,12 +483,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     seen.observe(block);
     return () => seen.disconnect();
   }, []);
-  const [followUp, setFollowUp] = React.useState('');
-  const [followUpRefs, setFollowUpRefs] = React.useState<PromptReference[]>([]);
-  /* unsent selection quotes & comments for this conversation: in memory only, never kept across a reload */
-  const [quoteDrafts, setQuoteDrafts] = React.useState<ChatQuoteDraftItem[]>([]);
+  const [followUp, setFollowUp] = React.useState(initial?.text ?? '');
+  const [followUpRefs, setFollowUpRefs] = React.useState<PromptReference[]>(initial?.references ?? []);
+  const [quoteDrafts, setQuoteDrafts] = React.useState<ChatQuoteDraftItem[]>(initial?.quotes ?? []);
   /** what the person pointed at in Studio for this message, by pill id */
-  const [studioRefs, setStudioRefs] = React.useState<Map<string, Reference>>(() => new Map());
+  const [studioRefs, setStudioRefs] = React.useState<Map<string, Reference>>(() => initial?.studio ?? new Map());
   const [online, setOnline] = React.useState(() => navigator.onLine);
   React.useEffect(() => {
     const changed = () => setOnline(navigator.onLine);
@@ -480,7 +499,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   /* the notices on the composer closed here (NoticeCard): each stays closed for what it said */
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
   const close = (key: string) => setClosed((set) => new Set(set).add(key));
-  const composerFiles = useDesktopAttachments(project.path);
+  const composerFiles = useDesktopAttachments(project.path, book.attachments);
   // Library paths resolve asynchronously. A drop belongs to the draft that received it.
   const pendingDrops = React.useRef(new Set<symbol>());
   /* a file of the message being written, opened to look at */
@@ -516,7 +535,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
   const [dropping, setDropping] = React.useState(false);
   /** files of the project pointed at with @ (their pills turn back into their paths when sent) */
-  const [fileRefs, setFileRefs] = React.useState<PromptReference[]>([]);
+  const [fileRefs, setFileRefs] = React.useState<PromptReference[]>(initial?.files ?? []);
   /* the project's parts as Studio's tabs (a film's timelines), two or more: where a message is for; one referenced with @ */
   const parts = usePartTabsOfChat(project.id);
   const partsNow = React.useRef(parts);
@@ -528,7 +547,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const resumeWaiting = Boolean(asset && resumeRequests.current.has(asset.id));
   const stopping = (active || resumeWaiting) && !followUpFilled;
   /** skills named with the Skills button or `/` (each pill turns into the skill's name, its SKILL.md after the message) */
-  const [skillRefs, setSkillRefs] = React.useState<PromptReference[]>([]);
+  const [skillRefs, setSkillRefs] = React.useState<PromptReference[]>(initial?.skills ?? []);
+  const composing = React.useMemo(() => ({
+    text: followUp, quotes: quoteDrafts, references: followUpRefs, studio: studioRefs, files: fileRefs, skills: skillRefs,
+  }), [followUp, quoteDrafts, followUpRefs, studioRefs, fileRefs, skillRefs]);
+  const drafts = useComposerDrafts(project.id, book, sessionId, composing, composerFiles.files);
   const composerPills = React.useMemo(
     () => [...[...studioRefs.entries()].map(([id, ref]) => refPill(id, ref)), ...fileRefs, ...skillRefs, ...composerFiles.files.map(attachmentPill)],
     [studioRefs, fileRefs, skillRefs, composerFiles.files],
@@ -1370,7 +1393,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setStudioRefs(new Map());
     setFileRefs([]);
     setSkillRefs([]);
-    const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
+    const otherDraftFiles = new Set([...drafts.rows].flatMap(([id, draft]) => id === sessionId ? [] : draft.references.map(pill => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
     /* a turn of the conversation running stops for it at once (openTurn), and this one goes on from where that one got
        to: the person steers while it works (River, 2026-12-09: "随时打断，继续调整"; it had waited its turn since 12-05) */
@@ -1439,17 +1462,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     } else restart();
   };
 
-  const drafts = React.useRef(new Map<string, { text: string; quotes: ChatQuoteDraftItem[]; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
   const switchSession = (id: string) => {
     if (id === shownSession.current) return;
     app.switchingConversation();
     pendingDrops.current.clear();
-    const text = latestDraft.current;
-    if (text || quoteDrafts.length || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
-      drafts.current.set(shownSession.current, { text, quotes: quoteDrafts, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
-    }
-    const draft = drafts.current.get(id);
-    drafts.current.delete(id);
+    const draft = drafts.rows.get(id);
     shownSession.current = id;
     latestDraft.current = draft?.text ?? '';
     setFollowUp(latestDraft.current);
@@ -1460,7 +1477,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setSkillRefs(draft?.skills ?? []);
     setFollowUpError(null);
     setUndoAsk(null);
-    composerRef.current?.setText(latestDraft.current, draft?.references);
+    setOpenedFile(null);
     setSessionId(id);
   };
   /* what a timeline's tab asks of the chat (lib/part-tabs askChat): name it in the message being written, show the
@@ -1495,11 +1512,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (at !== opLog.length - 1) { setFollowUpError(t('undo.notLast')); return; }
     onUndo?.(entry);
   }, [undoFromTab, opLog, sessionId, onUndo, t]);
-  /* a new conversation is only shown, not kept: it is on the list (here, the sidebar's, on disk) once a message is sent
-     in it (touchSession) */
+  /* An empty conversation stays out of history. Its first draft gives it a local sidebar entry. */
   const createSession = () => {
     switchSession(newSession().id);
-    composerRef.current?.focus();
   };
   const onNewSession = (): boolean => {
     if (shownSession.current !== sessionId || (blank && !running.has(sessionId))) {
@@ -1511,8 +1526,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   };
   newConversation.current = onNewSession;
   const onSelectSession = (id: string) => {
-    switchSession(id);
-    composerRef.current?.focus();
+    if (id === shownSession.current) composerRef.current?.focus();
+    else switchSession(id);
   };
   const onRenameSession = (id: string, title: string) => editSession(id, { title });
   const onPinSession = (id: string, pinned: boolean) => editSession(id, { pinned });
@@ -1523,7 +1538,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const fork = forkSession(projectKey, id, title);
     if (!fork) return false;
     switchSession(fork);
-    composerRef.current?.focus();
     return true;
   };
   /* the conversation shown, archived: a new one in its place */
@@ -1542,7 +1556,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     dropChatTurns(projectKey, id);
     updateSessions(projectKey, (list) => list.filter((s) => s.id !== id));
     if (shownSession.current === id) createSession();
-    drafts.current.delete(id);
+    drafts.remove(id);
     void deleting.then(
       (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
       () => setFollowUpError(t('projectMenu.deleteKept')),
@@ -1570,26 +1584,35 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const live: Record<string, 'running' | 'waiting'> = {};
     for (const id of running) live[id] = waiting.has(id) ? 'waiting' : 'running';
     if (spendAsk && running.has(sessionId)) live[sessionId] = 'waiting';
-    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live) });
-  }, [project.id, shownSessions, sessionId, running, waiting, spendAsk]);
+    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live, [...drafts.rows.keys()]) });
+  }, [project.id, shownSessions, sessionId, running, waiting, spendAsk, followUpFilled, drafts.rows]);
   React.useEffect(() => () => app.publishConversations(null), []);
   const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
   selectFromNavigation.current = (id, message) => {
-    if (id === null) { onNewSession(); if (message) setFirstMessage(message); }
-    else if (shownSessions.some(session => session.id === id)) onSelectSession(id);
+    if (id === null && message) {
+      // A message sent from Home must never replace or submit a restored draft.
+      createSession();
+      setFirstMessage({ id: shownSession.current, message });
+    } else if (id === null) onNewSession();
+    else if (drafts.rows.has(id) || shownSessions.some(session => session.id === id)) onSelectSession(id);
   };
   React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
   /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
      it): put in the composer once the chat is read and the new conversation shows, then sent as the person would */
-  const [firstMessage, setFirstMessage] = React.useState<string | null>(start?.message ?? null);
-  const firstPlaced = React.useRef(false);
+  const [firstMessage, setFirstMessage] = React.useState(start?.message ? { id: start.id, message: start.message } : null);
+  const firstPlaced = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (firstMessage == null || !chatRestored || !blank) return;
-    if (!firstPlaced.current) { firstPlaced.current = true; composerRef.current?.setText(firstMessage); return; }
-    if (!latestDraft.current.trim()) return;
-    firstPlaced.current = false;
+    if (!firstMessage) return;
+    if (firstMessage.id !== sessionId || shownSession.current !== sessionId) { setFirstMessage(null); return; }
+    if (!chatRestored || !blank) return;
+    if (firstPlaced.current !== sessionId && !followUpFilled) {
+      firstPlaced.current = sessionId;
+      composerRef.current?.setText(firstMessage.message);
+      return;
+    }
+    if (!followUpFilled) return;
     setFirstMessage(null);
-    submitFollowUp();
+    if (firstPlaced.current === sessionId && latestDraft.current === firstMessage.message && !quoteDrafts.length) submitFollowUp();
   });
   /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
      one that is working is not archived or deleted */
@@ -1716,7 +1739,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           <div className="min-w-0 flex-1">
             <PromptEditor
               ref={composerRef}
-              defaultValue=""
+              key={sessionId}
+              defaultValue={followUp}
               references={composerPills}
               onChange={onComposerChange}
               onSubmit={submitFollowUp}
@@ -1804,12 +1828,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
               <div className={`relative min-h-0 min-w-0 flex-1 flex-col ${assetsOverlay ? 'hidden' : 'flex'}`}>
                 {titleSlot && createPortal(<ConversationTitle key={sessionId} sessionId={sessionId}
-                  title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}
-                  pinned={Boolean(shownSessions.find(item => item.id === sessionId)?.pinned)} running={running.has(sessionId)}
-                  unread={Boolean(shownSessions.find(item => item.id === sessionId)?.unread)}
-                  archived={Boolean(shownSessions.find(item => item.id === sessionId)?.archived)}
-                  onRename={onRenameSession} onPin={onPinSession} onUnread={onUnreadSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
-                  onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
+                  title={shownSessionItem?.title.trim() || ''}
+                  pinned={Boolean(shownSessionItem?.pinned)} running={running.has(sessionId)}
+                  unread={Boolean(shownSessionItem?.unread)} archived={Boolean(shownSessionItem?.archived)}
+                  onRename={onRenameSession} onDelete={onDeleteSession}
+                  onPin={hasHistory ? onPinSession : undefined} onUnread={hasHistory ? onUnreadSession : undefined}
+                  onArchive={hasHistory ? onArchiveSession : undefined} onFork={hasHistory ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}
                   editorHidden={editorHidden} onToggleEditor={toggleEditor}
                   placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
@@ -1936,6 +1960,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                     </Notice>
                   ) : null}
                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
+                  {drafts.failed ? <Notice tone="warn" onClose={drafts.dismiss}>{t('project.draftSaveFailed')}</Notice> : null}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
                   {contextFull ? (
                     <Notice onClose={() => setContextNoticeOff(sessionId)}

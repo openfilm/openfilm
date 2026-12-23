@@ -287,6 +287,7 @@ export const zhCN: Words = {
     failed: "没能开始对话：{error}",
   },
   project: {
+    draftSaveFailed: "本机无法保存草稿，退出前请先复制内容。",
     assets: "素材",
     backToChat: '返回到对话',
     addAttachment: "本机文件…",

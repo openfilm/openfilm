@@ -97,8 +97,10 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
     .flatMap(([id, list]) => list.sessions.filter(session => needle || !session.archived).map(session => {
       const title = session.title || t('desktopNavigation.newChat');
       const where = t('searchPalette.inProject').replace('{name}', nameOf(id));
+      const draft = session.hasDraft ? t('desktopNavigation.draft') : '';
+      const note = [draft, session.archived && t('desktopNavigation.archived'), where].filter(Boolean).join(' · ');
       return { key: `chat:${id}:${session.id}`, kind: 'chats' as const, icon: <MessageSquare size={16} strokeWidth={1.7} />, label: title,
-        note: session.archived ? `${t('desktopNavigation.archived')} · ${where}` : where, run: () => close(() => onOpenChat(id, session.id)), match: [title, nameOf(id)] };
+        note, run: () => close(() => onOpenChat(id, session.id)), match: [title, nameOf(id), draft] };
     }))
     .filter(line => matches(...line.match));
   const projectLines: Line[] = projects.filter(p => matches(p.name, p.path)).map(p => ({
