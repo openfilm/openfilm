@@ -63,6 +63,31 @@ test('an escaped pipe stays inside its table cell', () => {
   ]);
 });
 
+test('only an odd run of backslashes escapes a table pipe, including at the end of a streamed row', () => {
+  const pair = '\\\\';
+  const table = [
+    '| Left \\| label | Right |',
+    '| --- | --- |',
+    '| a\\\\| b |',
+    '| a\\\\\\| b | c |',
+    '| a\\\\\\\\| b |',
+    '| d | e\\\\|',
+    '| f | g\\|',
+  ];
+  const expected = { kind: 'table', rows: [
+    ['Left | label', 'Right'],
+    ['a' + pair, 'b'],
+    ['a' + pair + '| b', 'c'],
+    ['a' + pair + pair, 'b'],
+    ['d', 'e' + pair],
+    ['f', 'g|'],
+  ] };
+  assert.deepEqual(scanMarkdownBlocks(table)[0]?.block, expected);
+  let stream = rescanMarkdown(null, '');
+  for (const char of table.join('\n')) stream = rescanMarkdown(stream, stream.text + char);
+  assert.deepEqual(stream.blocks[0]?.block, expected);
+});
+
 test('pipe lines without a full separator row are not parsed as tables', () => {
   const notTable = ['| Key | Value |', '| - | Something |'].join('\n');
   const blocks = scanMarkdownBlocks(notTable.split('\n'));
