@@ -18,6 +18,9 @@ export type MarkdownBlock =
 /** What ends a paragraph: the line starts a block of another kind. */
 const BLOCK_START = /^(#{1,6}\s|```|[-*]\s|\d+\.\s|\||>)/;
 
+/** Full-line Markdown table separator: each pipe-delimited cell has at least one `-` with optional `:` alignment. */
+const TABLE_SEP = /^\|(?:\s*:?-+:?\s*\|)+$/;
+
 /** A block and the line it starts on (incremental parsing rescans from there). */
 export interface ScannedBlock {
   block: MarkdownBlock;
@@ -91,13 +94,14 @@ export function scanMarkdownBlocks(
     }
     if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length) {
       const sep = (lines[i + 1] ?? '').trim();
-      if (/^\|[\s:-]+\|/.test(sep)) {
-        const rows: string[][] = [];
+      if (TABLE_SEP.test(sep)) {
+        const splitRow = (row: string): string[] => row.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const rows: string[][] = [splitRow(trimmed)];
+        i += 2;
         while (i < lines.length) {
           const row = (lines[i] ?? '').trim();
           if (!row.startsWith('|') || !row.endsWith('|')) break;
-          if (/^\|[\s:-]+\|/.test(row)) { i += 1; continue; }
-          rows.push(row.replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+          rows.push(splitRow(row));
           i += 1;
         }
         push({ kind: 'table', rows });

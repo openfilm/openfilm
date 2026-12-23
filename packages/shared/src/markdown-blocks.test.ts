@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseInlineMarkdown, safeMarkdownHref } from './markdown-blocks';
+import { parseInlineMarkdown, rescanMarkdown, safeMarkdownHref, scanMarkdownBlocks } from './markdown-blocks';
 
 test('a link written with backslashes does not leave the site', () => {
   const base = 'https://openfilm.dev/chat/turn';
@@ -20,4 +20,52 @@ test('ordinary links are unchanged, and other schemes are still not allowed', ()
   assert.equal(safeMarkdownHref('clips/take.wav'), 'clips/take.wav');
   assert.equal(safeMarkdownHref('javascript:alert(1)'), null);
   assert.equal(safeMarkdownHref('data:text/html,hi'), null);
+});
+
+test('tables keep empty top-left headers and rows starting with empty, dash, or colon cells', () => {
+  const matrix = [
+    '|   | 1080p | 4K |',
+    '| --- | :---: | ---: |',
+    '| Bitrate | 8 Mbps | 35 Mbps |',
+    '| - | 2s | Silence |',
+    '|   | 3s | Continuation |',
+    '| -- | 1s | Gap |',
+    '| : | 0.5s | Note |',
+    '| - | - | - |',
+  ].join('\n');
+
+  const expectedRows = [
+    ['', '1080p', '4K'],
+    ['Bitrate', '8 Mbps', '35 Mbps'],
+    ['-', '2s', 'Silence'],
+    ['', '3s', 'Continuation'],
+    ['--', '1s', 'Gap'],
+    [':', '0.5s', 'Note'],
+    ['-', '-', '-'],
+  ];
+
+  const scanned = scanMarkdownBlocks(matrix.split('\n'));
+  assert.equal(scanned.length, 1);
+  assert.deepEqual(scanned[0]?.block, { kind: 'table', rows: expectedRows });
+
+  let stream = rescanMarkdown(null, '');
+  for (let i = 1; i <= matrix.length; i += 1) {
+    stream = rescanMarkdown(stream, matrix.slice(0, i));
+  }
+  assert.equal(stream.blocks.length, 1);
+  assert.deepEqual(stream.blocks[0]?.block, { kind: 'table', rows: expectedRows });
+});
+
+test('pipe lines without a full separator row are not parsed as tables', () => {
+  const notTable = ['| Key | Value |', '| - | Something |'].join('\n');
+  const blocks = scanMarkdownBlocks(notTable.split('\n'));
+  assert.equal(blocks.some((b) => b.block.kind === 'table'), false);
+  assert.equal(
+    blocks.map((b) => (b.block.kind === 'paragraph' ? b.block.text : '')).join('\n'),
+    notTable,
+  );
+
+  const unclosed = ['| A | B |', '| - | not a separator'].join('\n');
+  const unclosedBlocks = scanMarkdownBlocks(unclosed.split('\n'));
+  assert.equal(unclosedBlocks.some((b) => b.block.kind === 'table'), false);
 });
