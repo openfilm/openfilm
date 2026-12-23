@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_HOME_Y, FILM_SUBTITLE_LOOKS, FILM_SUBTITLE_PORTRAIT_Y, FILM_SUBTITLE_SIZE_PCT,
   filmSubtitleAt, filmSubtitleCss, filmSubtitleCssText, filmSubtitleFrameHtml, filmSubtitleLanguageOf, filmSubtitleOpacity,
-  filmSubtitleShown, filmSubtitleSrt, filmSubtitleStyleFor, filmSubtitleVtt, filmSubtitleWords, matchFilmSubtitleLook,
+  filmSubtitleShown, filmSubtitleSrt, filmSubtitleStyleFor, filmSubtitleTranscript, filmSubtitleVtt, filmSubtitleWords, matchFilmSubtitleLook,
   parseFilmSubtitleStyle, sameFilmSubtitleLanguage,
 } from './film-subtitle.mjs';
 
@@ -88,6 +88,13 @@ test('files: overlapping lines give way, speakers stay apart from the text', () 
   assert.equal(filmSubtitleSrt(cues), '1\n00:00:01,000 --> 00:00:02,500\nAnn:one\n\n2\n00:00:02,500 --> 00:00:03,000\ntwo\n');
   assert.equal(filmSubtitleVtt(cues), 'WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n<v Ann>one\n\n00:00:02.500 --> 00:00:03.000\ntwo\n');
   assert.equal(filmSubtitleSrt([]), '');
+});
+
+test('files: lines that start together are one cue, none of them lost', () => {
+  const cues = [{ startMs: 1000, durMs: 1500, text: 'Are you coming?', speaker: 'Ann' }, { startMs: 1000, durMs: 3000, text: 'Wait!', speaker: 'Ben' }, { startMs: 3000, durMs: 500, text: 'Go.' }];
+  assert.equal(filmSubtitleSrt(cues), '1\n00:00:01,000 --> 00:00:03,000\nAnn:Are you coming?\nBen:Wait!\n\n2\n00:00:03,000 --> 00:00:03,500\nGo.\n');
+  assert.equal(filmSubtitleVtt(cues), 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Ann>Are you coming?</v>\n<v Ben>Wait!</v>\n\n00:00:03.000 --> 00:00:03.500\nGo.\n');
+  assert.equal(filmSubtitleTranscript(cues), 'Ann:Are you coming?\n\nBen:Wait!\n\nGo.\n');
 });
 
 test('files: a VTT line with & or < reads as written, not as a tag', () => {

@@ -163,6 +163,15 @@ test('subtitle titles on an audio-only timeline omit empty cues and end at the n
   assert.match(xml, /name="Second" lane="1" offset="25\/25s" start="0s" duration="25\/25s"/);
 });
 
+test('subtitles that start together are one title with every line', () => {
+  const xml = fcpxmlDocument(timeline, { cues: [
+    { startMs: 1000, durMs: 500, text: 'Are you coming?', speaker: 'Ann' },
+    { startMs: 1000, durMs: 1000, text: 'Wait!', speaker: 'Ben' },
+  ] });
+  assert.equal((xml.match(/<title /g) ?? []).length, 1);
+  assert.match(xml, /<text-style ref="subtitle-style-1">Ann：Are you coming\?\nBen：Wait!<\/text-style>/);
+});
+
 test('connections at cuts use the next source or gap, even when tracks visit frames out of order', () => {
   const [main, layer] = timeline.video;
   const next = { ...main.clips[0], name: 'next', start: 60, end: 80, in: 7, out: 27 };

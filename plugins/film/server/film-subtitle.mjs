@@ -831,19 +831,25 @@ function srtStamp(ms) {
 }
 
 /**
- * Sorted, empty lines dropped, and an overlapping line cut short where the next begins (files have no "two at once":
- * players disagree on overlaps). Cut, not dropped: the dropped line was really said.
+ * Sorted, empty lines dropped, lines that start together kept as one (`cues`, `cue` the first of them), and an
+ * overlapping line cut short where the next begins (files have no "two at once": players disagree on overlaps). Cut, not
+ * dropped: the dropped line was really said.
  * @param {readonly FilmSubtitleCue[]} cues
  */
 export function filmSubtitleSequence(cues) {
   const sorted = [...cues].filter((c) => c.text.trim() && c.durMs > 0).sort((a, b) => a.startMs - b.startMs);
-  /** @type {{ cue: FilmSubtitleCue, end: number }[]} */
+  /** @type {{ cue: FilmSubtitleCue, cues: FilmSubtitleCue[], end: number }[]} */
   const out = [];
-  for (const [i, cue] of sorted.entries()) {
-    const next = sorted[i + 1];
-    let end = cue.startMs + cue.durMs;
-    if (next && end > next.startMs) end = next.startMs;
-    if (end > cue.startMs) out.push({ cue, end });
+  for (const cue of sorted) {
+    const last = out.at(-1);
+    const end = cue.startMs + cue.durMs;
+    if (last?.cue.startMs === cue.startMs) {
+      last.cues.push(cue);
+      last.end = Math.max(last.end, end);
+      continue;
+    }
+    if (last && last.end > cue.startMs) last.end = cue.startMs;
+    out.push({ cue, cues: [cue], end });
   }
   return out;
 }
@@ -854,9 +860,9 @@ export function filmSubtitleSequence(cues) {
  * @param {readonly FilmSubtitleCue[]} cues
  */
 export function filmSubtitleSrt(cues) {
-  const blocks = filmSubtitleSequence(cues).map(({ cue, end }, i) => {
-    const line = cue.speaker ? `${cue.speaker}:${cue.text}` : cue.text;
-    return `${i + 1}\n${srtStamp(cue.startMs)} --> ${srtStamp(end)}\n${line.trim()}`;
+  const blocks = filmSubtitleSequence(cues).map(({ cue, cues: together, end }, i) => {
+    const lines = together.map((c) => (c.speaker ? `${c.speaker}:${c.text}` : c.text).trim());
+    return `${i + 1}\n${srtStamp(cue.startMs)} --> ${srtStamp(end)}\n${lines.join('\n')}`;
   });
   return blocks.length ? `${blocks.join('\n\n')}\n` : '';
 }
@@ -864,12 +870,14 @@ export function filmSubtitleSrt(cues) {
 /** `&`, `<` and `>` as VTT's escapes: a raw `<` starts a tag, `&` an escape, and `-->` would end the cue's timing. */
 const escapeVtt = (/** @type {string} */ s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** A WebVTT file; the speaker as `<v name>`, VTT's own voice tag. @param {readonly FilmSubtitleCue[]} cues */
+/** A WebVTT file; the speaker as `<v name>`, VTT's own voice tag (closed unless it is the whole cue). @param {readonly FilmSubtitleCue[]} cues */
 export function filmSubtitleVtt(cues) {
-  const blocks = filmSubtitleSequence(cues).map(({ cue, end }) => {
-    const text = escapeVtt(cue.text.trim());
-    const line = cue.speaker ? `<v ${escapeVtt(cue.speaker)}>${text}` : text;
-    return `${srtStamp(cue.startMs).replace(',', '.')} --> ${srtStamp(end).replace(',', '.')}\n${line}`;
+  const blocks = filmSubtitleSequence(cues).map(({ cue, cues: together, end }) => {
+    const lines = together.map((c) => {
+      const text = escapeVtt(c.text.trim());
+      return c.speaker ? `<v ${escapeVtt(c.speaker)}>${text}${together.length > 1 ? '</v>' : ''}` : text;
+    });
+    return `${srtStamp(cue.startMs).replace(',', '.')} --> ${srtStamp(end).replace(',', '.')}\n${lines.join('\n')}`;
   });
   return blocks.length ? `WEBVTT\n\n${blocks.join('\n\n')}\n` : '';
 }
@@ -881,7 +889,7 @@ export function filmSubtitleTranscript(cues, timecodes = false) {
   const lines = [];
   /** @type {string | undefined} */
   let lastSpeaker;
-  for (const { cue } of filmSubtitleSequence(cues)) {
+  for (const cue of filmSubtitleSequence(cues).flatMap((c) => c.cues)) {
     if (lines.length && cue.speaker !== lastSpeaker) lines.push('');
     const stamp = timecodes ? `[${srtStamp(cue.startMs).replace(',', '.')}] ` : '';
     const speaker = cue.speaker && cue.speaker !== lastSpeaker ? `${cue.speaker}:` : '';
