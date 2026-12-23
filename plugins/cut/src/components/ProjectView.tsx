@@ -2120,6 +2120,21 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [timelineTracks, edit, roomFor, t, projectId, editModel, language, pickNewClip, insertTemplate, insertWhole, sayOtherSounds]);
   const dropAssetRef = React.useRef(dropAsset);
   dropAssetRef.current = dropAsset;
+  /* several media-pane files dropped together: one run on one track, written (and undone) as one step */
+  const dropAssets = React.useCallback(async (
+    files: ResourceDragItem[], target: AssetDropTarget, atMs: number,
+  ): Promise<string | null> => {
+    const plan = assetRunInsert(files, tracksRef.current, null, atMs, target.edit, stageRef.current, target);
+    if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
+    const first = plan.inserts[0], last = plan.inserts.at(-1);
+    const room = first && last ? roomFor([{ track: first.track, atSec: first.at, durMs: Math.round((last.at - first.at) * 1000) + last.durMs }], target.edit) : [];
+    const failed = await edit([
+      ...plan.inserts.map((i): Op => ({ op: 'insert', clip: i.element as never, at: i.at, ...(i.track != null ? { track: i.track } : {}) })),
+      ...room,
+    ], 'plugin.cut.history.stepDrop');
+    if (!failed) sayOtherSounds(files);
+    return failed;
+  }, [edit, roomFor, t, sayOtherSounds]);
   /**
    * A media file put on the timeline without a drag (lib/media-place): the media pane's "+" and Enter and the library's
    * (at the playhead, which stays where it is), the source viewer's `,` and `.` (insert or overwrite the part marked, at
@@ -6119,6 +6134,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     onCopy={copyBlocks}
                     onPaste={pasteAt}
                     onDropAsset={dropAsset}
+                    onDropAssets={dropAssets}
                     onApplyDrop={library.applyDrop}
                     onDropFiles={dropFiles}
                     onExportBlock={openClipExport}

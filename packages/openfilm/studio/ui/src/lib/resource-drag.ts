@@ -12,6 +12,7 @@
  * `clearResourceDrag()`.
  */
 export const RESOURCE_DRAG_TYPE = 'application/x-openfilm-resource';
+export const RESOURCE_DRAG_ITEMS_TYPE = 'application/x-openfilm-resource-items';
 
 // A folder in the shared library or another project has no path in this project.
 // Resolve it only for a drop into this window's chat. Never put native paths in
@@ -78,26 +79,33 @@ export interface ResourceDragItem {
 
 const KINDS: readonly ResourceKind[] = ['video', 'image', 'audio', 'mg', 'other'];
 
-let liveResourceDrag: ResourceDragItem | null = null;
+let liveResourceDrag: ResourceDragItem[] = [];
 
 export function peekResourceDrag(): ResourceDragItem | null {
+  return liveResourceDrag[0] ?? null;
+}
+
+export function peekResourceDragItems(): readonly ResourceDragItem[] {
   return liveResourceDrag;
 }
 
 export function clearResourceDrag(): void {
-  liveResourceDrag = null;
+  liveResourceDrag = [];
   localMedia = null;
 }
 
 export function setResourceDragData(
   data: Pick<DataTransfer, 'setData'>,
   file: ResourceDragItem,
+  files?: readonly ResourceDragItem[],
 ): void {
   const item = normalizeResourceDragItem(file);
-  liveResourceDrag = item;
   if (!item) return;
+  const items = [item, ...(files ?? []).map(normalizeResourceDragItem).filter((f): f is ResourceDragItem => f != null && f.path !== item.path)];
+  liveResourceDrag = items;
   data.setData(RESOURCE_DRAG_TYPE, JSON.stringify(item));
   data.setData('text/plain', item.path);
+  if (items.length > 1) data.setData(RESOURCE_DRAG_ITEMS_TYPE, JSON.stringify(items));
 }
 
 /* ── the picture that follows the pointer ──
@@ -187,6 +195,18 @@ export function readResourceDragData(
   } catch {
     return null;
   }
+}
+
+export function readResourceDragItems(
+  data: Pick<DataTransfer, 'getData'>,
+): ResourceDragItem[] {
+  try {
+    const parsed: unknown = JSON.parse(data.getData(RESOURCE_DRAG_ITEMS_TYPE) || 'null');
+    const items = Array.isArray(parsed) ? parsed.map(normalizeResourceDragItem).filter((f): f is ResourceDragItem => Boolean(f)) : [];
+    if (items.length) return items;
+  } catch { /* fall back to the single item */ }
+  const item = readResourceDragData(data);
+  return item ? [item] : [];
 }
 
 function normalizeResourceDragItem(value: unknown): ResourceDragItem | null {

@@ -330,8 +330,7 @@ export function assetRunInsert(
   usable.forEach((file, i) => {
     const track = i === 0 ? first.track : then;
     inserts.push({ element: assetClipElement(file, stage)!, at: Math.round(startMs) / 1000, durMs: lengths[i]!, ...(track != null ? { track } : {}) });
-    /* the next one on the first whole frame past this one's end: rounded to the nearest, it could start inside it */
-    startMs = frameMs(Math.ceil(((startMs + lengths[i]!) * exactRate(timecodeFps())) / 1000 - 1e-6));
+    startMs = nextRunStart(startMs + lengths[i]!);
   });
   return { inserts };
 }
@@ -347,9 +346,21 @@ export function soundLaneHit(tracks: readonly TimelineTrack[], atMs: number, dur
   return { lane: free >= 0 ? free : tracks.length, band: 'body' };
 }
 
-/** The length a run of dropped files is drawn and written with, end to end. */
-export function assetRunMs(files: readonly Pick<ResourceDragItem, 'path' | 'kind' | 'range' | 'durationMs' | 'endless'>[]): number {
-  return files.reduce((sum, f) => sum + (assetClipElement(f) ? dropDurMsOf(f) : 0), 0);
+/** Start the next clip on the first whole frame past the previous end, never inside it. */
+function nextRunStart(endMs: number): number {
+  return frameMs(Math.ceil((endMs * exactRate(timecodeFps())) / 1000 - 1e-6));
+}
+
+/** Combined length. At a known landing, include the frame alignment between clips used by assetRunInsert. */
+export function assetRunMs(files: readonly Pick<ResourceDragItem, 'path' | 'kind' | 'range' | 'durationMs' | 'endless'>[], atMs?: number): number {
+  const start = Math.max(0, Math.round(atMs ?? 0));
+  let end = start;
+  for (const file of files) {
+    if (!assetClipKindOf(file)) continue;
+    const at = atMs == null || end === start ? end : nextRunStart(end);
+    end = at + dropDurMsOf(file);
+  }
+  return atMs == null ? end : Math.round(end) - start;
 }
 
 /**
