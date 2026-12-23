@@ -157,7 +157,7 @@ export interface LocalAgentQuestion {
 }
 
 /** An answer: the option picked, or the text written. */
-export type LocalAgentAnswer = { label: string } | { text: string };
+export type LocalAgentAnswer = { label: string; index?: number } | { text: string };
 
 export interface DesktopBridge {
   /** The shell's version, to spot an old shell when debugging. */

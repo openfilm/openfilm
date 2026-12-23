@@ -95,6 +95,7 @@ test('closing a question card (x) keeps the agent waiting and records closed-wai
   assert.equal(answerCalls.length, 0);
   turn.seal();
   assert.equal(turn.state.question, null);
+  assert.equal(turn.items.find(i => i.id === row.id)?.ask?.status, undefined);
 });
 
 test('answering a question normally still sends answers and marks the row answered', async () => {

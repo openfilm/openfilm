@@ -1161,7 +1161,7 @@ export function formQuestions(params) {
     if (typeof target === 'string' && properties[target]) customOf.set(target, id);
     /* MiniMax Code pairs a choice with a text field by name, without _meta. */
     const other = `${id}__other`;
-    if ((prop?.oneOf || prop?.items?.anyOf) && properties[other]?.type === 'string') customOf.set(id, other);
+    if ((prop?.oneOf || prop?.anyOf || prop?.enum || prop?.items?.anyOf || prop?.items?.oneOf) && properties[other]?.type === 'string') customOf.set(id, other);
   }
   const custom = new Set(customOf.values());
   const fields = entries.filter(([id]) => !custom.has(id));
@@ -1173,7 +1173,7 @@ export function formQuestions(params) {
     const options = Array.isArray(choices)
       ? choices.filter((c) => typeof c?.const === 'string').map((c) => {
           /* title is the choice's text when the schema gives one (MiniMax puts option ids in const); const otherwise */
-          const option = { label: typeof c.title === 'string' && c.title ? c.title : c.const, ...(c.description ? { description: String(c.description) } : {}) };
+          const option = { label: typeof c.title === 'string' && c.title.trim() ? c.title : c.const, ...(c.description ? { description: String(c.description) } : {}) };
           choiceValues.set(option, c.const);
           return option;
         })
@@ -1194,15 +1194,19 @@ export function formQuestions(params) {
   return questions;
 }
 
-/** The chat's answers, as the form's content. `answers[id]` is `{ label }` (a choice) or `{ text }` (own words). */
+/** The chat's answers, as the form's content. `answers[id]` is `{ label, index }` (a choice) or `{ text }` (own words). */
 export function formContent(questions, answers) {
   const content = {};
   for (const q of questions) {
     const a = answers?.[q.id];
     if (!a) continue;
-    const picked = typeof a.label === 'string' ? q.options.find((o) => o.label === a.label) : undefined;
-    if (picked) {
-      const value = choiceValues.get(picked) ?? a.label;
+    // The renderer gets a copy of this exact list. Labels need not be unique, and
+    // free text matching a label is still free text. Accept older, unambiguous replies.
+    const matches = a.index === undefined && typeof a.label === 'string'
+      ? q.options.filter((o) => o.label === a.label) : [];
+    const picked = Number.isInteger(a.index) ? q.options[a.index] : matches.length === 1 ? matches[0] : undefined;
+    if (picked && picked.label === a.label) {
+      const value = choiceValues.get(picked) ?? picked.label;
       content[q.id] = q.multi ? [value] : value;
     } else if (typeof a.text === 'string' && a.text.trim()) {
       const text = a.text.trim();

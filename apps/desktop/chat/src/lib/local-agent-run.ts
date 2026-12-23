@@ -521,7 +521,10 @@ export class LocalAgentTurn {
   /** Ends the turn: finalizes any text and acts still open. */
   seal(stall?: LocalStall): void {
     this.closeThought();
-    this.items = this.items.map((item) => (item.pending ? { ...item, pending: false } : item));
+    this.items = this.items.map((item) => {
+      if (item.ask?.status === 'closed') return { ...item, pending: false, ask: { ...item.ask, status: undefined } };
+      return item.pending ? { ...item, pending: false } : item;
+    });
     /* A cancellation request can race a normal answer. Only a confirmed timeout leaves the row. */
     const finalStall = stall && !this.interrupted
       ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
@@ -576,6 +579,16 @@ export class LocalAgentTurn {
     if (item?.ask) this.patchItem(id, { ask: { ...item.ask, status: 'closed' as const } });
     this.items = reduceTranscript(this.items, { type: 'agent-act-done', callId: q.callId });
     this.state = { ...this.state, question: { ...q, closed: true } };
+    this.emit();
+  }
+
+  resumeQuestion(): void {
+    const q = this.state.question;
+    if (!q?.closed) return;
+    const id = `act:${q.callId}`;
+    const item = this.items.find((entry) => entry.id === id);
+    if (item?.ask) this.patchItem(id, { pending: true, endedAt: undefined, ask: { ...item.ask, status: undefined } });
+    this.state = { ...this.state, question: { ...q, closed: false } };
     this.emit();
   }
 
@@ -1145,7 +1158,7 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
 
 /**
  * Closes the question card without answering it: no answer goes to the shell, so the agent's question stays open
- * and it stops until the person replies (by sending a message, which takes up from here). The row says so.
+ * until the person resumes the card or interrupts the turn.
  */
 export function closeLocalAgentQuestion(turnId: string): void {
   turns.get(turnId)?.closeQuestion();

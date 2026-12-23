@@ -1168,3 +1168,15 @@ test('MiniMax keeps Other on the same card and returns only the chosen field', (
   assert.deepEqual(formContent(questions, { intro: { text: '先听到雨声' } }), { intro__other: '先听到雨声' });
   assert.deepEqual(formContent(questions, { intro: { label: '从全景开始' } }), { intro: 'opt1' });
 });
+
+test('question replies identify a choice by position, even with duplicate or padded titles', () => {
+  const questions = formQuestions({ requestedSchema: { properties: {
+    q: { type: 'string', anyOf: [{ const: 'a', title: 'Make' }, { const: 'b', title: 'Make' }, { const: 'c', title: ' Padded ' }] },
+    q__other: { type: 'string' },
+  } } });
+  assert.deepEqual(formContent(questions, { q: { index: 1, label: 'Make' } }), { q: 'b' });
+  assert.deepEqual(formContent(questions, { q: { index: 2, label: ' Padded ' } }), { q: 'c' });
+  assert.deepEqual(formContent(questions, { q: { text: 'Make' } }), { q__other: 'Make' });
+  assert.deepEqual(formContent(questions, { q: { label: 'Make' } }), {});
+  assert.deepEqual(formContent(questions, { q: { index: 9, label: 'Make' } }), {});
+});

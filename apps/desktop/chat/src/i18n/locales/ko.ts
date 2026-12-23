@@ -359,6 +359,7 @@ export const ko: Words = {
     other: '다른 답변…',
     otherPlaceholder: '답변을 입력하세요',
     send: '보내기',
+    resume: '답변 계속하기',
     closed: '닫았습니다 — 답변을 기다리고 있습니다',
     skipped: '건너뜀 — 에이전트가 스스로 판단해 계속 진행했습니다',
     timedOut: '시간 안에 답이 없어 에이전트가 스스로 판단해 계속 진행했습니다',

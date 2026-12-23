@@ -42,7 +42,7 @@ async function withChat(run) {
       window.openfilmDesktop = {
         agents: { list: async () => [{ id: 'codex', name: 'Codex', shown: true, status: 'ready' }], onChange: subscribe },
         localAgents: {
-          probe: async () => ({ ok: true, info }), running: async () => [], onEvent: f => { event = f; return noop; },
+          probe: async () => ({ ok: true, info }), running: async () => [], onEvent: f => { window.sendEvent = event = f; return noop; },
           start: async () => ({ ok: true, key: 'k' + calls.length, info: { ...info, resumed: calls.length > 0 } }),
           prompt: async (key, text, meta, images) => {
             calls.push({ key, text, id: meta.turnId, images });
@@ -185,4 +185,42 @@ test('a failed message or pane never strands the sidebar or replaces saved chats
     await fail();
     await retry.click();
     await editor.waitFor();
+  }));
+
+test('resume the same form with earlier choices and the free-text draft intact', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      const bridge = window.openfilmDesktop.localAgents;
+      window.replies = [];
+      bridge.prompt = (key) => new Promise(resolve => {
+        bridge.answerQuestion = async (...args) => {
+          window.replies.push(args);
+          resolve({ ok: true, stopReason: 'end_turn' });
+          return { ok: true };
+        };
+        window.sendEvent({ kind: 'question', key, requestId: 'req', toolCallId: null, questions: [
+          { id: 'first', question: 'Pick', options: [{ label: 'Make', description: 'Preview' }, { label: 'Make', description: 'Full' }], customId: null },
+          { id: 'second', question: 'Style', options: [{ label: 'Warm' }], customId: 'second__other' },
+        ] });
+      });
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Ask me');
+    await editor.press('Enter');
+    const card = page.getByRole('dialog').filter({ hasText: /Pick|Style/ });
+    await card.getByText('Full', { exact: true }).click();
+    await card.getByText('Something else…').click();
+    const draft = card.getByPlaceholder('Type your answer');
+    await draft.fill('Warm');
+    await card.getByRole('button', { name: 'Close' }).click();
+    await card.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => window.replies), []);
+    await page.getByRole('button', { name: 'Resume question' }).click();
+    assert.equal(await draft.inputValue(), 'Warm');
+    await draft.press('Enter');
+    await page.waitForFunction(() => window.replies.length > 0);
+    assert.deepEqual(await page.evaluate(() => window.replies), [
+      ['k0', 'req', { first: { label: 'Make', index: 1 }, second: { text: 'Warm' } }],
+    ]);
   }));
