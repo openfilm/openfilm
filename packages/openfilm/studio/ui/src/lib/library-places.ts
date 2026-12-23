@@ -18,6 +18,7 @@ export interface OwnFolder { path: string; name: string; link?: MediaLink }
 
 let state: { places: LibraryPlace[]; shelf: string[]; hidden: string[] } | null = null;
 let asked: { revision: number } | null = null;
+let failed = false;
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of listeners) fn(); };
 
@@ -25,7 +26,7 @@ async function read(name: string, revision: number) {
   const response = await fetch(`/api/saved/places?name=${encodeURIComponent(name)}`, { cache: 'no-store' });
   if (!response.ok) throw new Error('places');
   const body = await response.json() as { places: LibraryPlace[]; shelf: string[]; hidden?: string[] };
-  if (asked?.revision === revision) { state = { ...body, hidden: body.hidden ?? [] }; tell(); }
+  if (asked?.revision === revision) { failed = false; state = { ...body, hidden: body.hidden ?? [] }; tell(); }
 }
 
 export const nameOf = (path: string) => path.split('/').at(-1) ?? path;
@@ -50,7 +51,7 @@ export function useLibraryPlaces() {
   React.useEffect(() => {
     if (asked?.revision === revision) return;
     asked = { revision };
-    void read(t('saved.firstFolder'), revision).catch(() => {});
+    void read(t('saved.firstFolder'), revision).catch(() => { asked = null; failed = true; tell(); });
   }, [revision, t]);
   React.useEffect(() => {
     const back = () => refreshSaved();
@@ -63,7 +64,7 @@ export function useLibraryPlaces() {
     () => inOrder((state?.places ?? []).filter((p) => p.path !== OWN_PACKS), (p) => p.path, order).map((p) => ({ path: p.path, name: nameOf(p.path), ...(p.link ? { link: p.link } : {}) })),
     [state],
   );
-  return { ready: Boolean(state), folders, order, hidden: state?.hidden ?? [] };
+  return { ready: Boolean(state), error: failed, folders, order, hidden: state?.hidden ?? [] };
 }
 
 /** The order written as `next` (and the packs taken out, when given); every window reads it again. */

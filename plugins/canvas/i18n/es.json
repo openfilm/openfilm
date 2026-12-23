@@ -15,6 +15,12 @@
         "video": "Reemplazar video"
       },
       "reveal": "Mostrar en Recursos",
+      "saveLibrary": "Guardar en Biblioteca",
+      "saveLibraryAdded": "Guardado en Biblioteca ({place})",
+      "saveLibraryEmpty": "Aún no hay carpetas en la Biblioteca. Crea una primero en Biblioteca.",
+      "saveLibraryFailed": "No se pudo guardar en Biblioteca: {error}",
+      "saveLibraryLoading": "Cargando carpetas de la Biblioteca…",
+      "saveLibraryUnreadable": "No se pudieron leer las carpetas de la Biblioteca. Inténtalo más tarde.",
       "split": "Dividir cuadrícula",
       "splitAuto": "Detectar la cuadrícula",
       "splitAutoAbout": "Corta por las líneas que encuentra en la imagen",
