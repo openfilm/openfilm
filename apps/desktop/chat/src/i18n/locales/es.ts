@@ -305,6 +305,7 @@ export const es: Words = {
     jumpToLatest: 'Ir a lo más reciente',
     loadingMessages: 'Cargando la conversación…',
     messagesLoadFailed: 'No se pudo cargar la conversación',
+    turnRenderFailed: 'No se pudo mostrar este mensaje',
     historyReadFailed: 'No se pudo leer el historial de chats de este proyecto. No se ha cambiado nada.',
     retry: 'Reintentar',
     sendFollowUp: 'Enviar instrucción de edición',

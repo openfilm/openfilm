@@ -26,7 +26,7 @@ import {
 } from '@openfilm/shared';
 import type { Turn } from '@openfilm/shared';
 import type { Balance } from '@/lib/balance';
-import { chatTurns, putChatTurn, type SavedTurn } from '@/lib/chat-store';
+import { chatTurns, putChatTurn, readableTranscript, type SavedTurn } from '@/lib/chat-store';
 import { withConversationSoFar } from '@/lib/conversation-so-far';
 import { app } from '../app-bridge';
 import { withLocalReferences } from '../studio-refs';
@@ -1020,9 +1020,8 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
       : r.meta;
     if (!meta?.turnId || meta.projectId !== projectId || recovered.has(meta.turnId) || turns.has(meta.turnId)) continue;
     recovered.add(meta.turnId);
-    const previous = meta.recovery
-      ? readSaved(projectId).find((entry) => entry.turn.id === meta.turnId)?.items.slice(0, meta.recoveryItems ?? 0)
-      : undefined;
+    const saved = meta.recovery && chatTurns(projectId).find((entry) => entry.turn.id === meta.turnId);
+    const previous = saved ? readableTranscript(saved.items).slice(0, meta.recoveryItems ?? 0) : undefined;
     const turn = new LocalAgentTurn(meta.turnId, r.agent, meta.turnNo ?? 0, previous);
     if (meta.resumedWith) turn.notice('composer.resumedWith', meta.resumedWith);
     turns.set(meta.turnId, turn);
@@ -1137,19 +1136,13 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
    (lib/chat-store.ts: the project's .openfilm/chat) and put back in the conversation when the project
    reopens. Only finished turns are saved. */
 
-type SavedLocalTurn = SavedTurn;
-
-function readSaved(projectId: string): SavedLocalTurn[] {
-  return chatTurns(projectId).filter((x): x is SavedLocalTurn => Boolean(x?.turn?.id && Array.isArray(x.items)));
-}
-
 export function saveLocalAgentTurn(projectId: string, turn: Turn, items: TranscriptItem[]): void {
   putChatTurn(projectId, { turn, items });
 }
 
 /** A turn the person undid: kept (its log stays), out of the conversation from now on. */
 export function undoLocalAgentTurn(projectId: string, turnId: string): void {
-  const saved = readSaved(projectId).find((x) => x.turn.id === turnId);
+  const saved = chatTurns(projectId).find((x) => x.turn.id === turnId);
   if (saved) putChatTurn(projectId, { turn: { ...saved.turn, undone: true } as Turn, items: saved.items });
 }
 const undoneTurn = (turn: Turn) => (turn as Turn & { undone?: unknown }).undone === true;
@@ -1169,13 +1162,16 @@ const ACTIVE_STATUSES = new Set<Turn['status']>(['generating', 'failing', 'cance
  * and the next message goes on from there. One the agent started by itself and ended with nothing in it is left out,
  * and one the person undid.
  */
-export function loadLocalAgentTurns(projectId: string, sessionId: string | null): SavedLocalTurn[] {
+export function loadLocalAgentTurns(projectId: string, sessionId: string | null): SavedTurn[] {
   if (typeof window === 'undefined') return [];
-  return readSaved(projectId)
-    .filter((x) => (!sessionId || x.turn.sessionId === sessionId) && !isEmptyBackgroundTurn(x.turn, x.items) && !undoneTurn(x.turn))
-    .map((x) => (ACTIVE_STATUSES.has(x.turn.status) && !runningTurns.has(x.turn.id)
-      ? { ...x, turn: { ...x.turn, status: 'error' as const, error: INTERRUPTED } }
-      : x));
+  return chatTurns(projectId)
+    .filter(({ turn }) => (!sessionId || turn.sessionId === sessionId) && !undoneTurn(turn))
+    .map(({ turn, items }) => {
+      if (typeof turn.prompt !== 'string') turn = { ...turn, prompt: '' };
+      if (ACTIVE_STATUSES.has(turn.status) && !runningTurns.has(turn.id)) turn = { ...turn, status: 'error', error: INTERRUPTED };
+      return { turn, items: readableTranscript(items) };
+    })
+    .filter(({ turn, items }) => !isEmptyBackgroundTurn(turn, items));
 }
 
 /**

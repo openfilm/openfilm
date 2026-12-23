@@ -305,6 +305,7 @@ export const ja: Words = {
     jumpToLatest: '最新へ移動',
     loadingMessages: '会話を読み込み中…',
     messagesLoadFailed: '会話を読み込めませんでした',
+    turnRenderFailed: 'このメッセージを表示できませんでした',
     historyReadFailed: 'このプロジェクトのチャット履歴を読み込めませんでした。履歴は変更されていません。',
     retry: '再試行',
     sendFollowUp: '編集の指示を送信',

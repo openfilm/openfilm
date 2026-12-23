@@ -19,8 +19,9 @@ export function usePartTabsOfChat(projectId: string): PartTabsShown | null {
 
 /** The parts a turn changed: those whose own file is among the files it changed, in the tabs' order. */
 export function partsChanged(parts: PartTabsShown | null, files: ReadonlyArray<{ path: string }> | undefined): PartTab[] {
-  if (!parts || !files?.length) return [];
-  const paths = new Set(files.map((file) => file.path));
+  if (!parts || !Array.isArray(files) || !files.length) return [];
+  const paths = new Set<string>();
+  for (const file of files) if (typeof file?.path === 'string') paths.add(file.path);
   return parts.tabs.filter((tab) => paths.has(tab.file));
 }
 

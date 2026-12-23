@@ -10,7 +10,8 @@ import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
 import { ArrowDown, AtSign, BookOpenText, ChevronLeft, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
-import { useT, useUiLocale } from '@/i18n';
+import { translate, useT, useUiLocale } from '@/i18n';
+import { ChatBoundary } from '@/components/ChatBoundary';
 import { AssetsIcon, ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import { ChatSelectionQuote } from '@/components/ChatSelectionQuote';
@@ -195,7 +196,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
       <Divider />
       <div className="flex min-h-0 flex-1 flex-col">
         {project && chat.state === 'ready'
-          ? <ChatPane key={`${project.id}:${project.path}`} project={project} banners={banners} selection={selection && selection.projectId === project.id ? selection : null} assetsOpen={assetsOpen} assetsOverlay={assetsOverlay} />
+          ? <ProjectChat key={`${project.id}:${project.path}`} project={project} banners={banners} selection={selection && selection.projectId === project.id ? selection : null} assetsOpen={assetsOpen} assetsOverlay={assetsOverlay} />
           /* no project open (the window's home): a conversation begun here makes a folder of its own (HomeChat) */
           : !project && !/^\/projects\//.test(location.pathname) ? <HomeChat banners={banners} />
           : (
@@ -217,14 +218,63 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
   );
 }
 
-/**
- * One project's conversation column: the session bar, the conversation and the composer, and the turns run with
- * the person's agent (start a turn, put back a turn a reload interrupted, settle and keep it).
- */
+type PaneProps = { project: Project; banners: React.ReactNode; selection: ReferenceSelection | null; assetsOpen: boolean; assetsOverlay: boolean };
+type StartChat = { id: string; message?: string };
+
+/** Only mounted once the history was read. Fork from that record even if the pane cannot render. */
+function forkSession(path: string, id: string, title?: string) {
+  const session = loadSessions(path).find((s) => s.id === id);
+  if (!session) return null;
+  const fresh = newSession();
+  const forked = forkConversation(session, chatTurns(path), { id: fresh.id, now: fresh.createdAt,
+    title: title ?? forkTitle(session.title || translate('project.untitledSession'), translate('projectMenu.forkTitle')) });
+  for (const entry of forked.turns) putChatTurn(path, entry);
+  updateSessions(path, (list) => [forked.session as ProjectSessionItem, ...list]);
+  return fresh.id;
+}
+
+function ProjectChat(props: PaneProps) {
+  const [start, setStart] = React.useState<StartChat>();
+  return (
+    <ChatBoundary fallback={retry => (
+      <ChatRecovery project={props.project} resume={next => { setStart(next); retry(); }} />
+    )}>
+      <ChatPane {...props} start={start} />
+    </ChatBoundary>
+  );
+}
+
+/** The failed pane took its listeners with it. Let the sidebar open a different chat directly,
+ * without mounting the failing one first or replacing the project's history with an empty list. */
+function ChatRecovery({ project, resume }: { project: Project; resume: (next?: StartChat) => void }) {
+  const t = useT();
+  React.useEffect(() => app.onSelectConversation(project.id, (id, message) => {
+    if (id === null) resume({ id: newSession().id, message });
+    else if (loadSessions(project.path).some(s => s.id === id)) resume({ id });
+  }), [project.id, project.path, resume]);
+  React.useEffect(() => app.onEditConversation(project.id, (id, edit) => {
+    if (!edit.fork) return false;
+    const fork = forkSession(project.path, id, edit.fork);
+    if (!fork) return false;
+    resume({ id: fork });
+    return true;
+  }), [project.id, project.path, resume]);
+  return (
+    <aside role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-[12px] text-[var(--text-muted)]">
+      <span>{t('project.messagesLoadFailed')}</span>
+      <div className="flex gap-4 text-[var(--text)]">
+        <button type="button" className="underline underline-offset-2" onClick={() => resume()}>{t('project.retry')}</button>
+        <button type="button" className="underline underline-offset-2" onClick={() => resume({ id: newSession().id })}>{t('projectMenu.newSession')}</button>
+      </div>
+    </aside>
+  );
+}
+
 /** the app tells no placement: nothing to listen to */
 const noPlacementChange = () => () => {};
 
-function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { project: Project; banners: React.ReactNode; selection: ReferenceSelection | null; assetsOpen: boolean; assetsOverlay: boolean }) {
+/** One project's conversation column: the session bar, the conversation, the composer and its agent. */
+function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, start }: PaneProps & { start?: StartChat }) {
   const t = useT();
   const projectKey = project.path;
 
@@ -232,6 +282,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
      made from would write over conversations it did not have ── */
   const sessions = useSessions(projectKey);
   const [sessionId, setSessionId] = React.useState<string>(() => {
+    if (start) return start.id;
     const last = loadLastSession(projectKey);
     const list = loadSessions(projectKey);
     return last && list.some((s) => s.id === last) ? last : list[0]?.id ?? newSession().id;
@@ -1469,15 +1520,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /* a new conversation with what was said in this one so far (src/conversation-fork.mjs), shown in its place; `title`:
      the sidebar's words for it */
   const onForkSession = (id: string, title?: string) => {
-    const session = loadSessions(projectKey).find((s) => s.id === id);
-    if (!session) return;
-    const fresh = newSession();
-    const forked = forkConversation(session, chatTurns(projectKey), { id: fresh.id, now: fresh.createdAt,
-      title: title ?? forkTitle(session.title || t('project.untitledSession'), t('projectMenu.forkTitle')) });
-    for (const entry of forked.turns) putChatTurn(projectKey, entry);
-    updateSessions(projectKey, (list) => [forked.session as ProjectSessionItem, ...list]);
-    switchSession(fresh.id);
+    const fork = forkSession(projectKey, id, title);
+    if (!fork) return false;
+    switchSession(fork);
     composerRef.current?.focus();
+    return true;
   };
   /* the conversation shown, archived: a new one in its place */
   const onArchiveSession = (id: string, archived: boolean) => {
@@ -1534,7 +1581,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
   /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
      it): put in the composer once the chat is read and the new conversation shows, then sent as the person would */
-  const [firstMessage, setFirstMessage] = React.useState<string | null>(null);
+  const [firstMessage, setFirstMessage] = React.useState<string | null>(start?.message ?? null);
   const firstPlaced = React.useRef(false);
   React.useEffect(() => {
     if (firstMessage == null || !chatRestored || !blank) return;
@@ -1550,7 +1597,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   editFromNavigation.current = (id, edit) => {
     if ((edit.archived || edit.deleted) && running.has(id)) return false;
     if (edit.deleted) return onDeleteSession(id);
-    if (edit.fork) { onForkSession(id, edit.fork); return true; }
+    if (edit.fork) return onForkSession(id, edit.fork);
     if (edit.title !== undefined) onRenameSession(id, edit.title);
     if (edit.unread !== undefined) onUnreadSession(id, edit.unread);
     if (edit.pinned !== undefined) onPinSession(id, edit.pinned);

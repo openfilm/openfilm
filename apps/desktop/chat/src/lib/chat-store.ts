@@ -39,6 +39,11 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 const valid = (list: unknown): ProjectSessionItem[] => (Array.isArray(list) ? list : [])
   .filter((s): s is ProjectSessionItem => Boolean(s && typeof s.id === 'string' && typeof s.createdAt === 'string'));
 
+function isSavedTurn(value: unknown): value is SavedTurn {
+  const entry = value as Partial<SavedTurn> | null;
+  return typeof entry?.turn?.id === 'string' && !!entry.turn.id && Array.isArray(entry.items);
+}
+
 /**
  * Read the project's record from its folder (once a launch, and again when another project takes the folder, or after
  * it could not be read); the chat waits for it before it shows the project. `project`: its folder; `id`: Studio's id
@@ -66,8 +71,8 @@ export function openProjectChat(project: string, id: string): Promise<void> {
       if (!mine()) return;
       /* turns kept here meanwhile (one ending as the record was read) stay beside the ones read */
       const held = projects.get(project)?.turns ?? [];
-      const turns = Array.isArray(chat?.turns) ? chat.turns as SavedTurn[] : [];
-      const ids = new Set(turns.map((t) => t.turn?.id));
+      const turns = Array.isArray(chat?.turns) ? chat.turns.filter(isSavedTurn) : [];
+      const ids = new Set(turns.map((t) => t.turn.id));
       projects.set(project, {
         sessions: valid(chat?.sessions),
         last: typeof chat?.last === 'string' ? chat.last : null,
@@ -137,6 +142,23 @@ export function setLastSession(project: string, id: string) {
 }
 
 export const chatTurns = (project: string): SavedTurn[] => projects.get(project)?.turns ?? [];
+
+/** A malformed row in a saved transcript must not take the rest of the reply with it. Only the reader gets this
+ * view: forks and undo still have the original record, and opening a conversation never writes a repair to disk. */
+export function readableTranscript(items: TranscriptItem[]): TranscriptItem[] {
+  const readable = (item: TranscriptItem) => typeof item?.kind === 'string'
+    && (item.text == null || typeof item.text === 'string')
+    && (item.detail == null || typeof item.detail === 'string')
+    && (item.query == null || typeof item.query === 'string')
+    && (item.plan == null || (Array.isArray(item.plan) && item.plan.every(step => typeof step?.content === 'string')));
+  if (items.every(item => readable(item) && typeof item.id === 'string')) return items;
+  return items.flatMap((item, index) => {
+    if (!readable(item)) return [];
+    /* A reply saved without a merge key still has its text. */
+    return typeof item.id === 'string' ? item : { ...item, id: `saved:${index}` };
+  });
+}
+
 /** A conversation deleted: its turns out of the record held here (the app takes their files, src/chat-store.mjs
  * deleteConversation; the list without it is written as any change to it is). */
 export function dropChatTurns(project: string, sessionId: string) {

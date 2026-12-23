@@ -305,6 +305,7 @@ export const zhCN: Words = {
     jumpToLatest: '跳到最新',
     loadingMessages: '正在加载对话…',
     messagesLoadFailed: '无法加载对话',
+    turnRenderFailed: '无法显示这条消息',
     historyReadFailed: '无法读取这个项目的对话记录，记录本身没有改动。',
     retry: '重试',
     sendFollowUp: '发送修改指令',
