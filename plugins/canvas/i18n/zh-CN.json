@@ -712,7 +712,9 @@
       "fromBoard": "画布参考",
       "mentionAdd": "添加参考",
       "mentionPictures": "图片",
-      "mentionTitle": "输入“@”引用素材",
+      "mentionTitle": "按名称搜索画布图片",
+      "renamePicture": "重命名图片",
+      "pictureLimit": "当前模型或模式无法再添加图片。",
       "models": {
         "connect": "连接",
         "mine": "你的服务",
@@ -942,7 +944,7 @@
         "place": "场景"
       },
       "manage": "管理主体库",
-      "mention": "@ 主体",
+      "mention": "@ 图片或主体",
       "noMatch": "没有这个名字的主体",
       "title": "主体"
     },

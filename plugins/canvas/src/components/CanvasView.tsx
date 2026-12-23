@@ -679,8 +679,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     return id;
   };
   /** a node's name as its name row shows it */
-  const nameOfNode = (n: BoardNode): string => {
-    const nth = () => String(numberOf(now.current.nodes, n.id));
+  const nameOfNode = (n: BoardNode, number?: number): string => {
+    const nth = () => String(number ?? numberOf(now.current.nodes, n.id));
     if (n.type === 'note') return n.data.title ?? t('plugin.canvas.canvas.titles.note').replace('{n}', nth());
     if (n.type === 'make') return n.data.title ?? (n.data.preset ? t(`plugin.canvas.canvas.presets.names.${n.data.preset}`) : t(`plugin.canvas.canvas.titles.${n.data.make}`).replace('{n}', nth()));
     if (n.type === 'file') return n.data.title ?? (byPath.get(n.data.path)?.name ?? n.data.path.split('/').pop() ?? n.data.path).replace(/\.[^.]+$/, '');
@@ -1733,6 +1733,18 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     stop: (id) => leaveRun(projectId, id),
     inputs: (id) => inputViews(now.current.nodes, now.current.edges, id, mediaOf),
     nameOf: (id) => { const n = now.current.nodes.find((x) => x.id === id); return n ? nameOfNode(n) : ''; },
+    picturesOnBoard: id => {
+      // Count all image generators in board order, including empty ones. Avoid a scan
+      // per unnamed card on each keystroke while the picker is open.
+      let number = 0;
+      return now.current.nodes.flatMap(n => {
+        if (n.type === 'make' && n.data.make === 'image') number++;
+        else if (n.type !== 'file') return [];
+        const path = n.data.path;
+        if (n.id === id || !path || byPath.get(path)?.kind !== 'image') return [];
+        return [{ id: n.id, name: nameOfNode(n, number), path, renamed: Boolean(n.data.title) }];
+      });
+    },
     reorderInputs: (id, order) => {
       willChange();
       setEdges((list) => list.map((e) => (e.target === id && order.includes(e.id) ? { ...e, data: { ...e.data, order: order.indexOf(e.id) } } : e)));
@@ -2452,7 +2464,7 @@ function Preview({ doc, fileUrl }: { doc: CanvasDoc; fileUrl: (path: string) => 
       sources: { file: (file) => fileUrl(file.path), wave: () => '' },
       addToFilm: nothing, setData: nothing, resize: nothing, spawn: () => '', bring: nothing, cutout: nothing, clipAI: nothing, clipTool: nothing, shots: nothing, clipAssist: nothing, split: nothing, openTool: nothing, sizes: nothing, productSet: nothing, layers: nothing, assist: nothing, remove: nothing, willChange: nothing, editing: null, edit: nothing, single: null,
       choices: () => [], allChoices: () => [], fallback: () => null, run: () => undefined, error: () => undefined, stale: NOTHING, unused: NONE,
-      make: nothing, stop: nothing, inputs: (id) => inputViews(drawn.nodes, drawn.edges, id, mediaOf), nameOf: () => '', reorderInputs: nothing, unwire: nothing, sideMenu: nothing,
+      make: nothing, stop: nothing, inputs: (id) => inputViews(drawn.nodes, drawn.edges, id, mediaOf), nameOf: () => '', picturesOnBoard: () => [], reorderInputs: nothing, unwire: nothing, sideMenu: nothing,
       upload: nothing, wireIn: nothing, sendToFilm: nothing, view: nothing,
       makesIn: () => 0, busyIn: () => false, makeAll: nothing, ungroup: nothing, keepTemplate: nothing, keepCharacter: nothing, openLibrary: nothing, openCamera: nothing, useSubject: nothing, redraw: nothing, tidy: nothing, select: nothing, pick: nothing, openSettings: nothing, readOnly: true,
     };

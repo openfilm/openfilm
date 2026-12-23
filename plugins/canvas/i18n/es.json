@@ -712,7 +712,9 @@
       "fromBoard": "Del lienzo",
       "mentionAdd": "Añadir una referencia",
       "mentionPictures": "Imágenes",
-      "mentionTitle": "Escribe @ para nombrar lo que lleva",
+      "mentionTitle": "Buscar imágenes del lienzo por nombre",
+      "renamePicture": "Cambiar nombre de la imagen",
+      "pictureLimit": "Este modelo o modo no admite más imágenes.",
       "models": {
         "connect": "Conectar",
         "mine": "Tus servicios",
@@ -942,7 +944,7 @@
         "place": "Lugares"
       },
       "manage": "Gestionar sujetos",
-      "mention": "@ un sujeto",
+      "mention": "@ una imagen o un sujeto",
       "noMatch": "No hay ningún sujeto con ese nombre",
       "title": "Sujetos"
     },

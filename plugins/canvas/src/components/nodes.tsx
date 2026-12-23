@@ -149,7 +149,7 @@ const aspectOf = (file: WorkspaceResource | null | undefined) =>
 const ratioAspect = (ratio: string) => { const [w, h] = ratio.split(':').map(Number); return w && h ? w / h : undefined; };
 
 /** What every node is drawn in: its name row above, its card, its sides. */
-function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, children, ins, outs, tone = 'card', fill, onRename, pending }: {
+function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, children, ins, outs, tone = 'card', fill, onRename, renameLabel, pending }: {
   id: string; selected: boolean; icon: React.ComponentType<{ size?: number; className?: string }>; title: string; meta?: string | null;
   by?: CanvasNode['by']; note?: React.ReactNode;
   /** what ends its name row, right of `meta` (a making node's versions) */
@@ -158,7 +158,7 @@ function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, c
   aspect?: number; children: React.ReactNode; ins?: boolean; outs?: boolean; tone?: 'card' | 'quiet';
   /** a tint over the card (a note's color) */
   fill?: string;
-  onRename?: (title: string) => void; pending?: boolean;
+  onRename?: (title: string) => void; renameLabel?: string; pending?: boolean;
 }) {
   const board = useBoard();
   const resizing = useStore((state) => Boolean(state.nodeLookup.get(id)?.resizing));
@@ -193,7 +193,7 @@ function Frame({ id, selected, icon: Icon, title, meta, by, note, end, aspect, c
           className={`${CARD_TITLE} ${onRename ? 'nopan cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}>
           <Icon size={14} className="shrink-0" />
           {onRename && draft !== null ? (
-            <input data-canvas-title="" aria-label={t('plugin.canvas.canvas.video.rename')} autoFocus maxLength={120}
+            <input data-canvas-title="" aria-label={renameLabel ?? t('plugin.canvas.canvas.video.rename')} autoFocus maxLength={120}
               value={draft} onChange={(event) => setDraft(event.currentTarget.value)}
               onFocus={(event) => event.currentTarget.select()}
               onClick={(event) => event.stopPropagation()}
@@ -325,14 +325,14 @@ export function FileNodeView({ id, data, selected }: NodeProps<FileNode>) {
   const replacing = board.uploading?.(id);
   const Icon = KIND_ICON[data.upload?.kind ?? file?.kind ?? 'other'];
   const title = data.upload?.name ?? data.title ?? file?.name ?? data.path.split('/').pop() ?? data.path;
-  const rename = file?.kind === 'video' && !board.readOnly ? (name: string) => {
+  const rename = (file?.kind === 'video' || file?.kind === 'image') && !board.readOnly ? (name: string) => {
     board.willChange();
     board.setData(id, { title: name || undefined });
   } : undefined;
   return (
     <div className="h-full w-full">
       <ActionBar id={id} file={file} />
-      <Frame id={id} selected={selected} icon={Icon} title={title} meta={sizeOf(file)} by={data.by} onRename={rename} pending={Boolean(data.upload)} aspect={aspectOf(file)}>
+      <Frame id={id} selected={selected} icon={Icon} title={title} meta={sizeOf(file)} by={data.by} onRename={rename} renameLabel={file?.kind === 'image' ? t('plugin.canvas.canvas.panel.renamePicture') : undefined} pending={Boolean(data.upload)} aspect={aspectOf(file)}>
         <div className="relative" style={boxStyle(sized, file)}>
           {data.upload ? <UploadPanel upload={data.upload} /> : replacing ? <UploadPanel upload={replacing} /> : file ? <Shown id={id} file={file} selected={selected} />
               : <div className="flex h-full w-full items-center justify-center gap-2 px-3 text-center text-[12px] text-[var(--cv-label)]"><FileQuestion size={14} />{t('plugin.canvas.canvas.missing')}</div>}
@@ -669,6 +669,7 @@ export function MakeNodeView({ id, data, selected }: NodeProps<MakeNode>) {
       <ActionBar id={id} file={file} empty={media === 'audio' ? undefined : media} />
       <MakePanel id={id} data={data} />
       <Frame id={id} selected={selected} icon={Icon} title={data.title ?? (data.preset ? t(`plugin.canvas.canvas.presets.names.${data.preset}`) : t(`plugin.canvas.canvas.titles.${data.make}`).replace('{n}', String(n)))} meta={meta} by={data.by} onRename={rename}
+        renameLabel={media === 'image' ? t('plugin.canvas.canvas.panel.renamePicture') : undefined}
         aspect={file ? aspectOf(file) : media === 'audio' ? undefined : ratioAspect(ratio)}
         ins={media !== 'audio'}
         note={board.stale.has(id) ? <span className="pointer-events-auto shrink-0 text-amber-500/90" title={t('plugin.canvas.canvas.make.staleTip')}>{t('plugin.canvas.canvas.make.stale')}</span> : null}

@@ -6,6 +6,7 @@
 import { EFFECTS, STYLES } from './canvas-library.ts';
 import { cameraOf, cameraWords } from './canvas-camera.ts';
 import { presetOf } from './canvas-presets.ts';
+import { pictureName } from './picture-mentions.ts';
 import {
   frameRatio, GIF_FRAME_MS, GIF_FRAMES, lengthOf, MAKE_COUNTS, MAKE_KINDS, MAKE_MEDIA, modeOf, ratioOf, VIDEO_MODES, type MakeKind,
   type MakeOptions, type ModelSpec, type VideoMode,
@@ -360,9 +361,17 @@ export function askedNode<N extends CanvasNode>(node: N, inputs: readonly MakeIn
   if (asked.prompt?.includes('@')) {
     /* the longest names first, so "Picture 1_Expand" is not read as "Picture 1" */
     const named = (['image', 'video'] as const).flatMap((media) => inputs.filter((i) => 'media' in i && i.media === media)
-      .map((input, k) => ({ name: nameOf(input.from), as: media === 'image' ? `reference picture ${k + 1}` : `reference clip ${k + 1}` })))
-      .filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
-    for (const { name, as } of named) asked.prompt = asked.prompt!.split(`@${name}`).join(`${name} (${as})`);
+      .flatMap((input, k) => {
+        const name = nameOf(input.from);
+        const text = `${name} (reference ${media === 'image' ? 'picture' : 'clip'} ${k + 1})`;
+        if (!name) return [];
+        const labels = [{ name, text }];
+        if (media === 'image' && 'path' in input) {
+          for (const file of new Set([input.path.split('/').pop()!, input.path])) labels.push({ name: pictureName(name, file), text });
+        }
+        return labels;
+      })).sort((a, b) => b.name.length - a.name.length);
+    for (const { name, text } of named) asked.prompt = asked.prompt!.split(`@${name}`).join(text);
   }
   if (node.make === 'video' && !node.opts?.ratio) {
     const of = (media: string) => inputs.filter((i) => 'media' in i && i.media === media);
