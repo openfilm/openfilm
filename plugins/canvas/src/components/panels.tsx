@@ -24,6 +24,7 @@ import { CLIP_TOOLS, clipModels, type ClipToolKey } from '../lib/canvas-clip';
 import { MENU } from './menu-style';
 import { isPick, keepLastModel, lastModel, useBoard, type MakeData } from './board';
 import { useDraft } from './words';
+import { pictureRefs } from '../../picture-refs.mjs';
 import { canAddPicture, matchesPicture, pictureMentions } from '../lib/picture-mentions';
 import { DocSheet } from './doc';
 import { MoveClip, coverOf, stylePicture, useSubjects } from './libraries';
@@ -953,7 +954,9 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const error = board.error(id);
   const unused = board.unused.get(id) ?? 0;
   const set = (patch: Partial<MakeData>) => { board.willChange(); board.setData(id, patch); };
-  const prompt = useDraft(data.prompt ?? '', (text) => board.setData(id, { prompt: text }));
+  const prompt = useDraft(data.prompt ?? '', (text) => board.setData(id, {
+    prompt: text, pictureRefs: pictureRefs(text, data.pictureRefs),
+  }));
   const setOpts = (patch: Partial<NonNullable<MakeData['opts']>>) => set({ opts: { ...data.opts, ...patch } });
   const ratios = data.make === 'image' || data.make === 'video' ? model?.ratios ?? (data.make === 'image' ? IMAGE_RATIOS : VIDEO_RATIOS) : null;
   const pictureCount = inputs.filter((i) => i.media === 'image').length;
@@ -1048,22 +1051,33 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
     }
     setMention({ at: before.length - query.length - 1, query, index: 0, ...(mention?.view ? { view: mention.view } : {}) });
   };
+  // Place the caret when React commits the selection. A later animation frame
+  // could move it back into a second mention the person has already started.
+  const mentionCaret = React.useRef<number | null>(null);
+  React.useLayoutEffect(() => {
+    const caret = mentionCaret.current;
+    if (caret === null) return;
+    mentionCaret.current = null;
+    area.current?.focus();
+    area.current?.setSelectionRange(caret, caret);
+  }, [mention]);
   /* a name put in for the @ being typed */
-  const putName = (name: string) => {
+  const putName = (name: string, from?: string) => {
     const box = area.current;
     if (!box || !mention) return;
     const end = mention.at + 1 + mention.query.length;
-    prompt.set(`${box.value.slice(0, mention.at)}@${name} ${box.value.slice(end)}`);
-    const caret = mention.at + name.length + 2;
+    const next = `${box.value.slice(0, mention.at)}@${name} ${box.value.slice(end)}`;
+    prompt.set(next);
+    if (from) board.setData(id, { pictureRefs: pictureRefs(next, [...(data.pictureRefs ?? []), { name, from }]) });
+    mentionCaret.current = mention.at + name.length + 2;
     setMention(null);
-    requestAnimationFrame(() => { box.focus(); box.setSelectionRange(caret, caret); });
   };
   const pickSubject = (c: CanvasCharacter) => { putName(c.name); board.useSubject(id, c); };
   /* The board's own names and current versions. A group member already feeding this card
      counts as connected too. Picking it again should only add its name to the prompt. */
   const room = canAddPicture(data.make, data.opts, model, pictureCount, inputs.some(i => i.media === 'video'), inputs.some(i => i.media === 'audio'));
   const pictures = shown && mention && takesSubjects && !mention.view
-    ? pictureMentions(board.picturesOnBoard(id), new Set(inputs.map(i => i.from)), q) : [];
+    ? pictureMentions(board.picturesOnBoard(id), new Set(inputs.map(i => i.from)), q, data.pictureRefs) : [];
   const mentionList = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     mentionList.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
@@ -1085,7 +1099,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           note: p.note,
           run: () => {
             if (!p.connected) board.wireIn(id, { node: p.id });
-            putName(p.mention);
+            putName(p.mention, p.id);
           },
         })),
         { key: '+subjects', label: t('plugin.canvas.canvas.subjects.title'), icon: <UserRound size={16} />, more: true, run: () => setMention(mention ? { ...mention, view: 'subjects', index: 0 } : null) },

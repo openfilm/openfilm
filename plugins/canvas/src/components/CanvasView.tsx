@@ -876,6 +876,10 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     const choice = choiceOf(providers, node.make, node.via, node.model);
     return askedNode(node, inputs, {
       nameOf: (from) => { const n = now.current.nodes.find((x) => x.id === from); return n ? nameOfNode(n) : ''; },
+      versionsOf: (from) => {
+        const n = now.current.nodes.find((x) => x.id === from);
+        return n?.type === 'make' ? n.data.versions : undefined;
+      },
       sizeOf: (path) => byPath.get(path),
       spec: choice?.spec,
       /* in its service's first voice in the person's language */

@@ -23,7 +23,7 @@ export type FileData = { path: string; title?: string; by?: CanvasNode['by']; up
 /** `versions`: its earlier words, the ones its agent's writing took the place of (oldest first) */
 export type NoteData = { text: string; title?: string; color?: GroupColor; versions?: string[]; by?: CanvasNode['by'] };
 export type FrameData = { label: string; color: GroupColor };
-export type MakeData = Pick<CanvasNode, 'prompt' | 'via' | 'model' | 'opts' | 'preset' | 'versions' | 'path' | 'made' | 'by' | 'title'> & { make: MakeKind };
+export type MakeData = Pick<CanvasNode, 'prompt' | 'pictureRefs' | 'via' | 'model' | 'opts' | 'preset' | 'versions' | 'path' | 'made' | 'by' | 'title'> & { make: MakeKind };
 export type CutData = { by?: CanvasNode['by'] };
 export type FileNode = Node<FileData, 'file'>;
 export type NoteNode = Node<NoteData, 'note'>;
