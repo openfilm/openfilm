@@ -3,10 +3,15 @@
  * The canvas's actions (its plugin.json `actions`; src/actions.mjs in openfilm): the project's canvas read (`read`, what
  * `openfilm canvas` runs), steps taken on it (`apply`), and files put on it in a row (`add`), through the Studio running
  * (started when needed), by the plugin's own route (`agent`, server.mjs). An agent runs them as commands
- * (`openfilm canvas`, `openfilm canvas apply`, `openfilm canvas add`). What an agent adds is marked as its own (agentWho).
+ * (`openfilm canvas`, `openfilm canvas apply`, `openfilm canvas add`, `openfilm canvas save-library`). What an agent adds is marked as its own (agentWho).
  */
+import { existsSync, realpathSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join, posix, resolve } from 'node:path';
 import { agentWho, ensureStudio, post } from 'openfilm/plugin-command';
 import { addSteps } from './add.mjs';
+import { homeOf } from './home.mjs';
+import { checkSaveLibraryInput, saveLibraryProjectPaths } from './save-library.mjs';
 
 /** @typedef {{ project: string | null, cwd: string, say: (line: string) => void }} Context */
 /** @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean }} Answer */
@@ -57,4 +62,101 @@ export async function add({ files, board: named }, context) {
   try { steps = await addSteps(/** @type {any} */ (read.data), /** @type {string} */ (context.project), files, { cwd: context.cwd }); }
   catch (e) { return { ok: false, lines: [`add: ${/** @type {Error} */ (e).message}`] }; }
   return board(steps, context, named, /** @type {any} */ (read.data)?.rev);
+}
+
+/**
+ * A GET to Studio with the key this caller runs with (`ensureStudio` already gave an agent the agents' key, never the
+ * person's when it runs as one). Answers JSON or throws with Studio's reason.
+ * @param {{ origin: string, key: string }} run @param {string} route
+ */
+async function getJson(run, route) {
+  const res = await fetch(`${run.origin}${route}`, { headers: { 'x-studio-key': run.key } });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error ?? `Studio answered ${res.status}`);
+  return body;
+}
+
+/**
+ * Save project files (or the files canvas nodes currently show) into the person's library (Saved), as copies, the
+ * same as the canvas's right-click Save to Library: Studio's `POST /api/projects/<id>/saved` does the copy, and a
+ * library folder named in `into` must already exist (it is never created here). Nothing is sent until every file and
+ * the target folder check out, so a bad item saves none.
+ * Passed on the command line as repeated --files / --nodes (or a JSON list each); positional words are refused so
+ * an extra bare word never overwrites part of the list.
+ * @param {{ files?: string[], nodes?: string[], into?: string, board?: string }} input
+ * @param {Context} context
+ * @returns {Promise<Answer>}
+ */
+export async function saveLibrary(input, context) {
+  const { project, cwd, say } = context;
+  if (!project) return { ok: false, usage: true, lines: ['the canvas is a project\'s: run it in a film\'s folder; `openfilm open` makes one'] };
+  /** @type {ReturnType<typeof checkSaveLibraryInput>} */
+  let plan;
+  try { plan = checkSaveLibraryInput(input ?? {}); }
+  catch (e) { return { ok: false, usage: true, lines: [`save-library: ${e instanceof Error ? e.message : String(e)}`] }; }
+
+  try {
+    const run = await ensureStudio(say);
+    const home = homeOf(project);
+    let canvas;
+    if (plan.nodes) {
+      const read = await board(undefined, context, plan.board);
+      if (!read.ok) return read;
+      canvas = /** @type {{ nodes?: any[] }} */ (read.data);
+    }
+    let files;
+    try { files = saveLibraryProjectPaths(plan, { cwd, home, canvas }); }
+    catch (e) { return { ok: false, lines: [`save-library: ${e instanceof Error ? e.message : String(e)} (nothing was saved)`] }; }
+
+    const missing = [];
+    for (const rel of files) {
+      const st = await stat(join(home.root, ...rel.split('/'))).catch(() => null);
+      if (!st?.isFile()) missing.push(rel);
+    }
+    if (missing.length) return { ok: false, lines: [`save-library: no file in the project at ${missing.join(', ')} (nothing was saved)`] };
+
+    if (plan.into !== undefined) {
+      const loc = await getJson(run, '/api/locations');
+      const savedRoot = loc?.saved?.path;
+      if (typeof savedRoot !== 'string') return { ok: false, lines: ['save-library: Studio did not say where the library folder is (nothing was saved)'] };
+      const relInto = plan.into.split('/').slice(1).join('/');
+      const dir = relInto ? join(savedRoot, ...relInto.split('/')) : savedRoot;
+      const st = await stat(dir).catch(() => null);
+      /* A bundle folder (it has saved.json) holds one saved clip or page, not loose files of its own. */
+      if (!st?.isDirectory() || existsSync(join(dir, 'saved.json'))) {
+        return { ok: false, lines: [`save-library: ${plan.into} is not an existing folder in the library (nothing was saved). Pick an existing folder, create one in Library first, or omit --into for the default place.`] };
+      }
+    }
+
+    const list = await getJson(run, '/api/projects?all=1');
+    const rootReal = realpathSync(home.root);
+    const found = (Array.isArray(list?.projects) ? list.projects : []).find((/** @type {any} */ p) => {
+      try { return p && typeof p.path === 'string' && realpathSync(resolve(p.path)) === rootReal; } catch { return false; }
+    });
+    let projectId = found?.id;
+    if (typeof projectId !== 'string' || !projectId) {
+      /* A project folder Studio has not listed yet (e.g. a fresh canvas project): open it as a project without touching any window. */
+      const opened = await post(run, '/api/projects', { path: home.root, create: false });
+      projectId = opened?.project?.id;
+    }
+    if (typeof projectId !== 'string' || !projectId) {
+      return { ok: false, lines: [`save-library: Studio does not know the project at ${home.root}; run openfilm open there first (nothing was saved)`] };
+    }
+
+    const answer = await post(run, `/api/projects/${encodeURIComponent(projectId)}/saved`, {
+      files: files.map((path) => ({ path, name: posix.basename(path) })),
+      ...(plan.into !== undefined ? { into: plan.into } : {}),
+    });
+    const paths = Array.isArray(answer?.paths) ? answer.paths.filter((/** @type {unknown} */ p) => typeof p === 'string') : null;
+    if (!paths || paths.length !== files.length) {
+      return { ok: false, lines: [`save-library: ${answer?.error ?? 'Studio did not save all the files to the library; check the library folder and try again'}`] };
+    }
+    return {
+      ok: true,
+      lines: [`Saved ${paths.length} to the library (independent copies; the project's files are unchanged):`, ...paths.map((p) => `  ${p}`)],
+      data: { paths },
+    };
+  } catch (e) {
+    return { ok: false, lines: [`save-library: ${e instanceof Error ? e.message : String(e)}`] };
+  }
 }

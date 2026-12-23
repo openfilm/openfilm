@@ -13,6 +13,28 @@ description: Media for an OpenFilm film. Read it before you add music, a sound e
 
 `--take <id>` brings the match you chose into the project and says how to use it. Media can also come from any service the person has a key for (with its API docs), or from your own code. A service not built in can be added as a provider: `openfilm media get` ends by saying how.
 
+Once a file from the person's library is in the project (`--take` answers its project path, such as `assets/…`), you can
+put it on a canvas with `openfilm canvas add <path>` or pass it as a reference picture to
+`openfilm media get image --ref <path>`; both take project paths only, never a `saved/…` library path or a disk path
+outside the project. `my-media` searches plain video, image and audio files by name, folders and generation prompt;
+saved clip/page bundles and non-media files are not in it. To save a file or made result from the canvas back into the
+person's resource library, run `openfilm canvas save-library` (see the canvas skill) — it saves independent copies into
+an existing library folder or the default place.
+
+When you call Studio's personal-library routes directly (for `saved/<place>` paths, starred/tag views or bundles that
+`my-media` does not list), their exact contracts are:
+
+- Take into a project: `POST /api/projects/<id>/saved/take` with `{ path: "saved/..." }`. It returns `{ path }` (a project
+  path) for a file or page, or clip data for a timeline clip or group.
+- Bind a library item to a project: `POST /api/projects/<id>/library/add` with
+  `{ path: "saved/...", mode: "copy" | "link" }` — the key is `path` (a `saved/…` path in the personal library), never
+  `source` and never a project path. Adding the same item again reuses its existing binding, including the first call's
+  `copy`/`link` mode and project path: a later `mode` change does not turn an existing copy into a link or vice versa.
+  `mode: "link"` points at the original file in the library, so an unplugged disk breaks the link.
+- Save a project file into the library: `openfilm canvas save-library` (`POST /api/projects/<id>/saved` with
+  `{ files: [{ path }], into }` under the hood). Use the command rather than hand-written HTTP calls; `into` must name
+  an existing library folder.
+
 The services and models are the person's choice: `openfilm media get` uses the one they chose for each kind. Name another with `--via` or `--model` only when they ask, or when theirs cannot do the job (a picture changed in part needs a model that redraws where a mask says), and say which you used and why. Services, their keys, and which plugins and skills are on are theirs to change in Studio: tell them what to change.
 
 Music and sound effect generation can use the selected service's credits. If the person sets that kind to None in Studio, use existing audio or the free library. If a generation fails, tell the person what happened and wait before making another request or changing services. If the result is uncertain, collect the original job when recovery is available. Otherwise check the original request with the provider before trying again.

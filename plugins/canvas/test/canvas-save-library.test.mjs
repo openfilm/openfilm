@@ -205,7 +205,7 @@ test('empty or unreadable library folders keep 存入资源库 visible with a re
     });
     assert.equal(await save.getAttribute('aria-disabled'), null, 'entry stays normally lit, not dimmed out');
     assert.match(await save.innerText(), /存入资源库/);
-    assert.match(await save.innerText(), /资源库里还没有可用目录/);
+    assert.match(await save.innerText(), new RegExp('资源库里还没有可用目录'));
     const ids = await menuIds(page);
     assert.equal(ids[ids.indexOf('ctxmenu-reveal') + 1], 'ctxmenu-save');
     await save.click();
