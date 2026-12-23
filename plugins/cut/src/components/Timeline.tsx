@@ -250,7 +250,7 @@ function LaneMark({ track }: { track: TimelineTrack }) {
 }
 
 /** The entries of a clip's menu a caption's cues keep. */
-const CUE_MENU = new Set(['split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
+const CUE_MENU = new Set(['refer', 'split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
 
 /** A caption track's row, and a row of the library's text: narrow, each cue or clip a line of words. */
 const CAPTION_ROW_H = 24;
