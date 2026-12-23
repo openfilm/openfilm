@@ -470,7 +470,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const parts = usePartTabsOfChat(project.id);
   const partsNow = React.useRef(parts);
   partsNow.current = parts;
-  const followUpFilled = followUp.trim().length > 0;
+  const followUpFilled = followUp.trim().length > 0 || quoteDrafts.length > 0;
   const latestDraft = React.useRef(followUp);
   latestDraft.current = followUp;
   /* the composer's button stops the turn while it runs, until something is written to send */
@@ -1269,15 +1269,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     submitWithQuotes(quoteDrafts);
   }
 
-  /** Sends the composer text (may be empty when quoting) with `quoteDraftItems` quotes & comments attached. */
-  function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[]): void {
+  /** False when the message could not enter the send queue and the comment must stay in the composer. */
+  function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[]): boolean {
     const chatQuotes = toChatQuoteItems(quoteDraftItems);
     const draftText = latestDraft.current;
-    if ((!draftText.trim() && !chatQuotes.length) || !chatRestored || !navigator.onLine) return;
-    if (pendingDrops.current.size) { setFollowUpError(t('composer.filesPending')); return; }
+    if ((!draftText.trim() && !chatQuotes.length) || !chatRestored || !navigator.onLine) return false;
+    if (pendingDrops.current.size) { setFollowUpError(t('composer.filesPending')); return false; }
     const attached = attachmentsInText(composerFiles.files, followUpRefs);
     const blocker = attachmentBlocker(attached, t);
-    if (blocker) { setFollowUpError(blocker); return; }
+    if (blocker) { setFollowUpError(blocker); return false; }
     const attachedById = new Map(attached.map((f) => [f.id, f]));
     const used: Reference[] = [];
     const instruction = resolvePromptReferences(draftText, (pillId, index) => {
@@ -1292,7 +1292,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       const file = attachedById.get(pillId);
       return file ? attachmentWords(file) ?? '' : null;
     }).trim();
-    if (!instruction && !chatQuotes.length) return;
+    if (!instruction && !chatQuotes.length) return false;
 
     /* the parts it is for: where the conversation is as the tabs say it (one referenced is only referenced) */
     const meant = parts?.tabs.filter((tab) => tab.aim).map((tab) => tab.id) ?? [];
@@ -1324,6 +1324,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     /* a turn of the conversation running stops for it at once (openTurn), and this one goes on from where that one got
        to: the person steers while it works (River, 2026-12-09: "随时打断，继续调整"; it had waited its turn since 12-05) */
     void sendMessage(message, files);
+    return true;
   }
 
   const allRunning = useRunningLocalTurns();
@@ -1359,7 +1360,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
   const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
-  const canSend = (followUpFilled || quoteDrafts.length > 0) && chatRestored && online;
+  const canSend = followUpFilled && chatRestored && online;
   const continueTask = () => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
     const restart = () => {
@@ -1387,14 +1388,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     } else restart();
   };
 
-  const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
+  const drafts = React.useRef(new Map<string, { text: string; quotes: ChatQuoteDraftItem[]; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
   const switchSession = (id: string) => {
     if (id === shownSession.current) return;
     app.switchingConversation();
     pendingDrops.current.clear();
     const text = latestDraft.current;
-    if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
-      drafts.current.set(shownSession.current, { text, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
+    if (text || quoteDrafts.length || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
+      drafts.current.set(shownSession.current, { text, quotes: quoteDrafts, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
     }
     const draft = drafts.current.get(id);
     drafts.current.delete(id);
@@ -1402,7 +1403,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     latestDraft.current = draft?.text ?? '';
     setFollowUp(latestDraft.current);
     setFollowUpRefs(draft?.references ?? []);
-    setQuoteDrafts([]);
+    setQuoteDrafts(draft?.quotes ?? []);
     setStudioRefs(draft?.studio ?? new Map());
     setFileRefs(draft?.files ?? []);
     setSkillRefs(draft?.skills ?? []);
@@ -1491,10 +1492,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const onDeleteSession = (id: string): boolean => {
     if (running.has(id)) return false;
     const deleting = app.chat.deleteSession(projectKey, id);
-    drafts.current.delete(id);
     dropChatTurns(projectKey, id);
     updateSessions(projectKey, (list) => list.filter((s) => s.id !== id));
     if (shownSession.current === id) createSession();
+    drafts.current.delete(id);
     void deleting.then(
       (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
       () => setFollowUpError(t('projectMenu.deleteKept')),
@@ -1637,10 +1638,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       >
         {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
         <ChatSelectionQuote
+          key={sessionId}
           viewport={thread.viewport}
           items={quoteDrafts}
           onChange={setQuoteDrafts}
-          onSend={(nextDrafts) => submitWithQuotes(nextDrafts)}
+          onSend={submitWithQuotes}
           onFocusComposer={() => composerRef.current?.focus()}
         />
         <div className="flex items-end gap-1.5 px-2 py-2.5">

@@ -569,6 +569,7 @@ export const enUS = {
     sentQuoteRef: 'Quote {n}',
     sentQuoteLocate: 'Locate',
     sentQuoteTitle: 'Click to expand/collapse; click Locate to jump to the original reply',
+    sendBlocked: 'Could not send. Your comment is in the composer.',
     toastAdded: 'Added above the composer. Keep typing or add a comment.',
     toastDuplicate: 'Already attached — opened comment editor',
     toastCleared: 'Cleared all comments',

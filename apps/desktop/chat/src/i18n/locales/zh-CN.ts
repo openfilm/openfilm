@@ -568,6 +568,7 @@ export const zhCN: Words = {
     sentQuoteRef: '引用 {n}',
     sentQuoteLocate: '定位原文',
     sentQuoteTitle: '点击展开/收起原文；点右上角「定位原文」跳到原回复',
+    sendBlocked: '暂时无法发送，评论已保留在输入框上方。',
     toastAdded: '已挂到输入框上方，可继续输入或补评论',
     toastDuplicate: '这段已挂过，打开编辑评论（不会重复添加）',
     toastCleared: '已清空全部评论',

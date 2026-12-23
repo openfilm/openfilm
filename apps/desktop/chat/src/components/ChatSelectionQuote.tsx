@@ -50,7 +50,7 @@ export interface ChatSelectionQuoteProps {
   items: ChatQuoteDraftItem[];
   onChange: (next: ChatQuoteDraftItem[]) => void;
   /** Sends right away with `drafts` (already carrying the comment just typed in the popover). */
-  onSend: (drafts: ChatQuoteDraftItem[]) => void;
+  onSend: (drafts: ChatQuoteDraftItem[]) => boolean;
   onFocusComposer: () => void;
 }
 
@@ -378,13 +378,17 @@ export function ChatSelectionQuote({ viewport, items, onChange, onSend, onFocusC
     window.getSelection()?.removeAllRanges();
     if (sendNow) {
       setListOpen(false);
-      onSend(next);
+      if (!onSend(next)) {
+        onChange(next);
+        showToast(t('chatQuote.sendBlocked'));
+        onFocusComposer();
+      }
       return;
     }
     onChange(next);
     if (returnToList && next.length > 0) setListOpen(true);
     else onFocusComposer();
-  }, [commentValue, items, nextId, onChange, onSend, onFocusComposer]);
+  }, [commentValue, items, nextId, onChange, onSend, onFocusComposer, showToast, t]);
 
   const removeOne = React.useCallback((id: string) => {
     const next = removeDraftQuote(items, id);
@@ -706,4 +710,3 @@ export function ChatSelectionQuote({ viewport, items, onChange, onSend, onFocusC
     </>
   );
 }
-
