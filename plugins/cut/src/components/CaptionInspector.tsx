@@ -411,7 +411,7 @@ function Lines({ projectId, vtt, src, ids, timeMs, info, onSeek, onEdit, onSplit
     info.badge,
     info.speech ? t(info.speech.auto ? 'plugin.cut.captionTrack.infoSpeechAuto' : 'plugin.cut.captionTrack.infoSpeechEdited') : t('plugin.cut.captionTrack.infoOwn'),
     language,
-    t('plugin.cut.captionTrack.infoLines').replace('{n}', String(vtt.cues.length)).replace('{t}', `${Math.floor(lastEnd / 60)}:${String(Math.round(lastEnd % 60)).padStart(2, '0')}`),
+    t('plugin.cut.captionTrack.infoLines').replace('{n}', String(vtt.cues.length)).replace('{t}', `${Math.floor(Math.round(lastEnd) / 60)}:${String(Math.round(lastEnd) % 60).padStart(2, '0')}`),
   ].filter(Boolean).join(' · ');
   const iconBtn = 'grid h-7 w-7 shrink-0 place-items-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]';
   return (

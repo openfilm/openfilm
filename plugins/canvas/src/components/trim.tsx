@@ -6,6 +6,7 @@ import React from 'react';
 import { Check, LoaderCircle, Pause, Play } from 'lucide-react';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { tenthsClock } from '../lib/clock';
 import { CanvasModal } from './libraries';
 
 const MIN_PART = 0.2;
@@ -23,7 +24,7 @@ export function Filmstrip({ length, frameAt }: { length: number; frameAt?: (ms: 
     </div>
   );
 }
-const time = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const time = tenthsClock;
 
 export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
   file: WorkspaceResource;
