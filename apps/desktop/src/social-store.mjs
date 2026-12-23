@@ -37,6 +37,10 @@ export function socialStore(dataDir) {
     return result;
   }
   return {
+    read: (owner, key) => enqueue(async () => {
+      if (!validKey(key)) throw new TypeError('Invalid record');
+      return JSON.parse(await readFile(join(folder(owner), key + '.json'), 'utf8'));
+    }),
     load: owner => enqueue(() => readAll(owner)),
     save: ({ owner, key, previous, json }) => enqueue(async () => {
       const dir = folder(owner);
@@ -82,4 +86,5 @@ export function registerSocialStoreIpc({ ipcMain, fromPage, dataDir }) {
     if (!fromPage(event)) throw new Error('Not a Studio page');
     return store.save(args);
   });
+  return store;
 }

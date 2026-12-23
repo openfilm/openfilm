@@ -648,6 +648,7 @@ export const host: StudioHost = {
   update,
   folders: { pick: native.pickFolder, pickFiles: native.pickFiles, pathOf: native.pathForFile },
   social: {
+    bilibili: native.social.bilibili,
     load: native.social.load,
     save: native.social.save,
     open: native.social.open,

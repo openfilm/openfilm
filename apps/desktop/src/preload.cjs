@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
   /* files the person picks (the media pane's Import): their paths, none when cancelled */
   pickFiles: (options) => ipcRenderer.invoke('desktop:pick-files', options ?? null),
   social: {
+    bilibili: invoke('desktop:social:bilibili'),
     load: invoke('desktop:social:load'),
     save: (owner, key, previous, json) => ipcRenderer.invoke('desktop:social:save', { owner, key, previous, json }),
     open: invoke('desktop:social:open'),

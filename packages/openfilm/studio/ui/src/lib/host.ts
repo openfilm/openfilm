@@ -105,11 +105,23 @@ export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: strin
 /** A completed primary video export. The desktop checks its own receipt before granting access. */
 export type HostSocialExport = { projectId: string; jobId: string; path: string; name: string; finishedAt: number };
 
+export type BilibiliRequest =
+  | { op: 'leave'; owner: string }
+  | { op: 'login' | 'clear' | 'focus'; owner: string; accountId: string }
+  | { op: 'stop'; owner: string; accountId: string; requestId: string }
+  | { op: 'prepare' | 'report'; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
+
+export type BilibiliResult =
+  | { status: 'read'; observedAt: number; bvid: string; values: Record<string, number> }
+  | { status: 'partial' | 'prepared'; fields: Record<string, string> }
+  | { status: 'cancelled' | 'busy' | 'changed' | 'unavailable' | 'unverified' | 'closed' | 'opened' | 'cleared' };
+
 export interface StudioHost {
   /** the version of this interface the app speaks */
   version: 1;
   /** Local video preparation in Creator Studio. An export receipt or the system picker grants access to one file. */
   social?: {
+    bilibili: (request: BilibiliRequest) => Promise<BilibiliResult>;
     load: (owner: string) => Promise<Record<string, string>>;
     save: (owner: string, key: string, previous: number, json: string | null) => Promise<boolean>;
     open: (url: string) => Promise<void>;

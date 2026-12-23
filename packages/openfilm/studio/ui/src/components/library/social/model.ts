@@ -35,6 +35,7 @@ export interface Target {
   selected: boolean
   overrides: Partial<Copy>
   beforeCheck?: Partial<Copy>
+  assisted?: boolean
   recordedAt?: number
   status: 'draft' | 'checking' | 'submitted' | 'live' | 'scheduled'
   link: string
@@ -62,6 +63,13 @@ export const sites = {
   weixin: ['https://channels.weixin.qq.com/', 'platform/post/create', 'weixin.qq.com'],
   kuaishou: ['https://cp.kuaishou.com/', 'article/publish/video', 'kuaishou.com'],
 } as const
+
+/** Let the creator paste the ID shown in the dashboard without looking up a public URL. */
+export function postLink(platform: Platform, input: string) {
+  const value = input.trim()
+  return platform === 'bilibili' && /^BV[0-9A-Za-z]{10}$/.test(value)
+    ? 'https://www.bilibili.com/video/' + value + '/' : value
+}
 
 export function validLink(platform: Platform, link: string) {
   try {
@@ -113,6 +121,7 @@ export function changeStatus(draft: Draft, id: string, status: Target['status'],
     (target.observations.length && target.link && link !== target.link)) return draft
   const overrides = status === 'draft' ? target.beforeCheck ?? {} : copy
   const changed: Target = { ...target, overrides, status, link }
+  if (status === 'draft') delete changed.assisted
   if (status === 'checking') changed.beforeCheck = target.overrides
   else delete changed.beforeCheck
   if (status === 'submitted' || status === 'scheduled') changed.recordedAt = from === status ? target.recordedAt : Date.now()

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { studioHost } from '@/lib/host';
-import { useCurrentAccount } from '@/lib/community-profiles';
+import { useCurrentAccount, onAccountChange, currentAccount } from '@/lib/community-profiles';
 import { platforms, type Draft, type Account } from './model.ts';
 
 type Records = { drafts: Draft[]; accounts: Account[]; revision: number };
@@ -14,7 +14,21 @@ export function useOwner() {
 // This is only a hint for the old community pages. Drafts and account labels live in the desktop store.
 export const extended = (owner: string) => localStorage.getItem('openfilm.studio.multi.' + owner) === '1';
 
+// Keep listening while the account's separate browser is open, including outside Creator Studio.
+let browserOwner: string | undefined;
+export function trackBrowserOwner() {
+  if (browserOwner !== undefined) return;
+  const account = currentAccount();
+  browserOwner = account ? 'user:' + account : 'local';
+  onAccountChange(next => {
+    const prior = browserOwner;
+    browserOwner = next ? 'user:' + next : 'local';
+    if (prior && prior !== browserOwner) void studioHost?.social?.bilibili({ op: 'leave', owner: prior }).catch(() => {});
+  });
+}
+
 function library(owner: string) {
+  trackBrowserOwner();
   const api = studioHost!.social!;
   const listeners = new Set<() => void>();
   let state: State = { records: null, saving: false };
@@ -101,6 +115,12 @@ function library(owner: string) {
         window.removeEventListener('pagehide', flush);
         flush();
       };
+    },
+    async refreshNative() {
+      flush();
+      await queue;
+      if (!state.error) await load();
+      try { localStorage.setItem(changeKey, crypto.randomUUID()); } catch { /* Other windows can reload. */ }
     },
     async reload() {
       await queue;

@@ -117,7 +117,7 @@ export function createSocialMedia({ dataDir, studioApi, env }) {
 }
 
 /** The JPEG supplied by coverJPEG (Cover.tsx), bounded before decoding. Buffer's own base64 parser tolerates junk. */
-function coverOf(url, nativeImage) {
+export function coverOf(url, nativeImage) {
   const prefix = 'data:image/jpeg;base64,';
   if (typeof url !== 'string' || url.length > 440_000 || !url.startsWith(prefix)) return null;
   const encoded = url.slice(prefix.length);
@@ -186,4 +186,5 @@ export function registerSocialMediaIpc({ ipcMain, app, dialog, shell, nativeImag
       if (!event.sender.isDestroyed() && fromPage(event) && await media.allowed(file)) event.sender.startDrag({ file, icon });
     } catch { /* the movie or its window went away */ }
   });
+  return media;
 }

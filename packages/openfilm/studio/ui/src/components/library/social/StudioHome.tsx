@@ -12,7 +12,7 @@ import { CreatorStudio } from '../CreatorStudio';
 import { Analytics } from './Analytics';
 import { Composer } from './Composer';
 import { Accounts, go, Library, Picker, resume } from './Library';
-import { createDraft, sameFile, sites, withAccounts, type Draft, type Platform, type Source } from './model';
+import { changeStatus, createDraft, sameFile, sites, withAccounts, type Draft, type Platform, type Source } from './model';
 import { Review, SourceBar } from './Review';
 import { useOwner, useRecords } from './store';
 import styles from './Social.module.css';
@@ -140,7 +140,8 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
       <select className={styles.version} value={draft.id} aria-label={s('videos')} onChange={e => go('analytics', e.target.value)}>
         {rows.map(d => <option value={d.id} key={d.id}>{d.common.title || d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</option>)}
       </select>
-      <Analytics key={draft.id} draft={draft} onOpen={onOpen} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
+      <Analytics key={draft.id} draft={draft} saving={saving} onOpen={onOpen}
+        onLink={(accountId, link) => void store.save(changeStatus(draft, accountId, 'submitted', link))} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
         onObservations={(accountId, observations) => void store.save({ ...draft, targets: draft.targets.map(x => x.account.id === accountId ? { ...x, observations } : x) })} />
     </> : <p>{s('noData')}</p>;
   } else if ((step === 'edit' || step === 'review') && found) {
@@ -155,7 +156,7 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
     body = <>
       <SourceBar draft={draft} ready={ready} />
       {invalid && <div className={styles.row} role="alert"><p className={styles.warning}>{s('noFile')}</p>{choose}</div>}
-      {review ? <Review draft={draft} ready={ready} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
+      {review ? <Review draft={draft} ready={ready && !saving} onRefresh={store.refreshNative} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
         focus={target} onInvalid={() => { setReady(false); setInvalid(true); }} onAnalytics={() => go('analytics', id)} /> :
         <Composer draft={draft} initialTarget={target} onChange={store.edit} onReview={() => go('review', id)} onAccounts={() => go('accounts', id)} />}
     </>;

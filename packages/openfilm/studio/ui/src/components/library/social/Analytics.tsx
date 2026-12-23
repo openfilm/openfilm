@@ -1,14 +1,19 @@
 import * as React from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, FileSpreadsheet, History, Plus, Scissors } from 'lucide-react';
+import { ArrowUpRight, ChartColumn, ChevronLeft, ChevronRight, FileSpreadsheet, History, Plus, Scissors } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { analyticsWords } from '@/i18n/social-analytics';
-import { copyFor, platformLabel, type Draft, type Platform, type Target } from './model';
-import { checkReadings, latestReadings, metricsFor, readMetrics, reportTime, type Metric, type Observation, type Scope } from './metrics';
+import { studioHost, type BilibiliResult } from '@/lib/host';
+import { useOwner } from './store';
+import { socialWords } from '@/i18n/social';
+import { copyFor, postLink, platformLabel, type Draft, type Platform, type Target } from './model';
+import { biliPostId, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type Scope } from './metrics';
 import { guessColumn, identityColumn, maxFileBytes, previewReport, readReport, type Column, type Report } from './report';
 import styles from './Analytics.module.css';
 
 interface Props {
   draft: Draft;
+  onLink: (accountId: string, link: string) => void;
+  saving: boolean;
   onObservations: (accountId: string, observations: Observation[]) => void;
   onOpen: (platform: Platform) => void;
   onTimeline?: () => void;
@@ -16,7 +21,7 @@ interface Props {
 
 const displayTime = (at: string) => at.replace('T', ' ');
 
-export function Analytics({ draft, onObservations, onOpen, onTimeline }: Props) {
+export function Analytics({ draft, saving, onLink, onObservations, onOpen, onTimeline }: Props) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const targets = draft.targets.filter(t => t.selected && (t.status === 'submitted' || t.status === 'live' || t.link.trim()));
@@ -38,7 +43,7 @@ export function Analytics({ draft, onObservations, onOpen, onTimeline }: Props) 
               <button type="button" onClick={() => onOpen(platform)}>{w.open}<ArrowUpRight size={14} aria-hidden /></button>
             </header>
             {platform === 'xiaohongshu' ? <p>{w.restricted}</p> :
-              <Readings key={target.link} target={target} onChange={rows => onObservations(id, rows)} />}
+              <Readings key={target.link} target={target} draft={draft} saving={saving} onLink={onLink} onChange={rows => onObservations(id, rows)} />}
           </section>
         );
       })}
@@ -51,11 +56,18 @@ interface RecordProps {
   onChange: (rows: Observation[]) => void;
 }
 
-function Readings({ target, onChange }: RecordProps) {
+function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pick<Props, 'draft' | 'saving' | 'onLink'>) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const { observations, account } = target;
-  const [mode, setMode] = React.useState<'manual' | 'csv'>();
+  const [mode, setMode] = React.useState<'manual' | 'csv' | 'studio' | 'link'>();
+  const [input, setInput] = React.useState('');
+  const link = postLink('bilibili', input);
+  const s = socialWords(lang);
+  const canRead = studioHost?.social?.bilibili && account.platform === 'bilibili' &&
+    (target.status === 'submitted' || target.status === 'live');
+  const linked = canRead && biliPostId(target.link);
+  const canLink = canRead && !linked && target.status === 'submitted' && !(target.link && observations.length);
   const point = latestReadings(observations);
   const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 4 });
   const metrics = metricsFor(account.platform);
@@ -68,7 +80,7 @@ function Readings({ target, onChange }: RecordProps) {
       {point ? (
         <div>
           <p className={styles.scope}>
-            {w.asOf} {displayTime(point.latest.asOf)} (UTC+8) · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
+            {point.sources.includes('studio') ? w.observed : w.asOf} {displayTime(point.latest.asOf)} (UTC+8) · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
             {point.previous && <span>{w.compare} {displayTime(point.previous)}</span>}
           </p>
           <dl className={styles.numbers}>
@@ -89,21 +101,108 @@ function Readings({ target, onChange }: RecordProps) {
             })}
           </dl>
         </div>
-      ) : <p>{w.empty}</p>}
-      {mode ? (
+      ) : !mode && <p>{w.empty}</p>}
+      {mode === 'link' ? (
+        <form className={styles.editor} onSubmit={event => {
+          event.preventDefault();
+          if (canLink && biliPostId(link) && !saving) onLink(account.id, link);
+        }}>
+          <label>{s('biliLink')}
+            <input autoFocus data-social-bv="" value={input} aria-invalid={!!input && !biliPostId(link)}
+              onChange={e => setInput(e.target.value)} />
+          </label>
+          <div className={styles.actions}>
+            <button type="submit" disabled={saving || !biliPostId(link)} className={styles.primary}>{s('save')}</button>
+            <button type="button" onClick={() => setMode(undefined)}>{w.cancel}</button>
+          </div>
+        </form>
+      ) : mode === 'studio' ? (
+        <StudioReader draft={draft} target={target} onChange={apply} onCancel={() => setMode(undefined)} />
+      ) : mode ? (
         <Editor target={target} mode={mode} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : (
         <div className={styles.actions}>
-          <button type="button" className={styles.primary} onClick={() => setMode('manual')} data-social-add-reading="">
+          {linked && <button type="button" disabled={saving} className={styles.primary} onClick={() => setMode('studio')} data-social-read-studio="">
+            <ChartColumn size={14} aria-hidden />{w.readStudio}
+          </button>}
+          {canLink && <button type="button" className={styles.primary} data-social-bind-bv="" onClick={() => setMode('link')}>{w.bind}</button>}
+          <button type="button" className={linked || canLink ? undefined : styles.primary} onClick={() => setMode('manual')} data-social-add-reading="">
             <Plus size={14} aria-hidden />{w.add}
           </button>
           <button type="button" onClick={() => setMode('csv')} data-social-import-report="">
             <FileSpreadsheet size={14} aria-hidden />{w.upload}
           </button>
+          {canRead && !linked && !canLink && <p>{w.needLink}</p>}
         </div>
       )}
       {!!observations.length && <HistoryList target={target} onChange={onChange} />}
     </>
+  );
+}
+
+function StudioReader({ draft, target, onChange, onCancel }: RecordProps & { draft: Draft; onCancel: () => void }) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const owner = useOwner();
+  const api = studioHost!.social!;
+  const [request] = React.useState(() => ({
+    owner, accountId: target.account.id, draftId: draft.id, revision: draft.revision, requestId: crypto.randomUUID(),
+  }));
+  const [reply, setReply] = React.useState<BilibiliResult>();
+  const changed = owner !== request.owner || draft.id !== request.draftId || draft.revision !== request.revision ||
+    target.account.id !== request.accountId;
+  React.useEffect(() => {
+    if (changed) return;
+    let closed = false, pending = false;
+    // A request belongs to the mounted version, even if the user changes drafts during sign-in.
+    const timer = setTimeout(async () => {
+      pending = true;
+      try {
+        const result = await api.bilibili({ op: 'report', ...request });
+        if (!closed) setReply(result);
+      } catch {
+        if (!closed) setReply({ status: 'unavailable' });
+      } finally { pending = false; }
+    }, 0);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      const { owner, accountId, requestId } = request;
+      if (pending) void api.bilibili({ op: 'stop', owner, accountId, requestId }).catch(() => {});
+    };
+  }, [api, request, changed]);
+  const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now()) : null;
+  const record = checked?.status === 'ready' ? checked.record : null;
+  const issue = changed ? w.changed : checked ? w[checked.status] :
+    reply?.status === 'busy' || reply?.status === 'unverified' || reply?.status === 'changed' ? w[reply.status] :
+    reply?.status === 'cancelled' || reply?.status === 'closed' ? w.cancelled : w.unavailable;
+  return (
+    <div className={styles.editor}>
+      <div className={styles.head}>
+        <h4>{w.readStudio} · {biliPostId(target.link)}</h4>
+        <button type="button" onClick={onCancel}>{w.cancel}</button>
+      </div>
+      {record ? (
+        <div className={styles.stack} data-social-bili-preview="">
+          <p>{w.preview} · {w.observed} {displayTime(record.asOf)} (UTC+8) · {w.lifetime} · {w.unknown}</p>
+          <dl className={styles.numbers}>
+            {metricsFor('bilibili').map(key => record.values[key] !== undefined &&
+              <div key={key}><dt>{w[key]}</dt><dd>{record.values[key]!.toLocaleString(lang)}</dd></div>)}
+          </dl>
+          <p>{w.verify}</p>
+          <div className={styles.actions}>
+            <button type="button" className={styles.primary} data-social-bili-save=""
+              onClick={() => onChange([{ ...record, recordedAt: Date.now() }])}>{w.save}</button>
+          </div>
+        </div>
+      ) : changed || reply ? <p role="status">{issue}</p> : (
+        <div className={styles.actions}>
+          <p role="status">{w.readHint}</p>
+          <button type="button" onClick={() => void api.bilibili({ op: 'focus', owner, accountId: target.account.id })
+            .catch(() => setReply({ status: 'unavailable' }))}>{w.focus}</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -122,7 +221,7 @@ function HistoryList({ target, onChange }: RecordProps) {
       <summary><History size={14} aria-hidden />{w.history} · {rows.length}</summary>
       {visible.map((row, index) => (
         <div className={styles.entry} key={start + index}>
-          <p>{displayTime(row.asOf)} (UTC+8) · {w[row.period]} · {w[row.traffic]}</p>
+          <p>{row.source === 'studio' && w.observed + ' '}{displayTime(row.asOf)} (UTC+8) · {w[row.period]} · {w[row.traffic]}</p>
           <div className={styles.values}>
             {metrics.map(key => row.values[key] !== undefined &&
               <span key={key}>{w[key]} <b>{row.values[key]!.toLocaleString(lang, { maximumFractionDigits: 8 })}</b></span>)}

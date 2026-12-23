@@ -1,11 +1,13 @@
 /** Run after building the desktop shell. Never open an outside site or send a video in this test. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import executablePath from 'electron';
+import { creatorPartition } from '../src/creator-browser.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { ffmpegDir } from '../src/ffmpeg-runtime.mjs';
 import { DESKTOP, prepare } from './app.mjs';
@@ -88,7 +90,130 @@ async function realExport({ run, home, pageAt, dir, id }) {
 }
 
 
-test('Creator Studio: real timeline and export, two sites, recording, analytics, original timeline', { timeout: 210_000 }, async t => {
+const videoLink = 'https://www.bilibili.com/video/BV1ab411c7XY/';
+const uploadPath = '/platform/upload/video/frame';
+const reportPath = '/platform/upload-manager/article';
+
+/** Serve every HTTPS request in the dedicated profile in memory, including the two multipart POSTs.
+ * The membership site is a fixture. Its two isolated views, uploader and DOM reader are the desktop's own. */
+async function installMemberSite(app) {
+  const form = await readFile(new URL('fixtures/bilibili-upload.html', import.meta.url), 'utf8');
+  const list = `<section><h1>Submissions</h1>
+    <article><a href="https://www.bilibili.com/video/BV1ab411c7XZ/">Another film</a><div>播放量 761</div></article>
+    <article><a href="${videoLink}">After the rain</a>
+    <div><span>播放量</span><b>1,234</b></div><div>点赞 51</div><div>评论 0</div>
+    <div>弹幕 8</div><div>投币 7</div><div>分享 2</div><div>收藏 12</div></article></section>`;
+  await app.evaluate(({ session, BaseWindow }, { partition, pages }) => {
+    const profile = session.fromPartition(partition);
+    const origin = 'https://member.bilibili.com';
+    const posts = [];
+    profile.protocol.handle('https', req => {
+      const url = new URL(req.url);
+      if (url.origin !== origin) return Response.error();
+      if (req.method === 'POST') {
+        posts.push(url.pathname);
+        return new Response(null, { status: ['/video', '/cover'].includes(url.pathname) ? 204 : 403 });
+      }
+      if (!Object.hasOwn(pages, url.pathname)) return new Response(null, { status: 404 });
+      return new Response(pages[url.pathname], { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    });
+    globalThis.memberFixture = {
+      posts,
+      async view(path) {
+        for (const win of BaseWindow.getAllWindows()) {
+          const [body, strip] = win.contentView.children;
+          const site = body?.webContents;
+          const toolbar = strip?.webContents;
+          if (site?.session !== profile || site.getURL() !== origin + path || !toolbar?.getURL().startsWith('data:text/html')) continue;
+          if (await site.executeJavaScript('document.body?.dataset.fixture') !== path) continue;
+          return { win, site, toolbar };
+        }
+      },
+    };
+  }, {
+    partition: creatorPartition('local', 'bilibili'),
+    pages: {
+      [uploadPath]: `<!doctype html><body data-fixture="${uploadPath}" style="margin:0">
+        <iframe src="/form" style="width:100%;height:95vh;border:0"></iframe>`,
+      '/form': form,
+      [reportPath]: `<!doctype html><body data-fixture="${reportPath}">${list}`,
+    },
+  });
+}
+
+// Only click the local strip attached to our in-memory fixture.
+async function pressStrip(app, path, id) {
+  const params = { path, id };
+  await until(() => app.evaluate(async (_, { path, id }) => {
+    const view = await globalThis.memberFixture.view(path);
+    return view?.toolbar.executeJavaScript(`document.getElementById('${id}')?.getBoundingClientRect().width > 0`);
+  }, params), 12_000);
+  await app.evaluate(async (_, { path, id }) => {
+    const { win, toolbar } = await globalThis.memberFixture.view(path);
+    win.focus();
+    toolbar.focus();
+    const [x, y] = await toolbar.executeJavaScript(`(() => {
+      const r = document.getElementById('${id}').getBoundingClientRect();
+      return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+    })()`);
+    for (const type of ['mouseDown', 'mouseUp']) toolbar.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+  }, params);
+}
+
+async function prepareBilibili({ app, page, second, job, cover, capture }) {
+  await second.scrollIntoViewIfNeeded();
+  await capture(page, 'bilibili-start');
+  await second.locator('[data-social-bili]').click();
+  // A synthetic click must not grant consent.
+  await until(() => app.evaluate(async (_, path) => {
+    const view = await globalThis.memberFixture.view(path);
+    return view?.toolbar.executeJavaScript(`(() => {
+      const action = document.getElementById('action');
+      if (!action?.getBoundingClientRect().width) return false;
+      action.click();
+      return true;
+    })()`);
+  }, uploadPath), 12_000);
+  assert.equal(await second.getAttribute('data-status'), 'draft');
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), []);
+  await pressStrip(app, uploadPath, 'action');
+  await page.locator('[data-social-bili-result="prepared"]').waitFor({ timeout: 20_000 });
+  await second.locator('[data-social-submit]').waitFor();
+  const result = await app.evaluate(async (_, path) => {
+    const { site } = await globalThis.memberFixture.view(path);
+    return site.executeJavaScript(`(async () => {
+      const doc = document.querySelector('iframe').contentDocument;
+      const one = selector => doc.querySelector(selector);
+      async function file(selector) {
+        const [f] = one(selector).files;
+        const digest = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+        return { name: f.name, type: f.type, hash: new Uint8Array(digest).toHex() };
+      }
+      return {
+        video: await file('#video'), cover: await file('#cover'),
+        title: one('#title').value, body: one('.desc-container .ql-editor').textContent,
+        tags: Array.from(doc.querySelectorAll('.tag-item'), el => el.textContent),
+        preview: !!one('.cover-img'), publishStillAvailable: !!one('#publish').getClientRects().length,
+        published: !!doc.body.dataset.published, bridge: typeof window.openfilmNative,
+      };
+    })()`);
+  }, uploadPath);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  assert.match(cover, /^data:image\/jpeg;base64,/);
+  assert.deepEqual(result, {
+    video: { name: basename(job.outputs[0]), type: 'video/mp4', hash: hash(await readFile(job.outputs[0])) },
+    cover: { name: 'cover.jpg', type: 'image/jpeg', hash: hash(Buffer.from(cover.split(',')[1], 'base64')) },
+    title: 'After the rain · Full ride', body: 'An evening ride along the coast.', tags: ['cycling', 'sunset'],
+    preview: true, publishStillAvailable: true, published: false, bridge: 'undefined',
+  });
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
+  assert.equal(await second.getAttribute('data-status'), 'checking');
+  await pressStrip(app, uploadPath, 'center');
+  await capture(page, 'bilibili-review');
+  // Keep this window and its frozen handoff intact through the reporting step.
+}
+
+test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 210_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-social-'));
   prepare(dir);
   const shots = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
@@ -104,7 +229,7 @@ test('Creator Studio: real timeline and export, two sites, recording, analytics,
     await symlink(process.env.OPENFILM_BENCH_FFMPEG, ffmpegDir(join(dir, 'data')), 'dir');
   }
   const { PATH } = await loginShellEnvironment();
-  const app = await electron.launch({ executablePath, args: [DESKTOP], env: {
+  const app = await electron.launch({ executablePath, args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND'], env: {
     ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir,
   } });
   let current;
@@ -117,6 +242,7 @@ test('Creator Studio: real timeline and export, two sites, recording, analytics,
     await rm(dir, { recursive: true, force: true });
   });
   assert.equal(await realpath(await app.evaluate(({app}) => app.getPath('userData'))), await realpath(join(dir, 'data')));
+  await installMemberSite(app);
   await app.evaluate(({ shell }) => {
     globalThis.testOpened = [];
     shell.openExternal = async url => { globalThis.testOpened.push(url); };
@@ -232,6 +358,11 @@ test('Creator Studio: real timeline and export, two sites, recording, analytics,
   await capture(page, 'accounts');
   const data = await page.evaluate(() => window.openfilmNative.social.load('local'));
   const saved = Object.values(data).map(v => JSON.parse(v)).find(d => d.source?.jobId === job.id);
+  if (shots) {
+    // Keep only the synthetic 2-second project for optional, user-led site compatibility checks.
+    await copyFile(job.outputs[0], join(shots, 'openfilm-test.mp4'));
+    await writeFile(join(shots, 'openfilm-test.jpg'), Buffer.from(saved.common.cover.split(',')[1], 'base64'));
+  }
   assert.equal(saved.targets[0].observations.length, 2);
   assert.deepEqual(saved.targets[0].observations.map(x => x.source), ['manual', 'csv']);
   assert.equal(saved.targets[0].status, 'submitted');
@@ -249,20 +380,40 @@ test('Creator Studio: real timeline and export, two sites, recording, analytics,
   assert.equal(await first.locator('[data-social-link]').inputValue(), 'https://www.douyin.com/video/1234567');
   assert.equal(Object.keys(await page.evaluate(() => window.openfilmNative.social.load('local'))).filter(k => k !== 'accounts').length, 1);
   await second.locator('[data-social-launch]:enabled').waitFor();
+  await prepareBilibili({ app, page, second, job, cover: saved.common.cover, capture });
   const local = join(dir, 'another.mp4');
   await copyFile(job.outputs[0], local);
-  await writeFile(job.outputs[0], 'changed');
-  await second.locator('[data-social-launch]').click();
-  await page.locator('[data-social-step="review"] [role="alert"]').first().waitFor();
-  assert.ok(await second.locator('[data-social-launch]').isDisabled());
-  assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
-  await page.locator('[data-social-section="overview"]').click();
-  await page.locator('[data-social-video]').click();
-  await page.locator('[data-social-step="review"] [role="alert"]').first().waitFor();
-  assert.ok(await second.locator('[data-social-launch]').isDisabled());
-  await second.locator('[data-social-existing]').click();
+  await second.locator('[data-social-link]').fill('BV1ab411c7XY');
   await second.locator('[data-social-submit]').click();
   await page.locator('[data-social-saved="true"]').waitFor();
+  assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+
+  assert.equal(await second.locator('[data-social-link]').inputValue(), videoLink);
+  assert.equal(await second.locator('[data-social-bili]').count(), 0);
+
+  // The user recorded a permalink. Reading the management page still requires review before persistence.
+  const readings = async () => {
+    const records = await page.evaluate(() => window.openfilmNative.social.load('local'));
+    return JSON.parse(records[saved.id]).targets.find(t => t.account.id === 'bilibili').observations;
+  };
+  await page.locator('[data-social-section="analytics"]').click();
+  await page.locator('[data-social-read-studio]').click();
+  await pressStrip(app, reportPath, 'action');
+  const preview = page.locator('[data-social-bili-preview]');
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /1,?234/);
+  assert.deepEqual(await readings(), []);
+  await pressStrip(app, reportPath, 'close');
+  await page.locator('[data-social-readings="bilibili"]').scrollIntoViewIfNeeded();
+  await capture(page, 'bilibili-preview');
+  await page.locator('[data-social-bili-save]').click();
+  await preview.waitFor({ state: 'detached' });
+  await page.locator('[data-social-saved="true"]').waitFor();
+  const rows = await readings();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, 'studio');
+  assert.deepEqual(rows[0].values, { views: 1234, likes: 51, comments: 0, danmaku: 8, coins: 7, shares: 2, saves: 12 });
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
   assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
 
   // Another file selected by the system picker is independent of the project, even in a project tab.
@@ -279,4 +430,27 @@ test('Creator Studio: real timeline and export, two sites, recording, analytics,
   assert.equal(await draft.locator('[data-social-target]').count(), 6);
   await page.locator('[data-social-section="works"]').click();
   assert.equal(await page.locator('[data-social-video]').count(), 2);
+  await page.locator('[data-social-video]').filter({ hasText: 'another' }).first().click();
+  await draft.locator('[data-social-target="bilibili"] input').check();
+  await draft.locator('[data-social-review]').click();
+  await second.locator('[data-social-launch]:enabled').waitFor();
+  await writeFile(local, 'changed');
+  await second.locator('[data-social-launch]').click();
+  await page.locator('[data-social-step="review"] [role="alert"]').first().waitFor();
+  assert.ok(await second.locator('[data-social-launch]').isDisabled());
+  assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+  await page.locator('[data-social-section="overview"]').click();
+  await page.locator('[data-social-video]').filter({ hasText: 'another' }).first().click();
+  await draft.locator('[data-social-review]').click();
+  await page.locator('[data-social-step="review"] [role="alert"]').first().waitFor();
+  assert.ok(await second.locator('[data-social-launch]').isDisabled());
+  await second.locator('[data-social-existing]').click();
+  await second.locator('[data-social-submit]').waitFor();
+  await second.locator('[data-social-submit]').click();
+  await second.locator('[data-social-view-results]').click();
+  await page.locator('[data-social-bind-bv]').click();
+  await page.locator('[data-social-bv]').fill('BV1ab411c7XZ');
+  await page.locator('[data-social-analytics] button[type="submit"]').click();
+  await page.locator('[data-social-read-studio]:enabled').waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
 });

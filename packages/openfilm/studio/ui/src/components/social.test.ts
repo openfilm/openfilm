@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeStatus, copyFor, counts, createDraft, platforms, reviewable, sameFile, validLink, withAccounts } from './library/social/model.ts';
+import { changeStatus, copyFor, counts, createDraft, platforms, postLink, reviewable, sameFile, validLink, withAccounts } from './library/social/model.ts';
 
 const video = { name: 'Ride.mp4', path: '/movies/Ride.mp4', modified: 1234, duration: 8, bytes: 6000 };
 const accounts = platforms.map(platform => ({ platform, id: platform, label: '' }));
@@ -49,6 +49,14 @@ test('submit, schedule and public are distinct. A new output never inherits dest
   assert.equal(other.common.time, '');
   assert.equal(reviewable({ ...d.common, time: '2001-07-01T10:00' }), false);
   assert.equal(reviewable({ ...d.common, title: ' ' }), false);
+});
+
+test('only a full BV number on Bilibili resolves to a canonical permalink', () => {
+  assert.equal(postLink('bilibili', ' BV1ab411c7XY '), 'https://www.bilibili.com/video/BV1ab411c7XY/');
+  assert.equal(postLink('douyin', 'BV1ab411c7XY'), 'BV1ab411c7XY');
+  for (const invalid of ['BV1ab411c7X', 'BV1ab411c7XY//', 'BV1ab411c7?Y']) {
+    assert.equal(validLink('bilibili', postLink('bilibili', invalid)), false);
+  }
 });
 
 test('platform links reject deceptive hostnames, credentials and another site', () => {

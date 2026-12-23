@@ -1,4 +1,5 @@
 import type { Platform } from './model.ts';
+import type { BilibiliResult } from '../../../lib/host.ts';
 
 const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
 export type Metric = typeof common[number] | 'coins' | 'danmaku';
@@ -11,7 +12,8 @@ export type Observation = Scope & {
   asOf: string;
   values: Values;
   recordedAt: number;
-  source: 'manual' | 'csv';
+  source: 'manual' | 'csv' | 'studio';
+  observedAt?: number;
   batch?: string;
 };
 
@@ -22,6 +24,30 @@ export function metricsFor(platform: Platform): readonly Metric[] {
 
 export function reportTime(now: number): string {
   return new Date(now + 8 * 3600_000).toISOString().slice(0, 16);
+}
+
+export function biliPostId(link: string) {
+  return /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/(BV[A-Za-z0-9]{10})\/?(?:[?#].*)?$/.exec(link)?.[1];
+}
+
+/** Check the returned identity again and reuse the same conflict rules as manual / CSV readings.
+ * This timestamp describes what the person saw, not the platform's last refresh. */
+export function studioReading(link: string, reply: Extract<BilibiliResult, { status: 'read' }>, history: Observation[], now: number) {
+  const { bvid, observedAt } = reply;
+  if (!bvid || bvid !== biliPostId(link) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) {
+    return { status: 'unverified' } as const;
+  }
+  const values: Values = {};
+  for (const key of ['views', 'likes', 'comments', 'shares', 'saves', 'coins', 'danmaku'] as const) {
+    const value = reply.values?.[key];
+    if (Number.isSafeInteger(value) && value >= 0) values[key] = value;
+  }
+  if (!Object.keys(values).length) return { status: 'unverified' } as const;
+  const scope: Scope = { period: 'lifetime', traffic: 'unknown' };
+  const [result] = checkReadings([{ status: 'ready', record: { asOf: reportTime(observedAt), values } }], history, scope);
+  if (result.status !== 'ready') return result;
+  const record: Observation = { ...result.record, ...scope, observedAt, recordedAt: now, source: 'studio' };
+  return { status: 'ready', record } as const;
 }
 
 function parseDate(value: string, period: Scope['period'], now: number): string | null {

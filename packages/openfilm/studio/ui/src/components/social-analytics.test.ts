@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkReadings, latestReadings, metricsFor, readMetrics, reportTime, type Observation, type Scope } from './library/social/metrics.ts';
+import { biliPostId, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Observation, type Scope } from './library/social/metrics.ts';
 import { guessColumn, previewReport, readReport } from './library/social/report.ts';
 
 const now = Date.parse('2026-04-10T16:03:10Z');
@@ -8,6 +8,30 @@ const scope: Scope = { period: 'lifetime', traffic: 'unknown' };
 const target = { platform: 'bilibili' as const, link: 'https://www.bilibili.com/video/BV1xyz/?share_source=copy' };
 const keys = metricsFor(target.platform);
 const saved: Observation = { ...scope, asOf: '2026-04-08', source: 'manual', values: { views: 0 }, recordedAt: now };
+const studioLink = 'https://www.bilibili.com/video/BV1ab411c7XY/?p=2';
+const reading = { status: 'read' as const, observedAt: now - 60_000, bvid: 'BV1ab411c7XY', values: { likes: 15, comments: 0 } };
+
+test('studio readings require the selected post and retain only exact platform counts', () => {
+  assert.equal(biliPostId(studioLink), reading.bvid);
+  assert.equal(biliPostId('https://b23.tv/' + reading.bvid), undefined);
+  for (const bad of [{ bvid: 'BV1ab411c7XX' }, { observedAt: now + 5000 }, { values: { views: 1.2, shares: -1 } }]) {
+    assert.equal(studioReading(studioLink, { ...reading, ...bad }, [], now).status, 'unverified');
+  }
+  const reply = { ...reading, values: { ...reading.values, shares: NaN, reach: 200, watch: 5 } };
+  assert.deepEqual(studioReading(studioLink, reply, [], now), {
+    status: 'ready', record: { ...scope, asOf: '2026-04-11T00:02', source: 'studio', values: reading.values,
+      recordedAt: now, observedAt: reading.observedAt },
+  });
+});
+
+test('studio, manual and imported values use the same duplicate and conflict checks', () => {
+  const previous = { ...saved, asOf: reportTime(reading.observedAt), values: reading.values };
+  assert.equal(studioReading(studioLink, reading, [previous], now).status, 'duplicate');
+  assert.equal(studioReading(studioLink, reading, [{ ...previous, source: 'csv', values: { likes: 0 } }], now).status, 'conflict');
+  const supplement = studioReading(studioLink, reading, [{ ...previous, values: { likes: 15 } }], now);
+  assert.equal(supplement.status, 'ready');
+  assert.deepEqual(supplement.record.values, { comments: 0 });
+});
 const preview = (text: string, readings: Observation[] = []) => {
   const file = readReport(text)!;
   return previewReport(file, file.headers.map(key => guessColumn(key, target.platform)), target, scope, readings, now);
