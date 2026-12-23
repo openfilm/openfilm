@@ -707,6 +707,7 @@
     },
     "sectionPicture": "画面",
     "fill": "填充",
+    "phoneFit": "画面居中不裁切，空白处补黑。",
     "frameMore": "更多",
     "playSelectionPreview": "播放选区",
     "stopSelectionPreview": "关闭播放",

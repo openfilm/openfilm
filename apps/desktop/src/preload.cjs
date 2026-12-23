@@ -196,6 +196,13 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     discard: (id) => ipcRenderer.invoke('desktop:skills:discard', { id }),
     reveal: () => ipcRenderer.invoke('desktop:skills:reveal'),
   },
+  /* The desktop-only proxy for importing projects and skills. */
+  repositoryProxy: {
+    get: () => ipcRenderer.invoke('desktop:repository-proxy:get'),
+    set: invoke('desktop:repository-proxy:set'),
+    test: invoke('desktop:repository-proxy:test'),
+    onChange: on('desktop:repository-proxy:changed'),
+  },
   /* the app's own preferences (Settings → Developer) */
   prefs: {
     get: () => ipcRenderer.invoke('desktop:prefs'),

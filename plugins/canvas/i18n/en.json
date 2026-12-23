@@ -712,7 +712,9 @@
       "fromBoard": "From the canvas",
       "mentionAdd": "Add a reference",
       "mentionPictures": "Pictures",
-      "mentionTitle": "Type @ to name what is in it",
+      "mentionTitle": "Search by name on the canvas",
+      "renamePicture": "Rename picture",
+      "pictureLimit": "This model or mode can’t take another picture.",
       "models": {
         "connect": "Connect",
         "mine": "Your services",
@@ -942,7 +944,7 @@
         "place": "Places"
       },
       "manage": "Manage subjects",
-      "mention": "@ a subject",
+      "mention": "@ a picture or subject",
       "noMatch": "No subject by that name",
       "title": "Subjects"
     },

@@ -707,6 +707,7 @@
     },
     "sectionPicture": "Picture",
     "fill": "Fit",
+    "phoneFit": "The full picture stays centered. Black bars fill the gaps.",
     "frameMore": "More",
     "playSelectionPreview": "Play selection",
     "stopSelectionPreview": "Close playback",

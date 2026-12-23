@@ -705,6 +705,7 @@
     },
     "sectionPicture": "Imagen",
     "fill": "Ajuste",
+    "phoneFit": "La imagen completa queda centrada con franjas negras en el espacio libre.",
     "frameMore": "Más",
     "playSelectionPreview": "Reproducir selección",
     "stopSelectionPreview": "Cerrar reproducción",

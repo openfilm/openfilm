@@ -84,12 +84,12 @@ async function takeOver(home, log) {
 /**
  * `secrets`: Studio's own key and its service keys' vault (studio-secrets.mjs), told to it when it asks, over this
  * private channel only; none: it keeps keys plain, as `npx openfilm` does.
- * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
+ * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, repositoryProxy?: { mode: string, url?: string }, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
  *           onBrowser: (state: { state: string, message?: string }) => void, onAsk?: AskHandler,
  *           onRelease?: (folder: string) => Promise<void> | void, log: (line: string) => void }} options
  * @returns {Promise<{ origin: string, pagesOrigin: string, key: string, child: Electron.UtilityProcess, readAccount: (options?: { fresh?: boolean }) => Promise<any> }>}
  */
-function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onExportActivity, onExportCompleted, onAsk, onRelease, log }) {
+function fork({ port, env, secrets = null, repositoryProxy, ffmpegSetup, onOpen, onBrowser, onExportActivity, onExportCompleted, onAsk, onRelease, log }) {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(ENTRY, [], {
       serviceName: 'OpenFilm Studio',
@@ -116,7 +116,7 @@ function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onExp
         clearTimeout(timer);
         reject(Object.assign(new Error(message.message), { code: message.code }));
       } else if (message?.type === 'secrets:read') {
-        child.postMessage({ type: 'secrets', ...(secrets ?? {}), preparingFfmpeg: Boolean(ffmpegSetup) });
+        child.postMessage({ type: 'secrets', ...(secrets ?? {}), repositoryProxy, preparingFfmpeg: Boolean(ffmpegSetup) });
         if (ffmpegSetup) void ffmpegSetup.then((error) => {
           if (child.pid !== undefined) child.postMessage({ type: 'ffmpeg:setup', error });
         });
@@ -152,7 +152,7 @@ function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onExp
  * Start the window's Studio. `onExit` hears when it stops after it had started (a crash): `restart()` starts it again.
  * `onAsk` answers Studio's questions for the person's agent (studio-process.mjs askAgent). `onRelease` stops what the
  * app runs in a project folder about to be renamed (studio-process.mjs release).
- * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
+ * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, repositoryProxy?: { mode: string, url?: string }, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
  *           onBrowser: (state: { state: string, message?: string }) => void, onExit: (code: number) => void,
  *           onAsk?: AskHandler, onExportActivity?: (active: boolean) => void, onExportCompleted?: (project: string) => void, onRelease?: (folder: string) => Promise<void> | void, log: (line: string) => void }} options
  */

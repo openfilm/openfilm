@@ -712,7 +712,9 @@
       "fromBoard": "キャンバスから参照",
       "mentionAdd": "参考を追加",
       "mentionPictures": "画像",
-      "mentionTitle": "「@」で素材を参照",
+      "mentionTitle": "キャンバスの画像を名前で検索",
+      "renamePicture": "画像の名前を変更",
+      "pictureLimit": "現在のモデルまたはモードでは、これ以上画像を追加できません。",
       "models": {
         "connect": "接続",
         "mine": "あなたのサービス",
@@ -942,7 +944,7 @@
         "place": "場所"
       },
       "manage": "主体ライブラリを管理",
-      "mention": "主体を @",
+      "mention": "@ 画像または被写体",
       "noMatch": "その名前の主体はありません",
       "title": "主体"
     },

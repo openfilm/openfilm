@@ -712,7 +712,9 @@
       "fromBoard": "캔버스에서 참조",
       "mentionAdd": "참고 추가",
       "mentionPictures": "그림",
-      "mentionTitle": "“@”로 소재 참조",
+      "mentionTitle": "이름으로 캔버스 이미지 검색",
+      "renamePicture": "이미지 이름 변경",
+      "pictureLimit": "현재 모델이나 모드에서는 이미지를 더 추가할 수 없습니다.",
       "models": {
         "connect": "연결",
         "mine": "내 서비스",
@@ -942,7 +944,7 @@
         "place": "장소"
       },
       "manage": "주체 라이브러리 관리",
-      "mention": "주체 @",
+      "mention": "@ 이미지 또는 주체",
       "noMatch": "그 이름의 주체가 없습니다",
       "title": "주체"
     },

@@ -6,6 +6,7 @@
 import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import type { RedrawStart } from './redraw';
+import type { PictureSource } from '../lib/picture-mentions';
 import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, wireSources, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '../lib/canvas';
 import type { CatalogModel, MediaSources, Pays, ProjectFile as WorkspaceResource, ProvidersState, Way } from 'openfilm/studio';
 import { keyOf, makerName, madeWithOf, modelsOf, resolvePick, wayOf } from 'openfilm/studio';
@@ -493,6 +494,8 @@ export interface Board {
   inputs: (id: string) => InputView[];
   /** a node's name as its name row shows it ("Picture 1", "Picture 1_Expand") */
   nameOf: (id: string) => string;
+  /** Image cards in this board with a usable current file, excluding the card being edited. */
+  picturesOnBoard: (id: string) => PictureSource[];
   /** what goes into a node put in this order (its wires, by id): the first is the first reference */
   reorderInputs: (id: string, edges: readonly string[]) => void;
   unwire: (edge: string) => void;

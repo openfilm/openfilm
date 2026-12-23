@@ -102,6 +102,9 @@ export type HostSkillLook =
 /** Kept: each one now the person's own, by its uid. */
 export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
 
+/** The desktop app's connection when downloading skills and projects from GitHub or GitLab. */
+export type RepositoryProxy = { mode: 'system' | 'direct' } | { mode: 'manual'; url: string };
+
 export interface StudioHost {
   /** the version of this interface the app speaks */
   version: 1;
@@ -354,6 +357,13 @@ export interface StudioHost {
     get: () => Promise<HostDeveloper>;
     set: (next: Partial<HostDeveloper>) => Promise<unknown>;
     onChange: (listener: (prefs: HostDeveloper) => void) => () => void;
+  };
+  /** The desktop owns validation and persistence. Testing a proposed address leaves the current setting alone. */
+  repositoryProxy?: {
+    get(): Promise<RepositoryProxy>;
+    set(value: RepositoryProxy): Promise<RepositoryProxy | null>;
+    test(value: RepositoryProxy): Promise<'ok' | 'invalid' | 'failed'>;
+    onChange(listener: (value: RepositoryProxy) => void): () => void;
   };
   /**
    * The app's notifications, for Settings → Advanced: the system's notification of a chat's turn done, stopped by an

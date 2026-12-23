@@ -35,6 +35,7 @@ import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } fr
 import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
+import { configureRepositoryProxy, repositoryProxy, testRepositoryProxy } from './repository-proxy.mjs';
 import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
@@ -1224,13 +1225,14 @@ function answerStudio(message, reply) {
 
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
+let downloadProxy = readPreferences(DATA).repositoryProxy ?? { mode: 'system' };
 
 async function runStudio(env, ffmpegSetup) {
   if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
-    secrets, ffmpegSetup,
+    secrets, ffmpegSetup, repositoryProxy: downloadProxy,
     onAsk: answerStudio,
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
     onRelease: (folder) => localAgents?.release(folder),
@@ -1367,6 +1369,7 @@ async function start() {
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
 
+  configureRepositoryProxy(downloadProxy, env);
   const display = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1480, display.width);
   const height = Math.min(920, display.height);
@@ -1525,6 +1528,18 @@ async function start() {
   const tabHandle = (channel, fn) => ipcMain.handle(channel, (event, opts) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
+  });
+  tabHandle('desktop:repository-proxy:get', () => downloadProxy);
+  tabHandle('desktop:repository-proxy:test', (_self, value) => testRepositoryProxy(value, env));
+  tabHandle('desktop:repository-proxy:set', (_self, value) => {
+    const next = repositoryProxy(value);
+    if (!next) return null;
+    writePreferences(DATA, { repositoryProxy: next });
+    downloadProxy = next;
+    configureRepositoryProxy(next, env);
+    if (studio?.child.pid != null) studio.child.postMessage({ type: 'repository-proxy', value: next });
+    broadcast('desktop:repository-proxy:changed', next);
+    return next;
   });
   // Unsent messages stay on this computer, outside the project's history and agent logs.
   const chatDrafts = createChatDrafts(join(DATA, 'chat-drafts'), {

@@ -9,7 +9,7 @@ import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 import { sizeTargetBitrate } from '@openfilm/film/page';
 
-test('a video export asks a bitrate or a file size in place of the quality, in each language', { timeout: 90_000 }, async () => {
+test('video exports offer quality, bitrate, file size and a phone frame in both languages', { timeout: 90_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-export-target-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -58,8 +58,25 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       assert.equal(Object.hasOwn(job, 'hardware'), false, 'automatic uses the existing encoder selection');
       assert.equal(Object.hasOwn(job, 'bitrate'), false);
 
+      // Choosing the tall phone frame must clear an earlier crop without changing the project's canvas.
+      await open();
+      const zh = locale === 'zh-CN';
+      const frame = dialog.getByRole('group', { name: zh ? '画幅' : 'Frame', exact: true });
+      const more = frame.getByTitle(zh ? '更多' : 'More');
+      const phone = page.getByRole('option', { name: /5\.8.*9:19\.5/ });
+      await frame.getByRole('button', { name: '9:16', exact: true }).click();
+      await dialog.getByRole('button', { name: zh ? '填充' : 'Fill', exact: true }).click();
+      await more.click();
+      await phone.click();
+      assert.equal(await more.innerText(), '5.8″');
+      await dialog.getByText(/9:19\.5 · 1080 × 2340/).waitFor();
+      assert.equal(await dialog.getByRole('button', { name: zh ? '适应' : 'Fit', exact: true }).getAttribute('aria-pressed'), 'true');
+      job = await send();
+      assert.deepEqual([job.frame, job.fill, job.shortEdge], ['9:19.5', 'contain', 1080]);
+
       /* a bitrate or a size is under Advanced, closed to begin with and kept open once opened */
       await open();
+      await frame.getByRole('button', { name: '16:9', exact: true }).click();
       const advanced = dialog.getByRole('button', { name: new RegExp(`^${words.advanced}`) });
       assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
       assert.equal(await dialog.getByRole('button', { name: words.bitrate, exact: true }).count(), 0);

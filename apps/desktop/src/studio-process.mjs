@@ -27,6 +27,7 @@
  * keys are sealed in providers.json with the vault (the `openfilm` package's keys.mjs).
  */
 import { spawn } from 'node:child_process';
+import { configureRepositoryProxy } from './repository-proxy.mjs';
 import { watchShellInstallation } from './installed-shell.mjs';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -75,6 +76,7 @@ const hearing = new Map();
 /** the folders being let go of before a rename, by id */
 const releasing = new Map();
 parent.on('message', ({ data }) => {
+  if (data?.type === 'repository-proxy') configureRepositoryProxy(data.value);
   if (data?.type === 'ffmpeg:setup') installation.finish(data.error);
   if (data?.type === 'quit') void stop();
   if (data?.type === 'working' && Array.isArray(data.folders)) working = data.folders.filter((f) => typeof f === 'string');
@@ -136,7 +138,8 @@ const RELEASE_WAIT_MS = 5000;
 const finish = process.platform === 'darwin' || process.platform === 'win32' ? beginHeadlessInstallation() : null;
 const port = Number(process.env.OPENFILM_STUDIO_PORT);
 try {
-  const { key, vault, preparingFfmpeg } = await secrets;
+  const { key, vault, preparingFfmpeg, repositoryProxy } = await secrets;
+  if (repositoryProxy) configureRepositoryProxy(repositoryProxy);
   studio = await startStudio({
     ...(key && vault ? { key, keepKey: true, sealer: vaultSealer(Buffer.from(vault, 'hex')) } : {}),
     port: Number.isInteger(port) ? port : 0,

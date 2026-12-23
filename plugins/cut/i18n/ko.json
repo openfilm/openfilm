@@ -705,6 +705,7 @@
     },
     "sectionPicture": "화면",
     "fill": "맞춤",
+    "phoneFit": "전체 화면을 중앙에 맞추고 여백을 검은색으로 채웁니다.",
     "frameMore": "더 보기",
     "playSelectionPreview": "선택 영역 재생",
     "stopSelectionPreview": "재생 닫기",
