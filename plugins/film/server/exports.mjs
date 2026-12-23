@@ -472,7 +472,9 @@ function gifDims(box, width) {
 export function framing(stage, frame, fill, out, alpha) {
   const box = frameBox(stage, frame, fill);
   const scale = (out.w / box.w) * box.scale;
-  const native = frame === 'native' || Math.abs(stage.w / stage.h - out.w / out.h) < 0.01;
+  // Allow a pixel of rounding to even dimensions. A fixed ratio tolerance stretches
+  // near-matching tall footage (e.g. 1080 × 2304 in a 1080 × 2340 frame).
+  const native = frame === 'native' || Math.abs(stage.w * out.h - stage.h * out.w) <= Math.max(stage.w, stage.h);
   const mix = (/** @type {string} */ vf) => alpha ? alphaCompositeFilter(vf) : vf;
   if (native) return { scale: out.w / stage.w, vf: mix(`scale=${out.w}:${out.h}:flags=lanczos`) };
   const w = Math.round(stage.w * scale), h = Math.round(stage.h * scale);

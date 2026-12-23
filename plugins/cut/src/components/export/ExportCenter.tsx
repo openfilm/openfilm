@@ -30,7 +30,7 @@ import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
 import { CoverLarge } from '../cover/CoverLarge';
-import { CustomFrame } from '../FramePicker';
+import { CustomFrame, PHONE_FRAME } from '../FramePicker';
 import { Segmented } from '../Segmented';
 import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../../lib/font-menu';
 import { familyRenders } from '../../lib/use-fonts';
@@ -105,6 +105,12 @@ const EDITOR_ICON = { jianying: jianyingIcon, capcut: capcutIcon, premiere: prem
 
 /** "As now" in a frame choice: the delivery frame picked beside the player. */
 type FrameChoice = FilmFrameId | 'current';
+
+/** Allow only the pixel of rounding used to make both dimensions even. */
+function sameFrame(stage: { w: number; h: number }, frame: FilmFrameId): boolean {
+  const ratio = filmFrameRatio(frame, stage);
+  return Math.abs(stage.w - stage.h * ratio) <= Math.max(1, ratio);
+}
 
 /** The stems the server makes (exports.mjs STEMS): a video's own sound is the footage's, whatever the timeline calls it. */
 type StemKind = 'voice' | 'music' | 'sfx' | 'footage';
@@ -1047,16 +1053,17 @@ export function ExportCenter(props: ExportCenterProps) {
       so the choice is not shown (River, 2026-12-07: no Fit when there is nothing to choose) */
   const frameFields = (value: FrameChoice, fill: FilmFrameFill, onFrame: (f: FrameChoice) => void, onFill: (f: FilmFrameFill) => void) => {
     const f = resolveFrame(value);
-    const same = f === 'native' || Math.abs(filmFrameRatio(f, stage) - stage.w / Math.max(1, stage.h)) < 0.01;
+    const same = sameFrame(stage, f);
     const frameField = (
       <Field key="frame" label={x('frame')}>
-        <FrameTiles value={value} current={props.frame} stage={stage} language={language} onChange={onFrame} t={t} />
+        <FrameTiles value={value} current={props.frame} stage={stage} language={language} video={dest === 'video'} onChange={onFrame} t={t} />
       </Field>
     );
     if (same) return [frameField];
     return [
       frameField,
-      <Field key="fill" label={x('fill')}>
+      <Field key="fill" label={x('fill')} note={dest === 'video' && f === PHONE_FRAME && fill === 'contain'
+        && !EXPORT_ALPHA_CODECS.includes(videoCodec) ? x('phoneFit') : undefined}>
         <Segmented
           label={x('fill')}
           value={fill}
@@ -1147,7 +1154,8 @@ export function ExportCenter(props: ExportCenterProps) {
         </Field>
       </Section>,
       <Section key="picture" title={x('sectionPicture')}>
-        {frameFields(v.frame, v.fill, (f) => patch('video', { frame: f }), (fill) => patch('video', { fill }))}
+        {frameFields(v.frame, v.fill, (f) => patch('video', f === PHONE_FRAME ? { frame: f, fill: 'contain' } : { frame: f }),
+          (fill) => patch('video', { fill }))}
         <Field label={x('resolution')}>
           <Popup
             label={x('resolution')}
@@ -2338,23 +2346,31 @@ function AspectGlyph({ frame, stage, on = false, scale = 1 }: { frame: FilmFrame
  * The frame a delivery is cut to: the film's own shape and three common ones as tiles, the rest (and a ratio typed)
  * under "More". The 4th is 3:4 in Chinese (Xiaohongshu's) and 4:5 elsewhere (Instagram's).
  */
-function FrameTiles({ value, current, stage, language, onChange, t }: {
+function FrameTiles({ value, current, stage, language, video, onChange, t }: {
   value: FrameChoice;
   current: FilmFrameId;
   stage: { w: number; h: number };
   language: string;
+  video: boolean;
   onChange: (f: FrameChoice) => void;
   t: (k: string) => string;
 }) {
   const [open, setOpen] = React.useState(false);
   const resolved = value === 'current' ? current : value;
-  const own = stage.w / Math.max(1, stage.h);
-  const sameShape = (f: FilmFrameId) => f === 'native' || Math.abs(filmFrameRatio(f, stage) - own) < 0.01;
+  const sameShape = (f: FilmFrameId) => sameFrame(stage, f);
   const common: FilmFrameId[] = ['16:9', '9:16', language === 'zh-CN' ? '3:4' : '4:5', '1:1'];
   const tiles: FilmFrameId[] = (['native', ...common.filter((f) => !sameShape(f))] as FilmFrameId[]).slice(0, 4);
-  const lit = tiles.includes(resolved) ? resolved : sameShape(resolved) ? 'native' : null;
+  const phone = video && resolved === PHONE_FRAME;
+  const lit = tiles.includes(resolved) ? resolved : !phone && sameShape(resolved) ? 'native' : null;
   const name = (f: FilmFrameId) => (f === 'native' ? stageRatioName(stage) : f);
-  const pick = (f: FilmFrameId) => { setOpen(false); if (f !== resolved) onChange(f === current ? 'current' : f); };
+  const options = FILM_FRAME_IDS.flatMap<FilmFrameId>(f => video && f === '9:16' ? [f, PHONE_FRAME] : [f]);
+  if (!options.includes(resolved)) options.push(resolved);
+  const pick = (f: FilmFrameId) => {
+    setOpen(false);
+    // Picking the phone again restores Fit even if the last export was cropped.
+    if (video && f === PHONE_FRAME) onChange(f);
+    else if (f !== resolved) onChange(f === current ? 'current' : f);
+  };
   const tile = (on: boolean) => `flex h-[46px] w-full min-w-0 flex-col items-center justify-center gap-[5px] rounded-[8px] text-[11px] leading-3 tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)] ${
     on ? 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--accent)]'
       : 'bg-[var(--bg-field)] text-[var(--text-muted)] shadow-[inset_0_0_0_0.5px_var(--border)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)] dark:bg-[rgba(255,255,255,0.07)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.07)] dark:hover:bg-[rgba(255,255,255,0.11)]'
@@ -2370,16 +2386,18 @@ function FrameTiles({ value, current, stage, language, onChange, t }: {
       ))}
       <Popover open={open} onOpenChange={setOpen} placement="auto" align="end" clampToViewport block trigger={(
         <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-pressed={lit === null}
+          aria-label={phone ? `${t('plugin.cut.viewer.ratioPhone')} · ${PHONE_FRAME}` : undefined}
           title={t('plugin.cut.exportCenter.frameMore')} className={tile(lit === null)}>
           {lit === null ? <AspectGlyph frame={resolved} stage={stage} on /> : <MoreHorizontal size={18} strokeWidth={1.6} aria-hidden className="h-[18px]" />}
-          <span className="max-w-full truncate px-0.5">{lit === null ? name(resolved) : t('plugin.cut.exportCenter.frameMore')}</span>
+          <span className="max-w-full truncate px-0.5">{phone ? `${(5.8).toLocaleString(language)}″` : lit === null ? name(resolved) : t('plugin.cut.exportCenter.frameMore')}</span>
         </button>
       )}>
         <div role="listbox" aria-label={t('plugin.cut.exportCenter.frame')} className="of-menu max-h-[min(440px,var(--popover-max-h))] overflow-y-auto" style={{ minWidth: 220 }}>
-          {[...FILM_FRAME_IDS, ...(FILM_FRAME_IDS.includes(resolved) ? [] : [resolved])].map((f) => (
+          {options.map((f) => (
             <button key={f} type="button" role="option" aria-selected={f === resolved} onClick={() => pick(f)} className="of-menu-item">
               <span className="of-menu-icon"><AspectGlyph frame={f} stage={stage} scale={0.76} /></span>
-              <span className="min-w-0 flex-1 truncate">{f === 'native' ? `${t('plugin.cut.exportCenter.frameNative')} · ${name(f)}` : f}</span>
+              <span className="min-w-0 flex-1 truncate">{f === 'native' ? `${t('plugin.cut.exportCenter.frameNative')} · ${name(f)}`
+                : video && f === PHONE_FRAME ? `${t('plugin.cut.viewer.ratioPhone')} · ${f}` : f}</span>
               {f === resolved ? <Check aria-hidden /> : null}
             </button>
           ))}

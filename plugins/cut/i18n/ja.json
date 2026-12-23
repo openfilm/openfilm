@@ -705,6 +705,7 @@
     },
     "sectionPicture": "映像",
     "fill": "フィット",
+    "phoneFit": "映像全体を中央に配置し、余白を黒で埋めます。",
     "frameMore": "その他",
     "playSelectionPreview": "選択範囲を再生",
     "stopSelectionPreview": "再生を閉じる",
