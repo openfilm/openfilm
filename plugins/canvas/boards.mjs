@@ -45,7 +45,7 @@
  *
  *   POST agent { folder, ops?, by?, board? } → { ok: true, canvas, added, board: { id, name? }, boards } or { ok: false, text }
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
@@ -685,16 +685,63 @@ function onBoard(canvas) {
   }) };
 }
 
+/** @type {Map<string, Map<string, string>>} Open pages per root: viewerId -> boardId (removed on leave or a flush timeout; late acks re-register). */
+const boardPages = new Map();
+
+/** Register (or leave with `leave`) a page on a board; leaves never create entries. @param {string} root @param {string} board @param {string} viewerId @param {boolean} [leave] */
+export function boardPageSeen(root, board, viewerId, leave = false) {
+  const b = String(board ?? '').slice(0, 80), id = String(viewerId ?? '').slice(0, 80);
+  if (!b || !id) return;
+  let pages = boardPages.get(root);
+  if (leave) { if (pages?.get(id) === b) { pages.delete(id); if (!pages.size) boardPages.delete(root); } return; }
+  if (!pages) boardPages.set(root, (pages = new Map()));
+  pages.set(id, b);
+}
+
+/** @type {Map<string, { pending: Set<string>, failed: string, done: () => void }>} */
+const flushWaits = new Map();
+
+/** A page's flush reply (also re-marks it open, so a slow-but-live page is never left unregistered after a timeout). */
+export function noteBoardFlushAck(root, token, board, viewerId, ok, text = '') {
+  if (!boardPages.get(root)?.has(String(viewerId ?? ''))) boardPageSeen(root, board, viewerId);
+  const w = flushWaits.get(String(token ?? ''));
+  if (!w || !w.pending.delete(String(viewerId ?? ''))) return false;
+  if (!ok && !w.failed) w.failed = String(text || 'the page could not save the board');
+  if (w.failed || !w.pending.size) w.done();
+  return true;
+}
+
+/** Ask open pages on `board` to save unsaved edits and wait for all acks (`{ ok: true }` at once if none); bounded by
+ * `timeoutMs`, timing-out viewers are pruned so the next write is not held by them. Call outside `exclusive`.
+ * @param {string} root @param {string} board @param {(folder: string, data: unknown) => void} emit @param {number} [timeoutMs] */
+export function requestBoardFlush(root, board, emit, timeoutMs = 2000) {
+  const ids = [...(boardPages.get(root) ?? [])].filter(([, b]) => b === board).map(([id]) => id);
+  if (!ids.length) return Promise.resolve({ ok: true });
+  return new Promise((resolve) => {
+    const token = randomUUID();
+    const w = { pending: new Set(ids), failed: '', done: () => finish(!w.failed, w.failed) };
+    const finish = (ok, text, prune = false) => {
+      clearTimeout(timer);
+      flushWaits.delete(token);
+      if (prune) for (const id of w.pending) boardPages.get(root)?.delete(id);
+      resolve(ok ? { ok: true } : { ok: false, text });
+    };
+    const timer = setTimeout(() => finish(false, 'an open canvas page did not finish saving in time; nothing was written, read the canvas again and retry', true), timeoutMs);
+    flushWaits.set(token, w);
+    for (const folder of new Set([root, ...viewersOf(root)])) emit(folder, { canvasFlush: { token, board } });
+  });
+}
+
 /**
  * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, base?, by?, board? }` → the board after the steps,
  * kept and shown at once (`changed`), or why not. Without steps: the board and its `rev` as it is. With steps: `base`
  * is the `rev` they were made on; a board changed since is refused (`stale: true`, nothing written). A folder that is
  * a part of a project (a timeline's, run there) works on the project's boards, its files named from there. `ready`:
- * what is done first in the project (its parts' boards brought in, adopt.mjs).
+ * what is done first in the project (its parts' boards brought in, adopt.mjs). `flush`: save open pages first.
  * @param {import('openfilm/plugin-server').Req} req @param {import('openfilm/plugin-server').Res} res @param {(root: string, board: string) => void} changed
- * @param {{ ready?: (root: string) => Promise<unknown> }} [o]
+ * @param {{ ready?: (root: string) => Promise<unknown>, flush?: (root: string, board: string) => Promise<{ ok: boolean, text?: string }> }} [o]
  */
-export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
+export async function agentCanvasRoute(req, res, changed, { ready, flush } = {}) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');
   const body = /** @type {{ folder?: unknown, ops?: unknown, base?: unknown, by?: unknown, board?: unknown }} */ (await readJson(req));
   const folder = resolve(String(body.folder ?? ''));
@@ -705,6 +752,9 @@ export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
   await ready?.(root);
   const by = readBy(body.by).by;
   try {
+    /* make open pages save debounced edits first (outside exclusive, since their PUT also takes exclusive) */
+    const f = body.ops !== undefined && flush && (await flush(root, await boardFor(root, by, body.board)));
+    if (f && !f.ok) return json(res, 200, { ok: false, code: 'flush-failed', text: f.text || 'the canvas is still saving; nothing was written, read again and retry' });
     /* read and written in one go, so steps sent at once by two agents, or with the person's board, each find the
        other's there */
     const done = await exclusive(root, async () => {

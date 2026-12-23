@@ -128,6 +128,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   /** New videos share the last shape chosen here for as long as this canvas is open. */
   const lastVideoRatio = React.useRef<string | undefined>(undefined);
   const [ready, setReady] = React.useState(false);
+  const readyRef = React.useRef(ready);
+  readyRef.current = ready;
   /* the board is seen once it is fitted to what is on it: never first drawn close up and then pulled out to all of it */
   const [fitted, setFitted] = React.useState(false);
   /* Warming may lay out overlapping nodes, but must not save that layout before the board is ever opened. */
@@ -232,7 +234,9 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   const docNow = () => fromFlow(now.current.nodes, now.current.edges);
   const show = (doc: CanvasDoc, select?: ReadonlySet<string>) => {
     const next = toFlow(doc);
-    setNodes(next.nodes.map((n) => ({ ...n, selected: select?.has(n.id) ?? false })));
+    const shownNodes = next.nodes.map((n) => ({ ...n, selected: select?.has(n.id) ?? false }));
+    now.current = { nodes: shownNodes, edges: next.edges };
+    setNodes(shownNodes);
     setEdges(next.edges);
   };
 
@@ -273,6 +277,25 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     saving.current = next.catch(() => {});
     return next;
   };
+  /* save what is shown now, queued after any write on its way (the debounce below and a pre-agent flush share it) */
+  const saveNow = (board: string): Promise<void> => {
+    const next = saving.current.then(async () => {
+      if (boardRef.current !== board || !readyRef.current || !opened.current) return;
+      const sent = docNow();
+      if (canvasKey(sent) === saved.current) return;
+      const { doc: written, merged } = await putBoard(board, sent);
+      if (boardRef.current !== board) return;
+      saved.current = canvasKey(written);
+      /* merged with a change made elsewhere meanwhile: shown, with what was done here since it was sent on top */
+      if (!merged) return;
+      const shownNow = mergeCanvasDocs(sent, docNow(), written);
+      if (canvasKey(shownNow) === canvasKey(docNow())) return;
+      willChange();
+      show(shownNow, selectedIds());
+    });
+    saving.current = next.catch(() => {});
+    return next;
+  };
 
   /* the project the boards are kept in: this one, or the one this timeline is a part of (the server says, `home`) */
   const home = React.useRef(projectId);
@@ -292,6 +315,14 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     return true;
   };
   React.useEffect(() => { void loadBoards().then((list) => { if (home.current !== projectId) followLast(list); }); }, [loadBoards]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* an agent's write asks open pages on this board to save first and waits for their ack; leaves never create entries */
+  const [viewerId] = React.useState(() => crypto.randomUUID());
+  React.useEffect(() => {
+    canvasApi.boardSignal(projectId, { board: boardId, viewerId });
+    const leave = () => canvasApi.boardSignal(projectId, { board: boardId, viewerId, leave: true }, true);
+    window.addEventListener('pagehide', leave);
+    return () => { window.removeEventListener('pagehide', leave); leave(); };
+  }, [projectId, boardId, viewerId]);
   /* another board shown: this one written first if it has a change not yet kept */
   const showBoard = async (id: string) => {
     if (id === boardRef.current || switchingBoards.current) return;
@@ -426,11 +457,17 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     }, () => {});
   };
   React.useEffect(() => canvasApi.events(projectId, (data) => {
-    const told = data as { changed?: unknown; board?: unknown } | null;
+    const told = data as { changed?: unknown; board?: unknown; canvasFlush?: { token?: unknown; board?: unknown } } | null;
+    const flush = told?.canvasFlush;
+    if (flush && typeof flush.token === 'string' && typeof flush.board === 'string') {
+      const done = flush.board === boardRef.current ? saveNow(flush.board).then(() => true, () => false) : Promise.resolve(true);
+      void done.then((ok) => canvasApi.boardSignal(projectId, { token: flush.token, board: boardRef.current, viewerId, ok }));
+      return;
+    }
     if (told?.changed !== true) return;
     if (typeof told.board !== 'string' || told.board === boardRef.current) readAgain.current('agent');
     else void loadBoards();
-  }), [projectId, loadBoards]);
+  }), [projectId, loadBoards, viewerId]);
   const restoredSeen = React.useRef(restored);
   React.useEffect(() => {
     if (restored === restoredSeen.current) return;
@@ -454,22 +491,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     const key = canvasKey(doc);
     if (key === saved.current) return undefined;
     const write = setTimeout(() => {
-      const next = saving.current.then(async () => {
-        if (boardRef.current !== boardId) return;
-        const sent = docNow();
-        if (canvasKey(sent) === saved.current) return;
-        const { doc: written, merged } = await putBoard(boardId, sent);
-        if (boardRef.current !== boardId) return;
-        saved.current = canvasKey(written);
-        /* merged with a change made elsewhere meanwhile: shown, with what was done here since it was sent on top */
-        if (!merged) return;
-        const shownNow = mergeCanvasDocs(sent, docNow(), written);
-        if (canvasKey(shownNow) === canvasKey(docNow())) return;
-        willChange();
-        show(shownNow, selectedIds());
-      });
-      saving.current = next.catch(() => {});
-      next.catch((e: unknown) => onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
+      saveNow(boardId).catch((e: unknown) => onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
     }, SAVE_AFTER_MS);
     return () => clearTimeout(write);
   }, [nodes, edges, ready, projectId, boardId, shown]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -3,7 +3,9 @@
 // how it is now, so the agent redoes its steps on the new board instead of silently overwriting the person.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -85,7 +87,8 @@ test('agent route: read reports rev; apply requires base and refuses a board cha
 
 test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unbased apply fails, fresh base applies', { timeout: 60_000 }, async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-canvas-rev-e2e-'));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const envNames = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SKILLS', 'OPENFILM_NO_UPDATE_CHECK'];
+  const envSaved = new Map(envNames.map((k) => [k, process.env[k]]));
   const film = join(scratch, 'film');
   mkdirSync(join(film, '.openfilm'), { recursive: true });
   writeFileSync(join(film, 'film.html'), '<!doctype html><html><head></head><body></body></html>\n');
@@ -96,7 +99,9 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
 
   /* a tiny Studio stand-in over real HTTP that runs the canvas plugin's real routes: /api/health, /agent and the page's board GET/PUT */
   const told = /** @type {string[]} */ ([]);
+  let servedRequests = 0;
   const server = createServer(async (req, res) => {
+    servedRequests++;
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (url.pathname === '/api/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ product: 'openfilm-studio', version: '0.5.8' })); }
@@ -109,11 +114,17 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
-  t.after(() => new Promise((done) => server.close(done)));
 
   const home = join(scratch, 'home');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'run.json'), JSON.stringify({ pid: process.pid, origin, pagesOrigin: origin, key: 'test-studio-key' }));
+  /* runAction's child inherits process.env: point it at this scratch home too so nothing calls default ~/.openfilm or spawns a Studio */
+  Object.assign(process.env, { OPENFILM_HOME: home, OPENFILM_SHARED_HOME: join(scratch, 'shared'), OPENFILM_LIBRARY: join(scratch, 'library'), OPENFILM_SKILLS: join(scratch, 'Skills'), OPENFILM_NO_UPDATE_CHECK: '1' });
+  t.after(async () => {
+    for (const [k, v] of envSaved) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    await new Promise((done) => server.close(done));
+    rmSync(scratch, { recursive: true, force: true });
+  });
   const env = {
     ...process.env,
     OPENFILM_HOME: home,
@@ -125,13 +136,17 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
   delete env.OPENFILM_AGENT;
 
   /** @param {string[]} args */
-  const cli = (args) => {
-    const r = spawnSync(process.execPath, [cliBin, ...args], { cwd: film, env, encoding: 'utf8', timeout: 30_000 });
-    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  const cli = async (args) => {
+    try {
+      const r = await execFileAsync(process.execPath, [cliBin, ...args], { cwd: film, env, encoding: 'utf8', timeout: 30_000 });
+      return { code: 0, stdout: r.stdout, stderr: r.stderr };
+    } catch (e) {
+      return { code: typeof e.code === 'number' ? e.code : 1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+    }
   };
 
   /* 1. the agent reads the board: JSON line 2 carries rev */
-  const firstRead = cli(['canvas']);
+  const firstRead = await cli(['canvas']);
   assert.equal(firstRead.code, 0, firstRead.stderr);
   const boardJson = JSON.parse(firstRead.stdout.trim().split('\n').slice(1).join('\n'));
   assert.equal(typeof boardJson.rev, 'string', 'openfilm canvas JSON has rev');
@@ -145,12 +160,12 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
   assert.ok(personPut.rev && personPut.rev !== boardJson.rev && !personPut.stale, 'person edit saved');
 
   /* 3. a blind apply based on the earlier read is refused (exit non-zero, nothing overwritten) */
-  const blind = cli(['canvas', 'apply', JSON.stringify([{ op: 'set', id: 'n1', text: 'agent blind set' }])]);
+  const blind = await cli(['canvas', 'apply', JSON.stringify([{ op: 'set', id: 'n1', text: 'agent blind set' }])]);
   assert.notEqual(blind.code, 0, 'apply without base must not silently succeed');
   assert.equal((await readCanvas(film)).nodes.find((n) => n.id === 'n1')?.text, 'person edit');
 
   /* 4. apply naming the stale base: exit 1 (conflict, not usage 2), says stale and both revisions, nothing written */
-  const conflict = cli(['canvas', 'apply', JSON.stringify([{ op: 'set', id: 'n1', text: 'agent stale set' }]), '--base', boardJson.rev]);
+  const conflict = await cli(['canvas', 'apply', JSON.stringify([{ op: 'set', id: 'n1', text: 'agent stale set' }]), '--base', boardJson.rev]);
   assert.equal(conflict.code, 1, `stale conflict exits 1; stdout=${conflict.stdout} stderr=${conflict.stderr}`);
   assert.match(conflict.stdout, /"stale":true/);
   assert.ok(conflict.stdout.includes(boardJson.rev) && conflict.stdout.includes(personPut.rev), 'says base and current rev');
@@ -167,7 +182,7 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
   assert.equal(apiAnswer.data?.rev, personPut.rev);
 
   /* 6. agent redoes on the fresh rev: its change lands, the person's edit stays */
-  const okApply = cli(['canvas', 'apply', JSON.stringify([{ op: 'set', id: 'keep', text: 'agent kept edit' }]), '--base', personPut.rev]);
+  const okApply = await cli(['canvas', 'apply', JSON.stringify([{ op: 'set', id: 'keep', text: 'agent kept edit' }]), '--base', personPut.rev]);
   assert.equal(okApply.code, 0, `fresh apply failed: ${okApply.stdout} ${okApply.stderr}`);
   const finalNodes = (await readCanvas(film)).nodes;
   assert.equal(finalNodes.find((n) => n.id === 'n1')?.text, 'person edit');
@@ -175,8 +190,9 @@ test('CLI openfilm canvas / apply / add end to end: read gives rev, stale or unb
 
   /* 7. openfilm canvas add still works (guarded by the rev it just read) */
   writeFileSync(join(film, 'ref.txt'), 'ref');
-  const added = cli(['canvas', 'add', 'ref.txt']);
+  const added = await cli(['canvas', 'add', 'ref.txt']);
   assert.equal(added.code, 0, `canvas add failed: ${added.stdout} ${added.stderr}`);
   assert.ok((await readCanvas(film)).nodes.some((n) => n.path === 'ref.txt'));
   assert.equal((await readCanvasRev(film)).rev === '', false);
+  assert.ok(servedRequests > 0, 'CLI requests were answered by this test server, not a spawned external Studio');
 });

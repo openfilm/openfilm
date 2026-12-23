@@ -29,6 +29,12 @@ export const canvasApi = {
       (`stale`) to be merged with (boards.mjs) */
   putCanvas: (id: string, doc: { nodes: unknown[]; edges: unknown[] }, board = 'main', base?: string) =>
     canvas.put<BoardPut>(`${p(id)}/boards/${one(board)}`, base === undefined ? doc : { ...doc, base }),
+  /** one signal to the host: register ({board,viewerId}), leave (leave:true; beacon survives page unload), or flush ack ({token,ok}) */
+  boardSignal: (id: string, body: Record<string, unknown>, beacon = false): void => {
+    const path = `${p(id)}/board-page`;
+    if (beacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(`/api/plugins/canvas/${path}`, JSON.stringify(body))) return;
+    void canvas.post<{ ok: boolean }>(path, body).catch(() => {});
+  },
   /** a project's boards: listed (and `home`, the id of the project they are kept in: the same from each of its
       timelines, which are projects of their own to Studio), made (empty or a copy), renamed, deleted into the trash */
   canvasBoards: (id: string) => canvas.get<{ boards: CanvasBoard[]; home?: string }>(`${p(id)}/boards`),
