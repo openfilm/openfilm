@@ -287,6 +287,7 @@ export const es: Words = {
     failed: "No se pudo empezar la conversación: {error}",
   },
   project: {
+    draftSaveFailed: "No se pudo guardar el borrador en este dispositivo. Copia el contenido antes de salir.",
     assets: "Recursos",
     backToChat: 'Volver al chat',
     addAttachment: "Archivos locales…",

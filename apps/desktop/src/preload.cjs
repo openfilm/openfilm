@@ -165,6 +165,9 @@ contextBridge.exposeInMainWorld('openfilmNative', {
 
   /* the chat's record of a project (chat-store.mjs): conversations, finished turns (.openfilm/chat), each turn's log (.openfilm/logs) */
   chat: {
+    loadDrafts: (projectId) => ipcRenderer.invoke('desktop:chat:drafts', { projectId }),
+    saveDraft: (projectId, sessionId, data, current) => ipcRenderer.invoke('desktop:chat:draft', { projectId, sessionId, data, current }),
+    onDraftError: on('desktop:chat:draft-error'),
     load: (project) => ipcRenderer.invoke('desktop:chat:load', { project }),
     saveSessions: (project, sessions, last) => ipcRenderer.invoke('desktop:chat:sessions', { project, sessions, last }),
     deleteSession: (project, sessionId) => ipcRenderer.invoke('desktop:chat:delete', { project, sessionId }),

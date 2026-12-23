@@ -283,6 +283,7 @@ export const ko: Words = {
     failed: "대화를 시작하지 못했습니다: {error}",
   },
   project: {
+    draftSaveFailed: "이 기기에 초안을 저장할 수 없습니다. 종료하기 전에 내용을 복사해 주세요.",
     assets: "에셋",
     backToChat: '채팅으로 돌아가기',
     addAttachment: "로컬 파일…",

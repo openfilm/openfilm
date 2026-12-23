@@ -12,7 +12,7 @@ import { isImageAttachment, isVideoAttachment, makeAttachmentThumb, readFileData
 import { app } from '../app-bridge';
 import type { PromptImage } from '@/lib/desktop-bridge';
 import { attachedPicture } from '@/lib/ref-pictures';
-import { newAttachmentPillId } from '@/lib/attachment-pills';
+import { newAttachmentPillId, projectFilePath } from '@/lib/attachment-pills';
 
 export { formatFileSize } from '@/lib/attachment-pills';
 
@@ -43,8 +43,26 @@ export const PROMPT_PICTURES_MAX = 20;
 /** thumbnails made at once: a folder's worth of photos read all together would hold every one of them in memory */
 const THUMBS_AT_ONCE = 4;
 
-export function useDesktopAttachments(project: string) {
-  const [files, setFiles] = React.useState<DesktopAttachment[]>([]);
+export function useDesktopAttachments(project: string, restored?: DesktopAttachment[]) {
+  const [files, setFiles] = React.useState<DesktopAttachment[]>(restored ?? []);
+  // A path can disappear or change while the app is closed. Keep the pill visible but
+  // block sending it until the original file or folder has been checked.
+  React.useEffect(() => {
+    const pending = restored?.filter(f => f.state === 'pending' && f.path);
+    if (!pending?.length) return;
+    let cancelled = false;
+    const paths = pending.map(f => projectFilePath(f.path!) ? project + '/' + f.path : f.path!);
+    void app.chat.describePaths(paths).catch(() => []).then(found => {
+      if (cancelled) return;
+      const checked = new Map(pending.map((f, i) => {
+        const info = found[i];
+        return [f.id, info && !('error' in info) && info.path === paths[i] && info.folder === Boolean(f.folder)
+          && (info.folder || info.size === f.size)];
+      }));
+      setFiles(list => list.map(f => checked.has(f.id) ? { ...f, state: checked.get(f.id) ? 'ready' : 'failed' } : f));
+    });
+    return () => { cancelled = true; };
+  }, [project, restored]);
   const patch = (id: string, next: Partial<DesktopAttachment>) => setFiles((list) => list.map((f) => (f.id === id ? { ...f, ...next } : f)));
 
   const thumbs = React.useRef<{ running: number; waiting: Array<() => Promise<void>> }>({ running: 0, waiting: [] });

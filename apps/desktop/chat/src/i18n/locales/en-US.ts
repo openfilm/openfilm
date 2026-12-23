@@ -288,6 +288,7 @@ export const enUS = {
     failed: "Couldn’t start the conversation: {error}",
   },
   project: {
+    draftSaveFailed: "Could not save the draft on this device. Copy the text before quitting.",
     assets: "Assets",
     backToChat: 'Back to chat',
     addAttachment: "Local files…",

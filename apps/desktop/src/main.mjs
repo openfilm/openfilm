@@ -35,6 +35,7 @@ import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } fr
 import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
+import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
@@ -1525,6 +1526,25 @@ async function start() {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
   });
+  // Unsent messages stay on this computer, outside the project's history and agent logs.
+  const chatDrafts = createChatDrafts(join(DATA, 'chat-drafts'), {
+    seal, unseal,
+    onError: (code, projectId) => {
+      timedLog(`chat drafts: ${code}\n`);
+      if (projectId) for (const page of pagesOfProject(projectId)) page.send('desktop:chat:draft-error', projectId);
+    },
+  });
+  app.on('will-quit', () => chatDrafts.flush());
+  const ownsDrafts = (self, id) => Boolean(self && id && tabs?.get(self)?.projectId === id);
+  tabHandle('desktop:chat:drafts', (self, { projectId }) => {
+    if (!ownsDrafts(self, projectId)) throw new Error('Project unavailable.');
+    return chatDrafts.read(projectId);
+  });
+  tabHandle('desktop:chat:draft', (self, { projectId, sessionId, data, current }) => {
+    if (!ownsDrafts(self, projectId)) return false;
+    if (current && !chatDrafts.select(projectId, sessionId)) return false;
+    return data === undefined || chatDrafts.write(projectId, sessionId, data);
+  });
   const navigationProject = async projectId => {
     const { projects } = await studioApi(ALL_PROJECTS);
     const project = projects.find(p => p.id === projectId);
@@ -1565,7 +1585,8 @@ async function start() {
     /* a list that cannot be read now (chat-store.mjs readList) shows none here; it is not written, and read next time */
     let kept = { sessions: [], last: null };
     try { kept = readSessions(project.path); } catch (e) { log(`desktop:conversations:list: ${e.message}\n`); }
-    return navigationSessions(kept.sessions, kept.last);
+    const pending = chatDrafts.list(project.id);
+    return navigationSessions(kept.sessions, pending.last ?? kept.last, {}, pending.ids);
   };
   tabHandle('desktop:conversations:list', async (_self, { projectId }) => listConversations(await navigationProject(projectId)));
   tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
@@ -1614,6 +1635,7 @@ async function start() {
       const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
       if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
       const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
+      chatDrafts.write(project.id, sessionId, null);
       if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
       toldChats(project.id);
       return true;
@@ -1646,6 +1668,7 @@ async function start() {
     const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
     if (up) page.send('desktop:conversations:select', { projectId, sessionId, ...first });
     else if (sessionId) {
+      chatDrafts.select(project.id, sessionId);
       try {
         const kept = readSessions(project.path);
         if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });

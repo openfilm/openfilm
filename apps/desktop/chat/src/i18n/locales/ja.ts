@@ -287,6 +287,7 @@ export const ja: Words = {
     failed: "会話を始められませんでした：{error}",
   },
   project: {
+    draftSaveFailed: "この端末に下書きを保存できません。終了する前に内容をコピーしてください。",
     assets: "素材",
     backToChat: 'チャットに戻る',
     addAttachment: "ローカルファイル…",
