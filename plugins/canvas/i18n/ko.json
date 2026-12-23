@@ -15,6 +15,12 @@
         "video": "동영상 교체"
       },
       "reveal": "소재에서 보기",
+      "saveLibrary": "라이브러리에 저장",
+      "saveLibraryAdded": "라이브러리에 저장했습니다 ({place})",
+      "saveLibraryEmpty": "라이브러리에 저장할 폴더가 없습니다. 먼저 라이브러리에 폴더를 만드세요",
+      "saveLibraryFailed": "라이브러리에 저장하지 못했습니다: {error}",
+      "saveLibraryLoading": "라이브러리 폴더를 읽는 중…",
+      "saveLibraryUnreadable": "라이브러리 폴더를 읽을 수 없습니다. 잠시 후 다시 시도하세요",
       "split": "그리드 분할",
       "splitAuto": "격자 자동 인식",
       "splitAutoAbout": "그림에서 찾은 구분선을 따라 자르기",

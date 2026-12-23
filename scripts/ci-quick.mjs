@@ -28,7 +28,7 @@ const groups = {
     'packages/openfilm/studio/server/community-search.test.mjs',
     'packages/openfilm/studio/server/providers/web.test.mjs',
   ],
-  'plugins/canvas/': ['plugins/canvas/add.test.mjs', 'plugins/canvas/src/lib/*.test.ts'],
+  'plugins/canvas/': ['plugins/canvas/add.test.mjs', 'plugins/canvas/save-library.test.mjs', 'plugins/canvas/src/lib/*.test.ts'],
   'plugins/cut/': ['plugins/cut/src/lib/*.test.ts'],
   'plugins/film/': [
     'plugins/film/src/lib/*.test.ts',

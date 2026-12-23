@@ -288,19 +288,37 @@ export const bundleSizes = (/** @type {{ durationMs?: number, w?: number, h?: nu
  * @param {string} root @param {string} rel @param {Omit<SaveOptions, 'poster'> & { poster?: () => Promise<Buffer | null> }} [o]
  */
 export async function saveFile(root, rel, o = {}) {
+  const save = await prepareSaveFile(root, rel, o);
+  return save();
+}
+
+/**
+ * Resolve every source before publishing the first item in a batch. Keep the
+ * copy lazy so a bad file or page dependency leaves its valid siblings alone.
+ * @param {string} root @param {string} rel @param {Omit<SaveOptions, 'poster'> & { poster?: () => Promise<Buffer | null> }} [o]
+ */
+export async function prepareSaveFile(root, rel, o = {}) {
   if (typeof rel !== 'string' || !rel || rel.startsWith('/') || rel.split('/').includes('..')) throw new SavedError('a file of the project, please', 400);
   const source = inProject(root, rel);
-  if (!source || !(await stat(source).catch(() => null))?.isFile()) throw new SavedError('That file is not in the project any more.', 404);
+  const info = source ? await stat(source).catch(() => null) : null;
+  if (!source || !info?.isFile()) throw new SavedError('That file is not in the project any more.', 404);
+  if (!info.size) throw new SavedError('the file is empty', 400);
   const into = libraryRel(o.into ?? LIBRARY);
   if (clipKind(rel) === 'page') {
     const files = await pageNeeds(root, rel);
     if (!files.includes(rel)) files.unshift(rel);
     const name = o.name?.trim() || rel.split('/').pop()?.replace(/\.[^.]+$/, '') || rel;
-    return keepBundle(root, files, { kind: 'page', path: rel, ...bundleSizes(o) }, name, into, o.poster ?? null);
+    for (const file of files) {
+      if (!(await stat(readable(root, file)).catch(() => null))?.isFile()) throw new SavedError('A file of that page is missing.', 404);
+    }
+    return () => keepBundle(root, files, { kind: 'page', path: rel, ...bundleSizes(o) }, name, into, o.poster ?? null);
   }
-  const lib = await libraryRoot();
-  const { path } = await importFile(lib, into ? `${into}/${basename(rel)}` : basename(rel), createReadStream(source));
-  return libraryPath(path);
+  if (!cleanName(basename(rel))) throw new SavedError('a name, please', 400);
+  return async () => {
+    const lib = await libraryRoot();
+    const { path } = await importFile(lib, into ? `${into}/${basename(rel)}` : basename(rel), createReadStream(source));
+    return libraryPath(path);
+  };
 }
 
 /**

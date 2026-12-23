@@ -280,3 +280,22 @@ test('a flush timeout prunes only the page registration it waited on', async () 
     boardPageSeen(root, next, 'viewer', true);
   }
 });
+
+test('a save-library read waits for the visible version and fails closed if a page cannot save', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-library-flush-'));
+  try {
+    writeFileSync(join(root, 'film.html'), '<!doctype html>');
+    const put = (path) => writeCanvas(root, { nodes: [{ id: 'pic', x: 0, y: 0, path }], edges: [] });
+    await put('assets/v1.png');
+    const read = (flush) => callRoute(agentCanvasRoute, 'POST', { folder: root, flush: true },
+      () => assert.fail('a read must not announce an edit'), { flush });
+    const failed = await read(async () => ({ ok: false, text: 'busy' }));
+    assert.equal(failed.code, 'flush-failed');
+    const latest = await read(async (_folder, board) => {
+      assert.equal(board, 'main');
+      await put('assets/v2.png');
+      return { ok: true };
+    });
+    assert.equal(latest.canvas.nodes[0].path, 'assets/v2.png');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

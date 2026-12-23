@@ -22,6 +22,24 @@ board and `rev`. Re-read with `openfilm canvas`, redo only the steps on nodes th
 steps can go in a fresh batch), and apply again with the new `rev`—never re-send a stale batch blindly. `openfilm canvas
 add <file…>` puts files of the project on it in a row.
 
+The person's resource library (Saved, shared by every film) and the canvas feed each other both ways:
+
+- **From the library onto the canvas or into a reference**: look first in the person's own material with
+  `openfilm media get my-media --prompt "<words>"` (`--kind image|video|audio`), then
+  `openfilm media get my-media --take <id>` to bring the one you chose into the project. It answers a project path
+  (such as `assets/…`); pass THAT path to `openfilm canvas add <path>` to put it on the board, or to
+  `openfilm media get image --ref <path>` to use it as a reference picture. Canvas nodes and `--ref` only take paths
+  inside the project, never a `saved/…` library path or a folder outside the project. `my-media` finds plain
+  video, image and audio files by name, folders or generation prompt, not saved clip or page bundles.
+- **From the canvas back to the library**: `openfilm canvas save-library --files <a> --files <b>` (repeat `--files` or
+  pass a JSON list; likewise repeat `--nodes <id>` or pass a list of ids with `--nodes`) saves project
+  files, or the version each named node currently shows, into the library as independent copies — exactly what
+  right-click › Save to Library does — and the project keeps its own files. `--into "saved/<folder>"` picks an
+  existing library folder (one that does not exist is refused, never created, and nothing is saved); without
+  `--into` it goes to the library's default place. `--board` names a board to read `--nodes` from. A note, group,
+  cut or node not made yet has no file to save, and one bad item saves none. It prints the `saved/…` paths it saved;
+  never save into the library by copying files into the Saved folder by hand.
+
 On a making node, `set` changes only the `opts` fields you supply. Use `null` to clear a field, `false` to turn off
 `frames` or `transparent`, and `count: 1` to return to one result.
 

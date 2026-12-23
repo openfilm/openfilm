@@ -402,6 +402,58 @@
             "additionalProperties": false
           },
           "run": "actions.mjs#add"
+        },
+        "save-library": {
+          "title": {
+            "en": "Save to Library",
+            "zh-CN": "存入资源库",
+            "ja": "ライブラリに保存",
+            "ko": "라이브러리에 저장",
+            "es": "Guardar en Biblioteca"
+          },
+          "description": "Save files of the project, or the version canvas nodes currently show, into the person's resource library (Saved) as independent copies: the same as right-click › Save to Library on the canvas, and the project keeps its own files. Give either --files (project file paths: repeat --files or pass a JSON array) or --nodes (node ids on the board, in board or this conversation's board: repeat --nodes or pass a JSON array), never both. into is optional and must be an existing folder of the library as saved/<folder>: a folder that does not exist is refused and never created, and nothing is saved if any file or the folder is wrong. Omit into for the library's default place. Returns the saved/... paths. To bring library material to the canvas, find it with openfilm media get my-media, take it into the project with --take, then openfilm canvas add the returned project path (or pass it to openfilm media get image --ref).",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "description": "Files of the project to save, by their paths (resolved from the folder the command runs in).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "nodes": {
+                "description": "Ids of nodes on the canvas whose currently shown file is saved (file nodes and made nodes only).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "into": {
+                "description": "Existing folder of the library to save into, as saved/<folder> (e.g. saved/Props). Must already exist; omitted saves to the library's default place.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "board": {
+                "description": "Which of the project's canvases to read nodes from, by id or name. Only used with nodes; without it, the one this conversation worked on or the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#saveLibrary"
         }
       }
     }

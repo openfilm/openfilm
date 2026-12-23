@@ -71,7 +71,7 @@ import { createReconnector, missingMedia, reconnect } from './media-reconnect.mj
 import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, clearAppCache, clearProjectCache, keepWithin, lastAutoClean, roomShort, setAutoClean, storage, storageHint, sweepProjectCopies } from './storage.mjs';
 import { chooseSaved, chooseStorage } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
-import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, saveFile, takeSaved } from './saved.mjs';
+import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, takeSaved } from './saved.mjs';
 import { editOwnPack, ownPacks } from './own-packs.mjs';
 import { addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
@@ -2291,10 +2291,17 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           const ids = Array.isArray(g.ids) ? g.ids.filter((id) => typeof id === 'string').slice(0, 200) : [];
           out.push(await saving?.group?.(project.path, ids, { ...g, into, poster: (/** @type {any} */ clip) => clipPoster(project.path, base, clip, 0) }));
         }
+        const saves = [];
         for (const f of /** @type {{ path?: unknown, name?: string, durationMs?: number, w?: number, h?: number }[]} */ (asked(body.files))) {
           const file = String(f.path ?? '');
-          out.push(await saveFile(project.path, file, { ...f, into, poster: () => clipPoster(project.path, base, { src: file }, typeof f.durationMs === 'number' ? f.durationMs : 0) }));
+          // A timeline lists shared assets relative to its own folder (filesFrom).
+          // Rebase only those paths, then use the same project checks as a top-level save.
+          const root = file.startsWith('../') ? outerProject(project.path) : project.path;
+          const part = relative(root, project.path).split(sep).join('/');
+          const rel = part ? posix.join(part, file) : file;
+          saves.push(await prepareSaveFile(root, rel, { ...f, into, poster: () => clipPoster(project.path, base, { src: file }, typeof f.durationMs === 'number' ? f.durationMs : 0) }));
         }
+        for (const save of saves) out.push(await save());
         return out;
       });
       return json(res, 200, { paths });
