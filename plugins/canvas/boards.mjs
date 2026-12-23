@@ -191,6 +191,37 @@ function readMake(n) {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
 
+/** opts fields a making node takes (what readMake keeps); an agent's `set` of opts must name only these with values it keeps */
+const MAKE_OPT_FIELDS = ['ratio', 'sec', 'frames', 'quality', 'mode', 'size', 'transparent', 'format', 'gifFrames', 'frameMs', 'mask', 'markup', 'count', 'voice', 'style', 'effect', 'camera'];
+/** Refuse an agent's unknown or invalid opts field instead of letting parseCanvas drop it unseen. @param {unknown} value @param {string} step */
+function checkMakeOpts(value, step) {
+  const all = MAKE_OPT_FIELDS.join(', ');
+  if (!isRecord(value)) throw new CanvasOpError(`${step}: opts is an object; its fields are ${all}`);
+  const keys = Object.keys(value);
+  const odd = keys.filter((k) => !MAKE_OPT_FIELDS.includes(k));
+  if (odd.length) throw new CanvasOpError(`${step}: opts has no ${odd.join(', ')}; opts fields are ${all}`);
+  /** @param {unknown} v */
+  const short = (v) => typeof v === 'string' && v.length > 0 && v.length <= SHORT_MAX;
+  /** @param {string} k @param {unknown} v */
+  const ok = (k, v) => {
+    switch (k) {
+      case 'sec': return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 600;
+      case 'frames':
+      case 'transparent': return v === true;
+      case 'mode': return ['text', 'omni', 'first', 'firstLast', 'refs'].includes(/** @type {string} */ (v));
+      case 'format': return v === 'gif' || v === 'svg';
+      case 'gifFrames': return typeof v === 'number' && v >= 2 && v <= 16;
+      case 'frameMs': return typeof v === 'number' && v >= 20 && v <= 2000;
+      case 'mask':
+      case 'markup': return projectPath(v);
+      case 'count': return v === 2 || v === 4;
+      default: return short(v);
+    }
+  };
+  const bad = keys.filter((k) => !ok(k, value[k]));
+  if (bad.length) throw new CanvasOpError(`${step}: bad value for opts.${bad.join(', opts.')}; opts fields are ${all}`);
+}
+
 /** where a board is kept. @param {string} root @param {string} board */
 const boardFile = (root, board) => (board === MAIN_BOARD ? join(root, CANVAS_FILE) : join(root, BOARDS_DIR, `${board}.json`));
 /** @param {string} root @param {string} board */
@@ -559,6 +590,10 @@ export async function applyCanvasOps(canvas, ops, { by, exists }) {
         if (!(/** @type {{ versions?: string[] }} */ (n).versions ?? []).includes(change.path)) throw new CanvasOpError(`${step}: path names one of its versions; a new one is added with op version`);
       }
       if ('group' in n && change.name !== undefined) { change.group = change.name; delete change.name; }
+      if ('make' in n && 'opts' in change) {
+        checkMakeOpts(change.opts, step);
+        change.opts = { ...((/** @type {{ opts?: Record<string, unknown> }} */ (n).opts) ?? {}), ...change.opts };
+      }
       /* where it goes is said on the board, as for a new node: in a group, from the group's corner */
       const parent = n.parent ? byId().get(n.parent) : undefined;
       if (parent && Number.isFinite(change.x)) change.x -= parent.x;
