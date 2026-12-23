@@ -3,4 +3,4 @@
 "@openfilm/desktop": patch
 ---
 
-Ungrouping a trimmed compound clip keeps the right part of a reversed video inside it: the footage that was playing, not the part at the other end of the clip.
+Ungrouping a trimmed compound clip preserves the footage played by each reversed video, including clips that play to the end of their source file.

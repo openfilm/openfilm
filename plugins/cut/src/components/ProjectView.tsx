@@ -16,7 +16,7 @@ import {
 } from 'openfilm/studio/react';
 import { cut, laneHeight, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, reverseTrimSource, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { frameQueue, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -24,7 +24,7 @@ import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, sh
 import {
   ApiError, appHost as studioHost, attachedBlocks, blockKey, blockScope, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
-  libraryUrl, makeMedia, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
+  libraryUrl, makeMedia, mediaFetch, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
   revealInLibrary, savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer,
   type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions, type LibraryItem,
   type LibraryVoice, type MediaSources, type ProjectFile as WorkspaceResource, type ProjectListing as Listing,
@@ -1645,12 +1645,33 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (!folder || !block.clipId) return null;
     try {
       const { film: inner } = await filmApi.readPartFilm(projectId, folder);
-      const ops = dissolvedOf(filmRef.current as unknown as FilmValue, block.clipId, inner as unknown as FilmValue, folder);
+      const current = filmRef.current;
+      const outer = current?.tracks.flatMap(tr => tr.clips).find(c => c.id === block.clipId);
+      if (!current || !outer || compoundFolder(outer.src) !== folder) return null;
+      // Most clips carry both endpoints. Only look up lengths for open-ended reverse trims,
+      // once per source even when the same footage appears on several tracks.
+      const sources = new Set<string>();
+      for (const track of inner.tracks) for (const clip of track.clips) {
+        const path = reverseTrimSource(outer, clip, folder);
+        if (path != null) sources.add(path);
+      }
+      const durations = new Map<string, number>();
+      if (sources.size) {
+        await Promise.all([...sources].map(async path => {
+          const ms = factsRef.current.get(path)?.durationMs;
+          const seconds = ms ? ms / 1000 : await mediaFetch(`${projectApi}/media?what=probe&path=${encodeURIComponent(path)}`, undefined, 'visible')
+            .then(async r => r.ok ? (await r.json()).duration : null).catch(() => null);
+          if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(t('plugin.cut.project.previewDurationUnknown').replace('{file}', path));
+          durations.set(path, seconds);
+        }));
+        if (filmRef.current !== current) return t('plugin.cut.timeline.editFail');
+      }
+      const ops = dissolvedOf(current as unknown as FilmValue, block.clipId, inner as unknown as FilmValue, folder, durations);
       return ops ? await edit(ops as Op[], clipStep('plugin.cut.history.stepUncompound', [block.clipId])) : null;
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }
-  }, [edit, projectId]);
+  }, [edit, projectApi, projectId, t]);
   /* a compound clip double-clicked: its film opened as a project of its own, which leads back here; another timeline
      held as a clip: that timeline shown, as its tab shows it */
   const enterCompound = React.useCallback((block: TimelineBlock) => {

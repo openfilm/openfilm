@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from './ops.mjs';
-import { compoundFolder, compoundOf, dissolvedOf, srcInto, srcOutOf } from './compound.mjs';
+import { compoundFolder, compoundOf, dissolvedOf, reverseTrimSource, srcInto, srcOutOf } from './compound.mjs';
 
 const film = () => ({
   stage: { w: 1920, h: 1080 },
@@ -104,6 +104,41 @@ test('a trimmed compound clip taken apart: its reversed video keeps the part tha
   assert.deepEqual(partOf([2, 9]), [10, [2, 10]], 'its start cut');
   assert.deepEqual(partOf([0, 4]), [11, [6, 12]], 'its end cut');
   assert.deepEqual(partOf([2, 4]), [10, [6, 10]], 'both cut');
+});
+
+test('a reversed video counts back from the file end, even inside a sped-up compound', () => {
+  const folder = 'parts/group';
+  const video = { id: 'video', src: '../../assets/a.mp4', speed: 2, reverse: true };
+  const durations = new Map([['assets/a.mp4', 12]]);
+  const dissolve = (clip, time, lengths) => {
+    const outer = { id: 'group', src: 'parts/group/film.html', at: 5, speed: 1.5, time };
+    const held = { tracks: [{ clips: [outer] }] };
+    const inner = { tracks: [{ clips: [clip] }] };
+    return dissolvedOf(held, outer.id, inner, folder, lengths).find(op => op.op === 'insert');
+  };
+  for (const clip of [video, { ...video, time: [2] }, { ...video, time: [2, 12] }]) {
+    const kept = dissolve(clip, [1, 3], durations);
+    assert.deepEqual([kept.at, kept.clip.time, kept.clip.speed, kept.clip.reverse], [5, [6, 10], 3, true]);
+  }
+  assert.deepEqual(dissolve(video, [0, 3], durations).clip.time, [6], 'a tail cut keeps the implicit out point');
+  assert.deepEqual(dissolve({ ...video, time: [2] }, [1], durations).clip.time, [2, 10]);
+  assert.equal(dissolve(video, [6, 7], durations), undefined, 'the video ended before the cut');
+  assert.equal(dissolve(video, [0, 7], durations).clip.time, undefined, 'the whole file stays open-ended');
+  assert.deepEqual(dissolve({ ...video, time: [2.0001, 12] }, [1]).clip.time, [2.0001, 10]);
+  assert.deepEqual(dissolve({ ...video, reverse: undefined, time: [2] }, [1, 3]).clip.time, [4, 8]);
+  assert.throws(() => dissolve(video, [1, 3]), /duration/);
+  assert.equal(video.time, undefined);
+});
+
+test('only reverse cuts that need a file length request it', () => {
+  const folder = 'parts/group';
+  const video = { id: 'video', src: '../../assets/a.mp4', reverse: true };
+  const outer = { id: 'group', src: 'parts/group/film.html', time: [1, 3] };
+  assert.equal(reverseTrimSource(outer, video, folder), 'assets/a.mp4');
+  assert.equal(reverseTrimSource(outer, { ...video, at: 3 }, folder), null);
+  assert.equal(reverseTrimSource(outer, { ...video, time: [2, 12] }, folder), null);
+  assert.equal(reverseTrimSource(outer, { ...video, reverse: undefined }, folder), null);
+  assert.equal(reverseTrimSource({ ...outer, time: [1] }, { ...video, at: 2 }, folder), null);
 });
 
 test('a clip of its film whose name is taken here gets another, its keyframes renamed with it', () => {

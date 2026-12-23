@@ -126,6 +126,16 @@ export function compoundOf(value, ids, ends, folder) {
   return { film, ops, at, end };
 }
 
+/** A reverse trim counts from the source out point. For a clip that plays to EOF we need the
+ * file's length, but only if the compound's trim can cut into this clip. */
+export function reverseTrimSource(/** @type {Clip} */ outer, /** @type {Clip} */ inner, /** @type {string} */ folder) {
+  if (!inner.reverse || (Array.isArray(inner.time) && inner.time.length === 2) || !Array.isArray(outer.time)) return null;
+  const start = typeof inner.at === 'number' ? inner.at : 0;
+  const [from = 0, to = Infinity] = outer.time;
+  if (start >= to || (start >= from && to === Infinity)) return null;
+  return srcOutOf(beforeMark(inner.src, '#?'), folder);
+}
+
 /**
  * A compound clip (`id`, its film `film` in `folder`) taken apart: its clips back in the film where it plays them,
  * on new tracks where it was (its film's first track on top), each cut to the part the clip plays; its clips' own
@@ -134,9 +144,10 @@ export function compoundOf(value, ids, ends, folder) {
  * shorter), placed, faded and moved in this film's seconds. Throws when a clip would be faster or slower than a clip
  * can be (SPEED_MIN to SPEED_MAX).
  * @param {FilmValue} value @param {string} id @param {FilmValue} film @param {string} folder
+ * @param {ReadonlyMap<string, number>} [durations] Source seconds by path from reverseTrimSource.
  * @returns {Op[] | null}
  */
-export function dissolvedOf(value, id, film, folder) {
+export function dissolvedOf(value, id, film, folder, durations) {
   const t = value.tracks.findIndex((track) => track.clips.some((c) => c.id === id));
   if (t < 0) return null;
   const outer = /** @type {Clip} */ (value.tracks[t].clips.find((c) => c.id === id));
@@ -160,8 +171,12 @@ export function dissolvedOf(value, id, film, folder) {
       const start = typeof inner.at === 'number' ? inner.at : 0;
       const speed = typeof inner.speed === 'number' && inner.speed > 0 ? inner.speed : 1;
       const own = Array.isArray(inner.time) ? /** @type {number[]} */ (inner.time) : [];
-      const length = own.length === 2 ? (own[1] - (own[0] ?? 0)) / speed : null;
-      const end = length == null ? Infinity : start + length;
+      const source = reverseTrimSource(outer, inner, folder);
+      const out = source == null ? own[1] : durations?.get(source);
+      if (source != null && (out == null || !Number.isFinite(out) || out <= (own[0] ?? 0))) {
+        throw new Error(`Cannot trim reversed clip "${inner.id}" without a valid duration for "${source}".`);
+      }
+      const end = out == null ? Infinity : start + (out - (own[0] ?? 0)) / speed;
       /* outside the part the clip plays: not in the film */
       if (start >= to || end <= from) continue;
       /** @type {Clip} */
@@ -170,9 +185,14 @@ export function dissolvedOf(value, id, film, folder) {
       /* cut where the clip's part starts and ends (in the file's own seconds) */
       const lo = Math.max(start, from);
       const hi = Math.min(end, to);
-      if (inner.reverse && own.length === 2) {
-        /* it plays its part from the end back */
-        if (lo > start || hi < end) clip.time = [round(own[1] - (hi - start) * speed), round(own[1] - (lo - start) * speed)];
+      if (inner.reverse && out != null) {
+        /* A cut at the start moves the out point. Keep an untouched endpoint exactly as written,
+           including an implicit end of file when only the tail was cut. */
+        if (lo > start || hi < end) {
+          const lower = hi < end ? round(out - (hi - start) * speed) : (own[0] ?? 0);
+          const upper = lo > start ? round(out - (lo - start) * speed) : own[1];
+          clip.time = upper == null ? [lower] : [lower, upper];
+        }
       } else {
         if (lo > start) clip.time = [round((own[0] ?? 0) + (lo - start) * speed), ...(own.length === 2 ? [own[1]] : [])];
         if (hi < end) {
