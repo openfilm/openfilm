@@ -16,7 +16,7 @@
  *
  * Both come back as film.html's operations (plugins/film/server/ops.mjs), one write and one undo step. Pure.
  */
-import { averageSpeed, carry, curveAverage, curveSlid, draftOf, emptyPlan, findInDraft, mainTrackOf, partEndMs, planOf, retimedStyle, ridersOf, takesSpeed, SPEED_MAX, SPEED_MIN, TOUCH_MS, vttSeconds, vttTime, type EditClip, type EditModel, type EditPlan, type EditTrack, type SpeedCurve, type Switches, type Vtt } from '@openfilm/film/page';
+import { averageSpeed, carry, curveAverage, curveSlid, draftOf, draftShots, emptyPlan, findInDraft, mainTrackOf, partEndMs, planOf, retimedStyle, ridersOf, setPace, shotOf, takesSpeed, SPEED_MAX, SPEED_MIN, TOUCH_MS, vttSeconds, vttTime, type Draft, type EditClip, type EditModel, type EditPlan, type EditTrack, type SpeedCurve, type Switches, type Vtt } from '@openfilm/film/page';
 import { type Op, type PropValue } from '@openfilm/film/page';
 import type { FadeMs } from './clip-fade.ts';
 import type { Marker } from './markers.ts';
@@ -45,17 +45,17 @@ export function planSpeeds(
   speed: number,
   opts: { ripple: boolean; points?: readonly SpeedPoint[]; whole?: boolean } & Partial<Switches>,
 ): EditPlan & { slowest?: number; span?: SpanChange } {
-  const d = draftOf(model);
-  const parts = ids.map((id) => findInDraft(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && takesSpeed(x.clip)));
+  const { d, film, hand } = draftShots(model, ids);
+  const parts = hand.map((id) => findInDraft(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && takesSpeed(x.clip)));
   if (!parts.length || !(speed > 0)) return emptyPlan();
   const target = new Set(parts.map((p) => p.clip.id));
   if (!opts.ripple) {
-    const slowest = slowestOf(model, target);
+    const slowest = slowestOf(d, target);
     if (speed < slowest - 1e-9) return { ...emptyPlan(), slowest: Math.ceil(slowest * 100) / 100 };
   }
   const beforeMs = spanOf(parts.map((p) => p.clip));
-  const rides = ridersOf(model, opts.linkage, mainTrackOf(model), target);
-  const paces = opts.points ? pacesAlong(parts.map((p) => p.clip), opts.points, speed, Boolean(opts.whole)) : null;
+  const rides = ridersOf(film, opts.linkage, mainTrackOf(model), target);
+  const paces = opts.points ? pacesAlong(parts.map((p) => shotOf(d, p.clip)), opts.points, speed, Boolean(opts.whole)) : null;
   for (const track of new Set(parts.map((p) => p.track))) {
     let shift = 0;
     let prev: { id: string; endMs: number } | null = null;
@@ -65,12 +65,9 @@ export function planSpeeds(
         /* held in place, a run of clips that touch keeps its start: one apart from the one before starts afresh */
         if (!opts.ripple && !(prev && target.has(prev.id) && was.startMs - prev.endMs <= TOUCH_MS)) shift = 0;
         const pace = paces?.get(c.id) ?? { speed, curve: null };
-        const length = (lenOf(c) * c.speed) / pace.speed;
-        c.startMs = was.startMs + shift;
-        c.endMs = c.startMs + length;
-        c.speed = pace.speed;
-        if (pace.curve) c.curve = pace.curve;
-        else delete c.curve;
+        c.startMs += shift;
+        c.endMs += shift;
+        setPace(d, c, pace.speed, pace.curve);
         shift = c.endMs - was.endMs;
       } else if (opts.ripple) {
         c.startMs += shift;
@@ -124,12 +121,13 @@ function pacesAlong(clips: readonly EditClip[], points: readonly SpeedPoint[], s
  */
 export function slowestSpeeds(model: EditModel, ids: readonly string[]): number {
   const unlocked = new Set(model.filter((t) => !t.locked).flatMap((t) => t.clips.filter(takesSpeed).map((c) => c.id)));
-  return Math.ceil(slowestOf(model, new Set(ids.filter((id) => unlocked.has(id)))) * 100) / 100;
+  const { d, hand } = draftShots(model, ids.filter((id) => unlocked.has(id)));
+  return Math.ceil(slowestOf(d, new Set(hand)) * 100) / 100;
 }
 
-function slowestOf(model: EditModel, target: ReadonlySet<string>): number {
+function slowestOf(d: Draft, target: ReadonlySet<string>): number {
   let slowest = 0;
-  for (const track of model) {
+  for (const track of d.tracks) {
     if (track.locked || !track.clips.some((c) => target.has(c.id))) continue;
     const clips = [...track.clips].sort((a, b) => a.startMs - b.startMs);
     for (let i = 0; i < clips.length; i++) {
@@ -137,13 +135,17 @@ function slowestOf(model: EditModel, target: ReadonlySet<string>): number {
       /* a run: the clips in hand that touch, from i on */
       const startMs = clips[i]!.startMs;
       let sourceMs = 0;
+      /* what of it is under their dissolves, before each */
+      let laps = 0;
       let j = i;
       for (; j < clips.length && target.has(clips[j]!.id); j++) {
         if (j > i && clips[j]!.startMs - clips[j - 1]!.endMs > TOUCH_MS) break;
-        sourceMs += lenOf(clips[j]!) * clips[j]!.speed;
+        const shot = shotOf(d, clips[j]!);
+        sourceMs += lenOf(shot) * shot.speed;
+        laps += lenOf(shot) - lenOf(clips[j]!);
       }
       const next = clips[j];
-      if (next) slowest = Math.max(slowest, sourceMs / Math.max(1e-9, next.startMs - startMs));
+      if (next) slowest = Math.max(slowest, sourceMs / Math.max(1e-9, next.startMs - startMs + laps));
       i = j - 1;
     }
   }

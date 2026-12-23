@@ -188,6 +188,19 @@ test('transitions one after another stay on one track, their heads on one track 
   assert.deepEqual(findTransitions(left.model, moving(left.facts, 0, 600)).map((x) => [x.kind, x.a, x.b, x.rest, x.startMs, x.endMs]), [['move', 'b', 'c', 'c-2', 7400, 8000]]);
 });
 
+test('a dissolve put on an earlier cut, made longer or taken away leaves a later one together, clips between them or not', () => {
+  const four = film([['a', 0, 4], ['b', 4, 8], ['c', 8, 12], ['d', 12, 16]]);
+  const first = read(four);
+  const late = apply(four, planTransition(first.model, first.facts, 'dissolve', { a: 'c', b: 'd' }, 500, opts()));
+  const then = read(late);
+  const both = apply(late, planTransition(then.model, then.facts, 'dissolve', { a: 'a', b: 'b' }, 500, opts()));
+  assert.deepEqual(layout(both), [[['b', 3.5, 4], ['d', 11, 11.5]], [['a', 0, 4], ['b-2', 4, 7.5], ['c', 7.5, 11.5], ['d-2', 11.5, 15]]]);
+  const now = read(both);
+  const early = findTransitions(now.model, now.facts).find((tr) => tr.b === 'b')!;
+  assert.deepEqual(layout(apply(both, planResizeTransition(now.model, now.facts, early, 1000, opts())))[0], [['b', 3, 4], ['d', 10.5, 11]]);
+  assert.deepEqual(layout(apply(both, planRemoveTransition(now.model, now.facts, early, opts()))), layout(late));
+});
+
 test('a transition put on a cut that has one replaces it: an overlap in its place, a dip once it is taken off', () => {
   const value = film([['a', 0, 4], ['b', 4, 8], ['c', 8, 10]]);
   const first = read(value);

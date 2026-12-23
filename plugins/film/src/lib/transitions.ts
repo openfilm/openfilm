@@ -318,16 +318,32 @@ const free = (track: EditTrack, startMs: number, endMs: number, skip: ReadonlySe
   (c) => !skip.has(c.id) && c.startMs < endMs - TOUCH_MS && c.endMs > startMs + TOUCH_MS,
 );
 
+/** A ripple run with the one-track transitions kept: a head goes as far as its rest does. */
+function keepingHeads(d: Draft, model: EditModel, facts: FactsOf, run: () => void): void {
+  const pairs = findTransitions(model, facts).filter((tr) => tr.rest)
+    .flatMap((tr) => piecesOf(d, model, facts, tr, { ripple: true, linked: true }))
+    .filter(({ h }) => !lockedIn(d, [h.id]))
+    .map(({ h, r }) => ({ h, r, apart: r.startMs - h.startMs }));
+  run();
+  for (const { h, r, apart } of pairs) {
+    const by = r.startMs - h.startMs - apart;
+    h.startMs += by;
+    h.endMs += by;
+  }
+}
+
 /** A ripple from a transition's edit, on the tracks it changes (timeline-edit follow). */
 function rippleThrough(
   d: Draft,
+  model: EditModel,
+  facts: FactsOf,
   point: number,
   deltaMs: number,
   edited: Iterable<number>,
   skip?: ReadonlySet<string>,
 ): void {
   const f = follow(d, edited);
-  rippleAt(d, point, deltaMs, f.tracks, skip, f.bound);
+  keepingHeads(d, model, facts, () => rippleAt(d, point, deltaMs, f.tracks, skip, f.bound));
 }
 
 /**
@@ -482,7 +498,7 @@ export function planTransition(model: EditModel, facts: FactsOf, kind: Transitio
   const ids = new Set(incoming.map((c) => c.id));
   if (opts.ripple) {
     const tracks = [a.track.index, ...incoming.map((c) => findInDraft(d, c.id)!.track.index)];
-    closeAfter(d, b.clip.endMs, -overlap, [...tracks, ...chainedTracks(model, facts, ids)], tracks, ids, headsAfter(d, model, facts, ids, opts));
+    closeAfter(d, model, facts, b.clip.endMs, -overlap, [...tracks, ...chainedTracks(model, facts, ids)], tracks, ids, headsAfter(d, model, facts, ids, opts));
   }
   const taken = new Set(allClips(model).map(({ clip }) => clip.id));
   const splits: Op[] = [];
@@ -539,13 +555,15 @@ function headsAfter(d: Draft, model: EditModel, facts: FactsOf, ids: ReadonlySet
  * What follows `point` closed up (`deltaMs` below 0) or opened (above) on `tracks`, as far as `bound` has room, `skip`
  * staying; the next transitions' heads across the point (`heads`) moved by as much.
  */
-function closeAfter(d: Draft, point: number, deltaMs: number, tracks: readonly number[], bound: readonly number[], skip: ReadonlySet<string>, heads: readonly EditClip[]): void {
+function closeAfter(d: Draft, model: EditModel, facts: FactsOf, point: number, deltaMs: number, tracks: readonly number[], bound: readonly number[], skip: ReadonlySet<string>, heads: readonly EditClip[]): void {
   const lanes = heads.map((h) => findInDraft(d, h.id)?.track.index).filter((i): i is number => i != null);
-  const moved = rippleAt(d, point, deltaMs, [...new Set([...tracks, ...lanes])], new Set([...skip, ...heads.map((h) => h.id)]), bound);
-  for (const h of heads) {
-    h.startMs += moved;
-    h.endMs += moved;
-  }
+  keepingHeads(d, model, facts, () => {
+    const moved = rippleAt(d, point, deltaMs, [...new Set([...tracks, ...lanes])], new Set([...skip, ...heads.map((h) => h.id)]), bound);
+    for (const h of heads) {
+      h.startMs += moved;
+      h.endMs += moved;
+    }
+  });
 }
 
 /**
@@ -562,7 +580,7 @@ function takeOff(d: Draft, model: EditModel, facts: FactsOf, tr: FilmTransition,
   const rests = new Set(pairs.map(({ r }) => r.id));
   if (opts.ripple) {
     const tracks = [a.track.index, ...pairs.map(({ r }) => findInDraft(d, r.id)!.track.index)];
-    closeAfter(d, Math.max(...pairs.map(({ r }) => r.endMs)), lap, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
+    closeAfter(d, model, facts, Math.max(...pairs.map(({ r }) => r.endMs)), lap, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
       new Set([...rests, ...pairs.map(({ h }) => h.id)]), headsAfter(d, model, facts, rests, opts));
   }
   const links = new Map<string, number>();
@@ -661,7 +679,7 @@ export function planRemoveTransition(model: EditModel, facts: FactsOf, tr: FilmT
     /* where each goes back to: against the clip it overlaps, on that one's track */
     const homes = moving.map((m) => ({ m, home: partnerTrack(d, facts, m.clip, m.clip.startMs + back, skip) }));
     const reached = new Set([a.track.index, ...homes.flatMap((h) => (h.home != null ? [h.home] : [])), ...chainedTracks(model, facts, skip)]);
-    if (opts.ripple) rippleThrough(d, a.clip.endMs, back, reached, skip);
+    if (opts.ripple) rippleThrough(d, model, facts, a.clip.endMs, back, reached, skip);
     for (const { m, home } of homes) {
       m.clip.startMs += back;
       m.clip.endMs += back;
@@ -700,7 +718,7 @@ function resizeOneTrack(model: EditModel, facts: FactsOf, tr: FilmTransition, du
   const rests = new Set(pairs.map(({ r }) => r.id));
   if (delta && opts.ripple) {
     const tracks = [a.track.index, ...pairs.map(({ r }) => findInDraft(d, r.id)!.track.index)];
-    closeAfter(d, Math.max(...pairs.map(({ r }) => r.endMs)), -delta, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
+    closeAfter(d, model, facts, Math.max(...pairs.map(({ r }) => r.endMs)), -delta, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
       new Set([...rests, ...pairs.map(({ h }) => h.id)]), headsAfter(d, model, facts, rests, opts));
   }
   for (const { h, r } of pairs) {
@@ -759,7 +777,7 @@ export function planResizeTransition(model: EditModel, facts: FactsOf, tr: FilmT
   if (Math.abs(delta) < 0.5) return { ops: [], shortMs: 0 };
   for (const m of moving) { m.clip.startMs -= delta; m.clip.endMs -= delta; }
   if (opts.ripple) {
-    rippleThrough(d, a.clip.endMs, -delta, [a.track.index, ...chainedTracks(model, facts, skip)], skip);
+    rippleThrough(d, model, facts, a.clip.endMs, -delta, [a.track.index, ...chainedTracks(model, facts, skip)], skip);
     keepRiders(d, model, opts, skip, new Map());
   }
   for (const c of outgoing) if (fadesIn(tr.kind, facts, c.id)) setFade(fades, facts, c, 'out', holds(d, facts, c.id, tr.b) ? 0 : want);

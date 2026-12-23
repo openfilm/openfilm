@@ -274,3 +274,18 @@ test("the film's speed is what most of its main track plays at, and putting it b
   const locked = model({ locked: true, clips: [['kept', 0, 8]] }, [['a', 0, 4]]);
   assert.equal(retimedLength(locked, 2), 8000, 'a locked track stays');
 });
+
+test('several clips at one speed: a cross dissolve between them stays, its shot in one piece', () => {
+  /* b comes in over a's last half second: its head on the track above, its rest against the cut */
+  const m = model(
+    [['b', 3.5, 4, { inMs: 2000, link: 'b' }]],
+    [['a', 0, 4, { inMs: 2000 }], ['b-2', 4, 7.5, { inMs: 2500, link: 'b' }], ['c', 8, 9]],
+  );
+  const ids = ['a', 'b', 'b-2'];
+  const plan = planSpeeds(m, ids, 2, { ripple: true });
+  assert.deepEqual(after(m, plan), [[['b', 1.5, 2]], [['a', 0, 2], ['b-2', 2, 3.5], ['c', 4, 5]]]);
+  assert.deepEqual([clipIn(filmAfter(m, plan), 'b').time, clipIn(filmAfter(m, plan), 'b-2').time], [[2, 3], [3, 6]]);
+  /* no slower than the 8 s before c hold: 8 s of footage, half a second of them seen twice */
+  assert.equal(slowestSpeeds(m, ids), 0.95);
+  assert.equal(planSpeeds(m, ids, 0.9, { ripple: false }).slowest, 0.95);
+});

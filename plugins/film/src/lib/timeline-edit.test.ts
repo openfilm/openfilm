@@ -4,6 +4,7 @@ import { filmHtml, readFilmFile } from '../../lib/film-doc.mjs';
 import { applyOps } from '../../server/ops.mjs';
 import type { Op } from './records.ts';
 import { filmShape } from './film-shape.ts';
+import { curveAverage } from '../../lib/speed-curve.mjs';
 import {
   editModelOf,
   freshLink,
@@ -13,6 +14,7 @@ import {
   linkedIds,
   hostOf,
   mainTrackOf,
+  NO_SWITCHES,
   planCloseGap,
   planCloseMainGaps,
   planCloseTrackGaps,
@@ -33,6 +35,7 @@ import {
   ridesOn,
   soundTrackFor,
   sourceLeftMs,
+  withEdges,
   type EditClip,
   type EditModel,
   type EditPlan,
@@ -644,7 +647,7 @@ test('the model joins a track spread over rows and leaves out drops not written 
     anchor: { move: 'at' as const, resize: 'end' as const, trimFrom: 1.5, parentStartMs: 0 }, sourceDurMs: 9000, ...more,
   });
   const rows: TimelineTrack[] = [
-    { lane: 'doc-0', role: 'video', index: 1, name: null, kind: 'visual', docIndex: 0, blocks: [block('a', 0, 2000)] },
+    { lane: 'doc-0', role: 'video', index: 1, name: null, kind: 'visual', docIndex: 0, blocks: [block('a', 0, 2000, { src: 'one.mp4#t=1' })] },
     { lane: 'doc-0#2', role: 'video', index: 2, name: null, kind: 'visual', docIndex: 0, blocks: [block('b', 1000, 3000, { speed: 2 })] },
     { lane: 'pending', role: 'video', index: 0, name: null, kind: 'visual', blocks: [{ id: 'p', title: 'p', kind: 'video', startMs: 0, endMs: 1 }] },
     { lane: 'doc-1', role: 'audio', index: 1, name: null, kind: 'audio', docIndex: 1, locked: true, blocks: [] },
@@ -652,6 +655,7 @@ test('the model joins a track spread over rows and leaves out drops not written 
   const m = editModelOf(rows, new Map([['a', 'L']]));
   assert.deepEqual(m.map((t) => [t.index, t.locked ?? false, t.clips.map((c) => c.id)]), [[0, false, ['a', 'b']], [1, true, []]]);
   assert.deepEqual(m[0]!.clips.map((c) => [c.inMs, c.speed, c.sourceMs, c.link ?? null]), [[1500, 1, 9000, 'L'], [1500, 2, 9000, null]]);
+  assert.equal(m[0]!.clips[0]!.src, 'one.mp4', 'a linked clip says its file');
 });
 
 /* ── the main track: magnet and linkage ── */
@@ -775,6 +779,209 @@ test('a cross dissolve\'s head over a clip deleted goes back into its shot, whic
   /* a head not linked to the shot after it is a rider as before: it goes with the clip it is over */
   const loose = model([['t', 9.5, 10]], [['a', 0, 5.5], ['b', 5.5, 10], ['c', 10, 15]]);
   assert.deepEqual(after(loose, planRemove(loose, ['b'], { ripple: false, ...ON })).filter((t) => t.length), [[['a', 0, 5.5], ['c', 5.5, 10.5]]]);
+});
+
+/**
+ * Three shots of 4 s (seconds 2 to 6 of their files), a cross dissolve of half a second on each cut, as Studio makes
+ * them (transitions.ts planTransition): b and c each a head over the shot before and the rest against the cut. With
+ * `sound`, each shot's own on tracks below, linked to it.
+ */
+function dissolved(sound = false): EditTrack[] {
+  const pieces = (n: string): [Spec[], Spec[]] => [
+    [[`b${n}`, 3.5, 4, { inMs: 2000, link: 'b' }], [`c${n}`, 7, 7.5, { inMs: 2000, link: 'c' }]],
+    [[`a${n}`, 0, 4, { inMs: 2000, link: 'a' }], [`b${n}-2`, 4, 7.5, { inMs: 2500, link: 'b' }], [`c${n}-2`, 7.5, 11, { inMs: 2500, link: 'c' }]],
+  ];
+  const [heads, rests] = pieces('');
+  const [soundHeads, soundRests] = pieces('s');
+  return model(heads, rests, ...(sound ? [{ role: 'audio' as const, clips: soundRests }, { role: 'audio' as const, clips: soundHeads }] : []));
+}
+/** Each clip after a plan: [start, end] on the film, and the seconds of its file. */
+function shotsAfter(m: EditModel, plan: { ops: Op[] } | null): Record<string, [number, number, number, number]> {
+  const film = applyOps(filmOf(m) as never, plan!.ops as never) as unknown as FilmValue;
+  return Object.fromEntries(film.tracks.flatMap((t) => t.clips).map((c) => {
+    const [from = 0, to = 0] = c.time ?? [];
+    return [c.id, [c.at ?? 0, r3((c.at ?? 0) + (to - from) / (c.speed ?? 1)), from, to]];
+  }));
+}
+
+test('an edit next to a cross dissolve keeps the incoming shot\'s head against its rest', () => {
+  for (const sound of [false, true]) {
+    const m = dissolved(sound);
+    const L = (id: string) => linkedIds(m, [id]);
+    const shots = (plan: { ops: Op[] } | null) => {
+      const all = shotsAfter(m, plan);
+      /* the detached sound is where its picture is */
+      if (sound) for (const id of ['a', 'b', 'b-2', 'c', 'c-2']) assert.deepEqual(all[id.replace(/^./, '$&s')], all[id], id);
+      return Object.fromEntries(['a', 'b', 'b-2', 'c', 'c-2'].flatMap((id) => (all[id] ? [[id, all[id]]] : [])));
+    };
+    /* the outgoing shot longer, shorter, trimmed to the playhead, twice as fast */
+    assert.deepEqual(shots(planRippleTrim(m, L('a'), 'end', 1000, ON)), {
+      a: [0, 5, 2, 7], b: [4.5, 5, 2, 2.5], 'b-2': [5, 8.5, 2.5, 6], c: [8, 8.5, 2, 2.5], 'c-2': [8.5, 12, 2.5, 6],
+    });
+    const shorter = { a: [0, 3, 2, 5], b: [2.5, 3, 2, 2.5], 'b-2': [3, 6.5, 2.5, 6], c: [6, 6.5, 2, 2.5], 'c-2': [6.5, 10, 2.5, 6] };
+    assert.deepEqual(shots(planRippleTrim(m, L('a'), 'end', -1000, ON)), shorter);
+    assert.deepEqual(shots(planRippleTrimTo(m, L('a'), 'end', 3000, ON)), shorter);
+    assert.deepEqual(shots(planSpeed(m, L('a'), 2, { ripple: true, ...ON })), {
+      a: [0, 2, 2, 6], b: [1.5, 2, 2, 2.5], 'b-2': [2, 5.5, 2.5, 6], c: [5, 5.5, 2, 2.5], 'c-2': [5.5, 9, 2.5, 6],
+    });
+    /* the incoming one: its end; its start (Q), the whole shot starting that much later in its file; its speed */
+    assert.deepEqual(shots(planRippleTrim(m, L('b-2'), 'end', -1000, ON)), {
+      a: [0, 4, 2, 6], b: [3.5, 4, 2, 2.5], 'b-2': [4, 6.5, 2.5, 5], c: [6, 6.5, 2, 2.5], 'c-2': [6.5, 10, 2.5, 6],
+    });
+    assert.deepEqual(shots(planRippleTrimTo(m, L('b-2'), 'start', 4200, ON)), {
+      a: [0, 4, 2, 6], b: [3.5, 4, 2.2, 2.7], 'b-2': [4, 7.3, 2.7, 6], c: [6.8, 7.3, 2, 2.5], 'c-2': [7.3, 10.8, 2.5, 6],
+    });
+    assert.deepEqual(shots(planSpeed(m, L('b-2'), 2, { ripple: true, ...ON })), {
+      a: [0, 4, 2, 6], b: [3.5, 4, 2, 3], 'b-2': [4, 5.5, 3, 6], c: [5, 5.5, 2, 2.5], 'c-2': [5.5, 9, 2.5, 6],
+    });
+    /* pulled out to its left it stops where the file starts, the head's part counted */
+    assert.equal(planRippleTrim(m, L('b-2'), 'start', -9000, ON).deltaMs, -2000);
+    assert.equal(sourceLeftMs(m, 'b-2', 'start'), 2000);
+    /* a clip put in at the cut's shot before, and a gap closed before it all */
+    assert.deepEqual(shots(planRoom(m, [{ track: 1, startMs: 0, endMs: 1000 }], { mode: 'insert', ...ON })), {
+      a: [1, 5, 2, 6], b: [4.5, 5, 2, 2.5], 'b-2': [5, 8.5, 2.5, 6], c: [8, 8.5, 2, 2.5], 'c-2': [8.5, 12, 2.5, 6],
+    });
+  }
+});
+
+test('a dissolve whose two shots an edit parts is taken off, the shot that came in whole again', () => {
+  for (const sound of [false, true]) {
+    const m = dissolved(sound);
+    const L = (id: string) => linkedIds(m, [id]);
+    const whole = (plan: { ops: Op[] } | null, want: Record<string, [number, number, number, number]>) => {
+      const all = shotsAfter(m, plan);
+      const expected = sound ? { ...want, ...Object.fromEntries(Object.entries(want).map(([id, t]) => [id.replace(/^./, '$&s'), t])) } : want;
+      assert.deepEqual(all, expected);
+    };
+    /* the first shot deleted: its sound's dissolve goes with its picture's */
+    whole(planRemove(m, L('a'), { ripple: false, ...ON }), { 'b-2': [0, 4, 2, 6], c: [3.5, 4, 2, 2.5], 'c-2': [4, 7.5, 2.5, 6] });
+    whole(planRemove(m, L('b-2'), { ripple: false, ...ON }), { a: [0, 4, 2, 6], 'c-2': [4, 8, 2, 6] });
+    /* without the magnet it starts where its dissolve did */
+    whole(planRemove(m, L('a'), { ripple: false, magnet: false, linkage: false }), { 'b-2': [3.5, 7.5, 2, 6], c: [7, 7.5, 2, 2.5], 'c-2': [7.5, 11, 2.5, 6] });
+    whole(planEdges(m, L('a').map((id) => ({ id, kind: 'end' })), -1000, NO_SWITCHES), {
+      a: [0, 3, 2, 5], 'b-2': [3.5, 7.5, 2, 6], c: [7, 7.5, 2, 2.5], 'c-2': [7.5, 11, 2.5, 6],
+    });
+    /* its own start trimmed away from the cut: it starts where it was put */
+    whole(planEdges(m, L('b-2').map((id) => ({ id, kind: 'start' })), 200, NO_SWITCHES), {
+      a: [0, 4, 2, 6], 'b-2': [4.2, 7.5, 2.7, 6], c: [7, 7.5, 2, 2.5], 'c-2': [7.5, 11, 2.5, 6],
+    });
+  }
+  /* the first shot dragged to the end */
+  const m = dissolved();
+  assert.deepEqual(shotsAfter(m, planMove(m, { ids: ['a'], deltaMs: 12_000, pointerMs: 13_000, mode: 'place', ...ON })), {
+    'b-2': [0, 4, 2, 6], c: [3.5, 4, 2, 2.5], 'c-2': [4, 7.5, 2.5, 6], a: [7.5, 11.5, 2, 6],
+  });
+  /* the last one to the front, picked with its head as the timeline picks it: it is one clip on the main track */
+  assert.deepEqual(shotsAfter(m, planMove(m, { ids: linkedIds(m, ['c-2']), deltaMs: -7500, pointerMs: 100, mode: 'place', ...ON })), {
+    'c-2': [0, 4, 2, 6], a: [4, 8, 2, 6], b: [7.5, 8, 2, 2.5], 'b-2': [8, 11.5, 2.5, 6],
+  });
+});
+
+test('a shot whose speed changes, brought in by a dissolve, stays one shot along its curve', () => {
+  /* b: seconds 2 to 8 of its file along a curve, half a second of it over a's end */
+  const curve: [number, number][] = [[2, 1], [5, 3], [8, 1]];
+  const speed = curveAverage(curve, 2, 8);
+  const shot: EditClip = { ...clip(['b', 3.5, 3.5 + 6 / speed, { inMs: 2000, link: 'b' }]), speed, curve };
+  const m: EditTrack[] = [
+    { index: 0, clips: [withEdges(shot, 3500, 4000)] },
+    { index: 1, clips: [clip(['a', 0, 4, { inMs: 2000 }]), { ...withEdges(shot, 4000, shot.endMs), id: 'b-2' }, clip(['c', 20, 22])] },
+  ];
+  /** b's two pieces after a plan: head to rest with no gap on the film or in the file. */
+  const one = (plan: { ops: Op[] }, cut: number, [from, to]: [number, number], end: number) => {
+    const all = shotsAfter(m, plan), head = all.b!, rest = all['b-2']!;
+    const near = (x: number, y: number, what: string) => assert.ok(Math.abs(x - y) < 0.004, `${what}: ${x}, not ${y}`);
+    near(head[1], cut, 'the head ends at the cut'); near(rest[0], cut, 'the rest starts there');
+    near(head[1] - head[0], 0.5, 'as long as it was');
+    near(head[2], from, 'its first moment'); near(head[3], rest[2], 'no moment lost or seen twice'); near(rest[3], to, 'its last');
+    near(rest[1], end, 'as long as all of it is');
+  };
+  const len = 6 / speed;
+  const longer = planRippleTrim(m, ['a'], 'end', 1000, ON);
+  one(longer, 5, [2, 8], 4.5 + len);
+  assert.deepEqual(longer.ops.flatMap((op) => (op.op === 'props' ? op.edits.map((e) => `${e.clip} ${e.prop}`) : [])).filter((e) => /^b.* (start|end|speed)/.test(e)), [], 'only its place changes');
+  /* twice as fast, then at one speed: all of it, the part under the dissolve too */
+  one(planSpeed(m, ['b-2', 'b'], m[1]!.clips[1]!.speed * 2, { ripple: true, ...ON }), 4, [2, 8], 3.5 + len / 2);
+  one(planSpeed(m, ['b-2', 'b'], 2, { ripple: true, curve: null, ...ON }), 4, [2, 8], 3.5 + 3);
+  /* the first shot deleted: whole again */
+  const alone = shotsAfter(m, planRemove(m, ['a'], { ripple: false, ...ON }));
+  assert.equal(alone.b, undefined);
+  assert.deepEqual(alone['b-2']!.slice(2), [2, 8]);
+  assert.ok(Math.abs(alone['b-2']![0]) < 0.001 && Math.abs(alone['b-2']![1] - len) < 0.004);
+});
+
+test('a slip of a shot whose speed changes stops at the ends of its file, its dissolve with it', () => {
+  const curve: [number, number][] = [[1.24, 1], [3.22, 0.4], [5.2, 2]];
+  const speed = curveAverage(curve, 1.24, 5.2);
+  const alone = [{ index: 0, clips: [{ ...clip(['a', 0, 3.96 / speed, { inMs: 1240, sourceMs: 6000 }]), speed, curve }] }];
+  const slid = (d: number) => shotsAfter(alone, planEdges(alone, [{ id: 'a', kind: 'slip' }], d, NO_SWITCHES)).a!.slice(2);
+  assert.deepEqual([slid(9000), slid(-9000)], [[0, 3.96], [2.04, 6]]);
+  const over: EditTrack[] = [
+    { index: 0, clips: [{ ...withEdges(alone[0]!.clips[0]!, 0, 500), link: 'a' }] },
+    { index: 1, clips: [{ ...withEdges(alone[0]!.clips[0]!, 500, 3960 / speed), id: 'a-2', link: 'a' }] },
+  ];
+  const film = over.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, startMs: c.startMs + 1000, endMs: c.endMs + 1000 })) }));
+  film[1]!.clips.unshift(clip(['z', 0, 1.5]));
+  for (const [d, from, to] of [[9000, 0, 3.96], [-9000, 2.04, 6]] as const) {
+    const all = shotsAfter(film, planEdges(film, [{ id: 'a', kind: 'slip' }, { id: 'a-2', kind: 'slip' }], d, NO_SWITCHES));
+    const ends = [all.a![2], all.a![3] - all['a-2']![2], all['a-2']![3]];
+    assert.ok([from, 0, to].every((x, i) => Math.abs(ends[i]! - x) < 0.004), JSON.stringify(all));
+  }
+});
+
+test('two cameras linked by hand, one going on where the other stops, are no dissolve: an edit before them leaves both whole', () => {
+  const m = model(
+    { role: 'video', clips: [['one', 1, 4, { inMs: 1000, link: 'k', src: 'one.mp4' }]] },
+    { role: 'video', clips: [['z', 0, 4], ['two', 4, 8, { inMs: 4000, link: 'k', src: 'two.mp4' }]] },
+  );
+  const longer = shotsAfter(m, planRippleTrim(m, ['z'], 'end', 1000, ON));
+  assert.deepEqual([longer.one, longer.two], [[1, 4, 1, 4], [5, 9, 4, 8]]);
+  const shorter = shotsAfter(m, planEdges(m, [{ id: 'z', kind: 'end' }], -1000, NO_SWITCHES));
+  assert.deepEqual([shorter.one, shorter.two], [[1, 4, 1, 4], [4, 8, 4, 8]]);
+});
+
+test('a dissolve onto a shot slowed to a tenth stays one shot', () => {
+  for (const speed of [0.5, 0.2, 0.1]) {
+    for (let off = 0; off < 10; off += 1) {
+      /* the head's end, by its own file ms, is up to half of one off the cut */
+      const half = 0.5 / speed, by = -half + (off / 9) * 2 * half;
+      const m: EditTrack[] = [
+        { index: 0, clips: [clip(['b', 3.5, 4, { inMs: 2000, speed, link: 'b' }])] },
+        { index: 1, clips: [clip(['a', 0, 4]), clip(['b-2', 4, 9, { inMs: 2000 + 500 * speed, speed, link: 'b' }])] },
+      ];
+      m[0]!.clips[0]!.endMs += by;
+      const all = shotsAfter(m, planRippleTrim(m, ['a'], 'end', 1000, ON));
+      assert.ok(all.b && Math.abs(all.b[0] - 4.5) < 0.012 && all['b-2']![0] === 5, `${speed}, ${by.toFixed(1)} ms: ${JSON.stringify(all)}`);
+    }
+  }
+});
+
+test('a clip put in place of a dissolve\'s head: the head goes, the rest stays', () => {
+  const m = dissolved();
+  const more: EditTrack[] = [{ ...m[0]!, clips: [...m[0]!.clips, clip(['o', 9, 9.2])] }, m[1]!];
+  const all = shotsAfter(more, planMove(more, { ids: ['o'], deltaMs: -5500, pointerMs: 3600, mode: 'place', replaceId: 'b', magnet: false, linkage: false }));
+  assert.deepEqual([all.o, all.b, all['b-2'], all.c], [[3.5, 3.7, 0, 0.2], undefined, [4, 7.5, 2.5, 6], [7, 7.5, 2, 2.5]]);
+});
+
+test('a shot inserted after one made whole keeps its sound in step', () => {
+  /* only a and c have a sound of their own */
+  const m = model(
+    [['b', 3.5, 4, { inMs: 2000, link: 'b' }]],
+    { role: 'video', clips: [['a', 0, 4, { link: 'a' }], ['b-2', 4, 7.5, { inMs: 2500, link: 'b' }], ['c', 7.5, 10, { link: 'c' }]] },
+    { role: 'audio', clips: [['as', 0, 4, { link: 'a' }], ['cs', 7.5, 10, { link: 'c' }]] },
+  );
+  const all = shotsAfter(m, planMove(m, { ids: ['a', 'as'], deltaMs: 7000, pointerMs: 7400, mode: 'insert', insertAtMs: 7500, ...ON }));
+  assert.deepEqual([all['b-2'], all.a, all.c], [[0, 4, 2, 6], [4, 8, 0, 4], [8, 10.5, 0, 2.5]]);
+  assert.deepEqual([all.as, all.cs], [all.a, all.c]);
+});
+
+test('a shot trimmed shorter than the dissolve over it leaves a dissolve as long as it', () => {
+  const m = dissolved(true);
+  const all = shotsAfter(m, planRippleTrimTo(m, linkedIds(m, ['a']), 'start', 3700, ON));
+  assert.deepEqual([all.a, all.b, all['b-2']], [[0, 0.3, 5.7, 6], [0, 0.3, 2.2, 2.5], [0.3, 3.8, 2.5, 6]]);
+  assert.deepEqual([all.as, all.bs, all['bs-2']], [all.a, all.b, all['b-2']]);
+  /* a stretch cut out that takes the whole dissolve: none left; one that takes its start: what is after it */
+  assert.equal(shotsAfter(m, planCutRange(m, { startMs: 3000, endMs: 4500 })).b, undefined);
+  assert.deepEqual(shotsAfter(m, planCutRange(m, { startMs: 3000, endMs: 3800 })).b, [3, 3.2, 2.3, 2.5]);
 });
 
 test('a caption track below footage never becomes the magnetic main track, locked or unlocked', () => {
