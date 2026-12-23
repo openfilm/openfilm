@@ -43,7 +43,22 @@ test('the canvas\'s routes answer while its plugin is on', { timeout: 60_000 }, 
   setPluginOn('canvas', true);
   assert.equal((await call(board)).status, 200);
   /* an agent's steps, through the plugin's route, as `openfilm canvas` sends them */
-  const steps = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, ops: [{ op: 'add', kind: 'note', text: 'dawn' }] } })).json();
+  const { rev } = await (await call(board)).json();
+  const steps = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, base: rev, ops: [{ op: 'add', kind: 'note', text: 'dawn' }] } })).json();
   assert.equal(steps.ok, true);
   assert.equal((await (await call(board)).json()).nodes[0].text, 'dawn');
+
+  /* open-page registration and ack routes: a non-answering page refuses the write within its bound timeout and is pruned */
+  const pagesUrl = `plugins/canvas/projects/${project.id}/board-page`;
+  assert.equal((await (await call(pagesUrl, { method: 'POST', body: { token: 'nope', board: 'main', viewerId: 'http-test-page', ok: true } })).json()).ok, false, 'unknown flush ack is ignored');
+  assert.equal((await (await call(pagesUrl, { method: 'POST', body: { board: 'main', viewerId: 'http-test-page' } })).json()).ok, true, 'page registered');
+  const busyBoard = await (await call(board)).json();
+  const blocked = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, base: busyBoard.rev, ops: [{ op: 'add', kind: 'note', text: 'must not land' }] } })).json();
+  assert.equal(blocked.ok, false, 'an open page that never acks refuses the agent write rather than writing over its unsaved edit');
+  assert.equal(blocked.code, 'flush-failed');
+  assert.deepEqual((await (await call(board)).json()).nodes.map((n) => n.text), ['dawn'], 'nothing written while flush refused');
+  /* the unresponsive viewer was pruned by the timeout: a fresh agent write now goes straight through without unregister needed */
+  const afterTimeout = await (await call(`plugins/canvas/agent?project=${encodeURIComponent(film)}`, { method: 'POST', body: { folder: film, base: busyBoard.rev, ops: [{ op: 'add', kind: 'note', text: 'after timeout' }] } })).json();
+  assert.equal(afterTimeout.ok, true, 'next write after timeout is not held up by the dead viewer');
+  assert.equal((await (await call(pagesUrl, { method: 'POST', body: { board: 'main', viewerId: 'http-test-page', leave: true } })).json()).ok, true);
 });

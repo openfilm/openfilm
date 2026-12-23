@@ -13,10 +13,17 @@ canvases, and they are the project's: the same whichever of its timelines is sho
 you first read or change a canvas, and it stays yours while the person looks at others. `openfilm canvas` says which it
 is and names the others; when the person means another, name it with `--board <id or name>`.
 
-`openfilm canvas` prints the board. `openfilm canvas apply <steps.json>` adds, changes, wires and removes nodes, all at
-once, and the person sees it at once; `openfilm canvas apply --help` lists the steps. Write the steps array to that file
-with your file tool first, as UTF-8 without BOM: PowerShell strips JSON quotes, and `-` turns Chinese into `?` and still
-reports success. `openfilm canvas add <file…>` puts files of the project on it in a row.
+`openfilm canvas` prints the board (its JSON's last field is `rev`, the board's revision). `openfilm canvas apply <steps.json> --base <rev>`
+adds, changes, wires and removes nodes, all at once, and the person sees it at once; pass the `rev` of the board you made the
+steps on as `--base`. `openfilm canvas apply --help` lists the steps. Write the steps array to that file with your file
+tool first, as UTF-8 without BOM: PowerShell strips JSON quotes, and `-` turns Chinese into `?` and still reports success.
+If the board changed since (the person edited it), nothing is written: apply fails (`stale`, exit 1) and prints the new
+board and `rev`. Re-read with `openfilm canvas`, redo only the steps on nodes that changed since on that board (other
+steps can go in a fresh batch), and apply again with the new `rev`—never re-send a stale batch blindly. `openfilm canvas
+add <file…>` puts files of the project on it in a row.
+
+On a making node, `set` changes only the `opts` fields you supply. Use `null` to clear a field, `false` to turn off
+`frames` or `transparent`, and `count: 1` to return to one result.
 
 ## Laying out what the person asks for
 
