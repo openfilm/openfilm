@@ -673,6 +673,19 @@ function settle(nodes, added) {
 }
 
 /**
+ * The board as an agent reads it: a node in a group at its position on the board, as `add` and `set` take x, y. Kept as
+ * it is on disk (x, y from the group's corner); only what is answered to an agent is turned into board coordinates.
+ * @param {Canvas} canvas @returns {Canvas}
+ */
+function onBoard(canvas) {
+  const ids = new Map(canvas.nodes.map((n) => [n.id, n]));
+  return { ...canvas, nodes: canvas.nodes.map((n) => {
+    const parent = n.parent ? ids.get(n.parent) : undefined;
+    return parent ? { ...n, x: n.x + parent.x, y: n.y + parent.y } : n;
+  }) };
+}
+
+/**
  * The plugin's `agent` route (its command, with Studio's key): `{ folder, ops?, by? }` → the board after the steps,
  * kept and shown at once (`changed`), or why not. Without steps: the board as it is. A folder that is a part of a
  * project (a timeline's, run there) works on the project's boards, its files named from there. `ready`: what is done
@@ -699,11 +712,11 @@ export async function agentCanvasRoute(req, res, changed, { ready } = {}) {
       const own = boards.find((b) => b.id === board);
       const which = { id: board, ...(own?.name ? { name: own.name } : {}) };
       const canvas = await readCanvas(root, board);
-      if (body.ops === undefined) return { canvas: named(canvas, naming.out), added: [], board: which, boards, wrote: false };
+      if (body.ops === undefined) return { canvas: named(onBoard(canvas), naming.out), added: [], board: which, boards, wrote: false };
       const exists = async (/** @type {string} */ path) => Boolean((await stat(join(root, path)).catch(() => null))?.isFile());
       const after = await applyCanvasOps(canvas, stepsNamed(body.ops, naming.in), { by: body.by, exists });
       const kept = await keepCanvas(root, after.canvas, board, part);
-      return { canvas: named(kept.canvas, naming.out), added: after.added, board: which, boards, wrote: true };
+      return { canvas: named(onBoard(kept.canvas), naming.out), added: after.added, board: which, boards, wrote: true };
     });
     if (done.wrote) changed(root, done.board.id);
     const { wrote: _wrote, ...answer } = done;

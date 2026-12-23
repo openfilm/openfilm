@@ -387,3 +387,88 @@ test("the person's whole-board PUT keeps writing opts as it did (not the agent's
     assert.deepEqual(second.nodes[0].opts, { sec: 9, ratio: '16:9' });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('agent reads a grouped node at its board position, and a set of what it read plus a nudge lands there', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-boards-group-xy-'));
+  const agent = async (/** @type {Record<string, unknown>} */ body) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...body }))]), { method: 'POST' });
+    const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
+    await agentCanvasRoute(/** @type {any} */ (req), /** @type {any} */ (res), () => {});
+    return JSON.parse(res.body);
+  };
+  const pageGet = async () => {
+    const req = Object.assign(Readable.from([]), { method: 'GET' });
+    const res = { body: '', writeHead(s) { res.status = s; }, end(b) { res.body = b; } };
+    await canvasRoute(/** @type {any} */ (req), /** @type {any} */ (res), root, 'canvas');
+    return JSON.parse(res.body);
+  };
+  try {
+    writeFileSync(join(root, 'film.html'), '<!doctype html>');
+    await writeCanvas(root, {
+      nodes: [
+        { id: 'tako', x: 120, y: 200, w: 900, h: 700, group: '章鱼娘', color: 'gray' },
+        { id: 'ref', x: 32, y: 80, w: 200, h: 120, parent: 'tako', text: 'reference' },
+      ],
+      edges: [],
+    });
+    const read1 = await agent({});
+    assert.equal(read1.ok, true);
+    const seen = read1.canvas.nodes.find((/** @type {any} */ n) => n.id === 'ref');
+    assert.equal(seen.parent, 'tako');
+    assert.deepEqual({ x: seen.x, y: seen.y }, { x: 152, y: 280 }, 'read says where the node is on the board (group 120,200 + in-group 32,80)');
+
+    /* the agent nudges it right 20 and down 40 from what read told it */
+    const want = { x: seen.x + 20, y: seen.y + 40 };
+    const wrote = await agent({ ops: [{ op: 'set', id: 'ref', x: want.x, y: want.y }] });
+    assert.equal(wrote.ok, true);
+    const afterWrite = wrote.canvas.nodes.find((/** @type {any} */ n) => n.id === 'ref');
+    assert.deepEqual({ x: afterWrite.x, y: afterWrite.y }, want, 'the canvas sent back with apply is in the same coordinates too');
+
+    const read2 = await agent({});
+    const seen2 = read2.canvas.nodes.find((/** @type {any} */ n) => n.id === 'ref');
+    assert.deepEqual({ x: seen2.x, y: seen2.y }, want, 'reading again finds the node where the nudge meant');
+
+    /* storage format is unchanged: still parent + position from the group's corner */
+    const onDisk = JSON.parse(readFileSync(join(root, CANVAS_FILE), 'utf8'));
+    const gDisk = onDisk.nodes.find((/** @type {any} */ n) => n.id === 'tako');
+    const refDisk = onDisk.nodes.find((/** @type {any} */ n) => n.id === 'ref');
+    assert.equal(refDisk.parent, 'tako');
+    assert.deepEqual({ x: refDisk.x, y: refDisk.y }, { x: want.x - gDisk.x, y: want.y - gDisk.y });
+    assert.notEqual(refDisk.x, want.x, 'still relative on disk');
+
+    /* the page's own route still reads the stored relative coordinates (human board untouched) */
+    const page = await pageGet();
+    const refPage = page.nodes.find((/** @type {any} */ n) => n.id === 'ref');
+    assert.deepEqual({ x: refPage.x, y: refPage.y }, { x: refDisk.x, y: refDisk.y });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('agent add with group reads back at the board x, y it was given', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-boards-add-group-xy-'));
+  const agent = async (/** @type {Record<string, unknown>} */ body) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ folder: root, ...body }))]), { method: 'POST' });
+    const res = { body: '', writeHead() {}, end(b) { res.body = b; } };
+    await agentCanvasRoute(/** @type {any} */ (req), /** @type {any} */ (res), () => {});
+    return JSON.parse(res.body);
+  };
+  try {
+    writeFileSync(join(root, 'film.html'), '<!doctype html>');
+    await writeCanvas(root, {
+      nodes: [{ id: 'tako', x: 120, y: 200, w: 900, h: 700, group: '章鱼娘', color: 'gray' }],
+      edges: [],
+    });
+    const put = await agent({ ops: [{ op: 'add', kind: 'note', id: 'n1', text: 'in group', group: 'tako', x: 600, y: 500 }] });
+    assert.equal(put.ok, true);
+    const read = await agent({});
+    const n1 = read.canvas.nodes.find((/** @type {any} */ n) => n.id === 'n1');
+    assert.equal(n1.parent, 'tako');
+    assert.deepEqual({ x: n1.x, y: n1.y }, { x: 600, y: 500 });
+    const onDisk = JSON.parse(readFileSync(join(root, CANVAS_FILE), 'utf8'));
+    const n1Disk = onDisk.nodes.find((/** @type {any} */ n) => n.id === 'n1');
+    assert.deepEqual({ x: n1Disk.x, y: n1Disk.y }, { x: 480, y: 300 }, 'on disk relative to group 120,200');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
