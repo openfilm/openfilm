@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { agentCanvasRoute, canvasRoute, readCanvas, writeCanvas } from '../boards.mjs';
+import { agentCanvasRoute, BOARDS_DIR, canvasRoute, readCanvas, writeCanvas } from '../boards.mjs';
 import { mergeBoard } from '../board-merge.mjs';
 
 const { requestBoardFlush, boardPageSeen, noteBoardFlushAck } = await import('../boards.mjs');
@@ -229,3 +229,54 @@ async function readCanvasRevText(folder) {
   const r = await callRoute(canvasRoute, 'GET', undefined, folder, 'canvas');
   return r.rev;
 }
+
+test('a copy cannot accept the original revision or take over a write while the original flushes', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-flush-switch-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'film.html'), '<!doctype html>');
+  await writeCanvas(root, { nodes: [{ id: 'n', x: 0, y: 0, text: 'before' }], edges: [] });
+  const copy = await callRoute(canvasRoute, 'POST', { from: 'main' }, root, 'canvases');
+  const agent = (body, flush) => callRoute(agentCanvasRoute, 'POST', { folder: root, ...body }, () => {}, { flush });
+  const original = await agent({});
+  const change = { base: original.rev, ops: [{ op: 'set', id: 'n', text: 'after' }] };
+  const result = await agent(change, async (folder, board) => {
+    assert.equal(board, 'main');
+    await callRoute(canvasRoute, 'GET', undefined, folder, 'canvas/' + copy.id);
+    return { ok: true };
+  });
+  assert.equal(result.ok, true, result.text);
+  assert.equal(result.board.id, 'main');
+  assert.equal((await readCanvas(root)).nodes[0].text, 'after');
+  const retry = await agent(change, async () => ({ ok: true }));
+  assert.equal(retry.board.id, copy.id);
+  assert.equal(retry.stale, true);
+  assert.equal((await readCanvas(root, copy.id)).nodes[0].text, 'before');
+
+  const deleted = await agent({ ...change, base: retry.rev }, async () => {
+    rmSync(join(root, BOARDS_DIR, copy.id + '.json'));
+    return { ok: true };
+  });
+  assert.equal(deleted.ok, false);
+  assert.equal((await agent({})).boards.length, 1);
+});
+
+test('a flush timeout prunes only the page registration it waited on', async () => {
+  const root = '/tmp/of-flush-rejoin-' + process.pid;
+  for (const next of ['other', 'main']) {
+    boardPageSeen(root, 'main', 'viewer');
+    let token;
+    const old = requestBoardFlush(root, 'main', (_, d) => { token = d.canvasFlush.token; }, 20);
+    boardPageSeen(root, next, 'viewer');
+    assert.equal(noteBoardFlushAck(root, token, 'other', 'viewer', true), false);
+    assert.equal(noteBoardFlushAck(root + '-different', token, 'main', 'viewer', true), false);
+    assert.equal((await old).ok, false);
+    let asked = false;
+    const live = await requestBoardFlush(root, next, (_, d) => {
+      asked = true;
+      noteBoardFlushAck(root, d.canvasFlush.token, next, 'viewer', true);
+    }, 100);
+    assert.equal(asked, true);
+    assert.equal(live.ok, true);
+    boardPageSeen(root, next, 'viewer', true);
+  }
+});

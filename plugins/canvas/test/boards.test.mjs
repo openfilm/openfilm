@@ -344,7 +344,8 @@ test("an agent's set refuses unknown or invalid opts fields and says which field
     [{ mode: 'magic' }, /bad value for opts\.mode/],
     [{ format: 'jpg' }, /bad value for opts\.format/],
     [{ count: 3 }, /bad value for opts\.count/],
-    [{ transparent: false }, /bad value for opts\.transparent/],
+    [{ frames: 0 }, /bad value for opts\.frames/],
+    [{ transparent: 'false' }, /bad value for opts\.transparent/],
     [{ mask: '../outside.png' }, /bad value for opts\.mask/],
     [null, /opts is an object/],
     ['8', /opts is an object/],
@@ -479,4 +480,16 @@ test('agent add with group reads back at the board x, y it was given', async () 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('set can restore making defaults and clear individual fields without losing the rest', async () => {
+  const opts = { ratio: '16:9', count: 4, transparent: true, frames: true, mask: 'assets/mask.png' };
+  const board = { nodes: [{ id: 'm', x: 0, y: 0, make: 'image', prompt: 'dawn', opts }], edges: [] };
+  const set = (canvas, changes) => applyCanvasOps(canvas, [{ op: 'set', id: 'm', opts: changes }], { exists: async () => true });
+  const partial = await set(board, { count: 1, transparent: false, frames: false, mask: null });
+  assert.deepEqual(partial.canvas.nodes[0].opts, { ratio: '16:9' });
+  const cleared = await set(partial.canvas, { ratio: null });
+  assert.equal('opts' in cleared.canvas.nodes[0], false);
+  assert.equal(opts.count, 4);
+  await assert.rejects(set(board, { typo: null }), /opts has no typo/);
 });

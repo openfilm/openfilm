@@ -22,6 +22,9 @@ board and `rev`. Re-read with `openfilm canvas`, redo only the steps on nodes th
 steps can go in a fresh batch), and apply again with the new `rev`—never re-send a stale batch blindly. `openfilm canvas
 add <file…>` puts files of the project on it in a row.
 
+On a making node, `set` changes only the `opts` fields you supply. Use `null` to clear a field, `false` to turn off
+`frames` or `transparent`, and `count: 1` to return to one result.
+
 ## Laying out what the person asks for
 
 - **A storyboard or shots**: one row per shot, left to right: a note (what happens, in the person's words), a picture

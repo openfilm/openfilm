@@ -191,7 +191,7 @@ function readMake(n) {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
 
-/** opts fields a making node takes (what readMake keeps); an agent's `set` of opts must name only these with values it keeps */
+/** Fields an agent can set or clear on a making node. */
 const MAKE_OPT_FIELDS = ['ratio', 'sec', 'frames', 'quality', 'mode', 'size', 'transparent', 'format', 'gifFrames', 'frameMs', 'mask', 'markup', 'count', 'voice', 'style', 'effect', 'camera'];
 /** Refuse an agent's unknown or invalid opts field instead of letting parseCanvas drop it unseen. @param {unknown} value @param {string} step */
 function checkMakeOpts(value, step) {
@@ -204,17 +204,19 @@ function checkMakeOpts(value, step) {
   const short = (v) => typeof v === 'string' && v.length > 0 && v.length <= SHORT_MAX;
   /** @param {string} k @param {unknown} v */
   const ok = (k, v) => {
+    // readMake omits cleared fields and defaults (false flags, count 1) after the patch is merged.
+    if (v === null) return true;
     switch (k) {
       case 'sec': return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 600;
       case 'frames':
-      case 'transparent': return v === true;
+      case 'transparent': return typeof v === 'boolean';
       case 'mode': return ['text', 'omni', 'first', 'firstLast', 'refs'].includes(/** @type {string} */ (v));
       case 'format': return v === 'gif' || v === 'svg';
       case 'gifFrames': return typeof v === 'number' && v >= 2 && v <= 16;
       case 'frameMs': return typeof v === 'number' && v >= 20 && v <= 2000;
       case 'mask':
       case 'markup': return projectPath(v);
-      case 'count': return v === 2 || v === 4;
+      case 'count': return v === 1 || v === 2 || v === 4;
       default: return short(v);
     }
   };
@@ -227,8 +229,10 @@ const boardFile = (root, board) => (board === MAIN_BOARD ? join(root, CANVAS_FIL
 /** @param {string} root @param {string} board */
 const isBoard = async (root, board) => board === MAIN_BOARD || (BOARD_ID.test(board) && Boolean((await stat(boardFile(root, board)).catch(() => null))?.isFile()));
 
-/** A board's revision: a hash of its file's text ('' when there is no file). @param {string | null} text */
-export const revOf = (text) => (text == null ? '' : createHash('sha256').update(text).digest('hex').slice(0, 16));
+/** Bind revisions to a board even when a copy has identical contents. Keep the first board's existing revisions.
+ * @param {string | null} text @param {string} [board] */
+export const revOf = (text, board = MAIN_BOARD) => (text == null ? '' : createHash('sha256')
+  .update(board === MAIN_BOARD ? '' : board + '\0').update(text).digest('hex').slice(0, 16));
 
 /** @param {string} root @param {string} [board] @returns {Promise<Canvas>} */
 export async function readCanvas(root, board = MAIN_BOARD) {
@@ -240,7 +244,7 @@ export async function readCanvasRev(root, board = MAIN_BOARD) {
   const text = await readFile(boardFile(root, board), 'utf8').catch(() => null);
   let canvas;
   try { canvas = parseCanvas(JSON.parse(text ?? '')); } catch { canvas = { nodes: [], edges: [] }; }
-  return { canvas, rev: revOf(text) };
+  return { canvas, rev: revOf(text, board) };
 }
 
 /* One write of a project's boards at a time: each reads a board (or two: the first deleted, the next made the first)
@@ -278,7 +282,7 @@ async function keepCanvas(root, canvas, board, part = '') {
   await writeAtomic(boardFile(root, board), text);
   /* what it was given to show, noted for its history (made.mjs) */
   await noteMade(root, /** @type {{ nodes: Array<Record<string, unknown>> }} */ (/** @type {unknown} */ (kept)), { part });
-  return { canvas: kept, rev: revOf(text) };
+  return { canvas: kept, rev: revOf(text, board) };
 }
 
 /**
@@ -685,7 +689,8 @@ function onBoard(canvas) {
   }) };
 }
 
-/** @type {Map<string, Map<string, string>>} Open pages per root: viewerId -> boardId (removed on leave or a flush timeout; late acks re-register). */
+/** @typedef {{ board: string }} BoardPage */
+/** @type {Map<string, Map<string, BoardPage>>} Each visit gets a fresh registration, even on the same board. */
 const boardPages = new Map();
 
 /** Register (or leave with `leave`) a page on a board; leaves never create entries. @param {string} root @param {string} board @param {string} viewerId @param {boolean} [leave] */
@@ -693,19 +698,21 @@ export function boardPageSeen(root, board, viewerId, leave = false) {
   const b = String(board ?? '').slice(0, 80), id = String(viewerId ?? '').slice(0, 80);
   if (!b || !id) return;
   let pages = boardPages.get(root);
-  if (leave) { if (pages?.get(id) === b) { pages.delete(id); if (!pages.size) boardPages.delete(root); } return; }
+  if (leave) { if (pages?.get(id)?.board === b) { pages.delete(id); if (!pages.size) boardPages.delete(root); } return; }
   if (!pages) boardPages.set(root, (pages = new Map()));
-  pages.set(id, b);
+  pages.set(id, { board: b });
 }
 
-/** @type {Map<string, { pending: Set<string>, failed: string, done: () => void }>} */
+/** @type {Map<string, { root: string, board: string, pending: Map<string, BoardPage>, failed: string, done: () => void }>} */
 const flushWaits = new Map();
 
 /** A page's flush reply (also re-marks it open, so a slow-but-live page is never left unregistered after a timeout). */
 export function noteBoardFlushAck(root, token, board, viewerId, ok, text = '') {
-  if (!boardPages.get(root)?.has(String(viewerId ?? ''))) boardPageSeen(root, board, viewerId);
   const w = flushWaits.get(String(token ?? ''));
-  if (!w || !w.pending.delete(String(viewerId ?? ''))) return false;
+  if (w && (w.root !== root || w.board !== board)) return false;
+  const id = String(viewerId ?? '');
+  if (!boardPages.get(root)?.has(id)) boardPageSeen(root, board, id);
+  if (!w || !w.pending.delete(id)) return false;
   if (!ok && !w.failed) w.failed = String(text || 'the page could not save the board');
   if (w.failed || !w.pending.size) w.done();
   return true;
@@ -715,15 +722,19 @@ export function noteBoardFlushAck(root, token, board, viewerId, ok, text = '') {
  * `timeoutMs`, timing-out viewers are pruned so the next write is not held by them. Call outside `exclusive`.
  * @param {string} root @param {string} board @param {(folder: string, data: unknown) => void} emit @param {number} [timeoutMs] */
 export function requestBoardFlush(root, board, emit, timeoutMs = 2000) {
-  const ids = [...(boardPages.get(root) ?? [])].filter(([, b]) => b === board).map(([id]) => id);
-  if (!ids.length) return Promise.resolve({ ok: true });
+  const pending = new Map([...(boardPages.get(root) ?? [])].filter(([, page]) => page.board === board));
+  if (!pending.size) return Promise.resolve({ ok: true });
   return new Promise((resolve) => {
     const token = randomUUID();
-    const w = { pending: new Set(ids), failed: '', done: () => finish(!w.failed, w.failed) };
+    const w = { root, board, pending, failed: '', done: () => finish(!w.failed, w.failed) };
     const finish = (ok, text, prune = false) => {
       clearTimeout(timer);
       flushWaits.delete(token);
-      if (prune) for (const id of w.pending) boardPages.get(root)?.delete(id);
+      if (prune) {
+        const pages = boardPages.get(root);
+        for (const [id, page] of pending) if (pages?.get(id) === page) pages.delete(id);
+        if (!pages?.size) boardPages.delete(root);
+      }
       resolve(ok ? { ok: true } : { ok: false, text });
     };
     const timer = setTimeout(() => finish(false, 'an open canvas page did not finish saving in time; nothing was written, read the canvas again and retry', true), timeoutMs);
@@ -753,15 +764,18 @@ export async function agentCanvasRoute(req, res, changed, { ready, flush } = {})
   const by = readBy(body.by).by;
   try {
     /* make open pages save debounced edits first (outside exclusive, since their PUT also takes exclusive) */
-    const f = body.ops !== undefined && flush && (await flush(root, await boardFor(root, by, body.board)));
+    const target = body.ops !== undefined && flush ? await exclusive(root, () => boardFor(root, by, body.board)) : undefined;
+    const f = target && flush && await flush(root, target);
     if (f && !f.ok) return json(res, 200, { ok: false, code: 'flush-failed', text: f.text || 'the canvas is still saving; nothing was written, read again and retry' });
     /* read and written in one go, so steps sent at once by two agents, or with the person's board, each find the
        other's there */
     const done = await exclusive(root, async () => {
-      const board = await boardFor(root, by, body.board);
+      // The person can switch boards while saving. Write only to the board we asked to flush.
+      const board = target ?? await boardFor(root, by, body.board);
       const boards = await listBoards(root);
       const own = boards.find((b) => b.id === board);
-      const which = { id: board, ...(own?.name ? { name: own.name } : {}) };
+      if (!own) throw new CanvasOpError('the canvas was removed while saving; read the canvas again');
+      const which = { id: board, ...(own.name ? { name: own.name } : {}) };
       const { canvas, rev } = await readCanvasRev(root, board);
       if (body.ops === undefined) return { canvas: named(onBoard(canvas), naming.out), rev, added: [], board: which, boards, wrote: false };
       /* taken on the revision the agent read: a write since (the person's, or another agent's) is not blinded over */
