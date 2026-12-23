@@ -170,3 +170,8 @@
   .checkCard { order: 1; }
 }
 @container (max-width: 640px) { .preview { grid-template-columns: minmax(0, 1fr); } }
+
+.repair { margin-top: 10px; display: grid; gap: 10px; min-width: 0; }
+.repair select, .repair ul { max-width: 100%; padding: 8px 12px; background: var(--bg-field); color: var(--text); font-size: 13px; border-radius: 8px; }
+.repair ul { margin: 0; max-height: 144px; overflow: auto; overflow-wrap: anywhere; }
+.form [data-film-problem] { overflow-wrap: anywhere; }

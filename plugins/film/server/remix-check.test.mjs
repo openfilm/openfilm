@@ -1,10 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { startStudio } from 'openfilm/server';
-import { filmHtml } from '../lib/film-doc.mjs';
+import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { filmParts } from './community-film.mjs';
 import { loadMoments } from './pageframes.mjs';
 import { LOADS_FILE, remixProblem } from './remix-check.mjs';
@@ -49,7 +49,10 @@ before(async () => {
   mkdirSync(process.env.OPENFILM_TRASH_DIR);
   studio = await startStudio({ port: 0, openBrowser: () => {} });
 });
-after(() => studio.close());
+after(async () => {
+  await studio.close();
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+});
 
 const api = (path, { method = 'GET', body } = {}) => fetch(`${studio.origin}${path}`, {
   method,
@@ -106,4 +109,51 @@ test('a picture a page asks for that is not in the project stops the film being 
   await api(`/api/plugins/film/projects/${encodeURIComponent(project.id)}/community`);
   const again = await checked(project);
   assert.equal(again.problem, undefined);
+});
+
+test('Publish can repair even the only clip, without opening an outside path or changing clip timing (#816)', async () => {
+  const from = '../../宋体-山水有弧度.html';
+  const project = await projectOf('Collect', { 'film.html': filmHtml({ tracks: [{ clips: [
+    { id: 'one', src: from, at: 0, time: [0, 1] }, { id: 'two', src: from, at: 1, time: [2, 3] },
+  ] }] }) });
+  const film = () => readFilmFile(readFileSync(join(project.path, 'film.html'), 'utf8')).value;
+  const before = film();
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', from, 'film.html']);
+  assert.deepEqual(JSON.parse(readFileSync(join(project.path, LOADS_FILE), 'utf8')).deps, ['film.html']);
+  const change = (to) => api('/api/plugins/film/projects/' + project.id + '/community/repair', { method: 'POST', body: { from, to } });
+  for (const to of ['../bad.html', 'film.html', 'absent.html', '.openfilm/secret.html', 'assets/image.png']) {
+    assert.equal((await change(to)).status, 400, to);
+  }
+  if (process.platform !== 'win32') {
+    const outside = join(scratch, 'outside.html');
+    writeFileSync(outside, 'not in project');
+    symlinkSync(outside, join(project.path, 'link.html'));
+    assert.equal((await change('link.html')).status, 400);
+  }
+  assert.deepEqual(film(), before);
+  const to = 'assets/collected/宋体-山水有弧度.html';
+  mkdirSync(dirname(join(project.path, to)), { recursive: true });
+  writeFileSync(join(project.path, to), '<body style="background:#345"><script>window.film={duration:4,frame(){}}</script>');
+  assert.deepEqual(await (await change(to)).json(), { moved: 2 });
+  for (const c of before.tracks[0].clips) c.src = to;
+  assert.deepEqual(film(), before);
+  assert.equal((await change(to)).status, 409);
+  assert.equal((await checked(project)).problem, undefined);
+});
+
+test('a missing source can be relinked, but an original restored during selection is kept (#816)', async () => {
+  const project = await projectOf('Relocate', { 'alt.png': PNG, 'film.html': filmHtml({ tracks: [
+    { clips: [{ id: 'a', src: 'lost.png', at: 0, time: [0, 2] }] },
+  ] }) });
+  const read = await checked(project);
+  assert.deepEqual([read.problem, read.file], ['remix-missing', 'lost.png']);
+  const change = () => api('/api/plugins/film/projects/' + project.id + '/community/repair', { method: 'POST', body: { from: read.file, to: 'alt.png' } });
+  writeFileSync(join(project.path, 'lost.png'), PNG);
+  assert.equal((await change()).status, 409);
+  unlinkSync(join(project.path, 'lost.png'));
+  assert.equal((await change()).status, 200);
+  assert.equal((await checked(project)).problem, undefined);
+  unlinkSync(join(project.path, 'alt.png'));
+  assert.equal((await checked(project)).file, 'alt.png', 'a successful preflight cannot hide a later deletion');
 });

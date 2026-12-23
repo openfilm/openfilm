@@ -718,6 +718,75 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   assert.equal(readExamples({ version: 1, examples: [{ ...shared, network: 'three.js' }] })[0].network, undefined);
 });
 
+test('video only requires a current export and explicit consent without any project parts', async (t) => {
+  const { root } = project(t);
+  const cloud = service({});
+  const video = (more = {}, render) => startFilmShare(root, request({ videoOnly: true, parts: [], ...more }), { ...how(), render, fetch: cloud.get });
+  for (const invalid of [{ parts: undefined }, { parts: ['edit'] }, { parts: ['media'] }, { videoOnly: 'true', parts: ['edit'] }, { agreed: false }]) {
+    await assert.rejects(video(invalid), (e) => e.status === 400 && e.extra.code === 'invalid');
+  }
+  const missing = await done((await video()).job);
+  assert.equal(missing.code, 'render');
+  const failed = await done((await video({}, async () => { throw new HttpError(422, 'Render failed.', { code: 'render-memory' }); })).job);
+  assert.equal(failed.code, 'render-memory');
+  const file = join(root, 'Rain Night.mp4');
+  writeFileSync(file, 'old export');
+  utimesSync(file, 1000, 1000);
+  const stale = await done((await video({}, async () => {})).job);
+  assert.equal(stale.code, 'render');
+  assert.deepEqual(cloud.calls, []);
+});
+
+test('video only publishes playback and poster without the edit, even when the service refuses or requests other files', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
+  const { root, files } = project(t, { more: {
+    'film.html': filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'private', src: '../../宋体-山水有弧度.html', time: [0, 3] }] }] }),
+    '.openfilm/community.json': JSON.stringify({ owner: 'mika', name: 'other-film', project: 'abc' }),
+  } });
+  const route = 'POST /v1/community/films/video';
+  const commit = 'POST /v1/community/submissions/sub-9/commit';
+  const file = join(root, 'Rain Night.mp4');
+  let renders = 0;
+  const video = async (fetch) => done((await startFilmShare(root, request({ videoOnly: true, parts: [] }), {
+    ...how(), fetch,
+    check: async () => assert.fail('a playback does not need the missing HTML page'),
+    render: async () => {
+      renders++;
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-c:v', 'libx264', file]);
+    },
+  })).job);
+  const cloud = service({
+    [route]: ({ body }) => ({
+      submission: submission('uploading'),
+      uploads: [body.poster, ...body.playback.files].map(({ sha256, bytes }) => ({
+        sha256, url: 'https://storage.test/' + sha256, headers: { 'content-length': String(bytes) },
+      })),
+    }),
+    [commit]: { submission: submission('reviewing') },
+  });
+  const sent = await video(cloud.get);
+  assert.deepEqual([sent.state, sent.error], ['done', undefined]);
+  assert.deepEqual(cloud.calls.map((c) => c.what), [route, commit]);
+  const { playback, ...body } = cloud.calls[0].body;
+  const { parts: _parts, ...words } = request();
+  assert.deepEqual(body, { ...words, videoOnly: true, durationMs: 3000, multipart: true, poster: { bytes: JPEG.length, sha256: sha(JPEG) } });
+  assert.equal(playback.master, 'master.m3u8');
+  assert.deepEqual(new Set(cloud.puts.keys()), new Set([sha(JPEG), ...playback.files.map((f) => f.sha256)]));
+  assert.equal((await sharedFilmOf(root)).name, 'other-film');
+  for (const status of [404, 405, 501, 409]) {
+    const unsupported = service({ [route]: Response.json({ error: 'in_progress' }, { status }) });
+    const refused = await video(unsupported.get);
+    assert.equal(refused.code, status === 409 ? 'in_progress' : 'video-unavailable');
+    assert.deepEqual(unsupported.calls.map((c) => c.what), [route]);
+    assert.equal(unsupported.puts.size, 0);
+  }
+  for (const source of [files['film.html'], files['assets/clip.mp4'], readFileSync(file)]) {
+    const extra = service({ [route]: { submission: submission('uploading'), uploads: [{ sha256: sha(source), url: 'https://storage.test/private', headers: {} }] } });
+    assert.equal((await video(extra.get)).state, 'failed');
+    assert.equal(extra.puts.size, 0);
+  }
+  assert.equal(renders, 1, 'the current render is reused');
+});
+
 test('with its render, a film is shared with what it is played from (made here once), its render said, large files in parts', { skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0 && 'no ffmpeg here' }, async (t) => {
   const { root } = project(t);
   /* its render: `<folder>.mp4` beside film.html, three seconds with sound */

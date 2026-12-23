@@ -17,13 +17,15 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
+import { changeProjectFilm } from './film.mjs';
 import { FILM_FILE, kindOf, readFilmFile } from '../lib/film-doc.mjs';
 import { clipFile } from './closure.mjs';
 import { PageFactsError, pageLoads } from './pageframes.mjs';
 import { networkOf } from './web-libraries.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
-import { inProject } from 'openfilm/kernel/server/files';
+import { FileError, inProject, inside } from 'openfilm/kernel/server/files';
+import { HttpError } from 'openfilm/kernel/server/http';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
 /** Where what a film was seen to load is kept in its project. */
@@ -35,7 +37,7 @@ export const LOADS_FILE = `${TOOL_DIR}/cache/film-loads.json`;
  * asks for that are not there (`page`, which; film.html for a clip's own file); `failed`, pages that could not be opened
  * or drawn, and why; `network`, what it loads from other sites; `partial`, pages drawn at fewer moments than asked for
  * the time they took.
- * @typedef {{ files: string[], missing: { page: string, file: string }[], failed: { page: string, error: string }[],
+ * @typedef {{ files: string[], missing: { page: string, file: string, outside?: boolean }[], failed: { page: string, error: string }[],
  *   network: WebLibrary[], partial: string[] }} FilmLoads
  */
 
@@ -54,7 +56,8 @@ async function stampOf(/** @type {string} */ root, /** @type {string[]} */ files
  */
 async function readKept(root) {
   const kept = await readFile(join(root, LOADS_FILE), 'utf8').then((t) => JSON.parse(t), () => null);
-  if (!kept || !Array.isArray(kept.deps) || !kept.deps.every((/** @type {unknown} */ f) => typeof f === 'string') || !kept.loads) return null;
+  /* Older checks skipped local paths that escaped the project. Never stat one as a cache dependency. */
+  if (kept?.version !== 2 || !Array.isArray(kept.deps) || !kept.deps.every((/** @type {unknown} */ f) => typeof f === 'string' && clipFile(f) === f && !f.includes('\\') && inProject(root, f)) || !kept.loads) return null;
   return kept.stamp === await stampOf(root, kept.deps) ? /** @type {FilmLoads} */ ({ ...NOTHING, ...kept.loads }) : null;
 }
 
@@ -86,6 +89,47 @@ export function remixCheckState(root) {
   return done ? { state: 'done', ...done } : null;
 }
 
+/* Only film.html's own sources are resolved from the root. A nested page can legitimately use
+   ../../ to get back to the project. Its requests are resolved by pageLoads in that page's context. */
+function localSource(/** @type {string} */ src) {
+  if (!src || /^(?:\/\/|[a-z][a-z0-9+.-]*:)/i.test(src) && !/^(?:file:|[a-z]:[\\/])/i.test(src)) return null;
+  const file = !src.includes('\\') && clipFile(src);
+  return file ? { file } : { file: src, outside: true };
+}
+
+/** Point only the still-broken source at a confirmed file already inside the project. Never read
+ * the old external path. Use Studio's serialized film edit to preserve intervening timeline edits.
+ * @param {string} root @param {unknown} from @param {unknown} to */
+export async function repairFilmSource(root, from, to) {
+  if (typeof from !== 'string' || typeof to !== 'string' || !from || !to || to === FILM_FILE ||
+      clipFile(to) !== to || to.includes('\\') || to.split('/').some(part => part.startsWith('.')) ||
+      !posix.extname(from) || posix.extname(from).toLowerCase() !== posix.extname(to).toLowerCase()) {
+    throw new HttpError(400, 'Choose a project file of the same type.');
+  }
+  let target;
+  try { target = inside(root, to); } catch (e) {
+    if (e instanceof FileError) throw new HttpError(400, 'Choose a local file inside this project.');
+    throw e;
+  }
+  const file = await stat(target).catch(() => null);
+  if (!file?.isFile() || !file.size) throw new HttpError(400, 'The selected file is unavailable.');
+  const changed = await changeProjectFilm(root, (value, current) => {
+    if (!current.value) return null;
+    let moved = 0;
+    for (const track of value.tracks) {
+      for (const item of track.captions ? [track.captions, ...track.clips] : track.clips) {
+        const source = localSource(item.src);
+        if (source?.file !== from || (!source.outside && inProject(root, from) && existsSync(join(root, from)))) continue;
+        item.src = to;
+        moved++;
+      }
+    }
+    return moved ? { value, moved } : null;
+  });
+  if (!changed) throw new HttpError(409, 'The film changed. Check its files again.');
+  return { moved: changed.moved };
+}
+
 /**
  * What a film loads as it plays, as anyone who makes it their own will open it: what was kept, while it holds; else
  * each page clip of film.html drawn through what the film plays of it (pageLoads), and kept. One check of a project at
@@ -108,13 +152,19 @@ export function checkFilm(root, base) {
     /** @type {Map<string, { rel: string, size: { w: number, h: number } | null, spans: [number, number | null][] }>} */
     const pages = new Map();
     const there = (/** @type {string} */ rel) => Boolean(inProject(root, rel)) && existsSync(join(root, rel));
+    const sources = new Set();
+    const locate = (/** @type {unknown} */ src) => {
+      const source = typeof src === 'string' ? localSource(src) : null;
+      if (!source) return null;
+      if (!source.outside && there(source.file)) { sources.add(source.file); return source.file; }
+      missing.push({ page: FILM_FILE, ...source });
+      return null;
+    };
     for (const track of /** @type {{ captions?: { src?: unknown }, clips?: Record<string, any>[] }[]} */ (read.value.tracks ?? [])) {
-      const captions = typeof track.captions?.src === 'string' ? clipFile(track.captions.src) : null;
-      if (captions && !there(captions)) missing.push({ page: FILM_FILE, file: captions });
+      locate(track.captions?.src);
       for (const clip of track.clips ?? []) {
-        const rel = typeof clip?.src === 'string' && !clip.src.includes('\\') ? clipFile(clip.src) : null;
+        const rel = locate(clip?.src);
         if (!rel) continue;
-        if (!there(rel)) { missing.push({ page: FILM_FILE, file: rel }); continue; }
         if (kindOf(clip) !== 'page') continue;
         const size = clip.size?.w > 0 && clip.size?.h > 0 ? { w: Number(clip.size.w), h: Number(clip.size.h) } : null;
         const key = `${rel}\0${size ? `${size.w}x${size.h}` : ''}`;
@@ -148,9 +198,9 @@ export function checkFilm(root, base) {
     /* kept with what it was learnt from: film.html, its pages, what they loaded, and what they missed (put there, it is
        learnt again). A page that failed for another reason (the network, a page too slow) is not kept: asked again */
     if (!failed.length && existsSync(root)) {
-      const deps = [FILM_FILE, ...[...pages.values()].map((p) => p.rel), ...loads.files, ...unique.map((m) => m.file)];
+      const deps = [FILM_FILE, ...sources, ...loads.files, ...unique.filter(m => !m.outside && inProject(root, m.file)).map(m => m.file)];
       await mkdir(dirname(join(root, LOADS_FILE)), { recursive: true }).catch(() => {});
-      await writeAtomic(join(root, LOADS_FILE), JSON.stringify({ stamp: await stampOf(root, deps), deps: [...new Set(deps)].sort(), loads })).catch(() => {});
+      await writeAtomic(join(root, LOADS_FILE), JSON.stringify({ version: 2, stamp: await stampOf(root, deps), deps: [...new Set(deps)].sort(), loads })).catch(() => {});
     }
     return loads;
   })();
@@ -165,6 +215,7 @@ export function checkFilm(root, base) {
  */
 export function remixProblem(loads) {
   const lack = loads.missing[0];
+  if (lack?.outside) return { code: 'remix-outside', item: lack.file, detail: lack.page, message: 'The film needs a file outside the project. Collect it or choose a project file.' };
   if (lack) return { code: 'remix-missing', item: lack.file, detail: lack.page, message: `${lack.page === FILM_FILE ? 'The film' : lack.page} asks for ${lack.file}, which is not in the project. Put it back, or take it out of the film, then share it.` };
   const fail = loads.failed[0];
   if (fail) return { code: 'remix-page', item: fail.page, detail: fail.error, message: `${fail.page} could not be opened as the film plays it: ${fail.error}` };
