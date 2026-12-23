@@ -50,6 +50,7 @@ import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
 import { homeOf, named, namingOf, stepsNamed } from './home.mjs';
+import { pictureRefs } from './picture-refs.mjs';
 import { noteMade } from './made.mjs';
 
 export const CANVAS_FILE = `${TOOL_DIR}/canvas.json`;
@@ -182,6 +183,7 @@ function readMake(n) {
   const versions = (Array.isArray(n.versions) ? n.versions : []).filter(projectPath).slice(-VERSIONS_MAX);
   const fields = {
     prompt: typeof n.prompt === 'string' ? n.prompt : '',
+    pictureRefs: pictureRefs(n.prompt, n.pictureRefs),
     via: short(n.via), model: short(n.model), preset: short(n.preset),
     opts: Object.keys(opts).length ? opts : undefined,
     versions: versions.length ? versions : undefined,

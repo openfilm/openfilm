@@ -68,6 +68,7 @@ test('@ names existing pictures on this board without copying nodes or connectin
     const doc = (await wired).postDataJSON();
     assert.equal(doc.nodes.length, nodes.length);
     assert.equal(doc.edges.length, 1);
+    assert.deepEqual(doc.nodes.find(n => n.id === 'out').pictureRefs, [{ name: '山谷 [dusk.png]', from: 'b' }]);
     assert.equal(doc.edges[0].to, 'out');
     assert.equal(await prompt.inputValue(), '画面是@山谷 [dusk.png] ');
     await prompt.fill('@dusk');
@@ -75,7 +76,11 @@ test('@ names existing pictures on this board without copying nodes or connectin
     await prompt.pressSequentially('@SKY Br');
     const second = savedWith(next => next.edges?.some(e => e.from === 'c'));
     await menu.getByText('Sky Bridge').click();
-    assert.equal((await second).postDataJSON().edges.length, 2);
+    const after = (await second).postDataJSON();
+    assert.equal(after.edges.length, 2);
+    assert.deepEqual(after.nodes.find(n => n.id === 'out').pictureRefs, [
+      { name: '山谷 [dusk.png]', from: 'b' }, { name: 'Sky Bridge', from: 'c' },
+    ]);
     assert.equal(await prompt.inputValue(), '@山谷 [dusk.png] @Sky Bridge ');
     const detached = savedWith(next => next.edges?.length === 1 && next.edges[0].from === 'c');
     await composer.getByRole('button', { name: /dusk.png/ }).hover();

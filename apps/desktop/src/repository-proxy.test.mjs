@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setRepositoryNetwork } from 'openfilm/repository-network';
 import { previewSkills, commitSkills } from 'openfilm/skills-cli';
-import { fetchProject, parseRepoUrl, remoteRefs } from '../../../packages/openfilm/studio/server/fetch-repo.mjs';
+import { cloneInto, fetchProject, parseRepoUrl, remoteRefs } from '../../../packages/openfilm/studio/server/fetch-repo.mjs';
 import { readPreferences, writePreferences } from './chat-ipc.mjs';
 import { repositoryProxy, repositoryTransport, testRepositoryProxy } from './repository-proxy.mjs';
 
@@ -114,4 +114,37 @@ test('system honors proxy exceptions and direct bypasses inherited proxies for b
   assert.equal(direct.gitEnv.HTTPS_PROXY, '');
   assert.equal(direct.gitProxy, '');
   assert.equal(repositoryTransport(manual('socks5://localhost:1080'), env).gitProxy, 'socks5h://localhost:1080');
+});
+
+test('explicit download settings override a Git proxy scoped to the repository', async t => {
+  const dir = temporary(t);
+  const seen = [];
+  const endpoint = name => listen(t, createServer((_req, res) => {
+    seen.push(name);
+    res.writeHead(404);
+    res.end();
+  }));
+  const repo = (await endpoint('direct')) + '/film.git';
+  const inherited = await endpoint('git');
+  const chosen = await endpoint('manual');
+  const config = join(dir, 'gitconfig');
+  const original = `[http "${repo}/"]\n  proxy = ${inherited}\n`;
+  writeFileSync(config, original);
+  t.after(() => setRepositoryNetwork(undefined));
+  for (const setting of [{ mode: 'system' }, { mode: 'direct' }, manual(chosen)]) {
+    const network = repositoryTransport(setting, {});
+    Object.assign(network.gitEnv, { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1' });
+    if (setting.mode === 'system') Object.assign(network.gitEnv, { NO_PROXY: '', no_proxy: '' });
+    setRepositoryNetwork(network);
+    const want = setting.mode === 'system' ? 'git' : setting.mode;
+    for (const request of [
+      () => remoteRefs(repo, AbortSignal.timeout(4000)),
+      () => cloneInto({ cloneUrl: repo, ref: null, folder: [], dir: join(dir, want), signal: AbortSignal.timeout(4000) }),
+    ]) {
+      await assert.rejects(request());
+      assert.deepEqual(seen.splice(0), [want]);
+    }
+    await network.close();
+  }
+  assert.equal(readFileSync(config, 'utf8'), original);
 });

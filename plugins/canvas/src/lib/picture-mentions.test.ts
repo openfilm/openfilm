@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { askedNode, makeRequest, type MakeInput, type MakeOptions, type ModelSpec } from './canvas.ts';
+import { askedNode, copyOf, readCanvasDoc, makeRequest, type MakeInput, type MakeOptions, type ModelSpec } from './canvas.ts';
 import { canAddPicture, pictureMentions } from './picture-mentions.ts';
 
 const pictures = [
@@ -53,4 +53,33 @@ test('adding a picture through @ stays within the reference or frame capacity of
       assert.equal(canAddPicture(make, opts, spec, n, false, false), request.unused === 0);
     }
   }
+});
+
+test('the selected card survives changing versions, renaming, reordering, saving and duplication', () => {
+  const prompt = 'Use @山谷 [dusk.png] for the sky';
+  const source = { id: 'b', make: 'image', x: 1, y: 0, versions: ['assets/new.png'], path: 'assets/new.png' };
+  const out = { id: 'out', x: 2, y: 0, make: 'image', prompt, pictureRefs: [{ name: '山谷 [dusk.png]', from: 'b' }] };
+  const doc = readCanvasDoc({ nodes: [source, out], edges: [{ id: 'e', from: 'b', to: 'out' }] });
+  const refs = [
+    { from: 'a', path: 'assets/dusk.png', media: 'image' as const },
+    { from: 'b', path: 'assets/new.png', media: 'image' as const },
+  ];
+  const view = { nameOf: (id: string) => id === 'a' ? '山谷' : 'Evening', sizeOf: () => undefined };
+  const target = doc.nodes[1]!;
+  assert.equal(askedNode(target, refs, view).prompt, 'Use Evening (reference picture 2) for the sky');
+  assert.equal(askedNode(target, refs.slice().reverse(), view).prompt, 'Use Evening (reference picture 1) for the sky');
+  assert.equal(askedNode(target, refs.slice(0, 1), view).prompt, prompt);
+  const copy = copyOf(doc, new Set(['b', 'out']), { x: 0, y: 1 });
+  assert.equal(copy.nodes[1]!.pictureRefs?.[0]?.from, copy.nodes[0]!.id);
+  assert.equal(readCanvasDoc({ nodes: [{ ...out, prompt: 'new prompt' }] }).nodes[0]!.pictureRefs, undefined);
+});
+
+test('a filename in an older prompt follows one unambiguous version history', () => {
+  const prompt = 'Use @山谷 [dusk.png]';
+  const node = { id: 'out', x: 0, y: 0, prompt };
+  const inputs = pictures.slice(0, 2).map(p => ({ from: p.id, path: 'assets/' + p.id + '.png', media: 'image' as const }));
+  const view = { nameOf: () => '山谷', sizeOf: () => undefined, versionsOf: (id: string) => id === 'b' ? ['assets/dusk.png'] : [] };
+  assert.equal(askedNode(node, inputs, view).prompt, 'Use 山谷 (reference picture 2)');
+  assert.equal(askedNode(node, inputs, { ...view, versionsOf: () => ['assets/dusk.png'] }).prompt, prompt);
+  assert.equal(askedNode(node, inputs.slice(0, 1), view).prompt, prompt);
 });

@@ -493,3 +493,12 @@ test('set can restore making defaults and clear individual fields without losing
   assert.equal(opts.count, 4);
   await assert.rejects(set(board, { typo: null }), /opts has no typo/);
 });
+
+test('saving a board keeps picked picture ids only for mentions still in the prompt', () => {
+  const picked = { name: 'Hill [night.png]', from: 'hill' };
+  const board = parseCanvas({ nodes: [
+    { id: 'hill', x: 0, y: 0, path: 'assets/changed.png' },
+    { id: 'out', x: 1, y: 0, make: 'image', prompt: '@Hill [night.png]', pictureRefs: [picked, null, { name: 'Sun', from: 'sun' }] },
+  ], edges: [{ id: 'e', from: 'hill', to: 'out' }] });
+  assert.deepEqual(board.nodes[1].pictureRefs, [picked]);
+});
