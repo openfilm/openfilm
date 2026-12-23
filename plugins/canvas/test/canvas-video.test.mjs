@@ -403,10 +403,20 @@ test('a canvas video uploads in place and keeps its frame while playing, renamin
       }))));
       throw new Error(`Timeline video did not mount: ${JSON.stringify(diagnostics)}`, { cause: error });
     });
-    assert.ok(await timelineVideo.evaluate((v) => v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || new Promise((done) => {
-      v.addEventListener('loadeddata', () => done(true), { once: true });
-      window.setTimeout(() => done(false), 5000);
-    })));
+    // When the compatibility copy is ready the player can swap the film iframe.
+    // Check the current video's decoded frame instead of waiting on the old element.
+    const deadline = Date.now() + 5000;
+    let ready = false;
+    while (!ready && Date.now() < deadline) {
+      try {
+        ready = await timelineVideo.evaluate(v => v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+          undefined, { timeout: Math.max(1, deadline - Date.now()) });
+      } catch (error) {
+        if (!/Frame was detached|Execution context was destroyed/.test(String(error))) throw error;
+      }
+      if (!ready) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.ok(ready, 'the active timeline video has a decodable frame');
     assert.deepEqual(errors, []);
   } finally {
     releaseUpload?.();
