@@ -18,6 +18,7 @@ import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
 import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
+import { repositoryNetwork } from './repository-network.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
 import { errorText } from './http.mjs';
@@ -127,11 +128,14 @@ function git(args, { cwd, signal, onLine, input } = {}) {
   return new Promise((done, fail) => {
     /* stopped before it began: git never runs */
     if (signal?.aborted) { fail(new Error('stopped')); return; }
-    const child = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', ...args], {
+    const network = repositoryNetwork();
+    const proxy = network?.gitProxy;
+    const config = proxy === undefined ? [] : ['-c', `http.proxy=${proxy}`];
+    const child = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', ...config, ...args], {
       cwd,
       windowsHide: true,
       /* Only Git's child process uses English: its progress messages are parsed below. */
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_PROGRESS_DELAY: '0', LC_ALL: 'C' },
+      env: { ...process.env, ...network?.gitEnv, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_PROGRESS_DELAY: '0', LC_ALL: 'C' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     child.stdin.on('error', () => {}).end(input ?? '');

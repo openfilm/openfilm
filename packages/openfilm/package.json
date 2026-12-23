@@ -35,6 +35,7 @@
     "./user-config": "./src/user-config.mjs",
     "./skills": "./src/skills.mjs",
     "./skills-cli": "./src/skills-cli.mjs",
+    "./repository-network": "./studio/server/repository-network.mjs",
     "./system-prompt": "./src/system-prompt.mjs",
     "./studio": "./studio/ui/src/studio/model.ts",
     "./server": "./studio/server/server.mjs",
