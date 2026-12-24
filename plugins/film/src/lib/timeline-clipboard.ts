@@ -6,7 +6,7 @@
  * the clip as film.html has it then; a clip that is gone by then is reported, not swapped for another.
  *
  * Start times are kept so several clips keep their spacing; tracks are kept so clips copied from several tracks keep
- * their rows: back onto their own tracks, or moved together to the track the person points at.
+ * their rows: back onto their own tracks, or moved together to an explicitly chosen track.
  */
 import type { Op } from './records.ts';
 import { newTrackSide } from './timeline-drag.ts';
@@ -32,18 +32,79 @@ export function laneOfBlock(tracks: readonly TimelineTrack[], id: string): strin
   return null;
 }
 
-/**
- * The track a paste (⌘V) goes onto: the track row under the pointer (`pointed`), else the selected clip's row, else none
- * (each copy back onto its own). `pointed` in the answer: the row was pointed at, so copies from several tracks move
- * there together (pasteEdit); a selected clip's row takes only copies from one track.
- */
+/** A menu names a destination. A shortcut only knows what the pointer and selection happen to be over. */
+export type PasteTarget =
+  | { lane: string | null; pointed?: boolean }
+  | { hovered: string | null; selected: string | null };
+
+export type ClipboardTracks = readonly (readonly { id: string; src?: string }[])[];
+
+/** Same-timeline clips go back to their tracks on ⌘V. Layers and clips from another film still need a target. */
 export function pasteLane(
   tracks: readonly TimelineTrack[],
-  pointedLane: string | null,
-  pickedId: string | null,
-): { lane: string | null; pointed: boolean } {
-  if (tracks.find((tr) => tr.lane === pointedLane)?.docIndex != null) return { lane: pointedLane, pointed: true };
-  return { lane: pickedId ? laneOfBlock(tracks, pickedId) : null, pointed: false };
+  target: PasteTarget,
+  sourceTracks?: ClipboardTracks,
+): { lane: string | null; pointed: boolean; sourceTracks?: ClipboardTracks } {
+  if ('lane' in target) return { lane: target.lane, pointed: Boolean(target.pointed) };
+  if (sourceTracks) return { lane: null, pointed: false, sourceTracks };
+  const { hovered, selected } = target;
+  if (tracks.find((tr) => tr.lane === hovered)?.docIndex != null) return { lane: hovered, pointed: true };
+  return { lane: selected ? laneOfBlock(tracks, selected) : null, pointed: false };
+}
+
+/** Tracks have no persistent id. Remember their clips across spread rows, and caption files even without cues. */
+export function clipboardTracksOf(tracks: readonly TimelineTrack[]): ClipboardTracks {
+  const rows: { id: string; src?: string }[][] = [];
+  for (const row of tracks) {
+    if (row.docIndex == null) continue;
+    const clips = rows[row.docIndex] ??= [];
+    if (row.captions) clips.push({ id: `captions:${row.captions.src}` });
+    for (const block of row.blocks) if (block.clipId) clips.push({ id: block.clipId, src: block.src });
+  }
+  return rows;
+}
+
+/**
+ * Cutting the last clip drops its track and renumbers the ones below it. Match each row once, preferring clips
+ * that stayed behind over the ones being pasted. Work upwards so consecutive missing tracks reopen together just
+ * above the next surviving track. A previous paste may have restored the same media there with fresh clip ids.
+ */
+function originalTracks(before: ClipboardTracks, tracks: readonly TimelineTrack[], clipboard: readonly TimelineClipboardItem[]) {
+  const now = clipboardTracksOf(tracks);
+  const current = new Map<string, number>();
+  now.forEach((clips, i) => clips.forEach(({ id }) => current.set(id, i)));
+  const copied = new Set(clipboard.map((item) => item.clipId));
+  const found = new Map<number, number>();
+  const taken = new Set<number>();
+  const match = (accept: (id: string, from: number, to: number) => boolean) => {
+    before.forEach((clips, from) => {
+      if (found.has(from)) return;
+      for (const { id } of clips) {
+        const to = current.get(id);
+        if (to == null || taken.has(to) || !accept(id, from, to)) continue;
+        found.set(from, to);
+        taken.add(to);
+        break;
+      }
+    });
+  };
+  match((id, from, to) => from === to && !copied.has(id));
+  match((id) => !copied.has(id));
+  match(() => true);
+
+  const destinations = new Map<string, { source: number; dest: TrackDest }>();
+  let next = now.length;
+  for (let source = before.length - 1; source >= 0; source--) {
+    const clips = before[source]?.filter(({ id }) => copied.has(id)) ?? [];
+    let index = found.get(source);
+    if (index == null && !taken.has(next - 1) && clips.length) {
+      const media = new Set(clips.map((c) => c.src).filter(Boolean));
+      if (now[next - 1]?.some((c) => c.src && media.has(c.src))) index = next - 1;
+    }
+    if (index != null) next = index;
+    for (const { id } of clips) destinations.set(id, { source, dest: index ?? { insert: next } });
+  }
+  return destinations;
 }
 
 /** The row by name; when a spread row is gone, the same film.html track. */
@@ -147,7 +208,7 @@ function placeCopies(
   model: EditModel,
   spans: readonly CopySpan[],
   links: ReadonlyMap<string, string | null>,
-  keepOff: number | null = null,
+  { keepOff, sourceOrder }: { keepOff?: number | null; sourceOrder?: boolean } = {},
 ): { ops: Op[]; placed: Map<string, Placed> } {
   const there: CopySpan[] = [];
   /* a new track: where it opens, and how low it ends among those opened at that place (higher = lower down) */
@@ -193,8 +254,10 @@ function placeCopies(
   });
   const ops: Op[] = there.map((s) => insertOf(s, s.dest));
   const placed = new Map<string, Placed>(there.map((s) => [s.from, { startMs: s.startMs, endMs: s.endMs, track: s.dest }]));
-  /* a track opened at a place goes above those opened there before it: the lowest of them opens first */
-  for (const o of [...opened].sort((a, b) => b.at - a.at || b.low - a.low)) {
+  /* Open the lowest row first. A restored track and a neighbor opened for a busy track can share the
+     same insertion point, so order those by their original rows before resolving overlaps within one row. */
+  const order = (row: (typeof opened)[number]) => sourceOrder ? row.spans[0]!.source : 0;
+  for (const o of [...opened].sort((a, b) => b.at - a.at || order(b) - order(a) || b.low - a.low)) {
     [...o.spans].sort((a, b) => a.startMs - b.startMs).forEach((s, i) => {
       ops.push(insertOf(s, i === 0 ? { insert: o.at } : o.at));
       placed.set(s.from, { startMs: s.startMs, endMs: s.endMs, track: { insert: o.at } });
@@ -209,7 +272,8 @@ function placeCopies(
  * others keep their distance below it, past the last track on new tracks. The group's earliest clip lands at `atMs`,
  * the rest keep their spacing. Put down (`place`), they
  * never cut or move what is there: a taken spot opens a track beside it (placeCopies); but with the magnet, copies
- * headed for the main track go in there at the insert point nearest `atMs`, what follows moving on (putCopies). An
+ * headed for the main track go in there at the insert point nearest `atMs`, what follows moving on (putCopies).
+ * A shortcut pasting several original tracks keeps the whole group at the playhead to preserve sync. An
  * insert makes room there instead,
  * pushing what follows on, on the tracks they go in on (with linkage, what rides on the main track along). Null when a
  * track it goes onto is locked or gone. Copied in another film (`elsewhere`: another of the project's timelines), a
@@ -222,22 +286,30 @@ export function pasteEdit(
   model: EditModel,
   atMs: number,
   forceLane: string | null,
-  opts: { mode: 'place' | 'insert'; pointed?: boolean; elsewhere?: boolean } & Partial<Switches>,
+  opts: { mode: 'place' | 'insert'; pointed?: boolean; elsewhere?: boolean; sourceTracks?: ClipboardTracks } & Partial<Switches>,
 ): Op[] | null {
   if (!clipboard.length) return [];
   const base = Math.min(...clipboard.map((item) => item.startMs));
   const copiedTracks = new Set(clipboard.map((item) => docIndexOfLane(item.lane) ?? item.lane));
   const force = forceLane && copiedTracks.size === 1 ? forceLane : null;
   /* several tracks moved together onto the track pointed at: by how many tracks */
-  const top = Math.min(...clipboard.map((item) => trackByLane(tracks, item.lane)?.docIndex ?? Infinity));
   const to = forceLane && !force && opts.pointed ? trackByLane(tracks, forceLane)?.docIndex : undefined;
+  const top = to == null ? Infinity : Math.min(...clipboard.map((item) => trackByLane(tracks, item.lane)?.docIndex ?? Infinity));
   const shift = to != null && Number.isFinite(top) ? to - top : 0;
   const count = Math.max(-1, ...model.map((t) => t.index)) + 1;
+  const originals = opts.sourceTracks && !forceLane && !opts.elsewhere && opts.mode === 'place'
+    ? originalTracks(opts.sourceTracks, tracks, clipboard) : null;
   const spans = clipboard.map((item) => {
+    const startMs = Math.round(Math.max(0, atMs) + (item.startMs - base));
+    const original = originals?.get(item.clipId);
+    if (original) {
+      const { dest: track, source } = original;
+      const locked = typeof track === 'number' && model.some((tr) => tr.index === track && tr.locked);
+      return { item, track, source, locked, startMs, endMs: startMs + item.durMs };
+    }
     const own = trackByLane(tracks, force || item.lane);
     const doc = own?.docIndex == null ? undefined : own.docIndex + shift;
     const row = shift ? tracks.find((tr) => tr.docIndex === doc) : own;
-    const startMs = Math.round(Math.max(0, atMs) + (item.startMs - base));
     if (!own && opts.elsewhere && opts.mode === 'place') {
       /* a track of the film copied in: opened here, its place there kept among the others opened */
       return { item, track: { insert: count } as TrackDest, source: docIndexOfLane(item.lane) ?? 0, locked: false, startMs, endMs: startMs + item.durMs };
@@ -248,9 +320,12 @@ export function pasteEdit(
   if (spans.some((s) => s.track == null || s.locked)) return null;
   const links = copyLinks(clipboard.map((item) => item.clipId), model);
   if (opts.mode === 'place') {
-    return putCopies(model, spans.map((s) => ({
+    const copies = spans.map((s) => ({
       from: s.item.clipId, startMs: s.startMs, endMs: s.endMs, dest: s.track!, source: s.source!,
-    })), links, opts).ops;
+    }));
+    /* A selection spanning tracks is one timed group. Snapping only its main-track part would break sync. */
+    if (originals && copies.some((s) => s.source !== copies[0]!.source)) return placeCopies(model, copies, links, { sourceOrder: true }).ops;
+    return putCopies(model, copies, links, opts).ops;
   }
   /* insert mode opens no track: copies that would go past the last one are refused */
   if (spans.some((s) => typeof s.track !== 'number')) return null;
@@ -305,7 +380,7 @@ function putCopies(
   const main = mainTrackOf(model);
   const lead = spans[0]!;
   if (!(sw.magnet && main != null && lead.dest === main && magnetOn(model, main, true))) {
-    const { ops, placed } = placeCopies(model, spans, links, sw.magnet ? main : null);
+    const { ops, placed } = placeCopies(model, spans, links, { keepOff: sw.magnet ? main : null });
     return { ops, placed, shortMs: 0 };
   }
   const going = spans.filter((s) => s.dest === main).sort((a, b) => a.startMs - b.startMs);
@@ -320,7 +395,7 @@ function putCopies(
     at += len;
   }
   const room = planRoom(model, [{ track: main, startMs: startAt, endMs: at }], { mode: 'insert', magnet: sw.magnet, linkage: sw.linkage });
-  const rest = placeCopies(model, spans.filter((s) => s.dest !== main), links, main);
+  const rest = placeCopies(model, spans.filter((s) => s.dest !== main), links, { keepOff: main });
   for (const [id, p] of rest.placed) placed.set(id, p);
   return { ops: [...inserts, ...room.ops, ...rest.ops], placed, shortMs: room.shortMs };
 }

@@ -16,7 +16,7 @@ import {
 } from 'openfilm/studio/react';
 import { cut, laneHeight, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmTransition, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan, reverseTrimSource } from '@openfilm/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, clipboardTracksOf, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, shapeOf, createViewerZoom, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pasteLane, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, reverseTrimSource, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, trackByLane, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withoutRunKeys, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmTransition, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PasteTarget, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { frameQueue, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -1727,6 +1727,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       project: projectId,
       folder: timelineFolder,
       items: clipboardItemsOf(blocks, timelineTracks),
+      sourceTracks: clipboardTracksOf(timelineTracks),
       clips: new Map(blocks.flatMap((b) => {
         const clip = b.clipId ? clips.get(b.clipId) : undefined;
         return clip ? [[clip.id, structuredClone(clip)] as const] : [];
@@ -1952,14 +1953,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
     if (there.length) selectStageLayers(there);
   };
-  /**
-   * A paste (⌘V, the menu) at a time: onto the track given (`lane`; `pointed`: under the pointer, so copies from
-   * several tracks move there together) or each copy's own, never cutting what is
-   * there: a taken spot opens a track beside it; with the magnet a copy for the main track goes in there, at the cut
-   * nearest the playhead (lib/timeline-clipboard pasteEdit). A clip cut since it was copied comes back as it was copied (under a
-   * new id).
-   */
-  const pasteAt = React.useCallback((lane: string | null, atMs: number, pointed = false): Promise<string | null> => {
+  /** Both keyboards use the original tracks for local clips. A menu explicitly targets a row. */
+  const pasteAt = React.useCallback((target: PasteTarget, atMs: number): Promise<string | null> => {
+    const local = !layerBoardRef.current && pasteHere?.board.project === projectId && pasteHere.board.clips.size > 0;
+    const { lane, pointed, sourceTracks } = pasteLane(timelineTracks, target, local ? pasteHere.board.sourceTracks : undefined);
+    if (lane && trackByLane(timelineTracks, lane)?.locked) return Promise.resolve(t('plugin.cut.timeline.trackLocked'));
     /* layers copied last: pasted as layers, over a clip of that row when one is selected there */
     if (layerBoardRef.current) {
       const row = lane ? timelineTracks.find((tr) => tr.lane === lane) : null;
@@ -1976,7 +1974,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (missing > cut.length) toast.show(t('plugin.cut.timeline.pasteGone'));
     const all = [...items, ...cut].sort((a, b) => a.startMs - b.startMs);
     if (!all.length) return Promise.resolve(null);
-    const ops = pasteEdit(all, timelineTracks, editModel(), atMs, lane, { mode: 'place', pointed, elsewhere: other, ...switchesOf(readTimelinePrefs()) });
+    const ops = pasteEdit(all, timelineTracks, editModel(), atMs, lane, { mode: 'place', pointed, sourceTracks, elsewhere: other, ...switchesOf(readTimelinePrefs()) });
     if (!ops) return Promise.resolve(t('plugin.cut.timeline.trackLocked'));
     const gone = new Set(cut.map((item) => item.clipId));
     const pasted: Clip[] = [];
@@ -4155,7 +4153,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       paste: (clipLoc) => {
         if (layerBoardRef.current) { void pasteLayers(clipLoc).then((f) => { if (f) toast.show(f); }); return; }
         const lane = timelineTracks.find((tr) => tr.blocks.some((b) => b.loc === clipLoc))?.lane ?? null;
-        void pasteAt(lane, timeRef.current).then((f) => { if (f) toast.show(f); });
+        void pasteAt({ lane }, timeRef.current).then((f) => { if (f) toast.show(f); });
       },
       /* as ⌘D: right after it on its own track, in the timeline's mode */
       duplicate: (clipLoc) => {
@@ -5310,8 +5308,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const pasteKeyRef = React.useRef<() => void>(() => {});
   pasteKeyRef.current = () => {
     if (!layerBoardRef.current && !clipboard.length) return;
-    const lane = selectedBlocks[0] ? laneOfBlock(timelineTracks, selectedBlocks[0].id) : null;
-    void pasteAt(lane, timeRef.current).then((f) => { if (f) toast.show(f); });
+    void pasteAt({ hovered: null, selected: selectedBlocks[0]?.id ?? null }, timeRef.current).then((f) => { if (f) toast.show(f); });
   };
   const previewKey = React.useCallback((event: KeyboardEvent) => {
     if (keyAction(event) === 'paste' && !event.defaultPrevented) { event.preventDefault(); pasteKeyRef.current(); return; }
