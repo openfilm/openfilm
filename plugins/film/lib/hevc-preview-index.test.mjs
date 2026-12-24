@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { startPages } from 'openfilm/kernel/server/pages';
 import { hevcPreviewIndex } from './hevc-preview-index.mjs';
 import { hevcPrefix } from './hdr-compositor.mjs';
+import { seekPage } from './hevc-preview-playback.mjs';
 import { serve } from './host.mjs';
 
 // These open-GOP samples require x265's Main 10 encoder. An 8-bit build silently converts the input.
@@ -291,11 +292,20 @@ if (process.env.OPENFILM_SIX_HDR_PROJECT) test('six original HDR cameras have id
 
 test('long open GOP pages retain global packet reads and the original 10-bit pixels across POC wraps', { skip, timeout: 60000 }, async (t) => {
   const { file, data } = fixture(t, '96x64', 4200);
-  const site = await serve(dirname(file));
-  t.after(() => site.close());
-  const query = (endpoint, args) => fetch(site.url + '/__film/hevc-' + endpoint + '?' +
-    new URLSearchParams({ of: '/open.mp4', ...args }));
-  const catalog = await (await query('index')).json();
+  const project = { id: 'long', path: dirname(file) };
+  const pages = await startPages({
+    port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project],
+    sources: async () => [new URL('../server/film-pages.mjs', import.meta.url).href],
+  });
+  t.after(() => pages.close());
+  const folder = pages.folderUrl(project);
+  const of = new URL('open.mp4', folder).pathname;
+  const path = new URL('__film/hevc-index', folder + 'timelines/side/film.html');
+  path.searchParams.set('of', of);
+  const query = (endpoint, args) => fetch(new URL('hevc-' + endpoint + '?' +
+    new URLSearchParams({ of, ...args }), path));
+  const catalog = await (await fetch(path)).json();
+  const lane = { path, index: catalog, signal: new AbortController().signal };
   assert.equal(catalog.paged, true);
   assert.equal(catalog.selective, false);
   const { packets, identity, order } = catalog;
@@ -315,6 +325,8 @@ test('long open GOP pages retain global packet reads and the original 10-bit pix
     const { first } = page.segment;
     const target = page.packets[frame - first];
     const seek = target.seek.map(i => i + first);
+    await seekPage(lane, frame, lane.signal);
+    assert.deepEqual(lane.index.packets[frame].seek, seek);
     assert.equal(seek[0], packets[frame].start);
     assert.equal(seek.at(-1), frame);
     const response = await query('packets', { frame, identity });

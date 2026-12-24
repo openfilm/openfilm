@@ -995,7 +995,7 @@ test('a release queued before BUSY counts toward capacity and never retries more
   assert.equal(h.sends.length, 1);
 });
 
-test('a rejected burst can still present a single picture without waiting for speculative slots', async t => {
+test('an oversized burst yields to the exact picture before reading media or writing a native command', async t => {
   const h = streaming(t);
   for (let i = 1; i <= 5; i++) {
     h.decoding = Promise.withResolvers();
@@ -1006,15 +1006,16 @@ test('a rejected burst can still present a single picture without waiting for sp
   }
   h.writes.length = 0;
   h.decoding = Promise.withResolvers();
-  const { pending } = await progressiveBurst(h);
-  h.answer('ERR 6 800700aa');
+  const requests = h.fetches.length;
+  const pending = h.request(cameras(2, [3, 4, 1]), 91, scene, undefined, undefined, true);
   assert.equal(await pending, 'pressure');
+  assert.equal(h.fetches.length, requests);
   assert.equal(h.sends.length, 15);
   assert.equal(h.writes.length, 0);
   h.decoding = Promise.withResolvers();
   const exact = h.request(cameras(3, []), 92, scene);
   await h.decoding.promise;
-  h.answer(reply(7, [2000]));
+  h.answer(reply(6, [2000]));
   await exact;
   assert.equal(h.sends.at(-1).pts, 2000);
 });

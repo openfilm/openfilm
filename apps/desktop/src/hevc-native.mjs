@@ -504,8 +504,8 @@ function covers(table, { identity, index, refs = [] }) {
       [index, ...refs].every(i => table.packets[i - table.first]?.seek)));
 }
 
-async function packets(info, base, cache, signal, stream, previous, drag, budget) {
-  const { of, identity, index: frame } = info;
+function checkTrack(info, drag) {
+  const { of, identity, index: frame, refs = [] } = info;
   check(
     typeof of === "string" &&
       of.length <= 4096 &&
@@ -515,13 +515,16 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
       Number.isInteger(frame) &&
       frame >= 0 && frame < 65536
   );
-  const refs = info.refs ?? [];
   check(
     Array.isArray(refs) &&
       refs.length <= (drag ? 7 : 2) &&
       new Set(refs).size === refs.length &&
       refs.every(i => Number.isInteger(i) && i >= 0 && i < 65536 && i !== frame)
   );
+}
+
+async function packets(info, base, cache, signal, stream, previous, drag, budget) {
+  const { of, identity, index: frame, refs = [] } = info;
   let table = cache.get(of);
   if (covers(table, info)) {
     // All live cameras touch their entries before the first cold fetch
@@ -764,14 +767,20 @@ function helper(executable) {
       // BUSY precedes all hardware work. If a single picture fits, let
       // the editor select the actual (possibly nonzero) requested slot.
       // A queued burst may no longer have the original target by now.
-      const free = Math.min(SURFACE_SLOTS - inUse, COMPOSITE_SLOTS - composed);
-      if (item.seek && free > 0 && free < item.n) item.resolve({ pressure: true });
+      if (item.seek && partialCapacity(item.n)) item.resolve({ pressure: true });
       else item.resolve({ busy: true, since: item.since, n: item.n, composite: item.composite });
     } else {
       item.reject(Error("HEVC output failed: " + values[0]));
       if (!item.part || status !== "ERR" || values.length !== 1) close();
     }
   });
+  // A renderer-held lease cannot be reused even if a different slot
+  // already has a surface of the right format. With no free slot at all
+  // keep the normal bounded ACK wait, including the busy-retry protocol.
+  function partialCapacity(n) {
+    const free = Math.min(SURFACE_SLOTS - inUse, COMPOSITE_SLOTS - composed);
+    return !pending && free > 0 && free < n;
+  }
   async function decode(lanes, scene, stream, signal, pictures, onPart) {
     // A cancelled request may still own a native reply. Let its successor
     // fetch samples immediately but never interleave writes to the helper.
@@ -849,7 +858,7 @@ function helper(executable) {
       signal.addEventListener("abort", abort, { once: true });
     });
   }
-  return { decode, close, release, waitForSlots, get closed() { return closed; } };
+  return { decode, close, release, waitForSlots, partialCapacity, get closed() { return closed; } };
 }
 
 export function createNativePreview({ sharedTexture }) {
@@ -923,7 +932,10 @@ export function createNativePreview({ sharedTexture }) {
       });
     burst = null;
     const drag = follow || (scene && !stream && tracks[0].refs?.length > 2);
-    check(tracks.every(t => new URL(t.of, base).href.startsWith(folder)));
+    for (const track of tracks) {
+      checkTrack(track, drag);
+      check(new URL(track.of, base).href.startsWith(folder));
+    }
     if (stream || drag) {
       if (previous) check(previous.length === tracks.length && tracks.every((t, i) =>
         t.of === previous[i].of && t.identity === previous[i].identity));
@@ -945,6 +957,10 @@ export function createNativePreview({ sharedTexture }) {
       if (worker?.closed) worker = null;
       worker ??= helper(exe);
       const engine = worker;
+      // Let the editor select the exact picture before reading a burst
+      // that cannot fit. Rust remains authoritative for all submissions.
+      if (scene && !stream && engine.partialCapacity(1 + (tracks[0].refs?.length ?? 0)))
+        return 'pressure';
       const budget = seekBudget(tables, tracks, stream);
       const data = await Promise.all(
         tracks.map((t, i) => packets(t, base, tables, controller.signal, stream, previous?.[i], drag, budget))
