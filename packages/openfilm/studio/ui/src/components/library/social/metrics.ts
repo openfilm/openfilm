@@ -18,13 +18,16 @@ export type Observation = Scope & {
 };
 
 /** Existing online work need not have a local export or a submission event. */
-export type PlatformReport = { account: Account; bvid: string; observations: Observation[] };
+export type PlatformReport = { account: Account; bvid: string; title?: string; observations: Observation[] };
 
 /** Account labels and post titles can change. Match only a saved account ID and a full BV ID. */
-export function replacePlatformReport(reports: PlatformReport[], account: Account, bvid: string, observations: Observation[]) {
+export function replacePlatformReport(reports: PlatformReport[], account: Account, bvid: string, observations: Observation[], selectedTitle?: string) {
   if (account.platform !== 'bilibili' || !/^BV[A-Za-z0-9]{10}$/.test(bvid)) return reports;
   const others = reports.filter(r => r.account.id !== account.id || r.bvid !== bvid);
-  return observations.length ? [{ account, bvid, observations }, ...others] : others;
+  if (!observations.length) return others;
+  // A saved reading can keep its own display title. Never persist the rest of a picker page.
+  const title = selectedTitle?.trim() || reports.find(r => r.account.id === account.id && r.bvid === bvid)?.title;
+  return [{ account, bvid, ...(title ? { title } : {}), observations }, ...others];
 }
 
 export function matchingBiliExports(drafts: Draft[], accountId: string, bvid: string) {

@@ -41,6 +41,7 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
   const busy = reading !== undefined || listing;
   const link = postLink('bilibili', input);
   const bvid = biliPostId(link);
+  const selectedTitle = posts.find(post => post.bvid === bvid)?.title;
   const saved = reports.find(r => r.account.id === accountId && r.bvid === bvid);
   const linked = bvid ? matchingBiliExports(drafts, accountId, bvid) : [];
   const observations = saved?.observations ?? [];
@@ -54,11 +55,11 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
     setAccountId(id);
     setInput(post);
   }
-  function persist(item: Account, id: string, rows: Observation[]) {
+  function persist(item: Account, id: string, rows: Observation[], title?: string) {
     if (saving) return;
     setPage(undefined);
     setReading(undefined);
-    onChange(replacePlatformReport(reports, item, id, rows));
+    onChange(replacePlatformReport(reports, item, id, rows, title));
   }
   return (
     <div className={styles.stack} data-social-analytics="" data-social-lookup="">
@@ -71,7 +72,7 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
               selectAccount(item?.account.id ?? available[0]?.id ?? '', item?.bvid);
             }}>
             <option value="">{w.savedPosts}</option>
-            {reports.map((r, index) => <option value={index} key={r.account.id + r.bvid}>{r.bvid} · {label(r.account)}</option>)}
+            {reports.map((r, index) => <option value={index} key={r.account.id + r.bvid}>{[r.title, r.bvid, label(r.account)].filter(Boolean).join(' · ')}</option>)}
           </select>}
         </header>
         <p>{w.lookupNote}</p>
@@ -129,17 +130,20 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
               </button>
             ))}
           </div>}
-          {reading !== undefined && <bdi>{posts.find(post => post.bvid === bvid)?.title || bvid}</bdi>}
+          {reading !== undefined && <bdi>{selectedTitle || saved?.title || bvid}</bdi>}
         </div>
         {reading !== undefined && (reading !== revision || !account || !bvid ?
           <div className={styles.actions}><p role="status">{w.changed}</p>
             <button type="button" onClick={() => setReading(undefined)}>{w.cancel}</button></div> :
           <StudioReader target={{ account, observations, link }} saving={saving}
-            onChange={rows => persist(account, bvid, [...observations, ...rows])} onCancel={() => setReading(undefined)} />)}
+            onChange={rows => persist(account, bvid, [...observations, ...rows], selectedTitle)} onCancel={() => setReading(undefined)} />)}
       </section>
       {!busy && saved && (
         <section className={styles.card} key={saved.account.id + saved.bvid} data-social-lookup-result={saved.bvid}>
-          <h3>{saved.bvid} · {label(saved.account)}</h3>
+          <header>
+            {saved.title && <h3><bdi>{saved.title}</bdi></h3>}
+            <p>{saved.bvid} · {label(saved.account)}</p>
+          </header>
           <ReadingSummary account={saved.account} observations={saved.observations} />
           <HistoryList target={saved} onChange={rows => persist(saved.account, saved.bvid, rows)} />
         </section>

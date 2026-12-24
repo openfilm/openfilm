@@ -77,7 +77,7 @@ export function ReadingSummary({ account, observations }: ReadingHistory) {
               <dt>{w[key]}</dt>
               <dd>{value === undefined ? '—' : format.format(value)}</dd>
               {delta !== undefined && <dd className={styles.delta} data-positive={delta > 0}>
-                {delta > 0 ? '+' : ''}{format.format(delta)}{key === 'completion' ? ' ' + w.points : ''}
+                {delta === 0 ? w.unchanged : <>{delta > 0 ? '+' : ''}{format.format(delta)}{key === 'completion' ? ' ' + w.points : ''}</>}
               </dd>}
             </div>
           );

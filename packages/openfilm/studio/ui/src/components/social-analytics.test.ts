@@ -39,7 +39,22 @@ test('lookup accepts only a full post ID or permalink and isolates saved reports
   assert.equal(studioReading(studioLink, reading, first[0].observations, now).status, 'duplicate');
 });
 
-test('a picker page identifies posts by BV, keeps titles ephemeral and never supplies counts', () => {
+test('only a saved selection gets its title, keyed by account and BV even when later readings omit the title', () => {
+  const account: Account = { id: 'bilibili', platform: 'bilibili', label: '' };
+  const other = { ...account, id: 'another' };
+  const first = replacePlatformReport([], account, reading.bvid, [saved], ' Selected work ');
+  assert.equal(first[0].title, 'Selected work');
+  const next = replacePlatformReport(first, other, reading.bvid, [saved]);
+  assert.equal(next[0].title, undefined);
+  const edited = replacePlatformReport(next, account, reading.bvid, [saved]);
+  assert.equal(edited[0].title, 'Selected work');
+  const renamed = replacePlatformReport(edited, account, reading.bvid, [saved], 'New title');
+  assert.equal(renamed.length, 2);
+  assert.equal(renamed[0].title, 'New title');
+  assert.deepEqual(replacePlatformReport(renamed, account, reading.bvid, []), [next[0]]);
+});
+
+test('a picker page identifies posts by BV, keeps unselected titles ephemeral and never supplies counts', () => {
   const a = { title: 'My post', bvid: 'BV1ab411c7XY' };
   const b = { ...a, bvid: 'BV1ab411c7XZ' };
   const withCounts = { ...a, values: { views: 42 } };

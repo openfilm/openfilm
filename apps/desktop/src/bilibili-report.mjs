@@ -83,6 +83,7 @@ export function reportPage(expectedBvid) {
   const rows = 'article,li,tr,[role="row"],[role="listitem"],.article-item,.article-card,.archive-item,.video-item,.video-card';
   const found = new Set();
   const seen = new Map();
+  const titleLinks = new Set();
   for (const link of document.links) {
     if (!visible(link) || ![...link.getClientRects()].some(rect => exposed(link, rect))) continue;
     const bvid = /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/(BV[a-zA-Z0-9]{10})\/?(?:[?#].*)?$/.exec(link.href)?.[1];
@@ -91,11 +92,17 @@ export function reportPage(expectedBvid) {
     if (!row) continue;
     if (!seen.has(row)) seen.set(row, new Set());
     seen.get(row).add(bvid);
-    if (bvid === expectedBvid) found.add(row);
+    if (bvid === expectedBvid) {
+      found.add(row);
+      if (link.matches('.meta-title a.name') && link.innerText.trim()) titleLinks.add(link);
+    }
   }
   if (!found.size) return { status: seen.size ? 'wrongPost' : 'unverified' };
   const [row] = found;
   if (found.size > 1 || seen.get(row).size > 1) return { status: 'ambiguous' };
+
+  const card = manager && row.matches('.article-card');
+  if (card && titleLinks.size !== 1) return { status: 'unverified' };
 
   const values = {};
   let conflict = false;
@@ -120,8 +127,29 @@ export function reportPage(expectedBvid) {
     values[key] = value;
   }
 
-  // An accessible name can identify a displayed icon, never supply its number. A title on the
-  // container, the video link, or the number itself is not a label for a metric.
+  // The current manager labels a two-child stat with a tooltip on the wrapper,
+  // not on its PNG. Only trust that label for this exact title-linked card structure.
+  // Never infer the key from the image filename or the order of icons.
+  function cardStat(element) {
+    if (!element.matches('.meta-wrp > .meta-footer > div.view-stat[title]') ||
+        element.closest('.article-card') !== row || element.children.length !== 2) return;
+    const [image, count] = element.children;
+    if (!image.matches('img') || !visible(image) || !exposed(image, image.getBoundingClientRect()) ||
+        !count.matches('span.icon-text') || count.children.length || !visible(count) ||
+        element.textContent.trim() !== count.textContent.trim()) return;
+    const label = element.title.trim();
+    const key = label === '硬币' ? 'coins' : metricKey(label);
+    if (!key) return;
+    const labels = [image.title, image.getAttribute('aria-label'), element.getAttribute('aria-label')];
+    if (labels.some(name => name?.trim() && name.trim() !== label && metricKey(name.trim()) !== key)) {
+      conflict = true;
+      return;
+    }
+    readCount(key, words(count, false));
+  }
+
+  // Elsewhere an accessible icon name can identify a displayed number. Arbitrary
+  // container titles, the video link and the number itself cannot supply a label.
   const icon = 'i,svg,img,[role="img"],.iconfont';
   function readIcon(element, amount) {
     if (element === row || !/^\d[\d,]*$/.test(amount) || element.querySelector('a,button,input')) return;
@@ -143,6 +171,10 @@ export function reportPage(expectedBvid) {
     if (!(element instanceof HTMLElement) || !visible(element) ||
         element.matches('a,button,h1,h2,h3,h4,h5,h6,input,textarea,select,[contenteditable],.title,.description,.video-title')) return '';
     if (element !== row && (seen.has(element) || element.matches('article,tr,.article-item,.article-card,.archive-item,.video-item,.video-card'))) return '';
+    if (card && element.matches('.view-stat')) {
+      if (scan) cardStat(element);
+      return '';
+    }
     const pieces = [];
     for (const child of element.childNodes) {
       if (child.nodeType === Node.ELEMENT_NODE) {

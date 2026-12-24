@@ -98,11 +98,16 @@ const reportPath = '/platform/upload-manager/article';
  * The membership site is a fixture. Its two isolated views, uploader and DOM reader are the desktop's own. */
 async function installMemberSite(app) {
   const form = await readFile(new URL('fixtures/bilibili-upload.html', import.meta.url), 'utf8');
-  const list = `<section><h1>Submissions</h1>
+  // Test both the simple text layout and the manager's icon tooltips without network assets.
+  const stat = (label, count) => `<div class="view-stat" title="${label}"><img width="16" height="16"><span class="icon-text">${count}</span></div>`;
+  const list = `<section class="article-list_wrap"><h1>Submissions</h1>
     <article><a href="https://www.bilibili.com/video/BV1ab411c7XZ/">Another film</a><div>播放量 761</div></article>
-    <article><a href="${videoLink}">After the rain</a>
-    <div><span>播放量</span><b>1,234</b></div><div>点赞 51</div><div>评论 0</div>
-    <div>弹幕 8</div><div>投币 7</div><div>分享 2</div><div>收藏 12</div></article></section>`;
+    <div class="article-card clearfix v2"><a class="cover-wrp" href="${videoLink}">00:02</a>
+      <div class="meta-wrp"><div class="meta-title"><a class="name ellipsis" href="${videoLink}">After the rain</a></div>
+        <div class="meta-footer clearfix">${stat('播放', '1,234')}${stat('点赞', 51)}${stat('评论', 0)}
+          ${stat('弹幕', 8)}${stat('硬币', 7)}${stat('分享', 2)}${stat('收藏', 12)}</div>
+      </div>
+    </div></section>`;
   await app.evaluate(({ session, BaseWindow }, { partition, pages }) => {
     const profile = session.fromPartition(partition);
     const origin = 'https://member.bilibili.com';
@@ -314,6 +319,9 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   assert.deepEqual(Object.keys(initialRecords), ['accounts']);
   const [standaloneReport] = JSON.parse(initialRecords.accounts).reports;
   assert.equal(standaloneReport.bvid, 'BV1ab411c7XZ');
+  assert.equal(standaloneReport.title, 'Another film');
+  assert.doesNotMatch(initialRecords.accounts, /After the rain/);
+  assert.match(await home.locator('[data-social-lookup-result] h3').innerText(), /Another film/);
   assert.deepEqual(standaloneReport.observations[0].values, { views: 761 });
   await capture(home, 'standalone-saved');
   await home.locator('[data-creator-studio] [data-community-publish]').click();

@@ -111,3 +111,54 @@ test('the isolated report reader only returns visible, labeled numbers from one 
   assert.deepEqual(await read(table, analytics), report({ views: 1290 }));
   assert.deepEqual(await read(table), report({ views: 1290, likes: 21 }));
 });
+
+test('submission cards use the selected title link and the label on each visible statistic', async t => {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
+  await page.route('**/*', route => route.request().url() === url
+    ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><div class="article-list_wrap"></div>' })
+    : route.abort());
+  await page.goto(url);
+  const read = async html => {
+    await page.locator('.article-list_wrap').evaluate((root, markup) => { root.innerHTML = markup; }, html);
+    return page.evaluate(reportPage, bvid);
+  };
+  const card = (stats, href = link) => '<div class="article-card clearfix v2">' +
+    '<a class="cover-wrp" href="' + href + '">00:02</a><div class="meta-wrp">' +
+    '<div class="meta-title"><a class="name ellipsis" href="' + href + '?p=1">Same title</a></div>' +
+    '<div class="meta-footer clearfix">' + stats + '</div></div></div>';
+  const stat = (name, amount) => '<div class="view-stat" title="' + name + '">' +
+    '<img width="16" height="16"><span class="icon-text">' + amount + '</span></div>';
+  const report = values => ({ status: 'ok', bvid, values });
+  const play = stat('播放', '1,234');
+  const like = stat('点赞', 0);
+  const all = stat('硬币', 7) + like + stat('分享', 5) + stat('收藏', 13) + play + stat('评论', 11) + stat('弹幕', 9);
+  const neighbor = card(stat('播放', 99) + stat('评论', 44), link.replace(bvid, other));
+  assert.deepEqual(await read(neighbor + card(all)),
+    report({ views: 1234, likes: 0, shares: 5, saves: 13, comments: 11, coins: 7, danmaku: 9 }));
+  assert.deepEqual(await read(neighbor + card(like)), report({ likes: 0 }));
+  assert.deepEqual(await read(card(all.replace(/ title="[^"]*"/g, ''))), { status: 'unavailable' });
+  assert.deepEqual(await read(card(play + stat('播放', 876))), { status: 'ambiguous' });
+  assert.deepEqual(await read(card(play.replace('<img', '<img aria-label="评论"'))), { status: 'ambiguous' });
+  assert.deepEqual(await read(card(play) + card(play)), { status: 'ambiguous' });
+  assert.deepEqual(await read(card(play).replace(bvid, other)), { status: 'ambiguous' });
+  assert.deepEqual(await read(card(play).replace('class="name ellipsis"', 'hidden')), { status: 'unverified' });
+
+  for (const invalid of [
+    play.replace('<img', '<img hidden'),
+    play.replace('<span', '<span style="opacity:0"'),
+    play.replace('<span', '<span style="display:inline-block;width:8px;overflow:hidden"'),
+    play.replace('class="view-stat"', 'class="summary"'),
+    play.replace('class="icon-text"', 'class="unrelated"'),
+    play.replace('title="播放"', 'title="播放 1234"'),
+    play.replace('1,234', '1.2万'),
+    play.replace('1,234', '123+'),
+    play.replace('1,234', '12,34'),
+    '<span title="播放">1,234</span>',
+  ]) {
+    assert.deepEqual(await read(card(invalid + like)), report({ likes: 0 }), invalid);
+  }
+  const misplaced = card(like).replace('<div class="meta-title">', play + '<div class="meta-title">');
+  assert.deepEqual(await read(misplaced), report({ likes: 0 }));
+});
