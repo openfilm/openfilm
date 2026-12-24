@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -42,10 +42,11 @@ import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords }
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
+import { createDoubaoSignIn } from './doubao-sign-in.mjs';
 import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
-import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
+import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent, stopTree } from './agents.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
@@ -1941,8 +1942,12 @@ async function start() {
       return given;
     } });
   }
+  const doubaoSignIn = createDoubaoSignIn({
+    BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
+    openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
@@ -2028,7 +2033,7 @@ async function start() {
     updateState: (id) => agentUpdates?.state(id),
     localAgents: listAgents,
     localAgent,
-    openSignIn: (id) => openAgentSignIn(id, { track: true }),
+    openSignIn: (id) => openAgentSignIn(id, { track: true, doubaoSignIn }),
     /* Switch account: its own sign-out, with no window, before its sign-in */
     signOut: signOutAgent,
     /* an agent's official installer, in a terminal window, once the person agreed to it in Settings → Agents */

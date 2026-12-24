@@ -173,6 +173,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const historical = jobs.filter((job) => job.previousSession || dismissed.has(job.id));
   const active = visible.filter(jobIsActive);
   const stopping = active.filter(cancelling).length;
+  const canEdit = active.length > stopping && active.every((job) => job.timelineCaptured);
   const ended = active.length ? null : endedHeadline(visible, t);
 
   const waiting = active.filter((job) => job.status === 'waiting' && !cancelling(job)).length;
@@ -206,6 +207,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
       </button>
     }>
       <section ref={panel} id={id} tabIndex={-1} data-export-queue="" aria-label={headline}
+        aria-describedby={canEdit ? `${id}-timeline` : undefined}
         className="pointer-events-auto flex max-h-[var(--popover-max-h)] w-[min(340px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border outline-none border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]">
         <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3.5 py-2.5">
           {icon}
@@ -221,6 +223,11 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
             </button>
           )}
         </div>
+        {canEdit && (
+          <p id={`${id}-timeline`} className="shrink-0 px-3.5 pt-2.5 text-[11.5px] leading-snug text-[var(--text-muted)]">
+            {t('plugin.cut.exportTray.keepEditing')}
+          </p>
+        )}
         <ul className="min-h-0 max-h-[320px] overflow-y-auto">
           {[...visible, ...historical].map((job) => (
             <li key={job.id} className="border-b border-[var(--border)] px-3.5 py-2.5 last:border-b-0">

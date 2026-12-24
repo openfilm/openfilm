@@ -47,6 +47,7 @@ export function CloneVoiceDialog({ services, projectId, onClose, onSaved }: {
   const recordingAttempt = React.useRef(0);
   const fileInput = React.useRef<HTMLInputElement>(null);
   const dialog = React.useRef<HTMLDivElement>(null);
+  const pressedShade = React.useRef(false);
   const preview = React.useRef<HTMLAudioElement>(null);
   const autoStop = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousFocus = React.useRef<HTMLElement | null>(null);
@@ -133,7 +134,9 @@ export function CloneVoiceDialog({ services, projectId, onClose, onSaved }: {
   const field = 'w-full rounded-md border border-[var(--border)] bg-[var(--bg-field)] px-2.5 py-2 text-[12.5px] text-[var(--text)] outline-none focus:ring-1 focus:ring-[var(--accent)]';
   const canCreate = name.trim() && service?.connected && consent && !recording && (source === 'project' ? path && Number(end) > Number(start) : file);
   return createPortal(
-    <div className="fixed inset-0 z-[10100] flex items-center justify-center overflow-y-auto bg-[var(--dialog-shade)] p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[10100] flex items-center justify-center overflow-y-auto bg-[var(--dialog-shade)] p-4"
+      onPointerDownCapture={(e) => { pressedShade.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (pressedShade.current && e.target === e.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('myVoices.clone')} data-clone-voice-dialog="" className="my-auto w-full max-w-[460px] rounded-[12px] shadow-[var(--dialog-shadow)]" onClick={(event) => event.stopPropagation()}>
         <Card title={t(voice ? 'myVoices.review' : 'myVoices.clone')} body={t(voice ? `myVoices.status.${voice.status}` : 'myVoices.createNote')} onClose={onClose}>
           <div className="mt-3 flex flex-col gap-3">

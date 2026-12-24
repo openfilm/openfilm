@@ -149,7 +149,7 @@ export const AGENTS = Object.freeze({
      own, started as a background job the first time */
   hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'], approve: true },
   /* ByteDance's Doubao CLI (@bytedance/doubao-cli, 2.38 or later), on the person's Doubao account: signed in with a
-     code scanned in the Doubao app (`doubao login` shows it in Terminal, for a minute), `auth status` says in Chinese
+     code scanned in the Doubao app (`doubao login`, its PNG on Windows), `auth status` says in Chinese
      (readAgentStatus), `logout`. Its ACP server takes the mode for a new session only: one it loads keeps its own
      (`always ask`), which the chat sets back (AGENT_FORCED_PREFS `_permissions`), and the app answers what it asks.
      Its sessions are kept in the person's Doubao history, on their other devices too */
@@ -867,7 +867,7 @@ const SIGN_IN_DIR = () => join(tmpdir(), 'openfilm-sign-in');
  * signed in the way its adapter offers (`acpSignIn`, that way's id) runs the adapter with that way's arguments, as ACP
  * has a client do it. `track` adds an `isOpen` check for the roster, kept inside the main process.
  */
-export async function openAgentSignIn(id, { track = false } = {}) {
+export async function openAgentSignIn(id, { track = false, doubaoSignIn } = {}) {
   const spec = AGENTS[id];
   const pathDirs = (await loginShellEnvironment()).PATH.split(PATH_SEP);
   const cli = spec ? await findAgentCli(id, { pathDirs }) : null;
@@ -885,6 +885,11 @@ export async function openAgentSignIn(id, { track = false } = {}) {
   const defaults = agentDefaults(id, agentShell(id, await loginShellVariables()));
   if (!how && Object.keys(defaults).length && process.platform !== 'win32') how = { cmd: cli.path, args: spec.login, env: defaults };
   if (process.platform === 'win32') {
+    if (id === 'doubao' && doubaoSignIn) {
+      const launch = starting(cli.path, [...spec.login, '--qr=png']);
+      const env = childEnvironment({ shell: agentShell(id, await loginShellVariables()), extra: { ...defaults, ...launch.env } });
+      return doubaoSignIn({ ...launch, env }, track);
+    }
     /* a PowerShell window of its own running a script: no command line for cmd.exe to unquote (a path
        with a space in it), and left open so its sign-in can be read and answered (it runs a shim itself) */
     how ??= /\.(?:cmd|bat)$/i.test(cli.path) ? { cmd: cli.path, args: spec.login, env: {} } : starting(cli.path, spec.login);

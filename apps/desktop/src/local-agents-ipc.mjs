@@ -211,14 +211,14 @@ export function agentProblem(entry, step, e, turnId = null) {
  * `skills`: where the app keeps its record of skills (`dataDir`) and the person's own skills (`mine`): each session has its maker's skills and MCP servers, OpenFilm's skills, and of the person's own those let
  * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`), where its `openfilm browser …`
  * commands go.
- * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
+ * @param {{ trusted: (event: any) => boolean, openSignIn?: typeof openAgentSignIn, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string, conversation?: string) => Promise<{ name: string, type: string, url: string } | null> } | null, isAgentUpdating?: (id: string) => boolean,
  *           onTouch?: (touch: { cwd: string, turnId: string, paths: string[], call: string, ends: boolean, at: number }) => void }} opts
  *   `onTouch`: the files a turn's agent says a tool call of its changes (toolTouches), for Studio's journal of who wrote
  *   what: the call's id, whether it ended, and when the agent said it.
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgentSignIn, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
@@ -286,7 +286,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   handle('desktop:local-agents:sign-in', (_event, opts) => {
     const agent = opts?.agent;
     if (!isAgentId(agent)) return { ok: false, error: `Unknown agent: ${String(agent)}` };
-    return openAgentSignIn(agent);
+    return openSignIn(agent);
   });
 
   /* disconnected in the app: its sessions here close; its own sign-in is not the app's to end */
