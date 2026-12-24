@@ -17,7 +17,6 @@ import { reviewNote } from '@/lib/community-review';
 import React from 'react';
 import { studioHost } from '@/lib/host';
 import { socialWords } from '@/i18n/social';
-import { extended, useOwner } from './social/store';
 import { BarChart3, Share2, UsersRound, ArrowUpRight, BookOpen, ChevronRight, FileText, LayoutDashboard, Link2, ListVideo, Loader2, Search, SquareLibrary, UserRound, Users } from 'lucide-react';
 import { ReplyIcon, type IconComponent } from '../ReplyIcon';
 import { useLanguage, useT } from '@/i18n';
@@ -57,8 +56,7 @@ export function CreatorStudio({ section, profile, title, note, actions, noHead =
 }) {
   const t = useT();
   const s = socialWords(useLanguage());
-  const owner = useOwner();
-  const multi = studioHost?.social && (social || extended(owner));
+  const multi = Boolean(studioHost?.social);
   const publish = usePublishItems(false);
   if (studioHost?.social) publish.unshift({ id: 'social', label: s('distribute') + '…', icon: <Share2 size={17} />, onPick: () => showPluginsLine('studio', 'social:choose') }, { rule: true });
   const links = [

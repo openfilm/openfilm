@@ -5,8 +5,11 @@ import { socialWords } from '@/i18n/social';
 import { api as studio } from '@/api';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { studioHost, type HostSocialExport } from '@/lib/host';
+import { Channel, trial } from './Channel';
+import { flowWords } from '@/i18n/social-flow';
+import ui from './Flow.module.css';
 import { CreatorLogin } from './CreatorBrowser';
-import { counts, platforms, supportsCreator, type Account, type Draft, type Platform } from './model';
+import { counts, overseas, platforms, supportsCreator, type Account, type Draft, type Platform } from './model';
 import base from '../CreatorStudio.module.css';
 import styles from './Social.module.css';
 
@@ -40,6 +43,7 @@ export function Picker({ projectId, onPick, onError, busy }: {
   return <div className={styles.stack} data-social-picker="">
     <div className={styles.start}>
       <FolderOpen size={32} strokeWidth={1.45} />
+      <div className={ui.startChannels} aria-hidden>{platforms.map(p => <Channel key={p} platform={p} />)}</div>
       <h2>{s('start')}</h2><p>{s('startHint')}</p>
       <button className={styles.primary} disabled={busy} onClick={async () => {
         const path = await api.pickVideo();
@@ -60,7 +64,9 @@ export function Picker({ projectId, onPick, onError, busy }: {
 export function Accounts({ accounts, onChange, onOpen }: {
   accounts: Account[]; onChange: (accounts: Account[]) => void; onOpen: (platform: Platform) => void;
 }) {
-  const s = socialWords(useLanguage());
+  const lang = useLanguage();
+  const s = socialWords(lang);
+  const f = flowWords(lang);
   const [platform, setPlatform] = React.useState<Platform>('douyin');
   const [label, setLabel] = React.useState('');
   const taken = accounts.some(a => a.platform === platform && a.label === label.trim());
@@ -78,16 +84,18 @@ export function Accounts({ accounts, onChange, onOpen }: {
       <input aria-label={s('alias')} maxLength={50} placeholder={s('alias')} value={label} onChange={e => setLabel(e.target.value)} />
       <button className={styles.primary} disabled={taken}><Plus size={15} />{s('add')}</button>
     </form>
-    <section className={styles.card}>
-      {platforms.flatMap(p => accounts.filter(a => a.platform === p).map(a =>
-        <div className={styles.row} key={a.id}>
-          <b className={styles.flex}>{s(p)} <small>{a.label || s('verify')}</small></b>
-          {supportsCreator(p) && studioHost?.social?.bilibili
+    <p>{f('newSites')}</p>
+    {(lang === 'zh-CN' ? [false, true] : [true, false]).map(world => <section key={String(world)} className={styles.card}>
+      <h2>{f(world ? 'global' : 'domestic')}</h2>
+      {platforms.filter(p => overseas.includes(p) === world).flatMap(p => accounts.filter(a => a.platform === p).map(a =>
+        <div className={ui.account} data-social-account-row={a.id} key={a.id}>
+          <b className={styles.flex}><Channel platform={p} /> {s(p)} <small>{a.label || (p === 'youtube' ? f('manual') : trial(p) ? f('experimental') : f('verified'))}</small></b>
+          {p !== 'youtube' && supportsCreator(p) && studioHost?.social?.bilibili
             ? <CreatorLogin accountId={a.id} platform={p} onRemove={a.label ? () => onChange(accounts.filter(item => a !== item)) : undefined} />
             : a.label && <button className={styles.button} onClick={() => onChange(accounts.filter(item => a !== item))}>{s('remove')}</button>}
-          <button className={styles.button} onClick={() => onOpen(p)}>{s('open')}<ArrowUpRight size={14} /></button>
+          <button title={s('open')} className={styles.button} onClick={() => onOpen(p)}>{f('manual')}<ArrowUpRight size={14} /></button>
         </div>))}
-    </section>
+    </section>)}
   </div>;
 }
 
@@ -133,7 +141,10 @@ export function Library({ drafts, works, onDelete, owner }: {
             <span className={styles.thumb}>{d.common.cover ? <img src={d.common.cover} alt="" /> : <Film size={20} />}</span>
             <span><b>{d.common.title || d.source.name}</b>
               <small>{d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</small>
-              <small>{targets.map(a => [s(a.account.platform), a.account.label, s(a.status)].filter(Boolean).join(' ')).join(' · ') || s('draft')}</small>
+              <small className={ui.miniChannels}>{targets.map(a => <i key={a.account.id}
+                title={[s(a.account.platform), a.account.label, s(a.status)].filter(Boolean).join(' · ')}>
+                <Channel platform={a.account.platform} size={14} /><span>{targets.length <= 3 && s(a.account.platform)} {s(a.status)}</span>
+              </i>)}{!targets.length && s('draft')}</small>
             </span><ChevronRight size={15} />
           </button>
           {targets.some(a => a.status === 'submitted' || a.status === 'live' || a.link) &&

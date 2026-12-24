@@ -4,14 +4,18 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { networks } from './social-sites.mjs';
 import { CREATOR_WORDS, LEAVE_UPLOAD } from './i18n/creator-browser.mjs';
 import { isLocalHost, navigation, request, shownAddress } from './browser-policy.mjs';
 
 const require = createRequire(import.meta.url);
 const sites = new Map([
-  ['bilibili', { hosts: ['member.bilibili.com', 'passport.bilibili.com'], frames: /(^|\.)(bilibili\.com|geetest\.com|geevisit\.com)$/ }],
-  ['douyin', { hosts: ['creator.douyin.com'], frames: /(^|\.)(douyin\.com|bytedance\.com|zijieapi\.com)$/ }],
-  ['xiaohongshu', { hosts: ['creator.xiaohongshu.com'], frames: /(^|\.)xiaohongshu\.com$/ }],
+  ...[...networks].map(([platform, { name, hosts, frames = [] }]) => [platform, {
+    name, hosts, frames: { test: host => hosts.includes(host) || frames.includes(host) },
+  }]),
+  ['bilibili', { name: 'Bilibili', hosts: ['member.bilibili.com', 'passport.bilibili.com'], frames: /(^|\.)(bilibili\.com|geetest\.com|geevisit\.com)$/ }],
+  ['douyin', { name: 'Douyin', hosts: ['creator.douyin.com'], frames: /(^|\.)(douyin\.com|bytedance\.com|zijieapi\.com)$/ }],
+  ['xiaohongshu', { name: '小红书', hosts: ['creator.xiaohongshu.com'], frames: /(^|\.)xiaohongshu\.com$/ }],
 ]);
 const stripHeight = 46;
 const progressHeight = 42;
@@ -40,6 +44,8 @@ export function creatorRequest(address, type, own = [], platform = 'bilibili') {
   if (type === 'mainFrame') return creatorPage(address, platform);
   if (request({ url: address, type, own }) !== 'allow') return false;
   const url = new URL(address);
+  // An embedded session cannot be used to authenticate with Google.
+  if (platform === 'youtube' && /(^|\.)accounts\.google\.com\.?$/.test(url.hostname)) return false;
   if (type === 'subFrame' && ['about:blank', 'about:srcdoc'].includes(address)) return true;
   if (type !== 'subFrame' && ['data:', 'blob:'].includes(url.protocol)) return true;
   if (url.protocol !== 'https:' && !(type !== 'subFrame' && url.protocol === 'wss:')) return false;
@@ -185,7 +191,7 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     const win = new BaseWindow({
       width, height, x: area.x + area.width - width, y: area.y + Math.round((area.height - height) / 2),
       minWidth: Math.min(680, width), minHeight: Math.min(420, height), show: false, autoHideMenuBar: true,
-      title: 'OpenFilm · ' + ({ douyin: 'Douyin', bilibili: 'Bilibili', xiaohongshu: '小红书' })[platform],
+      title: 'OpenFilm · ' + sites.get(platform).name,
       backgroundColor: '#ffffff',
     });
     win.setMenuBarVisibility?.(false);

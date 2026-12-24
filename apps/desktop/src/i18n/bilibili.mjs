@@ -1,3 +1,5 @@
+import { networks } from '../social-sites.mjs';
+
 const messages = {
   siteCheck: ['Form filled. The site’s video check is incomplete. Review it before publishing.', '已填稿。平台未完成作品检测，请在原站核对后再决定是否发布。', '入力済みです。作品チェックは未完了です。公開前にサイトで再確認してください。', '입력이 완료됐지만 작품 검사가 끝나지 않았습니다. 게시 전에 사이트에서 다시 확인하세요.', 'Formulario rellenado. La revisión del vídeo no ha finalizado. Compruébala antes de publicar.'],
   verify: ['Check submissions and drafts before retrying. No file has been re-sent.', '请核对已投稿件和草稿箱。没有重新发送文件。', '投稿と下書きを確認してください。ファイルは再送していません。', '게시물과 초안을 확인하세요. 파일은 다시 보내지 않았습니다.', 'Revisa envíos y borradores. No se ha reenviado el archivo.'],
@@ -74,6 +76,22 @@ const xiaohongshu = {
   noMatch: ['No verified data. Bring the matching note and its counts into view.', '未能核对，请将对应笔记和数据滚动到可见区域再试。', '確認できません。該当するノートと数値を表示してください。', '확인하지 못했습니다. 해당 노트와 수치를 화면에 표시하세요.', 'Sin datos verificados. Muestra la nota y sus recuentos.'],
 };
 
+// Some sites need a person to open a composer or advance a crop step.
+const assisted = {
+  ...messages, ...video,
+  verifyFirst: ['Complete verification on the site before uploading.', '请先在原站完成验证，再上传。', 'サイトで認証を済ませてからアップロードしてください。', '사이트에서 인증한 다음 업로드하세요.', 'Completa la verificación en el sitio antes de subir el vídeo.'],
+  verifyAccount: ['Verify your account on the site, then continue without resending the video.', '请在原站完成验证后继续，不会重新上传视频。', 'サイトで認証後に再開してください。動画は再送しません。', '사이트에서 인증 후 계속하세요. 영상을 다시 보내지 않습니다.', 'Verifica la cuenta en el sitio y continúa sin reenviar el vídeo.'],
+  signIn: ['Sign in on the site if supported. No files will be sent during login.', '请在原站登录。若平台不支持内置登录，请使用系统浏览器。登录期间不会发送文件。', 'サイトでログインしてください。非対応の場合は外部ブラウザをご利用ください。ファイルは送信されません。', '사이트에서 로그인하세요. 지원되지 않으면 시스템 브라우저를 사용하세요. 파일은 전송되지 않습니다.', 'Inicia sesión en el sitio. Si no es posible, usa el navegador del sistema. No se enviarán archivos.'],
+  goReport: douyin.goReport,
+  prepare: ['Open an empty video composer and check the account. This sends your files. You publish manually.', '请先打开空白视频编辑页，核对账号。点击后会上传文件，最后由你发布。', '新規の動画投稿画面を開き、アカウントを確認してください。ファイル送信後の投稿はご自身で行います。', '빈 동영상 게시 화면에서 계정을 확인하세요. 파일 전송 후 직접 게시하세요.', 'Abre el editor de vídeo vacío y comprueba la cuenta. Se enviarán los archivos. Tú publicas.'],
+  filling: ['Video sent to the form. If needed, finish cropping and continue to the caption. Do not publish yet.', '视频已交给原站。如需裁剪，请自行调整并进入文案页，暂勿发布。', '動画を選択しました。必要ならトリミングして説明文の画面に進んでください。まだ公開しないでください。', '동영상을 선택했습니다. 필요하면 자른 후 설명 화면으로 이동하세요. 아직 게시하지 마세요.', 'Vídeo seleccionado. Si hace falta, recórtalo y ve al texto. Aún no publiques.'],
+  prepared: ['Check the video, text, topics, cover and visibility. Publish manually.', '已填稿。请核对视频、文案、话题、封面和可见范围，最后亲自发布。', '動画、本文、タグ、カバー、公開範囲を確認し、ご自身で公開してください。', '영상, 내용, 태그, 표지와 공개 범위를 확인하고 직접 게시하세요.', 'Revisa el vídeo, el texto, las etiquetas, la portada y la visibilidad. Publica tú.'],
+  unavailable: ['Open an empty new video post. If the site does not support this step, continue manually.', '请先在原站打开空白视频发布页。若平台不支持，请手动完成。', '新しい動画投稿画面を開いてください。非対応の場合は手動で続けてください。', '새 동영상 게시 화면을 여세요. 지원되지 않으면 직접 진행하세요.', 'Abre una publicación de vídeo nueva. Si no se admite este paso, continúa a mano.'],
+  report: douyin.report,
+  reportUnavailable: douyin.reportUnavailable,
+  list: ['Check the account. Only the visible post titles and IDs are read.', '请核对账号。仅读取当前页可见的作品标题和作品 ID。', 'アカウントをご確認ください。表示された投稿のタイトルと ID のみを読み取ります。', '계정을 확인하세요. 표시된 게시물의 제목과 ID만 읽습니다.', 'Comprueba la cuenta. Solo se leen los títulos e identificadores visibles.'],
+};
+
 const toolbars = new Map([
   ['douyin', { ...messages, ...video, ...douyin }],
   ['xiaohongshu', { ...messages, ...video, ...xiaohongshu }],
@@ -81,6 +99,11 @@ const toolbars = new Map([
 
 export function wordsFor(language, platform = 'bilibili') {
   const index = ['en', 'zh-CN', 'ja', 'ko', 'es'].indexOf(language);
-  const labels = toolbars.get(platform) ?? messages;
-  return Object.fromEntries(Object.entries(labels).map(([key, values]) => [key, values[index] ?? values[0]]));
+  const network = networks.get(platform);
+  const labels = network ? assisted : toolbars.get(platform) ?? messages;
+  const words = Object.fromEntries(Object.entries(labels).map(([key, values]) => [key, values[index] ?? values[0]]));
+  if (network) {
+    for (const key of ['signIn', 'prepare', 'list', 'report']) words[key] = network.name + ' · ' + words[key];
+  }
+  return words;
 }

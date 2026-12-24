@@ -2,11 +2,15 @@ import * as React from 'react';
 import { ArrowUpRight, Check, Copy as CopyIcon, Download, GripVertical, FolderOpen, Pencil } from 'lucide-react';
 import { formatBytes } from '@/lib/project-sources';
 import { useCreatorUpload } from './CreatorBrowser';
+import { Channel, trial } from './Channel';
+import { Sequence, type RecordsStore } from './Sequence';
+import { flowWords } from '@/i18n/social-flow';
+import ui from './Flow.module.css';
 import { downloadKit } from './kit';
 import { useLanguage } from '@/i18n';
 import { creatorLabels, socialWords } from '@/i18n/social';
 import { studioHost } from '@/lib/host';
-import { changeStatus, copyFor, reviewable, postLink, sameFile, sites, supportsCreator, validLink, type Draft, type Platform, type Target } from './model';
+import { captionFor, changeStatus, copyFor, reviewable, postLink, sameFile, sites, supportsCreator, validLink, type Draft, type Platform, type Target } from './model';
 import styles from './Social.module.css';
 
 export function SourceBar({ draft, ready }: { draft: Draft; ready: boolean }) {
@@ -28,12 +32,12 @@ export function SourceBar({ draft, ready }: { draft: Draft; ready: boolean }) {
   </div>;
 }
 
-function CopyLine({ value }: { value: string }) {
+function CopyLine({ value, full }: { value: string; full?: string }) {
   const s = socialWords(useLanguage());
   const [copied, setCopied] = React.useState(false);
   const words = React.useRef<HTMLSpanElement>(null);
   return <div className={styles.copy}>
-    <span ref={words}>{value}</span>
+    <span ref={words} className={full ? ui.sr : undefined}>{value}</span>
     <button type="button" onClick={async () => {
       try {
         await navigator.clipboard.writeText(value);
@@ -42,11 +46,12 @@ function CopyLine({ value }: { value: string }) {
       } catch {
         if (words.current) window.getSelection()?.selectAllChildren(words.current);
       }
-    }}>{copied ? <Check size={14} /> : <CopyIcon size={14} />}{s(copied ? 'copied' : 'copy')}</button>
+    }}>{copied ? <Check size={14} /> : <CopyIcon size={14} />}{copied ? s('copied') : full ?? s('copy')}</button>
   </div>;
 }
 
 interface ReviewProps {
+  store: RecordsStore;
   draft: Draft;
   ready: boolean;
   focus?: string;
@@ -58,9 +63,12 @@ interface ReviewProps {
   onInvalid: () => void;
 }
 
-function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onEdit, onAnalytics, onInvalid }: ReviewProps & { target: Target }) {
+type RowProps = ReviewProps & { target: Target; activeId: string; onActive: (id: string) => void };
+
+function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onEdit, onAnalytics, onInvalid, activeId, onActive }: RowProps) {
   const lang = useLanguage();
   const s = socialWords(lang);
+  const f = flowWords(lang);
   const row = React.useRef<HTMLElement>(null);
   const { id, platform, label } = target.account;
   const [link, setLink] = React.useState(target.link);
@@ -74,8 +82,13 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
   const [failed, setFailed] = React.useState(false);
   const [launching, setBusy] = React.useState(false);
   const upload = useCreatorUpload(draft, target.account, onRefresh);
-  const internal = labels && Boolean(studioHost?.social?.bilibili);
+  const internal = platform !== 'youtube' && labels && Boolean(studioHost?.social?.bilibili);
   const busy = launching || upload.waiting;
+  React.useLayoutEffect(() => {
+    if (!busy) return;
+    onActive(id);
+    return () => onActive('');
+  }, [busy, id, onActive]);
   const started = React.useRef(false);
   const mounted = React.useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -110,9 +123,9 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
     }
   };
 
-  return <section ref={row} className={styles.card} data-social-row={id} data-status={target.status}>
+  return <fieldset className={ui.frame} disabled={!!activeId && activeId !== id}><section ref={row} className={styles.card} data-social-row={id} data-status={target.status}>
     <header>
-      <h2>{s(platform)} <small>{label || s('verify')}</small></h2>
+      <h2 className={ui.platformTitle}><Channel platform={platform} />{s(platform)} <small>{[label || s('verify'), internal && trial(platform) && f('experimental')].filter(Boolean).join(' · ')}</small></h2>
       <span className={styles.badge} data-pending={checking}>{s(target.status)}{target.recordedAt ? ' · ' + new Date(target.recordedAt).toLocaleString(lang) : ''}</span>
     </header>
     <div className={styles.prepared}>
@@ -124,12 +137,15 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
       <div className={styles.stack}>
         {!edit && <small>{s('original')}</small>}
         {[copy.title, copy.body, copy.tags].map((v, i) => v ? <CopyLine key={i} value={v} /> : null)}
+        <CopyLine value={captionFor(platform, copy)} full={f('allCopy')} />
         {copy.time && <p>{s('planned')} · {copy.time.replace('T', ' ')}</p>}
       </div>
     </div>
     {failed && <p className={styles.warning} role="alert">{s('failedOpen')}</p>}
     {edit && !reviewable(copy) && <p className={styles.warning}>{s('missing')}</p>}
-    {internal && edit && <p>{s(labels.hint)}</p>}
+    {platform === 'youtube' && edit && <p>{f('youtube')}</p>}
+    {internal && edit && <p>{s(labels.hint)}
+      {copy.cover && (platform === 'x' || platform === 'threads') && ' ' + f('manualCover')}</p>}
     {internal && (checking || edit) && upload.notice}
     {checking && (!target.assisted || !upload.notice) && <p className={styles.warning}>{s('checkFirst')}</p>}
     {!edit && <div className={styles.row}>
@@ -146,13 +162,14 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
             { ...t, status: 'checking', beforeCheck: t.overrides, overrides: copy } : t) });
         }}>{s('later')}</button>
         <button type="button" className={styles.button} onClick={() => onEdit(id)}><Pencil size={14} />{s('prepare')}</button>
-        <button type="button" className={internal ? styles.button : styles.primary} data-social-launch="" disabled={busy || !ready || !reviewable(copy)} onClick={launch}>{s(internal ? 'manualSite' : 'next')}<ArrowUpRight size={14} /></button>
+        <button type="button" className={internal ? styles.button : styles.primary} data-social-launch="" data-social-external={platform} disabled={busy || !ready || !reviewable(copy)} onClick={launch}>{internal ? s('manualSite') : f('manual')}<ArrowUpRight size={14} /></button>
         {internal && <button type="button" className={styles.primary}
+          data-social-assist={platform}
           data-social-bili={platform === 'bilibili' ? '' : undefined} data-social-douyin={platform === 'douyin' ? '' : undefined}
           data-social-xiaohongshu={platform === 'xiaohongshu' ? '' : undefined}
           disabled={busy || !ready || !reviewable(copy)} onClick={upload.prepare}>{s(labels.assist)}</button>}
       </> : <>
-        <button type="button" className={styles.button} onClick={() => onOpen(platform)}>{s('open')}<ArrowUpRight size={14} /></button>
+        <button type="button" data-social-open={platform} className={styles.button} onClick={() => onOpen(platform)}>{s('open')}<ArrowUpRight size={14} /></button>
         {internal && checking && target.assisted && upload.resume}
         {checking && <>
           <button type="button" disabled={busy} className={styles.button} data-social-reset-task="" onClick={() => { upload.reset(); void record('draft'); }}>{s('restart')}</button>
@@ -163,18 +180,51 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
           <button type="button" className={styles.primary} data-social-view-results="" onClick={onAnalytics}>{s('analytics')}</button>}
       </>}
     </div>
-  </section>;
+  </section></fieldset>;
 }
 
 export function Review(props: ReviewProps) {
-  const s = socialWords(useLanguage());
+  const lang = useLanguage();
+  const s = socialWords(lang);
+  const f = flowWords(lang);
+  const [running, setRunning] = React.useState(false);
   const targets = props.draft.targets.filter(t => t.selected);
+  const [show, setShow] = React.useState(props.focus || '');
+  const [activeId, setActiveId] = React.useState('');
+  const compact = targets.length > 3;
+  const first = targets.find(t => t.status === 'draft') ?? targets.find(t => t.status === 'checking') ?? targets[0];
+  const active = activeId || (show && targets.some(t => t.account.id === show) ? show : first?.account.id);
+  const index = targets.findIndex(t => t.account.id === active);
+  const next = [...targets.slice(index + 1), ...targets.slice(0, index)].find(t => t.status === 'draft');
+  const submitted = targets.filter(t => ['submitted', 'live'].includes(t.status));
   return <div className={styles.stack} data-social-checklist="">
     <div className={styles.row}>
-      <p style={{ flex: '1 1 240px' }}>{s(targets.some(t => supportsCreator(t.account.platform)) ? 'mixedHint' : 'checkHint')}</p>
-      <button type="button" className={styles.button} data-social-kit="" onClick={() => downloadKit(props.draft)}><Download size={14} />{s('kit')}</button>
+      <p style={{ flex: '1 1 240px' }}>{targets.some(t => trial(t.account.platform)) ? f('fallback') : s('mixedHint')}</p>
+      <button type="button" className={styles.button} data-social-kit="" onClick={() => downloadKit(props.draft, lang)}><Download size={14} />{s('kit')}</button>
     </div>
-
-    {targets.map(t => <ReviewRow key={t.account.id} {...props} target={t} />)}
+    <Sequence store={props.store} mode="prepare" draft={props.draft} disabled={!props.ready || !!activeId} onLock={setRunning} />
+    <fieldset disabled={running} className={ui.frame}>
+      {compact && <div className={ui.switcher} role="group" aria-label={f('sites')}>
+        {targets.map(t => {
+          const a = t.account;
+          return <button type="button" key={a.id} aria-pressed={active === a.id} disabled={!!activeId} data-social-review-target={a.id}
+            onClick={() => setShow(a.id)}>
+            <Channel platform={a.platform} size={15} />
+            <span>{[s(a.platform), a.label].filter(Boolean).join(' · ')}</span>
+            <small>{t.status !== 'draft' ? s(t.status) : a.platform === 'youtube' ? f('siteStep') :
+              reviewable(copyFor(props.draft, t)) ? f('queued') : s('draft')}</small>
+          </button>;
+        })}
+      </div>}
+      {targets.map(t => <div key={t.account.id} hidden={compact && active !== t.account.id}>
+        <ReviewRow {...props} target={t} activeId={activeId} onActive={setActiveId} />
+      </div>)}
+      {compact && <div className={styles.row}>
+        {submitted.length > 0 && <button className={styles.button} onClick={props.onAnalytics}>{s('analytics')} · {submitted.length}</button>}
+        {next && <button className={styles.button} disabled={!!activeId} onClick={() => setShow(next.account.id)}>
+          {f('openNext')} · {[s(next.account.platform), next.account.label].filter(Boolean).join(' · ')}<ArrowUpRight size={14} />
+        </button>}
+      </div>}
+    </fieldset>
   </div>;
 }

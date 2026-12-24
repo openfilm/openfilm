@@ -12,6 +12,7 @@ import * as douyin from './douyin-page.mjs';
 import * as xiaohongshu from './xiaohongshu-page.mjs';
 import { wordsFor } from './i18n/bilibili.mjs';
 import { socialStore } from './social-store.mjs';
+import { profiles } from './social-profiles.mjs';
 
 const postId = '7123456789123456789';
 const douyinAccount = { platform: 'douyin', accountId: 'douyin' };
@@ -133,7 +134,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
 
 test('only supported sites and their own account IDs can open the fixed creator pages', async t => {
   const f = await fixture(t);
-  for (const platform of ['tiktok', '__proto__', 'constructor', '', null, 1, ['douyin']]) {
+  for (const platform of ['unknown-platform', '__proto__', 'constructor', '', null, 1, ['douyin']]) {
     assert.equal((await f.run('login', { platform })).status, 'unavailable');
   }
   assert.equal((await f.run('login', { platform: 'douyin' })).status, 'unavailable');
@@ -959,3 +960,59 @@ for (const behavior of ['continue', 'close', 'navigate']) {
     assert.equal(f.page.listenerCount('did-navigate'), 0);
   });
 }
+
+test('additional creator sites use their own management route and separate approvals for listing and reading', async t => {
+  const ids = {
+    weixin: 'AA67Zz909', kuaishou: '3xb23asxy91', youtube: 'tV_5yW2931a', tiktok: '7123456789123456789',
+    instagram: 'C1_2-xx25Cx', facebook: '1073246271993211', threads: 'T100abc_de', x: '1234567890123456789',
+    linkedin: '7234567890123456789', pinterest: '981882732056',
+  };
+  for (const [platform, site] of Object.entries(profiles)) {
+    const f = await fixture(t, false, platform);
+    const postId = ids[platform];
+    if (platform === 'youtube') assert.equal((await f.run('login')).status, 'unavailable');
+    assert.equal((await f.run('lookup', { postId: [postId] })).status, 'unavailable');
+    assert.equal((await f.run('lookup', { cardKey: randomUUID() })).status, 'unavailable');
+    assert.equal((await f.run('publish')).status, 'unavailable');
+    assert.equal(f.state.windows.length, 0);
+    const ready = once(f.state, 'action');
+    const listing = f.run('list', { url: 'https://example.com/', postId });
+    const [approve] = await ready;
+    assert.equal(f.state.url, site.managementUrl);
+    assert.equal(f.state.windows[0].platform, platform);
+    assert.deepEqual(f.state.listCalls, []);
+    const retry = once(f.state, 'action');
+    f.state.posts = [];
+    await approve();
+    const [again] = await retry;
+    f.state.posts = [{ postId, title: 'One', values: { views: 123 } }];
+    await again();
+    assert.deepEqual(await listing, { status: 'listed', posts: [{ postId, title: 'One' }] });
+    assert.deepEqual(f.state.calls, []);
+    const result = await approveTask(f, 'lookup', { postId });
+    assert.equal(result.postId, postId);
+    assert.deepEqual(result.values, { views: 0, saves: 1 });
+    assert.deepEqual(await f.record(), f.draft);
+    assert.equal((await f.run('clear')).status, 'cleared');
+  }
+});
+
+test('an assisted TikTok upload stays on its own site and cannot be replayed through the toolbar', async t => {
+  const f = await fixture(t, false, 'tiktok');
+  const { pending, click } = await f.start();
+  assert.equal(f.state.url, profiles.tiktok.uploadUrl);
+  assert.match(f.state.text, /TikTok/);
+  f.state.visit(profiles.instagram.uploadUrl);
+  await click();
+  assert.deepEqual(f.state.calls, []);
+  f.close();
+  assert.equal((await pending).status, 'cancelled');
+  const retry = await f.start();
+  await retry.click();
+  await retry.click();
+  assert.equal((await retry.pending).status, 'partial');
+  assert.equal(f.state.calls.length, 1);
+  assert.equal(f.state.calls[0].videoPath, f.draft.source.path);
+  assert.equal((await f.record()).targets[0].status, 'checking');
+  assert.equal((await f.run('prepare', { revision: 3 })).status, 'changed');
+});

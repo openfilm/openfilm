@@ -648,11 +648,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     if (studioHost?.social && (!sub || sub.startsWith('social:'))) {
       return (
         <React.Suspense fallback={<div className="grid flex-1 place-items-center" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>}>
-          <StudioHome profile={me.profile} projectId={projectId} sub={sub ?? ''}>
-            <CreatorStudio section="overview" profile={me.profile} actions={<StudioProfileLink />}>
-              <StudioOverview profile={me.profile} look={lookOfWork} />
-            </CreatorStudio>
-          </StudioHome>
+          <StudioHome profile={me.profile} projectId={projectId} sub={sub ?? ''} />
         </React.Suspense>
       );
     }

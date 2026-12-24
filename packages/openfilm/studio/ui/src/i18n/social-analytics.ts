@@ -18,6 +18,22 @@ export const reportHeaders = {
   title: ['笔记标题', 'notetitle', 'title', 'videotitle', '标题', '视频标题', '作品标题', '稿件标题'],
 };
 
+export const studioDay = new Set(['date', 'day', '日期', '日', '统计日期', '数据日期']);
+export const studioTotal = /^(?:grand total|totals?|总计|合计|总和|汇总|總計|合計)$/i;
+
+// "Content" names a video ID in a Studio video breakdown. Never infer that meaning on another site.
+export const youtubeHeaders = {
+  postId: ['content', '内容', '內容'],
+  account: ['channel', 'channelid', 'channelname', 'channeltitle', '频道', '频道id', '频道名称', '频道标题', '頻道', '頻道id', '頻道名稱'],
+  title: ['影片標題'],
+  asOf: ['day', '日'],
+  views: ['观看次数', '觀看次數'],
+  likes: ['点赞次数', '喜欢次数', '顶的次数', '頂的次數', '喜歡次數'],
+  comments: ['commentsadded', '添加的评论数', '新增评论数', '留言數'],
+  shares: ['分享次数', '分享次數'],
+  watch: ['averageviewduration', '平均观看时长', '平均觀看時間'],
+};
+
 const en = {
   lookup: 'Read a published video', savedPosts: 'Saved posts',
   platform: 'Platform', chooseDouyin: 'Choose from Douyin', bindDouyin: 'Link video ID',
@@ -61,6 +77,9 @@ const en = {
   completion: 'Completion (%)', watch: 'Avg. watch (s)', coins: 'Coins', danmaku: 'Danmaku', points: 'pp',
   fields: 'Leave unavailable metrics blank. Use 0 only for an actual zero.',
   format: 'One post per file. UTF-8 CSV, up to 2 MB and 1,000 rows. Use YYYY-MM-DD and optionally HH:mm for cumulative readings.',
+  youtubeFormat: 'In YouTube Studio, export one video by date. Choose Single day and verify the channel and video. Dates follow Pacific time. Totals and publication dates are skipped.',
+  youtubeDaily: 'Choose Single day for a YouTube report broken down by date.',
+  youtubeAccount: 'The channel does not match the selected account ID or label. Check the export and account.',
   file: 'Choose CSV', invalidFile: 'Cannot read this CSV. Check the encoding, limits and number of columns on each row.',
   invalidMapping: 'Map the date and at least one metric. Use each field only once.',
   mixedReport: 'Multiple accounts or titles found. Choose a file for one post only.',
@@ -118,6 +137,9 @@ export const analyticsWords: Record<Language, typeof en> = {
     completion: '完播率 (%)', watch: '平均观看时长 (秒)', coins: '投币', danmaku: '弹幕', points: '个百分点',
     fields: '没有的指标留空，只有确认是零时才填 0。',
     format: '每份文件仅含一个作品。UTF-8 CSV，最多 2 MB、1,000 行。日期用 YYYY-MM-DD，累计读数可加 HH:mm。',
+    youtubeFormat: '请从 YouTube Studio 按日期导出单个视频的 CSV，选择「单日」并核对频道和视频。保留报告的太平洋时间日期，跳过汇总行和视频发布日期。',
+    youtubeDaily: '按日期导出的 YouTube 报表请选择「单日」。',
+    youtubeAccount: '频道与所选账号 ID 或备注不符，请核对导出文件和账号。',
     file: '选择 CSV', invalidFile: '无法读取这份 CSV。请检查编码、大小、行数和每行列数。',
     invalidMapping: '请匹配日期和至少一个指标，每个字段只能选一次。',
     mixedReport: '识别到多个账号或标题。请选择只含一个作品的文件。',
@@ -172,6 +194,9 @@ export const analyticsWords: Record<Language, typeof en> = {
     completion: '完視聴率 (%)', watch: '平均視聴時間 (秒)', coins: 'コイン', danmaku: '弾幕', points: 'ポイント',
     fields: '不明な項目は空欄にし、実際の値がゼロの場合のみ 0 を入力してください。',
     format: '1 作品分の UTF-8 CSV、最大 2 MB、1,000 行。日付は YYYY-MM-DD、累計は時刻 HH:mm も指定できます。',
+    youtubeFormat: 'YouTube Studio で動画 1 本を日付別に CSV 出力し、「日別」を選んでチャンネルと動画を確認してください。太平洋時間の日付を保持し、合計行と公開日は除外します。',
+    youtubeDaily: 'YouTube の日付別レポートでは「日別」を選択してください。',
+    youtubeAccount: 'チャンネルが選択したアカウントの ID またはラベルと一致しません。ファイルとアカウントを確認してください。',
     file: 'CSV を選択', invalidFile: 'CSV を読み込めません。文字コード、サイズ、行数、各行の列数を確認してください。',
     invalidMapping: '日付と 1 つ以上の指標を指定してください。各項目は 1 回だけ選択できます。',
     mixedReport: '複数のアカウントまたはタイトルがあります。1 作品分のファイルを選んでください。',
@@ -226,6 +251,9 @@ export const analyticsWords: Record<Language, typeof en> = {
     completion: '완주율 (%)', watch: '평균 시청 시간 (초)', coins: '코인', danmaku: '탄막', points: '%p',
     fields: '알 수 없는 항목은 비워 두고, 실제로 0인 경우에만 0을 입력하세요.',
     format: '게시물 한 개의 UTF-8 CSV 파일만 지원합니다. 최대 2 MB, 1,000행입니다. 날짜는 YYYY-MM-DD이고 누적 수치에는 HH:mm도 쓸 수 있습니다.',
+    youtubeFormat: 'YouTube Studio에서 동영상 하나를 날짜별 CSV로 내보내세요. ‘일별’을 선택하고 채널과 동영상을 확인하세요. 태평양 시간의 날짜를 유지하며 합계 행과 게시일은 건너뜁니다.',
+    youtubeDaily: '날짜별 YouTube 보고서는 ‘일별’을 선택하세요.',
+    youtubeAccount: '채널이 선택한 계정 ID 또는 이름과 일치하지 않습니다. 파일과 계정을 확인하세요.',
     file: 'CSV 선택', invalidFile: 'CSV를 읽을 수 없습니다. 인코딩, 크기, 행 수 및 각 행의 열 수를 확인하세요.',
     invalidMapping: '날짜와 지표를 하나 이상 지정하세요. 각 항목은 한 번만 선택할 수 있습니다.',
     mixedReport: '여러 계정 또는 제목이 있습니다. 게시물 한 개에 해당하는 파일을 선택하세요.',
@@ -280,6 +308,9 @@ export const analyticsWords: Record<Language, typeof en> = {
     completion: 'Finalización (%)', watch: 'Tiempo medio (s)', coins: 'Monedas', danmaku: 'Danmaku', points: 'pp',
     fields: 'Deja en blanco las métricas no disponibles. Usa 0 solo si el valor real es cero.',
     format: 'Una publicación por CSV en UTF-8. Máximo 2 MB y 1.000 filas. Usa AAAA-MM-DD y, para datos acumulados, opcionalmente HH:mm.',
+    youtubeFormat: 'Exporta un solo vídeo por fecha desde YouTube Studio. Elige «Diario» y verifica el canal y el vídeo. Se conservan las fechas del Pacífico y se omiten los totales y las fechas de publicación.',
+    youtubeDaily: 'Elige «Diario» para los informes de YouTube desglosados por fecha.',
+    youtubeAccount: 'El canal no coincide con el ID o alias de la cuenta seleccionada. Revisa el archivo y la cuenta.',
     file: 'Elegir CSV', invalidFile: 'No se pudo leer el CSV. Comprueba la codificación, los límites y el número de columnas de cada fila.',
     invalidMapping: 'Asigna la fecha y al menos una métrica. Usa cada campo una sola vez.',
     mixedReport: 'Hay varias cuentas o títulos. Elige un archivo con una sola publicación.',

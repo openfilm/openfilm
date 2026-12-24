@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ffmpegOnPath } from './ffmpeg-runtime.mjs';
 import { registerSocialMediaIpc } from './social-media.mjs';
+import { creatorPages } from 'openfilm/kernel/social-profiles';
 
 async function fixture(t) {
   const dataDir = await mkdtemp(join(tmpdir(), 'of-social-'));
@@ -124,7 +125,7 @@ test('social: a cover drag accepts a bounded, decoded JPEG only and removes its 
   assert.equal(await readFile(source.path, 'utf8'), 'movie');
 });
 
-test('social: external browser fallback allows only HTTPS creator origins and propagates failed launches', async t => {
+test('social: external browser fallback allows only fixed creator pages and propagates failed launches', async t => {
   const { desktop, opened, options } = await fixture(t);
   const call = desktop();
   const good = 'https://creator.xiaohongshu.com/publish/publish';
@@ -135,6 +136,24 @@ test('social: external browser fallback allows only HTTPS creator origins and pr
   assert.deepEqual(opened, [good]);
   options.shell.openExternal = async () => { throw new Error('unavailable'); };
   await assert.rejects(call('open', good), /unavailable/);
+});
+
+test('social: all creator entry points are usable, without granting access to the rest of a shared host', async t => {
+  const { desktop, opened } = await fixture(t);
+  const call = desktop();
+  assert.equal(Object.keys(creatorPages).length, 13);
+  for (const { homeUrl, uploadPath, managementUrl } of Object.values(creatorPages)) {
+    for (const url of [homeUrl, homeUrl + uploadPath, managementUrl]) {
+      assert.equal(new URL(url).protocol, 'https:');
+      await call('open', url);
+      assert.equal(opened.at(-1), url);
+      await assert.rejects(call('open', url, false));
+      await assert.rejects(call('open', url + '#redirect'));
+      await assert.rejects(call('open', url + '?next=https://example.org'));
+    }
+    await assert.rejects(call('open', homeUrl + 'redirect'));
+  }
+  assert.equal(opened.length, 39);
 });
 
 test('social: inspect and frame decode a real selected clip, with no access before or after replacement',

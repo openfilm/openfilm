@@ -1,5 +1,6 @@
 import { noteId, postLink, supportsCreator, validPostId, type Account, type CreatorPlatform, type Draft, type Platform, type Target } from './model.ts';
 import type { CreatorPost, CreatorResult, CreatorCard } from '../../../lib/host.ts';
+import { postIdOf } from 'openfilm/kernel/social-profiles';
 
 const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
 export type Metric = typeof common[number] | 'coins' | 'danmaku';
@@ -7,7 +8,7 @@ export type Values = Partial<Record<Metric, number>>;
 export type Scope = { period: 'lifetime' | 'daily'; traffic: 'unknown' | 'organic' | 'all' };
 
 /** A reading belongs to one local export task or to a standalone platform report. A date without time keeps the report's precision.
- * All supported report days and times are in China standard time (UTC+8). Never infer missing values. */
+ * Timestamped observations use UTC+8. Day-only values keep the date printed in the source report. */
 export type Observation = Scope & {
   asOf: string;
   values: Values;
@@ -61,6 +62,14 @@ export function linkedReport(reports: PlatformReport[], target: Target) {
   return savedPostsFor(reports, target.account).find(item => item.id === postId)?.report;
 }
 
+export function ambiguousReport(reports: PlatformReport[], target: Target) {
+  if (target.observations.length) return false;
+  const { id, platform } = target.account;
+  const post = linkedPostId(platform, target.link);
+  return !!post && reports.filter(r => r.account.id === id && r.account.platform === platform &&
+    postIdFor(platform, r) === post && r.observations.length).length > 1;
+}
+
 export function matchingExports(drafts: Draft[], platform: CreatorPlatform, accountId: string, id: string) {
   return drafts.filter(draft => draft.targets.some(t => t.selected && t.account.id === accountId &&
     t.account.platform === platform && (t.status === 'submitted' || t.status === 'live') && linkedPostId(platform, t.link) === id));
@@ -82,7 +91,7 @@ export function linkedPostId(platform: Platform, link: string) {
   if (platform === 'bilibili') return biliPostId(link);
   if (platform === 'xiaohongshu') return noteId(link);
   if (platform === 'douyin') return /^https:\/\/(?:www\.)?douyin\.com\/video\/([0-9]{15,20})\/?(?:[?#].*)?$/.exec(link)?.[1];
-  return undefined;
+  return postIdOf(platform, link);
 }
 
 /** The picker receives a temporary page of titles only. Never use a title as the post ID. */

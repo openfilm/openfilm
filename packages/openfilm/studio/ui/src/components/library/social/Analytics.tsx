@@ -3,6 +3,9 @@ import { ArrowUpRight, ChartColumn, ChevronLeft, ChevronRight, FileSpreadsheet, 
 import { useLanguage } from '@/i18n';
 import { analyticsWords } from '@/i18n/social-analytics';
 import { studioHost, type CreatorRequest, type CreatorResult } from '@/lib/host';
+import { flowWords } from '@/i18n/social-flow';
+import { Channel } from './Channel';
+import ui from './Flow.module.css';
 import { useOwner } from './store';
 import { creatorLabels, socialWords } from '@/i18n/social';
 import { copyFor, creatorRoute, postLink, platformLabel, supportsCreator, type Draft, type Platform, type Target } from './model';
@@ -17,7 +20,9 @@ interface Props {
   onLink: (accountId: string, link: string) => void;
   saving: boolean;
   onObservations: (accountId: string, observations: Observation[]) => void;
+  onPick: (id: string) => void;
   onOpen: (platform: Platform) => void;
+  onEditing: (busy: boolean) => void;
   onTimeline?: () => void;
 }
 
@@ -25,17 +30,25 @@ const displayTime = (at: string) => at.replace('T', ' ');
 
 function reportWords(lang: keyof typeof analyticsWords, platform: Platform) {
   const words = analyticsWords[lang];
+  if (platform === 'youtube') return { ...words, format: words.youtubeFormat };
   return platform === 'xiaohongshu' ? { ...words, views: words.redNote.views } : words;
 }
 
-export function Analytics({ draft, reports, onReports, saving, onLink, onObservations, onOpen, onTimeline }: Props) {
+export function Analytics({ draft, reports, onReports, saving, onLink, onObservations, onPick, onOpen, onTimeline, onEditing }: Props) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
+  const f = flowWords(lang);
+  const editing = React.useRef(new Set<string>());
+  const markEditing = React.useCallback((id: string, busy: boolean) => {
+    if (busy) editing.current.add(id);
+    else editing.current.delete(id);
+    onEditing(!!editing.current.size);
+  }, [onEditing]);
   const targets = draft.targets.filter(t => t.selected && (t.status === 'submitted' || t.status === 'live' || t.link.trim()));
   return (
     <div className={styles.stack} data-social-analytics="">
       <div className={styles.head}>
-        <p>{w.note}</p>
+        <strong>{f('detail')}</strong>
         {onTimeline && <button type="button" onClick={onTimeline}><Scissors size={14} aria-hidden />{w.timeline}</button>}
       </div>
       {!targets.length && <p className={styles.empty}>{w.none}</p>}
@@ -45,12 +58,12 @@ export function Analytics({ draft, reports, onReports, saving, onLink, onObserva
         const name = [platformLabel(platform, lang), label].filter(Boolean).join(' · ');
         const title = copyFor(draft, target).title || draft.source.name;
         return (
-          <section className={styles.card} key={draft.id + ':' + id} aria-label={name} data-social-readings={id}>
+          <section className={styles.card} key={draft.id + ':' + id} tabIndex={-1} aria-label={name} data-social-readings={id}>
             <header className={styles.head}>
-              <div><h3>{name}</h3><p>{title}</p></div>
-              <button type="button" onClick={() => onOpen(platform)}>{w.open}<ArrowUpRight size={14} aria-hidden /></button>
+              <div><h3 className={ui.platformTitle}><Channel platform={platform} />{name}</h3><p>{title}</p></div>
+              <button type="button" onClick={() => onOpen(platform)}>{f('stats')}<ArrowUpRight size={14} aria-hidden /></button>
             </header>
-            <Readings key={target.link} target={target} draft={draft} saving={saving} onLink={onLink} reports={reports}
+            <Readings markEditing={markEditing} onPick={onPick} key={target.link} target={target} draft={draft} saving={saving} onLink={onLink} reports={reports}
               shared={shared} appendShared={rows => onReports(reports.map(r =>
                 r === shared ? { ...r, observations: [...r.observations, ...rows] } : r))}
               onChange={rows => onObservations(id, rows)} />
@@ -73,7 +86,7 @@ export function ReadingSummary({ account, observations }: ReadingHistory) {
   return (
     <div>
       <p className={styles.scope}>
-        {point.sources.includes('studio') ? w.observed : w.asOf} {displayTime(point.latest.asOf)} (UTC+8) · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
+        {point.sources.includes('studio') ? w.observed : w.asOf} {displayTime(point.latest.asOf)}{point.latest.period !== 'daily' && ' (UTC+8)'} · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
         {point.previous && <span>{w.compare} {displayTime(point.previous)}</span>}
       </p>
       <dl className={styles.numbers}>
@@ -102,12 +115,18 @@ interface RecordProps {
   onChange: (rows: Observation[]) => void;
 }
 
-function Readings({ target, onChange, draft, saving, onLink, reports, shared, appendShared }: RecordProps &
-  Pick<Props, 'draft' | 'saving' | 'onLink' | 'reports'> & { shared?: PlatformReport; appendShared: RecordProps['onChange'] }) {
+function Readings({ target, markEditing, onPick, onChange, draft, saving, onLink, reports, shared, appendShared }: RecordProps &
+  Pick<Props, 'draft' | 'saving' | 'onLink' | 'reports' | 'onPick'> & { markEditing: (id: string, busy: boolean) => void; shared?: PlatformReport; appendShared: RecordProps['onChange'] }) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
+  const f = flowWords(lang);
   const { observations, account } = target;
   const [mode, setMode] = React.useState<'manual' | 'csv' | 'studio' | 'link'>();
+  React.useLayoutEffect(() => {
+    if (!mode) return;
+    markEditing(account.id, true);
+    return () => markEditing(account.id, false);
+  }, [account.id, mode, markEditing]);
   const [input, setInput] = React.useState('');
   const { platform } = account;
   const choices = mode === 'link' && !observations.length ? savedPostsFor(reports, account) : [];
@@ -119,7 +138,7 @@ function Readings({ target, onChange, draft, saving, onLink, reports, shared, ap
   const linked = canRead && linkedPostId(account.platform, target.link);
   const canLink = canRead && !linked && target.status === 'submitted' && !(target.link && observations.length);
   const apply = (rows: Observation[]) => {
-    if (shared && mode === 'studio') appendShared(rows);
+    if (shared) appendShared(rows);
     else onChange([...observations, ...rows]);
     setMode(undefined);
   };
@@ -157,15 +176,19 @@ function Readings({ target, onChange, draft, saving, onLink, reports, shared, ap
         <StudioReader draft={draft} target={shared ? { ...target, observations: shared.observations } : target}
           saving={saving} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : mode ? (
-        <Editor target={target} mode={mode} onChange={apply} onCancel={() => setMode(undefined)} />
+        <Editor target={shared ? { ...target, observations: shared.observations } : target} mode={mode} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : (
         <div className={styles.actions}>
-          {linked && <button type="button" disabled={saving} className={styles.primary} onClick={() => setMode('studio')} data-social-read-studio="">
+          {platform === 'youtube' && linked && <p>{f('reportFile')}</p>}
+          {linked && platform !== 'youtube' && <button type="button" disabled={saving} className={styles.primary} onClick={() => setMode('studio')} data-social-read-studio="">
             <ChartColumn size={14} aria-hidden />{w.readStudio}
           </button>}
-          {canLink && <button type="button" className={styles.primary} data-social-bind-bv={platform === 'bilibili' ? '' : undefined}
+          {canLink && !target.link && !observations.length &&
+            <button type="button" className={styles.primary} disabled={saving} onClick={() => onPick(account.id)}
+              data-social-pick-report={account.id}>{f(platform === 'youtube' ? 'importPost' : 'choose')}</button>}
+          {canLink && <button type="button" data-social-bind-platform={account.platform} data-social-bind-bv={platform === 'bilibili' ? '' : undefined}
             data-social-bind-douyin={platform === 'douyin' ? '' : undefined} data-social-bind-xiaohongshu={platform === 'xiaohongshu' ? '' : undefined}
-            onClick={() => setMode('link')}>{platform === 'xiaohongshu' ? w.redNote.bind : platform === 'douyin' ? w.bindDouyin : w.bind}</button>}
+            onClick={() => setMode('link')}>{platform === 'xiaohongshu' ? w.redNote.bind : platform === 'douyin' ? w.bindDouyin : platform === 'bilibili' ? w.bind : f('link')}</button>}
           <button type="button" className={linked || canLink ? undefined : styles.primary} onClick={() => setMode('manual')} data-social-add-reading="">
             <Plus size={14} aria-hidden />{w.add}
           </button>
@@ -272,7 +295,7 @@ export function ReadingPreview({ platform, id, standalone, changed, reply, check
         <button type="button" onClick={onCancel}>{w.cancel}</button>
       </div>
       {record ? (
-        <div className={styles.stack} data-social-preview-id={id} data-social-bili-preview={platform === 'bilibili' ? '' : undefined}
+        <div className={styles.stack} data-social-preview-platform={platform} data-social-preview-id={id} data-social-bili-preview={platform === 'bilibili' ? '' : undefined}
           data-social-douyin-preview={platform === 'douyin' ? '' : undefined} data-social-xiaohongshu-preview={platform === 'xiaohongshu' ? '' : undefined}>
           <p>{w.preview} · {w.observed} {displayTime(record.asOf)} (UTC+8) · {w.lifetime} · {w.unknown}</p>
           <dl className={styles.numbers}>
@@ -282,7 +305,7 @@ export function ReadingPreview({ platform, id, standalone, changed, reply, check
           <p>{w.verify}</p>
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={saving}
-              data-social-bili-save={platform === 'bilibili' ? '' : undefined} data-social-douyin-save={platform === 'douyin' ? '' : undefined}
+              data-social-save-platform={platform} data-social-bili-save={platform === 'bilibili' ? '' : undefined} data-social-douyin-save={platform === 'douyin' ? '' : undefined}
               data-social-xiaohongshu-save={platform === 'xiaohongshu' ? '' : undefined}
               onClick={() => onChange([{ ...record, recordedAt: Date.now() }])}>{w.save}</button>
           </div>
@@ -312,7 +335,7 @@ export function HistoryList({ target, onChange }: { target: ReadingHistory; onCh
       <summary><History size={14} aria-hidden />{w.history} · {rows.length}</summary>
       {visible.map((row, index) => (
         <div className={styles.entry} key={start + index}>
-          <p>{row.source === 'studio' && w.observed + ' '}{displayTime(row.asOf)} (UTC+8) · {w[row.period]} · {w[row.traffic]}</p>
+          <p>{row.source === 'studio' && w.observed + ' '}{displayTime(row.asOf)}{row.period !== 'daily' && ' (UTC+8)'} · {w[row.period]} · {w[row.traffic]}</p>
           <div className={styles.values}>
             {metrics.map(key => row.values[key] !== undefined &&
               <span key={key}>{w[key]} <b>{row.values[key]!.toLocaleString(lang, { maximumFractionDigits: 8 })}</b></span>)}
@@ -354,14 +377,17 @@ function Pages({ start, total, onPage }: { start: number; total: number; onPage:
   );
 }
 
-interface EditorProps extends RecordProps {
+type EditorRecord = Pick<RecordProps, 'onChange'> & { target: ReadingHistory & Pick<Target, 'link'> };
+
+interface EditorProps extends EditorRecord {
   mode: 'manual' | 'csv';
   onCancel: () => void;
 }
 
-function Editor({ target, mode, onChange, onCancel }: EditorProps) {
+export function Editor({ target, mode, onChange, onCancel }: EditorProps) {
   const w = reportWords(useLanguage(), target.account.platform);
-  const [scope, setScope] = React.useState<Scope>({ period: 'lifetime', traffic: 'unknown' });
+  const videoReport = target.account.platform === 'youtube' && mode === 'csv';
+  const [scope, setScope] = React.useState<Scope>({ period: videoReport ? 'daily' : 'lifetime', traffic: 'unknown' });
   const [asOf, setAsOf] = React.useState(() => reportTime(Date.now()));
   const [fields, setFields] = React.useState<Partial<Record<Metric, string>>>({});
   const [error, setError] = React.useState<ReadingProblem>();
@@ -378,7 +404,7 @@ function Editor({ target, mode, onChange, onCancel }: EditorProps) {
   return (
     <div className={styles.editor} onChange={() => setError(undefined)}>
       <div className={styles.head}>
-        <h4>{mode === 'csv' ? w.upload : w.add} · UTC+8</h4>
+        <h4>{mode === 'csv' ? w.upload : w.add}{!daily && ' · UTC+8'}</h4>
         <button type="button" onClick={onCancel}>{w.cancel}</button>
       </div>
       <div className={styles.fields}>
@@ -414,7 +440,7 @@ function Editor({ target, mode, onChange, onCancel }: EditorProps) {
   );
 }
 
-function ImportReport({ target, scope, onChange }: RecordProps & { scope: Scope }) {
+function ImportReport({ target, scope, onChange }: EditorRecord & { scope: Scope }) {
   const lang = useLanguage();
   const w = reportWords(lang, target.account.platform);
   const { platform } = target.account;
@@ -436,8 +462,8 @@ function ImportReport({ target, scope, onChange }: RecordProps & { scope: Scope 
     setMapping(parsed?.headers.map(header => guessColumn(header, platform)) || []);
     setReport(parsed);
   };
-  const preview = React.useMemo(() => report && previewReport(report, mapping, { platform, link: target.link },
-    scope, target.observations, Date.now()), [report, mapping, platform, target.link, scope, target.observations]);
+  const preview = React.useMemo(() => report && previewReport(report, mapping, { platform, link: target.link, account: target.account },
+    scope, target.observations, Date.now()), [report, mapping, platform, target.link, target.account, scope, target.observations]);
   const ready = preview?.rows.flatMap(row => row.status === 'ready' ? [row.record] : []) ?? [];
   const duplicates = preview?.rows.filter(row => row.status === 'duplicate').length ?? 0;
   const submit = (e: React.FormEvent) => {

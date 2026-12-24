@@ -6,6 +6,10 @@ import { setTimeout as pause } from 'node:timers/promises';
 
 async function scoped(page, mode, signal, site, run) {
   const { origin, canOperate, uploadPage } = site;
+  // Only built-in adapters supply this fixed selector table and ID resolver.
+  // Bind them inside the isolated world, so work URLs never leave the page.
+  const script = fn => site.controls
+    ? '(' + fn + ').bind(null,' + JSON.stringify(site.controls) + ',(' + site.resolveId + '))' : fn.toString();
   let address = page.getURL();
   let navigated = false, videoDispatched = false, composing = false, editingCover = false;
   // Douyin uses pushState to mount its editor immediately after taking the file.
@@ -66,9 +70,10 @@ async function scoped(page, mode, signal, site, run) {
     }
     async function visit({ frame, childFrames = [] }, frames, main = false) {
       const url = new URL(frame.url);
-      if (url.origin !== origin || url.protocol !== 'https:' || url.username || url.password) return;
+      if ((site.topOnly && !main) || url.origin !== origin || url.protocol !== 'https:' || url.username || url.password) return;
       if (frames.length >= 8) throw new Error('Ambiguous frame tree');
       const href = frame.url + (frame.urlFragment ?? '');
+      if (site.topOnly && href !== address) throw new Error('Creator page changed');
       const { executionContextId: contextId } = await command('Page.createIsolatedWorld', {
         frameId: frame.id, worldName: 'OpenFilm.Creator.' + mode,
       });
@@ -93,7 +98,7 @@ async function scoped(page, mode, signal, site, run) {
         if (exceptionDetails) throw new Error('Document changed');
         return byValue ? result.value : result.objectId;
       };
-      const invoke = (fn, ...args) => evaluate('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
+      const invoke = (fn, ...args) => evaluate('(' + script(fn) + ')(...' + JSON.stringify(args) + ')');
       const inputOf = async selector => {
         if (typeof selector !== 'string' || !selector || selector.length > 1000) throw new Error('No file selector');
         const objectId = await evaluate(`(() => {
@@ -121,7 +126,7 @@ async function scoped(page, mode, signal, site, run) {
         if (main && name === 'cover' && videoDispatched) editingCover = true;
         receipt ??= await evaluate('({})', false);
         if (!receipt) throw new Error('No upload document');
-        return evaluate('(' + uploadPage + ')(' + JSON.stringify(name) + ',' + JSON.stringify(input) + ',this)', true, receipt);
+        return evaluate('(' + script(uploadPage) + ')(' + JSON.stringify(name) + ',' + JSON.stringify(input) + ',this)', true, receipt);
       };
       const attach = async (node, file, kind) => {
         if (kind === 'video' && main) videoDispatched = true;

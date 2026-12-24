@@ -87,8 +87,11 @@ test('a local kit contains selected drafts and only their own covers, without pa
   d.common.cover = 'data:image/jpeg;base64,Y292ZXI=';
   d.targets[0].overrides.cover = '';
   d.targets[0].account = { ...d.targets[0].account, label: '../../other' };
-  const files = unzipSync(prepareKit(d));
-  assert.deepEqual(Object.keys(files), ['1-douyin/caption.txt', '1-douyin/account.txt', '2-xiaohongshu/caption.txt', '2-xiaohongshu/cover.jpg']);
+  const files = unzipSync(prepareKit(d, 'zh-CN'));
+  assert.deepEqual(Object.keys(files), ['1-douyin/caption.txt', '1-douyin/links.txt', '1-douyin/account.txt',
+    '2-xiaohongshu/caption.txt', '2-xiaohongshu/links.txt', '2-xiaohongshu/cover.jpg']);
+  assert.equal(strFromU8(files['1-douyin/links.txt']), '抖音\n\n打开原站投稿\nhttps://creator.douyin.com/creator-micro/content/upload' +
+    '\n\n查看作品数据\nhttps://creator.douyin.com/creator-micro/content/manage');
   assert.equal(strFromU8(files['1-douyin/caption.txt']), 'Ride\n\nShort caption');
   assert.equal(strFromU8(files['2-xiaohongshu/cover.jpg']), 'cover');
 });

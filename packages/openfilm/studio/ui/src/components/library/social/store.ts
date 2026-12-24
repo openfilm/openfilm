@@ -1,13 +1,12 @@
 import * as React from 'react';
 import { studioHost } from '@/lib/host';
 import { useCurrentAccount, onAccountChange, currentAccount } from '@/lib/community-profiles';
-import { platforms, type Draft, type Account } from './model.ts';
+import { platforms, withAccounts, withDefaultAccounts, type Draft, type Account } from './model.ts';
 
 import type { PlatformReport } from './metrics.ts';
 
 type Records = { drafts: Draft[]; accounts: Account[]; reports: PlatformReport[]; revision: number };
 type State = { records: Records | null; saving: boolean; error?: 'conflict' | 'failure' };
-const defaults = platforms.map(platform => ({ platform, id: platform, label: '' }));
 export function useOwner() {
   const account = useCurrentAccount();
   return account ? 'user:' + account : 'local';
@@ -50,10 +49,11 @@ function library(owner: string) {
     try {
       const data = await api.load(owner);
       if (stamp !== generation) return;
-      const accounts = data.accounts ? JSON.parse(data.accounts) as Omit<Records, 'drafts'> : { accounts: defaults, reports: [], revision: 0 };
-      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => JSON.parse(row) as Draft);
+      const saved = data.accounts ? JSON.parse(data.accounts) as Omit<Records, 'drafts'> : { accounts: [], reports: [], revision: 0 };
+      const accounts = withDefaultAccounts(saved.accounts);
+      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => withAccounts(JSON.parse(row) as Draft, accounts));
       drafts.sort((a, b) => b.updatedAt - a.updatedAt);
-      const records = { ...accounts, reports: accounts.reports ?? [], drafts };
+      const records = { ...saved, accounts, reports: saved.reports ?? [], drafts };
       remember(records);
       set({ records, error: undefined, saving: false });
     } catch {
@@ -63,7 +63,7 @@ function library(owner: string) {
   function remember(records: Records) {
     const key = 'openfilm.studio.multi.' + owner;
     try {
-      if (records.drafts.length || records.reports.length || records.accounts.length > defaults.length) localStorage.setItem(key, '1');
+      if (records.drafts.length || records.reports.length || records.accounts.length > platforms.length) localStorage.setItem(key, '1');
       else localStorage.removeItem(key);
     } catch { /* An unavailable navigation hint does not affect the native store. */ }
   }

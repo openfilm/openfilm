@@ -19,11 +19,11 @@ const dyPost = { postId: '7420000000000000001', title: 'Ride' };
 const dyOther = { ...dyPost, postId: '7420000000000000002' };
 const dyLink = 'https://www.douyin.com/video/' + dyPost.postId;
 
-test('creator browser routes Douyin and RedNote explicitly, keeps legacy Bilibili requests and excludes other platforms', () => {
+test('creator browser keeps legacy Bilibili requests and routes all other platforms explicitly', () => {
   assert.equal(supportsCreator('douyin'), true);
   assert.equal(supportsCreator('bilibili'), true);
   assert.equal(supportsCreator('xiaohongshu'), true);
-  assert.equal(supportsCreator('weixin'), false);
+  assert.equal(supportsCreator('weixin'), true);
   assert.deepEqual(creatorRoute('xiaohongshu'), { platform: 'xiaohongshu' });
   assert.deepEqual(creatorRoute('douyin'), { platform: 'douyin' });
   assert.deepEqual(creatorRoute('bilibili'), {});
@@ -431,4 +431,69 @@ test('a batch can fill missing cells once without adding up repeats or overwriti
   assert.deepEqual(saved.values, { views: 0 });
   const anotherScope = checkReadings(rows.slice(0, 1), [saved, next], { ...scope, traffic: 'organic' });
   assert.equal(anotherScope[0].status, 'ready');
+});
+
+const youtube = {
+  platform: 'youtube' as const,
+  account: { platform: 'youtube' as const, label: 'Documentary', id: 'travel-42' },
+  link: 'https://www.youtube.com/shorts/A_12345-BcD',
+};
+const singleDay = { ...scope, period: 'daily' as const };
+function studioCSV(text: string, target = youtube, period = singleDay, at = now) {
+  const file = readReport(text)!;
+  return previewReport(file, file.headers.map(key => guessColumn(key, target.platform)), target, period, [], at);
+}
+
+test('YouTube Studio retains row numbers and real zeroes, skips totals and never treats a duration or percentage as a count', () => {
+  const header = 'Date,Content,Video title,Video publish time,Channel,Views,Likes,Comments added,Shares,Average view duration,Watch time (hours),Average percentage viewed (%),Impressions';
+  const csv = [header,
+    'Total,,,,,2500,100,20,3,0:02:00,10,50,20000',
+    '2026-04-01,A_12345-BcD,"Dawn, at sea","Dec 23, 2025",Documentary,"1,210",0,7,2,0:01:03,21.2,42,9000',
+    '2026-04-02,A_12345-BcD,"Dawn, at sea","Dec 23, 2025",Documentary,9,1,0,,00:47,1,72,50',
+    '2026-04-02,A_12345-BcD,"Dawn, at sea","Dec 23, 2025",Documentary,9,1,0,,00:47,1,72,50',
+  ].join('\r\n');
+  assert.deepEqual(studioCSV(csv).rows, [
+    { status: 'ignored' },
+    { status: 'ready', record: { asOf: '2026-04-01', values: { views: 1210, likes: 0, comments: 7, shares: 2, watch: 63 } } },
+    { status: 'ready', record: { asOf: '2026-04-02', values: { views: 9, likes: 1, comments: 0, watch: 47 } } },
+    { status: 'duplicate' },
+  ]);
+  for (const name of ['Video publish time', 'Video publish date', 'Watch time (hours)', 'Duration', 'Views (%)',
+    'Average percentage viewed (%)', 'Likes (vs. dislikes) (%)', 'Impressions', 'Subscribers', '视频发布时间']) {
+    assert.equal(guessColumn(name, 'youtube'), '');
+  }
+  assert.equal(guessColumn('Content', 'douyin'), '');
+  assert.equal(guessColumn('内容', 'bilibili'), '');
+});
+
+test('YouTube Studio recognizes Chinese headers and filters other IDs without using the title as identity', () => {
+  const csv = ['日期,内容,视频标题,视频发布日期,观看次数,点赞次数,平均观看时长,分享次数',
+    ',总计,,,1200,10,0:01:45,5',
+    '2026年4月3日,A_12345-BcD,足迹,2026年3月20日,15,0,0:01:45,1',
+    '2026年4月4日,A_12345-BcE,足迹,2026年3月20日,8,1,0:01:45,2',
+    '2026-04-05,,足迹,2026年3月20日,18,0,0:01:45,0',
+    '2026-04-06,A_12345-BcD,足迹,2026年3月20日,19,2,0:60:45,0'].join('\n');
+  assert.deepEqual(studioCSV(csv).rows, [
+    { status: 'ignored' },
+    { status: 'ready', record: { asOf: '2026-04-03', values: { views: 15, likes: 0, watch: 105, shares: 1 } } },
+    { status: 'mismatch' }, { status: 'mismatch' }, { status: 'invalidValue' },
+  ]);
+});
+
+test('YouTube Studio requires a statistic date, checks explicit account metadata, and keeps the report day in Pacific time', () => {
+  const noDate = readReport('Content,Video publish time,Views\nA_12345-BcD,2026-04-01,19')!;
+  assert.equal(previewReport(noDate, ['postId', 'asOf', 'views'], youtube, singleDay, [], now).error, 'invalidMapping');
+  const wrongUnits = readReport('Date,Watch time (hours)\n2026-04-01,14')!;
+  assert.equal(previewReport(wrongUnits, ['asOf', 'watch'], youtube, singleDay, [], now).error, 'invalidMapping');
+  const channel = 'Date,Channel ID,Content,Views\n2026-04-01,travel-42,A_12345-BcD,17';
+  assert.equal(studioCSV(channel).rows[0].status, 'ready');
+  assert.equal(studioCSV(channel.replace('travel-42', 'travel-99')).error, 'youtubeAccount');
+  assert.equal(studioCSV(channel + '\n2026-04-02,travel-99,A_12345-BcD,4').error, 'mixedReport');
+  assert.equal(studioCSV(channel, { ...youtube, link: '' }).rows[0].status, 'mismatch');
+  assert.equal(studioCSV(channel, youtube, scope).error, 'youtubeDaily');
+  const current = 'Date,Views\n2026-04-01,1\n2026-04-02,2';
+  assert.deepEqual(studioCSV(current, youtube, singleDay, Date.parse('2026-04-02T06:59Z')).rows.map(row => row.status),
+    ['ready', 'invalidDate']);
+  assert.deepEqual(studioCSV(current, youtube, singleDay, Date.parse('2026-04-02T07:00Z')).rows.map(row => row.status),
+    ['ready', 'ready']);
 });

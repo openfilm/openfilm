@@ -1,13 +1,19 @@
 import { strToU8, zipSync } from 'fflate';
-import { copyFor, type Draft } from './model.ts';
+import { captionFor, copyFor, reportsUrl, sites, type Draft } from './model.ts';
+import { socialWords } from '../../../i18n/social.ts';
 
-/** No paths, links, metrics or account IDs. The original video stays on disk, even for large multi-account batches. */
-export function prepareKit(draft: Draft) {
+/** Include only fixed site links. Keep post links, local paths, IDs, metrics and the original video out of the archive. */
+export function prepareKit(draft: Draft, language = 'en') {
+  const s = socialWords(language);
   const files: Record<string, Uint8Array> = {};
   draft.targets.filter(t => t.selected).forEach((target, index) => {
-    const { title, body, tags, time, cover } = copyFor(draft, target);
-    const folder = (index + 1) + '-' + target.account.platform + '/';
-    files[folder + 'caption.txt'] = strToU8([title, body, tags].filter(Boolean).join('\n\n'));
+    const copy = copyFor(draft, target);
+    const { time, cover } = copy;
+    const { platform } = target.account;
+    const [root, upload] = sites[platform];
+    const folder = (index + 1) + '-' + platform + '/';
+    files[folder + 'caption.txt'] = strToU8(captionFor(platform, copy));
+    files[folder + 'links.txt'] = strToU8([s(platform), '', s('next'), root + upload, '', s('siteReports'), reportsUrl(platform)].join('\n'));
     if (target.account.label) files[folder + 'account.txt'] = strToU8(target.account.label);
     if (time) files[folder + 'planned-local-time.txt'] = strToU8(time);
     if (cover.startsWith('data:image/jpeg;base64,')) {
@@ -17,8 +23,8 @@ export function prepareKit(draft: Draft) {
   return zipSync(files, { level: 0 });
 }
 
-export function downloadKit(draft: Draft) {
-  const bytes = prepareKit(draft);
+export function downloadKit(draft: Draft, language = 'en') {
+  const bytes = prepareKit(draft, language);
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
   const a = document.createElement('a');
   a.href = url;

@@ -28,7 +28,7 @@ test('creator: Douyin partitions are persistent and distinct, while existing Bil
   assert.notEqual(key, creatorPartition('other', 'acct', 'douyin'));
   assert.notEqual(key, creatorPartition('owner', 'other', 'douyin'));
   assert.equal(creatorPartition('owner', 'acct'), creatorPartition('owner', 'acct', 'bilibili'));
-  for (const unknown of ['tiktok', '__proto__', '', null]) {
+  for (const unknown of ['unknown-platform', '__proto__', '', null]) {
     assert.throws(() => creatorPartition('owner', 'acct', unknown));
     assert.equal(creatorPage(douyin, unknown), false);
     assert.equal(creatorRequest(douyin, 'script', [], unknown), false);

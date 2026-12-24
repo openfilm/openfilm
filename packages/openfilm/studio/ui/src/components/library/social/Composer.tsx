@@ -1,9 +1,13 @@
 import * as React from 'react';
 import { Check, ChevronDown, ChevronRight, FileText, LockKeyhole, RotateCcw, Sparkles, UsersRound } from 'lucide-react';
+import { selectTargets, type Group } from './flow';
+import { Channel } from './Channel';
+import { useOwner } from './store';
+import { flowWords } from '@/i18n/social-flow';
 import { useLanguage } from '@/i18n';
 import { composeWords } from '@/i18n/social-compose';
 import { studioHost } from '@/lib/host';
-import { copyFor, platformLabel, type Copy, type Draft, type Target } from './model';
+import { copyFor, overseas, platformLabel, type Copy, type Draft, type Target } from './model';
 import { changeCopy, changeTarget, followCommon } from './compose';
 import { Cover } from './Cover';
 import { ComposeAI } from './ComposeAI';
@@ -20,6 +24,24 @@ interface ComposerProps {
 export function Composer({ draft, onChange, onReview, onAccounts, initialTarget }: ComposerProps) {
   const lang = useLanguage();
   const w = composeWords[lang];
+  const f = flowWords(lang);
+  const prefs = 'openfilm.studio.channels.' + useOwner();
+  const [favorites, setFavorites] = React.useState<string[]>(() => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(prefs) || '[]');
+      if (Array.isArray(list)) return list.filter(id => typeof id === 'string');
+    } catch { /* A missing preference never selects an account. */ }
+    return [];
+  });
+  const groups = (['every', 'domestic', 'global', 'reuse', 'clear'] as const).filter(group =>
+    group !== 'reuse' || draft.targets.some(item => favorites.includes(item.account.id) && item.status === 'draft'));
+  const selected = draft.targets.filter(t => t.selected && t.status === 'draft').map(t => t.account.id);
+  const remembered = selected.length > 0 && selected.length === favorites.length && selected.every(id => favorites.includes(id));
+  const saveGroup = () => {
+    if (!selected.length) return;
+    localStorage.setItem(prefs, JSON.stringify(selected));
+    setFavorites(selected);
+  };
   const [editing, setEditing] = React.useState(initialTarget);
   const [expanded, setExpanded] = React.useState(true);
   const [making, setMaking] = React.useState<'text' | 'image' | null>(null);
@@ -36,6 +58,20 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
     setMaking(null);
     setEditing(next);
     setExpanded(false);
+  };
+  const channels = React.useRef<HTMLDivElement>(null);
+  const select = (group: Group) => {
+    const next = selectTargets(draft, group, favorites);
+    onChange(next);
+    const list = channels.current;
+    if (list) {
+      const selected = next.targets.filter(item => item.selected && item.status === 'draft');
+      const world = selected.length && selected.every(t => overseas.includes(t.account.platform)) ? true :
+        selected.length && selected.every(t => !overseas.includes(t.account.platform)) ? false : lang !== 'zh-CN';
+      const first = list.querySelector<HTMLElement>('[data-world="' + world + '"]');
+      if (first) list.scrollTop += first.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
+    if (target && !locked) { setEditing(undefined); setMaking(null); }
   };
   const field = (which: keyof Copy) => (
     <div className={styles.label}>
@@ -58,15 +94,22 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
               aria-controls={key + 'accounts'}>{expanded ? w.hide : w.choose}<ChevronDown size={14} aria-hidden /></button>
           </div>
           <div className={styles.accounts} id={key + 'accounts'} data-expanded={expanded}>
+            <div className={styles.group}>
+              {groups.map(group => <button type="button" key={group} data-social-group={group}
+                onClick={() => select(group)} disabled={group === 'clear' && !count}>{f(group)}</button>)}
+            </div>
             <button type="button" aria-pressed={!target} className={styles.shared} onClick={() => edit()} data-social-common="">
               <FileText size={15} aria-hidden />{w.common}<ChevronRight size={14} aria-hidden />
             </button>
-            {draft.targets.map((item) => {
+            <div ref={channels} className={styles.channelList}>
+            {(lang === 'zh-CN' ? [false, true] : [true, false]).map(world => <React.Fragment key={String(world)}>
+            <div className={styles.groupTitle} data-world={world}>{f(world ? 'global' : 'domestic')}</div>
+            {draft.targets.filter(item => overseas.includes(item.account.platform) === world).map((item) => {
               const frozen = item.status !== 'draft';
               const account = item.account;
               const custom = Object.keys(item.overrides).length > 0;
               return (
-                <div key={account.id} className={styles.row} data-active={id === account.id} data-social-target={account.id}>
+                <div key={account.id} className={styles.row} data-chosen={item.selected} data-active={id === account.id} data-social-target={account.id}>
                   {frozen ? <LockKeyhole size={14} className={styles.lock} aria-hidden /> : (
                     <label className={styles.check}>
                       <input type="checkbox" aria-label={name(item)} checked={item.selected} onChange={() =>
@@ -75,6 +118,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
                     </label>
                   )}
                   <button type="button" className={styles.account} onClick={() => edit(account.id)} aria-pressed={id === account.id} title={name(item)}>
+                    <Channel platform={account.platform} size={16} />
                     <span><b>{platformLabel(account.platform, lang)}</b>{account.label && <small>{account.label}</small>}</span>
                     {frozen || custom ? <i>{frozen ? w.locked : w.custom}</i> : null}
                     <ChevronRight size={14} aria-hidden />
@@ -82,6 +126,10 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
                 </div>
               );
             })}
+            </React.Fragment>)}
+            </div>
+            {count > 0 && <button type="button" className={styles.quiet} disabled={remembered}
+              data-social-favorites="" onClick={saveGroup}>{remembered ? f('favorites') : f('remember')}</button>}
             <button type="button" className={styles.manage} onClick={onAccounts}><UsersRound size={15} aria-hidden />{w.accounts}</button>
           </div>
         </nav>
@@ -94,7 +142,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
               </button>
             ) : null}
           </div>
-          <p className={styles.note}>{locked ? w.lockedNote : !target ? w.commonNote : target.selected ? w.singleNote : w.excluded}</p>
+          <p className={styles.note}>{locked ? w.lockedNote : !target ? f('common') : target.selected ? w.singleNote : w.excluded}</p>
           <div className={styles.fields}>
             <div>
               {field('title')}
@@ -123,7 +171,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
         </section>
       </div>
       <div className={styles.footer}>
-        <span>{count || recorded ? w.reviewNote : w.pickFirst}</span>
+        <span>{count ? <>{f('chosen')} {count} · {w.reviewNote}</> : recorded ? w.reviewNote : w.pickFirst}</span>
         <button type="button" className={styles.primary} disabled={!count && !recorded} onClick={onReview} data-social-review="">
           {count ? w.reviewCount.replace('{n}', String(count)) : w.review}<ChevronRight size={14} aria-hidden />
         </button>

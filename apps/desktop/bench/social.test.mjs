@@ -783,7 +783,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   }
   const { PATH } = await loginShellEnvironment();
   const app = await electron.launch({ executablePath, args: [DESKTOP, '--no-proxy-server',
-    '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND, MAP *.douyin.com ~NOTFOUND, MAP *.xiaohongshu.com ~NOTFOUND'], env: {
+    '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND, MAP *.douyin.com ~NOTFOUND, MAP *.xiaohongshu.com ~NOTFOUND, MAP *.tiktok.com ~NOTFOUND, MAP *.instagram.com ~NOTFOUND'], env: {
     ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir,
   } });
   let current;
@@ -1072,7 +1072,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   assert.equal(await draft.locator('input:checked').count(), 0);
   assert.equal(await draft.locator('[data-social-ai-text]').count(), 0);
   assert.equal(await draft.locator('[data-social-title]').inputValue(), 'another');
-  assert.equal(await draft.locator('[data-social-target]').count(), 6);
+  assert.equal(await draft.locator('[data-social-target]').count(), 14);
   await page.locator('[data-social-section="works"]').click();
   assert.equal(await page.locator('[data-social-video]').count(), 2);
   await page.locator('[data-social-video]').filter({ hasText: 'another' }).first().click();
@@ -1104,4 +1104,180 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await readDouyinCards({ app, home, studio, capture });
   await readXiaohongshu({ app, home, studio, saved, capture });
   await readXiaohongshuCards({ app, home, studio, capture });
+  await globalDistribution({ app, home, dir, job, studio, capture });
 });
+
+// The two pages below live only in isolated Electron partitions. Test the actual
+// queue, file handoff, saved records and reload without ever contacting the sites.
+async function globalDistribution({ app, home, dir, job, studio, capture }) {
+  const local = join(dir, 'coast.mp4');
+  await copyFile(job.outputs[0], local);
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, local);
+  const sites = [{
+    name: 'tiktok', origin: 'https://www.tiktok.com', post: '/@example/video/7123456789123456789',
+    upload: '/tiktokstudio/upload', manager: '/tiktokstudio/content', views: '1,234',
+    form: '<div class="upload-card">{file}<div class="caption-editor"><div contenteditable="true"></div></div></div>',
+    list: '<div data-e2e="content_item">{post}</div>',
+  }, {
+    name: 'instagram', origin: 'https://www.instagram.com', post: '/p/C1_2-xx25Cx/',
+    upload: '/', manager: '/accounts/insights/', views: '802',
+    form: '<div role="dialog"><h1>Create new post</h1>{file}<textarea aria-label="Write a caption"></textarea></div>',
+    list: '<main><article>{post}</article></main>',
+  }];
+  const styles = '<style>div,article,textarea{display:block;min-height:32px;padding:4px}span{display:inline-block;padding:5px}</style>';
+  for (const { name, origin, post, upload, manager, form, list, views } of sites) {
+    const file = '<input type="file" accept="video/mp4"><div role="status"></div>';
+    const item = '<a href="' + origin + post + '">Coast at dusk</a>' +
+      '<div class="metric"><span class="label">Video views</span><span class="value">' + views + '</span></div>' +
+      '<div title="Likes">0</div><div aria-label="Comments">7</div>';
+    await installFixture(app, { name, origin, partition: creatorPartition('local', name, name), pages: {
+      [upload]: styles + '<body data-fixture="' + upload + '">' + form.replace('{file}', file) +
+        '<button type="submit">Publish</button><script>window.sent=0;document.addEventListener("click",()=>sent++);' +
+        'document.querySelector("input").onchange=()=>{document.querySelector("[role=status]").textContent="Upload complete"}</script>',
+      [manager]: styles + '<body data-fixture="' + manager + '">' + list.replace('{post}', item),
+    } });
+  }
+  await home.locator('[data-creator-studio] [data-community-publish]').click();
+  await home.locator('#ctxmenu-social').click();
+  await home.locator('[data-social-picker] button').first().click();
+  const draft = home.locator('[data-social-compose]');
+  const group = value => draft.locator('[data-social-group="' + value + '"]').click();
+  await group('every');
+  assert.equal(await draft.locator('input:checked').count(), 14);
+  await group('global');
+  assert.equal(await draft.locator('input:checked').count(), 8);
+  await draft.locator('[data-social-favorites]').click();
+  await group('clear');
+  await group('reuse');
+  assert.equal(await draft.locator('input:checked').count(), 8);
+  await draft.locator('[data-social-title]').fill('Coast at dusk');
+  await draft.locator('[data-social-body]').fill('Evening by the sea.');
+  await draft.locator('[data-social-target=tiktok] button').click();
+  await draft.locator('[data-social-body]').fill('A quiet tide.');
+  await draft.locator('[data-social-common]').click();
+  await draft.locator('[data-social-body]').fill('Evening on the coast.');
+  await draft.locator('[data-social-tags]').fill('#coast #sunset');
+  await home.locator('[data-social-saved=true]').waitFor();
+  await home.locator('[data-social-steps]').scrollIntoViewIfNeeded();
+  await capture(home, 'global-compose');
+  await draft.locator('[data-social-review]').click();
+  await home.locator('[data-social-review-target=youtube]').click();
+  assert.equal(await home.locator('[data-social-review-target]').count(), 8);
+  assert.equal(await home.locator('[data-social-assist=youtube]').count(), 0);
+  await home.locator('[data-social-sequence-start]:enabled').waitFor();
+  await capture(home, 'global-review');
+  await home.locator('[data-social-steps] button').first().click();
+  await group('clear');
+  await draft.locator('[data-social-tags]').fill('');
+  for (const { name } of sites) await draft.locator('[data-social-target="' + name + '"] input').check();
+  await draft.locator('[data-social-review]').click();
+  const start = home.locator('[data-social-sequence-start]');
+  const phase = (name, result) => home.locator('[data-social-sequence-item="' + name + '"][data-result="' + result + '"]').waitFor({timeout: 16_000});
+  const saved = () => home.locator('[data-social-saved=true]').waitFor();
+  await start.click();
+  await phase('tiktok', 'waiting');
+  await home.locator('[data-social-sequence-skip]').click();
+  await phase('instagram', 'waiting');
+  await home.locator('[data-social-sequence-stop]').click();
+  await phase('instagram', 'skipped');
+  await home.locator('[data-social-sequence-close]').click();
+  assert.equal(await home.locator('[data-social-row][data-status=draft]').count(), 2);
+  await start.click();
+  for (const { upload, name } of sites) {
+    await phase(name, 'waiting');
+    await pressStrip(app, upload, 'action', name);
+    await phase(name, 'prepared');
+    const state = await app.evaluate(async (_, { name, upload }) => {
+      const { site } = await globalThis[name].view(upload);
+      return site.executeJavaScript('({sent, file:document.querySelector("input").files[0].name,' +
+        'body:document.querySelector("textarea")?.value || document.querySelector("[contenteditable]").innerText})');
+    }, { name, upload });
+    assert.equal(state.sent, 0);
+    assert.equal(state.file, 'coast.mp4');
+    assert.match(state.body, /Coast at dusk/);
+    assert.ok(state.body.includes(name === 'tiktok' ? 'A quiet tide.' : 'Evening on the coast.'));
+  }
+  await capture(home, 'global-ready');
+  // These markers change only OpenFilm's local record, never the fixture.
+  for (const { name, origin, post } of sites) {
+    const row = home.locator('[data-social-row="' + name + '"]');
+    await row.locator('[data-social-link]').fill(origin + post);
+    await row.locator('[data-social-submit]').click();
+    await row.locator('[data-social-view-results]').waitFor();
+    await saved();
+  }
+  await home.locator('[data-social-row=instagram] [data-social-view-results]').click();
+  const records = () => home.evaluate(async () => Object.values(await window.openfilmNative.social.load('local'))
+    .map(v => JSON.parse(v)).find(d => d.common?.title === 'Coast at dusk').targets.filter(t => t.selected));
+  await start.click();
+  for (const { manager, name } of sites) {
+    await phase(name, 'waiting');
+    await pressStrip(app, manager, 'action', name);
+    await phase(name, 'read');
+  }
+  assert.deepEqual((await records()).map(t => t.observations.length), [0, 0]);
+  await home.locator('[data-social-sequence-save]').click();
+  await saved();
+  assert.deepEqual((await records()).map(t => t.observations[0].values), [
+    { views: 1234, likes: 0, comments: 7 }, { views: 802, likes: 0, comments: 7 },
+  ]);
+  await home.locator('[data-social-sequence-close]').click();
+  await home.locator('[data-social-batch-open]').click();
+  await home.locator('[data-social-batch-file]').setInputFiles({ name: 'history.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('platform,asOf,views,likes\ntiktok,2025-05-10,400,0\ninstagram,2025-05-10,601,0') });
+  await home.locator('[data-social-batch-row=ready]').first().waitFor();
+  assert.equal(await home.locator('[data-social-batch-row=ready]').count(), 2);
+  await home.locator('[data-social-batch-confirm]').check();
+  await home.locator('[data-social-batch-save]').click();
+  await saved();
+  await reopenLatestReport(home, studio);
+  await home.locator('[data-social-section=overview]').click();
+  await home.locator('[data-social-portfolio-open]').filter({hasText:'Coast at dusk'}).click();
+  for (const { name, views } of sites) {
+    const tile = home.locator('[data-social-cross-target="' + name + '"]');
+    assert.ok((await tile.innerText()).includes(views));
+    assert.match(await tile.innerText(), name === 'tiktok' ? /834/ : /201/);
+    assert.deepEqual(await app.evaluate((_, name) => globalThis[name].posts, name), []);
+  }
+  assert.deepEqual((await records()).map(t => t.observations.length), [2, 2]);
+  await capture(home, 'global-report');
+
+  // A site using external sign-in still participates in the same workflow.
+  await home.locator('[data-social-steps] button').first().click();
+  await draft.locator('[data-social-target=youtube] input').check();
+  await draft.locator('[data-social-review]').click();
+  const youtube = home.locator('[data-social-row=youtube]');
+  await youtube.locator('[data-social-launch]').click();
+  await until(() => app.evaluate(() => globalThis.testOpened.at(-1) === 'https://studio.youtube.com/channel/UC/videos?d=ud'));
+  await youtube.locator('[data-social-submit]').click();
+  await saved();
+  await youtube.locator('[data-social-view-results]').click();
+  await home.locator('[data-social-pick-report=youtube]').click();
+  const lookup = home.locator('[data-social-lookup]');
+  assert.ok(await lookup.locator('[data-social-lookup-platform]').isDisabled());
+  assert.equal(await lookup.locator('[data-social-lookup-read]').count(), 0);
+  await lookup.locator('[data-social-lookup-id]').fill('https://youtu.be/A_12345-BcD');
+  await lookup.locator('[data-social-lookup-import]').click();
+  await lookup.locator('input[type=file]').setInputFiles({ name: 'Table data.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Date,Content,Views,Likes,Average view duration\nTotal,,725,9,0:54\n' +
+      '2025-05-11,A_12345-BcD,502,6,0:50\n2025-05-10,A_12345-BcD,223,3,1:08') });
+  await lookup.locator('td[data-status=ready]').first().waitFor();
+  assert.equal(await lookup.locator('td[data-status=ready]').count(), 2);
+  assert.equal(await lookup.locator('td[data-status=ignored]').count(), 1);
+  await lookup.locator('input[type=checkbox]').check();
+  await lookup.locator('form button[type=submit]').click();
+  await lookup.locator('[data-social-use-report]').click();
+  await saved();
+  await home.locator('[data-social-linked-report="A_12345-BcD"]').waitFor();
+  const linked = (await records()).find(t => t.account.platform === 'youtube');
+  assert.equal(linked.observations.length, 0); // no second history on the export
+  assert.equal(linked.link, 'https://www.youtube.com/watch?v=A_12345-BcD');
+  assert.match(await home.locator('[data-social-cross-target=youtube]').innerText(), /279/);
+  await reopenLatestReport(home, studio);
+  assert.match(await home.locator('[data-social-lookup-result="A_12345-BcD"]').innerText(), /502/);
+  await home.locator('[data-social-lookup-export]').click();
+  await home.locator('[data-social-linked-report="A_12345-BcD"]').waitFor();
+  await capture(home, 'global-linked');
+}

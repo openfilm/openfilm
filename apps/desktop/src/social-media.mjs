@@ -9,10 +9,14 @@ import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { iconSize } from './browser-policy.mjs';
+import { creatorPages } from 'openfilm/kernel/social-profiles';
 
 const run = promisify(execFile);
 const formats = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'];
-const hosts = new Set(['creator.douyin.com', 'creator.xiaohongshu.com', 'member.bilibili.com', 'channels.weixin.qq.com', 'cp.kuaishou.com']);
+// Some upload and dashboard pages share a host with arbitrary posts and redirects.
+// Allow only the fixed entry points rendered by Studio.
+const externalPages = new Set(Object.values(creatorPages).flatMap(({ homeUrl, uploadPath, managementUrl }) =>
+  [homeUrl, homeUrl + uploadPath, managementUrl]));
 // Only self-contained video containers, including when someone gave a playlist a movie extension.
 const input = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi'];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -138,10 +142,8 @@ export function coverOf(url, nativeImage) {
 export function registerSocialMediaIpc({ ipcMain, app, dialog, shell, nativeImage, fromPage, windowOf, ...options }) {
   const media = createSocialMedia(options);
   ipcMain.handle('desktop:social:open', async (event, url) => {
-    if (!fromPage(event) || typeof url !== 'string' || !URL.canParse(url)) throw new Error('Invalid creator page');
-    const to = new URL(url);
-    if (to.protocol !== 'https:' || !hosts.has(to.hostname) || to.port || to.username || to.password) throw new Error('Invalid creator page');
-    await shell.openExternal(to.href);
+    if (!fromPage(event) || !externalPages.has(url)) throw new Error('Invalid creator page');
+    await shell.openExternal(url);
   });
   const handle = (name, failure, fn) => ipcMain.handle('desktop:social:' + name, async (event, arg) => {
     if (!fromPage(event)) return failure;

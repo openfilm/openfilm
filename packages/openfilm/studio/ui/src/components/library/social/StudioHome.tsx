@@ -11,10 +11,14 @@ import { finishImport, requestedExport } from '@/lib/social-open';
 import { openProject } from '@/lib/navigate';
 import { CreatorStudio } from '../CreatorStudio';
 import { PlatformLookup } from './PlatformLookup';
+import { CrossPlatform, Portfolio } from './CrossPlatform';
+import { Sequence } from './Sequence';
+import { flowWords } from '@/i18n/social-flow';
+import flow from './Flow.module.css';
 import { Analytics } from './Analytics';
 import { Composer } from './Composer';
 import { Accounts, go, Library, Picker, resume } from './Library';
-import { changeStatus, createDraft, sameFile, sites, withAccounts, type Draft, type Platform, type Source } from './model';
+import { changeStatus, postLink, reportsUrl, createDraft, sameFile, sites, withAccounts, type Draft, type Platform, type Source } from './model';
 import { Review, SourceBar } from './Review';
 import { useOwner, useRecords } from './store';
 import styles from './Social.module.css';
@@ -23,26 +27,30 @@ interface Props {
   projectId: string | null;
   sub: string;
   profile: CommunityProfile | null;
-  children: React.ReactNode;
 }
 
-export function StudioHome({ profile, projectId, sub, children }: Props) {
+export function StudioHome({ profile, projectId, sub }: Props) {
   const owner = useOwner();
   const { records, error, saving, store } = useRecords(owner);
   const lang = useLanguage();
   const s = socialWords(lang);
   const t = useT();
   const api = studioHost!.social!;
-  const [, step, id = '', target] = sub.split(':');
+  const f = flowWords(lang);
+  const [running, setRunning] = React.useState(false);
+  const [editing, setEditing] = React.useState(false);
+  const [, step, id = '', target, selection] = sub.split(':');
   const [issue, setIssue] = React.useState<'noFile' | 'failedOpen' | 'noProject' | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [ready, setReady] = React.useState(false);
   const [invalid, setInvalid] = React.useState(false);
   const current = React.useRef<string | null>(sub);
+  const page = React.useRef<HTMLDivElement>(null);
   const found = records?.drafts.find(d => d.id === id);
   const source = found?.source;
   React.useLayoutEffect(() => {
     current.current = sub;
+    page.current?.closest('[data-community-scroll]')?.scrollTo(0, 0);
     setReady(false);
     setBusy(false);
     setInvalid(false);
@@ -108,10 +116,13 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
   const lookup = typeof api.bilibili === 'function';
   const openLookup = (from: string) => lookup && <button className={styles.button} data-social-lookup-open=""
     onClick={() => go('analytics', 'lookup', from)}>{analyticsWords[lang].lookup}</button>;
-  if (!sub && profile && first && !error) return <>{children}</>;
   const onOpen = (platform: Platform) => {
     setIssue(null);
     void api.open(sites[platform][0]).catch(() => setIssue('failedOpen'));
+  };
+  const openReport = (platform: Platform) => {
+    setIssue(null);
+    void api.open(reportsUrl(platform)).catch(() => setIssue('failedOpen'));
   };
   const editProject = async (d: Draft) => {
     const from = d.source.projectId;
@@ -126,6 +137,20 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
   };
   const back = (onClick: () => void, label = s('back')) => <button className={styles.button} onClick={onClick}><ArrowLeft size={14} />{label}</button>;
   const choose = <button className={styles.primary} onClick={() => go('choose')}><Plus size={14} />{s('choose')}</button>;
+  const steps = (draft: Draft) => (
+    <div className={flow.steps} data-social-steps="">
+      {(['edit', 'review', 'analytics'] as const).map((tab, i) =>
+        <React.Fragment key={tab}>
+          {i > 0 && <span />}
+          <button type="button" aria-current={step === tab ? 'step' : undefined}
+            disabled={running || tab === 'review' && !draft.targets.some(t => t.selected) ||
+              tab === 'analytics' && !draft.targets.some(t => t.selected && ['submitted', 'live'].includes(t.status))}
+            onClick={() => go(tab, draft.id)}>
+            {i + 1} · {f((['copyStep', 'reviewStep', 'dataStep'] as const)[i])}
+          </button>
+        </React.Fragment>)}
+    </div>
+  );
   let title = t('studio.overview');
   let active: 'overview' | 'works' | 'analytics' | 'accounts' = 'overview';
   let actions: React.ReactNode = null;
@@ -144,18 +169,37 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
     if (standalone) {
       actions = target === 'accounts' || target === 'choose' ? back(() => go(target)) :
         draft ? back(() => go('analytics', target || draft.id), s('videos')) : choose;
-      body = <PlatformLookup key={owner} accounts={accounts} drafts={drafts} reports={reports} revision={records.revision}
+      const sourceDraft = selection && rows.find(d => d.id === target);
+      const anchor = sourceDraft && sourceDraft.targets.find(t => t.selected && t.status === 'submitted' &&
+        t.account.id === selection && !t.observations.length && !t.link && accounts.some(a => a.id === selection));
+      const binding = sourceDraft && anchor ? { account: anchor.account, title: sourceDraft.common.title || sourceDraft.source.name,
+        onLink: async (postId: string) => {
+          const next = changeStatus(sourceDraft, anchor.account.id, 'submitted', postLink(anchor.account.platform, postId));
+          if (next !== sourceDraft && await store.save(next) && current.current === sub) go('analytics', sourceDraft.id);
+        } } : undefined;
+      body = <PlatformLookup key={owner + sub} binding={binding} accounts={accounts} drafts={drafts} reports={reports} revision={records.revision}
         saving={saving || !!error} onChange={next => void store.reports(next)} onExport={item => go('analytics', item.id)} />;
     } else {
       actions = <>{draft && openLookup(draft.id)}{back(() => go('works'), t('studio.works'))}</>;
       body = draft ? <>
-        <select className={styles.version} value={draft.id} aria-label={s('videos')} onChange={e => go('analytics', e.target.value)}>
+        {steps(draft)}
+        <select disabled={running} className={styles.version} value={draft.id} aria-label={s('videos')} onChange={e => go('analytics', e.target.value)}>
           {rows.map(d => <option value={d.id} key={d.id}>{d.common.title || d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</option>)}
         </select>
-        <Analytics key={draft.id} draft={draft} saving={saving} onOpen={onOpen}
+        <Sequence key={draft.id} store={store} draft={draft} mode="report" disabled={editing || saving || !!error} onLock={setRunning} />
+        <fieldset className={flow.frame} disabled={running}>
+        <CrossPlatform key={draft.id} draft={draft} reports={reports} saving={saving || !!error} onSave={d => store.save(d)}
+          onSelect={id => {
+            const section = document.querySelector<HTMLElement>('[data-social-readings="' + CSS.escape(id) + '"]');
+            section?.scrollIntoView({ block: 'center' });
+            section?.focus({ preventScroll: true });
+          }} />
+        <Analytics onEditing={setEditing} key={draft.id} draft={draft} saving={saving || !!error} onOpen={openReport}
+          onPick={accountId => go('analytics', 'lookup', draft.id + ':' + accountId)}
           reports={reports} onReports={next => void store.reports(next)}
           onLink={(accountId, link) => void store.save(changeStatus(draft, accountId, 'submitted', link))} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
           onObservations={(accountId, observations) => void store.save({ ...draft, targets: draft.targets.map(x => x.account.id === accountId ? { ...x, observations } : x) })} />
+        </fieldset>
       </> : <p>{s('noData')}</p>;
     }
   } else if ((step === 'edit' || step === 'review') && found) {
@@ -168,11 +212,12 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
       {review ? back(() => go('edit', id), s('prepare')) : back(() => go('works'), t('studio.works'))}
     </>;
     body = <>
+      {steps(draft)}
       <SourceBar draft={draft} ready={ready} />
       {invalid && <div className={styles.row} role="alert"><p className={styles.warning}>{s('noFile')}</p>{choose}</div>}
-      {review ? <Review draft={draft} ready={ready && !saving} onRefresh={store.refreshNative} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
+      {review ? <Review key={draft.id} draft={draft} store={store} ready={ready && !saving && !error} onRefresh={store.refreshNative} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
         focus={target} onInvalid={() => { setReady(false); setInvalid(true); }} onAnalytics={() => go('analytics', id)} /> :
-        <Composer draft={draft} initialTarget={target} onChange={store.edit} onReview={() => go('review', id)} onAccounts={() => go('accounts', id)} />}
+        <Composer key={owner + draft.id} draft={draft} initialTarget={target} onChange={store.edit} onReview={() => go('review', id)} onAccounts={() => go('accounts', id)} />}
     </>;
   } else if (step === 'choose' || step === 'import' || (!step && first)) {
     title = s('choose');
@@ -183,11 +228,14 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
   } else {
     if (step === 'works') { active = 'works'; title = t('studio.works'); }
     actions = choose;
-    body = <Library drafts={drafts} works={step === 'works'} owner={owner} onDelete={d => void store.save(d, true)} />;
+    body = <>
+      <Library drafts={drafts} works={step === 'works'} owner={owner} onDelete={d => void store.save(d, true)} />
+      {step !== 'works' && <Portfolio drafts={drafts} reports={reports} onOpen={d => go('analytics', d.id)} />}
+    </>;
   }
   return <CreatorStudio section="overview" social={active} title={title} profile={profile}
     actions={<div className={styles.row}>{actions}</div>}>
-    <div className={styles.page} key={sub} data-social-step={step || 'overview'}>
+    <div ref={page} className={styles.page} key={sub} data-social-step={step || 'overview'}>
       {error ? <div role="alert" className={styles.warning}>{s(error)} <button className={styles.button} onClick={() => void store.reload()}>{s('reload')}</button></div> :
         (drafts.length > 0 || !first) && <small className={styles.saved} data-social-saved={!saving}>{s(saving ? 'saving' : 'saved')}</small>}
       {issue && <p role="alert" className={styles.warning}>{s(issue)}</p>}

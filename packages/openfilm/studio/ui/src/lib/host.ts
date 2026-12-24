@@ -1,6 +1,7 @@
 import React from 'react';
 import { DESKTOP_TITLEBAR_HEIGHT } from './workspaces.ts';
 import type { Reference, ReferenceSelection } from './references.ts';
+import type { CreatorPlatform } from '../components/library/social/model.ts';
 
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection } from './references.ts';
 
@@ -106,7 +107,7 @@ export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: strin
 export type HostSocialExport = { projectId: string; jobId: string; path: string; name: string; finishedAt: number };
 
 // The original Bilibili channel carries the other creator sites. IDs must stay as strings.
-type CreatorSite = 'douyin' | 'xiaohongshu';
+type CreatorSite = Exclude<CreatorPlatform, 'bilibili'>;
 export type CreatorPost = { bvid: string; postId?: never } | { postId: string; bvid?: never };
 /** A work without a visible permalink. The temporary key expires with the manager page. */
 export type CreatorCard = { key: string; title: string; publishedAt: string; pending: boolean };

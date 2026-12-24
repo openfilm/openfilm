@@ -33,7 +33,7 @@ export function CreatorLogin({ accountId, platform, onRemove }: { accountId: str
     </> : <>
       {onRemove && <button className={styles.button} disabled={working} onClick={() => setConfirm('remove')}>{s('remove')}</button>}
       <button className={styles.button} disabled={working} onClick={() => setConfirm('clear')}>{s('clearLogin')}</button>
-      <button className={styles.button} disabled={working} data-social-bili-login={platform === 'bilibili' ? '' : undefined}
+      <button className={styles.button} disabled={working} data-social-login={platform} data-social-bili-login={platform === 'bilibili' ? '' : undefined}
         data-social-xiaohongshu-login={platform === 'xiaohongshu' ? '' : undefined}
         data-social-douyin-login={platform === 'douyin' ? '' : undefined} onClick={() => void run('login')}>{s('internal')}</button>
     </>}
@@ -90,6 +90,7 @@ export function useCreatorUpload(draft: Draft, account: Account, refresh: () => 
     notice: message ? <p role="alert" className={styles.warning}>{message}</p> :
       status === 'prepared' || status === 'partial' ?
         <p role="status" className={status === 'partial' || checkPending ? styles.warning : undefined}
+          data-social-platform-result={platform} data-social-result={status}
           data-social-bili-result={platform === 'bilibili' ? status : undefined}
           data-social-xiaohongshu-result={platform === 'xiaohongshu' ? status : undefined}
           data-social-douyin-result={platform === 'douyin' ? status : undefined}>{[s(status), ...needs].join(' · ')}{checkPending && <><br />{s('siteCheck')}</>}</p> : null,

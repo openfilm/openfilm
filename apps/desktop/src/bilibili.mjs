@@ -1,6 +1,7 @@
 /** Studio sends record IDs, never an upload path, web origin, selector or browser script. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { adapters } from './social-adapters.mjs';
 import { createCreatorBrowser } from './creator-browser.mjs';
 import * as bilibili from './bilibili-page.mjs';
 import * as douyin from './douyin-page.mjs';
@@ -18,6 +19,7 @@ const cancelled = { status: 'cancelled' };
 
 // The caller can name a platform, never its URLs, adapter, or identity format.
 const sites = new Map([
+  ...adapters,
   ['bilibili', {
     ...bilibili, homeUrl: 'https://member.bilibili.com/', managementUrl, idKey: 'bvid', postIdOf: bvidOf,
     validId: id => Boolean(reportUrl(id)), login: url => url.startsWith('https://passport.bilibili.com/'),
@@ -381,6 +383,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const { op, owner, accountId, requestId, cardKey, platform = 'bilibili' } = args;
     const site = sites.get(platform);
     if (!site || !fromPage(event) || typeof owner !== 'string' || !owner || owner.length > 1024) return unavailable;
+    // Studio is accessible only with a pre-existing session. Authentication
+    // belongs in the system browser and never runs in an embedded window.
+    if (platform === 'youtube' && op === 'login') return unavailable;
     if (cardKey !== undefined && (!site.cardPicker || op !== 'lookup' || !uuid(cardKey) ||
         'postId' in args || 'bvid' in args)) return unavailable;
     if (op === 'leave') {
