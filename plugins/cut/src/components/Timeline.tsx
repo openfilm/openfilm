@@ -250,7 +250,7 @@ function LaneMark({ track }: { track: TimelineTrack }) {
 }
 
 /** The entries of a clip's menu a caption's cues keep. */
-const CUE_MENU = new Set(['split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
+const CUE_MENU = new Set(['refer', 'split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
 
 /** A caption track's row, and a row of the library's text: narrow, each cue or clip a line of words. */
 const CAPTION_ROW_H = 24;
@@ -2205,8 +2205,8 @@ export const Timeline = React.memo(function Timeline({
     return clientY - el.getBoundingClientRect().top + el.scrollTop;
   }, []);
   /**
-   * A drag on empty track space draws a marquee. Above the first track a sideways drag can pan independently,
-   * with a marquee taking over when the pointer enters the tracks. A click seeks on release.
+   * A drag on empty track space draws a marquee. Above the first track a sideways drag pans instead.
+   * A click seeks on release.
    */
   const startMarquee = React.useCallback((e: React.PointerEvent, inHeader = false) => {
     if (e.button !== 0 || !e.isPrimary || !playable) return;
@@ -2220,24 +2220,22 @@ export const Timeline = React.memo(function Timeline({
     /* ⇧ / ⌘ adds to the selection instead of replacing it */
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     const scroller = scrollRef.current;
-    let pan = inHeader && !additive && scroller && scroller.scrollWidth - scroller.clientWidth > 1 ? scroller : null;
+    const pan = inHeader && !additive && scroller && scroller.scrollWidth - scroller.clientWidth > 1 ? scroller : null;
     const panFrom = pan?.scrollLeft ?? 0;
     if (pan) e.currentTarget.setPointerCapture(pointer);
-    const crossedThreshold = (ev: PointerEvent) => Math.max(Math.abs(ev.clientX - startX), Math.abs(ev.clientY - startY)) >= DRAG_THRESHOLD_PX;
-    const panAt = (ev: PointerEvent): boolean => {
-      if (!pan) return false;
-      const viewportTop = pan.getBoundingClientRect().top;
-      const firstRowY = viewportTop + Math.max(0, padTop + GAP - pan.scrollTop);
-      if (ev.clientY >= firstRowY) {
-        pan.scrollLeft = panFrom;
-        pan = null;
-        return false;
+    /* Decide once at the drag threshold. Drifting onto a clip during a long pan must not start a selection. */
+    let gesture: 'pan' | 'marquee' | null = null;
+    const dragAt = (ev: PointerEvent) => {
+      if (!gesture) {
+        const dx = Math.abs(ev.clientX - startX);
+        const dy = Math.abs(ev.clientY - startY);
+        if (Math.max(dx, dy) < DRAG_THRESHOLD_PX) return null;
+        gesture = pan && dx >= dy ? 'pan' : 'marquee';
       }
-      pan.scrollLeft = panFrom + startX - ev.clientX;
-      return true;
+      if (gesture === 'pan' && pan) pan.scrollLeft = panFrom + startX - ev.clientX;
+      return gesture;
     };
     const base = additive ? selectedRef.current : [];
-    let dragged = false;
     /* measured and set once per frame */
     let pending: PointerEvent | null = null;
     let raf = 0;
@@ -2262,10 +2260,7 @@ export const Timeline = React.memo(function Timeline({
       if (!raf) raf = requestAnimationFrame(flush);
     });
     const move = (ev: PointerEvent): void => {
-      if (ev.pointerId !== pointer) return;
-      if (!dragged && !crossedThreshold(ev)) return;
-      dragged = true;
-      if (panAt(ev)) return;
+      if (ev.pointerId !== pointer || dragAt(ev) !== 'marquee') return;
       pending = ev;
       lastEv = ev;
       if (!raf) raf = requestAnimationFrame(flush);
@@ -2283,9 +2278,9 @@ export const Timeline = React.memo(function Timeline({
     const up = (ev: PointerEvent): void => {
       if (ev.pointerId !== pointer) return;
       stop();
-      dragged ||= crossedThreshold(ev);
-      if (dragged) {
-        if (panAt(ev)) return;
+      const action = dragAt(ev);
+      if (action === 'pan') return;
+      if (action === 'marquee') {
         const hits = withLinked(marqueeHits(tracks, {
           fromMs, toMs: msAtClientX(ev.clientX), fromLane, toLane: laneAtY(ev.clientY),
         }));
@@ -2312,7 +2307,7 @@ export const Timeline = React.memo(function Timeline({
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
-  }, [playable, msAtClientX, laneAtY, contentY, tracks, selectOne, commitPlayhead, warmPlayheadAt, setSelected, withLinked, onEditOps, pxPerMs, canvasXAt, padTop]);
+  }, [playable, msAtClientX, laneAtY, contentY, tracks, selectOne, commitPlayhead, warmPlayheadAt, setSelected, withLinked, onEditOps, pxPerMs, canvasXAt]);
 
   /*
    * With the app's chat, the ruler points at time for it (onReferRuler) while ⌘ (Ctrl) is held: a ⌘-click there is

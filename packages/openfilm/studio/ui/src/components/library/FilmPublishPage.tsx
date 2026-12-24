@@ -57,6 +57,7 @@ import { MakerMark } from './CommunityHome';
 import { FilmPage } from './FilmPage';
 import { AddToCollection, putInCollection } from './FilmCollections';
 import { FilmPlayer, type FilmPlayerHandle } from './FilmPlayer';
+import { FilmSourceRepair } from './FilmSourceRepair';
 import { FilmReview } from './FilmReview';
 import { FilmCoverPicker, useFilmCover, type CoverFrames } from './FilmCoverPicker';
 import { FilmModelField } from './FilmModelField';
@@ -70,6 +71,7 @@ import styles from './FilmPublishPage.module.css';
 
 /** A film being published, as this computer keeps it until it is. */
 interface FilmDraft {
+  videoOnly?: boolean;
   title: string; about: string; tags: string;
   /** the language its words are in; what is spoken in it: `same` (that language), `none`, or another */
   words: string; spoken: string;
@@ -296,14 +298,17 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const set = (patch: Partial<FilmDraft>) => setD((now) => ({ ...now, ...patch }));
   const edit = (patch: Partial<FilmDraft>) => { setTouched(true); set(patch); };
   /* the film it is: the one edited, else the one the project was shared as (its next version), else one of its own */
-  const of = editing ?? (film?.shared ? { owner: film.shared.owner ?? me ?? '', name: film.shared.name } : null);
+  /* A playback-only submission is a new listing. Never replace or rebind a shared project. */
+  const playbackOnly = Boolean(projectId && !editing && d.videoOnly === true);
+  const repairable = film?.problem === 'remix-outside' || film?.problem === 'remix-missing';
+  const of = playbackOnly ? null : editing ?? (film?.shared ? { owner: film.shared.owner ?? me ?? '', name: film.shared.name } : null);
   const ofKey = of ? `${of.owner}/${of.name}` : '';
   /* a film edited, as the Community lists it: its video, poster and chapters while no project replaces them (null: not
      listed, its first version still in review or sent back; undefined: the list still read) */
   const listing = editing ? (films === null ? undefined : films.find((f) => f.id === `${editing.owner}.${editing.name}`) ?? null) : null;
   /* its video kept as listed: no project, and a listing to keep it from */
   const keeps = Boolean(editing) && !projectId;
-  const videoOnly = keeps && listing?.videoOnly === true;
+  const videoOnly = playbackOnly || (keeps && listing?.videoOnly === true);
   /* the person's works: how the film stands (a change in review is taken back before another is sent), the names their films have */
   const mine = useMyWorks();
   const works = mine.read && mine.read !== 'failed' ? mine.read.works : null;
@@ -354,6 +359,10 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const [moreOpen, setMoreOpen] = React.useState(false);
   const [preview, setPreview] = React.useState(false);
   const [agreed, setAgreed] = React.useState(false);
+  const changeMode = (only: boolean) => {
+    setAgreed(false);
+    edit({ videoOnly: only });
+  };
   const [readme, setReadme] = React.useState('');
   /* its description as it is sent: its lines as written, tidied (aboutAsSent) */
   const about = aboutAsSent(d.about);
@@ -398,16 +407,16 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
      here, byte for byte: Publish sends what is written of it alone, its video kept as listed, and says so (community-film.mjs
      sameAsListed; River, 2026-12-11: "editing a film's details without touching its video must not upload the video
      again"). Asked of the Community once the page is here, and again as the parts chosen or the film change */
-  const chosenIds = film ? film.parts.filter((p) => p.always || d.chosen[p.id]).map((p) => p.id) : [];
+  const chosenIds = film && !playbackOnly ? film.parts.filter((p) => p.always || d.chosen[p.id]).map((p) => p.id) : [];
   const chosenKey = chosenIds.join(',');
   const [sameVideo, setSameVideo] = React.useState(false);
   React.useEffect(() => {
     setSameVideo(false);
-    if (!projectId || !film?.shared || !filmShare?.same) return undefined;
+    if (playbackOnly || !projectId || !film?.shared || !filmShare?.same) return undefined;
     let live = true;
     void filmShare.same(projectId, chosenKey.split(',')).then((same) => { if (live) setSameVideo(same); }, () => {});
     return () => { live = false; };
-  }, [projectId, film, chosenKey, filmShare]);
+  }, [projectId, film, chosenKey, filmShare, playbackOnly]);
   /* what the Community plays cut from its render as soon as that is made and current, while the rest is written (as a
      video site begins its upload while the details are filled in): Publish then has nothing to cut */
   const prepared = React.useRef<string | null>(null);
@@ -467,7 +476,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const frameUrl = React.useCallback((seconds: number, w: number) => (renderName && projectId ? projectMedia(projectId, renderName, `&what=frame&ms=${Math.round(seconds * 1000)}&w=${w}&v=${renderAt}`) : ''), [projectId, renderName, renderAt]);
 
   /* its chapters: as the person left them, else as its timeline gives them (its video kept, as the Community has them) */
-  const timeline = film?.chapters ?? (keeps ? listing?.segments ?? [] : []);
+  const timeline = playbackOnly ? [] : film?.chapters ?? (keeps ? listing?.segments ?? [] : []);
   const chapters = d.chapters ?? timeline;
   const tags = d.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
   const spoken = d.spoken === 'same' ? words : d.spoken;
@@ -481,7 +490,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const limits = film?.limits as (FilmShareable['limits'] & { renderBytes?: number }) | undefined;
   const over = Boolean(film) && (total.bytes > (limits?.bytes ?? Infinity) || total.files > (limits?.files ?? Infinity));
   /* a render larger than the Community takes: sent made smaller, said so beside it (#679) */
-  const shrunk = renderBytes > (limits?.renderBytes ?? Infinity);
+  const shrunk = !playbackOnly && renderBytes > (limits?.renderBytes ?? Infinity);
   /* more going than may go: 更多, where what goes is chosen, opened to say so */
   React.useEffect(() => { if (over) setMoreOpen(true); }, [over]);
   const labelOf = (id: FilmPart) => {
@@ -530,19 +539,20 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       : listing ? { id: 'film', state: 'ok', text: t('filmPublish.checkFilmListed') }
         : { id: 'film', state: 'todo', text: t('filmPublish.checkFilmPick'), go: onPick })
     : !film ? (filmError ? { id: 'film', state: 'problem', text: filmError } : { id: 'film', state: 'wait', text: t('filmPublish.checkFilmReading') })
+      : playbackOnly ? { id: 'film', state: 'ok', text: t('filmPublish.onlyVideo') }
       : film.problem ? { id: 'film', state: 'problem', text: said(film.problem, film.file ?? '', film.file ?? '', film.detail), go: () => form.current?.querySelector('[data-film-problem]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
         : over ? { id: 'film', state: 'problem', text: t('filmPublish.checkOver').replace('{size}', sizeOf(total.bytes, language)).replace('{max}', sizeOf(limits?.bytes ?? 0, language)), go: goTo('parts', true) }
           : { id: 'film', state: 'ok', text: t('filmPublish.checkFilmOk') },
     /* whether it opens for one who makes it their own (a file it needs not there is the film's problem, above): looked
        at as the page opened, while the person writes; publishing need not wait for it, the share does */
-    ...(projectId && film && !film.problem && film.check ? [film.check.state === 'checking'
+    ...(projectId && !playbackOnly && film && !film.problem && film.check ? [film.check.state === 'checking'
       ? { id: 'remix', state: 'busy' as const, text: t('filmPublish.checkRemixChecking') }
       : { id: 'remix', state: 'ok' as const, text: t('filmPublish.checkRemixOk') }] : []),
     ...(!projectId ? [] : [putting !== null ? { id: 'render', state: 'wait' as const, text: t('publish.renderPutting').replace('{n}', String(Math.round(putting * 100))) }
       : { id: 'render', state: 'ok' as const, text: t(sameVideo ? 'filmPublish.checkVideoKept' : render && !render.stale ? 'publish.checkRender' : 'publish.checkRenderLater') }]),
   ];
   const left = checks.filter((c) => c.state !== 'ok' && c.state !== 'busy').length;
-  const network = projectId && film?.check?.state === 'done' ? film.check.network : [];
+  const network = projectId && !playbackOnly && film?.check?.state === 'done' ? film.check.network : [];
   const ready = left === 0;
   /* its name in the Community: the film's it edits; a film of its own, one none of the person's films has, so that it
      never goes out as another film's next version (a project named as one shared before) */
@@ -568,13 +578,13 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       ...(editing && d.poster ? { poster: d.poster } : {}),
     };
     /* its words alone, its video kept as listed; else all of the project, its render made first when it is not current */
-    const asked = projectId ? filmShare.share(projectId, { ...written, parts, ...(!render || render.stale ? { makeRender: true } : {}) }) : filmShare.edit!(written);
+    const asked = projectId ? filmShare.share(projectId, { ...written, parts, ...(playbackOnly ? { videoOnly: true } : {}), ...(!render || render.stale ? { makeRender: true } : {}) }) : filmShare.edit!(written);
     sharing.start(asked, () => {
       clearDraft(draftKey);
       if (owner) keepSent(owner, name, sent);
       const into = d.collection ?? '';
       if (me && into) void putInCollection(into, `example:${me}/${name}`.toLowerCase()).catch(() => {});
-    }, () => showPluginsLine('publish'));
+    }, playbackOnly ? undefined : () => showPluginsLine('publish'));
   };
 
   /* The draft preview. A completed submission uses its own video below. */
@@ -668,7 +678,23 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
             </div>
           ) : null}
           {filmError ? <p role="alert" className={styles.warn}>{filmError}</p> : null}
-          {film?.problem ? <p role="alert" className={styles.warn} data-film-problem="">{said(film.problem, film.file ?? '', film.file ?? '', film.detail)}</p> : null}
+          {playbackOnly ? (
+            <div className={styles.banner} data-film-mode="video">
+              <span>{t('filmPublish.onlyVideo')}</span>
+              <button type="button" onClick={() => changeMode(false)}>{t('filmPublish.withProject')}</button>
+              {exported ? <button type="button" disabled={making} onClick={() => void useVideo({ export: exported.id })}>{t('publish.renderUseExport')}</button> : null}
+              {useError ? <p role="alert" className={styles.warn}>{useError}</p> : null}
+            </div>
+          ) : film?.problem ? (
+            <div data-film-problem="">
+              <p role="alert" className={styles.warn}>{said(film.problem, film.file ?? '', film.file ?? '', film.detail)}</p>
+              {projectId && repairable && film.file && film.detail ? (
+                <FilmSourceRepair key={JSON.stringify([projectId, film.file, film.detail])} project={projectId} from={film.file} page={film.detail}
+                  onRead={() => { setAgreed(false); setRead(n => n + 1); }}
+                  {...(!editing ? { onVideo: () => changeMode(true) } : {})} />
+              ) : null}
+            </div>
+          ) : null}
 
           {/* its details: its title and its 简介, what every card of it shows */}
           <section className={styles.card} data-film-publish-basics="">
@@ -773,7 +799,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
                   </div>
                 </div>
                 {/* what goes with it, for those who remix it; how much in all; its licence */}
-                {film ? (
+                {film && !videoOnly ? (
                   <div className={styles.row} data-film-publish-parts="" data-film-field="parts">
                     <span className={styles.rowName}>{t('filmPublish.parts')}<em>{t('filmPublish.partsHint')}</em></span>
                     <div>
@@ -900,7 +926,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
             <label className={styles.agree} {...lockedWhile(sending)}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><span>{t(videoOnly ? 'filmPublish.videoRights' : 'publish.rightsFilm')} CC BY 4.0</span></label>
             {sharing.error && !sharing.failed ? <p role="alert" className={page.error}>{sharing.error}</p> : null}
             <PublishGo sharing={sharing} className={styles.big} onClick={publish} disabled={signedIn && (!ready || !agreed || !seeded)} data={{ 'data-film-publish-go': '' }} label={of ? t('filmPublish.submit') : undefined} />
-            <p className={styles.note}>{t(videoOnly || sameVideo ? 'filmPublish.backgroundNoteWords' : 'filmPublish.backgroundNote')}</p>
+            <p className={styles.note}>{t(!playbackOnly && (videoOnly || sameVideo) ? 'filmPublish.backgroundNoteWords' : 'filmPublish.backgroundNote')}</p>
           </div>
         </aside>
       </div>
