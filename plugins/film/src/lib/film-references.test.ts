@@ -76,7 +76,11 @@ test('a subtitle line, or words picked in it: its span, words, language and numb
   const translated = filmReference({ ...line, track: 1 });
   assert.notEqual(original.id, translated.id);
   assert.notEqual(original.link, translated.link);
-  assert.equal(original.link, 'film.html#t=12.4,15.1&track=0');
+  assert.equal(original.link, 'film.html#t=12.4,15.1&track=0&line=7');
+  const simultaneous = filmReference({ ...line, track: 0, index: 8 });
+  assert.notEqual(original.id, simultaneous.id);
+  assert.notEqual(original.link, simultaneous.link);
+  assert.equal(filmReference({ ...line, track: 0, index: undefined }).link, 'film.html#t=12.4,15.1&track=0');
   assert.deepEqual(filmCommandOf(original.link!.split('#')[1]!), { type: 'show-range', start: 12.4, end: 15.1 });
   assert.deepEqual(filmCommandOfRef(filmRefOf(original)!), { type: 'show-subtitle', start: 12.4, end: 15.1 });
   assert.notEqual(filmReference(line).id, filmReference({ kind: 'range', start: 12.4, end: 15.1, clipIds: [] }).id);

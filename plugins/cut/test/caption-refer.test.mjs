@@ -19,7 +19,8 @@ test('caption cues reach the chat as subtitles by menu, keyboard and drag, alone
     await mkdir(root, { recursive: true });
     const captions = 'WEBVTT\n\none\n00:00:00.500 --> 00:00:01.500\n<b>First</b> line\n\ntwo\n00:00:02.000 --> 00:00:03.000\n<00:00:02.000>第二句\n';
     await writeFile(join(root, 'captions.vtt'), captions);
-    await writeFile(join(root, 'other.vtt'), 'WEBVTT\n\none\n00:00:00.500 --> 00:00:01.500\nAnother track\n');
+    await writeFile(join(root, 'other.vtt'), 'WEBVTT\n\none\n00:00:00.500 --> 00:00:01.500\nAnother track\n'
+      + '\ntwo\n00:00:03.000 --> 00:00:04.000\nAnn\n\nthree\n00:00:03.000 --> 00:00:04.000\nBen\n');
     await writeFile(join(root, 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#486b8e"/></svg>');
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
       { clips: [], captions: { src: 'captions.vtt', kind: 'captions' } },
@@ -87,6 +88,13 @@ test('caption cues reach the chat as subtitles by menu, keyboard and drag, alone
       ...lines, { kind: 'subtitle', text: 'Another track', start: 0.5, end: 1.5, index: 1, track: 1 },
     ]);
     assert.deepEqual(mixed.filter(ref => ref.kind === 'clip').map(ref => ref.id), ['card']);
+
+    // Studio uses the link as the chat id. Equal spans on a single track must survive the chat's map too.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.waitForFunction(() => window.lastSelection?.refs.length === 6);
+    const distinct = await page.evaluate(() => [...new Map(window.lastSelection.refs.map(ref => [ref.id, ref.data.text])).values()]);
+    assert.equal(distinct.length, 6);
+    assert.ok(distinct.includes('Ann') && distinct.includes('Ben'));
   } finally {
     await browser?.close();
     await studio?.close();
