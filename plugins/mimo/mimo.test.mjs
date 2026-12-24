@@ -92,6 +92,10 @@ test('speech cut at its pauses: each stretch asked for on its own, its words in 
   reply = () => [200, { choices: [{ message: { content: seen.length % 2 ? '안녕하세요' : '여러분 반갑습니다' } }], usage: { seconds: 1 } }];
   const korean = await mimo.run('asr', { src: 'assets/talk.wav' }, ctx({ 'assets/talk.wav': file }));
   assert.equal(korean.index[0].text, '안녕하세요 여러분 반갑습니다');
+  seen.length = 0;
+  reply = () => [200, { choices: [{ message: { content: seen.length % 2 ? '안녕하세요' : ', 여러분' } }], usage: { seconds: 1 } }];
+  const comma = await mimo.run('asr', { src: 'assets/talk.wav' }, ctx({ 'assets/talk.wav': file }));
+  assert.equal(comma.index[0].text, '안녕하세요, 여러분');
 });
 
 test('the model chosen in Settings is the one asked for', async () => {

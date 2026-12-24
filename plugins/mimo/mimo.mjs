@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { billedBy, call, clamp, landing, modelOf, needed, noBalance, notes, number, round, service, serviceUrl, text, wavSeconds, wordsFromCharacters } from 'openfilm/service';
+import { billedBy, call, clamp, landing, modelOf, needed, noBalance, notes, number, round, service, serviceUrl, text, wavSeconds, wordSeparator, wordsFromCharacters } from 'openfilm/service';
 
 /** @typedef {import('openfilm/service').Provider} Provider */
 
@@ -120,13 +120,11 @@ async function stretches(bytes, signal) {
   }
 }
 
-/** Written without spaces between words. Korean has them. */
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 /** Stretch texts joined as they are written: a space between words, none next to Chinese or Japanese. */
 /** @param {string[]} parts */
 function joined(parts) {
   let out = '';
-  for (const part of parts.filter(Boolean)) out += out && !UNSPACED.test(out.slice(-1)) && !UNSPACED.test(part.slice(0, 1)) ? ` ${part}` : part;
+  for (const part of parts.filter(Boolean)) out += wordSeparator(out, part) + part;
   return out;
 }
 

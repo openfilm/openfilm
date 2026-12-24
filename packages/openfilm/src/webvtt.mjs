@@ -15,6 +15,18 @@
 /** @typedef {{ id: string, start: number, end: number, settings: string, text: string }} VttCue */
 /** @typedef {{ header: string, notes: string[], regions: string[], styles: string[], cues: VttCue[] }} Vtt */
 
+/**
+ * The gap between two separately timed words or stretches of speech. Keep Korean word spaces, skip them
+ * beside Han or kana, after opening punctuation and before closing punctuation.
+ * @param {string} left @param {string} right
+ */
+export function wordSeparator(left, right) {
+  if (!left || !right || /[\s\p{Ps}\p{Pi}]$/u.test(left) || /^[\s\p{Pe}\p{Pf},.!?:;…，。、；：！？]/u.test(right)) return '';
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(left)
+    || /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right)) return '';
+  return ' ';
+}
+
 const TIME = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/;
 
 /** Seconds from a WebVTT timestamp (`01:02.500`, `1:01:02.500`); NaN when it is not one. */

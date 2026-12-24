@@ -54,6 +54,9 @@ test('a transcript of one word a cue is joined as its language is written', asyn
   const { root } = folders();
   for (const [words, line] of /** @type {[string[], string][]} */ ([
     [['안녕하세요', '여러분', '반갑습니다.'], '안녕하세요 여러분 반갑습니다.'],
+    [['할', '수', '있다.'], '할 수 있다.'],
+    [['안녕하세요', ',', '여러분', '!'], '안녕하세요, 여러분!'],
+    [['A', 'B', 'C'], 'ABC'],
     [['今日', 'は', 'いい', '天気', 'です。'], '今日はいい天気です。'],
     [['今天', '天气', '很', '好。'], '今天天气很好。'],
     [['Good', 'weather', 'today.'], 'Good weather today.'],
