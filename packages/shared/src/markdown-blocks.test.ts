@@ -22,6 +22,29 @@ test('ordinary links are unchanged, and other schemes are still not allowed', ()
   assert.equal(safeMarkdownHref('data:text/html,hi'), null);
 });
 
+test('code and links inside bold or italic text are still code and links', () => {
+  assert.deepEqual(parseInlineMarkdown('**`film.html`**: exported to **[final.mp4](exports/final.mp4)**, see *step `2`*.'), [
+    { kind: 'strong', inline: [{ kind: 'code', text: 'film.html' }] },
+    { kind: 'text', text: ': exported to ' },
+    { kind: 'strong', inline: [{ kind: 'link', text: 'final.mp4', href: 'exports/final.mp4' }] },
+    { kind: 'text', text: ', see ' },
+    { kind: 'em', inline: [{ kind: 'text', text: 'step ' }, { kind: 'code', text: '2' }] },
+    { kind: 'text', text: '.' },
+  ]);
+  /* a link that is not allowed and half-written syntax stay text there too */
+  assert.deepEqual(parseInlineMarkdown('**[a clip](data:text/html,hi) and `half**'), [
+    { kind: 'strong', inline: [{ kind: 'text', text: '[a clip](data:text/html,hi) and `half' }] },
+  ]);
+});
+
+test('a link is named by its words, without the marks around them', () => {
+  assert.deepEqual(parseInlineMarkdown('[`film.html`](film.html#t=12) or [the **whole** film](film.html)'), [
+    { kind: 'link', text: 'film.html', href: 'film.html#t=12' },
+    { kind: 'text', text: ' or ' },
+    { kind: 'link', text: 'the whole film', href: 'film.html' },
+  ]);
+});
+
 test('a code fence of four backticks keeps the ``` lines inside it', () => {
   const reply = [
     '````markdown',
