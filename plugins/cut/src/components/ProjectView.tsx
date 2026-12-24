@@ -56,6 +56,7 @@ import { attrsOf, pasteAttrs, type AttrGroup, type CopiedAttrs } from '../lib/cl
 import { cutPoints, nextCut } from '../lib/timeline-nav';
 import { anyLocked, lockedEdits } from '../lib/track-lock';
 import { placeMedia, type SourceRange } from '../lib/media-place';
+import { mediaRunFiles } from '../lib/media-run';
 import { LibraryTrial, type TemplatePreviewState } from './library/LibraryTrial';
 import { useLibraryGeneration } from './library/useLibraryGeneration';
 import { hugText } from '../lib/text-box';
@@ -2186,9 +2187,22 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const dropAssetRef = React.useRef(dropAsset);
   dropAssetRef.current = dropAsset;
   /* several media-pane files dropped together: one run on one track, written (and undone) as one step */
+  const dropOwner = React.useRef<AbortController | null>(null);
+  React.useLayoutEffect(() => {
+    const owner = new AbortController();
+    dropOwner.current = owner;
+    return () => owner.abort();
+  }, [projectId, inFront]);
   const dropAssets = React.useCallback(async (
-    files: ResourceDragItem[], target: AssetDropTarget, atMs: number,
+    items: ResourceDragItem[], target: AssetDropTarget, atMs: number,
   ): Promise<string | null> => {
+    const owner = dropOwner.current;
+    if (!owner || !inFrontRef.current) return null;
+    const before = filmRef.current;
+    const files = await mediaRunFiles(items, projectApi, path => factsRef.current.get(path), owner.signal);
+    if (!files || owner.signal.aborted || !inFrontRef.current) return null;
+    if (before !== filmRef.current) return t('plugin.cut.timeline.editFail');
+    if ('unreadable' in files) return t('plugin.cut.project.previewDurationUnknown').replace('{file}', files.unreadable);
     const plan = assetRunInsert(files, tracksRef.current, null, atMs, target.edit, stageRef.current, target);
     if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
     const first = plan.inserts[0], last = plan.inserts.at(-1);
@@ -2199,7 +2213,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     ], 'plugin.cut.history.stepDrop');
     if (!failed) sayOtherSounds(files);
     return failed;
-  }, [edit, roomFor, t, sayOtherSounds]);
+  }, [edit, projectApi, roomFor, t, sayOtherSounds]);
   /**
    * A media file put on the timeline without a drag (lib/media-place): the media pane's "+" and Enter and the library's
    * (at the playhead, which stays where it is), the source viewer's `,` and `.` (insert or overwrite the part marked, at
