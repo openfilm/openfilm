@@ -1,0 +1,16 @@
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.canvas { min-height: 132px; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: #101010; color: white; }
+.picture { position: relative; max-width: 100%; overflow: hidden; user-select: none; }
+.picture img { display: block; width: auto; max-width: 100%; max-height: min(38vh, 340px); }
+.crop { position: absolute; cursor: move; touch-action: none; box-shadow: 0 0 0 9999px rgb(0 0 0 / .55), inset 0 0 0 1px rgb(255 255 255 / .95); }
+.crop::before, .crop::after { content: ''; position: absolute; border: 0 dashed rgb(255 255 255 / .75); }
+.crop::before { inset: 0 33.33%; border-inline-width: 1px; }
+.crop::after { inset: 33.33% 0; border-block-width: 1px; }
+.crop:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.designs { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr)); }
+.designs button { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: start; padding: 7px; border-radius: 9px; background: var(--bg-field); color: var(--text); font-size: 13px; }
+.designs button:hover:not(:disabled) { background: var(--bg-hover); }
+.designs button:disabled:not([aria-busy='true']) { opacity: .6; }
+.designs img { width: 100%; height: 122px; background: #101010; border-radius: 5px; object-fit: contain; }
+.designs bdi { overflow-wrap: anywhere; }
+.designs small { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }

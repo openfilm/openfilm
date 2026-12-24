@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { iconSize } from './browser-policy.mjs';
 import { registerSocialMediaIpc } from './social-media.mjs';
 import { creatorPages } from 'openfilm/kernel/social-profiles';
 
@@ -33,14 +35,14 @@ async function fixture(t) {
   };
   const opened = [];
   const dragged = [];
-  const sender = { isDestroyed: () => false, startDrag: item => dragged.push(item) };
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, startDrag: item => dragged.push(item) });
   function desktop() {
     const handlers = new Map();
     const register = (name, fn) => handlers.set(name, fn);
     registerSocialMediaIpc({ ...options, ipcMain: { handle: register, on: register } });
-    return (name, arg, trusted = true) => handlers.get('desktop:social:' + name)({ sender, trusted }, arg);
+    return (name, arg, trusted = true, frame = sender) => handlers.get('desktop:social:' + name)({ sender: frame, trusted }, arg);
   }
-  return { source, other, desktop, opened, dragged, options, job };
+  return { source, other, desktop, opened, dragged, options, job, sender };
 }
 
 test('social: the main process checks the video against its own completed export, never a renderer-supplied file', async t => {
@@ -84,6 +86,31 @@ test('social: a native selection survives a restart and cannot be reused for a r
     await symlink(source.path, other);
     options.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [other] });
     assert.equal(await call('pick-video'), null);
+  }
+});
+
+test('social: old receipts still work and new receipts catch same-size edits with a restored mtime', async t => {
+  const { desktop, options, other, dragged } = await fixture(t);
+  const call = desktop();
+  const time = new Date(1_700_000_000_000);
+  await utimes(other, time, time);
+  await call('pick-video');
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const receipt = join(options.dataDir, 'social-video-grants', hash(other));
+  const s = await stat(other, { bigint: true });
+  const legacy = hash(JSON.stringify([other, ...[s.dev, s.ino, s.birthtimeNs, s.mtimeNs, s.size].map(String)]));
+  assert.notEqual(await readFile(receipt, 'utf8'), legacy);
+  await writeFile(receipt, legacy);
+  await call('drag-video', other);
+  assert.equal(dragged.length, 1);
+  await call('pick-video');
+  await writeFile(other, 'edits');
+  await utimes(other, time, time);
+  const current = await stat(other, { bigint: true });
+  assert.deepEqual([current.size, current.mtimeNs], [s.size, s.mtimeNs]);
+  if (current.ctimeNs !== s.ctimeNs) {
+    await call('drag-video', other);
+    assert.equal(dragged.length, 1);
   }
 });
 
@@ -166,8 +193,10 @@ test('social: inspect and frame decode a real selected clip, with no access befo
     assert.equal(await call('frame', frame), null);
     assert.equal(await call('pick-video'), other);
     const replay = desktop();
-    const { bytes, modified, duration } = await replay('inspect', other);
+    const { bytes, modified, duration, width, height, codec, stamp } = await replay('inspect', other);
     assert.ok(bytes > 0 && modified > 0 && duration === 1);
+    assert.deepEqual([width, height, codec], [320, 180, 'mpeg4']);
+    assert.match(stamp, /^[a-f0-9]{64}$/);
     assert.match(await replay('frame', frame), /^data:image\/jpeg;base64,\/9j\//);
     assert.match(await replay('frame', { ...frame, seconds: 0.99 }), /^data:image\/jpeg;base64,\/9j\//);
     assert.equal(await replay('frame', frame, false), null);
@@ -176,3 +205,115 @@ test('social: inspect and frame decode a real selected clip, with no access befo
     assert.equal(await replay('inspect', other), null);
     assert.equal(await replay('frame', frame), null);
   });
+
+const realMedia = { skip: !ffmpegOnPath(process.env.PATH), timeout: 45_000 };
+function makeClip(path, duration = 1) {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:d=' + duration + ':r=12',
+    '-c:v', 'mpeg4', path]);
+}
+
+test('social: displayed size follows the rotation matrix, including in derived copies', realMedia, async t => {
+  const { source, other, desktop } = await fixture(t);
+  makeClip(source.path);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-display_rotation', '90', '-i', source.path, '-c', 'copy', other]);
+  const call = desktop();
+  assert.equal(await call('pick-video'), other);
+  const info = await call('inspect', other);
+  assert.deepEqual([info.width, info.height], [180, 320]);
+  const output = await call('derive', { requestId: randomUUID(), source: { ...info, path: other }, frame: '4:5', fill: 'cover' });
+  assert.deepEqual([output?.width, output?.height], [1080, 1350]);
+});
+
+test('social: fixed-size copies from a completed export honor non-square pixels and leave the original intact', realMedia, async t => {
+  const { source, desktop, job } = await fixture(t);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=240x180:d=1:r=12',
+    '-vf', 'setsar=4/3', '-c:v', 'mpeg4', source.path]);
+  const bytes = await readFile(source.path);
+  job.bytes = bytes.length;
+  const call = desktop();
+  assert.equal(await call('inspect', source.path), null);
+  const approved = await call('authorize-export', source);
+  const video = { ...approved, ...await call('inspect', approved.path) };
+  assert.deepEqual([video.width, video.height], [320, 180]);
+  const still = await call('frame', { path: video.path, seconds: 0 });
+  assert.equal(iconSize(Buffer.from(still.split(',')[1], 'base64')), 320);
+  for (const [frame, width, height] of [['16:9', 1920, 1080], ['3:4', 1080, 1440], ['1:1', 1080, 1080]]) {
+    const output = await call('derive', { requestId: randomUUID(), source: video, frame, fill: 'contain' });
+    assert.deepEqual([output?.width, output?.height, output?.codec], [width, height, 'h264']);
+    assert.ok(!output.projectId && !output.jobId);
+    assert.notEqual(output.path, video.path);
+  }
+  assert.deepEqual(await readFile(source.path), bytes);
+});
+
+test('social: derive uses only approved input and fixed delivery frames, validates cache identity and grants', realMedia, async t => {
+  const { other, desktop, source, dragged, sender } = await fixture(t);
+  makeClip(other);
+  const original = await readFile(other);
+  const call = desktop();
+  assert.equal(await call('pick-video'), other);
+  const info = { ...await call('inspect', other), path: other };
+  const req = { source: info, frame: '9:16', fill: 'contain' };
+  const ask = (patch = {}, target = call) => target('derive', { requestId: randomUUID(), ...req, ...patch });
+  for (const patch of [{ frame: '1:999999' }, { fill: 'pad=foo' }, { requestId: 'bad' }, { source: null },
+    ...[{ path: source.path }, { bytes: 1 }, { modified: 0 }, { stamp: 'other' }].map(change => ({ source: { ...info, ...change } }))]) {
+    assert.equal(await ask(patch), null);
+  }
+  assert.equal(await call('derive', { ...req, requestId: randomUUID() }, false), null);
+  const [first, second] = await Promise.all([ask(), ask()]);
+  assert.deepEqual([first?.width, first?.height, first?.codec, first?.duration], [1080, 1920, 'h264', 1]);
+  assert.deepEqual(first, second);
+  assert.deepEqual(await ask({}, desktop()), first);
+  assert.notEqual(first.path, other);
+  assert.deepEqual(await readFile(other), original);
+  if (process.platform !== 'win32') assert.equal((await stat(first.path)).mode & 0o077, 0);
+  assert.match(await call('frame', { path: first.path, seconds: 0 }), /^data:image\/jpeg;base64,/);
+  await call('drag-video', { ...first, stamp: 'stale' });
+  await call('drag-video', { ...first, bytes: first.bytes + 1 });
+  assert.deepEqual(dragged, []);
+  await call('drag-video', first);
+  assert.equal(dragged[0].file, first.path);
+  const crop = await ask({ fill: 'cover' });
+  assert.notEqual(crop.path, first.path);
+  assert.notDeepEqual(await readFile(crop.path), await readFile(first.path));
+  await writeFile(first.path, 'replaced');
+  assert.equal(await call('inspect', first.path), null);
+  const repaired = await ask();
+  assert.ok(repaired && repaired.path !== first.path);
+  assert.equal(await readFile(first.path, 'utf8'), 'replaced');
+  await writeFile(other, 'changed original');
+  assert.equal(await ask(), null);
+  assert.ok(await call('inspect', repaired.path));
+  assert.equal(sender.listenerCount('did-navigate'), 0);
+  assert.equal(sender.listenerCount('destroyed'), 0);
+});
+
+test('social: cancellation is scoped, stops a running encode and clears unfinished files', realMedia, async t => {
+  const { other, desktop, options, sender } = await fixture(t);
+  makeClip(other, 30);
+  const call = desktop();
+  await call('pick-video');
+  const req = { requestId: randomUUID(), source: { ...await call('inspect', other), path: other }, frame: '16:9', fill: 'contain' };
+  const active = call('derive', req);
+  assert.equal(await call('derive', req), null);
+  const waitingId = randomUUID();
+  const queued = call('derive', { ...req, requestId: waitingId });
+  await call('cancel-derive', waitingId);
+  assert.equal(await queued, null);
+  await call('cancel-derive', req.requestId, true, new EventEmitter());
+  await call('cancel-derive', req.requestId, false);
+  const root = join(options.dataDir, 'social-video-variants');
+  const contents = () => readdir(root, { recursive: true }).catch(() => []);
+  for (let i = 0; i < 500; i++) {
+    if ((await contents()).some(file => file.endsWith('building.tmp'))) break;
+    await new Promise(done => setTimeout(done, 10));
+  }
+  assert.ok((await contents()).some(file => file.endsWith('building.tmp')));
+  await call('cancel-derive', req.requestId);
+  assert.equal(await active, null);
+  assert.ok((await contents()).every(file => !file.includes('copy-')));
+  const leaving = call('derive', { ...req, requestId: randomUUID() });
+  sender.emit('did-navigate');
+  assert.equal(await leaving, null);
+  assert.equal(sender.listenerCount('destroyed'), 0);
+});

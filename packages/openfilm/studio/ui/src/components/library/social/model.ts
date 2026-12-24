@@ -1,3 +1,4 @@
+import type { HostSocialVideo } from '../../../lib/host.ts'
 import type { Observation } from './metrics.ts'
 import { composeCopy, creatorPages, postIdOf, profiles } from 'openfilm/kernel/social-profiles'
 import { platformLabel } from '../../../i18n/social.ts'
@@ -42,12 +43,7 @@ export interface Copy {
   time: string
 }
 
-export interface Source {
-  path: string
-  name: string
-  bytes: number
-  modified: number
-  duration: number
+export interface Source extends HostSocialVideo {
   projectId?: string
   jobId?: string
   finishedAt?: number
@@ -56,6 +52,9 @@ export interface Source {
 export interface Target {
   account: Account
   selected: boolean
+  /** Absent on older drafts and while using the original export. */
+  video?: Source
+  placement?: 'shorts' | 'feed'
   overrides: Partial<Copy>
   beforeCheck?: Partial<Copy>
   assisted?: boolean
@@ -69,6 +68,8 @@ export interface Target {
 export interface Draft {
   id: string
   source: Source
+  /** Additional exports available in this draft, including currently unused versions. */
+  videos?: Source[]
   common: Copy
   targets: Target[]
   createdAt: number
@@ -154,8 +155,8 @@ export function createDraft(source: Source, accounts: Account[]): Draft {
   }
 }
 
-export function sameFile(a: Source, b: Pick<Source, 'bytes' | 'modified'>) {
-  return a.bytes === b.bytes && a.modified === b.modified
+export function sameFile(a: Source, b: Pick<Source, 'bytes' | 'modified' | 'stamp'>) {
+  return a.bytes === b.bytes && a.modified === b.modified && (!Object.hasOwn(a, 'stamp') || !!a.stamp && a.stamp === b.stamp)
 }
 
 /** New aliases are available to existing drafts. Preserve selected or completed tasks even if an alias was removed. */

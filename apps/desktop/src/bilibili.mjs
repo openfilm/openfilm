@@ -8,7 +8,7 @@ import * as douyin from './douyin-page.mjs';
 import * as xiaohongshu from './xiaohongshu-page.mjs';
 import { douyinCover, xiaohongshuCover } from './douyin-cover.mjs';
 import { bvidOf, managementUrl, reportUrl } from './bilibili-report.mjs';
-import { coverOf } from './social-media.mjs';
+import { coverOf, matchesVideo } from './social-media.mjs';
 import { wordsFor } from './i18n/bilibili.mjs';
 
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -39,9 +39,14 @@ function accountTarget(draft, accountId, platform) {
   return selected.length === 1 ? selected[0] : null;
 }
 
+// Only the absence of a version denotes the original. A broken override must
+// never result in uploading another file, even when the original is readable.
+function sourceOf(draft, target) {
+  return Object.hasOwn(target, 'video') ? target.video : draft.source;
+}
+
 async function matches(media, source) {
-  const info = await media.allowed(source.path).catch(() => null);
-  return info && info.bytes === source.bytes && info.modified === source.modified;
+  return matchesVideo(source, await media.allowed(source?.path).catch(() => null));
 }
 
 // Freeze the same per-account copy as a manual check. Even a crash during dispatch must not invite a retry.
@@ -53,11 +58,20 @@ async function reserve(store, owner, draft, target, copy, requestId) {
     json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
 }
 
-// Store only verified field states. A late result may never revive a reset, submitted or deleted task.
-async function recordOutcome(store, { owner, draftId, accountId, requestId, platform = 'bilibili' }, result) {
-  const draft = await store.read(owner, draftId);
+// A delayed file handoff or result must not revive a reset, submitted or re-edited task.
+function reservedTarget(draft, { draftId, accountId, requestId, platform = 'bilibili' }, source) {
+  if (draft?.id !== draftId) return null;
   const target = accountTarget(draft, accountId, platform);
-  if (target?.status !== 'checking' || target.handoff?.id !== requestId) return;
+  if (target?.status !== 'checking' || target.handoff?.id !== requestId || target.handoff.status !== 'checking') return null;
+  const current = sourceOf(draft, target);
+  return current?.path === source.path && matchesVideo(source, current) ? target : null;
+}
+
+async function recordOutcome(store, args, result, source) {
+  const { owner, draftId } = args;
+  const draft = await store.read(owner, draftId);
+  const target = reservedTarget(draft, args, source);
+  if (!target) return;
   const status = result.status === 'prepared' ? 'prepared' : 'partial';
   const handoff = { ...target.handoff, status, fields: result.fields ?? {} };
   const targets = draft.targets.map(t => t === target ? { ...t, handoff } : t);
@@ -179,7 +193,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     if (reporting && !listing && !cardKey && !site.validId(postId)) return unavailable;
     const url = reporting ? site.managementUrl : site.uploadUrl;
     const copy = reporting ? null : { ...draft.common, ...target.overrides };
-    const source = draft?.source;
+    const source = reporting ? null : sourceOf(draft, target);
     let cover;
     if (reporting) {
       if (!lookup && !['submitted', 'live'].includes(target.status)) return unavailable;
@@ -337,11 +351,15 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             const bytes = site.prepareCover ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
             writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
           }
-          const result = await (fill ?? site.fillPost)({
+          const stillApproved = async () => await matches(media, source) && active() &&
+            !event.sender.isDestroyed() && fromPage(event) && ready();
+          let result = await (fill ?? site.fillPost)({
             page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
             input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
+            beforeAttach: async () => task.reserved && !!reservedTarget(await store.read(owner, draftId), args, source) &&
+              stillApproved(),
             beforeVideo: async () => {
-              if (!await matches(media, source) || !active() || !fromPage(event) || !ready()) return false;
+              if (task.reserved || !await stillApproved()) return false;
               if (!await reserve(store, owner, draft, target, copy, task.id)) return false;
               task.reserved = true;
               entry.post = draftId;
@@ -349,7 +367,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
               return true;
             },
           });
-          if (task.reserved) await recordOutcome(store, args, result).catch(() => {});
+          if (task.reserved) {
+            if (!await matches(media, source)) result = { status: 'partial', fields: { video: 'conflict' } };
+            await recordOutcome(store, args, result, source).catch(() => {});
+          }
           if (!active()) return;
           if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) {
             return prompt(result.verification ? words.verifyFirst : words[result.status]);

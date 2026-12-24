@@ -63,6 +63,7 @@
     "./kernel/media-tools": "./src/media-tools.mjs",
     "./kernel/project-folder": "./src/project-folder.mjs",
     "./kernel/seekable": "./src/seekable.mjs",
+    "./kernel/cover-crop": "./src/cover-crop.mjs",
     "./kernel/social-profiles": "./src/social-profiles.mjs",
     "./kernel/server/atomic": "./studio/server/atomic.mjs",
     "./kernel/server/clone": "./studio/server/clone.mjs",

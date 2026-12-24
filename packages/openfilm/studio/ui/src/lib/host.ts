@@ -104,6 +104,14 @@ export type HostSkillLook =
 export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: string }> } | { ok: false; error: string };
 
 /** A completed primary video export. The desktop checks its own receipt before granting access. */
+export type HostSocialInfo = {
+  bytes: number; modified: number; duration: number; width?: number; height?: number; codec?: string; stamp?: string;
+};
+export type HostSocialVideo = HostSocialInfo & { path: string; name: string };
+export type HostSocialDerive = {
+  source: HostSocialVideo; frame: '9:16' | '16:9' | '4:5' | '1:1' | '3:4';
+  fill: 'contain' | 'cover'; requestId: string;
+};
 export type HostSocialExport = { projectId: string; jobId: string; path: string; name: string; finishedAt: number };
 
 // The original Bilibili channel carries the other creator sites. IDs must stay as strings.
@@ -143,13 +151,16 @@ export interface StudioHost {
     open: (url: string) => Promise<void>;
     fromExport: (source: HostSocialExport) => Promise<void>;
     recent: (projectId: string) => Promise<HostSocialExport[]>;
+    authorizeExport: (source: HostSocialExport) => Promise<HostSocialExport | null>;
+    derive: (options: HostSocialDerive) => Promise<HostSocialVideo | null>;
+    cancelDerive: (requestId: string) => Promise<void>;
     pickVideo: () => Promise<string | null>;
     /** Modification time in milliseconds, video duration in seconds. */
-    inspect: (path: string) => Promise<{ bytes: number; modified: number; duration: number } | null>;
+    inspect: (path: string) => Promise<HostSocialInfo | null>;
     /** A JPEG data URL, or null if the file changed or the frame could not be decoded. */
     frame: (path: string, seconds: number) => Promise<string | null>;
     reveal: (path: string) => Promise<void>;
-    dragVideo: (path: string) => void;
+    dragVideo: (source: string | HostSocialVideo) => void;
     dragCover: (dataURL: string) => void;
   };
   /** The desktop chat supplies its current title control and the projects' conversations. */

@@ -9,6 +9,8 @@ import { composeWords } from '@/i18n/social-compose';
 import { studioHost } from '@/lib/host';
 import { copyFor, overseas, platformLabel, type Copy, type Draft, type Target } from './model';
 import { changeCopy, changeTarget, followCommon } from './compose';
+import { VideoVersions } from './VideoVersions';
+import { frameOf, videoFor, videoKey } from './versions';
 import { Cover } from './Cover';
 import { ComposeAI } from './ComposeAI';
 import styles from './Composer.module.css';
@@ -19,9 +21,10 @@ interface ComposerProps {
   onReview: () => void;
   onAccounts: () => void;
   initialTarget?: string;
+  renderVideo: (account?: Target) => React.ReactNode;
 }
 
-export function Composer({ draft, onChange, onReview, onAccounts, initialTarget }: ComposerProps) {
+export function Composer({ draft, onChange, onReview, onAccounts, initialTarget, renderVideo }: ComposerProps) {
   const lang = useLanguage();
   const w = composeWords[lang];
   const f = flowWords(lang);
@@ -50,6 +53,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
   const locked = target && target.status !== 'draft';
   const recorded = draft.targets.some(item => item.status !== 'draft');
   const count = draft.targets.filter((item) => item.selected && item.status === 'draft').length;
+  const source = target ? videoFor(draft, target) : draft.source;
   const copy = target ? copyFor(draft, target) : draft.common;
   const key = React.useId();
   const name = (item: Target) => [platformLabel(item.account.platform, lang), item.account.label].filter(Boolean).join(' · ');
@@ -84,7 +88,8 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
     </div>
   );
 
-  return (
+  return <>
+    {renderVideo(target)}
     <div className={styles.composer} data-social-compose="">
       <div className={styles.layout}>
         <nav className={styles.side} aria-label={w.destinations}>
@@ -107,7 +112,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
             {draft.targets.filter(item => overseas.includes(item.account.platform) === world).map((item) => {
               const frozen = item.status !== 'draft';
               const account = item.account;
-              const custom = Object.keys(item.overrides).length > 0;
+              const custom = item.video || item.placement || Object.keys(item.overrides).length > 0;
               return (
                 <div key={account.id} className={styles.row} data-chosen={item.selected} data-active={id === account.id} data-social-target={account.id}>
                   {frozen ? <LockKeyhole size={14} className={styles.lock} aria-hidden /> : (
@@ -119,7 +124,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
                   )}
                   <button type="button" className={styles.account} onClick={() => edit(account.id)} aria-pressed={id === account.id} title={name(item)}>
                     <Channel platform={account.platform} size={16} />
-                    <span><b>{platformLabel(account.platform, lang)}</b>{account.label && <small>{account.label}</small>}</span>
+                    <span><b>{platformLabel(account.platform, lang)}</b>{(account.label || item.video) && <small>{[account.label, item.video && frameOf(item.video)].filter(Boolean).join(' · ')}</small>}</span>
                     {frozen || custom ? <i>{frozen ? w.locked : w.custom}</i> : null}
                     <ChevronRight size={14} aria-hidden />
                   </button>
@@ -143,6 +148,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
             ) : null}
           </div>
           <p className={styles.note}>{locked ? w.lockedNote : !target ? f('common') : target.selected ? w.singleNote : w.excluded}</p>
+          <VideoVersions draft={draft} target={target} onChange={onChange} />
           <div className={styles.fields}>
             <div>
               {field('title')}
@@ -157,7 +163,7 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
             </div>
             <div>
               {field('cover')}
-              <Cover key={id} source={draft.source} cover={copy.cover} platform={target?.account.platform} locked={Boolean(locked)}
+              <Cover key={(id || '') + videoKey(source)} projectId={draft.source.projectId} source={source} cover={copy.cover} platform={target?.account.platform} locked={Boolean(locked)}
                 onChange={(cover) => set({ cover })} onGenerate={() => setMaking('image')} />
             </div>
           </div>
@@ -177,10 +183,10 @@ export function Composer({ draft, onChange, onReview, onAccounts, initialTarget 
         </button>
       </div>
       {making && !locked && draft.source.projectId ? (
-        <ComposeAI mode={making} source={draft.source} projectId={draft.source.projectId} copy={copy}
+        <ComposeAI mode={making} source={source} projectId={draft.source.projectId} copy={copy}
           platform={target && platformLabel(target.account.platform, lang)} overrides={target?.overrides}
           onClose={() => setMaking(null)} onApply={(patch) => { set(patch); setMaking(null); }} />
       ) : null}
     </div>
-  );
+  </>;
 }

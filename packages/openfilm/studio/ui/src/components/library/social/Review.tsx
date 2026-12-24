@@ -4,27 +4,30 @@ import { formatBytes } from '@/lib/project-sources';
 import { useCreatorUpload } from './CreatorBrowser';
 import { Channel, trial } from './Channel';
 import { Sequence, type RecordsStore } from './Sequence';
+import { versionWords } from '@/i18n/social-versions';
+import { fileName, frameOf, videoFor, videoKey } from './versions';
+import { placementName } from './VideoVersions';
 import { flowWords } from '@/i18n/social-flow';
 import ui from './Flow.module.css';
 import { downloadKit } from './kit';
 import { useLanguage } from '@/i18n';
 import { creatorLabels, socialWords } from '@/i18n/social';
 import { studioHost } from '@/lib/host';
-import { captionFor, changeStatus, copyFor, reviewable, postLink, sameFile, sites, supportsCreator, validLink, type Draft, type Platform, type Target } from './model';
+import { captionFor, changeStatus, copyFor, reviewable, postLink, sameFile, sites, supportsCreator, validLink, type Draft, type Platform, type Source, type Target } from './model';
 import styles from './Social.module.css';
 
-export function SourceBar({ draft, ready }: { draft: Draft; ready: boolean }) {
+export function SourceBar({ draft, ready, target }: { draft: Draft; ready: boolean; target?: Target }) {
   const language = useLanguage();
   const s = socialWords(language);
-  const { source } = draft;
-  const icon = draft.common.cover;
-  return <div className={styles.media}>
+  const source = target ? videoFor(draft, target) : draft.source;
+  const icon = !target && draft.common.cover;
+  return <div className={styles.media} data-social-current-video={target?.account.id || 'original'}>
     <button type="button" draggable={ready} disabled={!ready} title={s('drag') + ' · ' + source.path} className={styles.drag}
-      onDragStart={event => { event.preventDefault(); studioHost!.social!.dragVideo(source.path); }}
+      onDragStart={event => { event.preventDefault(); studioHost!.social!.dragVideo(source); }}
       onClick={() => void studioHost!.social!.reveal(source.path)}>
       <GripVertical size={15} aria-hidden />{icon && <img src={icon} alt="" draggable={false} />}
-      <span><b>{source.path.split(/[\\/]/).pop()}</b>
-        <small>{source.duration.toFixed(1)} s · {formatBytes(source.bytes)}{source.finishedAt ? ' · ' + new Date(source.finishedAt).toLocaleString(language) : ''}</small>
+      <span><b>{fileName(source)}</b>
+        <small>{frameOf(source) && frameOf(source) + ' · '}{source.duration.toFixed(1)} s · {formatBytes(source.bytes)}{source.finishedAt ? ' · ' + new Date(source.finishedAt).toLocaleString(language) : ''}</small>
       </span>
     </button>
     {ready && <button type="button" className={styles.button} onClick={() => void studioHost!.social!.reveal(source.path)}>
@@ -60,15 +63,19 @@ interface ReviewProps {
   onOpen: (platform: Platform) => void;
   onEdit: (id: string) => void;
   onAnalytics: () => void;
-  onInvalid: () => void;
+  files: ReadonlyMap<string, Source | null>;
+  onInvalid: (video: Source) => void;
 }
 
 type RowProps = ReviewProps & { target: Target; activeId: string; onActive: (id: string) => void };
 
-function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onEdit, onAnalytics, onInvalid, activeId, onActive }: RowProps) {
+function ReviewRow({ draft, target, ready, files, focus, onRefresh, onSave, onOpen, onEdit, onAnalytics, onInvalid, activeId, onActive }: RowProps) {
   const lang = useLanguage();
   const s = socialWords(lang);
   const f = flowWords(lang);
+  const w = versionWords(lang);
+  const video = videoFor(draft, target);
+  const individual = draft.targets.some(t => t.selected && t.video);
   const row = React.useRef<HTMLElement>(null);
   const { id, platform, label } = target.account;
   const [link, setLink] = React.useState(target.link);
@@ -105,9 +112,9 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
     started.current = true;
     try {
       const api = studioHost!.social!;
-      const info = await api.inspect(draft.source.path).catch(() => null);
+      const info = await api.inspect(video.path).catch(() => null);
       if (!mounted.current) return;
-      if (!info || !sameFile(draft.source, info)) { onInvalid(); return; }
+      if (!info || !sameFile(video, info)) { onInvalid(video); return; }
       const next = changeStatus(draft, id, 'checking');
       if (next === draft || !await onSave(next) || !mounted.current) return;
       try {
@@ -125,9 +132,13 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
 
   return <fieldset className={ui.frame} disabled={!!activeId && activeId !== id}><section ref={row} className={styles.card} data-social-row={id} data-status={target.status}>
     <header>
-      <h2 className={ui.platformTitle}><Channel platform={platform} />{s(platform)} <small>{[label || s('verify'), internal && trial(platform) && f('experimental')].filter(Boolean).join(' · ')}</small></h2>
+      <h2 className={ui.platformTitle}><Channel platform={platform} />{placementName(target, w) || s(platform)} <small>{[label || s('verify'), internal && trial(platform) && f('experimental')].filter(Boolean).join(' · ')}</small></h2>
       <span className={styles.badge} data-pending={checking}>{s(target.status)}{target.recordedAt ? ' · ' + new Date(target.recordedAt).toLocaleString(lang) : ''}</span>
     </header>
+    {individual && <div data-social-bound-file={id}>
+      <SourceBar draft={draft} target={target} ready={ready} />
+      {files.get(videoKey(video)) === null && <p className={styles.warning} role="alert">{w('missing')}</p>}
+    </div>}
     <div className={styles.prepared}>
       <div className={styles.cover}>
         {copy.cover ? <><img alt={s('original')} src={copy.cover} draggable title={s('dragCover')}
@@ -189,6 +200,9 @@ export function Review(props: ReviewProps) {
   const f = flowWords(lang);
   const [running, setRunning] = React.useState(false);
   const targets = props.draft.targets.filter(t => t.selected);
+  const w = versionWords(lang);
+  const missing = targets.filter(t => t.status === 'draft' && props.files.get(videoKey(videoFor(props.draft, t))) === null);
+  const confirmed = (t: Target) => Boolean(props.files.get(videoKey(videoFor(props.draft, t))));
   const [show, setShow] = React.useState(props.focus || '');
   const [activeId, setActiveId] = React.useState('');
   const compact = targets.length > 3;
@@ -202,7 +216,10 @@ export function Review(props: ReviewProps) {
       <p style={{ flex: '1 1 240px' }}>{targets.some(t => trial(t.account.platform)) ? f('fallback') : s('mixedHint')}</p>
       <button type="button" className={styles.button} data-social-kit="" onClick={() => downloadKit(props.draft, lang)}><Download size={14} />{s('kit')}</button>
     </div>
-    <Sequence store={props.store} mode="prepare" draft={props.draft} disabled={!props.ready || !!activeId} onLock={setRunning} />
+    {compact && !!missing.length && <p role="alert" className={styles.warning}>
+      {w('missing')} {missing.map(t => [s(t.account.platform), t.account.label].filter(Boolean).join(' · ')).join(', ')}
+    </p>}
+    <Sequence store={props.store} mode="prepare" accepts={confirmed} draft={props.draft} disabled={!props.ready || !!activeId} onLock={setRunning} />
     <fieldset disabled={running} className={ui.frame}>
       {compact && <div className={ui.switcher} role="group" aria-label={f('sites')}>
         {targets.map(t => {
@@ -211,13 +228,13 @@ export function Review(props: ReviewProps) {
             onClick={() => setShow(a.id)}>
             <Channel platform={a.platform} size={15} />
             <span>{[s(a.platform), a.label].filter(Boolean).join(' · ')}</span>
-            <small>{t.status !== 'draft' ? s(t.status) : a.platform === 'youtube' ? f('siteStep') :
+            <small>{missing.includes(t) ? '⚠' : t.status !== 'draft' ? s(t.status) : a.platform === 'youtube' ? f('siteStep') :
               reviewable(copyFor(props.draft, t)) ? f('queued') : s('draft')}</small>
           </button>;
         })}
       </div>}
       {targets.map(t => <div key={t.account.id} hidden={compact && active !== t.account.id}>
-        <ReviewRow {...props} target={t} activeId={activeId} onActive={setActiveId} />
+        <ReviewRow {...props} ready={props.ready && confirmed(t)} target={t} activeId={activeId} onActive={setActiveId} />
       </div>)}
       {compact && <div className={styles.row}>
         {submitted.length > 0 && <button className={styles.button} onClick={props.onAnalytics}>{s('analytics')} · {submitted.length}</button>}

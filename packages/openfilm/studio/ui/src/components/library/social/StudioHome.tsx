@@ -19,6 +19,8 @@ import { Analytics } from './Analytics';
 import { Composer } from './Composer';
 import { Accounts, go, Library, Picker, resume } from './Library';
 import { changeStatus, postLink, reportsUrl, createDraft, sameFile, sites, withAccounts, type Draft, type Platform, type Source } from './model';
+import { videoFor, videoKey } from './versions';
+import { versionWords } from '@/i18n/social-versions';
 import { Review, SourceBar } from './Review';
 import { useOwner, useRecords } from './store';
 import styles from './Social.module.css';
@@ -42,8 +44,7 @@ export function StudioHome({ profile, projectId, sub }: Props) {
   const [, step, id = '', target, selection] = sub.split(':');
   const [issue, setIssue] = React.useState<'noFile' | 'failedOpen' | 'noProject' | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [ready, setReady] = React.useState(false);
-  const [invalid, setInvalid] = React.useState(false);
+  const [files, setFiles] = React.useState(new Map<string, Source | null>());
   const current = React.useRef<string | null>(sub);
   const page = React.useRef<HTMLDivElement>(null);
   const found = records?.drafts.find(d => d.id === id);
@@ -51,9 +52,8 @@ export function StudioHome({ profile, projectId, sub }: Props) {
   React.useLayoutEffect(() => {
     current.current = sub;
     page.current?.closest('[data-community-scroll]')?.scrollTo(0, 0);
-    setReady(false);
+    setFiles(new Map());
     setBusy(false);
-    setInvalid(false);
     setIssue(null);
     return () => { current.current = null; store.flush(); };
   }, [sub, store]);
@@ -76,6 +76,11 @@ export function StudioHome({ profile, projectId, sub }: Props) {
         resume(known);
         return;
       }
+      if (file.jobId) {
+        const parents = records.drafts.filter(d => d.targets.some(t => t.selected && t.video?.path === file.path &&
+          t.video.jobId === file.jobId && t.video.projectId === file.projectId && sameFile(t.video, info)));
+        if (parents.length === 1) { resume(parents[0]); return; }
+      }
       const draft = createDraft({ ...file, ...info }, records.accounts);
       if (await store.save(draft) && current.current === sub) go('edit', draft.id);
     } catch {
@@ -94,20 +99,26 @@ export function StudioHome({ profile, projectId, sub }: Props) {
     return () => clearTimeout(timer);
   }, [imported, loaded]);
 
+  const variants = found?.targets.flatMap(t => (step === 'edit' || t.selected) && t.video ? [t.video] : []) ?? [];
+  const signature = JSON.stringify(variants.map(videoKey));
   React.useEffect(() => {
     if (!source || (step !== 'edit' && step !== 'review')) return;
-    let live = true;
-    const check = async () => {
-      const info = await api.inspect(source.path).catch(() => null);
-      if (!live) return;
-      const valid = Boolean(info && sameFile(source, info));
-      setInvalid(!valid);
-      setReady(valid);
-    };
+    let sequence = 0;
+    const all = new Map([source, ...variants].map(s => [videoKey(s), s]));
+    async function check() {
+      const current = ++sequence;
+      const next = new Map<string, Source | null>();
+      for (const [key, file] of all) {
+        const info = await api.inspect(file.path).catch(() => null);
+        if (sequence !== current) return;
+        next.set(key, info && sameFile(file, info) ? { ...file, ...info } : null);
+      }
+      setFiles(next);
+    }
     void check();
     window.addEventListener('focus', check);
-    return () => { live = false; window.removeEventListener('focus', check); };
-  }, [source, step, sub]);
+    return () => { ++sequence; window.removeEventListener('focus', check); };
+  }, [source, signature, step, sub]);
 
   if (!records) return <div role="status" className="grid flex-1 place-items-center">{error ?
     <button onClick={() => void store.reload()}>{s(error)} · {s('reload')}</button> : <Loader2 className="animate-spin" size={20} />}</div>;
@@ -204,7 +215,13 @@ export function StudioHome({ profile, projectId, sub }: Props) {
     }
   } else if ((step === 'edit' || step === 'review') && found) {
     active = 'works';
-    const draft = withAccounts(found, accounts);
+    const checked = files.get(videoKey(found.source));
+    const ready = Boolean(checked);
+    const invalid = checked === null;
+    // Older drafts have no display dimensions. Enrich the original without changing
+    // its receipt or creating a disk write just because a user opened the editor.
+    const draft = withAccounts(checked && !found.source.width ?
+      { ...found, source: { ...found.source, width: checked.width, height: checked.height, codec: checked.codec } } : found, accounts);
     const review = step === 'review';
     title = s(review ? 'review' : 'distribute');
     actions = <>
@@ -213,11 +230,22 @@ export function StudioHome({ profile, projectId, sub }: Props) {
     </>;
     body = <>
       {steps(draft)}
-      <SourceBar draft={draft} ready={ready} />
-      {invalid && <div className={styles.row} role="alert"><p className={styles.warning}>{s('noFile')}</p>{choose}</div>}
-      {review ? <Review key={draft.id} draft={draft} store={store} ready={ready && !saving && !error} onRefresh={store.refreshNative} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
-        focus={target} onInvalid={() => { setReady(false); setInvalid(true); }} onAnalytics={() => go('analytics', id)} /> :
-        <Composer key={owner + draft.id} draft={draft} initialTarget={target} onChange={store.edit} onReview={() => go('review', id)} onAccounts={() => go('accounts', id)} />}
+      {review && !variants.length && <SourceBar draft={draft} ready={ready} />}
+      {review && invalid && !variants.length && <div className={styles.row} role="alert"><p className={styles.warning}>{s('noFile')}</p>{choose}</div>}
+      {review ? <Review key={draft.id} draft={draft} store={store} files={files} ready={!saving && !error} onRefresh={store.refreshNative} onSave={store.save} onEdit={accountId => go('edit', id, accountId)} onOpen={onOpen}
+        focus={target} onInvalid={file => setFiles(old => new Map(old).set(videoKey(file), null))} onAnalytics={() => go('analytics', id)} /> :
+        <Composer key={owner + draft.id} draft={draft} initialTarget={target} onChange={store.edit} onReview={() => go('review', id)}
+          onAccounts={() => go('accounts', id)} renderVideo={account => {
+            const file = account ? videoFor(draft, account) : draft.source;
+            const current = files.get(videoKey(file));
+            return <>
+              <SourceBar draft={draft} target={account?.video ? account : undefined} ready={!!current} />
+              {current === null && <div className={styles.row} role="alert">
+                <p className={styles.warning}>{account?.video ? versionWords(lang)('missing') : s('noFile')}</p>
+                {!account?.video && choose}
+              </div>}
+            </>;
+          }} />}
     </>;
   } else if (step === 'choose' || step === 'import' || (!step && first)) {
     title = s('choose');

@@ -17,10 +17,11 @@ export type RecordsStore = ReturnType<typeof useRecords>['store'];
 type Entry = { account: Target['account']; status: 'next' | 'waiting' | 'skipped' | 'needs' | 'same' | 'prepared' | 'read'; sample?: Observation };
 type Task = { stopped: boolean; skip: boolean; active?: ReturnType<typeof requestFor> };
 type Props = {
+  accepts?: (target: Target) => boolean;
   draft: Draft; mode: Mode; store: RecordsStore; disabled: boolean; onLock: (busy: boolean) => void;
 };
 
-export function Sequence({ draft, mode, store, disabled, onLock }: Props) {
+export function Sequence({ draft, mode, store, disabled, onLock, accepts }: Props) {
   const owner = useOwner();
   const language = useLanguage();
   const f = flowWords(language);
@@ -37,7 +38,7 @@ export function Sequence({ draft, mode, store, disabled, onLock }: Props) {
   const api = studioHost!.social!;
   const separate = draft.targets.some(t => t.selected && t.account.platform === 'youtube' &&
     (posting ? t.status === 'draft' : t.status === 'submitted' || t.status === 'live'));
-  const pending = draft.targets.filter(t => eligible(t, draft, mode));
+  const pending = draft.targets.filter(t => eligible(t, draft, mode) && (!accepts || accepts(t)));
   const send = (task: Task, op: 'focus' | 'stop') => {
     const req = task.active;
     if (req) void api.bilibili({ op, ...creatorRoute(req.platform ?? 'bilibili'), owner: req.owner,

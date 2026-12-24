@@ -46,8 +46,10 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     recent: invoke('desktop:social:recent'),
     pickVideo: () => ipcRenderer.invoke('desktop:social:pick-video'),
     inspect: invoke('desktop:social:inspect'),
+    derive: invoke('desktop:social:derive'),
+    cancelDerive: invoke('desktop:social:cancel-derive'),
     frame: (path, seconds) => ipcRenderer.invoke('desktop:social:frame', { path, seconds }),
-    dragVideo: (path) => ipcRenderer.send('desktop:social:drag-video', path),
+    dragVideo: (source) => ipcRenderer.send('desktop:social:drag-video', source),
     dragCover: (dataURL) => ipcRenderer.send('desktop:social:drag-cover', dataURL),
   },
   /* part of the window as a JPEG (base64), for a reference's picture: null when it could not be taken */

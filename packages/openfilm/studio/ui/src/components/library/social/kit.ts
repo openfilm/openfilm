@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { captionFor, copyFor, reportsUrl, sites, type Draft } from './model.ts';
+import { fileName, frameOf, videoFor } from './versions.ts';
 import { socialWords } from '../../../i18n/social.ts';
 
 /** Include only fixed site links. Keep post links, local paths, IDs, metrics and the original video out of the archive. */
@@ -14,6 +15,10 @@ export function prepareKit(draft: Draft, language = 'en') {
     const folder = (index + 1) + '-' + platform + '/';
     files[folder + 'caption.txt'] = strToU8(captionFor(platform, copy));
     files[folder + 'links.txt'] = strToU8([s(platform), '', s('next'), root + upload, '', s('siteReports'), reportsUrl(platform)].join('\n'));
+    if (draft.targets.some(t => t.selected && t.video)) {
+      const video = videoFor(draft, target);
+      files[folder + 'video.txt'] = strToU8([fileName(video), frameOf(video), video.duration.toFixed(1) + ' s'].filter(Boolean).join('\n'));
+    }
     if (target.account.label) files[folder + 'account.txt'] = strToU8(target.account.label);
     if (time) files[folder + 'planned-local-time.txt'] = strToU8(time);
     if (cover.startsWith('data:image/jpeg;base64,')) {

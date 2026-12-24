@@ -167,7 +167,7 @@ const checked = result => ({
 });
 
 /** Called only from the browser's own toolbar. No retries after dispatch, even if Chromium loses the document. */
-export async function fillCreatorPost({ page, signal, input, videoPath, coverPath, beforeVideo, progress, awaitVerification }, site) {
+export async function fillCreatorPost({ page, signal, input, videoPath, coverPath, beforeVideo, beforeAttach, progress, awaitVerification }, site) {
   const { uploadPage } = site;
   let committed = false;
   let sent = false;
@@ -224,6 +224,8 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
       // selection or attach to a new input that appeared while the handoff was being saved.
       if ((await probe()).form?.id !== form.id) return result('partial');
       const current = await action('video');
+      // A disk write and editor recheck intervened since the original grant.
+      if (beforeAttach && !await beforeAttach()) return result('partial');
       if (current?.status !== 'file' || current.selector !== video.selector ||
           !await form.sameInput(node, await form.inputOf(current.selector))) return result('partial');
       signal.throwIfAborted();

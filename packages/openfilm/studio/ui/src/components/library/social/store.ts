@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { studioHost } from '@/lib/host';
 import { useCurrentAccount, onAccountChange, currentAccount } from '@/lib/community-profiles';
+import { restoreVideos } from './versions.ts';
 import { platforms, withAccounts, withDefaultAccounts, type Draft, type Account } from './model.ts';
 
 import type { PlatformReport } from './metrics.ts';
@@ -51,7 +52,7 @@ function library(owner: string) {
       if (stamp !== generation) return;
       const saved = data.accounts ? JSON.parse(data.accounts) as Omit<Records, 'drafts'> : { accounts: [], reports: [], revision: 0 };
       const accounts = withDefaultAccounts(saved.accounts);
-      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => withAccounts(JSON.parse(row) as Draft, accounts));
+      const drafts = Object.entries(data).filter(([id]) => id !== 'accounts').map(([, row]) => withAccounts(restoreVideos(JSON.parse(row) as Draft), accounts));
       drafts.sort((a, b) => b.updatedAt - a.updatedAt);
       const records = { ...saved, accounts, reports: saved.reports ?? [], drafts };
       remember(records);

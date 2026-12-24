@@ -22,6 +22,64 @@ async function until(read, ms = 30_000) {
   throw new Error('Desktop did not become ready');
 }
 
+async function verifyProjectVersions({ page, draft, capture, job, originalCover }) {
+  const cover = draft.locator('[data-social-cover]');
+  await draft.locator('[data-social-project-covers]').click();
+  const design = page.locator('[data-social-cover-design]');
+  await design.waitFor();
+  await design.click();
+  await page.locator('[data-social-cover-save]:enabled').waitFor({timeout: 30_000});
+  await page.locator('[data-social-cover-save]').click();
+  await until(() => cover.evaluate(el => el.complete && el.naturalWidth === 640 && el.naturalHeight === 360));
+  await draft.locator('[data-social-cover-adjust]').click();
+  await page.locator('[data-social-cover-ratio="3:4"]').click();
+  await page.locator('[data-social-cover-save]:enabled').waitFor();
+  const region = await page.locator('[data-social-cover-region]').boundingBox();
+  await page.mouse.move(region.x + region.width / 2, region.y + region.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(region.x + region.width / 2 + 160, region.y + region.height / 2, {steps: 6});
+  await page.mouse.up();
+  await capture(page, 'versions-cover');
+  await page.locator('[data-social-cover-save]').click();
+  await until(() => cover.evaluate(el => Math.abs(el.naturalWidth / el.naturalHeight - 0.75) < 0.01));
+  const customCover = await cover.getAttribute('src');
+  assert.notEqual(customCover, originalCover);
+  await page.locator('[data-social-saved=true]').waitFor();
+  await draft.locator('[data-social-adapt]').click();
+  const modal = page.locator('[data-social-version-dialog]');
+  await modal.locator('[data-social-version-project]').click();
+  await modal.locator('[data-social-project-enable=xiaohongshu]').check();
+  await modal.locator('[data-social-project-frame=xiaohongshu]').selectOption('9:16');
+  await modal.locator('[data-social-project-size]').selectOption('360');
+  await modal.locator('[data-social-project-start]').click();
+  await modal.locator('[data-social-project-apply]:enabled').waitFor({ timeout: 45_000 });
+  await modal.locator('[data-social-version-preview] img').first().waitFor();
+  await capture(page, 'versions-project');
+  await modal.locator('[data-social-project-apply]').click();
+  await modal.waitFor({state:'hidden'});
+  await page.locator('[data-social-saved=true]').waitFor();
+  const record = await page.evaluate(async id => Object.values(await window.openfilmNative.social.load('local'))
+    .map(v => JSON.parse(v)).find(d => d.source?.jobId === id), job.id);
+  const note = record.targets.find(t => t.account.id === 'xiaohongshu');
+  assert.ok(note.video.jobId && note.video.jobId !== job.id);
+  assert.notEqual(note.video.path, job.outputs[0]);
+  assert.equal(note.video.width / note.video.height, 9 / 16);
+  assert.ok((await page.locator('[data-social-current-video=xiaohongshu]').innerText()).includes(basename(note.video.path)));
+  assert.equal(note.overrides.cover, customCover);
+  assert.equal(record.common.cover, originalCover);
+  assert.equal(record.targets.filter(t => t.video).length, 1);
+  await draft.locator('[data-social-frame]').click();
+  const frame = page.locator('[data-social-frame-dialog] img');
+  await frame.waitFor();
+  assert.equal(await frame.evaluate(el => el.naturalWidth / el.naturalHeight), 9 / 16);
+  await page.keyboard.press('Escape');
+  await frame.waitFor({state:'hidden'});
+  await draft.locator('[data-social-video-reset]').click();
+  assert.equal(await cover.getAttribute('src'), customCover);
+  await draft.locator('[data-social-reset=cover]').click();
+  assert.equal(await cover.getAttribute('src'), originalCover);
+}
+
 async function realExport({ run, home, pageAt, dir, id }) {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   async function api(route, body) {
@@ -66,6 +124,7 @@ async function realExport({ run, home, pageAt, dir, id }) {
   }
   check(job?.status === 'done', 'Main video export did not complete: ' + (job?.error || job?.phase || job?.status));
   check((await stat(job.outputs[0])).size > 0, 'No video bytes');
+  await api(base + '/covers', { name: 'Golden hour', stage: { w: 640, h: 360 }, at: 0.8 });
   await home.evaluate(projectId => window.openfilmNative.tabs.open(projectId), id);
   const page = await pageAt('/projects/' + id);
   await page.locator('[data-project-navigation-ready="' + id + '"]').waitFor({ timeout: 20000 });
@@ -774,7 +833,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     if (!shots) return;
     await page.mouse.move(12, 30);
     await page.waitForTimeout(350);
-    await page.screenshot({ path: join(shots, name + '.png'), scale: 'css' });
+    await page.screenshot({ path: join(shots, name + '.png'), scale: 'css', timeout: 30_000 });
   };
   await writeFile(join(dir, 'data/window.json'), JSON.stringify({bounds:{x:45,y:45,width:1260,height:790},chatWidth:370,chatOpen:true}));
   if (process.env.OPENFILM_BENCH_FFMPEG) {
@@ -917,6 +976,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   }
   await draft.locator('[data-social-title]').fill(redTitle);
   await draft.locator('[data-social-tags]').fill('');
+  await verifyProjectVersions({ page, draft, capture, job, originalCover });
   await draft.locator('[data-social-target="bilibili"] button').click();
   await draft.locator('[data-social-title]').fill('After the rain · Full ride');
   await draft.locator('[data-social-common]').click();
@@ -1172,7 +1232,66 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
   await group('clear');
   await draft.locator('[data-social-tags]').fill('');
   for (const { name } of sites) await draft.locator('[data-social-target="' + name + '"] input').check();
+  const videos = () => home.evaluate(async () => Object.values(await window.openfilmNative.social.load('local'))
+    .map(v => JSON.parse(v)).find(d => d.common?.title === 'Coast at dusk').targets.filter(t => t.selected).map(t => t.video));
+  await draft.locator('[data-social-adapt]').click();
+  const dialog = home.locator('[data-social-version-dialog]');
+  for (const {name} of sites) assert.equal(await dialog.locator('[data-social-version-for=' + name + ']').inputValue(), '9:16');
+  // A separately picked cut can disappear. Its account is blocked, never
+  // silently handed the original. Another account can still use the original.
+  const alternate = join(dir, 'alternate.mp4');
+  await copyFile(local, alternate);
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, alternate);
+  await dialog.locator('[data-social-version-for=instagram]').selectOption('0');
+  await dialog.locator('[data-social-version-for=tiktok]').selectOption('pick');
+  await dialog.locator('[data-social-apply-versions]:enabled').click();
+  await dialog.waitFor({state: 'hidden'});
+  await home.locator('[data-social-saved=true]').waitFor();
+  assert.equal((await videos())[0].path, alternate);
+  await rm(alternate);
   await draft.locator('[data-social-review]').click();
+  await home.locator('[data-social-bound-file=tiktok] [role=alert]').waitFor();
+  for (const name of ['launch', 'assist']) {
+    assert.ok(await home.locator('[data-social-row=tiktok] [data-social-' + name + ']').isDisabled());
+    await home.locator('[data-social-row=instagram] [data-social-' + name + ']:enabled').waitFor();
+  }
+  await home.locator('[data-social-steps] button').first().click();
+  await draft.locator('[data-social-target=tiktok] button').click();
+  await draft.locator('[data-social-video-reset]').click();
+  await draft.locator('[data-social-common]').click();
+  await draft.locator('[data-social-adapt]').click();
+  await dialog.locator('[data-social-fill=cover]').click();
+  await dialog.locator('[data-social-sync-fill]').click();
+  await dialog.locator('[data-social-remember-frames]').click();
+  await dialog.locator('[data-social-version-preview] img').first().waitFor();
+  await capture(home, 'versions-crop');
+  await dialog.locator('[data-social-fill=contain]').click();
+  await dialog.locator('[data-social-reuse-frames]').click();
+  await dialog.locator('[data-social-fill=cover][aria-pressed=true]').waitFor();
+  await dialog.locator('[data-social-fill=contain]').click();
+  await dialog.locator('[data-social-sync-fill]').click();
+  await dialog.locator('[data-social-remember-frames]').click();
+  await capture(home, 'versions-local');
+  await dialog.locator('[data-social-apply-versions]').click();
+  await dialog.waitFor({state: 'hidden', timeout: 30_000});
+  await home.locator('[data-social-saved=true]').waitFor();
+  const [derived, other] = await videos();
+  assert.ok(derived.stamp);
+  assert.notEqual(derived.path, local);
+  assert.deepEqual(derived, other);
+  assert.equal(derived.width / derived.height, 9 / 16);
+  await draft.locator('[data-social-target=instagram] button').click();
+  await draft.locator('[data-social-video-reset]').click();
+  await home.locator('[data-social-saved=true]').waitFor();
+  assert.ok(!(await videos())[1]);
+  await capture(home, 'versions-binding');
+  await draft.locator('[data-social-common]').click();
+  await draft.locator('[data-social-review]').click();
+  assert.ok((await home.locator('[data-social-bound-file=tiktok]').innerText()).includes(basename(derived.path)));
+  assert.match(await home.locator('[data-social-bound-file=instagram]').innerText(), /coast\.mp4/);
+  await capture(home, 'versions-review');
   const start = home.locator('[data-social-sequence-start]');
   const phase = (name, result) => home.locator('[data-social-sequence-item="' + name + '"][data-result="' + result + '"]').waitFor({timeout: 16_000});
   const saved = () => home.locator('[data-social-saved=true]').waitFor();
@@ -1191,11 +1310,14 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     await phase(name, 'prepared');
     const state = await app.evaluate(async (_, { name, upload }) => {
       const { site } = await globalThis[name].view(upload);
-      return site.executeJavaScript('({sent, file:document.querySelector("input").files[0].name,' +
-        'body:document.querySelector("textarea")?.value || document.querySelector("[contenteditable]").innerText})');
+      return site.executeJavaScript('(async () => {const file=document.querySelector("input").files[0]; return {sent, file:file.name,' +
+        'digest:Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer()))),' +
+        'body:document.querySelector("textarea")?.value || document.querySelector("[contenteditable]").innerText}})()');
     }, { name, upload });
     assert.equal(state.sent, 0);
-    assert.equal(state.file, 'coast.mp4');
+    const expected = name === 'tiktok' ? derived.path : local;
+    assert.equal(state.file, basename(expected));
+    assert.deepEqual(state.digest, [...createHash('sha256').update(await readFile(expected)).digest()]);
     assert.match(state.body, /Coast at dusk/);
     assert.ok(state.body.includes(name === 'tiktok' ? 'A quiet tide.' : 'Evening on the coast.'));
   }
@@ -1242,7 +1364,11 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     assert.deepEqual(await app.evaluate((_, name) => globalThis[name].posts, name), []);
   }
   assert.deepEqual((await records()).map(t => t.observations.length), [2, 2]);
+  assert.ok((await home.locator('[data-social-video-history=tiktok]').innerText()).includes(basename(derived.path)));
+  assert.match(await home.locator('[data-social-video-history=instagram]').innerText(), /coast\.mp4/);
   await capture(home, 'global-report');
+  await home.locator('[data-social-readings=tiktok]').evaluate(row => row.scrollIntoView({block: 'start'}));
+  await capture(home, 'versions-history');
 
   // A site using external sign-in still participates in the same workflow.
   await home.locator('[data-social-steps] button').first().click();

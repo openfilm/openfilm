@@ -10,7 +10,7 @@
  * (src/preload.cjs). Imported before Studio's modules and the chat's: Studio reads its host as it loads.
  */
 import { flushSync } from 'react-dom';
-import type { HostSkillKept, HostSkillLook, HostSocialExport } from 'openfilm/studio-ui/lib/host.ts';
+import type { HostSkillKept, HostSkillLook } from 'openfilm/studio-ui/lib/host.ts';
 import { linkIntoPart, referenceIntoPart, referenceOutOfPart } from 'openfilm/studio-ui/lib/references.ts';
 import { answerPartTabs, partTabs, setPartAim, setRunningTurns, showPart, type PartAimBy, type PartTabsAsk, type PartTabsShown, type PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
@@ -32,9 +32,7 @@ interface Native {
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
-  social: Omit<NonNullable<StudioHost['social']>, 'fromExport' | 'reveal'> & {
-    authorizeExport(source: HostSocialExport): Promise<HostSocialExport | null>;
-  };
+  social: Omit<NonNullable<StudioHost['social']>, 'fromExport' | 'reveal'>;
   /* base64: a JPEG, or a PNG with `lossless` */
   capture(rect: { x: number; y: number; width: number; height: number }, how?: { lossless?: boolean }): Promise<string | null>;
   appFocused(): Promise<boolean>;
@@ -652,6 +650,9 @@ export const host: StudioHost = {
     load: native.social.load,
     save: native.social.save,
     open: native.social.open,
+    authorizeExport: native.social.authorizeExport,
+    derive: native.social.derive,
+    cancelDerive: native.social.cancelDerive,
     async fromExport(source) {
       const approved = await native.social.authorizeExport(source);
       if (!approved) throw new Error('Export unavailable');

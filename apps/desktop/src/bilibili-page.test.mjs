@@ -69,17 +69,26 @@ test('native file handoff in an offline Chromium session', { timeout: 60_000 }, 
       },
     },
   });
-  const run = async (beforeVideo, signal = new AbortController().signal, setup, awaitVerification) => {
+  const run = async (beforeVideo, signal = new AbortController().signal, setup, awaitVerification, beforeAttach) => {
     requests.length = 0;
     dispatched.length = 0;
     await page.goto(uploadUrl);
     await setup?.();
-    const result = await fillPost({ page: webContents, input, videoPath, coverPath, signal, beforeVideo, awaitVerification, progress() {} });
+    const result = await fillPost({ page: webContents, input, videoPath, coverPath, signal, beforeVideo, beforeAttach, awaitVerification, progress() {} });
     assert.equal(attached, false);
     assert.equal(webContents.listenerCount('did-start-navigation'), 0);
     assert.equal(await page.getAttribute('body', 'data-published'), null);
     return result;
   };
+  await t.test('a revoked video grant after reservation prevents both file assignments', async () => {
+    const steps = [];
+    const result = await run(async () => { steps.push('reserved'); return true; }, undefined, undefined, undefined,
+      async () => { steps.push('revoked'); return false; });
+    assert.deepEqual(steps, ['reserved', 'revoked']);
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(dispatched, []);
+    assert.deepEqual(requests, []);
+  });
   await t.test('the local handoff precedes both file assignments, once each', async () => {
     let commits = 0;
     const result = await run(async () => {

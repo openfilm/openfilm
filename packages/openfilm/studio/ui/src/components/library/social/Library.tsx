@@ -6,6 +6,8 @@ import { api as studio } from '@/api';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { studioHost, type HostSocialExport } from '@/lib/host';
 import { Channel, trial } from './Channel';
+import { videoFor, videoKey } from './versions';
+import { versionWords } from '@/i18n/social-versions';
 import { flowWords } from '@/i18n/social-flow';
 import ui from './Flow.module.css';
 import { CreatorLogin } from './CreatorBrowser';
@@ -136,11 +138,12 @@ export function Library({ drafts, works, onDelete, owner }: {
       {!filtered.length && <p>{s('none')}</p>}
       {(works ? filtered : [...todo, ...filtered.filter(d => !needed.has(d))].slice(0, 8)).map(d => {
         const targets = d.targets.filter(a => a.selected && (!scope || a.account.platform === scope));
+        const count = new Set(targets.map(a => videoKey(videoFor(d, a)))).size;
         return <div className={styles.row} key={d.id}>
           <button className={styles.item} data-social-video={d.id} title={d.source.path} onClick={() => resume(d)}>
             <span className={styles.thumb}>{d.common.cover ? <img src={d.common.cover} alt="" /> : <Film size={20} />}</span>
             <span><b>{d.common.title || d.source.name}</b>
-              <small>{d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</small>
+              <small>{d.source.name} · {count > 1 && versionWords(lang)('count', count) + ' · '}{new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</small>
               <small className={ui.miniChannels}>{targets.map(a => <i key={a.account.id}
                 title={[s(a.account.platform), a.account.label, s(a.status)].filter(Boolean).join(' · ')}>
                 <Channel platform={a.account.platform} size={14} /><span>{targets.length <= 3 && s(a.account.platform)} {s(a.status)}</span>

@@ -54,7 +54,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   registerBilibili({
     app, store, ipcMain: { handle(_name, fn) { handle = fn; } },
     nativeImage: { createFromBuffer: () => ({ isEmpty: () => false, getSize: () => ({ width: 16, height: 16 }) }) },
-    media: { allowed: async path => path === source.path ? state.file : null },
+    media: { allowed: async path => path === source.path ? state.file : path === state.variant?.path ? state.variant : null },
     fromPage: input => input === event || input === otherStudio, language: () => 'en', windowOf: () => ({ focus() { state.parentFocused = true; } }),
     createBrowser({ owner, accountId, platform, onClose }) {
       let open = false;
@@ -89,9 +89,12 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
       if (state.listHold) await state.listHold.promise;
       return { status: state.listStatus ?? 'listed', posts: state.posts, cards: state.cards };
     },
-    async fill({ input, videoPath, coverPath, beforeVideo, awaitVerification }) {
+    async fill({ input, videoPath, coverPath, beforeVideo, beforeAttach, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
+      await state.onReserved?.();
+      if (!await beforeAttach()) return { status: 'partial' };
       state.calls.push({ input, videoPath });
+      await state.onAttached?.();
       if (coverPath) state.cover = { path: coverPath, bytes: await readFile(coverPath) };
       if (state.verify) state.resumed = await awaitVerification();
       if (state.hold) await state.hold.promise;
@@ -120,9 +123,9 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   const args = { owner: 'local', accountId: platform, requestId: randomUUID(), draftId, revision: 1,
     ...(platform === 'bilibili' ? {} : { platform }) };
   const run = (op, extra = {}, input = event) => handle(input, { ...args, op, ...extra });
-  const start = async () => {
+  const start = async (extra = {}) => {
     const ready = once(state, 'action');
-    const pending = run(submitted ? 'report' : 'prepare', { file: '/elsewhere.mp4', bvid: 'BV1ZZZZZZZZZ', postId: '7999999999999999999' });
+    const pending = run(submitted ? 'report' : 'prepare', { file: '/elsewhere.mp4', bvid: 'BV1ZZZZZZZZZ', postId: '7999999999999999999', ...extra });
     const [click] = await ready;
     return { pending, click };
   };
@@ -650,6 +653,94 @@ test('an explicit toolbar action reserves the saved revision and only its grante
   assert.equal((await f.run('clear')).status, 'cleared');
   assert.equal(f.state.cleared, true);
 });
+
+async function withVariant(f, change) {
+  const { source, targets } = f.draft;
+  f.state.variant = {
+    ...source, path: join(source.path, '..', 'vertical.mp4'), stamp: 'a'.repeat(64), bytes: 321, modified: 99,
+  };
+  const video = change ? change(f.state.variant) : f.state.variant;
+  await f.save({ ...f.draft, revision: 2, targets: [{ ...targets[0], video }] }, 1);
+}
+
+for (const platform of ['bilibili', 'douyin', 'xiaohongshu']) {
+  test(platform + ' displays, attaches and reserves only the saved account video', async t => {
+    const f = await fixture(t, false, platform);
+    await withVariant(f);
+    f.state.file = null; // The independent version still works if the original has moved.
+    const { pending, click } = await f.start({ revision: 2, file: f.draft.source.path, video: f.draft.source });
+    assert.match(f.state.text, /vertical\.mp4/);
+    assert.doesNotMatch(f.state.text, /film\.mp4/);
+    await click();
+    await click();
+    assert.equal((await pending).status, 'partial');
+    assert.equal(f.state.calls.length, 1);
+    assert.equal(f.state.calls[0].input.filename, 'vertical.mp4');
+    assert.equal(f.state.calls[0].videoPath, f.state.variant.path);
+    const row = await f.record();
+    assert.deepEqual(row.source, f.draft.source);
+    assert.deepEqual(row.targets[0].video, f.state.variant);
+    assert.equal(row.targets[0].status, 'checking');
+    assert.equal(row.targets[0].handoff.status, 'partial');
+    assert.equal((await f.run('prepare', { revision: row.revision })).status, 'changed');
+  });
+}
+
+test('a damaged, stale or ungranted override never falls back to the approved original', async t => {
+  for (const change of [() => null, () => ({}), ...[
+    { path: '/unapproved.mp4' }, { bytes: 0 }, { bytes: 222 }, { modified: 88 }, { stamp: null }, { stamp: 'b'.repeat(64) },
+  ].map(patch => video => ({ ...video, ...patch }))]) {
+    const f = await fixture(t);
+    await withVariant(f, change);
+    assert.equal((await f.run('prepare', { revision: 2 })).status, 'changed');
+    assert.equal(f.state.url, undefined);
+    assert.deepEqual(f.state.calls, []);
+    assert.equal((await f.record()).targets[0].status, 'draft');
+  }
+});
+
+for (const step of ['sign-in', 'reservation', 'attachment']) {
+  test('replacing the independent file during ' + step + ' blocks a successful handoff', async t => {
+    const f = await fixture(t);
+    await withVariant(f);
+    const { pending, click } = await f.start({ revision: 2 });
+    const replace = () => { f.state.variant = { ...f.state.variant, stamp: 'b'.repeat(64) }; };
+    if (step === 'sign-in') replace();
+    if (step === 'reservation') f.state.onReserved = replace;
+    if (step === 'attachment') f.state.onAttached = replace;
+    await click();
+    const reply = await pending;
+    assert.equal(f.state.calls.length, step === 'attachment' ? 1 : 0);
+    const target = (await f.record()).targets[0];
+    if (step === 'sign-in') {
+      assert.equal(reply.status, 'changed');
+      assert.equal(target.status, 'draft');
+    } else {
+      assert.deepEqual(reply, { status: 'partial', fields: { video: 'conflict' } });
+      assert.equal(target.status, 'checking');
+      assert.deepEqual(target.handoff.fields, reply.fields);
+    }
+  });
+}
+
+for (const step of ['onReserved', 'onAttached']) {
+  test('a delayed handoff never follows an edited target to another version at ' + step, async t => {
+    const f = await fixture(t);
+    await withVariant(f);
+    f.state[step] = async () => {
+      const row = await f.record();
+      const targets = [{ ...row.targets[0], video: row.source }];
+      await f.save({ ...row, targets, revision: row.revision + 1 }, row.revision);
+    };
+    const { pending, click } = await f.start({ revision: 2 });
+    await click();
+    assert.equal((await pending).status, 'partial');
+    assert.deepEqual(f.state.calls.map(call => call.videoPath), step === 'onReserved' ? [] : [f.state.variant.path]);
+    const target = (await f.record()).targets[0];
+    assert.deepEqual(target.video, f.draft.source);
+    assert.equal(target.handoff.status, 'checking');
+  });
+}
 
 for (const reason of ['file', 'draft', 'close', 'stop', 'leave', 'navigation']) {
   test(reason + ' during sign-in invalidates a pending upload', async t => {

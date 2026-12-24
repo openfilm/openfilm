@@ -4,6 +4,9 @@ import { useLanguage } from '@/i18n';
 import { analyticsWords } from '@/i18n/social-analytics';
 import { studioHost, type CreatorRequest, type CreatorResult } from '@/lib/host';
 import { flowWords } from '@/i18n/social-flow';
+import { placementName, videoText } from './VideoVersions';
+import { versionWords } from '@/i18n/social-versions';
+import { videoFor } from './versions';
 import { Channel } from './Channel';
 import ui from './Flow.module.css';
 import { useOwner } from './store';
@@ -55,14 +58,19 @@ export function Analytics({ draft, reports, onReports, saving, onLink, onObserva
       {targets.map(target => {
         const { platform, id, label } = target.account;
         const shared = linkedReport(reports, target);
-        const name = [platformLabel(platform, lang), label].filter(Boolean).join(' · ');
-        const title = copyFor(draft, target).title || draft.source.name;
+        const name = [placementName(target, versionWords(lang)) || platformLabel(platform, lang), label].filter(Boolean).join(' · ');
+        const snapshot = copyFor(draft, target);
+        const title = snapshot.title || videoFor(draft, target).name;
         return (
           <section className={styles.card} key={draft.id + ':' + id} tabIndex={-1} aria-label={name} data-social-readings={id}>
             <header className={styles.head}>
               <div><h3 className={ui.platformTitle}><Channel platform={platform} />{name}</h3><p>{title}</p></div>
               <button type="button" onClick={() => onOpen(platform)}>{f('stats')}<ArrowUpRight size={14} aria-hidden /></button>
             </header>
+            <div className={ui.snapshot} data-social-video-history={id}>
+              {snapshot.cover && <img src={snapshot.cover} alt={versionWords(lang)('cover')} />}
+              <span>{videoText(videoFor(draft, target))}</span>
+            </div>
             <Readings markEditing={markEditing} onPick={onPick} key={target.link} target={target} draft={draft} saving={saving} onLink={onLink} reports={reports}
               shared={shared} appendShared={rows => onReports(reports.map(r =>
                 r === shared ? { ...r, observations: [...r.observations, ...rows] } : r))}
