@@ -1176,8 +1176,18 @@ test('the wall as one likes it: the first ones first, with their names, larger; 
   });
 });
 
-/** Pictures of one color each, so that it is known which that is. */
-const COLORED = (at) => { for (const [name, color] of [['sky', '0x2a62c8'], ['door', '0xc81414']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:size=640x400`, '-frames:v', '1', '-update', '1', at('saved', 'Kitchen', `${name}.png`)]); };
+/** One solid picture of each color, plus two with both. Rotated color bars can
+ * fall below the 18% threshold after JPEG conversion on some ffmpeg builds. */
+const COLORED = (at) => {
+  const blue = '0x2a62c8', red = '0xc81414';
+  for (const [folder, file, base, half] of [
+    ['Kitchen', 'sky.png', blue], ['Kitchen', 'door.png', red],
+    ['Harbour', 'gulls.jpg', blue, red], ['Kitchen', 'kettle.jpg', red, blue],
+  ]) {
+    const picture = half ? `color=c=${base}:size=680x390,drawbox=c=${half}:w=iw/2:h=ih:t=fill` : `color=c=${base}:size=640x400`;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', picture, '-frames:v', '1', '-update', '1', at('saved', folder, file)]);
+  }
+};
 const card = (page, of) => page.locator(`[data-library-info="${of}"]`);
 
 test('what is known of things stands beside them: of the whole place, each line of it a way into it; of the one picked, named and noted there, and each thing seen in it finds the others', { skip, timeout: 120_000 }, async () => {
