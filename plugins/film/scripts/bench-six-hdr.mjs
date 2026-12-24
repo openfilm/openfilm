@@ -10,6 +10,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native revisit dragReverse dragHandoff
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native stepJoin
+// node bench-six-hdr.mjs LONG_PROJECT NEW.json --desktop --native paged  (make-six-hdr --long)
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs] resume
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=timeline.mjs --preview=hevc-preview.mjs --playback=hevc-preview-playback.mjs] sustain
@@ -17,6 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
+import { sourceDigest } from "./six-hdr-digest.mjs";
 
 const [, , dir, out, ...args] = process.argv;
 if (!dir || !out)
@@ -25,12 +27,12 @@ const root = resolve(dir);
 const manifest = JSON.parse(readFileSync(join(root, "six-hdr.json")));
 const sha = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
-if (
-  manifest.tracks.length !== 6 ||
-  new Set(manifest.tracks.map((t) => t.digest)).size !== 6 ||
-  manifest.tracks.some(({ src, digest }) => sha(join(root, src)) !== digest)
-)
+if (manifest.tracks.length !== 6 || new Set(manifest.tracks.map((t) => t.digest)).size !== 6)
   throw Error("Originals missing, changed or repeated");
+for (const { src, digest } of manifest.tracks) {
+  if ((await sourceDigest(join(root, src))) !== digest)
+    throw Error("Original changed: " + src);
+}
 const baseline = args.find((a) => a.startsWith("--baseline="))?.slice(11);
 const preview = args.find((a) => a.startsWith("--preview="))?.slice(10);
 const playback = args.find((a) => a.startsWith("--playback="))?.slice(11);
@@ -333,8 +335,11 @@ try {
     if (desktop) {
       await target
         .evaluate(async () => {
-          const { leavePreview } = await import("/__film/hevc-preview.mjs");
+          const { leavePreview, clearKept } =
+            await import("/__film/hevc-preview.mjs");
           for (const c of window.__filmEditor.stage.clips()) leavePreview(c);
+          // No following shot can take over once the test navigates away.
+          clearKept();
         })
         .catch(() => {});
       await page.waitForTimeout(100);
@@ -922,7 +927,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
         ? await watch(t, { now: t, rate: 1 })
         : await watch(t, null, {
             scrub: true,
-            moving: dragging || kind === "step" || joining || kind === "shots",
+            moving: dragging || kind === "step" || kind === "paged" || joining || kind === "shots",
           });
     const finish = now();
     draws++;
@@ -1381,6 +1386,26 @@ async function exercise({ kind, tracks, duration, desktop }) {
       failures,
       previewStats: editor.previewStats(),
     };
+  } else if (kind === "paged") {
+    if (duration < 140 || tracks.some((track) => track.pts.length < 4200))
+      throw Error("Use make-six-hdr --long with six 140 s camera originals");
+    // Seek from either side, including outside the 24-sample page overlap.
+    // Demand the public source timestamps, never local decoder ordinals.
+    const ranks = [470, 511, 512, 513, 555, 512, 511, 470,
+      4050, 4095, 4096, 4097, 4140, 4097, 4096, 4095, 4050, 512];
+    for (const rank of ranks) {
+      const t = rank / 30;
+      submitted++;
+      await draw(t, now());
+      await settle(t);
+    }
+    if (
+      completed !== ranks.length ||
+      accuracy.checked !== ranks.length * 6 ||
+      final.checked !== (ranks.length + 1) * 6 ||
+      [accuracy, final].some((s) => s.wrongPts || s.invalidHdr || s.unavailable)
+    )
+      throw Error("Inaccurate page transition " + JSON.stringify({ accuracy, final, failures }));
   } else if (kind === "step" || joining) {
     // No coalescing. Demand each successive camera frame in both directions.
     // Even a picture the decoder needed for another target must be verified.
