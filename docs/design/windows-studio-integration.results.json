@@ -898,13 +898,14 @@
       "files": 27,
       "bytes": 7005799,
       "gzipBytes": 2320084,
-      "totalBuildJSBytes": 32453713
+      "totalBuildJSBytes": 32460336
     },
     "after": {
-      "files": 23,
-      "bytes": 3056089,
-      "gzipBytes": 1044810,
-      "totalBuildJSBytes": 32468636
+      "commit": "dc711fe8",
+      "files": 24,
+      "bytes": 3103515,
+      "gzipBytes": 1057441,
+      "totalBuildJSBytes": 32479814
     }
   }
 }
