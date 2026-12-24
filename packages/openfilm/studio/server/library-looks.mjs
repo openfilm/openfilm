@@ -11,7 +11,7 @@
  */
 import { basename } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
-import { catalogListing, filmsUsing } from './asset-library.mjs';
+import { catalogListing, filmsUsing, underAny } from './asset-library.mjs';
 import { diskOf, goneOf, isThere } from './library-links.mjs';
 import { frame } from './derived.mjs';
 import { readable } from './files.mjs';
@@ -113,7 +113,11 @@ const lookOne = (root, file, first) => later(`k:${file.path}`, async () => {
 function bursts(files, known) {
   /** @type {Map<string, Listed[]>} */
   const folders = new Map();
-  for (const file of files) if (photo(file) && known.has(file.path)) folders.set(folderOf(file.path), [...(folders.get(folderOf(file.path)) ?? []), file]);
+  for (const file of files) if (photo(file) && known.has(file.path)) {
+    const folder = folderOf(file.path);
+    const list = folders.get(folder);
+    if (list) list.push(file); else folders.set(folder, [file]);
+  }
   const at = (/** @type {Listed} */ file) => known.get(file.path)?.t ?? file.mtime;
   const shape = (/** @type {Listed} */ file) => { const { w = 0, h = 0 } = known.get(file.path) ?? {}; return h ? w / h : 0; };
   /** @type {Listed[][]} */
@@ -196,7 +200,8 @@ export async function libraryTidy({ wait = false, others } = {}) {
   const { left: unread } = await libraryFacts(/** @type {Listed[]} */ (listing.files), wait ? 6000 : 1500, Object.keys(listing.links));
   let known = await keptFacts(files);
   const gone = await goneOf(listing.links);
-  const there = files.filter((file) => !gone.some((path) => file.path === path || file.path.startsWith(`${path}/`)));
+  const gonePaths = new Set(gone);
+  const there = files.filter((file) => !underAny(file.path, gonePaths));
   const runs = bursts(there, known);
   /* the photos: those that may be alike first, then the rest of what was shot, the newest first */
   const near = new Set(runs.flat().map((file) => file.path));
@@ -210,9 +215,14 @@ export async function libraryTidy({ wait = false, others } = {}) {
   /** @type {Map<string, Listed[]>} */
   const prints = new Map();
   /* only what lies in the library's own folder: the same file on a disk that is only pointed at may be the backup of it */
-  const pointed = Object.keys(listing.links);
-  const ownOnes = there.filter((file) => !pointed.some((path) => file.path === path || file.path.startsWith(`${path}/`)));
-  for (const file of ownOnes) { const print = known.get(file.path)?.f; if (print && ['video', 'image', 'audio'].includes(file.kind)) prints.set(print, [...(prints.get(print) ?? []), file]); }
+  const pointed = new Set(Object.keys(listing.links));
+  const ownOnes = there.filter((file) => !underAny(file.path, pointed));
+  for (const file of ownOnes) {
+    const print = known.get(file.path)?.f;
+    if (!print || !['video', 'image', 'audio'].includes(file.kind)) continue;
+    const list = prints.get(print);
+    if (list) list.push(file); else prints.set(print, [file]);
+  }
   const grouped = new Set(groups.flatMap((group) => group.files));
   const same = [...prints.values()].filter((list) => list.length > 1 && !list.every((file) => grouped.has(file.path)))
     .map((list) => { const paths = list.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.mtime - b.mtime).map((file) => file.path); return { best: paths[0], files: paths, same: true }; });
