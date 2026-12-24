@@ -249,6 +249,7 @@ export function useBlockDrag(opts: {
 
     const startX = e.clientX;
     const startY = e.clientY;
+    let lastHandX = startX;
     const pointerId = e.pointerId;
     const pointerTarget = e.currentTarget;
     const { pxPerMs, lanes, allBlocks, model, prefs } = latest.current;
@@ -333,6 +334,10 @@ export function useBlockDrag(opts: {
     /* ⌥ while moving: the other edit mode (insert ↔ overwrite) */
     let altNow = false;
     let edgeRaf = 0;
+    /* Last non-zero horizontal hand movement: auto-scroll must not push on while the hand pulls back. */
+    let handDx = 0;
+    /* A trimmed end edge has no room left on its side (source end or neighbor fence): stop pushing the view right. */
+    let endLimitStop = false;
 
     /** A plan's places by block id (the halves an edit cuts off are not blocks yet: not drawn until written). */
     const ghostsOf = (plan: EditPlan, except: ReadonlySet<string>): Map<string, { startMs: number; endMs: number } | null> => {
@@ -348,6 +353,7 @@ export function useBlockDrag(opts: {
     const apply = (): void => {
       const ev = lastEv;
       if (!ev || !dragging) return;
+      endLimitStop = false;
       const { model: m, prefs: p } = latest.current;
       /* while auto-scrolling the pointer stands still: add what was scrolled, or the clip stops at the window edge */
       const scrolled = (latest.current.scrollEl?.current?.scrollLeft ?? startScrollLeft) - startScrollLeft;
@@ -441,6 +447,9 @@ export function useBlockDrag(opts: {
         const endMs = deferHeadRipple ? geom.endMs : own?.endMs ?? geom.endMs;
         /* how much source is left past that edge once it moved (pulled out, the edge moves away from the clip) */
         const left = (sourceLeftMs(m, block.clipId!, edge) ?? Infinity) - (edge === 'end' ? plan.deltaMs : -plan.deltaMs);
+        const fenceEnd = ripple ? undefined : fence?.endMs;
+        /* Raw target still at/past the limit while the edge already sits on it: more scrolling cannot extend the cut. */
+        endLimitStop = edge === 'end' && (left < 1 || (fenceEnd != null && endMs >= fenceEnd - 1)) && geom.endMs + deltaMs >= endMs - 1;
         const tip: GestureTip = {
           kind: ripple ? 'ripple' : 'trim', deltaMs: plan.deltaMs, lengthMs: own ? own.endMs - own.startMs : geom.endMs - geom.startMs,
           atMs: edge === 'end' ? endMs : startMs, lane: homeLaneIndex,
@@ -622,6 +631,12 @@ export function useBlockDrag(opts: {
         edgeRaf = 0;
         return;
       }
+      /* Pulling the hand back against the scroll, or pushing past a hard limit, must not keep scrolling the view
+         (and with it the cut point) away from the clip; release then lands where the hand let go without a jump. */
+      if ((step > 0 && handDx < 0) || (step < 0 && handDx > 0) || (step > 0 && endLimitStop)) {
+        edgeRaf = 0;
+        return;
+      }
       const next = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + step));
       if (next === el.scrollLeft) {
         edgeRaf = 0;
@@ -636,6 +651,9 @@ export function useBlockDrag(opts: {
 
     const move = (ev: PointerEvent): void => {
       if (ev.pointerId !== pointerId) return;
+      const handMoveX = ev.clientX - lastHandX;
+      lastHandX = ev.clientX;
+      if (handMoveX !== 0) handDx = handMoveX;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
       if (!dragging) {
