@@ -362,6 +362,28 @@ test('the export tray separates preparation milestones from overall progress and
   assert.equal(await tray.getByRole('progressbar', { name: 'Planning the render' }).getAttribute('aria-valuenow'), '0.6');
 });
 
+test('the export tray explains captured timelines once and only while safe to keep editing (#826)', { timeout: 30_000 }, async (t) => {
+  const video = { kind: 'video', status: 'running', phase: 'rendering', timelineCaptured: true };
+  const audio = { kind: 'audio', status: 'waiting', timelineCaptured: true };
+  let jobs = [video, audio];
+  const { page } = await open(t, 'Export while editing', async ({ page, address }) => {
+    await page.route((url) => url.pathname === `/api/plugins/film${address}/exports` && url.searchParams.get('view') === 'history', (route) =>
+      route.fulfill({ json: { exports: jobs.map((job, i) => ({ id: String(i), at: Date.now(), progress: 0, outputs: [], ...job })) } }));
+  });
+  const tray = page.locator('[data-export-queue]');
+  const check = async (expected, next) => {
+    if (next) { jobs = next; await page.reload(); }
+    await page.locator('[data-export-queue-trigger]').click();
+    await tray.waitFor();
+    assert.equal(await tray.getByText(/You can keep editing.*timeline.*source files/i).count(), expected);
+  };
+  await check(1);
+  await check(1, [audio]);
+  await check(0, [video, { kind: 'project', status: 'waiting' }]);
+  await check(0, [{ ...video, cancelling: true }]);
+  await check(0, [{ ...video, status: 'done' }]);
+});
+
 test('the export tray identifies draft layer processing after frames finish and before media preparation', { timeout: 30_000 }, async (t) => {
   let progress = 0.845;
   const { page } = await open(t, 'Draft export', async ({ page, address }) => {

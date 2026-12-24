@@ -63,6 +63,8 @@ export interface ExportJob {
   /** What the dialog called it ("YouTube", "ProRes 4444", "Full mix"…); empty for an export asked elsewhere. */
   label: string;
   kind: ExportRequest['kind'];
+  /** The queued timeline is fixed. Its source files are still read during export. */
+  timelineCaptured?: boolean;
   /** Use the requested format to explain a draft fallback, even when the job has no display label. */
   ask?: { kind: ExportRequest['kind']; format?: string };
   status: ExportJobStatus;

@@ -838,6 +838,7 @@
     },
     "queued": "Waiting…",
     "waitingCount": "{n} waiting",
+    "keepEditing": "You can keep editing. Each export uses the timeline as it was when queued. Leave source files unchanged and in place until it finishes.",
     "remaining": "About {time} of frames left",
     "running": "Exporting {n}…",
     "software": "The graphics chip is not in use on this computer, so every frame is drawn on the processor and the export is slow. Updating the graphics driver may help.",

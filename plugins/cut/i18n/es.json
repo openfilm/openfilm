@@ -837,6 +837,7 @@
     },
     "queued": "En espera…",
     "waitingCount": "{n} en espera",
+    "keepEditing": "Puedes seguir editando. Cada exportación usa la línea de tiempo que se puso en cola. No muevas, modifiques ni borres los archivos originales hasta que termine.",
     "remaining": "Quedan unos {time} de fotogramas",
     "running": "Exportando {n}…",
     "software": "En este ordenador no se está usando el chip gráfico: cada fotograma se dibuja con el procesador y la exportación es lenta. Actualizar el controlador gráfico puede ayudar.",
