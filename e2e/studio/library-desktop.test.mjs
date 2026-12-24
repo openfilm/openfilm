@@ -519,19 +519,22 @@ test('a part of a clip is taken where it is seen large, and that is what goes in
 for (const holdPreview of [false, true]) test('the film that is open here takes the part by its own editor: back in it, ⌘Z takes it off as it does any edit' + (holdPreview ? ' (first preview still loading)' : ''), { skip, timeout: 120_000 }, async () => {
   await withLibrary({ before: sail }, async ({ page, at, films, thing, said }) => {
     const preview = Promise.withResolvers();
-    let blocked = false;
-    if (holdPreview) await page.route('**/p/*/page.html*', async route => {
-      blocked = true;
+    const pageSource = '**/p/*/page.html*';
+    if (holdPreview) await page.route(pageSource, async route => {
       await preview.promise;
       await route.continue().catch(() => {});
     });
     try {
-      await page.goto(new URL(`/projects/${films['Sea film'].id}`, page.url()).href);
+      // Open the Library while this request is in flight. Opening it earlier
+      // can pause the viewer before it has even asked for the first frame.
+      const url = new URL(`/projects/${films['Sea film'].id}`, page.url()).href;
+      if (holdPreview) {
+        await Promise.all([page.waitForRequest(pageSource), page.goto(url, { waitUntil: 'domcontentloaded' })]);
+      } else await page.goto(url);
       await page.locator('[data-navigation-page="library"]').click();
       await takePart(page, thing);
       await page.locator('[data-viewer-put]').click();
       await said.getByText('added at the end of “Sea film”').waitFor();
-      if (holdPreview) assert.ok(blocked, 'the first page has not drawn yet');
       assert.deepEqual(await onFilm(at, 'Sea film'), ['page.html#t=0,4 at 0', 'assets/sail.mp4#t=5,9 at 4']);
     } finally { preview.resolve(); }
     await said.getByRole('button', { name: 'Back to it' }).click();
