@@ -26,6 +26,8 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
+    /* a day of no season: Christmas draws a scene on the home, which without a graphics chip takes seconds a picture */
+    await page.clock.setSystemTime(new Date('2026-11-12T12:00:00'));
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     /* the app, as far as these pages ask of it: conversations it opens, and tabs (apps/desktop/shell/bridge.ts) */

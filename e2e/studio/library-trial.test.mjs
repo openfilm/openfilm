@@ -32,7 +32,7 @@ async function withLibrary(category, run, prepare = async (_page) => {}) {
     await page.addInitScript(() => {
       window.openfilmHost = {
         version: 1,
-        refer: () => {},
+        refer: (ref) => { window.lastReference = ref; },
         panel: { label: 'Chat', open: true, width: 480, assets: { open: true, bottom: 0 }, setOpen: () => {}, setAssetsOpen: () => {}, onChange: () => {} },
       };
     });
@@ -254,6 +254,56 @@ test('cached audio keeps Add while opening and double-clicking the row only prev
     });
   } finally { release(); }
 });
+
+async function withClonedVoice(run) {
+  await withLibrary('Voices', async ({ page }) => {
+    await page.locator('[data-studio-library]').getByRole('button', { name: 'Mine', exact: true }).click();
+    await page.locator('[data-my-voices-actions]').waitFor();
+    await run(page);
+  }, async (page) => {
+    /* OpenFilm is not a stock voice provider. The private catalog supplies its service and each clone's own models. */
+    await page.route('**/api/library/voices', (route) => route.fulfill({ json: { version: 1, providers: [], voices: [] } }));
+    await page.route('**/api/voices', (route) => route.fulfill({ json: {
+      services: [{ id: 'openfilm', name: 'OpenFilm', connected: true, models: [] }],
+      voices: ['ready', 'training'].map((status) => ({
+        provider: 'openfilm', id: 'my:' + status, uid: status, name: status, mine: true, kind: 'clone', available: true,
+        status, language: 'en', models: ['inworld/inworld-tts-2'], tags: [], sample: null, previewUrl: null,
+      })),
+    } }));
+  });
+}
+
+test('a ready cloned voice reaches chat by + and Enter with its private id and model (#825)', { timeout: 60_000 }, () => withClonedVoice(async (page) => {
+  const use = { name: /Use this voice/ };
+  const ready = page.locator('[data-library-voice][aria-label="ready"]');
+  assert.equal(await page.locator('[data-library-voice][aria-label="training"]').getByRole('button', use).count(), 0);
+  await ready.hover();
+  await ready.getByRole('button', use).click();
+  const ref = await page.evaluate(() => { const ref = window.lastReference; window.lastReference = null; return ref; });
+  assert.equal(ref?.id, 'library:voice:openfilm/my:ready');
+  assert.equal(ref.detail, 'OpenFilm');
+  assert.match(ref.facts, /--via openfilm --model inworld\/inworld-tts-2 --voice my:ready/);
+  await ready.click({ position: { x: 60, y: 18 } });
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.lastReference), ref);
+}));
+
+test('dragging out while selecting the voice name leaves cloning open, clicking the shade closes it (#825)', { timeout: 60_000 }, () => withClonedVoice(async (page) => {
+  await page.locator('[data-my-voices-actions] button').click();
+  const dialog = page.locator('[data-clone-voice-dialog]');
+  const field = dialog.getByRole('textbox', { name: 'Voice name' });
+  await field.fill('Narrator');
+  const box = await field.boundingBox();
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 110, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 100, y, { steps: 8 });
+  await page.mouse.up();
+  assert.ok(await dialog.isVisible());
+  assert.equal(await field.inputValue(), 'Narrator');
+  await page.mouse.click(box.x - 100, y);
+  await dialog.waitFor({ state: 'detached' });
+}));
 
 test('a failed voice sample offers retry and plays from its sample URL on the next attempt', { timeout: 60_000 }, async () => {
   let asks = 0;

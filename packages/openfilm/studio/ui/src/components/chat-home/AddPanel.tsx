@@ -54,10 +54,13 @@ function useAll(things: Things) {
     const mine = language.split('-')[0]!;
     const spoken = [...(voices?.voices ?? [])].filter((voice) => !voice.pair && by.has(voice.provider)).sort((a, b) => Number(languageOf(b) === mine) - Number(languageOf(a) === mine) || Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
     const assets = (index?.items ?? []).filter(isAsset).map((item) => assetThing(item, language, t));
+    /* what of the library is here; while none of it has come, it is still being read (useThings asks again) */
+    const come = (some: readonly Thing[]) => (index && (some.length || !index.away) ? some : null);
     return {
+      away: Boolean(index?.away),
       kinds: {
-        skills: things.waiting && !things.skills.length ? null : things.skills, templates: index ? things.templates : null, films: things.films,
-        assets: index ? assets : null, voices: voices ? spoken.map((voice) => voiceThing(voice, by.get(voice.provider)!, access[voice.provider], voiceWords(voice, language, t, languageOf(voice) !== mine))) : null,
+        skills: things.waiting && !things.skills.length ? null : things.skills, templates: come(things.templates), films: things.films,
+        assets: come(assets), voices: voices ? spoken.map((voice) => voiceThing(voice, by.get(voice.provider)!, access[voice.provider], voiceWords(voice, language, t, languageOf(voice) !== mine))) : null,
         roles: roles?.map((role) => roleThing(role, t(`libraryPage.role_${role.kind}`))) ?? null,
         connectors: things.waiting && !things.connectors.length ? null : things.connectors, workbenches: things.workbenches,
         folders: ready && root !== null ? folders.flatMap((folder) => { const path = folder.link?.to ?? localMediaPaths(root, [folder.path], true)[0]; return path ? [folderThing(path, folder.name)] : []; }) : null,
@@ -128,7 +131,7 @@ export function AddPanel({ things, on, viewOf, onToggle, onClose }: {
   onToggle: (thing: Thing) => void; onClose: () => void;
 }) {
   const t = useT();
-  const { kinds, samples } = useAll(things);
+  const { kinds, samples, away } = useAll(things);
   const [kind, setKind] = React.useState<Kind>('picks');
   const [sort, setSort] = React.useState<AssetSort>('music');
   const [asked, setAsked] = React.useState('');
@@ -136,6 +139,8 @@ export function AddPanel({ things, on, viewOf, onToggle, onClose }: {
   const { now, hear, can } = useHearing(samples);
   const panel = React.useRef<HTMLDivElement>(null), list = React.useRef<HTMLDivElement>(null), search = React.useRef<HTMLInputElement>(null);
   const words = plain(asked);
+  /* what is looked for is the library's, and none of it could be got yet */
+  const late = away && (kind === 'assets' || kind === 'templates');
 
   /* ── what is shown ── */
   const sections = React.useMemo((): readonly Section[] | null => {
@@ -224,7 +229,8 @@ export function AddPanel({ things, on, viewOf, onToggle, onClose }: {
               </div>
             )}
             {!words && (kind === 'links' || kind === 'words') ? <Written key={kind} kind={kind} onAdd={(thing) => { if (!on.has(thing.id)) onToggle(thing); }} /> : null}
-            {sections === null ? <div className={css.grid} aria-busy="true">{Array.from({ length: 12 }, (_, i) => <span key={i} className={css.coming} />)}</div> : sections.map((section) => {
+            {sections === null && late ? <p className={css.none}>{t('libraryPage.listAway')}<br />{t('libraryPage.triesAgain')}</p> : null}
+            {sections === null ? late ? null : <div className={css.grid} aria-busy="true">{Array.from({ length: 12 }, (_, i) => <span key={i} className={css.coming} />)}</div> : sections.map((section) => {
               const some = section.things.slice(0, Math.max(0, left));
               left -= some.length;
               return some.length ? (

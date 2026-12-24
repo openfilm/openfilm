@@ -2375,6 +2375,7 @@ export const zhCN: Words = {
       waitingHint: '请在刚打开的窗口中完成登录，然后回到这里。',
       waitingHintMinimax: '请在刚打开的窗口中完成登录，然后回到这里。国际版账号无法在该窗口选择站点：请在终端中运行 mcode login --region global，再点「重新开始」。',
       waitingHintCodebuddy: '请在刚打开的窗口中完成登录，然后回到这里。该窗口是 CodeBuddy 自己的，标题为 CodeBuddy，不是 OpenFilm 或终端。',
+      waitingHintDoubao: '请用豆包 App 扫码，在手机上确认登录。二维码过期了？',
       startAgain: '重新开始',
       available: "已发现连接组件，可连接",
       helpTitle: "{name} 账号与模型",

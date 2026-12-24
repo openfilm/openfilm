@@ -33,11 +33,12 @@ after(async () => {
   await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-/** Chat's home in the app, as far as it asks anything of it: the first message of each film begun is kept. */
-async function home(t, day, init) {
+/** Chat's home in the app, as far as it asks anything of it: the first message of each film begun is kept. `day`: one of no
+ *  season unless said, as the scene of one takes seconds a picture without a graphics chip. */
+async function home(t, day = '2026-11-12', init) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
   t.after(() => page.close());
-  if (day) await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+  await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
   page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -266,6 +267,21 @@ test('icons are added on a panel of their own, which looks through everything, t
   await page.mouse.click(6, 450);
   await panel.waitFor({ state: 'detached' });
   assert.deepEqual(await icons(page), added.slice(0, -1));
+  assert.deepEqual(errors, []);
+});
+
+test('a library that cannot be reached at first is said so on the panel, and asked for again until it comes', async (t) => {
+  const { page, errors } = await home(t);
+  let asked = 0;
+  await page.unroute('**/api/library');
+  await page.route('**/api/library', (route) => route.fulfill({ json: asked++ ? { items: [TEMPLATE], groups: {} } : { items: [], groups: {}, away: true } }));
+  await page.reload();
+  await page.locator('[data-home-add]').click();
+  const panel = page.locator('[data-home-adding]');
+  await panel.locator('[data-kind="templates"]').click();
+  await panel.getByText('Trying again by itself').waitFor();
+  await panel.locator('[data-add="scene:template-trip"]').waitFor();
+  assert.ok(asked > 1);
   assert.deepEqual(errors, []);
 });
 

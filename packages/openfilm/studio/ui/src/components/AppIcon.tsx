@@ -37,14 +37,14 @@ export function AppIcon({ src, kind, size = 40, mark: Mark, instead, photo, clas
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => { setFailed(false); }, [src]);
   const own = src && !failed;
-  /* what its picture stands on; not looked at yet (undefined), it is drawn once it was */
+  /* what its picture stands on; not looked at yet (undefined), it is drawn once it was, and there is a quiet tile till then */
   const [, look] = React.useReducer((n: number) => n + 1, 0);
   const shown = own ? src : DEFAULTS[kind], fit: IconFit | null | undefined = own && !photo ? fitSeen(shown) : null;
   if (failed && instead) return <>{instead}</>;
   return (
     <span aria-hidden data-app-icon={own ? 'own' : kind}
       className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden ${className}`}
-      style={{ width: size, height: size, ...shape(size), ...(own || !Mark ? (fit ? { background: fit.ground } : own && photo ? { background: 'color-mix(in srgb, currentColor 9%, transparent)' } : {}) : { background: 'linear-gradient(180deg, #b4b4bb 0%, #6e6e75 100%)' }) }}>
+      style={{ width: size, height: size, ...shape(size), ...(own || !Mark ? (fit ? { background: fit.ground } : own && (photo || fit === undefined) ? { background: 'color-mix(in srgb, currentColor 9%, transparent)' } : {}) : { background: 'linear-gradient(180deg, #b4b4bb 0%, #6e6e75 100%)' }) }}>
       {own || !Mark
         ? <img src={shown} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} onLoad={fit === undefined ? ({ currentTarget }) => { lookAt(shown, currentTarget); look(); } : undefined}
             className={`absolute inset-0 h-full w-full ${fit ? 'object-contain' : 'object-cover'}`}

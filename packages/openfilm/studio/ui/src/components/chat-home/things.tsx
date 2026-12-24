@@ -17,7 +17,7 @@ import { isConnector, usePlugins, usePluginsKnown, type Plugin, type PluginExamp
 import { openExample, openPlugins } from '@/lib/plugins-window';
 import { seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { useFilms } from '@/lib/film-pages';
-import { itemByCid, posterUrl, previewUrl, useLibraryIndex } from '@/lib/library';
+import { itemByCid, posterUrl, previewUrl, readLibraryAgain, useLibraryIndex } from '@/lib/library';
 import { SCENES, cardsOn, templateScene } from '@/lib/scene-cards';
 import { byWanted, type Scene } from '@/lib/scenes';
 import { assetThing, filmThing, isAsset, keptThing } from './keeps';
@@ -84,6 +84,13 @@ export function useThings(day: Date, keeps: Keeps): Things {
   const language = useLanguage();
   const read = useSkills(), skills = read ?? NONE, plugins = usePlugins(), index = useLibraryIndex(), listed = useFilms(), waiting = !usePluginsKnown() || !read;
   const skillWords = useSkillWords(), pluginWords = usePluginWords();
+  /* nothing of the library has come to this computer yet, a first start on a slow network: it is asked for again */
+  const away = Boolean(index?.away);
+  React.useEffect(() => {
+    if (!away) return undefined;
+    const again = setInterval(() => { if (!document.hidden) readLibraryAgain(); }, 5000);
+    return () => clearInterval(again);
+  }, [away]);
   const known = React.useMemo(() => {
     const bySkill = new Map(skills.map((skill) => [skill.uid, skill]));
     const ofScene = (scene: Scene): Thing => {

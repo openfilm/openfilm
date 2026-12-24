@@ -2380,6 +2380,7 @@ export const en = {
       waitingHint: 'Finish signing in in the window that opened, then come back.',
       waitingHintMinimax: 'Finish signing in in the window that opened, then come back. An international MiniMax account can’t pick its site there: in a terminal, run mcode login --region global, then Start again.',
       waitingHintCodebuddy: 'Finish signing in in the window that opened, then come back. That window is CodeBuddy’s own and is titled CodeBuddy, not OpenFilm or a terminal.',
+      waitingHintDoubao: 'Scan the QR code with the Doubao app and confirm sign-in on your phone. Code expired?',
       startAgain: 'Start again',
       available: "Connection component found. Ready to connect.",
       helpTitle: "{name} account and models",
