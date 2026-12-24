@@ -59,9 +59,10 @@ async function fixture(t, submitted = false) {
       };
       return browser;
     },
-    async fill({ input, videoPath, beforeVideo }) {
+    async fill({ input, videoPath, beforeVideo, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
       state.calls.push({ input, videoPath });
+      if (state.verify) state.resumed = await awaitVerification();
       if (state.hold) await state.hold.promise;
       return { status: 'partial', fields: { video: 'pending' } };
     },
@@ -247,3 +248,28 @@ test('reopening an interrupted handoff opens management without starting an uplo
   assert.equal(f.state.calls.length, 1);
   assert.equal((await f.record()).targets[0].status, 'checking');
 });
+
+for (const behavior of ['continue', 'close', 'navigate']) {
+  test('only an explicit continuation resumes the reserved video after verification: ' + behavior, async t => {
+    const f = await fixture(t);
+    f.state.verify = true;
+    const { pending, click } = await f.start();
+    const ready = once(f.state, 'action');
+    const inFlight = click();
+    const [resume] = await ready;
+    assert.equal(f.state.title, 'Continue filling');
+    assert.equal(f.state.resumed, undefined);
+    assert.equal(f.state.calls.length, 1);
+    assert.equal((await f.record()).targets[0].status, 'checking');
+    await click();
+    assert.equal(f.state.calls.length, 1);
+    if (behavior === 'close') f.close();
+    if (behavior === 'navigate') f.state.visit('https://passport.bilibili.com/login');
+    await resume();
+    await inFlight;
+    await pending;
+    assert.equal(f.state.resumed, behavior === 'continue');
+    assert.equal(f.state.calls.length, 1);
+    assert.equal(f.page.listenerCount('did-navigate'), 0);
+  });
+}

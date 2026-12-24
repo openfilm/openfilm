@@ -52,6 +52,78 @@ function lock(session) {
   session.on('will-download', event => event.preventDefault());
 }
 
+function restrictPage(page) {
+  page.setWebRTCIPHandlingPolicy('default_public_interface_only');
+  page.on('certificate-error', (e, _url, _error, _cert, callback) => { e.preventDefault(); callback(false); });
+  page.on('select-client-certificate', (e, _url, _list, callback) => { e.preventDefault(); callback(); });
+  page.on('login', (e, _details, _auth, callback) => { e.preventDefault(); callback(); });
+  page.on('select-bluetooth-device', (e, _list, callback) => { e.preventDefault(); callback(''); });
+  page.on('will-navigate', (e, url) => { if (!creatorPage(url)) e.preventDefault(); });
+  page.on('will-redirect', (e, url, _inPlace, main) => {
+    if (!creatorRequest(url, main ? 'mainFrame' : 'subFrame')) e.preventDefault();
+  });
+  page.on('will-frame-navigate', e => {
+    if (!creatorRequest(e.url, e.isMainFrame ? 'mainFrame' : 'subFrame')) e.preventDefault();
+  });
+}
+
+const center = 'https://member.bilibili.com/';
+const entries = new Set([center, center + 'platform/upload/video/frame', center + 'platform/upload-manager/article']);
+const loginPage = page => !page.isDestroyed() && /^https:\/\/passport\.bilibili\.com\/login\/?(?:[?#]|$)/.test(page.getURL());
+
+// This is the only value obtained from the login document. Run the fixed predicate in an
+// isolated world. No page text, credentials, QR data or return URL leave the renderer.
+function scanned() {
+  if (location.origin !== 'https://passport.bilibili.com' || !/^\/login\/?$/.test(location.pathname)) return false;
+  const nodes = document.evaluate('//*[text()[translate(normalize-space(.), "，, 。！!", "")="扫码成功" or translate(normalize-space(.), "，, 。！!", "")="扫码成功请在手机上确认"]]',
+    document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+  for (let i = 0; i < nodes.snapshotLength; i++) {
+    const el = nodes.snapshotItem(i);
+    if (el.closest('[hidden], [aria-hidden="true"], [inert]') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width && box.height && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth) return true;
+  }
+  return false;
+}
+
+// A scanned QR code still requires the phone's confirmation. Don't replace the live login
+// page to find out. Check only whether a fresh, sandboxed navigation stays on the fixed route.
+async function reachedEntry(WebContentsView, site, target, signal) {
+  const view = new WebContentsView({ webPreferences: { ...prefs, session: site, images: false } });
+  const probe = view.webContents;
+  const result = Promise.withResolvers();
+  const cancel = () => result.resolve(false);
+  const deadline = setTimeout(cancel, 10_000);
+  const matches = url => url === target || (target === center && url === center + 'platform/home');
+  const arrived = () => !probe.isDestroyed() && !probe.isLoadingMainFrame() && matches(probe.getURL());
+  let stable;
+  try {
+    signal.addEventListener('abort', cancel, { once: true });
+    restrictPage(probe);
+    probe.setWindowOpenHandler(() => ({ action: 'deny' }));
+    probe.on('will-attach-webview', e => e.preventDefault());
+    probe.on('will-redirect', (e, url, _inPlace, main) => {
+      if (main && !matches(url)) { e.preventDefault(); cancel(); }
+    });
+    probe.on('will-frame-navigate', e => {
+      if (e.isMainFrame && !matches(e.url)) { e.preventDefault(); cancel(); }
+    });
+    probe.on('did-start-navigation', e => { if (e.isMainFrame && stable) cancel(); });
+    probe.once('destroyed', cancel);
+    probe.once('render-process-gone', cancel);
+    void probe.loadURL(target).then(() => {
+      if (signal.aborted || !arrived()) return cancel();
+      stable = setTimeout(() => result.resolve(arrived()), 2_000);
+    }).catch(cancel);
+    return await result.promise;
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(stable);
+    signal.removeEventListener('abort', cancel);
+    if (!probe.isDestroyed()) probe.close({ waitForBeforeUnload: false });
+  }
+}
+
 const command = 'https://openfilm.invalid/';
 function stripHTML(words) {
   const button = (id, label, text = label) => `<a id="${id}" href="${command + id}" title="${label}" aria-label="${label}">${text}</a>`;
@@ -137,6 +209,37 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
     const lang = typeof language === 'function' ? language() : language;
     const state = { win, page, url: '', loading: null, failed: false, protected: false, question: null, refresh: () => { fit(); update(); } };
     current = state;
+    let watching;
+    state.stopReturn = () => { watching?.abort(); watching = null; };
+    function watchLogin() {
+      if (!state.canReturn || state.protected || state !== current || !loginPage(page)) return;
+      // At most one bounded check sequence per explicit opening, even when the site redirects
+      // back to login. A user may still use the address strip's manual return action.
+      state.canReturn = false;
+      watching = new AbortController();
+      const { signal } = watching;
+      const target = state.url;
+      const valid = () => !signal.aborted && state === current && !state.protected && loginPage(page);
+      let timer, polls = 0, attempt = 0;
+      signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+      const check = async () => valid() &&
+        await page.executeJavaScriptInIsolatedWorld(1248, [{ code: '(' + scanned.toString() + ')()' }]) === true && valid();
+      async function step() {
+        try {
+          if (!valid()) return;
+          if (!await check()) {
+            if (!attempt && ++polls < 80 && valid()) timer = setTimeout(step, 1500);
+            return;
+          }
+          if (attempt && await reachedEntry(WebContentsView, site, target, signal)) {
+            if (await check()) await page.loadURL(target);
+            return;
+          }
+          if (attempt < 3 && valid()) timer = setTimeout(step, [3000, 6000, 12000][attempt++]);
+        } catch { /* Stay on the login page. Manual navigation remains available. */ }
+      }
+      timer = setTimeout(step, 1500);
+    }
     const dispose = () => { if (state === current) close(); };
     // Studio handles its own quit confirmation. If that was cancelled, keep the draft open.
     const quit = event => { if (!event.defaultPrevented) dispose(); };
@@ -153,6 +256,7 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
       app?.removeListener('before-quit', quit);
       root?.removeListener('closed', dispose);
       if (current === state) { current = null; progress = null; }
+      state.stopReturn();
       state.question?.abort();
       state.loading?.reject(new Error('Creator window closed'));
       for (const wc of [controls, page]) if (!wc.isDestroyed()) wc.close({ waitForBeforeUnload: false });
@@ -214,23 +318,20 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
     controls.on('did-finish-load', update);
     void controls.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(stripHTML(CREATOR_WORDS[lang] ?? CREATOR_WORDS.en))).catch(dispose);
 
-    page.setWebRTCIPHandlingPolicy('default_public_interface_only');
-    page.on('certificate-error', (e, _url, _error, _cert, callback) => { e.preventDefault(); callback(false); });
-    page.on('select-client-certificate', (e, _url, _list, callback) => { e.preventDefault(); callback(); });
-    page.on('login', (e, _details, _auth, callback) => { e.preventDefault(); callback(); });
-    page.on('select-bluetooth-device', (e, _list, callback) => { e.preventDefault(); callback(''); });
-    page.on('will-navigate', (e, url) => { if (!creatorPage(url)) e.preventDefault(); });
-    page.on('will-redirect', (e, url, _inPlace, main) => {
-      if (!creatorRequest(url, main ? 'mainFrame' : 'subFrame')) e.preventDefault();
+    restrictPage(page);
+    page.on('did-start-navigation', e => {
+      // An attempted exit to the public site is blocked above, so it cannot replace this document.
+      if (!e.isMainFrame || !creatorPage(e.url)) return;
+      state.stopReturn();
+      state.failed = false;
+      update();
     });
-    page.on('will-frame-navigate', e => {
-      if (!creatorRequest(e.url, e.isMainFrame ? 'mainFrame' : 'subFrame')) e.preventDefault();
-    });
-    page.on('did-start-navigation', e => { if (e.isMainFrame) { state.failed = false; update(); } });
-    page.on('did-navigate', () => { state.question?.abort(); update(); });
+    page.on('did-navigate', () => { state.stopReturn(); state.question?.abort(); update(); });
+    page.on('did-finish-load', watchLogin);
     page.on('did-navigate-in-page', update);
     page.on('did-fail-load', (_event, code, _error, _url, main) => { if (main && code !== -3) { state.failed = true; update(); } });
     page.on('render-process-gone', () => {
+      state.stopReturn();
       state.failed = true;
       state.loading?.reject(new Error('Creator page unavailable'));
       update();
@@ -243,7 +344,8 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
     protect(enabled) {
       if (!current) return;
       current.protected = Boolean(enabled);
-      if (!enabled) current.question?.abort();
+      if (enabled) current.stopReturn();
+      else current.question?.abort();
     },
     toolbar({ text = '', action, onAction } = {}) {
       const enabled = action && typeof onAction === 'function';
@@ -251,6 +353,7 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
         text: String(text).slice(0, 500),
         ...(enabled ? { action: String(action).slice(0, 64), token: randomUUID(), onAction } : {}),
       } : null;
+      if (!progress) current?.stopReturn();
       current?.refresh();
     },
     async open(url, { force = false } = {}) {
@@ -270,6 +373,8 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
       // A login redirect can end on the dashboard. A user-requested retry must revisit the fixed
       // entry point even when our previous requested URL was identical. Never replay a file here.
       state.loading?.reject(new Error('Creator navigation replaced'));
+      state.stopReturn();
+      state.canReturn = entries.has(address);
       const loading = state.loading = Promise.withResolvers();
       state.url = address;
       state.failed = false;

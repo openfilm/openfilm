@@ -138,6 +138,25 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     let version = 0;
     const ready = () => !page.isDestroyed() && canOperate(page.getURL(), reporting ? 'report' : 'upload');
     const active = () => !signal.aborted && entry.task === task;
+    function awaitVerification() {
+      if (!active() || !task.reserved) return false;
+      return new Promise(resolve => {
+        const finish = resume => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', cancel);
+          page.removeListener('did-navigate', cancel);
+          resolve(resume);
+        };
+        const cancel = () => finish(false);
+        const timer = setTimeout(cancel, 300_000);
+        signal.addEventListener('abort', cancel, { once: true });
+        page.once('did-navigate', cancel);
+        browser.toolbar({
+          text: words.verifyAccount, action: words.resume,
+          onAction: () => finish(active() && ready() && !event.sender.isDestroyed() && fromPage(event)),
+        });
+      });
+    }
     function prompt(message = reporting ? words.report : words.prepare) {
       if (!active() || page.isDestroyed()) return;
       const current = ++version;
@@ -183,7 +202,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             writeFileSync(coverPath, cover.bytes, { mode: 0o600, flag: 'wx' });
           }
           const result = await fill({
-            page, signal, videoPath: source.path, coverPath, progress,
+            page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
             input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
             beforeVideo: async () => {
               if (!await matches(media, source) || !active() || !fromPage(event) || !ready()) return false;
@@ -196,7 +215,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
           });
           if (task.reserved) await recordOutcome(store, args, result).catch(() => {});
           if (!active()) return;
-          if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) return prompt(words[result.status]);
+          if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) {
+            return prompt(result.verification ? words.verifyFirst : words[result.status]);
+          }
           progress(result.status);
           task.resolve(result);
         } catch {

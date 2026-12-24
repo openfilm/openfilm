@@ -117,6 +117,73 @@ test('reject ambiguous inputs, edit mode, an existing video and verification gat
   assert.deepEqual(posted, []);
 });
 
+test('only the active file row proves upload completion, never a global hint or rounded byte counts', async () => {
+  await attachVideo();
+  await page.evaluate(() => {
+    document.querySelector('#video').value = '';
+    document.querySelector('.file-item').innerHTML =
+      '<div class="file-item-content-text"><span class="title-text">夏日.mp4</span></div>' +
+      '<span class="progress-text">0%</span>' +
+      '<div class="file-item-content-status-text">已经上传：0.0MB/0.0MB 当前速度：0.0MB/s</div>' +
+      '<span class="hint">上传完成</span>';
+    document.body.insertAdjacentHTML('beforeend', '<p class="file-status">上传完成</p>');
+  });
+  assert.equal((await invoke('verify')).video, 'pending');
+  await page.locator('.file-item-content-status-text').evaluate(node => { node.textContent = '上传完成'; });
+  assert.equal((await invoke('verify')).video, 'pending');
+  await page.locator('.progress-text').evaluate(node => { node.textContent = '100%'; });
+  assert.equal((await invoke('verify')).video, 'matched');
+  await page.locator('.file-item-content-status-text').evaluate(node => { node.textContent = '上传失败'; });
+  assert.equal((await invoke('verify')).status, 'blocked');
+  await page.locator('.file-item-content-status-text').evaluate(node => { node.textContent = '上传完成'; });
+  await page.locator('.title-text').evaluate(node => { node.textContent = '另一条.mp4'; });
+  assert.equal((await invoke('verify')).status, 'blocked');
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
+test('the dedicated video title counter must agree with the current title', async () => {
+  await attachVideo();
+  await page.evaluate(() => {
+    const label = document.querySelector('.title-container');
+    label.className = 'video-title-content';
+    const wrapper = document.createElement('div');
+    wrapper.append(document.querySelector('#title'));
+    label.append(wrapper);
+    document.querySelector('#count').outerHTML = '<p id="count" class="input-max-tip">2/80</p>';
+    label.insertAdjacentHTML('afterend', '<p class="input-max-tip">0/80</p>');
+  });
+  await invoke('fields');
+  assert.equal((await invoke('verify')).title, 'matched');
+  await page.locator('#count').evaluate(node => { node.textContent = '2/80'; });
+  assert.equal((await invoke('verify')).title, 'pending');
+  assert.equal(await page.inputValue('#title'), input.title);
+});
+
+test('read removable selected tags again after automatic labels replace the pasted ones', async () => {
+  await attachVideo();
+  await page.evaluate(() => {
+    const entry = document.querySelector('#tags');
+    const selected = document.createElement('div');
+    selected.className = 'tag-pre-wrp';
+    entry.before(selected);
+    entry.insertAdjacentHTML('afterend', '<div><p class="label-item-v2-content">旅拍</p><svg class="close"></svg></div>');
+    entry.onpaste = event => {
+      event.preventDefault();
+      selected.innerHTML = '<div><p class="label-item-v2-content">旅拍</p><svg class="close"></svg></div>' +
+        '<div><p class="label-item-v2-content">海边</p><svg class="close"></svg></div>';
+    };
+  });
+  assert.equal((await invoke('fields')).tags, 'matched');
+  await page.locator('.tag-pre-wrp').evaluate(node => {
+    node.insertAdjacentHTML('beforeend', '<div><p class="label-item-v2-content">自动推荐</p><svg class="close"></svg></div>');
+  });
+  assert.equal((await invoke('verify')).tags, 'pending');
+  await page.locator('.tag-pre-wrp > div').first().evaluate(node => { node.querySelector('p').textContent = '自动标签'; });
+  assert.equal((await invoke('verify')).tags, 'pending');
+  assert.deepEqual(await page.locator('.tag-pre-wrp > div > p').allTextContents(), ['自动标签', '海边', '自动推荐']);
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
 test('never overwrite user copy or return its contents; block a different video', async () => {
   await attachVideo();
   await page.locator('#title').fill('我的私有标题');

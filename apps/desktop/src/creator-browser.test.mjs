@@ -41,6 +41,7 @@ test('creator: uploads and login may navigate, but permission to fetch a resourc
 
 function fixture() {
   const sessions = new Map();
+  const views = [];
   const fromPartition = key => {
     if (!sessions.has(key)) {
       const ses = Object.assign(new EventEmitter(), {
@@ -76,11 +77,13 @@ function fixture() {
         async loadURL(url) { this.history.push(url); this.emit('did-navigate'); this.emit('did-finish-load'); },
         async executeJavaScript(script) { this.script = script; },
         isCrashed() { return false; },
+        isLoadingMainFrame() { return false; },
         isDestroyed() { return !!this.closed; },
         close(options) { this.closeOptions = options; this.closed = true; this.emit('destroyed'); },
         reload() { this.reloaded = true; },
         stop() { this.stopped = true; },
       });
+      views.push(this.webContents);
     }
     setBounds(bounds) { this.bounds = bounds; }
   }
@@ -96,7 +99,7 @@ function fixture() {
   let closed = 0;
   const create = accountId => createCreatorBrowser({ owner: 'creator', accountId, parent, onClose: () => { closed++; } },
     { BaseWindow, WebContentsView, screen, session: { fromPartition }, app, dialog });
-  return { create, parent, app, questions, closed: () => closed };
+  return { create, parent, app, questions, views, closed: () => closed };
 }
 
 function prevented(emitter, name, ...args) {
@@ -340,4 +343,133 @@ test('creator: closing during account cleanup cannot reopen a signed-out window'
   parent.destroy();
   await assert.rejects(b.open(upload), /Studio window closed/);
   assert.equal(closed(), 1);
+});
+
+async function waitingAtLogin(t, target = upload) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { create, views } = fixture();
+  const b = create('one');
+  const page = await b.open(target);
+  const checks = [];
+  page.executeJavaScriptInIsolatedWorld = async (world, scripts) => {
+    checks.push({ world, scripts });
+    return page.scanned;
+  };
+  const address = login + '?gourl=https://outside.test/&key=do-not-copy';
+  await page.loadURL(address);
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  return { b, page, views, tick, address, checks };
+}
+
+test('creator: return from a scanned login requires the original member route to stay loaded', async t => {
+  const { b, page, views, tick, address, checks } = await waitingAtLogin(t);
+  let actions = 0;
+  b.toolbar({ text: 'Ready', action: 'Upload', onAction: () => actions++ });
+  await tick(1500);
+  assert.equal(views.length, 2);
+  page.scanned = true;
+  await tick(1500);
+  assert.ok(prevented(page, 'will-navigate', 'https://www.bilibili.com/'));
+  page.emit('did-start-navigation', { isMainFrame: true, url: 'https://www.bilibili.com/' });
+  await tick(2999);
+  assert.equal(views.length, 2);
+  await tick(1);
+  const probe = views[2];
+  assert.equal(probe.prefs.session, page.prefs.session);
+  assert.ok(probe.prefs.sandbox && !probe.prefs.nodeIntegration && !probe.prefs.preload);
+  assert.equal(probe.popup({}).action, 'deny');
+  assert.deepEqual(probe.history, [upload]);
+  assert.equal(probe.script, undefined);
+  await tick(1999);
+  assert.equal(page.getURL(), address);
+  await tick(1);
+  assert.ok(probe.isDestroyed());
+  assert.deepEqual(page.history, [upload, address, upload]);
+  assert.ok(checks.length >= 3 && checks.every(x => x.world > 0 && x.scripts.length === 1));
+  assert.doesNotMatch(JSON.stringify(checks), /do-not-copy|outside\.test|cookie|fetch\(|\.click\(|localStorage|sessionStorage/i);
+  assert.equal(actions, 0);
+  await page.loadURL(address);
+  await tick(120000);
+  assert.equal(views.length, 3);
+  assert.equal(page.getURL(), address);
+  b.close();
+});
+
+test('creator: login redirects and unstable destinations keep the QR window intact and stop after three tries', async t => {
+  const target = 'https://member.bilibili.com/platform/upload-manager/article';
+  const { b, page, views, tick, address } = await waitingAtLogin(t, target);
+  page.scanned = true;
+  await tick(1500);
+  await tick(3000);
+  assert.ok(prevented(views[2], 'will-redirect', login, false, true));
+  await tick(0);
+  assert.ok(views[2].isDestroyed());
+  await tick(6000);
+  views[3].emit('did-start-navigation', { isMainFrame: true });
+  await tick(0);
+  await tick(12000);
+  await views[4].loadURL(home);
+  await tick(2000);
+  await tick(120000);
+  assert.equal(views.length, 5);
+  for (const probe of views.slice(2)) {
+    assert.equal(probe.history[0], target);
+    assert.ok(probe.isDestroyed());
+  }
+  assert.equal(page.getURL(), address);
+  assert.equal(await b.open(target, { force: true }), page);
+  assert.equal(page.getURL(), target);
+  b.close();
+});
+
+for (const reason of ['close', 'navigation', 'protection', 'status went away']) {
+  test('creator: a login check cannot change the original window after ' + reason, async t => {
+    const { b, page, views, tick } = await waitingAtLogin(t);
+    page.scanned = true;
+    await tick(1500);
+    await tick(3000);
+    if (reason === 'close') b.close();
+    if (reason === 'navigation') await page.loadURL(home);
+    if (reason === 'protection') b.protect(true);
+    if (reason === 'status went away') page.scanned = false;
+    const before = page.getURL();
+    await tick(2000);
+    await tick(120000);
+    assert.ok(views[2].isDestroyed());
+    assert.equal(views.length, 3);
+    assert.equal(page.getURL(), before);
+    b.close();
+  });
+}
+
+test('creator: arbitrary member routes cannot opt into sign-in return', async t => {
+  const { b, page, views, tick, checks } = await waitingAtLogin(t, upload + '?draft_id=1');
+  page.scanned = true;
+  await tick(1500);
+  await tick(3000);
+  assert.equal(views.length, 2);
+  assert.equal(checks.length, 0);
+  b.close();
+});
+
+test('creator: the account home may settle on its known dashboard, and a main-frame refresh cancels a pending return', async t => {
+  const center = 'https://member.bilibili.com/';
+  const { b, page, views, tick, address } = await waitingAtLogin(t, center);
+  page.scanned = true;
+  await tick(1500);
+  await tick(3000);
+  await views[2].loadURL(home);
+  await tick(2000);
+  assert.deepEqual(page.history, [center, address, center]);
+  await b.open(upload);
+  await page.loadURL(address);
+  await tick(1500);
+  page.emit('did-start-navigation', { isMainFrame: true, url: address });
+  await tick(3000);
+  assert.equal(views.length, 3);
+  assert.equal(page.getURL(), address);
+  b.close();
 });

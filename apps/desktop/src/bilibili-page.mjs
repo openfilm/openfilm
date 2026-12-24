@@ -147,7 +147,7 @@ const keys = ['video', 'title', 'body', 'tags', 'cover'];
 const checked = result => Object.fromEntries(keys.map(key => [key, marks.includes(result?.[key]) ? result[key] : 'pending']));
 
 /** Called only from the browser's own toolbar. No retries after dispatch, even if Chromium loses the document. */
-export async function fillPost({ page, signal, input, videoPath, coverPath, beforeVideo, progress }) {
+export async function fillPost({ page, signal, input, videoPath, coverPath, beforeVideo, progress, awaitVerification }) {
   let committed = false;
   let sent = false;
   let coverSent = false;
@@ -161,6 +161,7 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
         for (const frame of await discover()) {
           const state = await frame.invoke(uploadPage, 'probe', { filename: input.filename });
           if (!state || state.status === 'waiting') continue;
+          if (state.status === 'verification') return { status: 'unavailable', verification: true };
           if (state.status === 'blocked') return { status: 'unavailable' };
           if (state.status !== 'ready' || found) return { status: 'occupied' };
           found = frame;
@@ -173,9 +174,25 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
         await pause(250, undefined, { signal });
         surface = await probe();
       }
+      if (surface.verification) return { ...result('unavailable'), verification: true };
       if (!surface.form) return result(surface.status === 'occupied' ? 'occupied' : 'unavailable');
       const { form } = surface;
-      const action = (name, options) => form.upload(name, { ...input, coverSent, coverOpened, ...options });
+      // If Bilibili asks the person to verify their account, stop at the current step.
+      // A fresh native action can resume the same document, never the video dispatch.
+      let paused = 0;
+      const operationTime = () => Date.now() - paused;
+      async function action(name, options) {
+        for (;;) {
+          const value = await form.upload(name, { ...input, coverSent, coverOpened, ...options });
+          if (value?.status !== 'verification') return value;
+          if (!sent || !awaitVerification) return { status: 'blocked' };
+          const start = Date.now();
+          if (!await awaitVerification()) throw new Error('Verification not resumed');
+          paused += Date.now() - start;
+          signal.throwIfAborted();
+          progress(name === 'cover' ? 'cover' : 'filling');
+        }
+      }
       const video = await action('video');
       if (video?.status !== 'file') return result('unavailable');
       const node = await form.inputOf(video.selector);
@@ -192,20 +209,20 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
       sent = true;
       await form.attach(node, videoPath, 'video');
       progress('filling');
-      const until = Date.now() + 45_000;
+      const until = operationTime() + 45_000;
       let state, controlsBy;
-      while (Date.now() < until) {
+      while (operationTime() < until) {
         await pause(400, undefined, { signal });
-        state = await action('fields', { waitForControls: !controlsBy || Date.now() < controlsBy });
-        if (state?.status === 'mounting') controlsBy ??= Date.now() + 2500;
+        state = await action('fields', { waitForControls: !controlsBy || operationTime() < controlsBy });
+        if (state?.status === 'mounting') controlsBy ??= operationTime() + 2500;
         if (!state || state.status === 'blocked') return result('partial', state);
         if (state.status === 'form') break;
       }
       if (state?.status !== 'form' || Object.values(state).includes('conflict')) return result('partial', state);
       if (coverPath) {
         progress('cover');
-        const coverUntil = Date.now() + 22_000;
-        while (Date.now() < coverUntil) {
+        const coverUntil = operationTime() + 22_000;
+        while (operationTime() < coverUntil) {
           await pause(400, undefined, { signal });
           const cover = await action('cover');
           if (!cover || cover.status === 'blocked') break;
@@ -224,14 +241,14 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
       }
       // Some upload progress and preview updates lag behind the form's own events.
       // Allow them to settle without replaying a single write or retrying an upload.
-      const verifyBy = Date.now() + 5000;
+      const verifyBy = operationTime() + 5000;
       let verification;
       do {
         await pause(650, undefined, { signal });
         const status = await action('verify');
         if (status?.status !== 'form') return result('partial');
         verification = checked(status);
-      } while (Date.now() < verifyBy && !Object.values(verification).includes('conflict') &&
+      } while (operationTime() < verifyBy && !Object.values(verification).includes('conflict') &&
           (verification.video === 'pending' || (coverConfirmed && verification.cover === 'missing')));
       if (input.cover && !coverSent) verification.cover = 'missing';
       if (!coverConfirmed && verification.cover === 'matched') verification.cover = 'pending';
