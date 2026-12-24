@@ -5,6 +5,7 @@ import {
   parseInlineMarkdown,
   rescanMarkdown,
   type MarkdownBlock,
+  type MarkdownInline,
   type MarkdownScan,
 } from '@openfilm/shared/markdown';
 import { app, type Reference } from '../app-bridge';
@@ -147,7 +148,11 @@ const MarkdownRow = React.memo(function MarkdownRow({
 });
 
 function inline(text: string): React.ReactNode[] {
-  return parseInlineMarkdown(text).map((piece, index) => {
+  return inlinePieces(parseInlineMarkdown(text));
+}
+
+function inlinePieces(pieces: MarkdownInline[]): React.ReactNode[] {
+  return pieces.map((piece, index) => {
     if (piece.kind === 'code') {
       return (
         <code key={index} className="rounded bg-[var(--bg-field)] px-1 py-0.5 font-mono text-[0.88em]">
@@ -155,8 +160,8 @@ function inline(text: string): React.ReactNode[] {
         </code>
       );
     }
-    if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{piece.text}</strong>;
-    if (piece.kind === 'em') return <em key={index} className="italic">{piece.text}</em>;
+    if (piece.kind === 'strong') return <strong key={index} className="font-semibold">{inlinePieces(piece.inline)}</strong>;
+    if (piece.kind === 'em') return <em key={index} className="italic">{inlinePieces(piece.inline)}</em>;
     if (piece.kind === 'link' && audioLinkPath(piece.href)) return <AudioLink key={index} href={piece.href} text={piece.text} />;
     if (piece.kind === 'link' && parseLink(piece.href)) {
       /* a place in the project: the pill a reference is, named by the agent's words; anything else a link */

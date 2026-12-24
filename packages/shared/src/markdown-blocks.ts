@@ -200,8 +200,10 @@ export function rescanMarkdown(prev: MarkdownScan | null, text: string): Markdow
 export type MarkdownInline =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
-  | { kind: 'strong'; text: string }
-  | { kind: 'em'; text: string }
+  /** `inline`: what it holds, read the same way: code or a link in bold is still code or a link. */
+  | { kind: 'strong'; inline: MarkdownInline[] }
+  | { kind: 'em'; inline: MarkdownInline[] }
+  /** `text`: its words without the marks around them (a pill is named by plain words). */
   | { kind: 'link'; text: string; href: string };
 
 /**
@@ -233,26 +235,34 @@ export function parseInlineMarkdown(text: string): MarkdownInline[] {
     pushText(text.slice(cursor, match.index));
     out.push(token);
     cursor = match.index + match[0]!.length;
+    // reading what the token holds moved the regex: go on after the token
+    INLINE_TOKEN.lastIndex = cursor;
   }
   pushText(text.slice(cursor));
   return out;
+}
+
+/** What inline pieces say, without their marks. */
+function plainWords(pieces: MarkdownInline[]): string {
+  return pieces.map((piece) => ('inline' in piece ? plainWords(piece.inline) : piece.text)).join('');
 }
 
 function matchToInline(match: RegExpExecArray, text: string): MarkdownInline | null {
   // groups that did not match are undefined
   const [, code, strong, em, linkText, href]: (string | undefined)[] = match;
   if (code !== undefined) return { kind: 'code', text: code };
-  if (strong !== undefined) return { kind: 'strong', text: strong };
+  if (strong !== undefined) return { kind: 'strong', inline: parseInlineMarkdown(strong) };
   if (em !== undefined) {
     // next to another `*` it is not italics (inside `**bold**`, or a glob like `**/*.tsx`)
     if (text[match.index - 1] === '*' || text[match.index + match[0]!.length] === '*') return null;
     if (/\s$/.test(em)) return null;
-    return { kind: 'em', text: em };
+    return { kind: 'em', inline: parseInlineMarkdown(em) };
   }
   if (linkText !== undefined && href !== undefined) {
     const safe = safeMarkdownHref(href);
-    if (!safe || !linkText.trim()) return null;
-    return { kind: 'link', text: linkText, href: safe };
+    const words = plainWords(parseInlineMarkdown(linkText));
+    if (!safe || !words.trim()) return null;
+    return { kind: 'link', text: words, href: safe };
   }
   return null;
 }
