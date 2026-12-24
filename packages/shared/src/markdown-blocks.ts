@@ -86,8 +86,11 @@ export function scanMarkdownBlocks(
       const code: string[] = [];
       i += 1;
       // an unclosed fence runs to the end: normal while streaming
-      while (i < lines.length && !(lines[i] ?? '').trim().startsWith(fence)) {
-        code.push(lines[i] ?? '');
+      while (i < lines.length) {
+        const line = lines[i] ?? '';
+        const closing = line.trim();
+        if (closing.length >= fence.length && /^`+$/.test(closing)) break;
+        code.push(line);
         i += 1;
       }
       i += 1;
