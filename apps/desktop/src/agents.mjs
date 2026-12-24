@@ -37,13 +37,12 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, win32 } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import * as acp from '@agentclientprotocol/sdk';
 import { PATH_SEP, childEnvironment, lastPathSource, loginShellEnvironment, loginShellVariables, shellSubset } from './environment.mjs';
 import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, executableFile, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
 import { logSwitches } from './agent-logs.mjs';
 import { afterFirstReading, firstWindowsApps, refreshWindowsApps } from './windows-apps.mjs';
 import { mergeConfig, sessionSkills, skillCatalogueFor } from './agent-skills.mjs';
-import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore } from './agent-context.mjs';
+import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore, whoIsKept, whoIsWorn } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
 import { outOfBalance } from './pi-config.mjs';
@@ -51,6 +50,9 @@ import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
 import { systemPrompt } from 'openfilm/system-prompt';
 
 const require = createRequire(import.meta.url);
+/* The agent catalogue is used before the window opens. Only an actual connection
+   needs the SDK and its schema validators. Load them before spawning a child. */
+const acpSdk = () => require('@agentclientprotocol/sdk');
 
 /**
  * Each agent: through an adapter the app carries (`adapter`, told where the person's program is by `env`), or the
@@ -835,6 +837,7 @@ export async function agentSignInMethods(id) {
   const shell = agentShell(id, await loginShellVariables());
   const cli = await findAgentCli(id, { pathDirs: shell.PATH.split(PATH_SEP) });
   if (!cli) return [];
+  const acp = acpSdk();
   const launch = adapterLaunch(id, cli.path);
   const child = spawn(launch.cmd, launch.args, { ...OWN_GROUP, env: childEnvironment({ shell, extra: launch.env }), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   child.once('error', () => {});
@@ -1599,6 +1602,7 @@ export class AgentSession {
     if (cli && this.spec.authenticate && this.spec.auth && (await agentStatus(this.opts.agent, cli.path)).signedIn === false) {
       throw signInError(this.spec.label, { code: AUTH_REQUIRED });
     }
+    const acp = acpSdk();
     const node = nodeRuntime();
     const path = [this.opts.binDir, shell.PATH, this.opts.fallbackDir].filter(Boolean).join(PATH_SEP);
     /* the app's `openfilm` as this agent types it (PATH_KEPT): its name, or its whole path; the CLI prints it so too */
@@ -1651,9 +1655,16 @@ export class AgentSession {
     this.guidance = harness || this.spec.systemPrompt ? null : guidance;
 
     const script = harness ? onDisk(fileURLToPath(new URL('./pi-agent.mjs', import.meta.url))) : native ? null : adapterScript(this.spec.adapter);
+    // The user can sign out during asynchronous setup. Never spawn with a retired key.
+    harness?.disconnected?.throwIfAborted();
     this.child = native
       ? spawn(native.cmd, native.args, { ...native.options, ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
       : spawn(node.command, asNode(/** @type {string} */ (script)), { ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe', ...(harness ? ['pipe'] : [])], windowsHide: true });
+    if (harness?.disconnected) {
+      const stop = () => this.close({ now: true });
+      harness.disconnected.addEventListener('abort', stop, { once: true });
+      this.child.once('exit', () => harness.disconnected.removeEventListener('abort', stop));
+    }
     if (harness) this.child.stdio[KEYS_FD]?.end(JSON.stringify(harness.env ?? {}));
     this.child.stderr.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-16_000); });
     LIVE.add(this);
@@ -1796,13 +1807,14 @@ export class AgentSession {
   /**
    * What the agent is to know of OpenFilm now (agent-context.mjs): the project's folder, the skills given (asked again
    * for each message) and the person's skills folder, where one they ask for goes, the connectors in its environment,
-   * the media linked in with no file in assets/ (looked at again for each message: one dragged in between is told),
+   * the person's roles and the media linked in with no file in assets/ (looked at again for each message: one made or
+   * dragged in between is told),
    * and for the app's own agent, which reads no file of the project by itself, the project's own instructions.
    */
   async contextNow() {
     const { skills, mine } = await skillCatalogueFor({ cwd: this.opts.cwd, ...this.opts.skills });
     return { cwd: this.opts.cwd, skills, mine, connectors: this.connectors ?? [], instructions: this.opts.harness ? projectInstructions(this.opts.cwd) : [],
-      linked: linkedMedia(this.opts.cwd) };
+      linked: linkedMedia(this.opts.cwd), roles: await whoIsKept(this.opts.skills?.prefsHome).catch(() => []), brands: await whoIsWorn(this.opts.skills?.prefsHome).catch(() => []) };
   }
 
   /** What the agent has been told, kept for the session (null: nothing it can be counted on to have). */
@@ -1877,7 +1889,7 @@ export class AgentSession {
       graceTimer.unref?.();
     }, Math.min(15_000, Math.max(50, stallMs / 4)));
     watch?.unref?.();
-    const asking = this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
+    const asking = this.conn.agent.request(acpSdk().methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
       .catch(async (e) => {
         /* the app's own agent: a service with no balance left is said the same for every service, with its page */
         const own = this.opts.harness?.models?.find((m) => m.id === this.modelNow) ?? this.opts.harness?.models?.[0];
@@ -1920,14 +1932,14 @@ export class AgentSession {
 
   /** Stop this turn (it ends with stopReason 'cancelled'). */
   async cancel() {
-    if (this.sessionId) await this.conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
+    if (this.sessionId) await this.conn.agent.notify(acpSdk().methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
   }
 
   /** An option the adapter reports in configOptions: the model, the reasoning effort, the mode. */
   async setConfigOption(configId, value) {
     if (this.legacy && configId === 'mode') return this.setMode(value);
     if (this.legacy && configId === 'model') return this.conn.agent.request('session/set_model', { sessionId: this.sessionId, modelId: value });
-    const r = await this.conn.agent.request(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value }).catch((e) => { throw errorCause(e); });
+    const r = await this.conn.agent.request(acpSdk().methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value }).catch((e) => { throw errorCause(e); });
     this.noteModel(r?.configOptions);
     return r?.configOptions ? { ...r, configOptions: distinctOptions(r.configOptions) } : r;
   }
@@ -1939,7 +1951,7 @@ export class AgentSession {
   }
 
   async setMode(modeId) {
-    return this.conn.agent.request(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
+    return this.conn.agent.request(acpSdk().methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
   }
 
   /** Resolves once its process has ended (after `close`), or `ms` later. */
@@ -1964,7 +1976,7 @@ export class AgentSession {
     if (!id || now) return end();
     this.sessionId = null;
     const waited = new Promise((done) => { setTimeout(done, FORGET_MS).unref?.(); });
-    void Promise.race([this.conn.agent.request(acp.methods.agent.session.delete, { sessionId: id }).catch(() => {}), waited]).finally(end);
+    void Promise.race([this.conn.agent.request(acpSdk().methods.agent.session.delete, { sessionId: id }).catch(() => {}), waited]).finally(end);
   }
 }
 

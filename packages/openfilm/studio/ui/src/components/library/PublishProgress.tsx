@@ -73,6 +73,7 @@ export function PublishSteps({ sharing, film = false, onAgain }: { sharing: Shar
   const size = (bytes: number) => sizeOf(bytes, language);
   const detail = (step: ShareStep): React.ReactNode => {
     if (!job || failed) return null;
+    if (step === now && job.reconnecting) return <small role="status">{t('publishProgress.reconnecting')}</small>;
     if (step === 'prepare') {
       if (job.doing === 'rendering') {
         const n = Math.floor((job.rendering ?? 0) * 100);

@@ -6,13 +6,13 @@
  *
  * Paths in and out are relative to the project folder, with forward slashes. Nothing outside the folder, and nothing
  * in Studio's own `.openfilm/`, can be written through here, by its name or through a link in the folder; outside it, only
- * what the person linked can be read.
+ * what the person linked can be read. (A folder linked into the person's library is a root of its own: library-files.mjs.)
  */
 import { execFile } from 'node:child_process';
 import { parseFfprobeJson } from '../../src/ffprobe-json.mjs';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
-import { copyFile, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, statfs, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -27,6 +27,7 @@ import { linkKind, rewriteLinks } from './page-links.mjs';
 import { ffmpeg } from '../../src/media-tools.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
+import { LEAVE_IN_PLACE, cloneOnly, macClones } from './clone.mjs';
 import { FileError, inside, readable } from './project-paths.mjs';
 
 export const ASSETS = 'assets';
@@ -132,6 +133,26 @@ export function kindOf(/** @type {string} */ name) {
 /** Where Studio puts what a project took from Saved (saved.mjs takeSaved: `saved/<its place in the library>/…`). */
 const TAKEN = 'saved';
 
+/** Reuse the numeric collation rules for a whole listing, including its pages and other files. */
+const natural = new Intl.Collator(undefined, { numeric: true });
+export const byPath = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => natural.compare(a.path, b.path);
+
+/**
+ * Read ordinary file sizes and dates a few at a time. Finish a batch before descending, so nesting
+ * can't multiply the number of reads. Keep directory order even for equal names like 1 and 01.
+ * Links still go through their own access checks. Outside assets only pages need a stat here.
+ * @param {string} dir @param {import('node:fs').Dirent[]} entries @param {boolean} [pagesOnly]
+ */
+export async function* listingEntries(dir, entries, pagesOnly = false) {
+  const batch = 8;
+  for (let i = 0; i < entries.length; i += batch) {
+    const group = entries.slice(i, i + batch);
+    const info = await Promise.all(group.map(entry => entry.isFile() && !entry.name.startsWith('.')
+      && (!pagesOnly || /\.html?$/i.test(entry.name)) ? stat(join(dir, entry.name)).catch(() => null) : null));
+    for (let j = 0; j < group.length; j++) yield { entry: group[j], info: info[j] };
+  }
+}
+
 /**
  * The project's media (everything under assets/, any depth) and its web pages (.html outside assets/, three folders
  * deep at most, film.html not among them; under saved/ as deep as assets/ goes), with sizes and times. `folders` lists every folder under assets/, empty ones included; `made` the ones
@@ -150,12 +171,20 @@ export async function listFiles(root) {
   const pages = [];
   /** @type {Record<string, { to: string, missing?: true }>} */
   const links = {};
-  const references = mediaReferences(root);
+  // A share without reparse points keeps aliases in one file for the whole project.
+  // Group them once instead of resolving every alias in every subdirectory.
+  /** @type {Map<string, ReturnType<typeof mediaReferences>>} */
+  const references = new Map();
+  for (const ref of mediaReferences(root)) {
+    const dir = dirname(join(root, ...ref.name.split('/')));
+    const group = references.get(dir);
+    if (group) group.push(ref); else references.set(dir, [ref]);
+  }
 
   async function walk(/** @type {string} */ dir, /** @type {number} */ depth, /** @type {boolean} */ media, logical = dir) {
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
+    for await (const { entry, info } of listingEntries(dir, entries, !media)) {
       if (media && logical === dir && entry.name === KEEP && entry.isFile()) made.push(posix(relative(root, dir)));
       if (entry.name.startsWith('.')) continue;
       const abs = join(dir, entry.name);
@@ -182,8 +211,6 @@ export async function listFiles(root) {
         else if (!SKIP.has(entry.name) && (depth < 3 || ((rel === TAKEN || rel.startsWith(`${TAKEN}/`)) && depth < 8))) await walk(abs, depth + 1, false);
         continue;
       }
-      if (!entry.isFile()) continue;
-      const info = await stat(abs).catch(() => null);
       if (!info) continue;
       if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
       /* what a plugin opens (film.html, the edit's) is the project's own, not one of its pages; one in a part of the
@@ -193,9 +220,9 @@ export async function listFiles(root) {
         pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs), ...(part ? { part: true } : {}) });
       }
     }
-    if (media && logical === dir) for (const ref of references) {
+    if (media && logical === dir) for (const ref of references.get(dir) ?? []) {
       const alias = join(root, ...ref.name.split('/'));
-      if (dirname(alias) !== dir || lstatSync(alias, { throwIfNoEntry: false })) continue;
+      if (lstatSync(alias, { throwIfNoEntry: false })) continue;
       const source = referenceSource(root, alias);
       const info = source ? await stat(source).catch(() => null) : null;
       links[ref.name] = { to: ref.to, ...(info ? {} : { missing: true }) };
@@ -208,8 +235,7 @@ export async function listFiles(root) {
   await walk(join(root, ASSETS), 0, true);
   await walk(root, 0, false);
   const { others, otherFolders } = await otherFilesOf(root);
-  const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path, undefined, { numeric: true });
-  return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links, others: others.sort(sort), otherFolders: otherFolders.sort() };
+  return { files: files.sort(byPath), folders: folders.sort(), made: made.sort(), pages: pages.sort(byPath), links, others: others.sort(byPath), otherFolders: otherFolders.sort() };
 }
 
 /** How deep, and how many, the project's other files are listed (a folder of code or of thousands of frames is cut). */
@@ -261,7 +287,7 @@ async function otherFilesOf(root) {
 }
 
 /** The file that marks a folder a person made: it keeps an empty folder in the listing and in history. */
-const KEEP = '.gitkeep';
+export const KEEP = '.gitkeep';
 
 /** A file's SHA-256, read as a stream (footage can be any size). */
 async function digestOf(/** @type {string} */ abs) {
@@ -356,7 +382,7 @@ export async function makeFolder(/** @type {string} */ root, /** @type {string} 
 /* ── links between the project's own files, kept when one moves (page-links.mjs) ── */
 
 /** The project's pages, stylesheets and scripts (its own: no dot folder, no node_modules), as paths from the root. */
-async function linkedFiles(/** @type {string} */ root) {
+export async function linkedFiles(/** @type {string} */ root) {
   /** @type {string[]} */
   const out = [];
   const walk = async (/** @type {string} */ dir) => {
@@ -398,10 +424,11 @@ export async function moveCheck(root, from, to) {
 
 /**
  * After `from` moved to `to`: every page, stylesheet and script of the project written again so its links reach the
- * same files (those that moved, and what they link to). Returns how many files changed.
- * @param {string} root @param {string} from @param {string} to @param {{ from: string, to: string }[]} [sidecars]
+ * same files (those that moved, and what they link to). Returns how many files changed. `pages`: those there are, as
+ * the caller knows them (linkedFiles), kept up with the move.
+ * @param {string} root @param {string} from @param {string} to @param {{ from: string, to: string }[]} [sidecars] @param {string[]} [pages]
  */
-async function relinkAfterMove(root, from, to, sidecars = []) {
+async function relinkAfterMove(root, from, to, sidecars = [], pages = undefined) {
   const mediaWhere = movedTo(from, to);
   const where = (/** @type {string} */ path) => {
     const move = sidecars.find((move) => move.from === path);
@@ -409,7 +436,8 @@ async function relinkAfterMove(root, from, to, sidecars = []) {
   };
   const back = (/** @type {string} */ path) => (path === to ? from : path.startsWith(`${to}/`) ? from + path.slice(to.length) : path);
   let changed = 0;
-  for (const file of await linkedFiles(root)) {
+  if (pages) for (const [i, page] of pages.entries()) pages[i] = where(page);
+  for (const file of pages ?? await linkedFiles(root)) {
     const kind = linkKind(file);
     if (!kind) continue;
     const was = back(file);
@@ -432,14 +460,19 @@ async function relinkAfterMove(root, from, to, sidecars = []) {
  * themselves, are written again so their links still reach their files (relinkAfterMove). A media file's transcript
  * and translations go with it; sidecars still shared with another media file are copied. The new name is cleaned
  * (cleanName).
- * @param {string} root @param {string} from @param {string} asked
+ *
+ * `toRoot`: into another place than `root` (the library's linked folders, library-files.mjs). `alone`: nothing there
+ * names files by their paths, so nothing is looked through and written again. `asNamed`: its own name, kept to the letter
+ * (library-bin.mjs). `pages`: for many moves one after another, the pages and scripts there are (linkedFiles), so that they
+ * are looked for once.
+ * @param {string} root @param {string} from @param {string} asked @param {{ toRoot?: string, alone?: boolean, asNamed?: boolean, pages?: string[] }} [o]
  */
-export async function moveFile(root, from, asked) {
+export async function moveFile(root, from, asked, { toRoot = root, alone = false, asNamed = false, pages } = {}) {
   const alias = referenceEntry(root, from);
   const src = alias ? join(root, alias.name) : entryInside(root, from);
-  askedInside(root, asked);
-  const to = cleanLast(asked);
-  const dst = inside(root, to);
+  askedInside(toRoot, asked);
+  const to = asNamed ? asked : cleanLast(asked);
+  const dst = inside(toRoot, to);
   const link = alias || lstatSync(src, { throwIfNoEntry: false })?.isSymbolicLink() === true;
   if (!link && !existsSync(src)) throw new FileError(`${from} is not there`, 404);
   /* a file's ending says what it is: a picture renamed .mp3 would be taken for a sound (and fail as one). Another
@@ -451,11 +484,12 @@ export async function moveFile(root, from, asked) {
   if (existsSync(dst) && !sameEntry(src, dst)) throw new FileError(`${to} is already there`, 409);
   if (dst.startsWith(src + sep)) throw new FileError('a folder cannot go inside itself');
   const media = !link && (await stat(src)).isFile() && ['audio', 'video'].includes(kindOf(fromName));
-  const sidecars = media ? await moveMedia(root, src, dst) : [];
+  const sidecars = media ? await moveMedia(root, src, dst, toRoot) : [];
   if (!media && !alias) {
     await mkdir(dirname(dst), { recursive: true });
     await rename(src, dst);
   }
+  if (alone) return { path: posix(relative(toRoot, dst)), clips: 0, pages: 0 };
   if (alias) await mkdir(dirname(dst), { recursive: true });
   const where = movedTo(posix(relative(root, src)), posix(relative(root, dst)));
   try {
@@ -466,25 +500,28 @@ export async function moveFile(root, from, asked) {
     throw e;
   }
   const moved = await repoint(root, posix(relative(root, src)), posix(relative(root, dst)));
-  const pages = await relinkAfterMove(root, posix(relative(root, src)), posix(relative(root, dst)), sidecars);
-  return { path: posix(relative(root, dst)), clips: moved, pages };
+  const rewritten = await relinkAfterMove(root, posix(relative(root, src)), posix(relative(root, dst)), sidecars, pages);
+  return { path: posix(relative(root, dst)), clips: moved, pages: rewritten };
 }
 
+/** Whether a file beside a recording is its words: its transcript (`talk.vtt` of `talk.mp4`) or a translation of it. */
+export const isWordsOf = (/** @type {string} */ stem, /** @type {string} */ name) => name === `${stem}.vtt`
+  || (name.startsWith(`${stem}.`) && /^\.([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)\.vtt$/.test(name.slice(stem.length)));
+
 /** Move media and its sidecars together, refusing every conflict before anything moves. */
-async function moveMedia(/** @type {string} */ root, /** @type {string} */ src, /** @type {string} */ dst) {
+async function moveMedia(/** @type {string} */ root, /** @type {string} */ src, /** @type {string} */ dst, /** @type {string} */ toRoot) {
   const stem = basename(src, extname(src)), targetStem = basename(dst, extname(dst));
   const entries = await readdir(dirname(src), { withFileTypes: true });
   const shared = entries.some((entry) => entry.isFile() && join(dirname(src), entry.name) !== src
     && ['audio', 'video'].includes(kindOf(entry.name)) && basename(entry.name, extname(entry.name)) === stem);
-  const moves = entries.filter((entry) => entry.isFile() && (entry.name === `${stem}.vtt`
-    || (entry.name.startsWith(`${stem}.`) && /^\.([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)\.vtt$/.test(entry.name.slice(stem.length)))))
+  const moves = entries.filter((entry) => entry.isFile() && isWordsOf(stem, entry.name))
     .map((entry) => ({
       from: inside(root, posix(relative(root, join(dirname(src), entry.name)))),
-      to: inside(root, posix(relative(root, join(dirname(dst), targetStem + entry.name.slice(stem.length))))),
+      to: inside(toRoot, posix(relative(toRoot, join(dirname(dst), targetStem + entry.name.slice(stem.length))))),
     })).filter(({ from, to }) => from !== to && !(shared && sameEntry(from, to)));
   for (const { from, to } of moves) {
     if (lstatSync(to, { throwIfNoEntry: false }) && !sameEntry(from, to)) {
-      throw new FileError(`${posix(relative(root, to))} is already there`, 409);
+      throw new FileError(`${posix(relative(toRoot, to))} is already there`, 409);
     }
   }
   await mkdir(dirname(dst), { recursive: true });
@@ -508,7 +545,7 @@ async function moveMedia(/** @type {string} */ root, /** @type {string} */ src, 
     if (failures.length) throw new AggregateError([error, ...failures], 'Could not restore the subtitles after the media move failed');
     throw error;
   }
-  return shared ? [] : moves.map(({ from, to }) => ({ from: posix(relative(root, from)), to: posix(relative(root, to)) }));
+  return shared ? [] : moves.map(({ from, to }) => ({ from: posix(relative(root, from)), to: posix(relative(toRoot, to)) }));
 }
 
 /** Whether two paths are one file on disk: a name changed only in case, on a disk that ignores case, is not "taken". */
@@ -583,18 +620,22 @@ async function freezeTransportFrame(file, seconds, output) {
   }
 }
 
+const frameName = (/** @type {string} */ stem, /** @type {number} */ ms, /** @type {number} */ n) => `${stem}-frame-${String(Math.round(ms) / 1000).replace('.', '_')}s${n === 1 ? '' : '-' + n}`;
+
 /**
  * A frame of a video made a still beside it, full size, as PNG: `<name>-frame-<seconds>s.png` (`-2`… when taken), the
- * frame at `ms` of the file's own time. What the timeline's "Freeze frame" puts on the film.
+ * frame at `ms` of the file's own time. What the timeline's "Freeze frame" puts on the film. `name`: another one for it
+ * (`n`: 1, then 2… while it is taken); `into`: another folder than the video's.
  * @param {string} root @param {string} rel @param {number} ms
+ * @param {{ name?: (stem: string, ms: number, n: number) => string, into?: { root: string, rel: string } }} [o]
  */
-export async function freezeFrame(root, rel, ms) {
+export async function freezeFrame(root, rel, ms, { name: nameOf = frameName, into } = {}) {
   const abs = inside(root, rel);
   if (clipKind(rel) !== 'video' || !existsSync(abs)) throw new FileError(`${rel} is not a video here`, 404);
   if (!(Number.isFinite(ms) && ms >= 0)) throw new FileError('which moment? ms from 0', 400);
   const stem = basename(abs, extname(abs));
-  const secs = String(Math.round(ms) / 1000).replace('.', '_');
-  const folder = dirname(abs);
+  const home = into?.root ?? root;
+  const folder = into ? inside(into.root, into.rel) : dirname(abs);
   const temporary = await mkdtemp(join(folder, '.openfilm-frame-'));
   const frame = join(temporary, 'frame.png');
   try {
@@ -611,9 +652,8 @@ export async function freezeFrame(root, rel, ms) {
     // Two timeline actions can finish the same frame at once. Publish the completed PNG under
     // an unused name, including on external volumes that do not support hard links.
     for (let n = 1; ; n++) {
-      const name = `${stem}-frame-${secs}s${n === 1 ? '' : '-' + n}.png`;
-      const result = posix(relative(root, join(folder, name)));
-      const destination = inside(root, result);
+      const result = posix(relative(home, join(folder, `${nameOf(stem, ms, n)}.png`)));
+      const destination = inside(home, result);
       try {
         try {
           await link(frame, destination);
@@ -663,26 +703,19 @@ function freeIn(/** @type {string} */ root, /** @type {string} */ dir, /** @type
   }
 }
 
-/** macOS says a disk is APFS (the one of its file systems that makes clones) by this number. */
-const APFS = 0x1a;
-
 /**
  * A clone of the file or folder `from` at `to`: a file of its own that takes no room until one of the two is changed.
- * Fails where the disk makes none. On macOS, Node's own copy never clones (asked to clone if it can, it writes the
- * bytes again; asked to clone or fail, it says it cannot): the system's `cp -c` does, on one APFS volume. Hidden
- * files of a folder are left out.
+ * Fails where the disk makes none (clone.mjs cloneOnly). Hidden files of a folder are left out.
  * @param {string} from @param {string} to @param {boolean} folder
  */
 export async function cloneTo(from, to, folder) {
-  const hidden = (/** @type {string} */ src) => src === from || !basename(src).startsWith('.');
+  if (!folder) { await cloneOnly(from, to); return; }
   if (process.platform !== 'darwin') {
-    await (folder ? cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE_FORCE, filter: hidden }) : copyFile(from, to, constants.COPYFILE_FICLONE_FORCE));
+    await cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE_FORCE, filter: (src) => src === from || !basename(src).startsWith('.') });
     return;
   }
-  const [source, target, disk] = await Promise.all([stat(from), stat(dirname(to)), statfs(dirname(to))]);
-  if (source.dev !== target.dev || disk.type !== APFS) throw Object.assign(new Error('this disk makes no clones'), { code: 'ENOTSUP' });
-  await new Promise((done, fail) => { execFile('/bin/cp', folder ? ['-cR', from, to] : ['-c', from, to], (e) => (e ? fail(e) : done(undefined))); });
-  if (!folder) return;
+  if (!(await macClones(from, dirname(to)))) throw Object.assign(new Error('this disk makes no clones'), { code: 'ENOTSUP' });
+  await new Promise((done, fail) => { execFile('/bin/cp', ['-cR', from, to], (e) => (e ? fail(e) : done(undefined))); });
   const drop = async (/** @type {string} */ dir) => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.name.startsWith('.')) await rm(join(dir, entry.name), { recursive: true, force: true });
@@ -692,8 +725,8 @@ export async function cloneTo(from, to, folder) {
   await drop(to);
 }
 
-/** From this size on, media that cannot come in without taking room is left where it is kept (`auto`). */
-export const LEAVE_IN_PLACE = 100 * 1024 * 1024;
+/* From this size on, media that cannot come in without taking room is left where it is kept (`auto`). */
+export { LEAVE_IN_PLACE };
 
 /** How Windows refuses a link: no Developer Mode or admin rights for a file's, a share that refuses reparse points. */
 const LINK_REFUSED = ['UNKNOWN', 'EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS', 'EXDEV'];

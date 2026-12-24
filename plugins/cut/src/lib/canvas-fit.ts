@@ -13,34 +13,12 @@
  * box. A page that sets no size of its own is laid out at the canvas's: it is given the old canvas as its `size`, so
  * it is scaled as a video is rather than laid out again in the new shape.
  */
-import { customFilmFrame, filmSrcKind, frameRatioOf, pictureRect, type FilmBox, type FilmFrameId, type FilmSrcKind } from '@openfilm/film/page';
+import { filmSrcKind, pictureRect, type FilmBox, type FilmSrcKind } from '@openfilm/film/page';
+
+/* what a canvas may be, and the one a film's first picture gives it: the film library's, whose Library beside a film goes by it too */
+export { CANVAS_AREA_MAX, CANVAS_SIDE, canvasFor, canvasOfFirst, canvasPicked, canvasSide, originalShape, shaped } from '@openfilm/film/page';
 
 type Size = { w: number; h: number };
-
-/** Even sizes: H.264 samples chroma in 2×2 blocks and refuses odd dimensions. At most 8192 a side. */
-const even = (n: number) => Math.max(2, Math.min(8192, Math.round(n / 2) * 2));
-
-/** A canvas's sides, in px, and how far from square it may be (as a ratio typed for an export: 1:4 to 4:1). */
-export const CANVAS_SIDE = { min: 16, max: 8192 } as const;
-const CANVAS_STRETCH = 4;
-
-/**
- * A canvas `side` (its width or height) of `n` px, the other side kept: whole even px within CANVAS_SIDE, and no more
- * than 4 times the other side or less than a quarter of it.
- */
-export function canvasSide(n: number, other: number): number {
-  const lo = Math.max(CANVAS_SIDE.min, other / CANVAS_STRETCH);
-  const hi = Math.min(CANVAS_SIDE.max, other * CANVAS_STRETCH);
-  return Math.min(Math.floor(hi / 2) * 2, Math.max(Math.ceil(lo / 2) * 2, Math.round(n / 2) * 2));
-}
-
-/** The canvas in another shape, its short side kept (a typed size is taken as it is elsewhere). */
-export function canvasFor(stage: Size, frame: FilmFrameId): Size {
-  const ratio = frame === 'native' ? null : frameRatioOf(frame);
-  if (ratio == null) return { w: even(stage.w), h: even(stage.h) };
-  const short = Math.min(stage.w, stage.h);
-  return ratio >= 1 ? { w: even(short * ratio), h: even(short) } : { w: even(short), h: even(short / ratio) };
-}
 
 /**
  * A picture clip as the fit needs it: its kind, its picture's own size (unknown: the old canvas), its box if any, for
@@ -102,30 +80,23 @@ export function fitToCanvas(clips: readonly CanvasClip[], from: Size, to: Size):
   return out;
 }
 
-/** Whether the stage has this ratio: its width within 2 px of it (a size made from a ratio is rounded to even px). */
-export const shaped = (stage: Size, ratio: number) => Math.abs(stage.w - stage.h * ratio) <= 2;
-
 /**
- * The film's first picture's own size, which "Original" fits the canvas to: the earliest clip on the film with a
- * picture whose size the preview knows (`spans`). A page that sets no size of its own is passed over: it is laid out at
- * the canvas's size, so it has no shape of its own, and a film of such pages would always read as "Original".
+ * The film's first picture's own size, which "Fit (original)" fits the canvas to: the earliest clip on the film with a
+ * picture whose size the preview knows (`spans`). A page that sets no size of its own is laid out at the canvas's, so it
+ * is passed over for a picture that has one. A film of such pages alone was made for its canvas: the `stage` it has, or
+ * once that is another, the one its pages kept as their `size` (a line of words keeps its box's, far smaller).
  */
 export function firstPictureSize(
-  clips: readonly { id: string; src: string; at?: number | null; sound?: unknown }[],
+  clips: readonly { id: string; src: string; at?: number | null; sound?: unknown; size?: Size | null }[],
   spans: readonly { id: string; w?: number; h?: number; reflows?: true }[],
+  stage: Size | null = null,
 ): Size | null {
   const sized = new Map(spans.filter((span) => span.w && span.h && !span.reflows).map((span) => [span.id, { w: span.w!, h: span.h! }]));
-  const first = clips
-    .filter((clip) => !clip.sound && filmSrcKind(clip.src) !== 'sound' && sized.has(clip.id))
-    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))[0];
-  return first ? sized.get(first.id) ?? null : null;
-}
-
-/**
- * The canvas's "Original" shape: the first picture's own (`original`), when there is one and it is between 1:4 and
- * 4:1; and whether the stage has it now.
- */
-export function originalShape(stage: Size, original: Size | null): { frame: FilmFrameId | null; current: boolean } {
-  const frame = original ? customFilmFrame(original.w, original.h) : null;
-  return { frame, current: Boolean(frame && original && shaped(stage, original.w / original.h)) };
+  const pictures = clips.filter((clip) => !clip.sound && filmSrcKind(clip.src) !== 'sound');
+  const first = pictures.filter((clip) => sized.has(clip.id)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))[0];
+  if (first) return sized.get(first.id) ?? null;
+  const reflows = new Set(spans.filter((span) => span.reflows).map((span) => span.id));
+  const pages = pictures.filter((clip) => reflows.has(clip.id));
+  if (pages.some((clip) => !clip.size)) return stage;
+  return pages.map((clip) => clip.size!).filter((size) => Math.min(size.w, size.h) >= 480).sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? null;
 }

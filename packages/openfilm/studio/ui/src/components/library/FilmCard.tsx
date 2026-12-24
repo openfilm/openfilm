@@ -2,12 +2,12 @@
  * A film of the Community, as every place lists one (the Community's first page, Films, a maker's page, what a search
  * finds): its picture 16:9 with its length in the corner, playing its preview without sound while pointed at (one that
  * has none grows a little), then its name in at most two lines, whose it is (not on its maker's own page), its sort,
- * its play count and likes. River twice chose this card over one laid out as YouTube's
+ * its likes (how often it was played is counted and never shown). River twice chose this card over another layout
  * (2026-12-05 and 2026-12-06: the new card was worse than the old; bring the old one back). Also its row in the column beside a
- * film (`FilmRow`), as YouTube's: its name, whose, how often played and when.
+ * film (`FilmRow`): its name, whose and when.
  */
 import * as React from 'react';
-import { Clapperboard, Heart, Play, VolumeX } from 'lucide-react';
+import { Clapperboard, CopyPlus, Heart, VolumeX } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
@@ -15,7 +15,7 @@ import { commentsApi, useSocial } from '@/lib/community-social';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { openExample } from '@/lib/plugins-window';
-import { filmEntry, lengthOf, readFilmReadme, spokenMark, spokenName, useFilmKind, type FilmExample } from '@/lib/film-pages';
+import { canRemix, filmEntry, lengthOf, readFilmReadme, spokenMark, spokenName, useFilmKind, type FilmExample } from '@/lib/film-pages';
 import { preconnect, warmStream } from '@/lib/film-stream';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
@@ -33,7 +33,7 @@ function FilmBy({ owner, size = 18 }: { owner: string; size?: number }) {
   );
 }
 
-/** The play count and likes share the film page's live numbers. Keep the full counts on hover. */
+/** Its likes, the film page's live number. Keep the full count on hover. */
 function FilmCounts({ film }: { film: FilmExample }) {
   const t = useT();
   const language = useLanguage();
@@ -41,18 +41,13 @@ function FilmCounts({ film }: { film: FilmExample }) {
   const entry = filmEntry(film);
   const counts = entry ? social.counts[entry] : undefined;
   const likes = counts?.likes ?? 0;
-  const plays = counts?.views;
-  if (plays == null && !likes) return null;
+  if (!likes) return null;
   const liked = entry ? social.liked.has(entry) : false;
-  const label = plays != null ? t('film.viewCount').replace('{n}', plays.toLocaleString(language)) : undefined;
   return (
     <span className={styles.counts}>
-      {plays != null ? <span className={styles.count} data-film-views="" title={label} aria-label={label} role="img">
-        <Play size={12.5} strokeWidth={2} aria-hidden />{compactCount(plays, language)}
-      </span> : null}
-      {likes ? <span className={styles.count} data-on={liked || undefined} title={t('communityHome.statLikesTip').replace('{n}', likes.toLocaleString(language))}>
+      <span className={styles.count} data-on={liked || undefined} title={t('communityHome.statLikesTip').replace('{n}', likes.toLocaleString(language))}>
         <Heart size={12.5} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{compactCount(likes, language)}
-      </span> : null}
+      </span>
     </span>
   );
 }
@@ -62,16 +57,11 @@ export function makerShown(owner: string, displayName: string | undefined): stri
   return displayName || (byOpenFilm(owner) ? 'OpenFilm' : makerName(owner));
 }
 
-/** Show the publication date first in the narrow sidebar, then plays. Fall back to the film's category. */
-function useSeen(film: FilmExample): string[] {
-  const t = useT();
+/** The publication date in the narrow sidebar. Fall back to the film's category. */
+function useSeen(film: FilmExample): string | null {
   const language = useLanguage();
-  const social = useSocial();
   const kind = useFilmKind()(film.category);
-  const entry = filmEntry(film);
-  const views = entry ? social.counts[entry]?.views : undefined;
-  const said = [publicationDay(film.at, language), views != null ? t('film.viewCount').replace('{n}', compactCount(views, language)) : null].filter((w): w is string => Boolean(w));
-  return said.length ? said : kind ? [kind] : [];
+  return publicationDay(film.at, language) || kind || null;
 }
 
 /**
@@ -134,28 +124,42 @@ function readAhead(film: FilmExample, language: string) {
    and a preview read now would share the connection with the film's start) */
 const passedBy = () => window.clearTimeout(resting);
 
-/** A film on a shelf or in a grid. Pressed: its page. `own`: on its maker's page, where whose it is goes without saying. */
-export function FilmCard({ film, own = false }: { film: FilmExample; own?: boolean }) {
+/**
+ * A film on a shelf or in a grid. Pressed: its page. `own`: on its maker's page, where whose it is goes without saying.
+ * `onRemix`: 做同款 on its picture while it is pointed at or reached by the keyboard, a button of its own over the card's.
+ */
+export function FilmCard({ film, own = false, onRemix }: { film: FilmExample; own?: boolean; onRemix?: (film: FilmExample) => void }) {
+  const t = useT();
   const language = useLanguage();
   const kind = useFilmKind()(film.category);
   const [pointed, setPointed] = React.useState(false);
   const owner = own ? '' : film.owner ?? '';
   const title = wordIn(film.words, 'title', language, film.title);
   return (
-    <button type="button" className={styles.card} onClick={() => { passedBy(); openExample(film.id); }} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }}
-      onFocus={() => { setPointed(true); readAhead(film, language); }} onBlur={() => setPointed(false)} title={film.description || undefined} data-community-example={film.id} data-film-card={film.id}>
-      <Cover film={film} pointed={pointed} />
-      <span className={styles.title}>{title}</span>
-      <span className={styles.meta}>
-        {owner ? <FilmBy owner={owner} /> : null}
-        {kind ? <>{owner ? <span className={styles.dot} aria-hidden>·</span> : null}<span className={styles.kind}>{kind}</span></> : null}
-        <FilmCounts film={film} />
-      </span>
-    </button>
+    <div className={styles.box} onPointerEnter={() => { setPointed(true); readAhead(film, language); }} onPointerLeave={() => { setPointed(false); passedBy(); }}
+      onFocus={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setPointed(true); readAhead(film, language); } }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPointed(false); }}>
+      <button type="button" className={styles.card} onClick={() => { passedBy(); openExample(film.id); }} title={film.description || undefined} data-community-example={film.id} data-film-card={film.id}>
+        <Cover film={film} pointed={pointed} />
+        <span className={styles.title}>{title}</span>
+        <span className={styles.meta}>
+          {owner ? <FilmBy owner={owner} /> : null}
+          {kind ? <>{owner ? <span className={styles.dot} aria-hidden>·</span> : null}<span className={styles.kind}>{kind}</span></> : null}
+          <FilmCounts film={film} />
+        </span>
+      </button>
+      {onRemix && canRemix(film) ? (
+        <span className={styles.over}>
+          <button type="button" className={styles.remix} aria-label={`${t('film.remix')} ${title}`} title={t('film.remixHow')} onClick={() => { passedBy(); onRemix(film); }} data-film-remix={film.id}>
+            <CopyPlus size={15} aria-hidden />{t('film.remix')}
+          </button>
+        </span>
+      ) : null}
+    </div>
   );
 }
 
-/** A film in the column beside another's page, as YouTube's: its small picture at the left, its name, whose, how often played and when. */
+/** A film in the column beside another's page: its small picture at the left, its name, whose and when. */
 export function FilmRow({ film, onOpen }: { film: FilmExample; onOpen?: () => void }) {
   const language = useLanguage();
   const [pointed, setPointed] = React.useState(false);
@@ -168,7 +172,7 @@ export function FilmRow({ film, onOpen }: { film: FilmExample; onOpen?: () => vo
       <span className={styles.rowWords}>
         <span className={styles.rowTitle}>{wordIn(film.words, 'title', language, film.title)}</span>
         {owner ? <span className={styles.rowBy}>{makerShown(owner, profile?.displayName)}</span> : null}
-        {seen.length ? <span className={styles.rowMeta}>{seen.join(' · ')}</span> : null}
+        {seen ? <span className={styles.rowMeta}>{seen}</span> : null}
       </span>
     </button>
   );

@@ -29,8 +29,8 @@ The person's resource library (Saved, shared by every film) and the canvas feed 
   `openfilm media get my-media --take <id>` to bring the one you chose into the project. It answers a project path
   (such as `assets/…`); pass THAT path to `openfilm canvas add <path>` to put it on the board, or to
   `openfilm media get image --ref <path>` to use it as a reference picture. Canvas nodes and `--ref` only take paths
-  inside the project, never a `saved/…` library path or a folder outside the project. `my-media` finds plain
-  video, image and audio files by name, folders or generation prompt, not saved clip or page bundles.
+  inside the project, never a `saved/…` library path or a folder outside the project. `my-media` finds single files,
+  by their name, their folder or the prompt they were made from; a saved clip or page is not among them.
 - **From the canvas back to the library**: `openfilm canvas save-library --files <a> --files <b>` (repeat `--files` or
   pass a JSON list; likewise repeat `--nodes <id>` or pass a list of ids with `--nodes`) saves project
   files, or the version each named node currently shows, into the library as independent copies — exactly what

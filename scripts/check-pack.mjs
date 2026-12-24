@@ -41,7 +41,17 @@ const FORBIDDEN = [
 
 const problems = [];
 const problem = (pkg, text) => problems.push(`${pkg}: ${text}`);
-const tar = (args) => execFileSync('tar', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const tar = (args, encoding = 'utf8') => execFileSync('tar', args, { encoding, maxBuffer: 64 * 1024 * 1024 });
+
+// The release can be built on a Mac, so inspect the PE header without
+// executing the Windows helper. Reject stubs, Git LFS pointers and DLLs.
+function windowsX64Program(bytes) {
+  if (bytes.length < 64 || bytes.readUInt16LE(0) !== 0x5a4d) return false;
+  const pe = bytes.readUInt32LE(0x3c);
+  return pe >= 64 && pe + 26 <= bytes.length && bytes.readUInt32LE(pe) === 0x4550 &&
+    bytes.readUInt16LE(pe + 4) === 0x8664 && (bytes.readUInt16LE(pe + 22) & 0x2002) === 2 &&
+    bytes.readUInt16LE(pe + 24) === 0x20b;
+}
 
 /**
  * The repository's own faces of a package, which its tarball need not hold: the page side of Studio and of making
@@ -74,8 +84,10 @@ try {
     const dest = join(tmp, name.replace(/[@/]/g, '_'));
     execFileSync('pnpm', ['pack', '--pack-destination', dest], { cwd: pkgDir, stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
     const tgz = join(dest, readdirSync(dest).find((f) => f.endsWith('.tgz')));
-    const files = tar(['-tzf', tgz]).trim().split('\n').map((f) => f.replace(/^package\//, ''));
-    const read = (file) => tar(['-xzOf', tgz, `package/${file}`]);
+    // Windows bsdtar terminates each entry with CRLF. Keep file names
+    // byte-for-byte intact apart from the line ending and package prefix.
+    const files = tar(['-tzf', tgz]).split(/\r?\n/).filter(Boolean).map((f) => f.replace(/^package\//, ''));
+    const read = (file, encoding = 'utf8') => tar(['-xzOf', tgz, `package/${file}`], encoding);
     const manifest = JSON.parse(read('package.json'));
 
     console.log(`\n${manifest.name}@${manifest.version}: ${files.length} files`);
@@ -94,6 +106,13 @@ try {
     for (const file of pointedAt(manifest)) if (!listed.has(file)) problem(name, `package.json points at ${file}, which is not in the package`);
 
     if (name === 'openfilm') {
+      // These are loaded dynamically. The JS fallback can mask a broken package.
+      for (const file of ['src/hevc-index.wasm', 'src/hevc-index.win32-x64.node', 'plugins/film/lib/hevc-preview-surfaces.mjs']) {
+        if (!listed.has(file)) problem(name, `missing HEVC preview dependency ${file}`);
+      }
+      const helper = 'src/native-preview/openfilm-preview.exe';
+      if (manifest.exports?.['./kernel/native-preview'] !== `./${helper}`) problem(name, 'incorrect native preview export');
+      if (!listed.has(helper) || !windowsX64Program(read(helper, null))) problem(name, `missing or invalid x64 helper ${helper}`);
       const packed = JSON.parse(read('product.json'));
       const official = JSON.parse(readFileSync(join(pkgDir, 'product.official.json'), 'utf8'));
       if (!isDeepStrictEqual(packed, official)) problem(name, 'product.json in the package is not product.official.json');

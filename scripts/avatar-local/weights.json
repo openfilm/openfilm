@@ -1,0 +1,15 @@
+{
+  "ditto_cfg/v0.4_hubert_cfg_trt.pkl": "be6729ca19e25269c4447d8ff4062e18de053b0f6dd38fdb6ef8166de6e8f3e3",
+  "ditto_onnx/appearance_extractor.onnx": "9f5823888fc155209d69cf5b3ad69502c553eaa500d28f07fd39a340bc5b7eb6",
+  "ditto_onnx/blaze_face.onnx": "9b217128f6b66f7e11dc3673c22be250d72f68f507430817d0754ef1451eb609",
+  "ditto_onnx/decoder.onnx": "94fca15fe5b67885edebfacbcadcac29e79238ac0d9ffbf0d688391cefb890be",
+  "ditto_onnx/face_mesh.onnx": "bbbb49fac007b7cde79b478c680d171969f23f53ae6cdaf6a3b4264fa18c8479",
+  "ditto_onnx/hubert.onnx": "327a5b90c0bfb9df251c9af91d0bea5e6284dbb0a4d02814f1d3ace6b4c2b5aa",
+  "ditto_onnx/insightface_det.onnx": "36470ce2f42822573fadfdc69b1fd20a96d3c0413e583d54738cf2869df0434e",
+  "ditto_onnx/landmark106.onnx": "80682a4fd45ee809a9ff436d4456bb482a06c4aaa17d9bb7fa191cd635d15e5e",
+  "ditto_onnx/landmark203.onnx": "babb139e95a783f0df5d296fc069badc4c7fcdacca0d202b21bcd409dfd2f556",
+  "ditto_onnx/lmdm_v0.4_hubert.onnx": "ea6664518746a1c2e13db496ffe97216da715742be83e069a02cc86873c6dcfc",
+  "ditto_onnx/motion_extractor.onnx": "91bd0c05e9fa2cb4918d32cfe547db1d3f3fbbf79713ffbe207670f422e069a1",
+  "ditto_onnx/stitch_network.onnx": "d3629a08268f1125d60c194e6dbd495126424e8de1112f2fc368170660dde043",
+  "ditto_onnx/warp_network_ori.onnx": "132e9cdbf0e208159d4fcea006272c3f24d7db9e5831e91e9b97fe16afcd40d5"
+}

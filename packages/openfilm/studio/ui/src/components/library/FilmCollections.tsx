@@ -1,6 +1,6 @@
 /**
- * Collections: a maker's films in the order they play, as YouTube's playlists (River, 2026-12-06, with a screenshot of
- * a playlist beside a video, asking how our collections should look, then "Build it" on the design):
+ * Collections: a maker's films in the order they play (River, 2026-12-06: asked how our
+ * collections should look, then "Build it" on the design):
  *
  *   CollectionPanel   beside a film one holds, over what to watch next: its title, whose, which of how many, going
  *                     round and shuffled as switches, then its films numbered, the one playing marked and kept in sight;
@@ -23,7 +23,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ListVideo, Loader2, Pencil,
 import { useLanguage, useT } from '@/i18n';
 import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
-import { usePublicMaker, useMyName } from '@/lib/community-profiles';
+import { usePublicMaker, useIsMine, useMyName } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
 import { showPluginsLine, openCollection } from '@/lib/plugins-window';
 import { lengthOf, useFilms, type FilmExample } from '@/lib/film-pages';
@@ -60,7 +60,7 @@ function useCount(): (n: number) => string {
 
 /* ───────────────────────── beside a film ───────────────────────── */
 
-/** A collection beside a film it holds (FilmPage's column), as YouTube's playlist beside a video. */
+/** A collection beside a film it holds (FilmPage's column). */
 export function CollectionPanel({ collection, order, film, films, now }: {
   collection: FilmCollection; order: readonly string[]; film: FilmExample; films: readonly FilmExample[]; now: Playing | null;
 }) {
@@ -129,7 +129,7 @@ export function CollectionPanel({ collection, order, film, films, now }: {
 
 /**
  * The next film of the collection playing, over the film that just ended: in five seconds it plays, unless cancelled
- * (or played at once), as YouTube's "Up next".
+ * (or played at once).
  */
 export function UpNextCountdown({ film, onPlay, onCancel }: { film: FilmExample; onPlay: () => void; onCancel: () => void }) {
   const t = useT();
@@ -164,7 +164,7 @@ export function UpNextCountdown({ film, onPlay, onCancel }: { film: FilmExample;
 
 /* ───────────────────────── in a grid ───────────────────────── */
 
-/** A collection in a grid, as YouTube's playlist card: its first film's picture stacked, how many, its title, whose. */
+/** A collection in a grid, a card: its first film's picture stacked, how many, its title, whose. */
 export function CollectionCard({ collection, films, own = false }: { collection: FilmCollection; films: readonly FilmExample[]; own?: boolean }) {
   const t = useT();
   const count = useCount();
@@ -291,14 +291,15 @@ export function CollectionEditor({ collection, films, first, onClose, onSaved }:
 }) {
   const t = useT();
   const language = useLanguage();
-  const me = useMyName();
+  const isMine = useIsMine();
   const [title, setTitle] = React.useState(collection?.title ?? '');
   const [description, setDescription] = React.useState(collection?.description ?? '');
   const [chosen, setChosen] = React.useState<string[]>(collection?.films ?? (first ? [first] : []));
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
   const changed = title !== (collection?.title ?? '') || description !== (collection?.description ?? '') || chosen.join() !== (collection?.films ?? (first ? [first] : [])).join();
-  const mineListed = films.filter((f) => me && f.owner?.toLowerCase() === me);
+  /* their films under any name they have had (issue 718) */
+  const mineListed = films.filter((f) => isMine(f.owner));
   const byEntry = new Map(mineListed.map((f) => [entryOfFilm(f), f]));
   const rest = mineListed.filter((f) => !chosen.includes(entryOfFilm(f)));
   const close = React.useRef(onClose);

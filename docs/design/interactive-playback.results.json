@@ -1,0 +1,274 @@
+{
+  "revision": "822c947d",
+  "browser": "156.0.8078.4",
+  "order": [
+    "before/after",
+    "after/before",
+    "before/after",
+    "after/before",
+    "before/after",
+    "after/before"
+  ],
+  "resumePositionsSeconds": [1.42,0.333,2.11,0.86],
+  "resumeDurationSeconds": 1.4,
+  "before": {
+    "resume": {
+      "summary": {
+        "cueMs": 381.5,
+        "cueByPositionMs": [279,248,477,433],
+        "seekMs": 135.5,
+        "combinedMs": 517,
+        "samples": 6054,
+        "stream": 0,
+        "wrong": 0,
+        "reverse": 0,
+        "distinctFrames": 42,
+        "minFrames": 41,
+        "playbackP95Ms": 63.37
+      },
+      "runs": [
+        {
+          "readyMs": [266,346,446,441],
+          "seekMs": [113,117,175,204],
+          "p95Ms": 69.4,
+          "framesPerCamera": [
+            [42,42,42,42,42,42],
+            [42,42,42,42,42,42],
+            [41,41,41,41,41,42],
+            [41,41,41,41,41,41]
+          ],
+          "checks": 54
+        },
+        {
+          "readyMs": [279,222,477,433],
+          "seekMs": [112,110,230,186],
+          "p95Ms": 58.07,
+          "framesPerCamera": [
+            [42,42,42,42,42,42],
+            [41,41,41,41,42,41],
+            [41,41,41,41,41,41],
+            [41,41,41,41,41,41]
+          ],
+          "checks": 54
+        },
+        {
+          "readyMs": [289,248,490,417],
+          "seekMs": [91,97,224,154],
+          "p95Ms": 63.37,
+          "framesPerCamera": [
+            [41,41,42,41,41,41],
+            [42,42,42,42,42,42],
+            [42,42,42,42,42,42],
+            [42,42,42,42,41,41]
+          ],
+          "checks": 54
+        }
+      ]
+    },
+    "drag60": {
+      "completed": {
+        "runs": [30,30,32,31,32,31],
+        "median": 31
+      },
+      "medianMs": {
+        "runs": [103.9,109.1,102.9,109.9,115.2,108.3],
+        "median": 108.7
+      },
+      "p95Ms": {
+        "runs": [145.2,161.3,169.1,176,148.4,176],
+        "median": 165.2
+      },
+      "checked": 1188
+    },
+    "seek20": {
+      "elapsedMs": {
+        "runs": [2074,2081,2079,1963,2011,2021],
+        "median": 2047.5
+      },
+      "medianMs": {
+        "runs": [98,99.9,99.8,97.9,98.9,89.8],
+        "median": 98.45
+      },
+      "p95Ms": {
+        "runs": [163.2,165.4,133.8,147.1,137.2,141.2],
+        "median": 144.15
+      },
+      "checked": 1476
+    }
+  },
+  "after": {
+    "resume": {
+      "summary": {
+        "cueMs": 130.5,
+        "cueByPositionMs": [130,131,90,183],
+        "seekMs": 140.5,
+        "combinedMs": 258,
+        "samples": 3168,
+        "stream": 3168,
+        "wrong": 0,
+        "reverse": 0,
+        "distinctFrames": 42,
+        "minFrames": 33,
+        "playbackP95Ms": 28.63
+      },
+      "runs": [
+        {
+          "readyMs": [116,131,94,153],
+          "seekMs": [132,106,205,149],
+          "p95Ms": 28.63,
+          "framesPerCamera": [
+            [42,42,42,42,42,42],
+            [41,41,41,41,41,41],
+            [42,42,42,42,42,42],
+            [42,42,42,42,42,41]
+          ],
+          "checks": 54
+        },
+        {
+          "readyMs": [130,131,87,183],
+          "seekMs": [82,119,179,226],
+          "p95Ms": 23.23,
+          "framesPerCamera": [
+            [42,42,42,42,42,42],
+            [41,41,41,41,41,41],
+            [42,42,42,42,42,41],
+            [43,43,43,43,43,43]
+          ],
+          "checks": 54
+        },
+        {
+          "readyMs": [136,127,90,191],
+          "seekMs": [91,106,194,231],
+          "p95Ms": 32.1,
+          "framesPerCamera": [
+            [40,40,40,40,40,39],
+            [35,35,35,35,35,33],
+            [42,42,42,42,42,41],
+            [42,42,42,42,42,42]
+          ],
+          "checks": 54
+        }
+      ]
+    },
+    "drag60": {
+      "completed": {
+        "runs": [32,31,30,33,33,32],
+        "median": 32
+      },
+      "medianMs": {
+        "runs": [113.3,111.5,107.8,105.9,110,102.6],
+        "median": 108.9
+      },
+      "p95Ms": {
+        "runs": [183.3,178.9,174.5,158.6,161,168.8],
+        "median": 171.65
+      },
+      "checked": 1218
+    },
+    "seek20": {
+      "elapsedMs": {
+        "runs": [2338,2022,2121,2086,2010,2065],
+        "median": 2075.5
+      },
+      "medianMs": {
+        "runs": [104.8,99.5,100.1,99.7,96.5,99.8],
+        "median": 99.75
+      },
+      "p95Ms": {
+        "runs": [172.3,159.5,151.1,153.5,149.2,148.8],
+        "median": 152.3
+      },
+      "checked": 1476
+    }
+  },
+  "timingChecks": {
+    "missing": 0,
+    "late": 0,
+    "rendered": 0,
+    "wrongPts": 0,
+    "invalidHdr": 0,
+    "unavailable": 0
+  },
+  "gpu": {
+    "frames": 102,
+    "pixels": 846028800,
+    "different": 0,
+    "resumedFrames": 96,
+    "resumedDifferent": 0,
+    "packetsInRange": 1390,
+    "packetsFed": 518,
+    "framesWithExactReferences": 102,
+    "passed": true
+  },
+  "posters": {
+    "revision": "822c947d",
+    "sources": 6,
+    "clients": 3,
+    "runs": [
+      {
+        "version": "before",
+        "processes": 18,
+        "ms": 6004.6
+      },
+      {
+        "version": "after",
+        "processes": 6,
+        "ms": 2760.3
+      },
+      {
+        "version": "after",
+        "processes": 6,
+        "ms": 2738.7
+      },
+      {
+        "version": "before",
+        "processes": 18,
+        "ms": 5956.87
+      },
+      {
+        "version": "before",
+        "processes": 18,
+        "ms": 5933.04
+      },
+      {
+        "version": "after",
+        "processes": 6,
+        "ms": 2750.69
+      }
+    ],
+    "medianMs": {
+      "before": 5956.87,
+      "after": 2750.69
+    },
+    "identical": true
+  },
+  "componentRevision": "9e57f7ee",
+  "linkage3000Ms": {
+    "before": [94.137,95.638,93.492],
+    "after": [1.869,2.049,1.81]
+  },
+  "browserUpdates60": {
+    "before": {
+      "estimatedBytes": 5445928,
+      "tabPasses": 60,
+      "ms": [14.8,18.8,11.1]
+    },
+    "after": {
+      "estimatedBytes": 8981,
+      "tabPasses": 20,
+      "ms": [3.5,4.6,5.5]
+    }
+  },
+  "hevcIndexMs": {
+    "before": {
+      "cold": 28.94,
+      "repeat": 21.23,
+      "concurrent": 25.67
+    },
+    "after": {
+      "cold": 20.51,
+      "repeat": 3.42,
+      "concurrent": 11.5
+    }
+  }
+}

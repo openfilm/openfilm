@@ -172,10 +172,11 @@ test('a file\'s SHA-256 is known again while it is as it was, read anew once it 
   const mtime = new Date(Math.floor(statSync(file).mtimeMs) - 60_000);
   utimesSync(file, mtime, mtime);
   assert.equal(await sha256OfFile(file), sha('aaaa'));
-  /* the same size and time written: not read again (a share again does not read a gigabyte through anew) */
+  /* A replacement of the same size can keep the old modification date. The change time must invalidate it. */
+  await new Promise((r) => setTimeout(r, 20));
   writeFileSync(file, 'bbbb');
   utimesSync(file, mtime, mtime);
-  assert.equal(await sha256OfFile(file), sha('aaaa'));
+  assert.equal(await sha256OfFile(file), sha('bbbb'));
   /* written since: read again */
   utimesSync(file, mtime, new Date(mtime.getTime() + 5000));
   assert.equal(await sha256OfFile(file), sha('bbbb'));
@@ -207,6 +208,8 @@ test('a share on its way is kept as the request that began it until it ends; Stu
   /* its request is kept as it begins, before it reads its files: answered once it has asked the service (an answer
      before that went nowhere, and on a busy computer the share then waited for good) */
   await until('the service asked', () => shareJob(job)?.doing === 'asking');
+  assert.equal(await resumeShares(async () => assert.fail('a live upload must not be replayed by startup recovery')), 0);
+  assert.ok(existsSync(at(job)));
   answer(Response.json({ submission: { id: 'k1', state: 'uploading' }, uploads: [] }));
   assert.equal((await ended(job)).state, 'done');
   await until('its request let go', () => !existsSync(at(job)));

@@ -10,7 +10,7 @@ import { lightestEffort } from './effort-levels.mjs';
 
 /**
  * @typedef {{ id: string, model: string, api: string, baseUrl: string, keyEnv: string, levels?: string[], effort?: string }} QuickModel
- * @typedef {{ models: QuickModel[], model?: string, env?: Record<string, string> }} QuickHarness
+ * @typedef {{ models: QuickModel[], model?: string, env?: Record<string, string>, disconnected?: AbortSignal }} QuickHarness
  */
 
 /**
@@ -43,6 +43,10 @@ export function quickRequest(harness, options, light) {
 export async function quickAsk({ harness, options = {}, text, signal, onText, light = false, fetch: fetchImpl = fetch }) {
   const request = quickRequest(harness, options, light);
   if (!request) return null;
+  if (harness.disconnected) {
+    harness.disconnected.throwIfAborted();
+    signal = signal ? AbortSignal.any([signal, harness.disconnected]) : harness.disconnected;
+  }
   const res = await fetchImpl(request.url, {
     method: 'POST',
     headers: { authorization: `Bearer ${request.key}`, 'content-type': 'application/json', accept: 'text/event-stream' },

@@ -24,19 +24,32 @@ test(
       return "http://127.0.0.1:" + server.address().port;
     }
     let files,
+      pausePackets,
+      requested = 0,
       packed = 0,
       rangeOnly = false,
+      tails = 0,
+      checks = 0,
+      missedTails = 0,
       skipped = 0;
-    const origin = await listen((req, res) => {
+    const origin = await listen(async (req, res) => {
       const { pathname, searchParams } = new URL(req.url, "http://local");
+      if (req.method === "HEAD") checks++;
       if (pathname.endsWith("/hevc-packets")) {
+        requested++;
+        const tail = Number(searchParams.get("skip")) > 0;
         if (rangeOnly) {
+          if (tail) missedTails++;
           skipped++;
           res.writeHead(204).end();
           return;
         }
+        if (pausePackets) await pausePackets;
         res.once("finish", () => {
-          if (res.statusCode === 200) packed++;
+          if (res.statusCode === 200) {
+            packed++;
+            if (tail) tails++;
+          }
         });
       }
       if (!files(req, res, pathname, searchParams)) res.writeHead(403).end();
@@ -100,7 +113,7 @@ test(
         throw Error("Missing held-player acknowledgement");
     }, origin);
     const frame = page.frames().find((f) => f.url().startsWith(origin + "/"));
-    const info = await frame.evaluate(() => {
+    function picture() {
       const editor = window.__filmEditor;
       const clips = editor.stage.clips().filter((c) => c.kind === "video");
       return {
@@ -119,9 +132,15 @@ test(
         }),
         rendered: editor.rendering(),
         studio: window.filmHost.studioPreview,
+        stats: editor.previewStats(),
       };
-    });
+    }
+    const info = await frame.evaluate(picture);
     assert.ok(info.studio && !info.rendered);
+    t.diagnostic(JSON.stringify(info.stats));
+    assert.equal(info.stats.held, 0);
+    assert.ok(info.stats.highWater <= 12);
+    assert.ok(info.stats.shared > 0);
     assert.deepEqual(
       info.stamps,
       Array(6).fill([2533333, "hlg", "bt2020", 90])
@@ -141,7 +160,107 @@ test(
       return ok;
     });
     assert.ok(synced, "live inspector CSS reaches the stream");
+    // Release the pointer on the same timestamp during a real native seek.
+    // Hold the packet responses until a clock reply proves that the bridge
+    // received the commit. An interrupted batch would fetch all six twice.
+    const sendRelease = (scrub) =>
+      page.evaluate(
+        ({ origin, scrub }) => {
+          const send = (message) =>
+            frames[0].postMessage(
+              { source: "openfilm-studio", ...message },
+              origin
+            );
+          send({ type: "seek", t: 1.15, seq: scrub ? 183 : 184, scrub });
+          if (!scrub) send({ type: "clock", ping: 184 });
+        },
+        { origin, scrub }
+      );
+    const gate = Promise.withResolvers();
+    const beforeRequests = requested;
+    const beforeRelease = packed;
+    pausePackets = gate.promise;
+    try {
+      await Promise.all([
+        page.waitForRequest(
+          (req) => new URL(req.url()).pathname.endsWith("/hevc-packets"),
+          { timeout: 2000 }
+        ),
+        sendRelease(true),
+      ]);
+      await sendRelease(false);
+      await page.waitForFunction(
+        () => events.some((e) => e.type === "clock" && e.ping === 184),
+        null,
+        { timeout: 1500 }
+      );
+    } finally {
+      pausePackets = null;
+      gate.resolve();
+    }
+    await page.waitForFunction(
+      () =>
+        events.some(
+          (e) =>
+            e.type === "seeked" && e.seekSeq === 184 && e.drawn && e.playerCue
+        ),
+      null,
+      { timeout: 3000 }
+    );
+    const release = await frame.evaluate(picture);
+    assert.equal(requested - beforeRequests, 6);
+    assert.equal(packed - beforeRelease, 6);
+    assert.equal(release.stats.held, 0);
+    assert.ok(!release.rendered);
+    assert.deepEqual(
+      release.stamps,
+      Array(6).fill([1133333, "hlg", "bt2020", 90])
+    );
+    // The second and third seeks share a GOP. They read only what is new
+    // in it, or check the original of a picture that is already decoded.
+    // Force the last request through the ordinary media range after its
+    // compact route misses.
+    const previous = tails + checks;
+    const move = (t) =>
+      frame.evaluate(async (t) => {
+        const editor = window.__filmEditor;
+        if (!(await editor.watch(t, null, { scrub: true, moving: true })))
+          return false;
+        const pts = Math.round((Math.floor((t + 0.001) * 30) * 1e6) / 30);
+        return editor.stage
+          .clips()
+          .filter((c) => c.kind === "video")
+          .every((c) => {
+            const v = editor.previewSurface(c);
+            if (v === c.el) return false;
+            const f = new VideoFrame(v);
+            try {
+              return (
+                Math.abs(f.timestamp - pts) <= 2 &&
+                f.colorSpace.transfer === "hlg"
+              );
+            } finally {
+              f.close();
+            }
+          });
+      }, t);
+    assert.ok(await move(0.34));
+    assert.ok(await move(0.49));
+    assert.ok(tails + checks >= previous + 6);
     rangeOnly = true;
+    assert.ok(await move(0.61));
+    assert.ok(missedTails >= 6);
+    // The ordinary range path must revalidate the target, even on a
+    // one-shot handoff of an already decoded reference picture.
+    const stats = () =>
+      frame.evaluate(() => window.__filmEditor.previewStats());
+    const beforeStep = await stats();
+    assert.ok(await move(21 / 30));
+    assert.ok(await move(22 / 30));
+    const afterStep = await stats();
+    assert.ok(afterStep.promoted > beforeStep.promoted);
+    assert.ok(afterStep.verified > beforeStep.verified);
+    assert.ok(afterStep.direct + afterStep.assembled > 0);
     const rows = await frame.evaluate(async () => {
       const { stage, watch } = window.__filmEditor,
         clips = stage.clips().filter((c) => c.kind === "video"),
@@ -192,6 +311,9 @@ test(
       []
     );
     assert.ok(skipped >= 6);
+    const afterInterrupt = await stats();
+    assert.ok(afterInterrupt.preemptions > 0);
+    assert.equal(afterInterrupt.held, 0);
     rangeOnly = false;
     await frame.waitForFunction(
       () => {
@@ -242,7 +364,7 @@ test(
             type: "stage",
             source: "openfilm-studio",
             op: "cuePlayers",
-            seq: 183,
+            seq: 185,
           },
           origin
         ),
@@ -251,7 +373,7 @@ test(
     await page.waitForFunction(
       () =>
         events.some(
-          (e) => e.type === "stage" && e.seq === 183 && e.result === true
+          (e) => e.type === "stage" && e.seq === 185 && e.result === true
         ),
       null,
       { timeout: 1600 }
@@ -259,34 +381,195 @@ test(
     const resumed = await frame.evaluate(async () => {
       const editor = window.__filmEditor;
       const videos = editor.stage.clips().filter((c) => c.kind === "video");
+      const stamp = (c) => {
+        const v = editor.previewSurface(c);
+        if (v.readyState < 2 || getComputedStyle(v).visibility !== "visible")
+          throw Error("Missing continuation surface");
+        const f = new VideoFrame(v);
+        try {
+          if (
+            f.colorSpace.transfer !== "hlg" ||
+            f.colorSpace.primaries !== "bt2020" ||
+            f.rotation !== 90
+          )
+            throw Error("Bad HDR picture");
+          return f.timestamp;
+        } finally {
+          f.close();
+        }
+      };
       if (
         editor.needsPlayerCue() ||
+        videos.some((c) => editor.previewSurface(c) === c.el)
+      )
+        return false;
+      const first = videos.map(stamp);
+      const start = performance.now();
+      for (let i = 0; i < 18; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const time = 2.11 + (performance.now() - start) / 1000;
+        if (!(await editor.watch(time, { now: time, rate: 1 }))) return false;
+        videos.forEach(stamp);
+      }
+      if (
+        videos.some(
+          (c, i) => editor.previewSurface(c) === c.el || stamp(c) <= first[i]
+        )
+      )
+        return false;
+      // A second drag owns the tracks even while the previous cue is
+      // waiting for the next GOP. No stale async decoder may replace it.
+      if (!(await editor.watch(1.42))) return false;
+      const cue = editor.cuePreviews();
+      if (!(await editor.watch(0.35))) return false;
+      await cue;
+      if (videos.some((c) => Math.abs(stamp(c) - 333333) > 2)) return false;
+      // An untrusted media range must abort the entire prepared group
+      // and position the original players before starting the clock.
+      const realFetch = window.fetch;
+      let rejected = 0;
+      window.fetch = (url, init) => {
+        if (init?.headers?.Range) {
+          rejected++;
+          return Promise.resolve(new Response(null, { status: 206 }));
+        }
+        return realFetch(url, init);
+      };
+      try {
+        await editor.cuePreviews();
+      } finally {
+        window.fetch = realFetch;
+      }
+      if (
+        !rejected ||
         videos.some(
           (c) =>
             editor.previewSurface(c) !== c.el ||
-            Math.abs(c.el.currentTime - 2.11) > 0.003 ||
+            Math.abs(c.el.currentTime - 0.35) > 0.003 ||
             c.el.readyState < 2
         )
       )
         return false;
-      const start = performance.now(),
-        t = videos[0].el.currentTime;
+      const now = performance.now();
       for (let i = 0; i < 12; i++) {
         await new Promise((r) => requestAnimationFrame(r));
-        const time = t + (performance.now() - start) / 1000;
+        const time = 0.35 + (performance.now() - now) / 1000;
         await editor.watch(time, { now: time, rate: 1 });
-        if (
-          videos.some(
-            (c) =>
-              c.el.readyState < 2 ||
-              getComputedStyle(c.el).visibility !== "visible"
-          )
-        )
-          return false;
+        videos.forEach(stamp);
       }
-      return videos.every((c) => c.el.currentTime > t && !c.el.paused);
+      return videos.every((c) => c.el.currentTime > 0.35 && !c.el.paused);
     });
     assert.ok(resumed);
+    // Exercise the Studio frame grid and its real message loop. Direct
+    // watch() calls do not cover refresh prediction or the stop boundary.
+    const at = await frame.evaluate(async () => {
+      const ed = window.__filmEditor;
+      await ed.watch(0.01);
+      if (!(await ed.watch(0.25, null, { scrub: true, moving: true })))
+        throw Error("prepare");
+      await ed.watch(0.25);
+      await ed.cuePreviews();
+      const lanes = ed.stage.clips().filter((c) => c.kind === "video");
+      window.observed = lanes.map((c) => {
+        const v = ed.previewSurface(c);
+        if (v === c.el) throw Error("Expected six active HDR streams");
+        const history = [];
+        const record = (_, meta) => {
+          history.push(Math.round(meta.mediaTime * 1e6));
+          pending = v.requestVideoFrameCallback(record);
+        };
+        let pending = v.requestVideoFrameCallback(record);
+        return () => {
+          v.cancelVideoFrameCallback(pending);
+          return history;
+        };
+      });
+      return window.filmHost.now();
+    });
+    await page.evaluate(
+      ({ at, origin }) =>
+        frames[0].postMessage(
+          {
+            type: "play",
+            source: "openfilm-studio",
+            t: 0.25,
+            at,
+            fps: 30,
+            rate: 1,
+          },
+          origin
+        ),
+      { at, origin }
+    );
+    await page.waitForFunction(
+      () => events.filter((e) => e.type === "played").length >= 3,
+      null,
+      { timeout: 6500 }
+    );
+    const summary = await frame.evaluate(() =>
+      window.observed.map((stop) => {
+        const a = stop();
+        return {
+          pictures: new Set(a).size,
+          reverse: a.some((x, i) => i > 0 && x < a[i - 1]),
+          maxStepUs: Math.max(...a.slice(1).map((t, i) => t - a[i])),
+        };
+      })
+    );
+    const live = await page.evaluate((origin) => {
+      frames[0].postMessage(
+        {
+          type: "seek",
+          source: "openfilm-studio",
+          seq: 187,
+          t: 0.61,
+          scrub: false,
+        },
+        origin
+      );
+      return events
+        .filter((e) => e.type === "played")
+        .map((e) => [e.frames, e.drawn, e.late, e.rendered]);
+    }, origin);
+    t.diagnostic(JSON.stringify({ summary, live }));
+    assert.equal(summary.length, 6);
+    assert.ok(
+      summary.every(({ pictures, reverse }) => pictures > 60 && !reverse)
+    );
+    assert.ok(live.every(([, n, , rendered]) => n > 0 && !rendered));
+    await page.waitForFunction(
+      () =>
+        events.some(
+          (e) =>
+            e.seq === 187 &&
+            ((e.type === "seeked" && e.drawn) || e.type === "seek-ready")
+        ),
+      null,
+      { timeout: 4000 }
+    );
+    const stopped = await frame.evaluate(() => {
+      const ed = window.__filmEditor;
+      return ed.stage
+        .clips()
+        .filter((c) => c.kind === "video")
+        .every((c) => {
+          const f = new VideoFrame(ed.previewSurface(c));
+          try {
+            return (
+              Math.abs(f.timestamp - 600000) <= 2 &&
+              f.colorSpace.transfer === "hlg" &&
+              f.colorSpace.primaries === "bt2020"
+            );
+          } finally {
+            f.close();
+          }
+        });
+    });
+    assert.ok(stopped);
+    assert.equal(
+      await frame.evaluate(() => window.__filmEditor.previewStats().held),
+      0
+    );
     assert.deepEqual(errors, []);
   }
 );

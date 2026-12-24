@@ -28,6 +28,7 @@
 
 /* the film */
 export * from '../lib/film-doc.mjs';
+export { CURVE_POINTS, curveAverage, curveInOrder, curveProblem, curveSpeedAt } from '../lib/speed-curve.mjs';
 export * from './lib/film.ts';
 export * from './lib/film-shape.ts';
 export * from './lib/clip-streams.ts';
@@ -45,9 +46,14 @@ export {
 
 /* how a clip looks */
 export * from './lib/clip-look.ts';
+export * from './lib/clip-clock.ts';
 export * from './lib/grade.ts';
 export * from './lib/text-look.ts';
+export * as textPaint from './lib/text-paint.ts';
+export { NO_LOOK, READY_LOOKS, readyLookOf, type ReadyLook } from './lib/ready-looks.ts';
 export * from '../lib/clip-motion.mjs';
+export * from '../lib/clip-mask.mjs';
+export * from '../lib/mask-path.mjs';
 export * from './lib/clip-presets.ts';
 export type { Preset, PresetSlot } from './lib/clip-presets.ts';
 export * from './lib/transitions.ts';
@@ -55,12 +61,14 @@ export * from './lib/transitions.ts';
 /* the picture */
 export * from './lib/stage-types.ts';
 export * from './lib/film-frame.ts';
+export * from './lib/canvas-shape.ts';
 export * from './lib/viewer-zoom.ts';
 export { ZOOM_MIN as VIEWER_ZOOM_MIN } from './lib/viewer-zoom.ts';
 
 /* subtitles */
 export * from '../lib/captions.mjs';
 export * from './lib/caption-edits.ts';
+export * from './lib/caption-blocks.ts';
 export * from './lib/caption-look.ts';
 export { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from '../server/film-subtitle.mjs';
 
@@ -70,6 +78,7 @@ export * from './lib/timeline-edit.ts';
 export * from './lib/timeline-drag.ts';
 export * from './lib/timeline-clipboard.ts';
 export * from './lib/asset-timeline.ts';
+export * from './lib/media-place.ts';
 export { ZOOM_MIN } from './lib/timeline-layout.ts';
 
 /* export settings */
@@ -78,6 +87,14 @@ export * from './lib/export-spec.ts';
 /* the film's edits as ops (plugins/film/server/ops.mjs, as the server applies them; FilmValue the film they make) */
 export { EditError, applyOps } from '../server/ops.mjs';
 export type { FilmValue } from '../server/ops.mjs';
+export * from './lib/undo.ts';
+/* a thing of the Library put in beside the player: the film as it stands, where its shots meet, where each kind goes */
+export * from './lib/film-now.ts';
+export * from './lib/film-joint.ts';
+export * from './lib/film-hand.ts';
+export * from './lib/tried-place.ts';
+export * from './lib/saved-insert.ts';
+export * from './lib/group-film.ts';
 /* a clip's video effects (src/vision-config.mjs): its subject cut out, a face made up, as the picture is analysed */
 export * from 'openfilm/kernel/vision-config';
 
@@ -85,7 +102,7 @@ export * from 'openfilm/kernel/vision-config';
 export type * from './lib/records.ts';
 /* the library's things in a film, and where a thing being made goes on it meanwhile */
 export {
-  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isTextClip,
+  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isLibraryTitle, isTextClip, filterNamed,
   withRootVars, withLook as withLibraryLook,
 } from './lib/library-clips.ts';
 export * from './lib/generation-slot.ts';

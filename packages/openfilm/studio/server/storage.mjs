@@ -25,9 +25,12 @@
 import { lstat, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { basename, join, relative, isAbsolute, resolve } from 'node:path';
 import { USED } from '../../src/cache-sweep.mjs';
+import { taken, walkRoom } from '../../src/folder-room.mjs';
 import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
+import { clonedMedia } from './history-records.mjs';
+import { KEEP_DAYS, tidyHistory } from './history-tidy.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 import { sweepProxies } from './proxies.mjs';
 import { binDelete, binList } from './recycle-bin.mjs';
@@ -57,31 +60,13 @@ async function cacheHomes() {
   return homes.some((path) => resolve(path) === resolve(saved)) ? homes : [...homes, saved];
 }
 
-/** What a file takes on disk: its size, or its blocks when they are a whole block or more fewer (a file with a hole in
-    it, which the disk keeps unwritten: a copy of some parts of a long video, src/seekable.mjs asBigAs). Windows gives
-    the blocks rounded down: a small file kept in the disk's own index (700 bytes) shows one block of 512, and has no
-    hole. A file with none here (kept in iCloud alone) counts its size: it comes back to the disk once it is opened.
-    @param {import('node:fs').Stats} info */
-const taken = (info) => (info.blocks > 0 && (info.blocks + 1) * 512 <= info.size ? info.blocks * 512 : info.size);
-
-/** The bytes under `dir`, links not followed, given to `count` with each file's path below `dir` as its folders. */
-async function walk(/** @type {string} */ dir, /** @type {string[]} */ below, /** @type {(below: string[], bytes: number) => void} */ count) {
-  let entries;
-  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
-  for (const entry of entries) {
-    const at = join(dir, entry.name);
-    if (entry.isDirectory()) await walk(at, [...below, entry.name], count);
-    else {
-      const info = await lstat(at).catch(() => null);
-      if (info) count(below, taken(info));
-    }
-  }
-}
-
 /** What a project takes on disk. @param {string} root @returns {Promise<Usage>} */
 export async function projectUsage(root) {
   const usage = { total: 0, media: 0, cache: 0, clearable: 0, history: 0, talk: 0 };
-  await walk(root, [], (below, bytes) => {
+  /* a version's footage that is the project's own, cloned: the disk counts it whole, and it takes no room */
+  const cloned = await clonedMedia(root);
+  const count = (/** @type {string[]} */ below, /** @type {number} */ bytes, /** @type {string} */ name) => {
+    if (cloned.has(name) && below[1] === 'history' && below[2] === 'media') return;
     usage.total += bytes;
     if (below[0] === 'assets') usage.media += bytes;
     if (below[0] !== TOOL_DIR) return;
@@ -90,7 +75,12 @@ export async function projectUsage(root) {
       if (CLEARABLE.has(below[2] ?? '')) usage.clearable += bytes;
     } else if (below[1] === 'history') usage.history += bytes;
     else if (below[1] === 'chat' || below[1] === 'logs') usage.talk += bytes;
-  });
+  };
+  /* the work first: a link to it that a conversation keeps to undo a turn takes no room of its own */
+  /** @type {Set<string>} */
+  const seen = new Set();
+  await walkRoom(root, count, { seen, skip: TOOL_DIR });
+  await walkRoom(join(root, TOOL_DIR), count, { below: [TOOL_DIR], seen });
   return usage;
 }
 
@@ -138,7 +128,7 @@ export async function sweepProjectCopies(options) {
 /** The bytes a folder takes, links not followed (0: not there). @param {string} dir */
 async function folderSize(dir) {
   let bytes = 0;
-  await walk(dir, [], (_, n) => { bytes += n; });
+  await walkRoom(dir, (_, n) => { bytes += n; });
   return bytes;
 }
 
@@ -207,8 +197,8 @@ const APP_PARTS = /** @type {const} */ ([
   ['drafts', ['drafts']],
   ['logs', ['logs']],
 ]);
-/** The cache's folders made again when next needed (an example fetched again, a picture drawn again). */
-const APP_CLEARABLE = ['examples', 'looks', 'community-pictures'];
+/** The cache's folders made again when next needed (an example fetched again, a picture drawn again, a video taken apart again). */
+const APP_CLEARABLE = ['examples', 'looks', 'community-pictures', 'watched'];
 
 /**
  * The app area's parts, the biggest first: each its key, bytes, the folders it is (`paths`), what it holds (`items`:
@@ -267,16 +257,18 @@ export async function clearAppCache() {
 
 /*
  * Cleaning by itself, so what can be made again or was thrown away does not grow for good (Settings → Storage, on
- * unless the person turns it off: the shared prefs' `autoClean`). Never the work, the versions, the conversations, the
- * library or anything downloaded to use:
+ * unless the person turns it off: the shared prefs' `autoClean`). Never the work, a version not deleted, the
+ * conversations, the library or anything downloaded to use:
  *   - in every listed project's cache, what can be made again (CLEARABLE) and was not written for AUTO.cacheDays
  *     (the preview's renders of stretches of a film, one for every version of it, frames, waveforms…); what a render
  *     reads back is left in a project an export or an agent is at work in;
  *   - the projects in OpenFilm's recycle bin deleted more than AUTO.binDays ago, as a system's trash does;
+ *   - the versions deleted more than AUTO.versionDays ago, and those made on their own before that but the last of each day
+ *     (history-tidy.mjs, which tidies the rest of a history too: that goes on with this turned off);
  *   - the examples and pictures OpenFilm keeps to show again quickly, not fetched for AUTO.appCacheDays.
  * Run with the copies' sweep (sweepProjectCopies), a few times a day; what it freed last is kept to say.
  */
-export const AUTO = { cacheDays: 14, binDays: 30, appCacheDays: 30 };
+export const AUTO = { cacheDays: 14, binDays: 30, appCacheDays: 30, versionDays: KEEP_DAYS };
 const DAY = 864e5;
 
 export const autoCleanOn = () => sharedPref('autoClean') !== false;
@@ -329,6 +321,9 @@ export async function autoClean({ now = Date.now(), force = false, busy = () => 
   }
   for (const home of new Set([studioHomeDir(), sharedHome()])) {
     for (const name of APP_CLEARABLE) freed += await removeOlder(join(home, 'cache', name), now - AUTO.appCacheDays * DAY);
+  }
+  for (const { path } of (await listProjects()).filter((p) => !p.missing)) {
+    if (!(await busy(path))) freed += await tidyHistory(path, { now }).catch(() => 0) ?? 0;
   }
   /* and within its budget, each disk keeping its room (below) */
   freed += await keepWithin({ now, busy });
@@ -459,6 +454,24 @@ export async function roomShort({ roomOf = diskRoom } = {}) {
     if (room.free < room.keep) return true;
   }
   return false;
+}
+
+/** @type {Promise<number> | null} */
+let checking = null;
+
+/**
+ * The look between two cleans (autoClean, hours apart): a day's work on a long film can make many times the budget, and
+ * an export fill a disk in an hour. With a project open in Studio (`working`), whose cache may be growing, the caches
+ * are kept within their budget and the disks' room at once (keepWithin). With none, only the disks are looked at, which
+ * is cheap, and the caches when one is short. One look at a time: counting files on a slow disk may outlast the wait for
+ * the next. → bytes freed.
+ * @param {{ working?: boolean, busy?: (path: string) => boolean | Promise<boolean>, roomOf?: (path: string) => Promise<{ free: number, keep: number }> }} [o]
+ */
+export function checkRoom({ working = false, busy, roomOf = diskRoom } = {}) {
+  if (!autoCleanOn()) return Promise.resolve(0);
+  checking ??= (async () => (working || await roomShort({ roomOf }) ? keepWithin({ busy, roomOf }) : 0))()
+    .finally(() => { checking = null; });
+  return checking;
 }
 
 /**

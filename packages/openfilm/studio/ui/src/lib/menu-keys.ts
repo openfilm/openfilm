@@ -1,6 +1,6 @@
 /**
- * An open menu answers the letters written at its lines' right, as the Claude app's menus and macOS's do: the line
- * whose shortcut is that one character runs (P pins, R renames). A key with ⌘, Ctrl or ⌥ is the app's, not the menu's,
+ * An open menu answers the letters written at its lines' right: the line whose shortcut is that one character runs (P
+ * pins, R renames). A key with ⌘, Ctrl or ⌥ is the app's, not the menu's,
  * and so is a shortcut longer than one character (⌘C, ⇧E): those are only written there, to be learned.
  */
 export interface KeyedLine {

@@ -8,7 +8,7 @@ import { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
+import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, observeCanvas, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
 import { locate, open } from './shared.mjs';
 
 test('a render worker revalidates the D3D11 adapter and only shares a fresh successful Studio check', async () => {
@@ -145,7 +145,7 @@ test('a file render freezes the validated edit before opening the tab and still 
   const root = mkdtempSync(join(tmpdir(), 'of-file-snapshot-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, 'film.html'), title = join(root, 'title.html');
-  const original = '<section><iframe src="title.html#t=0,1"></iframe></section>';
+  const original = '<meta name="viewport" content="width=854, height=480"><section><iframe src="title.html#t=0,1"></iframe></section>';
   const edited = original.replace('0,1', '0,2');
   writeFileSync(file, original);
   writeFileSync(title, 'title');
@@ -154,9 +154,10 @@ test('a file render freezes the validated edit before opening the tab and still 
     observer: options.pageObserver, async close() {},
   }));
   const options = { browser: {}, onSource: asked => used.add(asked) };
-  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot) {
+  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot, stage) {
     assert.equal(text, original);
     assert.deepEqual(snapshot, { root, entry: 'film.html' });
+    assert.deepEqual(stage, { w: 854, h: 480 });
     writeFileSync(file, edited);
     return { pageObserver: observer };
   } });
@@ -171,9 +172,10 @@ test('a file render freezes the validated edit before opening the tab and still 
   assert.equal(await read(frozen), original);
   assert.equal(await read(frozen, 'title.html'), 'title');
   assert.deepEqual([...used], [title]);
-  const live = await open(root, { ...options, onTimeline(text, snapshot) {
+  const live = await open(root, { ...options, onTimeline(text, snapshot, stage) {
     assert.equal(text, edited);
     assert.equal(snapshot, undefined);
+    assert.equal(stage, undefined);
   } });
   t.after(() => live.close());
   assert.equal(live.frozenTimeline, undefined);
@@ -196,6 +198,51 @@ test('a linked timeline outside the project cannot become a frozen render', asyn
   assert.equal(locate(link).root, root);
   await assert.rejects(open(link, { freezeTimeline: true, onTimeline() { assert.fail('unauthorized text'); } }),
     /link out of the film's folder/);
+});
+
+test('a full-stage 2D canvas commits once before a new-surface capture and keeps both waits for changes and callbacks', {
+  skip: process.platform !== 'darwin' || !!process.env.PLAYWRIGHT_LEGACY_SCREENSHOT,
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-canvas-capture-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'film.html'), `<!doctype html><meta name="viewport" content="width=320, height=180">
+    <section><track src="word.vtt" kind="captions"></section>
+    <section><iframe id="one" src="card.html#t=0,1"></iframe><iframe id="two" at="1" src="card.html#t=0,1"></iframe></section>`);
+  writeFileSync(join(dir, 'word.vtt'), 'WEBVTT\n\n00:00:00.200 --> 00:00:00.400\nHello\n');
+  writeFileSync(join(dir, 'card.html'), `<!doctype html><body style="margin:0;overflow:hidden">
+    <canvas width="320" height="180"></canvas><script>
+    const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+    window.film = { width:320, height:180, duration:1, frame(t) {
+      const paint = () => {
+        ctx.fillStyle = 'rgb(' + Math.round(t * 250) + ',60,100)';
+        ctx.fillRect(0, 0, 320, 180);
+        ctx.fillStyle = 'white';
+        ctx.fillRect(Math.round(t * 300), 0, 20, 180);
+      };
+      canvas.style.filter = t >= .55 && t < .65 ? 'blur(2px)' : 'none';
+      if (t >= .8) requestAnimationFrame(() => requestAnimationFrame(paint)); else paint();
+    }};
+    </script>`);
+  const site = await serve(dir);
+  t.after(() => site.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  const reference = await FilmPage.open(browser, site.url, 'film.html');
+  const observed = await FilmPage.open(browser, site.url, 'film.html', { pageObserver: observeCanvas });
+  await observed.page.evaluate(() => {
+    const raf = window.requestAnimationFrame;
+    window.waits = 0;
+    window.requestAnimationFrame = cb => { window.waits++; return raf(cb); };
+  });
+  const counts = [];
+  for (const time of [0, .1, .2, .3, .4, .5, .6, .7, .75, .8, .9, .1, 1, 1.25, 1.15]) {
+    await reference.seek(time);
+    const expected = await reference.capture();
+    await observed.seek(time, { captureNext: true });
+    assert.ok(expected.equals(await observed.capture()), 'frame at ' + time);
+    counts.push(await observed.page.evaluate(() => { const n = window.waits; window.waits = 0; return n; }));
+  }
+  assert.deepEqual(counts, [2, 1, 2, 1, 2, 1, 2, 2, 1, 2, 2, 2, 2, 1, 1]);
 });
 
 test('a timeline frame error identifies the actual clip and the requested timeline second', async () => {
@@ -680,10 +727,20 @@ test('a browser launch opened says how it draws: its backend, chip, raster and v
     const switches = drawingOf(browser);
     assert.ok(switches.includes('--enable-gpu-rasterization') || switches.includes('--disable-gpu-rasterization'), switches.join(' '));
     if (process.platform === 'darwin') assert.ok(switches.includes('--use-angle=metal') && switches.includes('--force_high_performance_gpu'), switches.join(' '));
+    if (process.platform === 'win32') assert.ok(switches.includes('--disable-dawn-features=use_dxc'), switches.join(' '));
     assert.ok(switches.every((s) => !s.startsWith('--openfilm-browser=')), 'not its marker');
     assert.deepEqual(drawingOf(/** @type {any} */ ({})), [], 'none for a browser it did not open');
   } finally {
     await browser.close();
+  }
+});
+
+if (process.platform === 'win32') test('Windows headless respects explicit Dawn compiler switches without overriding or duplicating them', { timeout: 60_000 }, async () => {
+  for (const flag of ['--enable-dawn-features=use_dxc', '--disable-dawn-features=use_dxc']) {
+    const browser = await launch({ args: [flag] });
+    try {
+      assert.deepEqual(drawingOf(browser).filter(s => s.includes('dawn-features=')), [flag]);
+    } finally { await browser.close(); }
   }
 });
 

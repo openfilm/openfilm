@@ -119,7 +119,7 @@ const said = (/** @type {string} */ text) => new Said(text);
  *   browser: Browser,
  *   driverOf: (contents: any) => Driver,
  *   show?: (projectId: string, tabId: string) => void,
- *   may?: (projectId: string) => string | null,
+ *   may?: (projectId: string) => string | null | Promise<string | null>,
  *   askToSend?: (ask: { projectId: string, tabId: string, agent: string, address: string, form: { action: string, button: string | null, fields: Array<{ name: string, value: string }> } }) => Promise<boolean>,
  *   log?: (line: string) => void,
  *   loadMs?: number,
@@ -433,7 +433,7 @@ export function createBrowserDoor(o) {
     const run = tools[name];
     if (!run || !Object.hasOwn(tools, name)) return { isError: true, content: [{ type: 'text', text: `There is no tool "${String(name).slice(0, 60)}".` }] };
     const job = async () => {
-      const refusal = o.may?.(door.projectId);
+      const refusal = await o.may?.(door.projectId);
       if (refusal) throw said(refusal);
       /* a call that names no tab goes on with the conversation's own (the last it used), while it is there: another
          conversation's agent, or the person, bringing another tab to the front changes nothing of it */

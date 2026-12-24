@@ -38,11 +38,12 @@ ${description ? `    <Description>${escape(description)}</Description>\n` : ''}<
 /**
  * An ASC CDL: slope, offset and power for red, green and blue, then saturation. On ACEScct (a grade layer's space),
  * its offset is what a colorist calls printer lights: an exposure and white balance move of the light itself.
- * @param {string} name @param {{ slope?: number[], offset?: number[], power?: number[], saturation?: number }} cdl
+ * `description`: a line about it, kept in the file with it.
+ * @param {string} name @param {{ slope?: number[], offset?: number[], power?: number[], saturation?: number, description?: string }} cdl
  */
-export function cdlXml(name, { slope = [1, 1, 1], offset = [0, 0, 0], power = [1, 1, 1], saturation = 1 }) {
+export function cdlXml(name, { slope = [1, 1, 1], offset = [0, 0, 0], power = [1, 1, 1], saturation = 1, description = '' }) {
   return `    <ASC_CDL name="${escape(name)}" inBitDepth="32f" outBitDepth="32f" style="FwdNoClamp">
-        <SOPNode>
+${description ? `        <Description>${escape(description)}</Description>\n` : ''}        <SOPNode>
             <Slope>${slope.map(num).join(' ')}</Slope>
             <Offset>${offset.map(num).join(' ')}</Offset>
             <Power>${power.map(num).join(' ')}</Power>
@@ -71,6 +72,23 @@ export function primaryXml(name, p) {
   if (p.saturation !== undefined && p.saturation !== 1) lines.push(`        <Saturation master="${num(p.saturation)}" />`);
   if (p.pivot !== undefined && p.pivot !== -0.2) lines.push(`        <Pivot contrast="${num(p.pivot)}" />`);
   return `    <GradingPrimary name="${escape(name)}" inBitDepth="32f" outBitDepth="32f" style="log">
+${lines.join('\n')}${lines.length ? '\n' : ''}    </GradingPrimary>`;
+}
+
+/**
+ * A GradingPrimary in its video style: lift, gamma and gain, each a master with red, green and blue, between a `black`
+ * and a `white`. Lift moves the dark and leaves the white where it is, gain moves the bright and leaves the black,
+ * gamma bends what is between them. Values at their defaults are left out.
+ * @param {string} name @param {{ lift?: Rgbm, gamma?: Rgbm, gain?: Rgbm, black?: number, white?: number }} p
+ */
+export function liftGammaGainXml(name, { lift, gamma, gain, black = 0, white = 1 }) {
+  const zero = { r: 0, g: 0, b: 0, m: 0 }, one = { r: 1, g: 1, b: 1, m: 1 };
+  const lines = [];
+  if (lift && !same(lift, zero)) lines.push(rgbmXml('Lift', lift));
+  if (gamma && !same(gamma, one)) lines.push(rgbmXml('Gamma', gamma));
+  if (gain && !same(gain, one)) lines.push(rgbmXml('Gain', gain));
+  if (black !== 0 || white !== 1) lines.push(`        <Pivot black="${num(black)}" white="${num(white)}" />`);
+  return `    <GradingPrimary name="${escape(name)}" inBitDepth="32f" outBitDepth="32f" style="video">
 ${lines.join('\n')}${lines.length ? '\n' : ''}    </GradingPrimary>`;
 }
 

@@ -1,0 +1,44 @@
+/* A folder at the left, what would go into it at its right: read down for where, across for what. */
+.homes { display: grid; gap: 24px; }
+.home { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 24px; }
+.where { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.where > div { flex: 1; min-width: 0; }
+.cover { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; width: 72px; height: 72px; border-radius: 8px; background: var(--cell); color: var(--text-muted); }
+.cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover[data-new] { background: none; box-shadow: inset 0 0 0 1px var(--frame-line); color: var(--accent); }
+.name { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 20px; }
+.name > svg { flex: none; }
+.name > b { overflow: hidden; flex: 0 1 auto; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.name > span { overflow: hidden; flex: 1 1 0; min-width: 0; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.why { overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.does { display: flex; align-items: center; gap: 2px; margin-top: 8px; }
+.does > button:only-child { margin-left: -10px; }
+
+.what { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; min-width: 0; }
+.one { position: relative; flex: none; max-width: 100%; }
+.one > button:first-child { position: relative; display: block; overflow: hidden; width: 100%; height: 100%; border-radius: 8px; background: var(--cell); color: var(--text-muted); }
+.one img, .seen img { width: 100%; height: 100%; object-fit: cover; }
+.said { display: grid; grid-template-rows: 1fr auto; place-items: center; width: 100%; height: 100%; padding: 12px 10px 8px; }
+.said > svg:not([width]) { width: 100%; height: 36px; }
+.said > small { overflow: hidden; max-width: 100%; font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.more { min-width: 56px; height: 96px; padding: 0 12px; border-radius: 8px; background: var(--cell); color: var(--text-muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; transition: background-color .1s; }
+.more:hover { background: var(--box-hover); color: var(--text); }
+.length { position: absolute; right: 8px; bottom: 8px; color: #fff; font-size: 12px; font-weight: 500; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); }
+/* one that does not belong: left out */
+.not { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--glass); backdrop-filter: blur(12px); color: #fff; opacity: 0; transition: opacity .1s; }
+.not:hover { background: var(--glass-hover); }
+:is(.one, .names figure):hover .not, .not:focus-visible { opacity: 1; }
+
+/* a name to be written over: no box until it is pressed */
+.field { display: block; width: calc(100% + 12px); height: 24px; margin: -2px -6px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-weight: 600; line-height: 20px; outline: none; text-overflow: ellipsis; }
+.field:hover { background: var(--bg-hover); }
+.field:focus { background: var(--bg-field); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); }
+
+.names { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 20px 12px; }
+.names figure { position: relative; min-width: 0; margin: 0; }
+.seen { position: relative; display: block; overflow: hidden; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; background: var(--cell); }
+.names figcaption { margin-top: 8px; }
+.names .field { font-weight: 500; }
+.names figcaption > small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+@container library-page (max-width: 960px) { .home { grid-template-columns: 240px minmax(0, 1fr); gap: 16px; } .cover { width: 56px; height: 56px; } }
+@media (prefers-reduced-motion: reduce) { .not, .more { transition: none; } }

@@ -1,10 +1,9 @@
 /**
  * A maker's accounts elsewhere, as a profile shows them: a quiet row of the platforms' marks in one colour under who
- * they are (as GitHub's, Dribbble's and Linktree's pages do), each saying where it goes when pointed at (the platform
- * and the name there).
+ * they are, each saying where it goes when pointed at (the platform and the name there).
  *
- * Pressed, a page elsewhere is not opened at once, as Discord, 知乎 and 哔哩哔哩 do with a link out: a window says the
- * person is leaving OpenFilm for a site it does not answer for, shows the whole address (its site in bold), and goes
+ * Pressed, a page elsewhere is not opened at once: a window says the person is leaving OpenFilm for a site it does not
+ * answer for, shows the whole address (its site in bold), and goes
  * on to the browser only when asked; "open links to this site directly" keeps the site, and its links open at once
  * from then on (on this computer). WeChat's and 视频号's ids have no page: pressed, a small card shows the id with the
  * way to copy it.
@@ -24,8 +23,8 @@ const hostOf = (href: string) => { try { return new URL(href).hostname.toLowerCa
 const open = (href: string) => { window.open(href.replace(/#reel$/i, ''), '_blank', 'noopener,noreferrer'); };
 
 /**
- * A platform's mark, one colour as GitHub's, Dribbble's and Linktree's pages draw them (X shows none at all): the
- * brand's sign alone, in the colour of the words around it, no tile behind it. `size`: the box it sits in.
+ * A platform's mark in one colour: the brand's sign alone, in the colour of the words around it, no tile behind it.
+ * `size`: the box it sits in.
  */
 export function SocialMark({ platform, size = 18 }: { platform: SocialPlatform; size?: number }) {
   const mark = platform.mark;

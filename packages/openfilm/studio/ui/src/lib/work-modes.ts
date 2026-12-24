@@ -9,24 +9,20 @@
  *   that one to the rest of the page (a grading room someone makes as a view of the cut, say);
  * - `kept`: its element is put in a box of its own over the panes once the project has opened, and kept there while
  *   another is shown (the canvas);
- * - `web`: Studio in a browser (no app round it, lib/host) offers it too; every other workbench is the desktop app's
- *   (components/DesktopDialog says so). OpenFilm's cut and canvas say so.
+ * - `web`: the shipped editors in the browser edition, filtered before this list is built (lib/plugins).
  *
  * With one on, the top bar has no switch between them; with none, a project shows no workbench, only its library (and
  * the app's chat).
  */
 import { useMemo } from 'react';
-import { studioHost } from './host.ts';
 import type { Plugin, Workbench } from './plugins.ts';
 import { usePluginsOf } from './project-plugins.ts';
+export { workbenchHere } from './plugins.ts';
 
 export type WorkMode = Workbench;
 
 /** What of a plugin these read: its workbench, whether it is on, and where the page has it. */
 export type Placed = Pick<Plugin, 'workbench' | 'on' | 'start' | 'view' | 'kept' | 'web'>;
-
-/** Whether a plugin's workbench is offered here: every one in the app; in a browser, those whose manifest says `web`. */
-export const workbenchHere = (plugin: Pick<Plugin, 'web'>, inApp: boolean = Boolean(studioHost)): boolean => inApp || Boolean(plugin.web);
 
 /** The plugin that brings the workbench `name`: one on first. */
 const pluginOf = (name: string, plugins: readonly Placed[]): Placed | undefined =>
@@ -58,6 +54,6 @@ export const baseOf = (plugins: readonly Placed[]): string => plugins.find((p) =
 export function useWorkModes(projectId: string | null): readonly WorkMode[] {
   const plugins = usePluginsOf(projectId);
   return useMemo(() => {
-    return plugins.flatMap((p) => (p.workbench && p.on && workbenchHere(p) ? [p.workbench] : []));
+    return plugins.flatMap((p) => (p.workbench && p.on ? [p.workbench] : []));
   }, [plugins]);
 }

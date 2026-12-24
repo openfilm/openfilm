@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 
 const [, , dir, out, ...cases] = process.argv;
 if (!dir || !out) throw new Error('Expected a disposable project directory and a new JSON output path');
-const site = await serve(resolve(dir));
+const site = await serve(resolve(dir), { everyPicture: false });
 const results = {};
 let browser;
 try {

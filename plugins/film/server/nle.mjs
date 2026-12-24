@@ -56,10 +56,12 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
- *   from: number, writtenFrom?: number, timedAudio?: string, to?: number, speed: number, reverse?: boolean, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean, fade?: [number, number],
+ *   from: number, writtenFrom?: number, timedAudio?: string, to?: number, speed: number, curve?: [number, number][], reverse?: boolean, paced?: boolean, box?: FilmBox, track: number, hidden: boolean, styled?: boolean, faded?: boolean, fade?: [number, number],
  *   facts: SourceFacts | null, draftLook?: DraftClipLook, draftMotion?: DraftMotion, animationTiming?: { durations: number[], delays: number[] },
  *   fit?: string, position?: string, nested?: NestedTimeline }} NlePicture
- *   A picture clip: its film seconds [at, end), its source from `from` at `speed`; `facts` its file's (w × h as the
+ *   A picture clip: its film seconds [at, end), its source from `from` at `speed` (its average, when its speed changes
+ *   along `curve`: no editor has that, so it is drawn); `paced`: its frames are made for the speed it plays at (the ones
+ *   in between, a shutter's smear), so it is drawn as it plays, not at its file's own speed; `facts` its file's (w × h as the
  *   browser shows it), null for a page; `fit` and `position` its `object-fit` and `object-position` as the browser
  *   computes them (contain, centered, when not said); `draftMotion` its place, size, turn and opacity as a draft's
  *   editor has them (draft-pictures.mjs), taken where it would otherwise be drawn; `nested`: a page that is another of
@@ -83,9 +85,9 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   own speed, `w` × `h`; `file` once planned, with the sound recorded with any of them (`audio`, `channels`)
  * @typedef {'voice' | 'music' | 'sfx' | 'footage'} SoundRole
  *   A sound's stem (see soundStem)
- * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, volume: number,
+ * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, curve?: [number, number][], volume: number,
  *   enabled: boolean, reverse?: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
- *   levels?: [number, number, string?][], extracted?: string, within?: string }} NleSound
+ *   chain?: import('openfilm/kernel/sound-engine').Step[], levels?: [number, number, string?][], extracted?: string, within?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
  *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
  *   `[seconds into it on the film, level, curve to the next?]` (film-doc clipLevels); `extracted`: a file made for the
@@ -104,12 +106,12 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {'png' | 'prores4444'} NleAlpha How a picture with alpha is written, in a MOV (default ProRes 4444)
  * @typedef {{ timebase: number, ntsc: boolean, fps: number }} NleRate
  * @typedef {{ value: string, rate: NleRate }} NleTimecode
- * @typedef {{ kind: 'render', clip: string, frames: number, fullSource?: boolean, audio?: { path: string, from: number, to: number, speed: number, reverse?: boolean },
+ * @typedef {{ kind: 'render', clip: string, frames: number, fullSource?: boolean, audio?: { path: string, from: number, to: number, speed: number, curve?: [number, number][], reverse?: boolean },
  *     layer?: { rect: { x: number, y: number, w: number, h: number }, w: number, h: number, nw: number, nh: number }, time?: [number, number] }
  *   | { kind: 'copy', from: string }
  *   | { kind: 'link', from: string }
  *   | { kind: 'raster', from: string, src: string, w: number, h: number }
- *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number, reverse?: boolean } }
+ *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number, curve?: [number, number][], reverse?: boolean } }
  *   | { kind: 'remux', from: string, hevc?: boolean }
  *   | { kind: 'draft-timed-footage', from: string, start: number, end: number, speed: number, fps: number, frames: number, ticks: number, channels: number, audioPath?: string }
  *   | { kind: 'draft-audio-slice', from: string, fromSample: number, count: number, lead: number, samples: number }
@@ -394,7 +396,7 @@ export function sharedLayers(items, rate) {
   /** @type {Map<string, { p: NlePicture, layer: DraftLayer, from: number, to: number, frames: number }[]>} */
   const alike = new Map();
   for (const { p, layer } of items) {
-    if (layer.look === undefined || p.kind !== 'video' || p.reverse) continue;
+    if (layer.look === undefined || p.kind !== 'video' || p.reverse || p.paced) continue;
     const span = frameSpan(p.at, p.end, rate);
     const frames = span.end - span.start;
     const from = toFrame(p.from, rate);
@@ -510,7 +512,7 @@ export function planNleTimeline(film, opts) {
     for (const s of film.sounds) {
       if (!s.picture) continue;
       if (pairedEnds.has(s.picture)) { pairedEnds.set(s.picture, null); continue; }
-      const plain = !s.reverse && !s.extracted && !s.fade && !s.levels?.length && s.to === s.facts?.duration
+      const plain = !s.reverse && !s.curve && !s.extracted && !s.fade && !s.levels?.length && s.to === s.facts?.duration
         && s.speed > 0 && s.speed < 1;
       pairedEnds.set(s.picture, plain ? s : null);
     }
@@ -636,9 +638,9 @@ export function planNleTimeline(film, opts) {
   /* a clip with a look of its own (the film's CSS: a crop, round corners) is drawn as the film draws it; one a draft's
      editor moves as the film does (its motion read from the browser) is the editor's own clip there */
   const placementOf = (/** @type {NlePicture} */ p) => {
-    const drawn = p.kind === 'page' || p.reverse || (p.styled && !p.draftLook) || (p.faded && !(opacityFades && p.fade)) || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6);
+    const drawn = p.kind === 'page' || p.reverse || p.curve || (p.styled && !p.draftLook) || (p.faded && !(opacityFades && p.fade)) || !p.facts || (!editable && p.kind === 'video' && Math.abs(p.speed - 1) > 1e-6);
     const placement = drawn ? /** @type {const} */ ({ kind: 'bake' }) : containMotion(/** @type {SourceFacts} */ (p.facts), stage, p.draftLook && p.box ? { ...p.box, r: 0 } : p.box, { fit: p.fit, position: p.position });
-    const moved = placement.kind === 'bake' && p.draftMotion && p.facts && p.kind !== 'page' && !p.reverse && editable ? p.draftMotion : null;
+    const moved = placement.kind === 'bake' && p.draftMotion && p.facts && p.kind !== 'page' && !p.reverse && !p.curve && editable ? p.draftMotion : null;
     return { placement, moved };
   };
   /* footage drawn as layers of their own that can share one; the sound recorded with any of them in it */
@@ -677,7 +679,7 @@ export function planNleTimeline(film, opts) {
     const recorded = recordedOf(p);
     const bake = () => {
       const native = p.facts?.duration ?? 0;
-      const full = !p.reverse && editable && !keepSources && p.kind === 'video' && native > 0;
+      const full = !p.reverse && !p.curve && !p.paced && editable && !keepSources && p.kind === 'video' && native > 0;
       const frames = full ? Math.max(1, toFrame(native, rate)) : len;
       if (p.kind === 'video' && (keepSources || full)) {
         /* Keep the complete original even when the timeline uses a rendered picture. */
@@ -685,8 +687,8 @@ export function planNleTimeline(film, opts) {
       }
       const sound = recorded;
       const audio = sound ? {
-        path: sound.path, from: full ? 0 : sound.reverse ? Math.max(sound.from, sound.to - (frames / rate.fps) * sound.speed) : sound.from,
-        to: full ? frames / rate.fps : sound.to, speed: full ? 1 : sound.speed, ...(sound.reverse ? { reverse: true } : {}),
+        path: sound.path, from: full ? 0 : sound.reverse && !sound.curve ? Math.max(sound.from, sound.to - (frames / rate.fps) * sound.speed) : sound.from,
+        to: full ? frames / rate.fps : sound.to, speed: full ? 1 : sound.speed, ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}),
       } : undefined;
       const file = addFile({ ...mediaPath(p.id, 'mov'), job: { kind: 'render', clip: p.id, frames, ...(full ? { fullSource: true } : {}), ...(audio ? { audio } : {}) },
         durationFrames: frames, video: { w: stage.w, h: stage.h, alpha: true, still: false },
@@ -698,7 +700,7 @@ export function planNleTimeline(film, opts) {
       if (sound) footage.set(p.id, { clip, file, picture: p });
       visual.push({ track: p.track, ...span, clip });
       /* the footage itself under its drawing, editable, its sound linked to it */
-      if (opts.originals && keepSources && !sound && p.kind === 'video' && !p.reverse && p.facts && p.facts.hasVideo !== false) {
+      if (opts.originals && keepSources && !sound && p.kind === 'video' && !p.reverse && !p.curve && p.facts && p.facts.hasVideo !== false) {
         const original = sourceFile(p, 'video', toFrame(p.from, rate) + Math.round(len * p.speed));
         const inFrame = toFrame(p.from, rate);
         const cut = sourceCut(original, p, span, p.speed, inFrame);
@@ -864,7 +866,9 @@ export function planNleTimeline(film, opts) {
       const len = span.end - span.start;
       if (len <= 0) continue;
       const linked = s.picture ? footage.get(s.picture) : undefined;
-      const paired = linked && Math.abs(s.speed - (editable ? linked.picture.speed : 1)) < 1e-6 && Math.abs(linked.picture.from - s.from) < 0.002 && Math.abs(linked.picture.at - s.at) < 0.002;
+      /* a sound made for the export plays from its own start, at its own pace: it goes with the picture it was recorded with */
+      const paired = linked && Math.abs(linked.picture.at - s.at) < 0.002
+        && (s.extracted || (Math.abs(s.speed - (editable ? linked.picture.speed : 1)) < 1e-6 && Math.abs(linked.picture.from - s.from) < 0.002));
       // A selected second stream is a separate WAV even when it shares every cut with the picture.
       const own = paired && !s.extracted && linked.picture.path === s.path;
       const renderedSound = own && (linked.file.job.kind === 'draft-timed-footage' || (linked.file.job.kind === 'render' && linked.file.job.audio));
@@ -873,7 +877,7 @@ export function planNleTimeline(film, opts) {
       let inFrame;
       const faded = Boolean(s.fade && (s.fade[0] > 0 || s.fade[1] > 0));
       const leveled = Boolean(s.levels?.length);
-      const bakeSound = !renderedSound && (s.reverse || (!editable && (Math.abs(s.speed - 1) > 1e-6 || faded || leveled)));
+      const bakeSound = !renderedSound && (s.reverse || s.curve || (!editable && (Math.abs(s.speed - 1) > 1e-6 || faded || leveled)));
       if (slice) {
         const { fromSample, count, lead, samples } = slice;
         file = addFile({ ...mediaPath(`${stemOf(s.src)} - timed audio`, 'wav'), durationFrames: len,
@@ -885,15 +889,17 @@ export function planNleTimeline(film, opts) {
            (its pitch kept), as the film plays it, as a WAV of its own exactly as long as its clip: the source seconds
            its frames take, as the picture of a clip at another speed is rendered. A sound that fades too: its
            keyframes then count from the file's first frame, the clip's */
-        const named = `${stemOf(s.src)}${Math.abs(s.speed - 1) > 1e-6 ? ` x${round6(s.speed)}` : ''}${faded ? ' fade' : ''}${leveled ? ' volume' : ''}${s.reverse ? ' reverse' : ''}`;
+        const named = `${stemOf(s.src)}${Math.abs(s.speed - 1) > 1e-6 ? ` x${round6(s.speed)}` : ''}${faded ? ' fade' : ''}${leveled ? ' volume' : ''}${s.reverse ? ' reverse' : ''}${s.curve ? ' curve' : ''}`;
         const seconds = len / rate.fps;
-        const segment = s.reverse
+        const segment = s.curve
+          ? { from: s.from, to: s.to, curve: s.curve, ...(s.reverse ? { reverse: true } : {}) }
+          : s.reverse
           ? { from: Math.max(s.from, s.to - seconds * s.speed), to: s.to, reverse: true }
           : { from: s.from, to: s.from + seconds * s.speed };
         file = addFile({
           ...mediaPath(named, 'wav'), durationFrames: len,
           job: { kind: 'transcode', from: s.path, to: 'wav', segment: { ...segment, speed: s.speed, seconds } },
-          audio: { channels: s.facts?.channels ?? 2, sampleRate: 48_000 },
+          audio: { channels: s.curve ? 2 : s.facts?.channels ?? 2, sampleRate: 48_000 },
         });
         inFrame = 0;
       } else {

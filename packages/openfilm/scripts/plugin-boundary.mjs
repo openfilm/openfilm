@@ -135,10 +135,12 @@ const page = workbenches.map((name) => {
   const own = mine.filter((f) => by.get(f)?.length === 1);
   ownFiles[name] = own;
   workbenchFiles[name] = mine;
-  /* the doors: the kernel's files it imports directly, not public: the shell's page code, and code Node runs too */
+  /* the doors: the kernel's files it imports directly, not public: the shell's page code, and code Node runs too. What
+     its own folder has beside its page (`plugins/<id>/x.mjs`, which its server reads as well) is its own, no door */
+  const home = join(PLUGINS, name) + sep;
   const doors = new Set(/** @type {string[]} */ ([]));
   for (const f of mine) {
-    for (const to of pathsOf(f)) if (to && !isPublic(to) && (shell.has(to) || !isPage(to))) doors.add(to);
+    for (const to of pathsOf(f)) if (to && !isPublic(to) && !to.startsWith(home) && (shell.has(to) || !isPage(to))) doors.add(to);
   }
   return { name, own: own.length, ownLines: lines(own), doors: [...doors].map(rel).sort() };
 });
@@ -183,13 +185,15 @@ const reachesPlugins = kernelAll.filter((f) => pathsOf(f).some((to) => Boolean(t
 /* the kernel's files importing a plugin's package (`@openfilm/<id>`, its page side `@openfilm/film/page`) */
 const PACKAGES = pluginFolders.map((id) => packageOf(id).name).filter((n) => typeof n === 'string');
 const importsPlugins = kernelAll.filter((f) => importsOf(f).some((spec) => PACKAGES.some((name) => spec === name || spec.startsWith(`${name}/`)))).map(rel).sort();
-/* the workbenches by their ids in a string of the kernel's code (`'cut'`); a line that copies, pastes or cuts, or draws
-   on a <canvas>, is not counted (the words are everyday ones there) */
+/* the workbenches by their ids in a string of the kernel's code (`'cut'`); a line that copies, pastes or cuts, or makes
+   a <canvas> or asks whether an element is one, is not counted (the words are everyday ones there) */
 const IDS = [...new Set(pluginFolders.map((id) => manifestOf(id).workbench).filter((w) => typeof w === 'string' && !['color', 'stage', 'browser'].includes(w)))];
 const NAMED = new RegExp(`['"\`](${IDS.map(escape).join('|')})['"\`]`, 'g');
-const EVERYDAY = /clipboard|copy|paste|\baction\b|\bplace\b|createElement\(|mod\+x/i;
+const EVERYDAY = /clipboard|copy|paste|\baction\b|\bplace\b|createElement\(|\blocalName\b|mod\+x/i;
+/* The profile's banner and avatar fields, and its profile/avatar endpoint, predate the Avatar workbench. */
+const PROFILE_PHOTO = /(?:['"]banner['"]\s*[,|]\s*|['"]profile['"]\s*&&\s*parts\[2\]\s*===\s*)['"]avatar['"]/g;
 const namesWorkbench = kernelAll.filter((f) => !f.includes(`${sep}i18n${sep}`)).flatMap((f) => {
-  const n = bare(f).split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].length), 0);
+  const n = bare(f).replace(PROFILE_PHOTO, '').split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].length), 0);
   return n ? [{ file: rel(f), n }] : [];
 }).sort((a, b) => b.n - a.n);
 /* the kernel's tests reaching a plugin's files by path, or its routes by its id: they are the plugin's tests, or the

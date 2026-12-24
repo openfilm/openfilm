@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wetransfer",
+  "description": "Send with WeTransfer: the agent sends your files as a download link, or by email, from your own WeTransfer account.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wetransfer",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 62,
+      "icon": "plug",
+      "title": {
+        "en": "WeTransfer",
+        "zh-CN": "WeTransfer",
+        "ja": "WeTransfer",
+        "ko": "WeTransfer",
+        "es": "WeTransfer"
+      },
+      "summary": {
+        "en": "Send with WeTransfer: the agent sends your files as a download link, or by email, from your own WeTransfer account.",
+        "zh-CN": "用 WeTransfer 发文件：智能体用你自己的 WeTransfer 账号把文件发出去，给你下载链接，或直接发邮件。",
+        "ja": "WeTransfer で送信：自分の WeTransfer アカウントから、ファイルをダウンロードリンクやメールで送ります。",
+        "ko": "WeTransfer로 보내기: 내 WeTransfer 계정으로 파일을 다운로드 링크나 이메일로 보냅니다.",
+        "es": "Envía con WeTransfer: el agente manda tus archivos con un enlace de descarga o por correo, desde tu propia cuenta de WeTransfer."
+      },
+      "details": {
+        "en": "When to use it: you hand files to clients or collaborators.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the poster and the caption file with WeTransfer and give me the link\". The agent asks you before it sends anything.",
+        "zh-CN": "什么时候用：你要把文件交给客户或合作者。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 WeTransfer 把海报和字幕文件发出去，给我链接」。智能体发送任何东西前都会先问你。",
+        "ja": "使うとき：クライアントや共同作業者にファイルを渡すとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「ポスターと字幕ファイルを WeTransfer で送って、リンクをちょうだい」。送る前には必ず確認されます。",
+        "ko": "언제: 고객이나 협업자에게 파일을 전달할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"포스터와 자막 파일을 WeTransfer로 보내고 링크를 줘\". 보내기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: entregas archivos a clientes o colaboradores.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Envía el póster y el archivo de subtítulos con WeTransfer y dame el enlace». El agente te pregunta antes de enviar nada."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用 WeTransfer 把海报和字幕文件发出去，给我链接",
+            "does": "把两个文件发出去，给你下载链接。"
+          },
+          {
+            "say": "用 WeTransfer 把剧本发到导演的邮箱",
+            "does": "发到你给的地址，附上一句话。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Send the poster and the caption file with WeTransfer and give me the link",
+            "does": "Sends both and gives you a download link."
+          },
+          {
+            "say": "Email the script to the director through WeTransfer",
+            "does": "Sends it to the address you give, with a message."
+          }
+        ],
+        "ja": [
+          {
+            "say": "ポスターと字幕ファイルを WeTransfer で送って、リンクをちょうだい",
+            "does": "2 つを送り、ダウンロードリンクを渡します。"
+          },
+          {
+            "say": "台本を WeTransfer で監督にメールして",
+            "does": "教えたアドレスにメッセージ付きで送ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "포스터와 자막 파일을 WeTransfer로 보내고 링크를 줘",
+            "does": "둘 다 보내고 다운로드 링크를 줍니다."
+          },
+          {
+            "say": "대본을 WeTransfer로 감독에게 이메일로 보내 줘",
+            "does": "알려 준 주소로 메시지와 함께 보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Envía el póster y el archivo de subtítulos con WeTransfer y dame el enlace",
+            "does": "Envía los dos y te da un enlace de descarga."
+          },
+          {
+            "say": "Manda el guion a la directora por correo con WeTransfer",
+            "does": "Lo envía a la dirección que le des, con un mensaje."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "发送",
+              "text": "几个文件，一个链接。"
+            },
+            {
+              "icon": "share",
+              "title": "链接或邮件",
+              "text": "分享链接或直接发邮件。"
+            },
+            {
+              "icon": "folder",
+              "title": "任何文件",
+              "text": "海报、字幕、剧照、文档。"
+            },
+            {
+              "icon": "open",
+              "title": "你的账号",
+              "text": "用你自己的 WeTransfer。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Send",
+              "text": "Several files, one link."
+            },
+            {
+              "icon": "share",
+              "title": "Link or email",
+              "text": "Share a link or email it."
+            },
+            {
+              "icon": "folder",
+              "title": "Any files",
+              "text": "Posters, captions, stills, documents."
+            },
+            {
+              "icon": "open",
+              "title": "Your account",
+              "text": "Your own WeTransfer."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "送信",
+              "text": "複数のファイルをリンク 1 つで。"
+            },
+            {
+              "icon": "share",
+              "title": "リンクかメール",
+              "text": "リンクで共有、またはメール。"
+            },
+            {
+              "icon": "folder",
+              "title": "どんなファイルも",
+              "text": "ポスター・字幕・スチル・文書。"
+            },
+            {
+              "icon": "open",
+              "title": "自分のアカウント",
+              "text": "自分の WeTransfer で。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "보내기",
+              "text": "여러 파일을 링크 하나로."
+            },
+            {
+              "icon": "share",
+              "title": "링크나 이메일",
+              "text": "링크로 공유하거나 메일로."
+            },
+            {
+              "icon": "folder",
+              "title": "어떤 파일이든",
+              "text": "포스터·자막·스틸·문서."
+            },
+            {
+              "icon": "open",
+              "title": "내 계정",
+              "text": "내 WeTransfer로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Envía",
+              "text": "Varios archivos, un enlace."
+            },
+            {
+              "icon": "share",
+              "title": "Enlace o correo",
+              "text": "Comparte un enlace o envíalo."
+            },
+            {
+              "icon": "folder",
+              "title": "Cualquier archivo",
+              "text": "Pósters, subtítulos, fotos, documentos."
+            },
+            {
+              "icon": "open",
+              "title": "Tu cuenta",
+              "text": "Tu propio WeTransfer."
+            }
+          ]
+        }
+      },
+      "about": "sends files from the person's WeTransfer account as a download link or by email (WeTransfer's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who hands files to clients",
+        "zh-CN": "常给客户交文件的人",
+        "ja": "クライアントにファイルを渡す人",
+        "ko": "고객에게 파일을 전달하는 사람",
+        "es": "Quien entrega archivos a clientes"
+      },
+      "on": false
+    }
+  }
+}

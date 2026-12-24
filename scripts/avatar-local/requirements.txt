@@ -1,0 +1,15 @@
+filetype==1.2.0
+ImageIO==2.39.0
+imageio-ffmpeg==0.8.2
+numpy==2.2.6
+nvidia-cublas-cu12==12.8.4.1
+nvidia-cuda-runtime-cu12==12.8.90
+nvidia-cudnn-cu12==9.8.0.87
+nvidia-cufft-cu12==11.3.3.83
+nvidia-nvjitlink-cu12==12.9.86
+onnx==1.19.1
+onnxruntime-gpu==1.23.2
+opencv-python-headless==4.11.0.86
+scikit-image==0.26.0
+scipy==1.18.1
+tqdm==4.70.2

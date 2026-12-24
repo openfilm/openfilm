@@ -6,6 +6,7 @@
  */
 import { nestedFilmSrc } from '../../server/compound.mjs';
 import type { ClipLook } from './clip-look.ts';
+import type { SpeedCurve } from './clip-clock.ts';
 import { missingStreams } from './clip-streams.ts';
 import { fileStem, filmAudioRoleOf, filmClipKind, filmDocLoc, filmSrcIsLibrary, filmSrcIsStill, filmSrcKind, filmTrackKind, type FilmClip, type FilmDoc, type FilmTrack } from './film.ts';
 import type { TimelineFilm, TimelineBlock } from './timeline-layout.ts';
@@ -43,11 +44,12 @@ type Track = TimelineFilm['scenes'][number]['track'];
 
 const ms = (sec: number) => Math.round(sec * 1000);
 
-/** The source seconds a clip starts at and plays to, and its speed (film.html `time`, `speed`). */
+/** The source seconds a clip starts at and plays to, and its speed (film.html `time`, `speed`, `speed-curve`). */
 function trimOf(clip: Record<string, unknown>) {
   const time = Array.isArray(clip.time) ? (clip.time as number[]) : [];
   const speed = typeof clip.speed === 'number' && clip.speed > 0 ? clip.speed : 1;
-  return { from: time[0] ?? 0, speed };
+  const curve = Array.isArray(clip.speedCurve) ? { curve: clip.speedCurve as SpeedCurve } : {};
+  return { from: time[0] ?? 0, speed, curve };
 }
 
 /** How long a clip whose length the preview never told (the preview failed) is drawn, when film.html says none and
@@ -138,7 +140,7 @@ export function filmShape(
       const kind = filmClipKind(heard(clip));
       const startMs = ms(span.at);
       const durMs = ms(span.end - span.at);
-      const { from, speed } = trimOf(raw);
+      const { from, speed, curve } = trimOf(raw);
       const inMs = from ? ms(from) : undefined;
       /* a still, or a thing of the library: its left edge changes its length, never skipping into it */
       const still = filmSrcIsStill(clip.src) || (kind === 'mg' && filmSrcIsLibrary(clip.src));
@@ -168,13 +170,15 @@ export function filmShape(
         const of = media.get(clip.src)?.sounds;
         sounds.push({
           ...shared,
-          kind: filmAudioRoleOf(clip.src),
+          kind: filmAudioRoleOf(clip.src, clip.attrs),
           src: clip.src,
           ...(stream || (of && of > 1) ? { stream: stream ?? 1, ...(of && of > 1 ? { streams: of } : {}) } : {}),
+          ...(clip.reverse ? { reverse: true } : {}),
           anchor,
           ...(sourceDurMs != null ? { sourceDurMs } : {}),
           ...(inMs ? { inMs } : {}),
           ...(speed !== 1 ? { speed } : {}),
+          ...curve,
         });
         return;
       }
@@ -205,6 +209,7 @@ export function filmShape(
           ...(missing.length ? { streamsMissing: missing } : {}),
           ...(inMs ? { inMs } : {}),
           ...(speed !== 1 ? { speed } : {}),
+          ...(still ? {} : curve),
           ...(clip.reverse && !still ? { reverse: true } : {}),
           ...(!still && sourceDurMs != null ? { sourceDurMs } : {}),
           label,
@@ -215,7 +220,7 @@ export function filmShape(
            too: it is still there, turned down, and the inspector turns it up again) */
         if (!still && !media.has(clip.src)) unprobed++;
         if (!still && media.get(clip.src)?.audio) {
-          sounds.push({ ...shared, kind: 'voice', src: clip.src, ...(inMs ? { inMs } : {}), ...(speed !== 1 ? { speed } : {}) });
+          sounds.push({ ...shared, kind: 'voice', src: clip.src, ...(inMs ? { inMs } : {}), ...(speed !== 1 ? { speed } : {}), ...curve });
         }
       }
     });

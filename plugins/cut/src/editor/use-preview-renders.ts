@@ -45,9 +45,9 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
   }, [endpoint, fps]);
   useEffect(() => { revision.current++; setMade([]); }, [film, files]);
   useEffect(() => {
-    let timer = 0;
-    const idle = () => { window.clearTimeout(timer); timer = window.setTimeout(() => setEditing(false), 1200); };
-    const active = () => { setEditing(true); idle(); };
+    let timer = 0, on = false;
+    const idle = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { on = false; setEditing(false); }, 1200); };
+    const active = () => { if (!on) { on = true; setEditing(true); } idle(); };
     window.addEventListener('pointerdown', active, true); window.addEventListener('pointerup', idle, true);
     window.addEventListener('keydown', active, true); window.addEventListener('wheel', active, true);
     return () => { window.clearTimeout(timer); window.removeEventListener('pointerdown', active, true); window.removeEventListener('pointerup', idle, true); window.removeEventListener('keydown', active, true); window.removeEventListener('wheel', active, true); };

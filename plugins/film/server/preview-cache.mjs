@@ -27,8 +27,9 @@ import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
 /** Changing how renders are made names them anew (4: footage no longer lifted on a Mac, seekable.mjs asIsCopies; 5: nor
-    footage that says no colors between SD and HD, guessedColors). */
-const VERSION = ['5', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
+    footage that says no colors between SD and HD, guessedColors; 6: the pictures just before a key frame, open-gop.mjs;
+    7: cutouts and retouching on stills, retouching sized by the face, faces far away found). */
+const VERSION = ['7', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
 /** Files whose change cannot change the picture. */
 const SOUNDS = new Set(['.mp3', '.wav', '.m4a', '.qta', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.aifc', '.caf', '.weba']);
 /** Most files of a project read for its fingerprint (a folder of thousands of frames is taken as a whole beyond that). */

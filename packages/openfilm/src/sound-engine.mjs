@@ -1,21 +1,24 @@
 /**
  * The film's sound engine: what is done to the sound of the film once it is mixed (the bus: the delivery gain, then
- * the limiter), and to a clip's sound before it is mixed (its chain, empty today), as plain functions over blocks of
- * samples. It is pure JavaScript, with nothing of a browser's or of Node's, so the very same code runs in the preview
+ * the limiter), and to a clip's sound before it is mixed (its chain, sound-effects.mjs), as plain functions over blocks
+ * of samples. It is pure JavaScript, with nothing of a browser's or of Node's, so the very same code runs in the preview
  * (an AudioWorklet, plugins/film/src/player/sound-worklet.ts), in the export (src/sound-render.mjs: in Node, between
- * ffmpeg decoding the mix and ffmpeg encoding it) and in tests. Given the same samples it gives the same samples, bit
- * for bit, wherever it runs: per sample it only adds, subtracts, multiplies, divides and compares, which IEEE 754
- * rounds the same everywhere; `**` is used once per setting.
+ * ffmpeg decoding the mix and ffmpeg encoding it) and in tests. Given the same samples it gives the same samples: the
+ * bus only adds, subtracts, multiplies, divides and compares, which IEEE 754 rounds the same everywhere (`**` is used
+ * once per setting); a clip's processors take a sine or a logarithm too, the same in every V8.
  *
  * Sound here is stereo at 48 kHz, in blocks of any length (a worklet's 128 frames, an export's thousands): a block
  * is a left and a right Float32Array, the right one the left one itself for a mono block. What is processed in blocks
  * of one length is the same as in blocks of another.
  *
- * State is short. Whatever a process holds is decided by the last second of what it was given, so a process started
- * a second before a point (fed that second, its output thrown away) gives from that point on the samples a process
- * started at the very beginning gives: the preview starts there when the film is played from the middle, and a long
- * sound can be rendered in parts.
+ * State is short. Whatever the bus holds is decided by the last second of what it was given, and what a clip's chain
+ * holds by the last few (it says how many frames: `memory`), so a process started that long before a point (fed that,
+ * its output thrown away) gives from that point on the samples a process started at the very beginning gives: the
+ * preview starts there when the film is played from the middle, and a part of a film sounds as it does in the whole.
  */
+import { PASSING, PLACE_NAMES, PROCESSORS, VoiceClean, packed, unpacked } from './sound-effects.mjs';
+
+export { PLACE_NAMES };
 
 /** The rate the film's sound is processed at (Hz): the mix's (plugins/film/lib/shared.mjs mixGraph). */
 export const RATE = 48000;
@@ -221,23 +224,41 @@ export class Bus {
 }
 
 /**
- * A processor a clip's sound can go through: made for one clip with its step's settings and the rate, then given the
- * clip's sound block after block from where the clip starts. It may be given the same arrays in and out, and has no
- * latency (what comes out of a frame is that frame's).
- * @typedef {{ process(inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array): void }} Processor
+ * Prime a fresh limiter before the audio clock starts. Processing a second of loud samples on the
+ * real-time thread itself can take several render quanta. Only the last 512 frames of state need to
+ * cross to the worklet. Both input arrays are scratch buffers and may be overwritten.
+ * @param {Float32Array} left @param {Float32Array} right @param {number} gainDb @param {number} rate
+ */
+export function limiterHistory(left, right, gainDb, rate) {
+  const bus = new Bus({ gainDb, rate });
+  bus.process(left, right, left, right);
+  const { l, r, peak, need, n, filterThrough, low, held, gain } = bus.limiter;
+  return { l, r, peak, need, n, filterThrough, low, held, gain };
+}
+
+/**
+ * A processor a clip's sound can go through: made for one clip with its step's settings, the rate and the clip's own
+ * frame it is given first (0 where the clip starts), then given the clip's sound block after block. It may be given the
+ * same arrays in and out. What comes out of it is `latency` frames late, and from a frame on is what a processor started
+ * at the clip's start gives there once it was fed the `memory` frames before it (0 for either when it does not say).
+ * @typedef {{ process(inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array): void, latency?: number, memory?: number }} Processor
+ * @typedef {Processor & { latency: number, memory: number }} ClipChain
  * @typedef {{ name: string } & Record<string, unknown>} Step one processor in a clip's chain, by name, with its settings
  */
 
 /** The processors there are, by name: one map for this realm, whichever copy of this module defines them. */
 const KEY = Symbol.for('openfilm.sound.processors');
-/** @type {Map<string, (step: Step, rate: number) => Processor>} */
-const processors = /** @type {Record<symbol, Map<string, (step: Step, rate: number) => Processor>>} */ (/** @type {unknown} */ (globalThis))[KEY] ??= new Map();
+/** @typedef {(step: Step, rate: number, at: number) => Processor} Make */
+/** @type {Map<string, Make>} */
+const processors = /** @type {Record<symbol, Map<string, Make>>} */ (/** @type {unknown} */ (globalThis))[KEY] ??= new Map();
+for (const [name, make] of Object.entries(PROCESSORS)) if (!processors.has(name)) processors.set(name, make);
 
 /**
- * Makes a processor known by `name`, for clips' chains. Internal for now, for the sound plugin: none is defined here.
- * In the preview a processor is defined in the AudioWorklet's scope (a module added to the audio context that calls
- * this), in the export in Node's; how a clip names its chain in film.html is the plugin's to decide.
- * @param {string} name @param {(step: Step, rate: number) => Processor} make
+ * Makes a processor known by `name`, for clips' chains, beside the ones there are (sound-effects.mjs). In the preview
+ * one is to be defined on the page and in the AudioWorklet's scope (a module added to the audio context that calls
+ * this), in the export in Node's. How a clip names what its sound goes through in film.html is the plugin's
+ * (plugins/film/lib/clip-audio.mjs).
+ * @param {string} name @param {Make} make
  */
 export function defineProcessor(name, make) {
   processors.set(name, make);
@@ -246,18 +267,79 @@ export function defineProcessor(name, make) {
 /**
  * A clip's chain: the processors its sound goes through, in order, after its speed and before its volume and fades
  * (its own level, like a fader after the inserts), in the preview (plugins/film/src/player/player.ts, a worklet node per
- * clip) and in the export (plugins/film/lib/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is; no clip has one
- * today. A step whose processor is not defined is an error.
- * @param {readonly Step[] | undefined} steps @param {number} [rate] @returns {Processor | null}
+ * clip) and in the export (plugins/film/lib/shared.mjs mix, in Node) alike. Null for none, the clip mixed as it is. `at`: the
+ * frame it will be given first. `film`: from which frame to which the sound it is given is in the film; what is given
+ * beside that (chainReach) is heard by the processors that go by what is around a sound, and never by those that carry
+ * a sound on. A step whose processor is not defined is an error.
+ * @param {readonly Step[] | undefined} steps @param {number} [rate] @param {number} [at] @param {readonly [number, number]} [film] @returns {ClipChain | null}
  */
-export function clipChain(steps, rate = RATE) {
+export function clipChain(steps, rate = RATE, at = 0, film) {
   if (!steps?.length) return null;
-  const stages = steps.map((step) => {
-    const make = processors.get(step.name);
-    if (!make) throw new Error(`no sound processor named "${step.name}"`);
-    return make(step, rate);
-  });
-  return {
+  /** @type {Processor[]} */
+  const stages = [];
+  const make = (/** @type {Step} */ step) => {
+    const processor = processors.get(step.name);
+    if (!processor) throw new Error(`no sound processor named "${step.name}"`);
+    /* what a processor is given comes as late as those before it are */
+    stages.push(processor(step, rate, step.name === 'only' ? at - stages.reduce((n, s) => n + (s.latency ?? 0), 0) : at));
+  };
+  let inside = !film;
+  for (const step of steps) {
+    if (film && !inside && !PASSING.includes(step.name)) { make({ name: 'only', from: film[0], to: film[1] }); inside = true; }
+    make(step);
+  }
+  return chainOf(stages);
+}
+
+/** How many frames back what a chain's processors hold matters: all of them, and those that go by what is around a sound. @type {Map<string, { memory: number, near: number, latency: number }>} */
+const reaches = new Map();
+
+/**
+ * How much of its file a clip at another speed is given beside it, before and after (s, as it plays): the same whatever
+ * it goes through, but for a clip that goes on from the one before it (as much of that, up to JOINED). A stretch depends
+ * on where it starts, so the preview's copy of a clip and an export start it at the same place, and other settings need
+ * no other copy.
+ */
+const BESIDE = [1, 0.75], JOINED = 4;
+
+/**
+ * What a clip's chain is to be given of its file beside the clip, for the clip to be heard from its frame `from` on:
+ * `before` frames ahead of that one, and `after` past its last. A noise is known by the pauses around a word, a voice's
+ * pitch goes on from the wave before it: a clip cut close, or cut in two, sounds as it does in the whole recording.
+ * `at` and `film` are clipChain's. Frames here are those of the clip's file as it plays, at the clip's speed: `place` is
+ * the clip's first one (0 for a sound that has nothing of its file beside it: one played backwards), `had` how many
+ * there are to be given before it, `length` the clip's, `joined` how many of them go on in the film right before the
+ * clip and right after it, heard the same way (a clip cut in two: a room rings on through the cut). `stretched`: the clip
+ * is at another speed, and always given from the same place (BESIDE), however late in it it is heard from.
+ * @param {readonly Step[]} steps
+ * @param {{ place: number, had?: number, from?: number, length?: number, joined?: readonly [number, number], stretched?: boolean }} clip
+ */
+export function chainReach(steps, { place, had = place, from = 0, length = Infinity, joined = [0, 0], stretched = false }) {
+  const film = /** @type {[number, number]} */ ([place - joined[0], place + length + joined[1]]);
+  if (stretched) {
+    const beside = Math.min(had, Math.max(BESIDE[0], Math.min(JOINED, joined[0] / RATE)) * RATE);
+    return { before: from + beside, after: BESIDE[1] * RATE, at: place - beside, film };
+  }
+  const key = JSON.stringify(steps);
+  let reach = reaches.get(key);
+  if (!reach) {
+    const chain = /** @type {ClipChain} */ (clipChain(steps)), carries = steps.findIndex((s) => !PASSING.includes(s.name));
+    const near = carries < 0 ? chain : clipChain(steps.slice(0, carries));
+    if (reaches.size > 500) reaches.clear();
+    reaches.set(key, reach = { memory: chain.memory, near: near?.memory ?? 0, latency: chain.latency });
+  }
+  const before = Math.min(had + from, reach.near + Math.min(reach.memory - reach.near, from + joined[0]));
+  return { before, after: reach.latency, at: place + from - before, film };
+}
+
+/** @type {WeakMap<object, Processor[]>} */
+const stagesOf = new WeakMap();
+/** Processors as one. @param {Processor[]} stages @returns {ClipChain} */
+function chainOf(stages) {
+  /** @type {ClipChain} */
+  const chain = {
+    latency: stages.reduce((n, s) => n + (s.latency ?? 0), 0),
+    memory: stages.reduce((n, s) => n + (s.memory ?? 0), 0),
     process(inL, inR, outL, outR) {
       let l = inL, r = inR;
       for (const stage of stages) {
@@ -267,4 +349,34 @@ export function clipChain(steps, rate = RATE) {
       }
     },
   };
+  stagesOf.set(chain, stages);
+  return chain;
 }
+
+/**
+ * Change just the first insert while a clip is playing. The other processors keep their history and latency.
+ * @param {ClipChain | null} chain @param {number} amount @param {number} [rate] @returns {ClipChain}
+ */
+export function rampVoiceClean(chain, amount, rate = RATE) {
+  const stages = chain && stagesOf.get(chain);
+  const first = stages?.[0];
+  const clean = first instanceof VoiceClean ? first : new VoiceClean({ amount: 0 }, rate);
+  clean.setAmount(amount, Math.max(1, Math.round(rate * 0.02)));
+  if (!stages) return chainOf([clean]);
+  if (first !== clean) stages.unshift(clean);
+  return chainOf(stages);
+}
+
+/**
+ * A chain as it stands, to go on in another realm (`unpackChain`): plain data a structured clone takes. The preview
+ * warms a clip's chain on the page, where there is time for it, and hands it to the audio thread, where there is none.
+ * Null for one with a processor that is not the engine's own.
+ * @param {ClipChain} chain
+ */
+export function packChain(chain) {
+  const stages = stagesOf.get(chain)?.map(packed);
+  return stages?.every(Boolean) ? stages : null;
+}
+
+/** The chain packChain took down. @param {NonNullable<ReturnType<typeof packChain>>} stages @returns {ClipChain} */
+export const unpackChain = (stages) => chainOf(stages.map((s) => /** @type {Processor} */ (unpacked(s))));

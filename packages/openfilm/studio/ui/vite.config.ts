@@ -15,6 +15,14 @@ export default defineConfig({
   build: {
     outDir: 'dist', emptyOutDir: true, target: 'es2022', sourcemap: false,
     /* a workbench's entry keeps what it exports (its element): it is imported by name, from outside the build */
-    rollupOptions: { preserveEntrySignatures: 'exports-only', input: { main: at('./index.html'), ...workbenchInputs() } },
+    rollupOptions: {
+      preserveEntrySignatures: 'exports-only', input: { main: at('./index.html'), ...workbenchInputs() },
+      output: {
+        // Shared icons otherwise split into many requests of a few hundred bytes each.
+        // Group only the icons in use. Keep React and the pages on their own boundaries.
+        onlyExplicitManualChunks: true,
+        manualChunks(id) { if (id.includes('/lucide-react/')) return 'icons'; },
+      },
+    },
   },
 });

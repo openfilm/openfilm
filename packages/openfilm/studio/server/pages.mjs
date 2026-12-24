@@ -19,10 +19,12 @@
  * read by the editor's origin (its sound mixer fetches the media), which frames the pages. A media file asked for with
  * `?sound` is its sound, small (derived.mjs soundOf): what the mixer plays, never the whole of a video; 204 when it
  * has none. `?sound=2` is its second sound, and so on; `=1`, its first; `&sound-copy` a copy of it whatever the file
- * is (the mixer asks for one when its browser did not decode the file). A sound file a browser does not play (AIFF,
+ * is (the mixer asks for one when its browser did not decode the file). `&sound-tempo=from,to,speed` asks for a
+ * short cut at its edited speed, ready to schedule in Web Audio, and `&sound-curve=from,to,speed;points` for the part a
+ * clip plays along its speed curve, as long as the clip. A sound file a browser does not play (AIFF,
  * CAF, Apple Lossless: derived.mjs playsAsIs) is played from a WAV of it, made once.
  */
-import { createHmac } from 'node:crypto';
+import { pagesToken } from '../../src/pages-token.mjs';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
@@ -32,11 +34,35 @@ import { readableLink } from '../../src/media-links.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { recordProblem } from '../../src/problems.mjs';
 import { onUndecoded, undecodedNow } from './proxies.mjs';
-import { MediaError, playableSound, playsAsIs, probe, soundOf } from './derived.mjs';
+import { comingAt, landed, sendComing } from './coming.mjs';
+import { MediaError, playableSound, playsAsIs, probe, soundOf, tempoSound } from './derived.mjs';
 import { FileError } from './files.mjs';
+import { curveOfText, curveProblem } from '../../src/speed-curve.mjs';
+
+/**
+ * What is tried on a project's film before it goes in (tried.mjs): kept in the project's cache, served as if it were in
+ * the project, under a folder of this name that no project has.
+ */
+export const TRIED = '__tried';
+export const triedRoot = (/** @type {string} */ root) => join(root, '.openfilm', 'cache', 'tried');
 
 /** The header a file's sound (`?sound`) tells its length in (s): the editor's mixer decodes only short ones. */
 export const SOUND_LENGTH = 'x-sound-length';
+const SOUND_TEMPO = 'x-sound-tempo';
+
+/**
+ * What `&sound-curve=` says: `from,to,speed`, `,r` when it plays backwards and `,p` when its pitch goes with its speed,
+ * then the curve's points (speed-curve.mjs); null when it says none.
+ * @param {string} text @returns {import('../../src/media-tools.mjs').CurvedPart | null}
+ */
+function curveOf(text) {
+  const [part, points = ''] = text.split(';');
+  const m = /^(\d{1,9}(?:\.\d{1,6})?),(\d{1,9}(?:\.\d{1,6})?),(\d{1,3}(?:\.\d{1,17})?)(,r)?(,p)?$/.exec(part);
+  const curve = curveOfText(points);
+  if (!m || !curve || curveProblem(curve, 0.01, 100)) return null;
+  const [from, to, speed] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return to > from && speed > 0 ? { from, to, speed, curve, ...(m[4] ? { reverse: true } : {}), ...(m[5] ? { preservesPitch: false } : {}) } : null;
+}
 
 /**
  * Whether a request was addressed to this machine at `port` by name (its Host): another site whose name is made to
@@ -127,6 +153,24 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     if (known?.root !== root || known.by !== by) byToken.set(token, { root, by, files: by?.files ? by.files(root) : folderServer(root, { headers: policy() }) });
     return byToken.get(token) ?? null;
   };
+  /** what is tried on the films, each folder's files served as the project's own are @type {Map<string, { root: string, by: PageSource | null, files: ReturnType<typeof folderServer> }>} */
+  const byTried = new Map();
+  /**
+   * The folder an address of `entry`'s is in, and the rest of the address there: the project's, or for one of a thing
+   * tried on its film (`__tried/…`, under the film's own folder) that thing's.
+   * @param {{ root: string, by: PageSource | null, files: ReturnType<typeof folderServer> }} entry @param {string} path
+   */
+  const placeOf = (entry, path) => {
+    const tried = new RegExp(`^((?:/[^/]+)*?)/${TRIED}(/.+)$`).exec(path);
+    if (!tried) return { ...entry, path };
+    let home = tried[1];
+    try { home = decodeURIComponent(home); } catch { /* refused with the rest of it */ }
+    if (!servable(entry.root, home)) return { ...entry, path };
+    const root = triedRoot(join(entry.root, home));
+    const known = byTried.get(root);
+    if (!known || known.by !== entry.by) byTried.set(root, { root, by: entry.by, files: entry.by?.files ? entry.by.files(root) : folderServer(root, { headers: policy() }) });
+    return { .../** @type {NonNullable<typeof known>} */ (byTried.get(root)), path: tried[2] };
+  };
 
   const server = createServer(async (req, res) => {
     const headers = policy();
@@ -134,19 +178,45 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     const url = new URL(req.url ?? '/', 'http://pages');
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, headers).end(); return; }
     const match = /^\/p\/([\w-]+)(\/.*)?$/.exec(url.pathname);
-    const entry = match && await entryOf(match[1]);
-    if (!match || !entry) { res.writeHead(404, headers).end('not found'); return; }
-    const path = match[2] ?? '/';
+    const project = match && await entryOf(match[1]);
+    if (!match || !project) { res.writeHead(404, headers).end('not found'); return; }
+    const { path, ...entry } = placeOf(project, match[2] ?? '/');
     /* what the address names once decoded (an escaped dot or `\` is the same name): never a hidden file or folder, a
        Windows stream, or a file out of the folder */
     let plain = path;
     try { plain = decodeURIComponent(path); } catch { /* the folder's server refuses it */ }
     if (!servable(entry.root, plain)) { res.writeHead(404, headers).end('not found'); return; }
+    /* a song of the cloud library tried on the film before all of it is here: sent as it comes; what is made of a sound
+       (at another speed, played backwards) is made once it is */
+    if (entry.root !== project.root) {
+      const at = join(entry.root, plain), coming = comingAt(at);
+      if (coming) {
+        /** @type {Record<string, string>} */
+        const length = coming.seconds ? { [SOUND_LENGTH]: String(coming.seconds), 'access-control-expose-headers': SOUND_LENGTH } : {};
+        if (!['sound-tempo', 'sound-reverse', 'sound-copy'].some((key) => url.searchParams.has(key)) && await sendComing(req, res, at, coming, { ...headers, ...length })) return;
+        await landed(at, () => res.destroyed);
+      }
+    }
+    // Film's native index and packet requests carry the camera's full URL
+    // pathname. Strip exactly this request's project prefix just as for path,
+    // preserving escaping for the folder server's single decode.
+    if (plain.endsWith('/__film/hevc-index') || plain.endsWith('/__film/hevc-packets')) {
+      const of = url.searchParams.get('of') ?? '';
+      const base = `/p/${match[1]}`;
+      const media = of.slice(base.length);
+      let allowed = false;
+      try { allowed = of.startsWith(base + '/') && servable(entry.root, decodeURIComponent(media)); } catch { /* invalid path */ }
+      if (!allowed) { res.writeHead(404, headers).end('not found'); return; }
+      url.searchParams.set('of', media);
+    }
     if (url.searchParams.has('sound')) {
       /* waited for while it is made (a few seconds for a long recording): the mixer plays the film without it meanwhile */
       const source = plain.replace(/^\/+/, '');
-      const stream = Number(url.searchParams.get('sound'));
+      const requested = Number(url.searchParams.get('sound'));
+      const stream = Number.isInteger(requested) && requested > 1 ? requested : 1;
       const bounds = url.searchParams.get('sound-reverse');
+      const tempo = url.searchParams.get('sound-tempo');
+      const pitch = url.searchParams.get('sound-pitch');
       /** @type {[number, number] | undefined} */
       let reverse;
       if (bounds !== null) {
@@ -158,10 +228,31 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
         }
         reverse = [from, to];
       }
+      const bend = url.searchParams.get('sound-curve');
+      const curve = bend === null ? undefined : curveOf(bend);
+      if (curve === null || (curve && (reverse || tempo !== null))) { res.writeHead(400, headers).end('invalid speed curve'); return; }
       let file;
       try {
-        file = await soundOf(entry.root, source, Number.isInteger(stream) && stream > 1 ? stream : 1, reverse, { copy: url.searchParams.has('sound-copy') });
+        if (tempo !== null) {
+          const parts = tempo.split(',');
+          if (reverse || parts.length !== 3 || ![...parts, ...(pitch === null ? [] : [pitch])].every((v) => /^\d{1,9}(?:\.\d{1,6})?$/.test(v))) {
+            throw new MediaError('invalid sound tempo interval', 400);
+          }
+          const [from, to, speed] = parts.map(Number);
+          if (res.destroyed) return;
+          const controller = new AbortController();
+          res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+          const wav = await tempoSound(entry.root, source, stream, from, to, speed, controller.signal, pitch === null ? 1 : Number(pitch));
+          if (res.destroyed) return;
+          if (!wav) { res.writeHead(204, headers).end(); return; }
+          res.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'no-store',
+            [SOUND_LENGTH]: String(Number(((to - from) / speed).toFixed(9))), [SOUND_TEMPO]: '1',
+            'access-control-expose-headers': `${SOUND_LENGTH}, ${SOUND_TEMPO}` }).end(req.method === 'HEAD' ? undefined : wav);
+          return;
+        }
+        file = await soundOf(entry.root, source, stream, reverse, { copy: url.searchParams.has('sound-copy'), curve });
       } catch (e) {
+        if (res.destroyed) return;
         const status = e instanceof MediaError || e instanceof FileError ? e.status : 500;
         if (status >= 422) {
           recordProblem({ area: 'studio', step: 'preview sound', project: entry.root,
@@ -172,7 +263,7 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
       }
       if (!file) { res.writeHead(204, headers).end(); return; }
       /* its length (s), known from the file's probe: a long one is played as it streams, never decoded whole */
-      const length = reverse ? reverse[1] - reverse[0] : (await probe(entry.root, source).catch(() => null))?.duration;
+      const length = reverse ? reverse[1] - reverse[0] : curve ? (curve.to - curve.from) / curve.speed : (await probe(entry.root, source).catch(() => null))?.duration;
       /** @type {Record<string, string>} */
       const told = Number.isFinite(length) ? { [SOUND_LENGTH]: String(length), 'access-control-expose-headers': SOUND_LENGTH } : {};
       if (!folderServer(dirname(file), { headers: { ...policy(), ...told } })(req, res, `/${basename(file)}`, url.searchParams)) res.writeHead(403, headers).end();
@@ -190,6 +281,7 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     }
     if (!entry.files(req, res, path, url.searchParams)) res.writeHead(403, headers).end();
   });
+  server.on('forget', (token) => byToken.delete(token));
   return server;
 }
 
@@ -210,7 +302,7 @@ const START_MS = 20_000;
 export async function startPages({ port, editorOrigin, secret, projects, sources = async () => [] }) {
   /** each token's folder, as given out @type {Map<string, string>} */
   const byToken = new Map();
-  const tokenOf = (/** @type {string} */ id) => createHmac('sha256', secret).update(`pages origin\0${id}`).digest().subarray(0, 18).toString('base64url');
+  const tokenOf = (/** @type {string} */ id) => pagesToken(secret, id);
   /** @type {Worker | null} */
   let worker = null;
   let closing = false;
@@ -282,6 +374,15 @@ export async function startPages({ port, editorOrigin, secret, projects, sources
     origin,
     /** The address of a project's folder on the projects' origin; a renamed folder keeps it (pass the project as it is now). */
     folderUrl: (/** @type {{ id: string, path: string }} */ project) => `${origin}/p/${serve(project)}/${within(project.path)}`,
+    /** Serve a temporary download on its own, without registering a project.
+     * @param {string} root @param {(url: string) => Promise<void>} check */
+    async preview(root, check) {
+      const token = tokenOf(root);
+      byToken.set(token, root);
+      worker?.postMessage({ token, root });
+      try { await check(`${origin}/p/${token}/`); }
+      finally { byToken.delete(token); worker?.postMessage({ forget: token }); }
+    },
     /** Repoint only previews already issued, including those for parts of a renamed project. */
     moved: (/** @type {{ id: string, path: string }} */ project) => {
       if (byToken.has(tokenOf(project.id))) serve(project);

@@ -19,7 +19,7 @@ export function readingMinutes(text: string): number {
 export interface Heading { id: string; text: string; level: 2 | 3 }
 type Block = { t: 'h'; level: number; text: string; id: string; tokens: Token[] } | { t: 'markdown'; token: Token };
 const markdown = new Marked({ gfm: true });
-/* a comment's Markdown: each line ends where it was typed, as GitHub's and Reddit's comments keep them */
+/* a comment's Markdown: each line ends where it was typed */
 const typedLines = new Marked({ gfm: true, breaks: true });
 
 function plainInline(tokens: Token[]): string {

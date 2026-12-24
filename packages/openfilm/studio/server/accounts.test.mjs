@@ -10,6 +10,7 @@ import { join } from 'node:path';
    models. Set before the providers load: OpenFilm's sign-in addresses are read as it loads. */
 const revoked = [];
 let minted = 0;
+let onRevoke;
 const PEOPLE = { river: { email: 'river@example.com', name: 'River' }, openfilm: { email: 'community@openfilm.dev', name: 'OpenFilm' } };
 const owner = new Map();
 const site = createServer(async (req, res) => {
@@ -25,7 +26,11 @@ const site = createServer(async (req, res) => {
     owner.set(token, who);
     return res.end(JSON.stringify({ token, email: who.email }));
   }
-  if (req.url === '/api/connect/revoke') { revoked.push(key); return res.end('{}'); }
+  if (req.url === '/api/connect/revoke') {
+    revoked.push(key);
+    if (onRevoke) return onRevoke(res);
+    return res.end('{"ok":true}');
+  }
   if (req.url === '/api/desktop/profile') return res.end(JSON.stringify({ user: { name: owner.get(key)?.name ?? null } }));
   if (req.url === '/v1/media/models') return res.end(JSON.stringify({ models: {} }));
   if (req.url === '/v1/agent/models') return res.end(JSON.stringify({ default: 'm', data: [{ id: 'm', name: 'M' }] }));
@@ -39,7 +44,7 @@ process.env.OPENFILM_HOME = join(scratch, 'home');
 process.env.OPENFILM_LIBRARY = join(scratch, 'library');
 delete process.env.OPENFILM_API_KEY;
 
-const { changeSettings, providersFile, readSettings, sealKeysWith, vaultSealer } = await import('./keys.mjs');
+const { changeSettings, keepAccountView, openAccountView, onDesktopAccountChanged, providersFile, readSettings, sealKeysWith, vaultSealer } = await import('./keys.mjs');
 const { accountId, forgetAccount, signedIn, signedInAccounts, useAccount } = await import('./accounts.mjs');
 const { desktopAccount } = await import('./account.mjs');
 const { startStudio } = await import('./server.mjs');
@@ -154,8 +159,8 @@ test('the other accounts are kept in providers.json: plain for `npx openfilm`, s
   }
 });
 
-const api = (path, { method = 'GET', body } = {}) => fetch(`${studio.origin}/api/providers${path}`, {
-  method, headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
+const api = (path, { method = 'GET', body, localFirst = false } = {}) => fetch(`${studio.origin}/api/providers${path}`, {
+  method, headers: { 'x-studio-key': studio.key, ...(localFirst ? { 'x-openfilm-sign-out': 'local-first' } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
 });
 const openfilm = (state) => state.providers.find((p) => p.id === 'openfilm');
 
@@ -231,4 +236,110 @@ test('the providers API: accounts added, listed, switched and signed out of one 
   assert.deepEqual([openfilm(state).account, openfilm(state).others], ['community@openfilm.dev', undefined]);
   await api('/openfilm/key', { method: 'DELETE' });
   assert.equal(revoked.at(-1), replacing);
+});
+
+const disconnect = key => api(`/openfilm/accounts/${accountId(key)}`, { method: 'DELETE', localFirst: true });
+
+test('local-first sign-out removes both credentials before replying, even while the cloud is blocked', async () => {
+  sealKeysWith(vaultSealer(randomBytes(32)));
+  const key = await signInAs('river');
+  const token = 'ofview_' + randomBytes(32).toString('base64url');
+  await changeSettings(s => keepAccountView(s, token));
+  assert.equal(openAccountView(await readSettings()), token);
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let resets = 0;
+  const stop = onDesktopAccountChanged(() => { resets++; });
+  onRevoke = async res => {
+    started.resolve();
+    await gate.promise;
+    res.end('{"ok":true}');
+  };
+  try {
+    const pending = disconnect(key);
+    await started.promise;
+    const response = await pending;
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-openfilm-sign-out'), 'local');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(resets, 1);
+    assert.equal((await readSettings()).keys.openfilm, undefined);
+    assert.equal(JSON.parse(readFileSync(providersFile(), 'utf8')).sealed.accountViews, undefined);
+    assert.equal((await (await api('/openfilm/account')).json()).account.source, null);
+    const next = await signInAs('openfilm');
+    gate.resolve();
+    assert.deepEqual(await response.json(), { revoked: true });
+    assert.equal(revoked.at(-1), key);
+    assert.equal((await readSettings()).keys.openfilm, next);
+    const stale = await disconnect(key);
+    assert.equal(stale.status, 404);
+    assert.equal(stale.headers.get('x-openfilm-sign-out'), null);
+    assert.equal((await readSettings()).keys.openfilm, next);
+    await (await disconnect(next)).json();
+  } finally {
+    stop();
+    gate.resolve();
+    onRevoke = undefined;
+    sealKeysWith(null);
+  }
+});
+
+test('a temporary failure retries only the removed credential, permanent failure is explicit', async () => {
+  const first = await signInAs('river');
+  const second = await signInAs('openfilm', true);
+  let attempts = 0;
+  try {
+    onRevoke = res => ++attempts === 1 ? res.writeHead(503).end() : res.end('{"ok":true}');
+    const removal = await disconnect(second);
+    assert.equal((await readSettings()).keys.openfilm, first);
+    assert.deepEqual(await removal.json(), { revoked: true });
+    assert.equal(attempts, 2);
+    assert.deepEqual(revoked.slice(-2), [second, second]);
+    onRevoke = res => res.writeHead(403).end('private error');
+    assert.deepEqual(await (await disconnect(first)).json(), { revoked: false });
+    assert.equal((await readSettings()).keys.openfilm, undefined);
+  } finally { onRevoke = undefined; }
+});
+
+test('a failed local write never acknowledges sign-out or starts a revocation', async () => {
+  const sealer = vaultSealer(randomBytes(32));
+  sealKeysWith(sealer);
+  const other = await signInAs('river');
+  const current = await signInAs('openfilm', true);
+  const count = revoked.length;
+  const before = readFileSync(providersFile(), 'utf8');
+  try {
+    sealKeysWith({ ...sealer, seal() { throw new Error('Test storage failure'); } });
+    const response = await disconnect(current);
+    assert.equal(response.ok, false);
+    assert.equal(response.headers.get('x-openfilm-sign-out'), null);
+    assert.equal(revoked.length, count);
+    assert.equal(readFileSync(providersFile(), 'utf8'), before);
+  } finally {
+    sealKeysWith(sealer);
+    await (await disconnect(current)).json();
+    await (await disconnect(other)).json();
+    sealKeysWith(null);
+  }
+});
+
+test('profile and service checks finishing after sign-out do not refill the caches', async () => {
+  const { accountProfile, lastAccountProfile } = await import('./account-profile.mjs');
+  const { lastAccountConnection } = await import('./account.mjs');
+  const key = await signInAs('river');
+  const gate = Promise.withResolvers();
+  const fetch = async () => {
+    await gate.promise;
+    return Response.json({ user: { name: 'Former account' } });
+  };
+  const settings = await readSettings();
+  const profile = accountProfile(key, { fetch });
+  const connection = desktopAccount({ settings, fresh: true, fetch });
+  try {
+    const response = await disconnect(key);
+    assert.deepEqual(await response.json(), { revoked: true });
+  } finally { gate.resolve(); }
+  await Promise.all([profile, connection]);
+  assert.equal(lastAccountProfile(key), null);
+  assert.equal(lastAccountConnection(key), null);
 });

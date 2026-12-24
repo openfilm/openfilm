@@ -10,10 +10,11 @@ import { macHeic } from '../../../../src/media-kind.mjs';
 import { studioHost } from './host';
 import { mediaFetch } from './media-queue';
 import {
-  factsOfProbe, mediaListingOf, usesStudioPoster, type FilesListing, type MediaFacts, type MediaListing, type MediaResult, type MediaSources,
+  factsOfProbe, mediaListingOf, usesStudioPoster, type FilesListing, type MediaFacts, type MediaListing, type MediaResult, type MediaSources, type WorkspaceResource,
 } from './workspace-resources';
+import { keptList } from './kept-list.ts';
 import { recycleRefusalOf } from './recycle.ts';
-import { takeFavorites } from './library';
+import type { Thrown } from './library-bin';
 
 /** The library's top folder as its paths name it. */
 export const SAVED = 'saved';
@@ -22,6 +23,9 @@ let version = 0;
 const listeners = new Set<() => void>();
 /** The library as the film's origin serves it (its listing says), where a saved page plays: '' until it is read. */
 let folder = '';
+
+/** A listing read elsewhere (lib/library-wall) says where the film's origin serves the library, as those read here do. */
+export function knowSavedFolder(next: unknown): void { if (typeof next === 'string') folder = next; }
 
 /** Read the library again (something was put in it, or may have been). */
 export function refreshSaved(): void {
@@ -56,13 +60,24 @@ export const savedSources: MediaSources = {
   videoCopy: (f) => `/api/saved/playback?path=${enc(own(f))}&v=${Math.round(f.mtimeMs)}${fragmentOf(f)}`,
   poster: (f) => (f.bundle && (!f.bundle.file || f.kind !== 'video') ? `/api/saved/poster?path=${enc(f.path)}&v=${Math.round(f.mtimeMs)}` : usesStudioPoster(f) ? media('poster', own(f), Math.round(f.mtimeMs)) : undefined),
   still: (f) => (folder && macHeic(own(f)) ? `${pageAt(own(f).slice(SAVED.length + 1))}?v=${Math.round(f.mtimeMs)}` : undefined),
+  frame: (f, ms, width) => (f.bundle ? undefined : `${media('frame', own(f), Math.round(f.mtimeMs))}&ms=${Math.round(ms)}&w=${width}`),
+  probe: (f) => (f.bundle ? undefined : media('probe', own(f), Math.round(f.mtimeMs))),
   wave: (f) => media('wave', own(f), Math.round(f.mtimeMs)),
   pagePoster: (f) => (f.bundle ? `/api/saved/poster?path=${enc(f.path)}&v=${Math.round(f.mtimeMs)}` : undefined),
   /* a page saved, or a page clip: its page, played as a project's is; a page put in the library as a file: itself */
   pageSurface: (f) => (f.bundle ? (f.bundle.page ? pageAt(f.bundle.page) : undefined) : pageAt(f.path.slice(SAVED.length + 1))),
 };
 
+export interface FileNavStats {
+  total: number;
+  unfiled: number;
+  untagged: number;
+  /** By path relative to the library root, including indexed files in subfolders. */
+  folders: Readonly<Record<string, { count: number; hasChildren: boolean }>>;
+}
+
 export interface SavedMediaListing extends MediaListing {
+  navStats?: FileNavStats;
   /** what the person said of each file listed (its identity, tags, stars, a note: lib/library-meta), by its path */
   meta: Readonly<Record<string, { id: string; tags?: string[]; rating?: number; note?: string }>>;
   /** listed as duplicates: each file's group (the same bytes) */
@@ -75,14 +90,14 @@ export interface SavedMediaListing extends MediaListing {
  * Only the current directory is read; the recent view uses the already visited index. `base`: a folder of the library
  * (relative to its top) shown as the top, as the media drawer shows a place of the shelf; `at` is then within it.
  */
-export function useSavedListing(on: boolean, probe = true, options: { at?: string; view?: string; query?: string; base?: string } = {}): SavedMediaListing {
+export function useSavedListing(on: boolean, probe = true, options: { at?: string; view?: string; query?: string; base?: string; probeAll?: boolean } = {}): SavedMediaListing {
   const seen = useSavedRevision();
   const base = options.base ?? '';
   const at = base ? (options.at ? `${base}/${options.at}` : base) : options.at ?? '';
   const view = options.view ?? '';
   const query = options.query ?? '';
   const key = JSON.stringify([at, view, query]);
-  type ScopedFiles = FilesListing & { made?: string[]; scanned?: string[]; at?: string; missing?: boolean; catalog?: { items?: Record<string, { id: string; tags?: string[]; rating?: number; note?: string }> }; dupes?: Record<string, string> };
+  type ScopedFiles = FilesListing & { navStats?: FileNavStats; made?: string[]; scanned?: string[]; at?: string; missing?: boolean; catalog?: { items?: Record<string, { id: string; tags?: string[]; rating?: number; note?: string }> }; dupes?: Record<string, string> };
   const [loaded, setLoaded] = React.useState<{ key: string; revision: number; body: ScopedFiles } | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [facts, setFacts] = React.useState<ReadonlyMap<string, MediaFacts>>(new Map());
@@ -121,7 +136,8 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     return () => window.removeEventListener('focus', back);
   }, [on]);
   const raw = loaded?.body;
-  /* Only the first rendered batch can request background facts. Unopened folders have no candidates at all. */
+  // Browsing probes one batch. An explicit filter or sort on dimensions or duration
+  // needs the facts for all matching files, even those beyond the first page.
   React.useEffect(() => {
     if (!on || !probe || !raw || loaded?.key !== key) return;
     let live = true;
@@ -129,7 +145,7 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     let timer: ReturnType<typeof setTimeout> | undefined;
     const abort = new AbortController();
     const pending = new Map<string, MediaFacts>();
-    const candidates = raw.files.slice(0, 160);
+    const candidates = options.probeAll ? raw.files : raw.files.slice(0, 160);
     const offline = Object.entries(raw.links ?? {}).filter(([, link]) => link.missing).map(([path]) => path);
     const flush = () => { clearTimeout(timer); timer = undefined; if (!live || !pending.size) return; const batch = new Map(pending); pending.clear(); setFacts(previous => new Map([...previous, ...batch])); };
     const work = async () => {
@@ -147,7 +163,7 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     };
     void Promise.all([work(), work()]);
     return () => { live = false; abort.abort(); clearTimeout(timer); };
-  }, [raw, key, on, probe]);
+  }, [raw, key, on, probe, options.probeAll]);
   return React.useMemo(() => {
     const same = loaded?.key === key;
     const sameDirectory = loaded && JSON.parse(loaded.key)[0] === at && JSON.parse(loaded.key)[1] === view;
@@ -161,27 +177,90 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     return { ...listing, meta: body.catalog?.items ?? {}, dupes: body.dupes ?? {}, dirs: within(dirs), made: within(dirs), scannedDirs: [...within(scanned.current), ...(base && scanned.current.has(base) ? [''] : [])], loading: !same || loaded?.revision !== seen,
       /* read again (the window focused, a file changed): what it had stays shown until the new reading is in, so the
          files never blink out and back */
-      ready: Boolean(same && !failed), error: failed };
+      // These counts are library-wide and can stay visible while the next directory loads.
+      navStats: raw?.navStats, ready: Boolean(same && !failed), error: failed };
   }, [raw, loaded, key, facts, failed, seen, at, base]);
 }
 
 const result = async (res: Response): Promise<MediaResult> => (res.ok ? 'ok' : res.status === 409 ? recycleRefusalOf(await res.json().catch(() => null)) ?? 'taken' : 'failed');
 const send = (method: string, url: string, body: unknown) => fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+/** Of many moved at once those that went, with where they are (`copied`: to another disk, and the original stays), and those that did not (`taken`: something is there already). */
+export interface MovedMany { moved: { from: string; path: string; copied?: true }[]; failed: { from: string; taken: boolean }[] }
+/** What could not come in, by its name, and the server's word for why. */
+export interface NotIn { name: string; error: string }
+
 /** The media pane's changes, made in the library; each reads it again. */
 export const savedActions = {
-  move: async (from: string, to: string) => { const r = await result(await send('PATCH', '/api/saved/files', { from, to })); refreshSaved(); return r; },
-  remove: async (path: string) => { const r = await result(await fetch(`/api/saved/files?path=${enc(path)}`, { method: 'DELETE' })); refreshSaved(); return r; },
+  move: async (from: string, to: string) => (await savedActions.moveTo(from, to)).answer,
+  /** The same, with where it is now; `copied`: to another disk, and the original stays where it is. */
+  moveTo: async (from: string, to: string): Promise<{ answer: MediaResult; path: string; copied: boolean }> => {
+    const response = await send('PATCH', '/api/saved/files', { from, to });
+    const done = response.ok ? await response.json() as { path: string; copied?: true } : null;
+    const answer = await result(response);
+    refreshSaved();
+    return { answer, path: done?.path ?? to, copied: Boolean(done?.copied) };
+  },
+  /** Many at once, each for itself; the folders they go to are made. `empties`: folders taken away after that, if nothing is in them. */
+  moveMany: async (moves: readonly (readonly [from: string, to: string])[], empties: readonly string[] = []): Promise<MovedMany> => {
+    const response = await send('PATCH', '/api/saved/files', { moves, ...(empties.length ? { empties } : {}) });
+    const answer = await response.json().catch(() => null) as MovedMany | null;
+    refreshSaved();
+    if (!response.ok || !answer) throw new Error('move');
+    return answer;
+  },
+  /**
+   * Into the Library's bin (studio/server library-bin.mjs), a folder with all that is in it, a recording with what is
+   * said in it; a folder that is only pointed at is let go of. What can not go does not keep the rest.
+   */
+  throwAway: async (paths: readonly string[]): Promise<Thrown> => {
+    const response = await send('POST', '/api/saved/bin', { paths });
+    const answer = await response.json().catch(() => null) as Omit<Thrown, 'at'> | null;
+    const at = performance.now();
+    refreshSaved();
+    if (!response.ok || !answer) throw new Error('bin');
+    return { ...answer, at };
+  },
+  remove: async (path: string): Promise<MediaResult> => savedActions.throwAway([path]).then(({ thrown }) => (thrown.length ? 'ok' : 'failed'), () => 'failed'),
+  /** Out of the bin again, by the ids they have there: where they were, or into another folder. Answers where each is. */
+  putBack: async (ids: readonly string[], into?: string): Promise<{ back: { id: string; path: string }[]; failed: { id: string }[] }> => {
+    const response = await send('POST', '/api/saved/bin/restore', { ids, ...(into ? { into } : {}) });
+    const answer = await response.json().catch(() => null) as { back: { id: string; path: string }[]; failed: { id: string }[] } | null;
+    refreshSaved();
+    if (!response.ok || !answer) throw new Error('bin');
+    return answer;
+  },
+  /** These of what is in the bin deleted, with no way back. */
+  deleteForGood: async (ids: readonly string[]): Promise<{ gone: number; failed: { id: string }[] }> => {
+    const response = await send('POST', '/api/saved/bin/delete', { ids });
+    const answer = await response.json().catch(() => null) as { gone: number; failed: { id: string }[] } | null;
+    refreshSaved();
+    if (!response.ok || !answer) throw new Error('bin');
+    return answer;
+  },
+  /** What was brought in or made a moment ago is no more (Undo): into the system's trash, one only pointed at let go of. */
+  unmake: async (path: string) => { const r = await result(await fetch(`/api/saved/files?path=${enc(path)}`, { method: 'DELETE' })); refreshSaved(); return r; },
   newFolder: async (path: string) => { const r = await result(await send('POST', '/api/saved/folders', { path })); refreshSaved(); return r; },
+  /** A clip's frame at `ms` as a picture of its own beside it, dated as its moment was; `into`: the folder for it where
+   nothing can be written there. Resolves with where it is. */
+  keepFrame: async (file: WorkspaceResource & { takenMs?: number }, ms: number, into: string): Promise<string> => {
+    const response = await send('POST', '/api/saved/still', { path: file.path, ms: Math.round(ms), into, ...(file.takenMs ? { taken: file.takenMs } : {}) });
+    if (!response.ok) throw new Error('frame');
+    const { path } = await response.json() as { path: string };
+    refreshSaved();
+    return path;
+  },
   reveal: (path: string, original = false) => { void send('POST', '/api/saved/reveal', { path, original }); },
   relink: async (path: string, to: string) => { const res = await send('POST', '/api/saved/relink', { path, to }); if (!res.ok) throw new Error(String((await res.json()).error)); refreshSaved(); },
   /** Files or folders of this computer (their paths) brought in, taking no room where the disk allows (`auto`), or
-   linked where they are kept (`link`). Resolves with where each landed. */
-  bring: async (paths: string[], into: string, mode: 'auto' | 'link' | 'copy' = 'auto'): Promise<string[]> => {
-    const r = await send('POST', '/api/saved/files/bring', { paths, into, mode });
-    const body = await r.json().catch(() => ({})) as { landed?: string[]; error?: string };
+   linked where they are kept (`link`). Resolves with where each landed. `onFailed`: told of each that can not come,
+   which then does not keep the rest out. */
+  bring: async (paths: string[], into: string, mode: 'auto' | 'link' | 'copy' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> => {
+    const r = await send('POST', '/api/saved/files/bring', { paths, into, mode, ...(onFailed ? { each: true } : {}) });
+    const body = await r.json().catch(() => ({})) as { landed?: string[]; failed?: NotIn[]; error?: string };
     refreshSaved();
     if (!r.ok) throw new Error(body.error ?? 'failed');
+    if (onFailed) body.failed?.forEach(onFailed);
     return body.landed ?? [];
   },
   folders: async (at: string): Promise<string[]> => { const response = await fetch(`/api/saved/files?at=${enc(at ? `${SAVED}/${at}` : SAVED)}`); if (!response.ok) throw new Error('Could not read this folder.'); const body = await response.json() as FilesListing; return body.folders.map(path => path.slice(SAVED.length + 1)); },
@@ -192,8 +271,8 @@ export const savedActions = {
     if (!r.ok) throw new Error(body.error ?? 'failed');
     return body.landed ?? [];
   },
-  /** Files sent from the page, one at a time, each one's bytes sent reported as it goes. */
-  upload: async (files: File[], into: string, onProgress: ImportProgress, failed: string): Promise<string[]> => {
+  /** Files sent from the page, one at a time, each one's bytes sent reported as it goes. `onFailed`: as in bring. */
+  upload: async (files: File[], into: string, onProgress: ImportProgress, failed: string, onFailed?: (one: NotIn) => void): Promise<string[]> => {
     const landed: string[] = [];
     for (const [i, file] of files.entries()) {
       // eslint-disable-next-line no-await-in-loop
@@ -205,6 +284,7 @@ export const savedActions = {
         xhr.onerror = () => done({ ok: false, body: {} });
         xhr.send(file);
       });
+      if (!ok && onFailed) { onFailed({ name: file.name, error: String(body.error ?? failed) }); continue; }
       if (!ok) { refreshSaved(); throw new Error(String(body.error ?? failed)); }
       if (body.path) landed.push(body.path);
       onProgress(i, 1, body.path);
@@ -216,12 +296,15 @@ export const savedActions = {
 
 /**
  * Files dropped or picked into Mine, into `into`: in the app a dropped file's path is known, so it is brought in on
- * this computer (each card giving way to it as it lands); in a browser it is sent through the page.
+ * this computer (each card giving way to it as it lands); in a browser it is sent through the page. `onFailed`: as in
+ * savedActions.bring.
  */
-export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string): Promise<string[]> {
+export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: 'auto' | 'copy' | 'link' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> {
   const paths = files.map((file) => studioHost?.folders?.pathOf(file) ?? '');
-  if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
-  return savedActions.upload(files, into, onProgress, failed);
+  if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into, mode, onFailed).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
+  // Browser drops without absolute paths cannot be linked. Never silently copy instead.
+  if (mode === 'link') return Promise.reject(new Error(failed));
+  return savedActions.upload(files, into, onProgress, failed, onFailed);
 }
 
 /** Media of this computer picked in the system's dialog (a folder by the app's own, where there is one): its paths. */
@@ -237,37 +320,29 @@ export async function pickFromComputer(title: string, folder: boolean): Promise<
 
 /* ── the person's own files starred: among the favorites by their identity, shown under 收藏 wherever they are ── */
 
-let starredPaths: ReadonlySet<string> | null = null;
-let readingStars = false;
-const starListeners = new Set<() => void>();
-const tellStars = () => { for (const fn of starListeners) fn(); };
+const starredOf = async (response: Response): Promise<readonly string[] | null> => {
+  const body = await response.json().catch(() => null) as { paths?: string[] } | null;
+  return response.ok && Array.isArray(body?.paths) ? body.paths : null;
+};
+const stars = keptList({
+  read: async () => starredOf(await fetch('/api/saved/star', { cache: 'no-store' })),
+  tell: async ([path], on) => starredOf(await send('PUT', '/api/saved/star', { path, on })),
+});
+/* for as many tiles as there are, one set of them, and one reading each time the library changed */
+let shown: { of: readonly string[] | null; paths: ReadonlySet<string> } = { of: null, paths: new Set() };
+const starredNow = () => { const of = stars.now(); if (shown.of !== of) shown = { of, paths: new Set(of) }; return shown.paths; };
+let starsReadFor = -1;
 
-/** The places of the person's own files starred (read once, then kept as stars change). */
+/** The places of the person's own files starred, the last starred last. */
 export function useStarredSaved(): ReadonlySet<string> {
-  const seen = React.useSyncExternalStore(
-    fn => { starListeners.add(fn); return () => { starListeners.delete(fn); }; },
-    () => starredPaths,
-    () => starredPaths,
-  );
+  const seen = React.useSyncExternalStore(stars.subscribe, starredNow, starredNow);
   const revision = useSavedRevision();
-  React.useEffect(() => {
-    if (readingStars) return;
-    readingStars = true;
-    void fetch('/api/saved/star', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null), () => null)
-      .then((body: { paths?: string[] } | null) => { if (body && Array.isArray(body.paths)) { starredPaths = new Set(body.paths); tellStars(); } })
-      .finally(() => { readingStars = false; });
-  }, [revision]);
-  return seen ?? EMPTY_STARS;
+  React.useEffect(() => { if (starsReadFor !== revision) { starsReadFor = revision; void stars.read(); } }, [revision]);
+  return seen;
 }
-const EMPTY_STARS: ReadonlySet<string> = new Set();
 
 /** One of the person's own files starred, or no longer (`on`). */
 export async function starSaved(path: string, on: boolean): Promise<void> {
-  starredPaths = new Set([...(starredPaths ?? [])].filter(p => p !== path).concat(on ? [path] : []));
-  tellStars();
-  const response = await send('PUT', '/api/saved/star', { path, on });
-  const body = await response.json().catch(() => null) as { ids?: string[]; paths?: string[] } | null;
-  if (body?.paths) { starredPaths = new Set(body.paths); tellStars(); }
-  if (body?.ids) takeFavorites(body.ids);
+  await stars.change([path], on);
   refreshSaved();
 }

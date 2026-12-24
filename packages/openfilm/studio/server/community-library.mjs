@@ -33,10 +33,14 @@ const MAX_FILE = 8 * 1024 * 1024;
 const MAX_MEDIA = 50 * 1024 * 1024;
 const MEDIA_EXT = { video: ['mp4', 'mov', 'webm'], image: ['jpg', 'jpeg', 'png', 'webp'], audio: ['m4a', 'mp3', 'wav'] };
 const REFRESH = 60_000;
+/* nothing has ever come to this computer (a first start on a network that does not answer): asked for again sooner */
+const REFRESH_NONE = 5000;
 /** A catalog with nothing of it come for this long: given up on (what was read before stays). */
 const TIMEOUT = 8000;
 /** A file or a shard with nothing of it come for this long: given up on. */
 const STALL_MS = 20_000;
+/** The catalog's parts read at a time (they come over one HTTP/2 connection: service-fetch.mjs). */
+const SHARDS_AT_ONCE = 24;
 /** How long where the library's host sent a file on to is asked directly (its redirect's own max-age). */
 const MOVED_MS = 60 * 60_000;
 const HEX = /^[a-f0-9]{64}$/;
@@ -146,7 +150,7 @@ async function libraryFetch(url, init = {}) {
   return serviceFetch(next.href, init);
 }
 
-/** @param {Response} res @param {number} limit @param {() => void} [poke] told as each part comes */
+/** @param {Response} res @param {number} limit @param {(part: Uint8Array) => void} [poke] told as each part comes */
 async function bounded(res, limit, poke) {
   if (!res.ok || !res.body || Number(res.headers.get('content-length')) > limit) throw new Error('Community library response unavailable');
   const chunks = [];
@@ -156,9 +160,9 @@ async function bounded(res, limit, poke) {
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
-      poke?.();
       total += part.value.byteLength;
       if (total > limit) throw new Error('Community library response exceeds its size limit');
+      poke?.(part.value);
       chunks.push(part.value);
     }
   } finally {
@@ -454,6 +458,8 @@ function decodePack(entry, shardOf, result, seen, ids) {
 }
 
 export const communityCatalog = () => catalog;
+/** Whether a catalog has come to this computer, now or before. */
+export const communityHere = () => catalog.files.size > 0;
 /** The catalog as read from its JSON (for the tests). */
 export const decodeForTest = decode;
 export const decodeV2ForTest = decodeV2;
@@ -522,23 +528,30 @@ async function readV2Live() {
   const json = JSON.parse(bytes.toString('utf8'));
   /** @type {Map<string, any>} */
   const shards = new Map();
+  /** @type {{ sha256: string, bytes: number }[]} */
   const wanted = (Array.isArray(json?.packs) ? json.packs : []).map((/** @type {any} */ p) => p?.shard).filter((/** @type {any} */ s) => isObject(s) && HEX.test(s.sha256));
-  for (let i = 0; i < wanted.length; i += 8) {
-    // eslint-disable-next-line no-await-in-loop
-    await Promise.all(wanted.slice(i, i + 8).map(async (/** @type {{ sha256: string, bytes: number }} */ s) => {
+  /* side by side on the one connection, not in waves that each wait for their slowest: a new computer reads them all
+     before it can show anything of the library (35 of them, 10 MB: 6 to 10 s in waves of eight, 1.3 to 3 s so). The
+     reading is given up on when nothing comes for any of them; one that is not whole ends it once the others are kept,
+     so the next reading has less to fetch */
+  const queue = [...wanted];
+  const reading = stalling(STALL_MS);
+  const one = async () => {
+    for (let s = queue.shift(); s; s = queue.shift()) {
       const here = shardHere(s.sha256, s.bytes);
-      if (here) { shards.set(s.sha256, here); return; }
-      const stall = stalling(STALL_MS);
-      let data;
-      try {
-        const got = await libraryFetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: stall.signal });
-        data = await bounded(got, Math.min(s.bytes, MAX_SHARD), stall.poke);
-      } finally { stall.stop(); }
+      if (here) { shards.set(s.sha256, here); continue; }
+      // eslint-disable-next-line no-await-in-loop
+      const got = await libraryFetch(`${endpointV2()}/shards/${s.sha256}.json`, { signal: reading.signal });
+      // eslint-disable-next-line no-await-in-loop
+      const data = await bounded(got, Math.min(s.bytes, MAX_SHARD), reading.poke);
       if (data.length !== s.bytes || sha256(data) !== s.sha256) throw new Error('Community shard checksum mismatch');
       if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'shards', `${s.sha256}.json`), data);
       shards.set(s.sha256, JSON.parse(data.toString('utf8')));
-    }));
-  }
+    }
+  };
+  const ended = await Promise.allSettled(Array.from({ length: Math.min(SHARDS_AT_ONCE, wanted.length) }, one));
+  reading.stop();
+  for (const end of ended) if (end.status === 'rejected') throw end.reason;
   catalog = decodeV2(json, (sha) => shards.get(sha) ?? null, goneFrom(json, true));
   last = digest;
   if (cacheRoot()) keep(join(v2Dir(cacheRoot()), 'catalog.json'), bytes);
@@ -590,14 +603,14 @@ function readV1Kept() {
 }
 
 /**
- * The catalog read again, at most once a minute: v2 from the Community; without it there, the v2 this computer has
+ * The catalog read again, at most once a minute (sooner while there is none at all): v2 from the Community; without it there, the v2 this computer has
  * (kept, or come with OpenFilm); without that, v1. A failed refresh leaves the previously verified catalog as it is.
  */
 export function refreshCommunity() {
   if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL) return Promise.resolve();
   /* read again behind a kept one (the first reading): nobody waits for the network for what is here already */
   if (refreshing) return keptFirst ? Promise.resolve() : refreshing;
-  if (Date.now() - checked < REFRESH) return Promise.resolve();
+  if (Date.now() - checked < (communityHere() ? REFRESH : REFRESH_NONE)) return Promise.resolve();
   /* nothing read yet: what this computer kept from the last time, at once (the network read behind it); so the packs
      are there from the start and never gone while a slow network answers or does not */
   const first = !catalog.files.size && !checked && (readV2Kept() || readV1Kept());
@@ -617,11 +630,11 @@ export function refreshCommunity() {
 export const communityRead = () => refreshing ?? Promise.resolve();
 
 /**
- * The catalog for a file asked for now (a picture, a sound): what was read before, read again behind it, so a slow or
- * absent network never holds up a picture already here (a minute after the last reading every request would wait for
- * the next one); waited for only when nothing was read yet.
+ * The catalog for what is asked for now (a picture, a sound, the library as a page opens): what was read before, read
+ * again behind it, so a slow or absent network never holds up what is already here (a minute after the last reading
+ * every request would wait for the next one); waited for only when nothing was read yet.
  */
-function catalogNow() {
+export function catalogNow() {
   const reading = refreshCommunity();
   return catalog.files.size || checked ? Promise.resolve() : reading;
 }
@@ -655,44 +668,40 @@ export function communityReady(root, rel) {
   return files.every((file) => ready(root, file));
 }
 
-/** @type {Map<string, Promise<string | null>>} */
+/**
+ * A file being fetched: one fetch for all who want it. `got`: what has come of it so far; `more`: told each further part
+ * of it, and null at its end; `begun`: whether it comes at all; `whole`: its place here, kept once checked.
+ * @typedef {{ got: Uint8Array[], more: Set<(part: Uint8Array | null) => void>, begun: Promise<boolean>, whole: Promise<string> }} Fetching
+ */
+/** @type {Map<string, Fetching>} */
 const loading = new Map();
 
-/**
- * A sound or a piece of music of the Community heard before it is here: its bytes passed on to `res` as they arrive, so
- * it plays at once, then kept and checked once whole, as fetchCommunity keeps it. False, with nothing sent, when it is
- * here already, being fetched, not the catalog's, or not reachable: the caller serves it the usual way.
- * @param {string} root @param {string} rel @param {import('node:http').ServerResponse} res
- */
-export async function streamCommunity(root, rel, res) {
-  await catalogNow();
-  const file = catalog.files.get(rel);
-  const target = join(root, rel);
-  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || loading.has(target)) return false;
-  /** @type {(sent: boolean) => void} */
-  let started = () => {};
-  const began = new Promise((resolve) => { started = resolve; });
-  const stall = stalling(STALL_MS);
-  const job = (async () => {
-    const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
-    if (!response.ok || !response.body || Number(response.headers.get('content-length') || file.bytes) !== file.bytes) throw new Error('Community library response unavailable');
-    res.writeHead(200, { 'content-type': rel.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4', 'content-length': file.bytes, 'cache-control': 'no-store' });
-    started(true);
-    const chunks = [];
-    let total = 0;
-    const reader = response.body.getReader();
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      stall.poke();
-      total += part.value.byteLength;
-      if (total > file.bytes) throw new Error('Community library response exceeds its size limit');
-      chunks.push(part.value);
-      /* the listener may have gone (another sound picked): the file is still kept for the next time */
-      if (!res.destroyed) res.write(part.value);
-    }
-    if (!res.destroyed) res.end();
-    const bytes = Buffer.concat(chunks, total);
+/** The catalog's file `key` fetched into `root`: the fetch there is, or one begun now. @param {string} root @param {string} key @returns {Fetching} */
+function fetching(root, key) {
+  const target = join(root, key);
+  const now = loading.get(target);
+  if (now) return now;
+  const file = /** @type {Blob} */ (catalog.files.get(key));
+  /** @type {(comes: boolean) => void} */
+  let begin = () => {};
+  /** @type {Fetching['begun']} */
+  const begun = new Promise((resolve) => { begin = resolve; });
+  /** @type {Fetching['got']} */
+  const got = [];
+  /** @type {Fetching['more']} */
+  const more = new Set();
+  const whole = (async () => {
+    const stall = stalling(STALL_MS);
+    let bytes;
+    try {
+      const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
+      bytes = await bounded(response, file.bytes, (part) => {
+        stall.poke();
+        got.push(part);
+        begin(true);
+        for (const tell of more) tell(part);
+      });
+    } finally { stall.stop(); }
     if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) throw new Error('Community file checksum mismatch');
     await mkdir(dirname(target), { recursive: true });
     const temp = `${target}.part-${randomUUID()}`;
@@ -701,10 +710,48 @@ export async function streamCommunity(root, rel, res) {
       await rename(temp, target);
     } finally { await rm(temp, { force: true }); }
     return target;
-  })().finally(() => { stall.stop(); loading.delete(target); });
-  loading.set(target, job);
-  job.then(() => {}, () => { if (res.headersSent) res.destroy(); started(false); });
-  return began;
+  })().finally(() => { loading.delete(target); begin(false); for (const tell of more) tell(null); });
+  whole.catch(() => {});
+  const it = { got, more, begun, whole };
+  loading.set(target, it);
+  return it;
+}
+
+/**
+ * A sound or a piece of music of the Community that is not here yet, as it comes: how long it is and what has come of
+ * it. Null when it is here already, not the catalog's, or not reachable: it is had the usual way.
+ * @param {string} root @param {string} rel @returns {Promise<(Fetching & { bytes: number, type: string }) | null>}
+ */
+export async function comingCommunity(root, rel) {
+  await catalogNow();
+  const file = catalog.files.get(rel);
+  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel)) return null;
+  const it = fetching(root, rel);
+  return await it.begun ? { ...it, bytes: file.bytes, type: rel.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4' } : null;
+}
+
+/**
+ * A sound or a piece of music of the Community heard before it is here: its bytes passed on to `res` as they arrive, so
+ * it plays at once, then kept and checked once whole, as fetchCommunity keeps it. False, with nothing sent, when it is
+ * here already, not the catalog's, or not reachable: the caller serves it the usual way.
+ * @param {string} root @param {string} rel @param {import('node:http').ServerResponse} res
+ */
+export async function streamCommunity(root, rel, res) {
+  const it = await comingCommunity(root, rel);
+  if (!it) return false;
+  res.writeHead(200, { 'content-type': it.type, 'content-length': it.bytes, 'cache-control': 'no-store' });
+  /* the listener may go (another sound picked): the file is still kept for the next time */
+  let sent = 0;
+  const tell = (/** @type {Uint8Array | null} */ part) => {
+    if (part) { sent += part.byteLength; if (!res.destroyed) res.write(part); return; }
+    it.more.delete(tell);
+    if (sent === it.bytes) res.end(); else res.destroy();
+  };
+  for (const part of it.got) tell(part);
+  it.more.add(tell);
+  /* all of it had come already */
+  if (sent === it.bytes) tell(null);
+  return true;
 }
 
 /**
@@ -721,30 +768,9 @@ export async function fetchCommunity(root, rel) {
   const one = async () => {
     for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
       const file = /** @type {Blob} */ (catalog.files.get(key));
-      const target = join(root, key);
-      if (ready(root, key) && hashOf(target) === file.sha256) continue;
-      let job = loading.get(target);
-      if (!job) {
-        job = (async () => {
-          const stall = stalling(STALL_MS);
-          let bytes;
-          try {
-            const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
-            bytes = await bounded(response, file.bytes, stall.poke);
-          } finally { stall.stop(); }
-          if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) throw new Error('Community file checksum mismatch');
-          await mkdir(dirname(target), { recursive: true });
-          const temp = `${target}.part-${randomUUID()}`;
-          try {
-            await writeFile(temp, bytes, { flag: 'wx' });
-            await rename(temp, target);
-          } finally { await rm(temp, { force: true }); }
-          return target;
-        })().finally(() => loading.delete(target));
-        loading.set(target, job);
-      }
+      if (ready(root, key) && hashOf(join(root, key)) === file.sha256) continue;
       // eslint-disable-next-line no-await-in-loop
-      await job;
+      await fetching(root, key).whole;
     }
   };
   try {

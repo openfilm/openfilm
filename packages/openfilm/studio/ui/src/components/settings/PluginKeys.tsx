@@ -20,7 +20,7 @@ import {
 } from '@/lib/keymap';
 import { MAC, saveKeyPrefs, useActionName, useKeyPrefs, useKeyTable } from '@/lib/keymap-store';
 import { usePlugins } from '@/lib/plugins';
-import { inLanguage } from '../SkillPage';
+import { inLanguage } from '../PluginWords';
 import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsGroup, SettingsSegmented, settingsError } from './ui';
 

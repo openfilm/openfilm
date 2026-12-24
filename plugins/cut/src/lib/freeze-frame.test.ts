@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '@openfilm/film';
-import type { Op } from '@openfilm/film/page';
+import { curveAverage, type Op } from '@openfilm/film/page';
 import { freezeSourceMs, planFreeze } from './freeze-frame.ts';
 import type { EditTrack } from '@openfilm/film/page';
 
@@ -42,4 +42,12 @@ test('without it the still covers 3 s of the video after the playhead; nothing e
 
 test('a locked track takes no freeze frame', () => {
   assert.equal(planFreeze(model(true), { clip: shot as never, track: 0, atMs: 3000, still: 'f.png', mode: 'insert' }), null);
+});
+
+test('along a curve the frame is the one shown there, not where the average would be', () => {
+  const curve: [number, number][] = [[0, 1], [3, 1], [3.5, 5], [6, 5]];
+  const speed = curveAverage(curve, 0, 6);
+  const block = { startMs: 0, endMs: 6000 / speed, inMs: 0, speed, curve };
+  assert.equal(freezeSourceMs(block, 1000), 1000);
+  assert.equal(freezeSourceMs({ ...block, reverse: true }, block.endMs - 1000), 1000);
 });

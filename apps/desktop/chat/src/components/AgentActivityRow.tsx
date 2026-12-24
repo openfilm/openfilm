@@ -27,7 +27,7 @@ import { WaitingContext } from '@/lib/developer';
  * sight does not depend on anyone guarding a switch.
  *
  * No expandable input / output here, no ✓/✗. One row is one plain sentence. Acts finished back to back
- * fold into one row that opens on click, including while they run, like Cursor's step summary.
+ * fold into one row that opens on click, including while they run.
  */
 
 export interface ChatTurnAnchorInfo {
@@ -206,7 +206,7 @@ export function formatWorkDuration(ms: number): string {
  * The agent thought for a while (only a local Codex / Claude Code reports this).
  *
  * While thinking, one shimmering row; then "Thought for 6s", which opens to the agent's own reasoning in
- * muted gray. That text is written for itself, so it starts closed, as Codex and Claude Code show it.
+ * muted gray. That text is written for itself, so it starts closed.
  */
 function ThoughtRow({ item }: { item: AgentActivityItem }) {
   const t = useT();

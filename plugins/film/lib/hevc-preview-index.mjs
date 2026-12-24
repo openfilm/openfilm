@@ -3,6 +3,7 @@
 import { open, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { presentationOrder } from 'openfilm/kernel/video-index';
+import { hevcDependencies } from 'openfilm/kernel/hevc-index';
 import { sampleRevision } from './avc-samples.mjs';
 
 function check(ok) {
@@ -72,8 +73,12 @@ function checkSps(nal, w, h) {
     height = ue();
   check(width <= 4096 && height <= 4096);
   if (read()) {
-    width -= 2 * (ue() + ue());
-    height -= 2 * (ue() + ue());
+    // Both the P010 copy and the compositor read from pixel (0, 0).
+    // Keep right/bottom decoder padding, but never shift the visible crop.
+    const left = ue(), right = ue(), top = ue(), bottom = ue();
+    check(left === 0 && top === 0);
+    width -= 2 * right;
+    height -= 2 * bottom;
   }
   check(width === w && height === h && ue() === 2 && ue() === 2);
   const pocBits = ue() + 4;
@@ -101,10 +106,9 @@ function checkSps(nal, w, h) {
   check(read());
   read(3);
   check(!read() && read() && read(8) === 9 && read(8) === 18 && read(8) === 9);
-  if (read()) {
-    ue();
-    ue();
-  }
+  // Unspecified 4:2:0 chroma and explicit type 0 use the same left
+  // siting. Other phases require different sampling in source space.
+  if (read()) check(ue() === 0 && ue() === 0);
   read();
   check(!read()); // progressive
   return { id, pocBits };
@@ -272,7 +276,7 @@ function sampleTable({ table, scale, movieScale, length, edit, config }, media) 
   const shift = ctts && runs(ctts, count, !!ctts[0] || !!one(table, 'cslg', true));
   const deps = one(table, 'sdtp', true),
     sync = one(table, 'stss');
-  check((!deps || deps.length === 4 + count) && sync.length === 8 + 4 * u32(sync, 4) && u32(sync, 4) <= count);
+  check((!deps || deps.length === 4 + count) && sync.length === 8 + 4 * u32(sync, 4) && u32(sync, 4) <= Math.min(count, 4096));
   const keys = new Set();
   let last = 0;
   for (let i = 8; i < sync.length; i += 4) {
@@ -391,55 +395,174 @@ async function slice(readAt, { pps, pocBits, dolby }, { offset, size, key }) {
   check(false);
 }
 
+async function inspectSlices(read, info, inspect) {
+  // Keep at most eight reads in flight. Refill individual slots instead of
+  // stalling the entire page on the slowest read of every group of eight.
+  const headers = new Array(inspect.length);
+  let cursor = 0, failed = false, failure;
+  async function worker() {
+    try {
+      while (cursor < inspect.length && !failed) {
+        const i = cursor++;
+        headers[i] = await slice(read, info, inspect[i]);
+      }
+    } catch (error) {
+      failed = true;
+      failure = error;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, inspect.length) }, worker));
+  if (failed) throw failure;
+  return headers;
+}
+
+// Keep only numeric columns from a validated long-file catalog, never the
+// moov, sample bytes, a descriptor or objects handed to the caller. A new
+// page still proves every inter picture. A key was already verified as an
+// intra picture with no references, so only its IDR flag and POC are needed.
+const KEY = 1, IDR = 2, DISCARDABLE = 4;
+function pageTable({ packets, order }, sync) {
+  const n = packets.length;
+  const offsets = new Float64Array(n), pts = new Float64Array(n), sizes = new Uint32Array(n);
+  const starts = new Uint16Array(n), rank = new Uint16Array(n), flags = new Uint8Array(n);
+  const pocs = sync && new Uint16Array(n);
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const p = packets[i];
+    offsets[i] = p.offset;
+    sizes[i] = p.size;
+    pts[i] = p.pts;
+    starts[i] = p.start;
+    rank[order[i]] = i;
+    flags[i] = p.key ? KEY : p.discardable ? DISCARDABLE : 0;
+    if (p.key && sync) {
+      const h = sync[j++];
+      pocs[i] = h.poc;
+      if (h.idr) flags[i] |= IDR;
+    }
+  }
+  return { offsets, pts, sizes, starts, rank, flags, pocs, order: Uint16Array.from(order) };
+}
+
+function packet(table, i) {
+  return {
+    offset: table.offsets[i], size: table.sizes[i], pts: table.pts[i],
+    key: !!(table.flags[i] & KEY), discardable: !!(table.flags[i] & DISCARDABLE), start: table.starts[i],
+  };
+}
+
+// Page keys refer to source decode ordinals. Extend a page to whole display
+// GOPs so that leading B pictures can still depend on the following CRA.
+export const SEEK_PAGE = 512;
+async function segment(read, info, table, frame) {
+  const { order, starts, flags, pocs, rank } = table;
+  const total = order.length;
+  const bucket = frame - frame % SEEK_PAGE;
+  const lo = Math.max(0, bucket - 24), hi = Math.min(total, bucket + SEEK_PAGE + 24);
+  let first = lo, next = hi;
+  for (let i = lo; i < hi; i++) first = Math.min(first, starts[i]);
+  while (next < total && !(flags[next] & KEY)) next++;
+  const begin = rank[first];
+  const stop = next === total ? total : rank[next] + 1;
+  check((flags[first] & KEY) && stop > begin && stop - begin <= 4096);
+  const display = Array.from(order.subarray(begin, stop));
+  const ids = display.slice().sort((a, b) => a - b);
+  const length = ids.at(-1) + 1 - first;
+  check(ids[0] === first && length <= 4096);
+  // The decode interval may also contain leading pictures of the previous
+  // GOP. Keep their offsets for continuous decode, but grant them no seek.
+  const rows = Array.from({ length }, (_, i) => {
+    const row = packet(table, first + i);
+    row.start -= first;
+    return row;
+  });
+  const positions = new Int32Array(length).fill(-1);
+  ids.forEach((id, i) => { positions[id - first] = i; });
+  for (let i = lo; i < hi; i++) check(positions[i - first] >= 0);
+  const local = display.map(i => positions[i - first]);
+  const proof = ids.map(i => ({ ...rows[i - first], start: positions[starts[i] - first] }));
+  const inspected = await inspectSlices(read, info, pocs ? proof.filter(p => !p.key) : proof);
+  let cursor = 0;
+  const headers = pocs ? ids.map(i => flags[i] & KEY
+    ? { idr: !!(flags[i] & IDR), poc: pocs[i], reference: true, refs: [] }
+    : inspected[cursor++]) : inspected;
+
+  // The bounded v1 kernel starts its POC clock at zero. Validate the CRA
+  // against the source's preceding IDR *before* translating its origin.
+  // A real IDR within the page resets the clock, including across wrap.
+  const modulus = 2 ** info.pocBits;
+  let shift = headers[0].poc;
+  if (!headers[0].idr) {
+    let origin = 0;
+    if (pocs) {
+      for (let i = first - 1; i >= 0; i--) {
+        if (flags[i] & IDR) { origin = rank[i]; break; }
+      }
+    } else {
+      const keys = [];
+      for (let i = 0; i < first; i++) if (flags[i] & KEY) keys.push(i);
+      const before = await inspectSlices(read, info, keys.map(i => packet(table, i)));
+      const idr = before.findLastIndex(h => h.idr);
+      if (idr >= 0) origin = rank[keys[idr]];
+    }
+    check(shift === (begin - origin) % modulus);
+  }
+  for (const i of local) {
+    const h = headers[i];
+    if (h.idr) shift = 0;
+    h.poc = (h.poc + modulus - shift) % modulus;
+  }
+  const graph = hevcDependencies(proof, local, headers, info.pocBits);
+  check(graph);
+  const shared = new Array(length).fill(Object.freeze([]));
+  const ordinal = i => ids[i] - first;
+  for (let i = 0; i < ids.length; i++) {
+    rows[ordinal(i)].seek = graph.seek[i].map(ordinal);
+    shared[ordinal(i)] = graph.shared[i].map(ordinal);
+  }
+  return {
+    packets: rows,
+    order: Array.from({ length }, (_, i) => i).sort((a, b) => rank[first + a] - rank[first + b]),
+    shared, engine: graph.engine,
+    segment: { first, total, bucket },
+  };
+}
+
 // For a random target, even a reference B picture is unnecessary when it
 // belongs only to a different dependency subtree. Use the *transitive* set
 // of the target's references, in decode order. Bound both I/O and JSON size.
 async function dependencies(read, info, { packets, order }) {
-  const count = packets.length;
-  // Long recordings still have a bounded contiguous GOP path. Verify
-  // every sync point, and retain all inter pictures when no RPS proof
-  // was built. Never drop a picture based on sdtp alone.
-  const sparse = count <= 4096;
-  const inspect = sparse ? packets : packets.filter((p) => p.key);
-  check(inspect.length <= 4096);
-  const headers = [];
-  for (let a = 0; a < inspect.length; a += 8) {
-    const group = await Promise.allSettled(inspect.slice(a, a + 8).map((p) => slice(read, info, p)));
-    for (const result of group) {
-      if (result.status === 'rejected') throw result.reason;
-      headers.push(result.value);
-    }
-  }
-  if (!sparse) {
-    for (const p of packets) p.discardable = false;
-    return;
-  }
-  // A POC can be used as an index only after proving that it matches every
-  // presentation rank, including reordered leading pictures at open GOPs.
-  const rank = new Uint32Array(count);
-  let origin = 0;
-  for (let j = 0; j < count; j++) {
-    const i = order[j],
-      h = headers[i];
-    if (h.idr) origin = j;
-    check(h.poc === (j - origin) % 2 ** info.pocBits);
-    rank[i] = j;
-  }
-  let budget = 65536;
-  for (let i = 0; i < count; i++) {
-    const p = packets[i],
-      required = new Set([p.start, i]);
-    for (const delta of headers[i].refs) {
-      const j = order[rank[i] + delta];
-      check(j >= p.start && j < i && !packets[j].discardable && headers[j].reference);
-      for (const parent of packets[j].seek) required.add(parent);
-    }
-    check(required.size <= 128 && (budget -= required.size) >= 0);
-    p.seek = Array.from(required).sort((a, b) => a - b);
-  }
+  const headers = await inspectSlices(read, info, packets);
+  const graph = hevcDependencies(packets, order, headers, info.pocBits);
+  check(graph);
+  for (let i = 0; i < packets.length; i++) packets[i].seek = graph.seek[i];
+  return { packets, order, engine: graph.engine, shared: graph.shared };
 }
 
-async function build(file, signal) {
+async function container(read, size) {
+  const media = [];
+  let moov;
+  for (let pos = 0, count = 0; pos < size; count++) {
+    check(count < 4096);
+    const h = await read(pos, 8),
+      type = h.toString('latin1', 4),
+      n = u32(h, 0);
+    const start = pos + (n === 1 ? 16 : 8);
+    const end = pos + (n === 1 ? u64(await read(pos + 8, 8), 0) : n || size - pos);
+    check(end >= start && end <= size && type !== 'moof');
+    if (type === 'moov') {
+      check(!moov);
+      moov = await read(start, end - start);
+    }
+    if (type === 'mdat') media.push({ start, end });
+    pos = end;
+  }
+  check(moov && media.length);
+  const info = camera(moov);
+  return { info, samples: sampleTable(info, media) };
+}
+
+async function build(file, signal, frame, sources) {
   check(isAbsolute(file) && /\.(mov|mp4|m4v)$/i.test(file) && !/^[\\/]{2}[?.][\\/]/.test(file));
   const before = await stat(file);
   check(before.isFile() && before.size <= 16 * 1024 ** 3);
@@ -447,52 +570,76 @@ async function build(file, signal) {
   try {
     const revision = sampleRevision(before);
     check(sampleRevision(await fd.stat()) === revision);
-    const media = [];
-    let moov,
-      remaining = 8 * 1024 ** 2;
+    let remaining = 8 * 1024 ** 2;
     async function read(pos, n) {
       signal?.throwIfAborted();
       check(pos + n <= before.size && (remaining -= n) >= 0);
-      const bytes = Buffer.alloc(n);
+      const bytes = Buffer.allocUnsafe(n);
       check((await fd.read(bytes, 0, n, pos)).bytesRead === n);
       return bytes;
     }
-    for (let pos = 0, count = 0; pos < before.size; count++) {
-      check(count < 4096);
-      const h = await read(pos, 8),
-        type = h.toString('latin1', 4),
-        n = u32(h, 0);
-      const start = pos + (n === 1 ? 16 : 8);
-      const end = pos + (n === 1 ? u64(await read(pos + 8, 8), 0) : n || before.size - pos);
-      check(end >= start && end <= before.size && type !== 'moof');
-      if (type === 'moov') {
-        check(!moov);
-        moov = await read(start, end - start);
+    let source = sources?.get(file);
+    if (source?.revision !== revision) source = undefined;
+    const { info, samples } = source ?? await container(read, before.size);
+    const total = source ? source.table.order.length : samples.packets.length;
+    if (frame !== undefined) check(Number.isInteger(frame) && frame >= 0 && frame < total);
+    let graph;
+    if (total <= 4096) {
+      graph = await dependencies(read, info, samples);
+    } else if (frame !== undefined) {
+      graph = await segment(read, info, source?.table ?? pageTable(samples), frame);
+    } else {
+      // Verify all sync pictures before publishing the fallback catalog.
+      // Retain the original sdtp flags only for verified page proofs.
+      const { packets, order } = source ? {
+        packets: Array.from(source.table.starts, (_, i) => packet(source.table, i)),
+        order: Array.from(source.table.order),
+      } : samples;
+      if (!source) {
+        const headers = await inspectSlices(read, info, packets.filter(p => p.key));
+        if (sources) {
+          const { pps, pocBits, dolby, config } = info;
+          source = { revision, table: pageTable(samples, headers), info: { pps, pocBits, dolby, config } };
+        }
       }
-      if (type === 'mdat') media.push({ start, end });
-      pos = end;
+      for (const p of packets) p.discardable = false;
+      graph = { packets, order, paged: true, engine: 'js', shared: new Array(total).fill(Object.freeze([])) };
     }
-    check(moov && media.length);
-    const info = camera(moov);
-    const samples = sampleTable(info, media);
-    await dependencies(read, info, samples);
     const [opened, current] = await Promise.all([fd.stat(), stat(file)]);
     check(sampleRevision(opened) === revision && sampleRevision(current) === revision);
     signal?.throwIfAborted();
-    return { ...info.config, ...samples, revision };
+    if (source) {
+      // Six live cameras per folder, at most 29 bytes per sample plus
+      // the bounded decoder configuration. Publish only after both stats.
+      sources.delete(file);
+      if (sources.size >= 6) sources.delete(sources.keys().next().value);
+      sources.set(file, source);
+    }
+    return { ...info.config, ...graph, revision };
   } finally {
     await fd.close();
   }
 }
 
-/** @param {string} file Local media path already resolved by the film host.
- * @param {AbortSignal} [signal] */
-export async function hevcPreviewIndex(file, signal) {
+async function index(file, signal, frame, sources) {
   signal?.throwIfAborted();
   try {
-    return await build(file, signal);
+    return await build(file, signal, frame, sources);
   } catch {
     signal?.throwIfAborted();
     return null;
   }
+}
+
+// Each folder owns its source tables. One-off probes have no shared state.
+export function hevcPreviewIndexes() {
+  const sources = new Map();
+  return (file, signal, frame) => index(file, signal, frame, sources);
+}
+
+/** @param {string} file Local media path already resolved by the film host.
+ * @param {AbortSignal} [signal]
+ * @param {number} [frame] Source packet to prove when the full graph exceeds the v1 kernel. */
+export function hevcPreviewIndex(file, signal, frame) {
+  return index(file, signal, frame);
 }

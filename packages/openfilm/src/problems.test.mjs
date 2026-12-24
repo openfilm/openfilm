@@ -17,6 +17,9 @@ test('a problem is kept as a line, tidied: the home folder as ~, no keys, tokens
   assert.equal(p.step, 'session/prompt');
   assert.doesNotMatch(p.stderr, /abcdefghijklmnop|ana@example\.com/);
   assert.equal(redact('/home-of-someone/x', '/home-of-someone'), '~/x');
+  for (const prefix of ['ofview_', 'ofread_', 'ofk_']) {
+    assert.equal(redact(prefix + 'x'.repeat(43)), '(key hidden)');
+  }
   assert.equal(redact('key sk-proj-abcdefghijklmnopqrstu end'), 'key (key hidden) end');
   assert.equal(redact('{"api_key": "xxxxxxxxxxxx"}'), '{"api_key": "(hidden)"}');
   assert.equal(redact('https://x.dev/?token=abcdef123456&a=1'), 'https://x.dev/?token=(hidden)&a=1');

@@ -1,0 +1,49 @@
+/* A card of Chat's home (SceneCard): its picture in its kind's frame, its words under it. */
+.card { display: flex; flex-direction: column; min-width: 0; text-align: left; outline: none; }
+.frame { position: relative; isolation: isolate; display: block; overflow: hidden; width: 100%; aspect-ratio: 16 / 10; border-radius: 16px; background: var(--bg-field); transition: transform .28s cubic-bezier(.2, .7, .2, 1), box-shadow .28s ease; }
+.card[data-shape='wide'] > .frame { aspect-ratio: 16 / 9; }
+.card[data-shape='tall'] > .frame { aspect-ratio: 3 / 4; border-radius: 18px; }
+/* its edge, over whatever is in it */
+.frame::after { content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .07); pointer-events: none; }
+:global([data-theme='dark']) .frame::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
+.card:hover > .frame { transform: translateY(-4px); box-shadow: 0 22px 38px -22px rgb(0 0 0 / .55), 0 4px 10px -4px rgb(0 0 0 / .14); }
+.card:focus-visible > .frame { box-shadow: 0 0 0 3px var(--bg-panel), 0 0 0 5px var(--accent); }
+.card:active > .frame { transform: translateY(-1px) scale(.992); }
+
+/* why it is among the most wanted, and what a template holds */
+.why, .holds { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 5px; height: 24px; border-radius: 8px; font-size: 11.5px; line-height: 24px; font-weight: 620; white-space: nowrap; }
+.why { left: 10px; top: 10px; padding: 0 9px 0 7px; background: rgb(255 255 255 / .93); color: #1c1d1f; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
+.why > svg { width: 13px; height: 13px; color: #e2572b; }
+.why[data-why='season'] > svg { color: #bd6b0e; }
+.holds { right: 9px; bottom: 9px; gap: 6px; padding: 0 8px; background: rgb(12 13 15 / .66); color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; backdrop-filter: blur(10px); }
+.holds > i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; }
+
+.words { display: flex; gap: 11px; padding: 11px 2px 0; }
+.words > span { min-width: 0; }
+.words b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text); font-size: 15px; line-height: 21px; font-weight: 630; letter-spacing: -.01em; text-wrap: pretty; }
+.words small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; color: var(--text-muted); font-size: 13px; line-height: 19px; text-wrap: balance; }
+.words :is(b, small)[data-one] { display: block; text-overflow: ellipsis; white-space: nowrap; }
+.words > span > span { margin-top: 6px; }
+/* its place: the first three said louder */
+.words > em { flex: none; min-width: 22px; color: var(--text-faint); font-size: 27px; line-height: 29px; font-style: normal; font-weight: 720; letter-spacing: -.05em; font-variant-numeric: tabular-nums; opacity: .62; }
+.words > em[data-first] { background: linear-gradient(160deg, #f0803c, #d8323f); background-clip: text; color: transparent; opacity: 1; }
+
+/* a template's cover, a film's poster, and its preview over it */
+.cover { position: absolute; inset: 0; overflow: hidden; background: #17181b; }
+.cover > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover > video { opacity: 0; transition: opacity .2s ease; }
+.cover > video[data-moves] { opacity: 1; }
+.none { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; color: rgb(255 255 255 / .5); translate: -50% -50%; }
+
+/* while it is fetched */
+.card[data-to-come] > .frame, .card[data-to-come] .words :is(b, small) { background: var(--bg-field); animation: breathe 1.5s ease-in-out infinite alternate; }
+.card[data-to-come] .words > span { width: 100%; }
+.card[data-to-come] .words :is(b, small) { width: 46%; height: 13px; margin-top: 4px; border-radius: 6px; }
+.card[data-to-come] .words small { width: 72%; height: 11px; margin-top: 8px; }
+@keyframes breathe { to { opacity: .5; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .frame { transition: none; }
+  .card:is(:hover, :active) > .frame { transform: none; }
+  .card[data-to-come] > .frame, .card[data-to-come] .words :is(b, small) { animation: none; }
+}

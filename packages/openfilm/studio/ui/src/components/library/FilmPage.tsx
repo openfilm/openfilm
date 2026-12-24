@@ -1,15 +1,15 @@
 /**
- * A film's page in the Community, laid out as the big video sites lay out a watch page (YouTube's, Bilibili's): the
+ * A film's page in the Community, laid out as the big video sites lay out a watch page: the
  * film first, as wide as the page's left column (library/FilmPlayer), a board it was made on a switch away at its top
  * left; its name; whose it is (their picture, name, followers, Follow) with what one does with it at the row's right:
  * 做同款 (the whole film copied into a new project of one's own, the one white button), 让 AI 参考 (it, or the chapter
  * playing, put in the chat; or how it was made asked; only with a chat), like, save, share, ⋯ (one's own: Manage). Its
- * maker does there what anyone does, liking and saving their own too, as X's (River, 2026-12-05). Under it, a box of
+ * maker does there what anyone does, liking and saving their own too (River, 2026-12-05). Under it, a box of
  * what it is: a line of its counts and facts, its words, its 说明 (its project's README.md) folded to a few lines; how it
  * was made, which is what 做同款 gives; what people said. At the right, its chapters once the player's chapter is
- * pressed and the collection it is in, as YouTube has them beside its player, never in its words (River, 2026-12-06:
- * "章节合集是和youtube那样放在右侧啊，而不是放在详情里面的"), then what to watch next: all, the same maker's, the same sort. Once its row of buttons is scrolled away, a bar comes down with its name, 做同款
- * and like.
+ * pressed and the collection it is in, never in its words (River, 2026-12-06:
+ * they go at the right, not among the details), then what to watch next: all, the same maker's, the same sort. Once its
+ * row of buttons is scrolled away, a bar comes down with its name, 做同款 and like.
  *
  * What it does with the film (getting it, putting it in the chat) is its holder's (library/ExamplePage).
  */
@@ -20,7 +20,7 @@ import { publicationDay } from '@/lib/community-date';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useFilmPlays } from '@/lib/community-views';
-import { useFollow, useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { useFollow, useIsMine, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { tutorialsApi } from '@/lib/community-tutorials';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -133,12 +133,13 @@ function useFilmReadme(id: string, title: string, given?: { body: string; pictur
  */
 function FollowButton({ name, say }: { name: string; say: (text: string) => void }) {
   const t = useT();
-  const me = useMyName();
+  const isMine = useIsMine();
   const shown = usePublicMaker(name)?.displayName || makerName(name);
   /* as last seen on any page at once, read again under it; a change shows at once (lib/community-profiles useFollow) */
   const { following, change: follow } = useFollow(name);
   const busy = React.useRef(false);
-  if (me && me.toLowerCase() === name.toLowerCase()) return null;
+  /* their own, under any name they have had (issue 718) */
+  if (isMine(name)) return null;
   const change = (on: boolean) => {
     if (busy.current) return;
     busy.current = true;
@@ -195,7 +196,7 @@ const chapterAt = (c: FilmChapter) => c.from + Math.min(1, Math.max(0, (c.to - c
 const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * Its chapters in the column beside it, as YouTube's "In this video" opens beside its player (the chapter by the time
+ * Its chapters in the column beside it, opened from its player (the chapter by the time
  * pressed, or 查看全部): as tall as the film, each its frame, its name and when it starts; the one playing marked and
  * kept in sight in the list; one pressed plays from there. Closed by its ×.
  */
@@ -259,11 +260,11 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const said = useSocialSaid();
   const social = useSocial();
   const kindOf = useFilmKind();
-  const me = useMyName();
+  const isMine = useIsMine();
   const owner = film.owner ?? '';
   const profile = usePublicMaker(owner);
   const entry = filmEntry(film);
-  /* its plays counted as YouTube counts a view (lib/community-views) */
+  /* its plays counted (lib/community-views) */
   const plays = useFilmPlays(entry);
   /* the chapters' pictures (its frames, one picture of them all) asked for once the film has started, or after two
      seconds: before, they would share the connection with the film's first piece (lib/film-stream) */
@@ -274,7 +275,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     return () => window.clearTimeout(late);
   }, [film.id]);
 
-  const own = Boolean(me && owner && me.toLowerCase() === owner.toLowerCase());
+  const own = isMine(owner);
   const official = byOpenFilm(owner);
   const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
   const title = film.title;
@@ -341,7 +342,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
      Show more was worse than the old one, which held the text too): the box as it was before 6a095260f. Folded only when what is cut is
      more than a couple of lines (one that nearly fits is shown whole), measured on its words as they are, not on the
      cut box, so pictures that come in later fold it too (River, 2026-12-06: "还没展开说明等按钮"); while folded the
-     whole of it opens it, as YouTube's box does. */
+     whole of it opens it. */
   const [folded, setFolded] = React.useState(true);
   const [foldable, setFoldable] = React.useState(false);
   const aboutBox = React.useRef<HTMLElement>(null);
@@ -444,7 +445,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   ) : (
     <>
       <p>{t('film.noVideo')}</p>
-      {!film.videoOnly ? <button type="button" onClick={remix}><CopyPlus size={14} aria-hidden />{t('film.remix')}</button> : null}
+      {!film.videoOnly && film.remixable !== false ? <button type="button" onClick={remix}><CopyPlus size={14} aria-hidden />{t('film.remix')}</button> : null}
     </>
   );
   const avatar = (size: number) => <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />;
@@ -454,11 +455,9 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
       <Heart size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{counts?.likes ? compactCount(counts.likes, language) : null}
     </button>
   );
-  /* its first line: how many times it was played, when it was published, how many made it their own; then what it
-     is, how long, what is spoken, its licence */
-  const played = counts?.views;
+  /* its first line: when it was published, how many made it their own; then what it is, how long, what is spoken, its
+     licence (how often it was played is counted and never shown) */
   const headline = [
-    played != null ? t('film.viewCount').replace('{n}', compactCount(played, language)) : null,
     publicationDay(film.at, language),
     !film.videoOnly && counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
   ].filter(Boolean);
@@ -472,7 +471,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           {poster ? <img className={styles.barPicture} src={poster} alt="" /> : null}
           <span className={styles.barWords}><b>{title}</b><span>{shownName}</span></span>
           <span className={styles.barActs}>
-            {!film.videoOnly ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
+            {!film.videoOnly && film.remixable !== false ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
             {entry ? likeButton(true) : null}
           </span>
         </div>
@@ -509,7 +508,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
             {owner ? <FollowButton name={owner} say={toast.show} /> : null}
             <div ref={actions} className={styles.acts} data-film-actions="">
-              {!film.videoOnly ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
+              {!film.videoOnly && film.remixable !== false ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
               {canAsk ? (
                 <button type="button" className={styles.pill} onClick={(e) => openMenu('ask', e)} aria-haspopup="menu" aria-expanded={menu?.kind === 'ask'} data-film-ask="">
                   <MessageSquareText size={16} aria-hidden />{t('film.askAi')}<ChevronDown size={14} aria-hidden />

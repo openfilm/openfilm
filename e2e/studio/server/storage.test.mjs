@@ -1,11 +1,16 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { deleteVersions, log, recoverVersions, saveVersion } from '../../../packages/openfilm/studio/server/history.mjs';
+import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
+import { tidyHistory } from '../../../packages/openfilm/studio/server/history-tidy.mjs';
 import { createProject } from '../../../packages/openfilm/studio/server/projects.mjs';
-import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
+import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, checkRoom, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
 import { savedRoot } from '../../../packages/openfilm/src/locations.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 
 const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED'];
 let before;
@@ -67,6 +72,22 @@ test('a file with a hole in it takes what is written of it: a copy of some parts
   truncateSync(join(root, '.openfilm/cache/seek/0123456789ab-p0123abcd-srgb.mp4'), 64 * 2 ** 20);
   const grew = (await projectUsage(root)).cache - was;
   assert.ok(grew >= 1000 && grew < 2 ** 20, `${grew} bytes`);
+});
+
+test('what a conversation keeps to undo its turns is links to the media: counted once, as media, until only they hold it', async () => {
+  const { path: root } = await createProject('Links');
+  const was = await projectUsage(root);
+  put(root, 'assets/rec.mkv', 100_000);
+  for (let turn = 1; turn <= 8; turn++) {
+    mkdirSync(join(root, `.openfilm/cache/turn-files/${turn}/assets`), { recursive: true });
+    linkSync(join(root, 'assets/rec.mkv'), join(root, `.openfilm/cache/turn-files/${turn}/assets/rec.mkv`));
+  }
+  const usage = await projectUsage(root);
+  assert.deepEqual([usage.media - was.media, usage.cache - was.cache, usage.total - was.total], [100_000, 0, 100_000]);
+  /* a turn removed it: its room is the cache's now, once */
+  rmSync(join(root, 'assets/rec.mkv'));
+  const removed = await projectUsage(root);
+  assert.deepEqual([removed.media - was.media, removed.cache - was.cache, removed.total - was.total], [0, 100_000, 100_000]);
 });
 
 test('clearing gives back what can be made again, and leaves the work, the versions and what a conversation keeps to undo a turn', async () => {
@@ -210,6 +231,60 @@ test('cleaning by itself: old renders of the preview, old recycle bin projects a
   assert.equal(existsSync(join(home, 'cache/examples/one')), false);
 });
 
+/** A film that uses these files: a version holds the footage its film uses. */
+const uses = (...files) => filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: files.map((src, i) => ({ id: `c${i}`, src, time: [0, 1], at: i })) }] });
+
+test('cleaning by itself lets the versions deleted long enough ago go, with the media only they had; off, they stay', async () => {
+  const { path: root } = await createProject('Versions kept');
+  writeFileSync(join(root, 'film.html'), uses('assets/old.mp4'));
+  put(root, 'assets/old.mp4', 30_000);
+  const first = await saveVersion(root, { message: 'with it' });
+  rmSync(join(root, 'assets', 'old.mp4'));
+  writeFileSync(join(root, 'film.html'), uses());
+  await saveVersion(root, { message: 'without it' });
+  await deleteVersions(root, [first]);
+  const media = () => readdirSync(join(root, '.openfilm', 'history', 'media'));
+  const later = Date.now() + (AUTO.versionDays + 1) * 864e5;
+  assert.equal(media().length, 1);
+  /* the rule's days are counted from when it came to the project: now */
+  await tidyHistory(root, { force: true });
+  const prefs = join(process.env.OPENFILM_HOME, 'prefs.json');
+  mkdirSync(process.env.OPENFILM_HOME, { recursive: true });
+  writeFileSync(prefs, JSON.stringify({ autoClean: false }));
+  assert.equal(await autoClean({ now: later }), 0);
+  assert.equal(media().length, 1);
+  writeFileSync(prefs, '{}');
+  /* not in a project an agent is at work in */
+  await autoClean({ now: later, busy: () => true });
+  assert.equal(media().length, 1);
+  assert.ok(await autoClean({ now: later }) >= 30_000);
+  assert.deepEqual(media(), []);
+  await assert.rejects(recoverVersions(root, [first]), { code: 'none' });
+  assert.deepEqual((await log(root)).versions.map((v) => v.name), ['without it']);
+});
+
+test('footage a version shares with the project takes no room twice: a clone, or the same file under a second name', async () => {
+  const own = { ...disk };
+  try {
+    for (const how of ['clone', 'link']) {
+      const { path: root } = await createProject(`Shared, ${how}`);
+      writeFileSync(join(root, 'film.html'), uses('assets/take.mp4'));
+      put(root, 'assets/take.mp4', 5_000_000);
+      /* one written this very moment is known for sure only later */
+      aged(root, 'assets/take.mp4', 1);
+      const no = async () => { throw new Error('ENOTSUP'); };
+      Object.assign(disk, how === 'clone' ? { clone: (from, to) => copyFile(from, to), clones: async () => true } : { clone: no, clones: async () => false, big: 1_000_000 });
+      await saveVersion(root, { message: 'One' });
+      const usage = await projectUsage(root);
+      assert.ok(usage.media >= 5_000_000 && usage.history < 1_000_000 && usage.total < 7_000_000, `${how}: ${JSON.stringify(usage)}`);
+      /* its own footage gone, the version's takes the room */
+      rmSync(join(root, 'assets', 'take.mp4'));
+      const after = await projectUsage(root);
+      assert.ok(after.media < 1_000_000 && after.history >= 5_000_000, `${how}: ${JSON.stringify(after)}`);
+    }
+  } finally { Object.assign(disk, own); }
+});
+
 /** Dated `days` ago (a fraction: hours). */
 const aged = (root, rel, days) => { const then = new Date(Date.now() - days * 864e5); utimesSync(join(root, rel), then, then); };
 const roomy = async () => ({ free: 1e15, keep: 0 });
@@ -277,6 +352,31 @@ test('a disk short of room gets it back from the caches on it, what was used lea
   assert.equal(await roomShort({ roomOf: roomy }), false);
   /* a disk keeps a twentieth of itself free, 5 GB at least and 20 GB at most */
   assert.deepEqual([roomFor(64e9), roomFor(256e9), roomFor(2e12)], [5e9, 12.8e9, 20e9]);
+});
+
+test('between two cleans: the caches are brought under their budget while a project is open, and with none only for a disk short of room; one look at a time, none once turned off', async () => {
+  const home = process.env.OPENFILM_HOME;
+  const { path: root } = await createProject('Open');
+  writeFileSync(join(root, 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
+  mkdirSync(home, { recursive: true });
+  /* a budget of 1,000 bytes */
+  const prefs = (more = {}) => writeFileSync(join(home, 'prefs.json'), JSON.stringify({ cacheBudget: 1e-6, ...more }));
+  prefs();
+  const fill = () => { put(root, '.openfilm/cache/preview/old.mp4', 2000); aged(root, '.openfilm/cache/preview/old.mp4', 1); };
+  fill();
+  assert.equal(await checkRoom({ roomOf: roomy }), 0, 'nothing open, and room on the disk');
+  assert.equal(await checkRoom({ roomOf: async () => ({ free: 0, keep: 10 }) }), 2000, 'nothing open, the disk short');
+  fill();
+  prefs({ autoClean: false });
+  assert.equal(await checkRoom({ working: true, roomOf: roomy }), 0, 'turned off');
+  prefs();
+  const first = checkRoom({ working: true, roomOf: roomy });
+  assert.equal(checkRoom({ working: true, roomOf: roomy }), first, 'asked again meanwhile: the same look');
+  assert.equal(await first, 2000);
+  /* used a moment ago, it stays, over the budget or not */
+  put(root, '.openfilm/cache/preview/new.mp4', 2000);
+  assert.equal(await checkRoom({ working: true, roomOf: roomy }), 0);
+  assert.equal(existsSync(join(root, '.openfilm/cache/preview/new.mp4')), true);
 });
 
 test('the sidebar hears how much of the caches can be cleared, the budget, and the disk short of room; clearing reaches what was kept for good before', async () => {

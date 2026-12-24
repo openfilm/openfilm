@@ -1,0 +1,436 @@
+{
+  "config": {
+    "date": "2026-12-25",
+    "base": "3f66f73d",
+    "platform": "Windows 11 26200",
+    "node": "24.14.1",
+    "ffmpeg": "9.0.2",
+    "cpu": "Ryzen 9 9900X",
+    "graphics": [
+      "GeForce RTX 5060 Ti 8 GB (621.47)",
+      "AMD Radeon Graphics (32.0.21042.62)"
+    ],
+    "stage": "1920x1080",
+    "fps": 30,
+    "color": "BT.709 TV",
+    "workers": 1,
+    "audio": false
+  },
+  "short": {
+    "seconds": 3,
+    "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+    "order": [
+      "A",
+      "B",
+      "B",
+      "A",
+      "A",
+      "B"
+    ],
+    "decoder": "cuda",
+    "modes": {
+      "auto": {
+        "encoder": "h264_nvenc",
+        "renderMs": [
+          2384,
+          2051,
+          2111,
+          2397,
+          2449,
+          2035
+        ],
+        "sha256": "5fc0512c8aa5afab6e682ccce32b38eba6338c0ba5f8c894d584141e109521d7",
+        "framesSha256": "10daacbc6888984c768ad14431ccaf4dd1360e82976605c4b7d9a89d2b8e8f06"
+      },
+      "no-nvenc": {
+        "encoder": "h264_amf",
+        "renderMs": [
+          5380,
+          4524,
+          4495,
+          5342,
+          5354,
+          4492
+        ],
+        "sha256": "6662cd8aab70dc32bea9284feccfed44bfd889fc21327fdf8db8144c36459f33",
+        "framesSha256": "be26bcf6053c7e083f2be023c55148fb97be3ab25d5f6dbfe8142890695c76e8"
+      },
+      "cpu": {
+        "encoder": "libx264",
+        "renderMs": [
+          2342,
+          2146,
+          2106,
+          2319,
+          2277,
+          2161
+        ],
+        "sha256": "8c10231632da57c38c0155e48cd6afc0a7e88748f52e05543d2ac525cecebe2e",
+        "framesSha256": "654293efcf31fdeab78aec9c301fe182727590a98a797bdee4ff1f31910b7c6d"
+      }
+    }
+  },
+  "long": [
+    {
+      "rev": "A",
+      "mode": "auto",
+      "seconds": 18,
+      "run": 1,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 271,
+      "ms": 4449,
+      "ready": 1187,
+      "mux": 4236,
+      "pictureMs": 3049,
+      "composed": 540,
+      "sha256": "ad3b43aadfae629ccd0a8472fa53a3964b62d845da5cb9ccf199b6509b1a87a5"
+    },
+    {
+      "rev": "A",
+      "mode": "auto",
+      "seconds": 18,
+      "run": 2,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 0,
+      "ms": 3328,
+      "ready": 321,
+      "mux": 3163,
+      "pictureMs": 2842,
+      "composed": 540,
+      "sha256": "ad3b43aadfae629ccd0a8472fa53a3964b62d845da5cb9ccf199b6509b1a87a5"
+    },
+    {
+      "rev": "A",
+      "mode": "auto",
+      "seconds": 18,
+      "run": 3,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 0,
+      "ms": 3363,
+      "ready": 326,
+      "mux": 3192,
+      "pictureMs": 2866,
+      "composed": 540,
+      "sha256": "ad3b43aadfae629ccd0a8472fa53a3964b62d845da5cb9ccf199b6509b1a87a5"
+    },
+    {
+      "rev": "B",
+      "mode": "auto",
+      "seconds": 18,
+      "run": 1,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 72,
+      "ms": 4329,
+      "ready": 1169,
+      "mux": 4110,
+      "pictureMs": 2941,
+      "composed": 540,
+      "sha256": "ad3b43aadfae629ccd0a8472fa53a3964b62d845da5cb9ccf199b6509b1a87a5"
+    },
+    {
+      "rev": "B",
+      "mode": "auto",
+      "seconds": 18,
+      "run": 2,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 0,
+      "ms": 3417,
+      "ready": 336,
+      "mux": 3221,
+      "pictureMs": 2885,
+      "composed": 540,
+      "sha256": "ad3b43aadfae629ccd0a8472fa53a3964b62d845da5cb9ccf199b6509b1a87a5"
+    },
+    {
+      "rev": "B",
+      "mode": "auto",
+      "seconds": 18,
+      "run": 3,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 0,
+      "ms": 3375,
+      "ready": 328,
+      "mux": 3196,
+      "pictureMs": 2868,
+      "composed": 540,
+      "sha256": "ad3b43aadfae629ccd0a8472fa53a3964b62d845da5cb9ccf199b6509b1a87a5"
+    }
+  ],
+  "medium": [
+    {
+      "rev": "B",
+      "mode": "no-nvenc",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "h264_amf",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 72,
+      "ms": 10028,
+      "ready": 1289,
+      "mux": 9881,
+      "pictureMs": 8592,
+      "composed": 360,
+      "sha256": "7c42bf366ee03ad0610e10ddcb8bb536eaab8cec92eb773cb5c7b4a14e6e658d"
+    },
+    {
+      "rev": "A",
+      "mode": "no-nvenc",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "h264_amf",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 254,
+      "ms": 10712,
+      "ready": 1894,
+      "mux": 10568,
+      "pictureMs": 8674,
+      "composed": 360,
+      "sha256": "7c42bf366ee03ad0610e10ddcb8bb536eaab8cec92eb773cb5c7b4a14e6e658d"
+    },
+    {
+      "rev": "B",
+      "mode": "cpu",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "libx264",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 72,
+      "ms": 4224,
+      "ready": 1099,
+      "mux": 4035,
+      "pictureMs": 2936,
+      "composed": 360,
+      "sha256": "c9e10db61b70c67ae542120e83fe16209d4c31bf80ea9e19d1aa6e3d8f201787"
+    },
+    {
+      "rev": "A",
+      "mode": "cpu",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "libx264",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 292,
+      "ms": 4162,
+      "ready": 914,
+      "mux": 3996,
+      "pictureMs": 3082,
+      "composed": 360,
+      "sha256": "08d9a6cfa616d8d6172945ac4d138c8ce3b6fecd8c38e22f03423bf39429745a"
+    }
+  ],
+  "checkpoints": [
+    {
+      "lanes": 1,
+      "filesChecked": 16,
+      "ms": 692
+    },
+    {
+      "lanes": 3,
+      "filesChecked": 16,
+      "ms": 245
+    },
+    {
+      "lanes": 3,
+      "filesChecked": 16,
+      "ms": 252
+    },
+    {
+      "lanes": 1,
+      "filesChecked": 16,
+      "ms": 592
+    },
+    {
+      "lanes": 1,
+      "filesChecked": 16,
+      "ms": 598
+    },
+    {
+      "lanes": 3,
+      "filesChecked": 16,
+      "ms": 249
+    }
+  ],
+  "cpuDiagnostics": [
+    {
+      "rev": "A",
+      "mode": "software",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "libx264",
+      "decoderAttempts": [],
+      "importMs": 309,
+      "ms": 3163,
+      "ready": 462,
+      "mux": 3049,
+      "pictureMs": 2587,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "9cc86e331994c9749ecede4d34879c25405f686e60674082a3595dea1041e81c",
+      "sha256": "999a71bbc06188e0ed8e56ea6fd336d81bc91e4d2e1d0e897a0f7e26de13a8a5"
+    },
+    {
+      "rev": "A",
+      "mode": "software",
+      "seconds": 12,
+      "run": 2,
+      "encoder": "libx264",
+      "decoderAttempts": [],
+      "importMs": 0,
+      "ms": 2983,
+      "ready": 281,
+      "mux": 2855,
+      "pictureMs": 2574,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "1394f004ef1b076063c2821a0ffcbb935f3a34bd0be3a0219e683d65e68401c5",
+      "sha256": "4a768036348c5b8976f1b31ba6d9469cb4543e71643ede821f36fd62e243a1cf"
+    },
+    {
+      "rev": "B",
+      "mode": "software",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "libx264",
+      "decoderAttempts": [],
+      "importMs": 75,
+      "ms": 3149,
+      "ready": 555,
+      "mux": 3032,
+      "pictureMs": 2477,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "1394f004ef1b076063c2821a0ffcbb935f3a34bd0be3a0219e683d65e68401c5",
+      "sha256": "4a768036348c5b8976f1b31ba6d9469cb4543e71643ede821f36fd62e243a1cf"
+    },
+    {
+      "rev": "B",
+      "mode": "software",
+      "seconds": 12,
+      "run": 2,
+      "encoder": "libx264",
+      "decoderAttempts": [],
+      "importMs": 0,
+      "ms": 3162,
+      "ready": 355,
+      "mux": 3028,
+      "pictureMs": 2673,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "1394f004ef1b076063c2821a0ffcbb935f3a34bd0be3a0219e683d65e68401c5",
+      "sha256": "4a768036348c5b8976f1b31ba6d9469cb4543e71643ede821f36fd62e243a1cf"
+    }
+  ],
+  "baselineRepeatDiff": {
+    "differentFrames": [
+      209
+    ],
+    "frameCount": 360,
+    "averagePSNRdB": 85.766463,
+    "worstPSNRdB": 60.203438,
+    "worstSSIM": 0.999937
+  },
+  "cudaX264Repeat": [
+    {
+      "rev": "A",
+      "mode": "cpu",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "libx264",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 257,
+      "ms": 3976,
+      "ready": 900,
+      "mux": 3814,
+      "pictureMs": 2914,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "abb135be91f80ebe5107ed11fc5ab6600d1f7b3f27141a02a2a4f9bb9446f6c1",
+      "sha256": "c9e10db61b70c67ae542120e83fe16209d4c31bf80ea9e19d1aa6e3d8f201787"
+    },
+    {
+      "rev": "A",
+      "mode": "cpu",
+      "seconds": 12,
+      "run": 2,
+      "encoder": "libx264",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 0,
+      "ms": 3101,
+      "ready": 323,
+      "mux": 2981,
+      "pictureMs": 2658,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "abb135be91f80ebe5107ed11fc5ab6600d1f7b3f27141a02a2a4f9bb9446f6c1",
+      "sha256": "c9e10db61b70c67ae542120e83fe16209d4c31bf80ea9e19d1aa6e3d8f201787"
+    },
+    {
+      "rev": "B",
+      "mode": "cpu",
+      "seconds": 12,
+      "run": 1,
+      "encoder": "libx264",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 66,
+      "ms": 3997,
+      "ready": 1071,
+      "mux": 3824,
+      "pictureMs": 2753,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "abb135be91f80ebe5107ed11fc5ab6600d1f7b3f27141a02a2a4f9bb9446f6c1",
+      "sha256": "c9e10db61b70c67ae542120e83fe16209d4c31bf80ea9e19d1aa6e3d8f201787"
+    },
+    {
+      "rev": "B",
+      "mode": "cpu",
+      "seconds": 12,
+      "run": 2,
+      "encoder": "libx264",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 0,
+      "ms": 3107,
+      "ready": 335,
+      "mux": 2991,
+      "pictureMs": 2656,
+      "composed": 360,
+      "sourceSha256": "21994f1ed457612d3eec0a31ae58e0e8aca87a7b1aac5a033aab07afcbeec921",
+      "framesSha256": "abb135be91f80ebe5107ed11fc5ab6600d1f7b3f27141a02a2a4f9bb9446f6c1",
+      "sha256": "c9e10db61b70c67ae542120e83fe16209d4c31bf80ea9e19d1aa6e3d8f201787"
+    }
+  ]
+}

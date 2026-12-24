@@ -2,8 +2,8 @@
 /**
  * The app's own agent never writes a whole file over changes it has not seen (pi-agent.mjs): Pi's `write` puts its
  * text in place of the file's, and a text made from a copy read before someone else's change (the person's, in Studio;
- * another conversation's agent, working on the same project at once) would take that change away unseen. So, as Claude
- * Code's Write does, a file there already is written whole only once this agent has read it, and only while it is as
+ * another conversation's agent, working on the same project at once) would take that change away unseen. So
+ * a file there already is written whole only once this agent has read it, and only while it is as
  * this agent last read or wrote it; else the write is refused, and the agent told to read it again and change it with
  * `edit` (Pi's edit changes the file as it is then, so it keeps what others changed). A new file is written freely.
  *
@@ -26,9 +26,9 @@ const hashOf = (/** @type {Buffer} */ bytes) => createHash('sha256').update(byte
 
 /**
  * Pi's `write` as the model is told it (pi-agent.mjs gives it in place of Pi's own words): the rule `refuse` keeps,
- * said before the model meets it, as Claude Code's Write says its own (in its words for models other than Claude).
- * Pi's words said nothing of it, and a model that had read the file with `cat`, which this record cannot see, lost a
- * step to the refusal: two of three DeepSeek turns that made a film whole did (bench, 2026-12-07).
+ * said before the model meets it. Pi's words said nothing of it, and a model that had read the file with `cat`, which
+ * this record cannot see, lost a step to the refusal: two of three DeepSeek turns that made a film whole did (bench,
+ * 2026-12-07).
  */
 export const WRITE_DESCRIPTION = 'Write content to a file, overwriting it if it exists; parent folders are made as needed. '
   + 'When to use: creating a new file, or fully replacing one you have already read with read. Overwriting an existing file '

@@ -1,6 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLEED, HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, failsQuietly, frameTransform, heldNext, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
+import { BLEED, HELD_DRAWN_MAX_MS, ZOOMED_AREA_MAX, ZOOMED_SIDE_MAX, failsQuietly, frameTransform, heldNext, learnedSpans, left, pageScaleFor, reloaded, scaleServes, shownAfter, shownOf, updateKeys, zoomedPageScale } from './preview-frames.ts';
+
+test('page metadata updates accumulate without replacing unrelated clips or undoing edits', () => {
+  const a = { id: 'a', src: 'card.html', at: 0, end: 1, native: null };
+  const b = { ...a, id: 'b', at: 1, end: 2 };
+  const before = [a, b];
+  const first = learnedSpans(before, { ...b, native: 4 });
+  assert.equal(first[0], a);
+  assert.equal(before[1].native, null);
+  const second = learnedSpans(first, { ...a, native: 2 });
+  assert.deepEqual(second.map((s) => s.native), [2, 4]);
+  assert.equal(learnedSpans(second, { ...a, src: 'old.html' }), second);
+  assert.equal(learnedSpans(second, { ...a, id: 'removed' }), second);
+});
+
+test('a batch after playback merges only pages still in their original place and preserves timeline order', () => {
+  const pages = Array.from({ length: 955 }, (_, i) => ({ id: String(i), src: i + '.html', at: i, end: i + 1, native: null }));
+  const updates = pages.slice(0, 456).map((s) => ({ ...s, native: s.end })).reverse();
+  const before = pages.slice();
+  before[0] = { ...pages[0], at: 10 };
+  before[1] = { ...pages[1], end: 5 };
+  before[2] = { ...pages[2], src: 'new.html' };
+  const after = learnedSpans(before, updates);
+  for (let i = 0; i < before.length; i++) {
+    assert.equal(after[i], i >= 3 && i < 456 ? updates[455 - i] : before[i]);
+    assert.equal(before[i].native, null);
+  }
+  assert.equal(learnedSpans(before, updates.slice(-3)), before);
+});
 
 test('a load behind the picture: the frame shown stays until the new one has drawn, and only then goes', () => {
   const first = [{ key: 1, ready: true }];

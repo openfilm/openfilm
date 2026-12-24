@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "icons8",
+  "description": "Icons and illustrations from Icons8: the agent finds icons in one style, and Ouch illustrations, for titles, lists and infographics.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/icons8",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 132,
+      "icon": "plug",
+      "title": {
+        "en": "Icons8",
+        "zh-CN": "Icons8",
+        "ja": "Icons8",
+        "ko": "Icons8",
+        "es": "Icons8"
+      },
+      "summary": {
+        "en": "Icons and illustrations from Icons8: the agent finds icons in one style, and Ouch illustrations, for titles, lists and infographics.",
+        "zh-CN": "用 Icons8 的图标和插画：智能体找一套风格统一的图标，还有 Ouch 插画，用在标题、列表和信息图里。",
+        "ja": "Icons8 のアイコンとイラスト：作風のそろったアイコンと Ouch のイラストを、タイトルやリスト、図解に使います。",
+        "ko": "Icons8의 아이콘과 일러스트: 스타일이 같은 아이콘과 Ouch 일러스트를 찾아 타이틀, 목록, 인포그래픽에 씁니다.",
+        "es": "Iconos e ilustraciones de Icons8: el agente encuentra iconos de un mismo estilo, e ilustraciones Ouch, para títulos, listas e infografías."
+      },
+      "details": {
+        "en": "When to use it: your film explains something with icons and they should all look like one set.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Give each of these five steps an icon, all in one line style\". A free account gets PNG files; SVG needs a paid plan. The agent asks you before it changes anything in Icons8.",
+        "zh-CN": "什么时候用：片子要用图标讲东西，而且要像同一套。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这五个步骤各配一个图标，要同一套线条风格」。免费账号能拿 PNG，SVG 要付费套餐。智能体改动里面的东西前会先问你。",
+        "ja": "使うとき：アイコンで何かを説明する作品で、見た目をひとそろいにしたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この 5 つの手順に、同じ線画スタイルのアイコンを付けて」。無料アカウントは PNG、SVG には有料プランが必要です。何かを変える前には確認されます。",
+        "ko": "언제: 아이콘으로 무언가를 설명하는 영상에서 모두 한 세트처럼 보이게 하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 다섯 단계에 같은 선 스타일의 아이콘을 하나씩 붙여 줘\". 무료 계정은 PNG를 받고, SVG는 유료 요금제가 필요합니다. 무언가를 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo explica algo con iconos y todos deben parecer del mismo conjunto.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon un icono a cada uno de estos cinco pasos, todos con el mismo estilo de línea». Una cuenta gratuita obtiene PNG; para SVG hace falta un plan de pago. El agente te pregunta antes de cambiar algo en Icons8."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这五个步骤各配一个图标，要同一套线条风格",
+            "does": "在 Icons8 里按同一风格找，配到每一步上。"
+          },
+          {
+            "say": "找一张表示团队合作的插画放在开头",
+            "does": "搜 Ouch 插画，给你看几张来挑。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Give each of these five steps an icon, all in one line style",
+            "does": "Finds them in one Icons8 style and sets one on each step."
+          },
+          {
+            "say": "Find an illustration of teamwork for the opening",
+            "does": "Searches Ouch and shows you a few to pick from."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この 5 つの手順に、同じ線画スタイルのアイコンを付けて",
+            "does": "Icons8 の同じスタイルから探し、各手順に置きます。"
+          },
+          {
+            "say": "冒頭用にチームワークのイラストを探して",
+            "does": "Ouch を検索し、何枚か見せます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 다섯 단계에 같은 선 스타일의 아이콘을 하나씩 붙여 줘",
+            "does": "Icons8의 같은 스타일에서 찾아 각 단계에 놓습니다."
+          },
+          {
+            "say": "첫 장면에 쓸 팀워크 일러스트를 찾아 줘",
+            "does": "Ouch를 검색해 몇 장 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Pon un icono a cada uno de estos cinco pasos, todos con el mismo estilo de línea",
+            "does": "Los busca en un mismo estilo de Icons8 y coloca uno en cada paso."
+          },
+          {
+            "say": "Busca una ilustración de trabajo en equipo para la apertura",
+            "does": "Busca en Ouch y te enseña algunas para elegir."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "图标",
+              "text": "用词就能搜。"
+            },
+            {
+              "icon": "palette",
+              "title": "一套风格",
+              "text": "线条、填充、彩色都有。"
+            },
+            {
+              "icon": "pen",
+              "title": "Ouch 插画",
+              "text": "人物和场景。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "会动的图标",
+              "text": "有动画版的也能找。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Icons",
+              "text": "Search by a word."
+            },
+            {
+              "icon": "palette",
+              "title": "One style",
+              "text": "Line, filled or colour."
+            },
+            {
+              "icon": "pen",
+              "title": "Ouch illustrations",
+              "text": "People and scenes."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Moving icons",
+              "text": "Animated ones too."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "アイコン",
+              "text": "言葉で検索。"
+            },
+            {
+              "icon": "palette",
+              "title": "そろった作風",
+              "text": "線画、塗り、カラー。"
+            },
+            {
+              "icon": "pen",
+              "title": "Ouch のイラスト",
+              "text": "人物や場面。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "動くアイコン",
+              "text": "アニメーション版も。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "아이콘",
+              "text": "낱말로 검색."
+            },
+            {
+              "icon": "palette",
+              "title": "같은 스타일",
+              "text": "선, 채움, 컬러."
+            },
+            {
+              "icon": "pen",
+              "title": "Ouch 일러스트",
+              "text": "인물과 장면."
+            },
+            {
+              "icon": "sparkles",
+              "title": "움직이는 아이콘",
+              "text": "애니메이션 버전도."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Iconos",
+              "text": "Busca con una palabra."
+            },
+            {
+              "icon": "palette",
+              "title": "Un solo estilo",
+              "text": "Línea, relleno o color."
+            },
+            {
+              "icon": "pen",
+              "title": "Ilustraciones Ouch",
+              "text": "Personas y escenas."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Iconos animados",
+              "text": "También con movimiento."
+            }
+          ]
+        }
+      },
+      "about": "finds Icons8 icons and Ouch illustrations as SVG, PNG or animation, by the person's plan (Icons8's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make explainers and infographics",
+        "zh-CN": "做讲解和信息图的创作者",
+        "ja": "解説や図解を作るクリエイター",
+        "ko": "설명 영상과 인포그래픽을 만드는 크리에이터",
+        "es": "Creadores de vídeos explicativos e infografías"
+      },
+      "on": false
+    }
+  }
+}

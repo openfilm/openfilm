@@ -89,6 +89,8 @@ export function exportPreset(id: string | undefined): ExportPreset | null {
 /* ── sizes ─────────────────────────────────────────────────────────────── */
 
 export const EXPORT_MAX_DIM = 4096;
+/** The longest side a picture longer than EXPORT_MAX_DIM is made at, at its own size (a wall of screens, 10800 × 1080). */
+export const EXPORT_MAX_OWN_SIDE = 16384;
 
 function even(n: number): number {
   return Math.max(2, Math.round(n / 2) * 2);
@@ -96,7 +98,8 @@ function even(n: number): number {
 
 /**
  * A picture's size with its short side at `shortEdge`, the box's exact shape kept (`ratio`, when it has one: a 16:9
- * frame at 1080 is 1920 × 1080); no side over 4096.
+ * frame at 1080 is 1920 × 1080); no side over 4096, but for a box whose own long side is past it (a wall of screens,
+ * #723): that side, at most 16384, never larger than it is (exports.mjs dimsForShortEdge).
  */
 export function exportDimsForShortEdge(box: { w: number; h: number; ratio?: number }, shortEdge: number): { w: number; h: number } {
   const r = box.ratio ?? box.w / Math.max(1, box.h);
@@ -109,8 +112,10 @@ export function exportDimsForShortEdge(box: { w: number; h: number; ratio?: numb
     w = even(shortEdge);
     h = even(w / r);
   }
-  if (w > EXPORT_MAX_DIM || h > EXPORT_MAX_DIM) {
-    const k = Math.min(EXPORT_MAX_DIM / w, EXPORT_MAX_DIM / h);
+  const long = Math.min(EXPORT_MAX_OWN_SIDE, Math.max(EXPORT_MAX_DIM, Math.floor(Math.max(box.w, box.h) / 2) * 2));
+  const [mw, mh] = w >= h ? [long, EXPORT_MAX_DIM] : [EXPORT_MAX_DIM, long];
+  if (w > mw || h > mh) {
+    const k = Math.min(mw / w, mh / h);
     w = even(w * k);
     h = even(h * k);
   }

@@ -8,6 +8,7 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
+import { EFFORT_NAMES } from './effort-levels.mjs';
 
 /** The person's own key's API, as Pi names it. */
 export const PI_APIS = Object.freeze({ chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages' });
@@ -45,8 +46,8 @@ const MAX_OUTPUT = 32_000;
 /**
  * Each picture as a model is sent it, by Pi's own setting for a model (`inputLimits.images.resize`), at the values
  * Pi's documentation gives a model that sees pictures: at most 1568 px on a side (as Claude sees one) and 512 KB as
- * sent (base64), a JPEG at quality 75 when it has to be one; Claude Code's are close (2000 px, 500 KB). Pi encodes a
- * picture once, as it enters the conversation (attached to a message, read, or given by a tool), notes beside one it
+ * sent (base64), a JPEG at quality 75 when it has to be one. Pi encodes a picture once, as it enters the conversation
+ * (attached to a message, read, or given by a tool), notes beside one it
  * made smaller the size of the original, and never encodes it again: what was sent stays as it was, so a service's
  * cache of the conversation holds.
  */
@@ -62,8 +63,8 @@ const REQUEST_HEADROOM = 1024 * 1024;
 export const TOO_LARGE = /^\s*413\b|request entity too large|payload too large|request_too_large|request too large/i;
 
 /**
- * Claude Code's published strategy: leave history intact until a request exceeds a size/count limit, then remove
- * a batch of the oldest pictures with room for more. https://code.claude.com/docs/en/prompt-caching#accumulating-many-images
+ * History is left intact until a request exceeds a size/count limit, then a batch of the oldest pictures is removed
+ * with room for more: in between, a service's cache of the conversation holds.
  * `omitted` identifies occurrences, not files: rereading the same file adds a new picture. Persist these keys in Pi's
  * custom session entries so an omitted picture stays omitted across requests, compaction and session restoration.
  * The original conversation and files remain intact. Pi owns token-based compaction.
@@ -185,13 +186,11 @@ export function modelOption(/** @type {Array<{ id: string, name: string }>} */ m
   return { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current, options: models.map((m) => ({ value: m.id, name: m.name })) };
 }
 
-const EFFORT_NAMES = { auto: 'Auto', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
-
 /** The reasoning effort as a config option (ACP), for a model offering more than one; null otherwise. */
 export function effortOption(/** @type {string[]} */ levels, /** @type {string} */ current) {
   if (levels.length < 2) return null;
   return { id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: current,
-    options: levels.map((l) => ({ value: l, name: EFFORT_NAMES[/** @type {keyof typeof EFFORT_NAMES} */ (l)] ?? l })) };
+    options: levels.map((l) => ({ value: l, name: EFFORT_NAMES[l] ?? l })) };
 }
 
 /**

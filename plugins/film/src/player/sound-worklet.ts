@@ -5,13 +5,14 @@
  *
  * - `openfilm-bus`: the film's mix through its bus (the delivery gain, then the limiter): what is heard and metered.
  *   Its sound comes out `limiterLatency` frames after it went in. Told `{ gainDb, frames }`: turned there over that
- *   many frames. Told `{ start, warm }`: from frame `start` on (the frame the film is heard from after a play or a
- *   seek) the bus is one started anew and fed `warm` first, the mix of the second before (its output not heard), so it
- *   is where an export of the whole film is at that frame.
- * - `openfilm-clip`: a clip's sound through its chain (clipChain), `processorOptions: { chain, warm }`; `warm` is the
- *   clip's own sound of the second before where it starts playing, when it starts inside the clip. Told 'end': done.
+ *   many frames. Told `{ start, history }`: at the exact start frame swap to a bus primed off the audio
+ *   thread with the previous second of the mix, as an export would have heard it.
+ * - `openfilm-clip`: a clip's sound through its chain, `processorOptions` a ClipStart: the chain as the page left it
+ *   (warmed there, where there is time for it), or its steps; the frame of the context it is heard from, before which it
+ *   is silent, and the one it ends at. A voiceClean message ramps the cleanup strength in place.
+ *   It says 'end' there, and is told 'end' when it is let go of before.
  */
-import { Bus, clipChain, type Processor, type Step } from 'openfilm/kernel/sound-engine';
+import { Bus, clipChain, rampVoiceClean, unpackChain, type ClipChain, type limiterHistory, type packChain, type Step } from 'openfilm/kernel/sound-engine';
 
 /* what the audio thread's scope has */
 declare const sampleRate: number;
@@ -23,16 +24,10 @@ declare function registerProcessor(name: string, processor: new (options: AudioW
 
 /** A mix and the bus's other messages. */
 /** `end`: its player was closed (the page's audio context goes on for the others): the bus stops for good. */
-export type BusMessage = { gainDb: number; frames: number } | { start: number; warm: [Float32Array, Float32Array] | null } | { end: true };
+export type BusMessage = { gainDb: number; frames: number } | { start: number; history: ReturnType<typeof limiterHistory> | null } | { end: true };
 
-/** A block's input, both channels: silence when nothing plays into it, the left one on both sides when mono. */
-function sides(input: Float32Array[] | undefined, silence: Float32Array): [Float32Array, Float32Array] {
-  const l = input?.[0] ?? silence;
-  return [l, input?.[1] ?? l];
-}
-
-/** A block of `n` frames thrown away: what a warm-up's output goes into. */
-const away = (n: number) => new Float32Array(n);
+/** What a clip's processor starts with: `start` null, from when it runs on; `end` null, until it is told. */
+export type ClipStart = { chain: ReturnType<typeof packChain>; steps: Step[]; start: number | null; end: number | null; fadeIn?: boolean };
 
 class BusProcessor extends AudioWorkletProcessor {
   private bus: Bus;
@@ -59,10 +54,7 @@ class BusProcessor extends AudioWorkletProcessor {
       return;
     }
     const bus = new Bus({ gainDb: this.gainDb, rate: sampleRate });
-    if (m.warm) {
-      const [l, r] = m.warm;
-      bus.process(l, r, away(l.length), away(l.length));
-    }
+    if (m.history) Object.assign(bus.limiter, m.history);
     this.next = { bus, start: m.start };
   }
 
@@ -71,7 +63,8 @@ class BusProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     const n = out[0].length;
     if (this.silence.length < n) { this.silence = new Float32Array(n); this.right = new Float32Array(n); }
-    const [l, r] = sides(inputs[0], this.silence.subarray(0, n));
+    const l = inputs[0]?.[0] ?? (this.silence.length === n ? this.silence : this.silence.subarray(0, n));
+    const r = inputs[0]?.[1] ?? l;
     const outL = out[0], outR = out[1] ?? this.right.subarray(0, n);
     const next = this.next;
     /* the bus started anew from its frame on: this block's frames before it go through the one there was */
@@ -87,28 +80,53 @@ class BusProcessor extends AudioWorkletProcessor {
 }
 
 class ClipProcessor extends AudioWorkletProcessor {
-  private chain: Processor | null;
+  private chain: ClipChain | null;
+  /** the context's frame its chain takes in next, and the one it ends at */
+  private at: number;
+  private end: number;
   private ended = false;
   private silence = new Float32Array(128);
   private right = new Float32Array(128);
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
-    const { chain, warm } = (options.processorOptions ?? {}) as { chain?: Step[]; warm?: [Float32Array, Float32Array] | null };
-    this.chain = clipChain(chain, sampleRate);
-    if (warm && this.chain) this.chain.process(warm[0], warm[1], away(warm[0].length), away(warm[0].length));
-    this.port.onmessage = () => { this.ended = true; };
+    const { chain, steps, start, end, fadeIn } = options.processorOptions as ClipStart;
+    const clean = fadeIn && steps[0]?.name === 'voice-clean' ? steps[0] : null;
+    this.chain = chain ? unpackChain(chain) : clipChain(clean ? steps.slice(1) : steps, sampleRate);
+    if (clean) this.chain = rampVoiceClean(this.chain, Number(clean.amount), sampleRate);
+    this.at = start ?? currentFrame;
+    this.end = end ?? Infinity;
+    this.port.onmessage = (e: MessageEvent<'end' | { voiceClean: number }>) => {
+      if (e.data === 'end') this.ended = true;
+      else this.chain = rampVoiceClean(this.chain, e.data.voiceClean, sampleRate);
+    };
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
     if (this.ended) return false;
+    if (currentFrame >= this.end) { this.port.postMessage('end'); return false; }
     const out = outputs[0];
     const n = out[0].length;
+    if (this.at >= currentFrame + n) return true;
     if (this.silence.length < n) { this.silence = new Float32Array(n); this.right = new Float32Array(n); }
-    const [l, r] = sides(inputs[0], this.silence.subarray(0, n));
-    const outL = out[0], outR = out[1] ?? this.right.subarray(0, n);
-    if (this.chain) this.chain.process(l, r, outL, outR);
+    const silence = this.silence.length === n ? this.silence : this.silence.subarray(0, n);
+    const right = this.right.length === n ? this.right : this.right.subarray(0, n);
+    /* made a moment too late: what went by unheard is silence to it, so what comes after is in its place */
+    for (; this.at < currentFrame; this.at += n) {
+      const missed = Math.min(n, currentFrame - this.at);
+      this.chain?.process(silence.subarray(0, missed), silence.subarray(0, missed), out[0].subarray(0, missed), right.subarray(0, missed));
+      if (missed < n) { this.at = currentFrame; break; }
+    }
+    out[0].fill(0);
+    const from = this.at - currentFrame;
+    const l = inputs[0]?.[0] ?? silence;
+    const r = inputs[0]?.[1] ?? l;
+    const outL = out[0], outR = out[1] ?? right;
+    if (this.chain) this.chain.process(l.subarray(from), r.subarray(from), outL.subarray(from), outR.subarray(from));
     else { outL.set(l); outR.set(r); }
+    const past = this.end - currentFrame;
+    if (past < n) { outL.fill(0, past); outR.fill(0, past); }
+    this.at = currentFrame + n;
     return true;
   }
 }

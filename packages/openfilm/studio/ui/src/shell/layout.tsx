@@ -52,7 +52,7 @@ const unknownSpec = (name: string): ArrangementSpec => { let spec = UNKNOWN.get(
  * (the workbench shown stays the one it is meanwhile, shell/workbenches); `where`: the page's project (a timeline's own)
  * and its window's, once read: each conversation's timeline is laid out as it was left there (lib/use-workspaces).
  */
-export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean; front?: boolean; where?: { page: string; window: string } | null }) {
+export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; kept: readonly string[]; noBench: boolean; among: string; specs: ReadonlyMap<string, ArrangementSpec>; inPage: (workbench: string) => boolean; rearranging: React.RefObject<boolean>; hideEditor: boolean; startingChat: boolean; front?: boolean; where?: { page: string; window: string } | null }) {
   const { dockSidebar, keptOpen, noBench, among, specs, inPage, rearranging, hideEditor } = of;
   /* a page behind the one in front (lib/page-front) tells the app nothing of the window: what it would is kept as told */
   const front = of.front ?? true;
@@ -222,7 +222,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     else updateWorkspace(ownOf(next));
   };
   const resetWorkspace = () => applyWorkspace(defaultWorkspace(shownSpec));
-  /* a fixed arrangement laid out another way (LAYOUT_SHAPES, as 剪映's layouts): its shape's tree made anew */
+  /* a fixed arrangement laid out another way (LAYOUT_SHAPES): its shape's tree made anew */
   const applyShape = (shape: LayoutShape) => {
     if (!shownSpec.fixedLayout) return;
     updateWorkspace(shape === 'standard' ? { shape: null, tree: null } : { shape, tree: shapeTree(shownSpec, shape) });
@@ -248,17 +248,19 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     const fits = workspaceMode === among ? Object.fromEntries(Object.entries(amongDrawn).flatMap(([key, block]) => (block.fit != null ? [[key, block.fit]] : []))) : {};
     layoutDraft.change({ ...next, tree: defaultDockTree(next, shownSpec, fits) });
   };
-  /* The chat sits beside the editor or fills the workspace while the editor is hidden. */
+  /* Only a new chat has no title strip. A conversation with its editor hidden still has its controls. */
+  const chatTop = of.startingChat ? 0 : viewport.top;
   React.useLayoutEffect(() => {
     if (!front) return undefined;
-    const bounds = editorHidden ? { left: workspaceLeft, top: viewport.top, width: viewport.width - workspaceLeft, height: viewport.height - viewport.top } : null;
+    const bounds = editorHidden ? { left: workspaceLeft, top: chatTop, width: viewport.width - workspaceLeft, height: viewport.height - chatTop } : null;
     let live = true;
     queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(bounds, workspaceLeft); });
     return () => { live = false; };
-  }, [editorHidden, workspaceLeft, viewport.top, viewport.width, viewport.height, front]);
+  }, [editorHidden, workspaceLeft, chatTop, viewport.width, viewport.height, front]);
   React.useEffect(() => () => { if (frontRef.current) studioHost?.panel?.setBounds?.(null); }, []);
   const chatWidth = hostPanel?.width ?? 0;
-  const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
+  const chatSide = workspacePrefs.chatSide;
+  const chatLibraryRect = { left: chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
     top: viewport.top, width: chatWidth, height: viewport.height - viewport.top };
   /* the library in the app's chat column (an app that has one keeps it there): over the chat, only its composer showing
      (`chat`), or above it, the column split in two (`top`, its height the library's, the chat keeping at least 240) */
@@ -311,12 +313,12 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   const libraryPane = useSame({
     open: libraryOpen, dock: inColumn ?? dockGeometry.dock,
     /* in the chat's column: the side it is on (its line toward the work, as the column's own) */
-    ...(inColumn ? { side: workspacePrefs.chatSide } : {}),
+    ...(inColumn ? { side: chatSide } : {}),
     rect: inColumn === 'top' ? { ...chatLibraryRect, height: topHeight } : inColumn ? chatLibraryRect : dockGeometry.library,
     under: inColumn === 'chat' ? hostAssets?.bottom ?? 0 : 0, beside: inColumn === 'chat' ? hostAssets?.beside ?? 0 : 0,
     /* the seam that sizes the column, beside the library (the column's own is under it, or below it) */
     seam: !editorHidden && inColumn && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width,
-      bottom: inColumn === 'chat' ? hostAssets.bottom : viewport.height - viewport.top - topHeight, side: workspacePrefs.chatSide } : null,
+      bottom: inColumn === 'chat' ? hostAssets.bottom : viewport.height - viewport.top - topHeight, side: chatSide } : null,
   });
   const layoutEditing = Boolean(layoutDraft.draft);
   const { draft, canUndo, canRedo, checkpoint, change, undo, redo } = layoutDraft;

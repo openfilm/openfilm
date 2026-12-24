@@ -86,3 +86,19 @@ test('clips found: each its MP4 nearest Full HD, with its length, size and who m
   assert.deepEqual(result.index[0], { src: 'assets/video/city.mp4', kind: 'video', dur: 12, w: 1920, h: 1080,
     from: { mode: 'search', prompt: 'lisbon tram', provider: 'pexels', sourceUrl: 'https://www.pexels.com/video/7/', credit: 'Video by Dee on Pexels' } });
 });
+
+test('looked at first, in the person\'s language: a small picture and a large one of each, then one got by its id', async () => {
+  seen.length = 0;
+  reply = (call) => {
+    if (call.url.pathname === '/v1/search') return [200, { photos: [{ ...photo(1, 'Ann'), alt: 'A key on linen' }], next_page: 'x' }];
+    if (call.url.pathname === '/v1/photos/1') return [200, photo(1, 'Ann')];
+    return call.url.pathname.startsWith('/files/') ? [200, jpeg(1880, 1253), 'image/jpeg'] : [404, {}];
+  };
+  const { finds, more } = await pexels.look('image-search', { prompt: '钥匙', page: 1, n: 24, language: 'zh-CN' }, ctx());
+  assert.equal(seen[0].url.searchParams.get('locale'), 'zh-CN');
+  assert.equal(more, true);
+  assert.deepEqual(finds, [{ pick: '1', title: 'A key on linen', page: 'https://www.pexels.com/photo/1/', credit: 'Photo by Ann on Pexels', thumb: `${base}/files/1-large.jpeg`, preview: `${base}/files/1.jpeg`, dur: null, w: 6000, h: 4000 }]);
+  assert.equal(seen.length, 1, 'nothing is downloaded by looking');
+  const got = await pexels.run('image-search', { out: 'key', prompt: '钥匙', n: 1, pick: '1' }, ctx());
+  assert.deepEqual(got.receipt.images.map((i) => i.page), ['https://www.pexels.com/photo/1/']);
+});

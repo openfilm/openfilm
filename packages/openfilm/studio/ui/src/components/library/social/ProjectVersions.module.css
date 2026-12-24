@@ -1,0 +1,9 @@
+.control { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:12px; align-items:center; }
+.control select { font:inherit; background:var(--dialog-bg); color:var(--text); border:1px solid var(--border); min-width:0; text-overflow:ellipsis; padding:6px 7px; border-radius:7px; }
+.account { display:flex; align-items:center; gap:8px; min-width:0; text-align:start; line-height:1.5; overflow-wrap:anywhere; }
+.account input { flex:none; accent-color:var(--accent); }
+.path { overflow-wrap:anywhere; user-select:text; }
+.result { display:flex; flex-direction:column; gap:5px; padding:12px 0; border-bottom:1px solid var(--border); }
+.result .account { padding:7px 10px; border-radius:7px; border:1px solid transparent; }
+.result .account[aria-pressed=true] { background:color-mix(in srgb,var(--accent) 7%,transparent); border-color:color-mix(in srgb,var(--accent) 68%,transparent); }
+.result .account:hover:enabled { background:var(--bg-hover); }

@@ -17,9 +17,8 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@openfilm/film/page';
-import { type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
-import { inverse } from './undo';
+import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead, inverse } from '@openfilm/film/page';
+import { type Film, type Op, type OutsideStep, type ProjectFilm } from '@openfilm/film/page';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, projectEvents } from 'openfilm/studio';
 
@@ -45,7 +44,6 @@ type FilmCandidate = FilmState & { head?: string; before: FilmState | null };
  * film.html only once it is.
  */
 export type Step = { undo: Op[]; redo: Op[]; label: string; at: number; outside?: OutsideStep };
-export type OutsideStep = { undo: () => Promise<string | null>; redo: () => Promise<string | null> };
 
 /**
  * The film of a project, editable. With `presentOnDraw` the workbench calls `present` once the candidate has drawn.
@@ -251,9 +249,9 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
      `one`: the step an undo or redo takes, moved to the other list once applied here */
   const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'plugin.cut.history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep): Promise<string | null> => {
     const current = ref.current;
-    if (!current || !ops.length) return Promise.resolve(null);
+    if (!ops.length) return Promise.resolve(null);
     /* Keep the last good film and pause edits while its source is being updated or cannot be read. */
-    if (brokenRev.current) {
+    if (!current || brokenRev.current) {
       if (!quiet) setError(editUnavailable);
       return Promise.resolve(editUnavailable);
     }
@@ -365,18 +363,21 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     void run(ops, kind, undefined, false, one).then(drop);
     return Promise.resolve();
   }, [run, runOutside, setSteps, editUnavailable]);
+  /** An edit that writes other files first, and is a step only then (a color's files): an undo pressed meanwhile waits for it, and takes that edit back. */
+  const held = useRef<Promise<unknown>>(Promise.resolve());
+  const hold = useCallback(<T,>(work: Promise<T>): Promise<T> => { held.current = Promise.allSettled([held.current, work]); return work; }, []);
   /* undo, redo and the history's jumps one at a time: the next step is looked for once the last one is taken */
   const turn = useRef(inTurn());
-  const undo = useCallback(() => {
-    void turn.current(() => { const one = nextStep(stepsRef.current, 'undo'); return one ? step(one, 'undo') : undefined; });
+  const takeStep = useCallback((kind: 'undo' | 'redo') => {
+    void turn.current(async () => { await held.current; const one = nextStep(stepsRef.current, kind); if (one) await step(one, kind); });
   }, [step]);
-  const redo = useCallback(() => {
-    void turn.current(() => { const one = nextStep(stepsRef.current, 'redo'); return one ? step(one, 'redo') : undefined; });
-  }, [step]);
+  const undo = useCallback(() => takeStep('undo'), [takeStep]);
+  const redo = useCallback(() => takeStep('redo'), [takeStep]);
   /** Undo or redo until `done` steps are done (the edit history's rows: click one to go back or forward to it), one
       step after another, each once the one before is taken (a step of another file waits for its write) */
   const rollbackTo = useCallback((done: number) => {
     void turn.current(async () => {
+      await held.current;
       let { done: d, undone: u } = stepsRef.current;
       const order: Array<[Step, 'undo' | 'redo']> = [];
       while (d.length > done && d.length) { const one = d[d.length - 1]!; order.push([one, 'undo']); u = [...u, one]; d = d.slice(0, -1); }
@@ -408,11 +409,13 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     });
     return saved;
   }, [setSteps]);
+  /** The step `undo` takes back, to be told from another (null: there is none). */
+  const last = useCallback((): unknown => stepsRef.current.done.at(-1) ?? null, []);
   /** The film was replaced as a whole (an earlier version put back): the edits made before are not undone into it. */
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, commitOutside, undo, redo, rollbackTo, forget, steps,
+    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, hold, commitOutside, undo, redo, last, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }

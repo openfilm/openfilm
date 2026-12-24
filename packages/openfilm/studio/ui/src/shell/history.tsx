@@ -7,9 +7,10 @@
  */
 import * as React from 'react';
 import { projectEvents } from '@/api';
+import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
-import { historyMoved } from '@/lib/project-history';
+import { autoFailedText, historyMoved } from '@/lib/project-history';
 import { ProjectHistoryButton, ProjectHistoryControls } from '@/components/ProjectHistoryControls';
 import { useProjectHistory } from '@/components/use-project-history';
 import { settleWorkbenches, tellRestored, tellRestoredOf } from '@/studio/hub';
@@ -23,6 +24,8 @@ export function useHistoryWindow(projectId: string, { available, projectName, on
   /** The look of the top bar's buttons. */
   className: string;
 }) {
+  const t = useT();
+  const language = useLanguage();
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => { if (!available) setOpen(false); }, [available]);
   const history = useProjectHistory(projectId, { onError, beforeChange: settleWorkbenches });
@@ -30,6 +33,8 @@ export function useHistoryWindow(projectId: string, { available, projectName, on
   refresh.current = history.refresh;
   const openRef = React.useRef(open);
   openRef.current = open;
+  const autoFailed = React.useRef((_code: string) => {});
+  autoFailed.current = (code) => onError(autoFailedText(t, language, code));
   React.useEffect(() => {
     /* a history action, at once; the folder changing (an edit, the agent's writes) while the window shows its
        uncommitted changes, once the burst settles. A version put back, here or in another window: every workbench
@@ -40,6 +45,8 @@ export function useHistoryWindow(projectId: string, { available, projectName, on
       /* an agent's turn undone put plugins' state back (a canvas's boards): the workbenches that show it read it again */
       if (e.type === 'restored') tellRestoredOf(e.paths);
       if (e.type === 'history') { void refresh.current(); return; }
+      /* versions cannot be saved on their own any more: said once, and beside the switch until one can (autoFailed) */
+      if (e.type === 'history-auto') { if (!e.ok) autoFailed.current(e.code ?? ''); void refresh.current(); return; }
       if ((e.type === 'followed' || e.type === 'files') && openRef.current) {
         if (later) clearTimeout(later);
         later = setTimeout(() => { later = null; void refresh.current(); }, 400);

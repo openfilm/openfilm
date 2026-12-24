@@ -1,5 +1,5 @@
 /**
- * A block's "+" and handle (BlockNote's side menu) as Notion's: "+" adds a block under it and opens "/" (Option-click:
+ * A block's "+" and handle (BlockNote's side menu): "+" adds a block under it and opens "/" (Option-click:
  * over it); the handle drags it (with the others chosen with it) and opens its menu: Delete, Duplicate, Turn into,
  * Colour, and a table's headers. What each does is said over it while the pointer rests on it (their labels, in the
  * editor's dictionary: ArticleBlockEditor).
@@ -50,7 +50,7 @@ function DuplicateItem({ children }: { children: React.ReactNode }) {
   return <Components.Generic.Menu.Item className="bn-menu-item" onClick={() => duplicateBlocks(editor, acted().map((b) => b.id))}>{children}</Components.Generic.Menu.Item>;
 }
 
-/* what a block of words can be turned into, Notion's list, in the editor's words */
+/* what a block of words can be turned into, in the editor's words */
 function useTurnInto() {
   const t = useT();
   const d = useDictionary().slash_menu;

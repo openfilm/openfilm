@@ -6,7 +6,8 @@
  * project's page, lib/workspaces DESKTOP_TITLEBAR_HEIGHT): where one is (each step a way back), and what the page puts
  * at its right (the Community's search and Publish). The bar drags the window; what is pressed in it does not. The steps
  * back and on (one history for all the pages, lib/side-history) are not in it: they are in the window's corner, by the
- * sidebar's button (`SideSteps`, shell/top-bar).
+ * sidebar's button (`SideSteps`, shell/top-bar). Chat's home alone has none: it is where one begins, and its picture
+ * runs to the window's top (components/chat-home).
  *
  * Under it, the person's own things (the projects, the library: `SidePageFrame` + `SidePageHead` + `SidePageToolbar`)
  * have a head (the place's name large, a line saying what it is, its main buttons at the right), then a toolbar (the
@@ -77,7 +78,7 @@ export function SidePageBar({ children, className = '', ...rest }: React.HTMLAtt
  * The steps back and on (⌘[ and ⌘]): one history for the whole window, its conversations and the sidebar's pages
  * (lib/side-history), so they go across all of it. Drawn once, in the window's corner (shell/top-bar): at the docked
  * sidebar's top right, or right of the sidebar's button while it is put away. Thin chevrons, there even with nowhere to
- * go, the one with none faint (as Codex's); pointed at, each says its name and its key.
+ * go, the one with none faint; pointed at, each says its name and its key.
  */
 export function SideSteps({ disabled = false, className = '', style }: {
   disabled?: boolean; className?: string; style?: React.CSSProperties | undefined;

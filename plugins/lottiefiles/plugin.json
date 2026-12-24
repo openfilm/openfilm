@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "lottiefiles",
+  "description": "Vector animation with LottieFiles Creator: the agent animates your logo, icons or drawings in layers you can edit, and exports Lottie or video.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/lottiefiles",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 126,
+      "icon": "plug",
+      "title": {
+        "en": "LottieFiles",
+        "zh-CN": "LottieFiles",
+        "ja": "LottieFiles",
+        "ko": "LottieFiles",
+        "es": "LottieFiles"
+      },
+      "summary": {
+        "en": "Vector animation with LottieFiles Creator: the agent animates your logo, icons or drawings in layers you can edit, and exports Lottie or video.",
+        "zh-CN": "用 LottieFiles Creator 做矢量动画：智能体把你的 logo、图标或插画做成动画，图层都能再改，能导出 Lottie 或视频。",
+        "ja": "LottieFiles Creator でベクターアニメーション：ロゴやアイコン、イラストを編集できるレイヤーで動かし、Lottie や動画に書き出します。",
+        "ko": "LottieFiles Creator로 벡터 애니메이션: 로고, 아이콘, 그림을 편집 가능한 레이어로 움직이게 하고 Lottie나 영상으로 내보냅니다.",
+        "es": "Animación vectorial con LottieFiles Creator: el agente anima tu logo, iconos o dibujos en capas editables y los exporta como Lottie o vídeo."
+      },
+      "details": {
+        "en": "When to use it: you want an animated logo, icon or title that stays editable and sharp at any size.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Animate our SVG logo in two seconds, drawn stroke by stroke\". The agent asks you before it changes anything in LottieFiles.",
+        "zh-CN": "什么时候用：你想要会动的 logo、图标或标题，之后还能改，放多大都清晰。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的 SVG logo 做成两秒的动画，笔画一笔一笔画出来」。智能体改动 LottieFiles 里的东西前会先问你。",
+        "ja": "使うとき：後から直せて、どの大きさでもくっきりしたロゴ・アイコン・タイトルのアニメーションがほしいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「SVG のロゴを 2 秒のアニメーションに。線を一本ずつ描く感じで」。LottieFiles の中を変える前には確認されます。",
+        "ko": "언제: 나중에 고칠 수 있고 어떤 크기에서도 선명한 로고, 아이콘, 타이틀 애니메이션이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 SVG 로고를 획을 하나씩 그리는 2초 애니메이션으로 만들어 줘\". LottieFiles의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres un logo, icono o título animado que se pueda editar y se vea nítido a cualquier tamaño.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Anima nuestro logo SVG en dos segundos, trazo a trazo». El agente te pregunta antes de cambiar algo en LottieFiles."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我们的 SVG logo 做成两秒的动画，笔画一笔一笔画出来",
+            "does": "把 logo 拆成图层、加上关键帧，好了导出给片子用。"
+          },
+          {
+            "say": "给这四个图标各做一个循环的小动画",
+            "does": "做成一组动作一致的动画，每个都能单独改。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Animate our SVG logo in two seconds, drawn stroke by stroke",
+            "does": "Splits the logo into layers, adds the keyframes and exports it for the film."
+          },
+          {
+            "say": "Make a small looping animation for each of these four icons",
+            "does": "Makes a matching set you can edit one by one."
+          }
+        ],
+        "ja": [
+          {
+            "say": "SVG のロゴを 2 秒のアニメーションに。線を一本ずつ描く感じで",
+            "does": "ロゴをレイヤーに分けてキーフレームを付け、作品用に書き出します。"
+          },
+          {
+            "say": "この 4 つのアイコンに小さなループアニメーションを付けて",
+            "does": "動きのそろった一式を作り、1 つずつ直せます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "우리 SVG 로고를 획을 하나씩 그리는 2초 애니메이션으로 만들어 줘",
+            "does": "로고를 레이어로 나누고 키프레임을 넣어 영상용으로 내보냅니다."
+          },
+          {
+            "say": "이 아이콘 네 개에 작은 반복 애니메이션을 하나씩 만들어 줘",
+            "does": "움직임이 어울리는 세트로 만들고 하나씩 고칠 수 있습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Anima nuestro logo SVG en dos segundos, trazo a trazo",
+            "does": "Separa el logo en capas, añade los fotogramas clave y lo exporta para el vídeo."
+          },
+          {
+            "say": "Haz una animación en bucle para cada uno de estos cuatro iconos",
+            "does": "Crea un conjunto a juego que puedes editar uno por uno."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "sparkles",
+              "title": "说一句就动",
+              "text": "也能从你的 SVG、图片开始。"
+            },
+            {
+              "icon": "layers",
+              "title": "图层和关键帧",
+              "text": "在 Creator 里接着改。"
+            },
+            {
+              "icon": "music",
+              "title": "跟着音乐",
+              "text": "可以带上音频一起做。"
+            },
+            {
+              "icon": "share",
+              "title": "多种格式",
+              "text": "Lottie、MP4、WebM、GIF。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "From your words",
+              "text": "Or your own SVG and images."
+            },
+            {
+              "icon": "layers",
+              "title": "Layers and keyframes",
+              "text": "Keep editing in Creator."
+            },
+            {
+              "icon": "music",
+              "title": "With your audio",
+              "text": "Timed to a track you bring."
+            },
+            {
+              "icon": "share",
+              "title": "Many formats",
+              "text": "Lottie, MP4, WebM, GIF."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "sparkles",
+              "title": "言葉から",
+              "text": "SVG や画像からでも。"
+            },
+            {
+              "icon": "layers",
+              "title": "レイヤーとキーフレーム",
+              "text": "Creator で続きを編集。"
+            },
+            {
+              "icon": "music",
+              "title": "音に合わせて",
+              "text": "用意した音源も使えます。"
+            },
+            {
+              "icon": "share",
+              "title": "いろいろな形式",
+              "text": "Lottie、MP4、WebM、GIF。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "sparkles",
+              "title": "말로 시작",
+              "text": "내 SVG나 이미지로도."
+            },
+            {
+              "icon": "layers",
+              "title": "레이어와 키프레임",
+              "text": "Creator에서 이어서 편집."
+            },
+            {
+              "icon": "music",
+              "title": "음악에 맞춰",
+              "text": "가져온 오디오도 사용."
+            },
+            {
+              "icon": "share",
+              "title": "여러 형식",
+              "text": "Lottie, MP4, WebM, GIF."
+            }
+          ],
+          "es": [
+            {
+              "icon": "sparkles",
+              "title": "Con tus palabras",
+              "text": "O tu propio SVG e imágenes."
+            },
+            {
+              "icon": "layers",
+              "title": "Capas y fotogramas clave",
+              "text": "Sigue editando en Creator."
+            },
+            {
+              "icon": "music",
+              "title": "Con tu audio",
+              "text": "Al ritmo de tu pista."
+            },
+            {
+              "icon": "share",
+              "title": "Varios formatos",
+              "text": "Lottie, MP4, WebM, GIF."
+            }
+          ]
+        }
+      },
+      "about": "makes and edits layered Lottie animations in the person's LottieFiles Creator, exported as Lottie, dotLottie, MP4, WebM or GIF (LottieFiles' own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who animate logos, icons and titles",
+        "zh-CN": "做 logo、图标和标题动画的创作者",
+        "ja": "ロゴやアイコン、タイトルを動かすクリエイター",
+        "ko": "로고, 아이콘, 타이틀을 움직이는 크리에이터",
+        "es": "Creadores que animan logos, iconos y títulos"
+      },
+      "on": false
+    }
+  }
+}

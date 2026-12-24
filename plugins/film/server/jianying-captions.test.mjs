@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installedFontFile, installedFonts } from 'openfilm/kernel/server/fonts';
 import { regionBox } from '../lib/captions.mjs';
-import { captionBlockHeight, captionPosition, jianyingCaptionFonts, jianyingCaptionStyle } from './jianying-captions.mjs';
+import { captionBlockHeight, captionPosition, casedAs, jianyingCaptionFonts, jianyingCaptionStyle } from './jianying-captions.mjs';
 
 const square = { width: 1080, height: 1080 };
 const style = (css) => jianyingCaptionStyle({ css }, square, undefined, 'Caption');
@@ -85,4 +85,15 @@ test('a gradient leaves readable solid ink and a lost box leaves a contrasting o
   assert.deepEqual(ordinary.glyph.strokes, []);
   assert.equal(ordinary.glyph.shadows, undefined);
   assert.equal(ordinary.material.check_flag, 7);
+});
+
+test('an underline is the editor\'s own, and words in capitals are written so', () => {
+  const style = (css) => jianyingCaptionStyle({ css }, { width: 1920, height: 1080 }, undefined, 'Words').glyph.underline;
+  assert.equal(style({ 'text-decoration': 'underline' }), true);
+  assert.equal(style({ 'text-decoration': 'none' }), false);
+  assert.equal(casedAs('one two-three 四', 'uppercase'), 'ONE TWO-THREE 四');
+  assert.equal(casedAs('ONE Two', 'lowercase'), 'one two');
+  assert.equal(casedAs("it's one two-three (four) élan", 'capitalize'), "It's One Two-Three (Four) Élan");
+  assert.equal(casedAs('as typed', 'none'), 'as typed');
+  assert.equal(casedAs('straße', 'uppercase'), 'straße', 'a letter that would become two');
 });

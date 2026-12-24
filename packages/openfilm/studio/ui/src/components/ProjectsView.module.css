@@ -84,7 +84,7 @@
   background: var(--bg-field);
 }
 .treeRow[data-nav-kind='domain']::before { display: none; }
-.treeRow[data-nav-kind='domain'][data-active='true'] button { font-weight: 550; }
+.treeRow[data-nav-kind='domain'][data-active='true'] button { font-weight: 600; }
 
 .treeRow:hover {
   background: var(--bg-hover);
@@ -263,7 +263,7 @@
 .primary {
   background: var(--primary);
   color: var(--on-primary);
-  font-weight: 550;
+  font-weight: 600;
   box-shadow: 0 1px 2px #0001;
 }
 .primary:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary); }
@@ -568,9 +568,9 @@
 .subnav { padding-left: 13px; margin: 3px 0 0 13px; border-left: 1px solid var(--border); }
 .subnav .treeRow { height: 31px; }
 .brand { min-height: 32px; padding: 0 10px 18px; }
-.brand > strong { font-size: 13px; font-weight: 550; color: var(--text-muted); }
+.brand > strong { font-size: 13px; font-weight: 600; color: var(--text-muted); }
 
-/* A single command/address bar, and Explorer's stable location navigation. */
+/* A single command/address bar, and stable location navigation. */
 .resourceContent { container-type: inline-size; }
 .sidebar { padding: 14px 7px 10px; }
 .sideSeparator { height: 1px; margin: 12px 13px; background: var(--border); }

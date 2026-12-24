@@ -1,0 +1,226 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "iqiyihao",
+  "description": "Publish to your iQIYI creator account, through iQIYI's own command line: the agent uploads the finished film with its title and cover once you agree, and tells you how it is doing.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/iqiyihao",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 191,
+      "icon": "projector",
+      "title": {
+        "en": "iQIYI Creator",
+        "zh-CN": "爱奇艺号",
+        "ja": "iQIYI クリエイター",
+        "ko": "iQIYI 크리에이터",
+        "es": "iQIYI Creator"
+      },
+      "summary": {
+        "en": "Publish to your iQIYI creator account: the agent uploads the finished film with its title and cover once you agree, and tells you how it is doing.",
+        "zh-CN": "发到你的爱奇艺号：你确认标题和封面后，智能体上传发布，之后帮你看审核结果和播放数据。",
+        "ja": "iQIYI（爱奇艺号）で公開：タイトルとカバーをあなたが確認してから動画を送り、審査の結果や再生数も調べます。",
+        "ko": "iQIYI 크리에이터 계정에 올리기: 제목과 커버를 승인하면 영상을 올리고, 심사 결과와 조회수도 알려 줍니다.",
+        "es": "Publica en tu cuenta de creador de iQIYI: cuando aceptas el título y la portada, el agente sube la película; después te dice cómo va."
+      },
+      "details": {
+        "en": "When to use it: the finished film goes to your iQIYI creator account, or you want to know how your videos there are doing.\nHow: it uses iQIYI's own command line on this computer (macOS, Windows or Linux, with Node 18 or later). The first time, the agent offers to install it. You make a key on iQIYI's creator site and type it in your own terminal; never paste it in the chat. After that, just ask, for example \"Publish this film to iQIYI\". It first shows you the title, the description, the cover and what it will say about AI: there are no drafts here, so what you agree to goes straight to review. Deleting needs your yes too, and cannot be undone.\nTurned off: the agent no longer uses your iQIYI account. The key stays saved on this computer.",
+        "zh-CN": "什么时候用：成片要发到你的爱奇艺号，或者想看看已发视频的数据。\n怎么用：它用的是爱奇艺官方的命令行，装在这台电脑上（macOS、Windows、Linux 都行，需要 Node 18 或更新的版本）。第一次用，智能体会问你要不要装。密钥由你在爱奇艺号的开放平台上建，在自己的终端里输入，不要贴进对话。之后直接说就行，比如「把这条片子发到爱奇艺号」。它会先把标题、简介、封面和是否用了 AI 的声明给你看：这里没有草稿，你一同意就直接送审。删除视频也要你同意，删了不能恢复。\n关掉后：智能体不再用你的爱奇艺号。密钥还存在这台电脑上。",
+        "ja": "使うとき：完成した動画を iQIYI のクリエイターアカウント（爱奇艺号）で公開するとき、または公開した動画の数字を見たいとき。\n使い方：iQIYI 公式のコマンドラインをこのコンピュータで使います（macOS・Windows・Linux、Node 18 以降）。初回はエージェントがインストールしてよいか尋ねます。キーは iQIYI のクリエイター向けサイトであなたが作り、自分のターミナルで入力します。チャットには貼らないでください。あとは頼むだけです。例：「この動画を iQIYI に公開して」。先にタイトル、説明、カバー、AI 使用の申告を見せます。下書きはなく、OK するとそのまま審査に送られます。削除にもあなたの OK が必要で、元に戻せません。\nオフにすると：エージェントは iQIYI のアカウントを使いません。キーはこのコンピュータに残ります。",
+        "ko": "언제: 완성한 영상을 iQIYI 크리에이터 계정(爱奇艺号)에 올리거나, 올린 영상의 성적을 보고 싶을 때.\n사용법: 이 컴퓨터에서 iQIYI 공식 명령줄을 씁니다(macOS, Windows, Linux, Node 18 이상). 처음에는 에이전트가 설치해도 되는지 묻습니다. 키는 iQIYI 크리에이터 사이트에서 직접 만들어 내 터미널에 입력하세요. 대화에는 붙여넣지 마세요. 그다음에는 바로 말하면 됩니다. 예: \"이 영상을 iQIYI에 올려 줘\". 먼저 제목, 설명, 커버, AI 사용 표시를 보여 줍니다. 임시 저장이 없어서 승인하면 바로 심사로 넘어갑니다. 삭제도 승인이 필요하고, 되돌릴 수 없습니다.\n끄면: 에이전트가 iQIYI 계정을 쓰지 않습니다. 키는 이 컴퓨터에 남아 있습니다.",
+        "es": "Cuándo: la película terminada va a tu cuenta de creador de iQIYI, o quieres saber cómo van tus vídeos allí.\nCómo: usa la línea de comandos oficial de iQIYI en este ordenador (macOS, Windows o Linux, con Node 18 o posterior). La primera vez el agente te pregunta si la instala. La clave la creas tú en el sitio de creadores de iQIYI y la escribes en tu propia terminal; no la pegues en el chat. Después, pídelo sin más, por ejemplo «Publica esta película en iQIYI». Antes te enseña el título, la descripción, la portada y lo que dirá sobre el uso de IA: aquí no hay borradores, y lo que aceptas pasa directamente a revisión. Borrar también necesita tu sí y no se puede deshacer.\nSi se desactiva: el agente deja de usar tu cuenta de iQIYI. La clave sigue guardada en este ordenador."
+      },
+      "needs": {
+        "en": "Node 18 or later, and iQIYI's own command line (iqiyihao), which the agent helps you install",
+        "zh-CN": "Node 18 或更新的版本，和爱奇艺官方的命令行 iqiyihao，第一次用时智能体帮你装",
+        "ja": "Node 18 以降と、iQIYI 公式のコマンドライン iqiyihao（初回にエージェントがインストールを手伝います）",
+        "ko": "Node 18 이상과 iQIYI 공식 명령줄 iqiyihao(처음 쓸 때 에이전트가 설치를 도와줍니다)",
+        "es": "Node 18 o posterior y la línea de comandos oficial de iQIYI (iqiyihao); el agente te ayuda a instalarla"
+      },
+      "commandLine": "iqiyihao",
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子发到爱奇艺号",
+            "does": "先把标题、简介、封面和 AI 声明给你看，你同意后上传送审。"
+          },
+          {
+            "say": "我爱奇艺号上这周的数据怎么样？",
+            "does": "读最近 7 天的播放、点赞、评论和收藏。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Publish this film to iQIYI",
+            "does": "Shows you the title, description, cover and AI statement; sends it to review when you agree."
+          },
+          {
+            "say": "How did my iQIYI videos do this week?",
+            "does": "Reads the last seven days: plays, likes, comments and favourites."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画を iQIYI に公開して",
+            "does": "タイトル、説明、カバー、AI の申告を見せ、OK なら審査に送ります。"
+          },
+          {
+            "say": "今週、iQIYI の動画はどうだった？",
+            "does": "直近 7 日間の再生・いいね・コメント・お気に入りを調べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 iQIYI에 올려 줘",
+            "does": "제목, 설명, 커버, AI 표시를 보여 주고, 승인하면 심사로 보냅니다."
+          },
+          {
+            "say": "이번 주 iQIYI 영상 성적은 어때?",
+            "does": "최근 7일의 조회수, 좋아요, 댓글, 즐겨찾기를 읽어 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Publica esta película en iQIYI",
+            "does": "Te enseña el título, la descripción, la portada y la declaración de IA; cuando aceptas, la envía a revisión."
+          },
+          {
+            "say": "¿Cómo han ido mis vídeos de iQIYI esta semana?",
+            "does": "Lee los últimos siete días: reproducciones, me gusta, comentarios y favoritos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "upload",
+              "title": "发布成片",
+              "text": "标题、简介、封面，按你确认的来。"
+            },
+            {
+              "icon": "eye",
+              "title": "看审核",
+              "text": "在审、已发布，还是没通过。"
+            },
+            {
+              "icon": "gauge",
+              "title": "看数据",
+              "text": "播放、点赞、评论和收藏。"
+            },
+            {
+              "icon": "message",
+              "title": "每次都先问",
+              "text": "每次发布、每次删除之前。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "upload",
+              "title": "Publishes the film",
+              "text": "With the title, description and cover you agreed to."
+            },
+            {
+              "icon": "eye",
+              "title": "Follows the review",
+              "text": "In review, online or turned down."
+            },
+            {
+              "icon": "gauge",
+              "title": "Reads the numbers",
+              "text": "Plays, likes, comments and favourites."
+            },
+            {
+              "icon": "message",
+              "title": "Asks every time",
+              "text": "Before each upload and each deletion."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "upload",
+              "title": "動画を公開",
+              "text": "確認済みのタイトル・説明・カバーで。"
+            },
+            {
+              "icon": "eye",
+              "title": "審査の状況",
+              "text": "審査中か、公開済みか、不合格か。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数字を見る",
+              "text": "再生・いいね・コメント・お気に入り。"
+            },
+            {
+              "icon": "message",
+              "title": "毎回確認",
+              "text": "公開も削除も、そのたびに確認します。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "upload",
+              "title": "영상 올리기",
+              "text": "승인한 제목, 설명, 커버로."
+            },
+            {
+              "icon": "eye",
+              "title": "심사 확인",
+              "text": "심사 중인지, 공개됐는지, 거절됐는지."
+            },
+            {
+              "icon": "gauge",
+              "title": "성적 보기",
+              "text": "조회수, 좋아요, 댓글, 즐겨찾기."
+            },
+            {
+              "icon": "message",
+              "title": "매번 확인",
+              "text": "올리기도 삭제도 할 때마다 묻습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "upload",
+              "title": "Publica la película",
+              "text": "Con el título, la descripción y la portada que aceptaste."
+            },
+            {
+              "icon": "eye",
+              "title": "Sigue la revisión",
+              "text": "En revisión, publicada o rechazada."
+            },
+            {
+              "icon": "gauge",
+              "title": "Lee los números",
+              "text": "Reproducciones, me gusta, comentarios y favoritos."
+            },
+            {
+              "icon": "message",
+              "title": "Pregunta cada vez",
+              "text": "Antes de publicar y antes de borrar."
+            }
+          ]
+        }
+      },
+      "about": "teaches the agent iQIYI's (爱奇艺号) own command line (iqiyihao): publishes finished films after a yes, reads review status, plays and likes, deletes only when asked",
+      "category": "tool",
+      "difficulty": 3,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who publish on iQIYI",
+        "zh-CN": "在爱奇艺号发视频的创作者",
+        "ja": "iQIYI で動画を公開するクリエイター",
+        "ko": "iQIYI에 영상을 올리는 크리에이터",
+        "es": "Creadores que publican en iQIYI"
+      },
+      "on": false
+    }
+  }
+}

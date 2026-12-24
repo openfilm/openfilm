@@ -27,12 +27,12 @@ import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'no
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
+import { catalogNow, comingCommunity, communityCatalog, communityHere, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
 import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
 
-export { refreshCommunity };
+export { catalogNow, refreshCommunity };
 
 /** What a path names the library by (`openfilm/<id>`), as `saved/` names Saved. */
 export const BUILT_IN = 'openfilm';
@@ -257,7 +257,8 @@ export function libraryIndex() {
   const items = [...own.items.map(slotted), ...community.items.filter((it) => !out.has(it.group))];
   const groups = { ...(own.groups ?? {}) };
   for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter } };
+  /* `away`: nothing of the Community's has come yet, so that a page can say so instead of being empty */
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter, ...(communityHere() ? {} : { away: true }) } };
   return merged.index;
 }
 
@@ -335,11 +336,14 @@ export const libraryVoices = () => read('voices.json', { version: 1, providers: 
 
 /**
  * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
- * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it.
- * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
+ * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it. The voices of
+ * a model a newer one took the place of (`legacy`: Doubao TTS 2.0's) are listed apart: no list of voices offers them, a
+ * dialogue still speaks them, and a film that has one keeps it.
+ * @param {{ voices: { legacy?: boolean }[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
  */
 export function withPairs(voices, services) {
-  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices ?? [])] };
+  return { ...voices, voices: [...voices.voices.filter((v) => !v.legacy), ...services.flatMap((p) => p.libraryVoices ?? [])],
+    legacy: voices.voices.filter((v) => v.legacy) };
 }
 
 /**
@@ -391,9 +395,14 @@ export function libraryFile(/** @type {unknown} */ rel) {
  * @param {unknown} rel @param {import('node:http').ServerResponse} res
  */
 export function streamLibrary(rel, res) {
-  if (typeof rel !== 'string' || !isCommunity(rel) || !SAFE_PLACE.test(rel) || rel.split('/').some((part) => part === '..' || part === '.')) return Promise.resolve(false);
-  return streamCommunity(libraryCache(), rel, res);
+  return safeCommunity(rel) ? streamCommunity(libraryCache(), rel, res) : Promise.resolve(false);
 }
+
+/** A Community sound or piece of music not here yet, as it is fetched; null when it is here, or not one. @param {unknown} rel */
+export const comingLibrary = (rel) => (safeCommunity(rel) ? comingCommunity(libraryCache(), rel) : Promise.resolve(null));
+
+/** @param {unknown} rel @returns {rel is string} */
+const safeCommunity = (rel) => typeof rel === 'string' && isCommunity(rel) && SAFE_PLACE.test(rel) && !rel.split('/').some((part) => part === '..' || part === '.');
 
 /** libraryFile, fetching it first when it is a published part not here yet (fetchLibrary). */
 export async function libraryFileFetched(/** @type {unknown} */ rel) {
@@ -422,5 +431,16 @@ export function setLibraryFavorites(/** @type {unknown} */ ids) {
   const next = favoriteIds(ids);
   setSharedPref(FAVORITES, next);
   return next;
+}
+
+/**
+ * One of these lists as a window tells of it: whole (`ids`), or what is put in and taken out (`on`, `off`), so that
+ * what another window changed since this one read the list stays.
+ * @param {readonly string[]} now @param {{ ids?: unknown, on?: unknown, off?: unknown }} said @returns {unknown}
+ */
+export function listAsSaid(now, { ids, on, off }) {
+  if (!Array.isArray(on) && !Array.isArray(off)) return ids;
+  const out = new Set(Array.isArray(off) ? off : []);
+  return [...now.filter((id) => !out.has(id)), ...(Array.isArray(on) ? on : [])];
 }
 

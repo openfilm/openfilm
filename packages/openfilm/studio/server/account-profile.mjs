@@ -18,6 +18,12 @@ const asking = new Map();
 const KEPT = 16;
 const profileUrl = () => `${serviceUrl('API', 'https://openfilm.dev')}/api/desktop/profile`;
 
+/** Drop the cached profile and prevent a late read from putting it back. */
+export function forgetAccountProfile(/** @type {string} */ key) {
+  kept.delete(key);
+  asking.delete(key);
+}
+
 /** The last profile for a credential, available while the cloud is being asked again. */
 export function lastAccountProfile(/** @type {string} */ key) {
   const had = kept.get(key);

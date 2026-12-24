@@ -1,0 +1,224 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "lucid",
+  "description": "Diagrams in Lucid: the agent draws flowcharts, mind maps and org charts there, finds yours, and brings a page into the film as a picture.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/lucid",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 165,
+      "icon": "plug",
+      "title": {
+        "en": "Lucid",
+        "zh-CN": "Lucid",
+        "ja": "Lucid",
+        "ko": "Lucid",
+        "es": "Lucid"
+      },
+      "summary": {
+        "en": "Diagrams in Lucid: the agent draws flowcharts, mind maps and org charts there, finds yours, and brings a page into the film as a picture.",
+        "zh-CN": "在 Lucid 里画图：智能体画流程图、思维导图、组织架构图，也能找到你已有的图，把其中一页变成图片放进片子。",
+        "ja": "Lucid で図を：フローチャートやマインドマップ、組織図を描き、手持ちの図も探して、ページを画像として映像に入れます。",
+        "ko": "Lucid로 도표 그리기: 순서도, 마인드맵, 조직도를 그리고, 있던 도표를 찾아 한 페이지를 이미지로 영상에 넣습니다.",
+        "es": "Diagramas en Lucid: el agente dibuja diagramas de flujo, mapas mentales y organigramas, encuentra los tuyos y lleva una página al vídeo como imagen."
+      },
+      "details": {
+        "en": "When to use it: you explain things with Lucidchart or Lucidspark. Every plan can connect; in a Team or Enterprise account an admin has to allow connecting first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw our order process as a flowchart and put it in the film\". The agent asks you before it changes anything in Lucid.",
+        "zh-CN": "什么时候用：你用 Lucidchart 或 Lucidspark 讲清楚一件事。每种套餐都能连；团队版和企业版的账号，要管理员先允许连接。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的下单流程画成流程图，放进片子里」。智能体改动 Lucid 里的东西前会先问你。",
+        "ja": "使うとき：Lucidchart や Lucidspark で物事を説明しているとき。どのプランでもつながりますが、Team と Enterprise では先に管理者の許可が必要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「注文の流れをフローチャートにして動画に入れて」。Lucid の中を変える前には確認されます。",
+        "ko": "언제: Lucidchart나 Lucidspark로 무언가를 설명할 때. 모든 요금제에서 연결되지만, Team과 Enterprise 계정에서는 관리자가 먼저 허용해야 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"주문 과정을 순서도로 그려서 영상에 넣어 줘\". Lucid의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: explicas cosas con Lucidchart o Lucidspark. Todos los planes pueden conectarse; en una cuenta Team o Enterprise un administrador tiene que permitirlo antes.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja nuestro proceso de pedidos como diagrama de flujo y ponlo en el vídeo». El agente te pregunta antes de cambiar algo en Lucid."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我们的下单流程画成流程图，放进片子里",
+            "does": "在 Lucid 里画好，导出图片，再做成动画。"
+          },
+          {
+            "say": "找到那张组织架构图，拿来做片头",
+            "does": "搜到图，把那一页导出成图片。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Draw our order process as a flowchart and put it in the film",
+            "does": "Draws it in Lucid, exports it as a picture and animates it."
+          },
+          {
+            "say": "Find the org chart and use it in the opening",
+            "does": "Finds the document and exports that page as a picture."
+          }
+        ],
+        "ja": [
+          {
+            "say": "注文の流れをフローチャートにして動画に入れて",
+            "does": "Lucid で描き、画像に書き出してアニメーションにします。"
+          },
+          {
+            "say": "あの組織図を探して、オープニングに使って",
+            "does": "図を見つけ、そのページを画像に書き出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "주문 과정을 순서도로 그려서 영상에 넣어 줘",
+            "does": "Lucid에서 그려 이미지로 내보내고 움직이게 만듭니다."
+          },
+          {
+            "say": "그 조직도를 찾아서 오프닝에 써 줘",
+            "does": "도표를 찾아 그 페이지를 이미지로 내보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Dibuja nuestro proceso de pedidos como diagrama de flujo y ponlo en el vídeo",
+            "does": "Lo dibuja en Lucid, lo exporta como imagen y lo anima."
+          },
+          {
+            "say": "Busca el organigrama y úsalo en la apertura",
+            "does": "Encuentra el documento y exporta esa página como imagen."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "workflow",
+              "title": "流程图",
+              "text": "说一遍步骤就能画。"
+            },
+            {
+              "icon": "layers",
+              "title": "思维导图",
+              "text": "把想法铺开。"
+            },
+            {
+              "icon": "search",
+              "title": "找旧图",
+              "text": "搜你画过的。"
+            },
+            {
+              "icon": "image",
+              "title": "变成图片",
+              "text": "任意一页都能进片子。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "workflow",
+              "title": "Flowcharts",
+              "text": "Say the steps, get the chart."
+            },
+            {
+              "icon": "layers",
+              "title": "Mind maps",
+              "text": "Ideas laid out."
+            },
+            {
+              "icon": "search",
+              "title": "Find yours",
+              "text": "Search what you drew before."
+            },
+            {
+              "icon": "image",
+              "title": "As a picture",
+              "text": "Any page, into the film."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "workflow",
+              "title": "フローチャート",
+              "text": "手順を言えば図になる。"
+            },
+            {
+              "icon": "layers",
+              "title": "マインドマップ",
+              "text": "考えを広げて並べる。"
+            },
+            {
+              "icon": "search",
+              "title": "手持ちの図",
+              "text": "前に描いたものを探す。"
+            },
+            {
+              "icon": "image",
+              "title": "画像に",
+              "text": "どのページも映像へ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "workflow",
+              "title": "순서도",
+              "text": "순서만 말하면 됩니다."
+            },
+            {
+              "icon": "layers",
+              "title": "마인드맵",
+              "text": "생각을 펼쳐 놓기."
+            },
+            {
+              "icon": "search",
+              "title": "내 도표 찾기",
+              "text": "전에 그린 것 검색."
+            },
+            {
+              "icon": "image",
+              "title": "이미지로",
+              "text": "어느 페이지든 영상에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "workflow",
+              "title": "Diagramas de flujo",
+              "text": "Di los pasos y listo."
+            },
+            {
+              "icon": "layers",
+              "title": "Mapas mentales",
+              "text": "Las ideas, desplegadas."
+            },
+            {
+              "icon": "search",
+              "title": "Encuentra los tuyos",
+              "text": "Busca lo que ya dibujaste."
+            },
+            {
+              "icon": "image",
+              "title": "En imagen",
+              "text": "Cualquier página, al vídeo."
+            }
+          ]
+        }
+      },
+      "about": "draws flowcharts, mind maps, org charts and timelines in the person's Lucid, searches their documents and exports pages as pictures (Lucid's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "People who explain with diagrams",
+        "zh-CN": "靠图把事情讲清楚的人",
+        "ja": "図で説明する人",
+        "ko": "도표로 설명하는 사람",
+        "es": "Quienes explican con diagramas"
+      },
+      "signIn": {
+        "scopes": [
+          "offline_access"
+        ],
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

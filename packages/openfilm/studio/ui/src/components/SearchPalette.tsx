@@ -1,5 +1,5 @@
 /**
- * The desktop window's search (the sidebar's Search, ⌘K): a window in the middle of the page over everything, with the
+ * The desktop window's search (⌘K): a window in the middle of the page over everything, with the
  * person's projects, their conversations and what can be done (a new chat, a new project, the sidebar's pages) in one
  * list. Typed words narrow it; its kinds (all, projects, chats, actions) are pills under the field, ← → between them
  * while nothing is typed; ↑ ↓ pick a line, Enter opens it, Esc closes.
@@ -14,7 +14,9 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Folder, FolderPlus, Folders, LibraryBig, MessageSquare, Plus, Search, X } from 'lucide-react';
+import { openPlugins } from '@/lib/plugins-window';
+import { socialWords } from '@/i18n/social';
+import { LayoutDashboard, Share2, Folder, FolderPlus, Folders, LibraryBig, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { actions, type ActionInfo } from '@/lib/actions';
@@ -107,13 +109,16 @@ function Palette({ projectId, onClose, onOpenProject, onOpenChat, onNewChat, onN
     key: `project:${p.id}`, kind: 'projects', icon: <Folder size={16} strokeWidth={1.7} />, label: p.name || t('project.untitled'),
     run: () => close(() => onOpenProject(p.id)),
   }));
+  const social = socialWords(language);
   const actionLines: Line[] = ([
     { key: 'new-chat', kind: 'actions', icon: <Plus size={16} strokeWidth={1.7} />, label: t('desktopNavigation.newChat'), run: () => close(onNewChat) },
     { key: 'new-project', kind: 'actions', icon: <FolderPlus size={16} strokeWidth={1.7} />, label: t('searchPalette.newProject'), run: () => close(onNewProject) },
     { key: 'page-projects', kind: 'actions', icon: <Folders size={16} strokeWidth={1.7} />, label: t('projects.sideProjects'), run: () => close(() => onPage('projects')) },
     { key: 'page-community', kind: 'actions', icon: <Community size={16} strokeWidth={1.7} />, label: t('assetDrawer.pluginsWindow'), run: () => close(() => onPage('community')) },
     { key: 'page-library', kind: 'actions', icon: <LibraryBig size={16} strokeWidth={1.7} />, label: t('desktopNavigation.library'), run: () => close(() => onPage('library')) },
-  ] satisfies Line[]).filter(line => matches(line.label));
+    { key: 'studio', kind: 'actions', icon: <LayoutDashboard size={16} />, label: t('studio.title'), run: () => close(() => openPlugins({ line: 'studio' })) },
+    ...(studioHost?.social ? [{ key: 'social', kind: 'actions' as const, icon: <Share2 size={16} />, label: social('distribute'), run: () => close(() => openPlugins({ line: 'studio', sub: 'social:choose' })) }] : []),
+  ] satisfies Line[]).filter(line => matches(line.label, line.key === 'social' ? social('search') : undefined));
   const titleOf = (a: ActionInfo) => a.title[language] ?? a.title[language.split('-')[0]!] ?? a.title.en ?? a.name;
   const pluginLines: Line[] = pluginActions.filter((a) => matches(titleOf(a), a.plugin, a.name)).map((a) => ({
     key: `action:${a.id}`, kind: 'actions', icon: <Search size={16} strokeWidth={1.7} />, label: titleOf(a), note: `openfilm ${a.plugin} ${a.name}`,

@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["../../packages/openfilm/node_modules/vite/client"]
+  },
+  "include": ["src"]
+}

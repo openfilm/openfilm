@@ -3,8 +3,8 @@
  * computer's sound on another). A video's own sound is its file's first, and a video put on the timeline is one clip
  * that plays it, whatever else its file holds. The others come in when asked for, from the video's menu
  * (`missingStreams`, timeline-edit planAddStreams): each a sound clip of its own, `<audio src="rec.mp4#track=2">` in
- * film.html, on a sound track under the picture and linked to it (`data-link`), as Final Cut shows each of a clip's
- * audio components. They move, trim, split and delete together; each is muted, turned up or down, faded and cut on its
+ * film.html, on a sound track under the picture and linked to it (`data-link`).
+ * They move, trim, split and delete together; each is muted, turned up or down, faded and cut on its
  * own. Pure: `node --test` runs clip-streams.test.ts.
  */
 import type { Clip } from './records.ts';

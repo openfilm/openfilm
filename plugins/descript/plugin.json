@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "descript",
+  "description": "Edit with Descript: the agent imports and transcribes your recordings, cleans them up, cuts clips for social and publishes.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/descript",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 51,
+      "icon": "plug",
+      "title": {
+        "en": "Descript",
+        "zh-CN": "Descript",
+        "ja": "Descript",
+        "ko": "Descript",
+        "es": "Descript"
+      },
+      "summary": {
+        "en": "Edit with Descript: the agent imports and transcribes your recordings, cleans them up, cuts clips for social and publishes.",
+        "zh-CN": "用 Descript 剪辑：智能体导入素材、转成文字稿、清理口误，剪出社媒短片并发布。",
+        "ja": "Descript で編集：素材を取り込んで文字起こしし、言いよどみを整え、SNS 用クリップを作って公開します。",
+        "ko": "Descript로 편집: 녹화를 가져와 받아쓰고, 군더더기를 정리하고, 소셜용 클립을 만들어 게시합니다.",
+        "es": "Edita con Descript: el agente importa y transcribe tus grabaciones, las limpia, corta clips para redes y publica."
+      },
+      "details": {
+        "en": "When to use it: you edit talking videos or podcasts in Descript.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Import this interview into Descript, remove the filler words and cut three short clips\". The agent asks you before it changes anything in Descript.",
+        "zh-CN": "什么时候用：你用 Descript 剪口播视频或播客。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访导入 Descript，去掉口头禅，剪三条短片」。智能体改动 Descript 里的东西前会先问你。",
+        "ja": "使うとき：トーク動画やポッドキャストを Descript で編集しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを Descript に取り込んで、言いよどみを消して短いクリップを 3 本作って」。Descript の中を変える前には確認されます。",
+        "ko": "언제: Descript로 말하는 영상이나 팟캐스트를 편집할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 Descript에 가져와서 군말을 지우고 짧은 클립 세 개를 만들어 줘\". Descript의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: editas vídeos hablados o pódcasts en Descript.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Importa esta entrevista a Descript, quita las muletillas y corta tres clips cortos». El agente te pregunta antes de cambiar algo en Descript."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这段采访导入 Descript，去掉口头禅，剪三条短片",
+            "does": "导入并转写，让 Descript 删掉口头禅，剪出三条短片。"
+          },
+          {
+            "say": "把 Descript 里那期播客的文字稿给我",
+            "does": "找到项目，导出它的文字稿。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Import this interview into Descript, remove the filler words and cut three short clips",
+            "does": "Imports and transcribes it, has Descript take out the filler words and cuts three clips."
+          },
+          {
+            "say": "Give me the transcript of the podcast episode in my Descript drive",
+            "does": "Finds the project and exports its transcript."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このインタビューを Descript に取り込んで、言いよどみを消して短いクリップを 3 本作って",
+            "does": "取り込んで文字起こしし、Descript で言いよどみを消して 3 本のクリップを作ります。"
+          },
+          {
+            "say": "Descript にあるポッドキャスト回の文字起こしをちょうだい",
+            "does": "プロジェクトを見つけ、文字起こしを書き出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 인터뷰를 Descript에 가져와서 군말을 지우고 짧은 클립 세 개를 만들어 줘",
+            "does": "가져와 받아쓰고, Descript로 군말을 지운 뒤 클립 세 개를 만듭니다."
+          },
+          {
+            "say": "Descript 드라이브에 있는 팟캐스트 에피소드 녹취록을 줘",
+            "does": "프로젝트를 찾아 녹취록을 내보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Importa esta entrevista a Descript, quita las muletillas y corta tres clips cortos",
+            "does": "La importa y transcribe, hace que Descript quite las muletillas y corta tres clips."
+          },
+          {
+            "say": "Dame la transcripción del episodio del pódcast que está en mi unidad de Descript",
+            "does": "Encuentra el proyecto y exporta su transcripción."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "upload",
+              "title": "导入转写",
+              "text": "素材进来就有文字稿。"
+            },
+            {
+              "icon": "scissors",
+              "title": "清理",
+              "text": "去掉口头禅和停顿。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字稿",
+              "text": "导出项目里说的话。"
+            },
+            {
+              "icon": "share",
+              "title": "短片发布",
+              "text": "社媒短片和分享链接。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "upload",
+              "title": "Import",
+              "text": "Footage in, words written down."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clean up",
+              "text": "Filler words and pauses out."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripts",
+              "text": "The words of any project."
+            },
+            {
+              "icon": "share",
+              "title": "Clips and publish",
+              "text": "Social clips and a share link."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "upload",
+              "title": "取り込み",
+              "text": "素材を入れれば文字起こし。"
+            },
+            {
+              "icon": "scissors",
+              "title": "整える",
+              "text": "言いよどみと間を削除。"
+            },
+            {
+              "icon": "captions",
+              "title": "文字起こし",
+              "text": "プロジェクトの言葉を書き出し。"
+            },
+            {
+              "icon": "share",
+              "title": "クリップと公開",
+              "text": "SNS 用クリップと共有リンク。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "upload",
+              "title": "가져오기",
+              "text": "녹화를 넣으면 받아쓰기까지."
+            },
+            {
+              "icon": "scissors",
+              "title": "정리",
+              "text": "군말과 공백을 덜어냅니다."
+            },
+            {
+              "icon": "captions",
+              "title": "녹취록",
+              "text": "프로젝트의 말을 내보냅니다."
+            },
+            {
+              "icon": "share",
+              "title": "클립과 게시",
+              "text": "소셜 클립과 공유 링크."
+            }
+          ],
+          "es": [
+            {
+              "icon": "upload",
+              "title": "Importa",
+              "text": "Entra el material y se transcribe."
+            },
+            {
+              "icon": "scissors",
+              "title": "Limpia",
+              "text": "Fuera muletillas y pausas."
+            },
+            {
+              "icon": "captions",
+              "title": "Transcripciones",
+              "text": "Las palabras de cada proyecto."
+            },
+            {
+              "icon": "share",
+              "title": "Clips y publica",
+              "text": "Clips para redes y un enlace."
+            }
+          ]
+        }
+      },
+      "about": "imports and transcribes media, edits with Underlord, cuts clips and publishes projects in the person's Descript drive (Descript's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Podcasters and creators who edit in Descript",
+        "zh-CN": "用 Descript 剪辑的播客主和创作者",
+        "ja": "Descript で編集するポッドキャスターとクリエイター",
+        "ko": "Descript로 편집하는 팟캐스터와 크리에이터",
+        "es": "Podcasters y creadores que editan en Descript"
+      },
+      "on": false
+    }
+  }
+}

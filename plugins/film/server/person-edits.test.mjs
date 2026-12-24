@@ -200,7 +200,7 @@ test('the person\'s edits since the agent last looked are told once, as the curr
   assert.equal(tell(root), null);
   await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'title', prop: 'at', value: 4 }, { clip: 'music', prop: 'volumeKeys', value: [[0, 1], [6.3, 5]] }] }]);
   const line = tell(root);
-  assert.match(line, /The person changed these in Studio since you last looked: (?=.*clip title at)(?=.*clip music (fades and )?volume over time)/);
+  assert.match(line, /The person changed these in Studio since you last looked: (?=.*clip title at)(?=.*clip music fades, volume over time and audio)/);
   assert.match(line, /take them as the current state rather than undoing them/);
   assert.doesNotMatch(line, /stand over what you wrote/);
   assert.equal(tell(root), null);
@@ -225,7 +225,7 @@ test('told of the person\'s edits since it last looked, the agent\'s change to t
   assert.equal(tell(root), null);
   /* the person draws the music's volume over time and fades it in: its own entry, new */
   await editProjectFilm(root, null, [{ op: 'props', edits: [{ clip: 'music', prop: 'volumeKeys', value: [[0, 1], [6.5, 0.5]] }, { clip: 'music', prop: 'fade', value: [1, 0] }] }]);
-  assert.match(tell(root), /since you last looked: clip music fades and volume over time/);
+  assert.match(tell(root), /since you last looked: clip music fades, volume over time and audio/);
   /* the agent reads the film again and adds the fade out it was asked for: as near to the version before the person's
      edit as to theirs, which without the note would go to the person */
   write(root, F([page('title', { at: 1 })], [music({ overrides: [{ fade: [1, 2], volume: [[0, 1], [6.5, 0.5]] }] })]));
@@ -429,6 +429,41 @@ test('N5: a version the person saves does not end the keeping: an older copy aft
   write(made.path, start);
   await settleProjectFilm(made.path);
   assert.equal(clip(read(made.path), 't').at, 4);
+});
+
+test('going back straight after the agent wrote from an older copy: the version of what was there has the person\'s edit; one refused lets go of nothing', { timeout: 30_000 }, async () => {
+  const start = F([page('t', { at: 1 }), page('u', { at: 5 })]);
+  const agents = F([page('t', { at: 1 }), page('u', { at: 5 }), page('v', { at: 9 })]);
+  const prepared = async (name) => {
+    const { project: made } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, name) } })).json();
+    write(made.path, start);
+    const now = await (await api(`/api/projects/${made.id}`)).json();
+    const { commit } = await (await api(`/api/projects/${made.id}/history/save`, { method: 'POST', body: { message: 'One' } })).json();
+    const edited = await api(`/api/plugins/film/projects/${made.id}/edit`, { method: 'POST', body: { base: now.rev, ops: [{ op: 'set', clip: 't', field: 'at', value: 4 }] } });
+    assert.equal(edited.status, 200);
+    return { made, commit, history: (path, body) => api(`/api/projects/${made.id}/history/${path}`, { method: 'POST', body }) };
+  };
+  for (const [way, run] of [
+    ['checkout', (p) => p.history('checkout', { commit: p.commit })],
+    ['discard', (p) => p.history('discard')],
+    ['files', (p) => p.history('files', { commit: p.commit, paths: ['film.html'] })],
+  ]) {
+    const p = await prepared(`Back ${way}`);
+    write(p.made.path, agents);
+    const done = await (await run(p)).json();
+    assert.ok(done.before, way);
+    assert.equal(clip(read(p.made.path), 't').at, 1, `${way}: the film is as the version has it`);
+    /* the edit let go: the restored film is not written over with it */
+    await settleProjectFilm(p.made.path);
+    assert.equal(clip(read(p.made.path), 't').at, 1, way);
+    assert.equal((await p.history('checkout', { commit: done.before })).status, 200);
+    assert.deepEqual(clips(p.made.path).map((c) => [c.id, c.at]), [['t', 4], ['u', 5], ['v', 9]], `${way}: what was there has both`);
+  }
+  const p = await prepared('Refused');
+  assert.equal((await p.history('checkout', { commit: '0'.repeat(40) })).status, 404);
+  write(p.made.path, agents);
+  await settleProjectFilm(p.made.path);
+  assert.deepEqual(clips(p.made.path).map((c) => [c.id, c.at]), [['t', 4], ['u', 5], ['v', 9]]);
 });
 
 test('N6: a note never passed on does not count: an older copy is put right, an hour on', async () => {

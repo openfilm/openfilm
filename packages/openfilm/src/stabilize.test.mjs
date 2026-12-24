@@ -100,19 +100,19 @@ test('a steadied copy has a key of its own, by its strength and crop, and is mad
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = shot(root, 'shaky.mp4');
   const plain = gradeKey(file, []);
-  const steady = gradeKey(file, [], false, null, { strength: 50, crop: true });
+  const steady = gradeKey(file, [], false, null, { steady: { strength: 50, crop: true } });
   assert.ok(steady && plain && steady !== plain);
-  assert.notEqual(gradeKey(file, [], false, null, { strength: 51, crop: true }), steady);
-  assert.notEqual(gradeKey(file, [], false, null, { strength: 50, crop: false }), steady);
+  assert.notEqual(gradeKey(file, [], false, null, { steady: { strength: 51, crop: true } }), steady);
+  assert.notEqual(gradeKey(file, [], false, null, { steady: { strength: 50, crop: false } }), steady);
   assert.equal(gradeKey(file, [], false, null, null), plain, 'none: named as before');
 
   /* the preview asks: begun, said to be made, then where it is */
-  const first = gradeSoon(file, [], root, [0.5, 3.5], { strength: 50, crop: true });
+  const first = gradeSoon(file, [], root, [0.5, 3.5], { steady: { strength: 50, crop: true } });
   assert.ok(first && 'making' in first);
   let said = first;
   for (let i = 0; i < 600 && said && 'making' in said; i++) {
     await new Promise((r) => setTimeout(r, 100));
-    said = gradeSoon(file, [], root, [0.5, 3.5], { strength: 50, crop: true });
+    said = gradeSoon(file, [], root, [0.5, 3.5], { steady: { strength: 50, crop: true } });
   }
   assert.ok(said && 'key' in said, 'made');
   assert.equal(said.from, 0, 'of the part played, from its first whole second before it');
@@ -120,7 +120,7 @@ test('a steadied copy has a key of its own, by its strength and crop, and is mad
   assert.ok(kept.some((f) => /^motion-[0-9a-f]{16}\.json$/.test(f)), `its motion kept: ${kept}`);
   assert.ok(kept.some((f) => /^steady-[0-9a-f]{16}\.cmd$/.test(f)), 'its commands kept');
   /* another strength: the motion measured once, a copy of its own */
-  const copies = await gradedCopies([{ file, luts: [], range: { from: 0, to: 5 }, steady: { strength: 90, crop: false } }], root);
+  const copies = await gradedCopies([{ file, luts: [], range: { from: 0, to: 5 }, treat: { steady: { strength: 90, crop: false } } }], root);
   assert.equal(copies.size, 1);
   assert.equal(readdirSync(join(root, '.openfilm', 'cache', 'seek')).filter((f) => /^motion-[0-9a-f]{16}\.json$/.test(f)).length, 1, 'measured once');
   const motion = await motionOf([...copies.values()][0]);

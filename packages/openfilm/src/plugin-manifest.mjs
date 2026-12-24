@@ -108,6 +108,8 @@ export function readManifest(folder) {
 }
 
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/* an app's own server on this computer, by its port */
+const HERE = /^http:\/\/127\.0\.0\.1:\d{2,5}\/[^\s]*$/;
 const strings = (/** @type {unknown} */ v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([k, w]) => k && typeof w === 'string')) : {});
 
 /**
@@ -115,10 +117,12 @@ const strings = (/** @type {unknown} */ v) => (v && typeof v === 'object' && !Ar
  * program; `${PLUGIN_ROOT}` in a program's `args`, `env` and `cwd` is its folder), else its `.mcp.json` (as Claude Code's
  * plugins write one: `type` `http` for a remote one). At most eight, each named in lowercase letters, digits, `-` and
  * `_`; anything else is left out. None: null. `data`: what `${PLUGIN_DATA}` stands for, a folder of the plugin's own
- * that outlives an update.
- * @param {string} folder @param {{ data?: string }} [options] @returns {Record<string, McpServer> | null}
+ * that outlives an update. `here`: a remote one may be an app's own server on this computer (`http://127.0.0.1:<port>/…`,
+ * Figma's), as OpenFilm's own plugins may name one; in anyone else's it is left out, for it would send the agent to
+ * whatever listens on this computer.
+ * @param {string} folder @param {{ data?: string, here?: boolean }} [options] @returns {Record<string, McpServer> | null}
  */
-export function readMcpServers(folder, { data = join(folder, '.data') } = {}) {
+export function readMcpServers(folder, { data = join(folder, '.data'), here = false } = {}) {
   const own = readJson(join(folder, 'mcp.json'));
   const raw = own ?? readJson(join(folder, '.mcp.json'));
   if (!raw || typeof raw !== 'object') return null;
@@ -129,7 +133,7 @@ export function readMcpServers(folder, { data = join(folder, '.data') } = {}) {
     if (!SERVER_NAME.test(name) || !server || typeof server !== 'object') continue;
     const s = /** @type {Record<string, unknown>} */ (server);
     const remote = s.type === 'streamable-http' || s.type === 'http';
-    if (remote && typeof s.url === 'string' && /^https:\/\/[^\s]+$/.test(s.url)) {
+    if (remote && typeof s.url === 'string' && (/^https:\/\/[^\s]+$/.test(s.url) || (here && HERE.test(s.url)))) {
       const headers = strings(s.headers);
       out[name] = { type: 'http', url: s.url, ...(Object.keys(headers).length ? { headers } : {}) };
     } else if (s.type === 'stdio' && typeof s.command === 'string' && s.command) {

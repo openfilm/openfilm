@@ -23,12 +23,12 @@
  *   merge                 { [pattern]: (base, ours, theirs) => { text, clash } | null }   how a file it opens merges
  *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
  *                                            what is there now; null when it cannot, and the lines are merged then
- *   settle(root)          before a version is saved: what it has of the folder not settled yet settled (the film
- *                                            library's: an agent's write merged with the person's edits), so the
- *                                            version has them
- *   replaced(root, paths) its files put back as a version had them (`paths`, null: the whole folder): what it kept of
- *                                            them before is let go (the person's edits of the film, kept over agents'
- *                                            writes)
+ *   settle(root)          before a version is saved, and before files are put back as one had them: what it has of the
+ *                                            folder not settled yet settled (the film library's: an agent's write merged
+ *                                            with the person's edits), so what is kept of the folder has them
+ *   replaced(root, paths) its files are about to be put back as a version had them (`paths`, null: the whole folder),
+ *                                            said right before the first of them is: what it kept of them is let go (the
+ *                                            person's edits of the film, kept over agents' writes)
  *   preview(root)         → object            what a version's folder (checked out apart, at `root`) shows of it,
  *                                            merged into the version's preview (the film's: its doc)
  *
@@ -42,12 +42,19 @@
  *
  * And more, each an export of its server code:
  *
+ *   prepareRemix(root, options) → object | null   inspect the verified opening file against the manifest, returning
+ *                                            a download plan or an issue. A library that does not own it returns null.
+ *   verifyRemix(root, base, signal) → string | null   after the download, check dynamic dependencies on a temporary
+ *                                            preview origin. Return the first missing file or failed page.
  *   played(root)          → [{ path, time? }]   each use of a media file of the project it plays (the film's clips: a
  *                                            path in the project, and the stretch of it played, seconds, when it is
  *                                            not all): what the preview's proxies and strips are made for first, and
  *                                            what is missing when it is not there
  *   created(root, asked)  a project made new, with what the page asked it with (the film's: the subtitle look the
- *                                            person used last, written before its first version)
+ *                                            person used last, written before its first version); `asked.begun`: a
+ *                                            template of the library it begins with, as it landed (begin.mjs), which the
+ *                                            film library makes the project's film of, answering `{ made }`: what an
+ *                                            agent going on with it is told of it, sentence by sentence
  *   notes                 { for(root, agent) → { line, id } | null, said(id) → boolean }   what the person did by
  *                                            hand since an agent last wrote, told to that agent at its next message
  *                                            (the film's: the person's edits of the film)
@@ -61,7 +68,10 @@
  *                                            clips, saved-clips.mjs), each a bundle's path
  *   needs(root, path)     → string[]   the files a page of the project needs: it and what it loads (saved.mjs)
  *   using(root, taken, o) → string[]   how a thing of the library taken into the project is used, as `openfilm media get
- *                                            <verb> --take` says it (the film's: the clip to write in film.html)
+ *                                            <verb> --take` says it (the film's: the clip to write in film.html).
+ *                                            `taken`: null when it is no file (a fade); `o`: { music, item, tune }, a bed
+ *                                            under a voice, the thing as the library's index has it, a template's music
+ *                                            as it landed
  *   taken(root, taken)    → taken      a thing of Saved as the project takes it (the film's: the @keyframes it plays
  *                                            under names free there)
  *   derive(root, ask)     → { json } | { picture, changing } | null   what Studio works out of a media file it knows how
@@ -88,7 +98,7 @@
  * A plugin's hooks are read while it is on (a library while a plugin on needs it). One in the plugin host (anyone's,
  * and OpenFilm's own but the libraries: the canvas) answers `merge`, `summary`, `made` and `notes` there
  * (program-hooks.mjs, internal/plugin-spec.md §17.3, §17.6); the rest are the libraries', which stay in Studio's
- * process (the engine every editor builds on, as VS Code's editor is no extension).
+ * process (the engine every editor builds on).
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -258,14 +268,17 @@ export async function playedByPlugins(root, home) {
 
 /**
  * Tell the plugins on, each its server code's export `name` called with `args` when it is a function; one that fails
- * is said in the log, and the rest are told still.
- * @param {string} name @param {unknown[]} args @param {string} [home]
+ * is said in the log, and the rest are told still. What they answered, of those that did.
+ * @param {string} name @param {unknown[]} args @param {string} [home] @returns {Promise<any[]>}
  */
 export async function tellPlugins(name, args, home) {
+  const answers = [];
   for (const { id, value } of await fromPlugins(name, home)) {
     if (typeof value !== 'function') continue;
-    await Promise.resolve().then(() => value(...args)).catch((e) => console.warn(`plugin ${id}: ${name} failed (${e?.message ?? e})`));
+    const answer = await Promise.resolve().then(() => value(...args)).catch((e) => console.warn(`plugin ${id}: ${name} failed (${e?.message ?? e})`));
+    if (answer != null) answers.push(answer);
   }
+  return answers;
 }
 
 /**

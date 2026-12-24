@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cleanvoice",
+  "description": "Clean speech with Cleanvoice: the agent removes ums, stutters, long pauses, mouth sounds and echo, and evens the volume.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/cleanvoice",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 153,
+      "icon": "plug",
+      "title": {
+        "en": "Cleanvoice",
+        "zh-CN": "Cleanvoice",
+        "ja": "Cleanvoice",
+        "ko": "Cleanvoice",
+        "es": "Cleanvoice"
+      },
+      "summary": {
+        "en": "Clean speech with Cleanvoice: the agent removes ums, stutters, long pauses, mouth sounds and echo, and evens the volume.",
+        "zh-CN": "用 Cleanvoice 清理人声：智能体去掉「嗯啊」、结巴、长停顿、口水音和回声，音量也调匀。",
+        "ja": "Cleanvoice で声をきれいに：「えー」やつっかえ、長い間、口の音、反響を取り除き、音量もそろえます。",
+        "ko": "Cleanvoice로 목소리 다듬기: \"음\", 말더듬, 긴 침묵, 입소리, 울림을 없애고 음량도 고르게 맞춥니다.",
+        "es": "Voz limpia con Cleanvoice: el agente quita muletillas, tartamudeos, pausas largas, ruidos de boca y eco, e iguala el volumen."
+      },
+      "details": {
+        "en": "When to use it: a voice-over or an interview needs cleaning. Each minute takes one credit, and a new account has 30 free minutes. It works on the sound, not the picture.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Take the ums and long pauses out of this voice-over\". The agent asks you before it spends credits or changes anything in Cleanvoice.",
+        "zh-CN": "什么时候用：口播或采访的声音要清理。每分钟用 1 个点数，新账号有 30 分钟免费。它只处理声音，不动画面。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段口播里的嗯啊和长停顿去掉」。花点数或改动 Cleanvoice 里的东西前，智能体会先问你。",
+        "ja": "使うとき：ナレーションやインタビューの音を整えたいとき。1 分につき 1 クレジットで、新しいアカウントには 30 分の無料分があります。直すのは音だけで、映像は変わりません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このナレーションから口ぐせと長い間を取って」。クレジットを使う前や Cleanvoice の中を変える前には確認されます。",
+        "ko": "언제: 내레이션이나 인터뷰의 소리를 다듬을 때. 1분에 1크레딧이 들고, 새 계정에는 30분이 무료로 주어집니다. 소리만 다루고 화면은 바꾸지 않습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 내레이션에서 군소리와 긴 침묵을 빼 줘\". 크레딧을 쓰거나 Cleanvoice의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: hay que limpiar una locución o una entrevista. Cada minuto gasta un crédito y las cuentas nuevas tienen 30 minutos gratis. Trabaja el sonido, no la imagen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Quita las muletillas y las pausas largas de esta locución». El agente te pregunta antes de gastar créditos o cambiar algo en Cleanvoice."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这段口播里的嗯啊和长停顿去掉",
+            "does": "先告诉你要用多少点数，你同意后处理，把干净的声音拿回来。"
+          },
+          {
+            "say": "这段采访有回声，帮我弄干净",
+            "does": "去回声、降噪、调匀音量。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Take the ums and long pauses out of this voice-over",
+            "does": "Tells you the credits it takes, cleans it once you agree and brings the sound back."
+          },
+          {
+            "say": "This interview echoes, clean it up",
+            "does": "Removes the echo and noise and evens the volume."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このナレーションから口ぐせと長い間を取って",
+            "does": "必要なクレジットを伝え、了承後に処理してきれいな音声を返します。"
+          },
+          {
+            "say": "このインタビュー、反響をなくして聞きやすくして",
+            "does": "反響とノイズを取り、音量をそろえます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 내레이션에서 군소리와 긴 침묵을 빼 줘",
+            "does": "드는 크레딧을 알려 주고, 동의하면 처리해 깨끗한 소리를 가져옵니다."
+          },
+          {
+            "say": "이 인터뷰에 울림이 있어, 깨끗하게 해 줘",
+            "does": "울림과 잡음을 없애고 음량을 고르게 맞춥니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Quita las muletillas y las pausas largas de esta locución",
+            "does": "Te dice los créditos que gasta, la limpia cuando aceptas y trae el sonido."
+          },
+          {
+            "say": "Esta entrevista tiene eco, límpiala",
+            "does": "Quita el eco y el ruido e iguala el volumen."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "scissors",
+              "title": "去口头禅",
+              "text": "嗯啊、结巴、重复。"
+            },
+            {
+              "icon": "gauge",
+              "title": "收紧停顿",
+              "text": "长时间没声音的地方变短。"
+            },
+            {
+              "icon": "audio",
+              "title": "降噪去回声",
+              "text": "听起来更干净。"
+            },
+            {
+              "icon": "sliders",
+              "title": "音量调匀",
+              "text": "不会忽大忽小。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "scissors",
+              "title": "Fillers out",
+              "text": "Ums, stutters and repeats."
+            },
+            {
+              "icon": "gauge",
+              "title": "Shorter pauses",
+              "text": "Long silences tightened."
+            },
+            {
+              "icon": "audio",
+              "title": "Noise and echo",
+              "text": "Taken out of the voice."
+            },
+            {
+              "icon": "sliders",
+              "title": "Even volume",
+              "text": "No sudden jumps."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "scissors",
+              "title": "口ぐせを消す",
+              "text": "「えー」やつっかえ、言い直し。"
+            },
+            {
+              "icon": "gauge",
+              "title": "間をつめる",
+              "text": "長い沈黙を短く。"
+            },
+            {
+              "icon": "audio",
+              "title": "ノイズと反響",
+              "text": "声から取り除く。"
+            },
+            {
+              "icon": "sliders",
+              "title": "音量をそろえる",
+              "text": "急な大小をなくす。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "scissors",
+              "title": "군소리 제거",
+              "text": "\"음\", 말더듬, 반복."
+            },
+            {
+              "icon": "gauge",
+              "title": "침묵 줄이기",
+              "text": "긴 공백을 짧게."
+            },
+            {
+              "icon": "audio",
+              "title": "잡음과 울림",
+              "text": "목소리에서 걷어냅니다."
+            },
+            {
+              "icon": "sliders",
+              "title": "고른 음량",
+              "text": "갑자기 커지지 않게."
+            }
+          ],
+          "es": [
+            {
+              "icon": "scissors",
+              "title": "Sin muletillas",
+              "text": "Ni tartamudeos ni repeticiones."
+            },
+            {
+              "icon": "gauge",
+              "title": "Pausas cortas",
+              "text": "Menos silencios largos."
+            },
+            {
+              "icon": "audio",
+              "title": "Ruido y eco",
+              "text": "Fuera de la voz."
+            },
+            {
+              "icon": "sliders",
+              "title": "Volumen parejo",
+              "text": "Sin saltos."
+            }
+          ]
+        }
+      },
+      "about": "removes filler words, stutters, long pauses, mouth sounds, noise and echo from speech and evens its volume, saying the cost first, with the person's credits (Cleanvoice's own MCP server)",
+      "category": "sound",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Podcasters, narrators and interviewers",
+        "zh-CN": "做播客、口播和采访的人",
+        "ja": "ポッドキャストやナレーション、取材をする人",
+        "ko": "팟캐스트, 내레이션, 인터뷰를 하는 사람",
+        "es": "Quienes hacen pódcast, locuciones y entrevistas"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { articleSlug, docToMarkdown, headingsOf, mediaOf, plainText, withMedia, type DocBlock } from './article-doc.ts';
+import { ARTICLE_VIDEO_BYTES, oversizedArticleVideo, articleSlug, docToMarkdown, headingsOf, mediaOf, plainText, withMedia, type DocBlock } from './article-doc.ts';
+
+test('article video size is checked before transfer, including clips without a MIME type', () => {
+  const file = { name: 'movie.MOV', size: 200 * 1024 ** 2, type: '' };
+  assert.equal(oversizedArticleVideo(file), false);
+  assert.equal(oversizedArticleVideo({ ...file, size: file.size + 1 }), true);
+  assert.equal(oversizedArticleVideo({ name: 'clip', type: 'video/mp4', size: ARTICLE_VIDEO_BYTES + 1 }), true);
+  assert.equal(oversizedArticleVideo({ name: 'a.wav', type: 'audio/wav', size: ARTICLE_VIDEO_BYTES + 1 }), false);
+});
 
 const SHA = 'a'.repeat(64);
 const text = (t: string, styles: Record<string, unknown> = {}) => ({ type: 'text', text: t, styles });

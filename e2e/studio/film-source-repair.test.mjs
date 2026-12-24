@@ -110,7 +110,7 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     assert.equal(await agree.isChecked(), false);
     await writeFile(join(root, 'existing.html'), '<p>Existing page</p>');
     await repair.locator('[data-film-relink]').click();
-    assert.equal(await repair.locator('select').inputValue(), 'existing.html');
+    assert.equal(await repair.locator('[data-film-relink-to]').innerText(), 'existing.html');
     assert.equal(await source(), src, 'choosing a replacement alone does not modify the film');
     await repair.locator('[webkitdirectory]').setInputFiles(bundle);
     await repair.locator('li').first().waitFor();

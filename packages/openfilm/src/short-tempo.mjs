@@ -224,7 +224,7 @@ export async function prepareTempoTails(clips, options) {
   if (process.platform === 'darwin') {
     const ends = new Map();
     for (const clip of clips) {
-      if (!(clip.speed > 0 && clip.speed < 0.5) || !(clip.to - (clip.from ?? 0) >= 0.24) || ![1, 2].includes(clip.channels)) continue;
+      if (!(clip.speed > 0 && clip.speed < 0.5) || clip.preservesPitch === false || !(clip.to - (clip.from ?? 0) >= 0.24) || ![1, 2].includes(clip.channels)) continue;
       const time = clip.reverse ? clip.from ?? 0 : clip.to;
       const key = JSON.stringify([clip.file, options.soundIndex(clip.stream), clip.channels, Boolean(clip.reverse), time]);
       const group = ends.get(key);
@@ -242,7 +242,7 @@ export async function prepareTempoTails(clips, options) {
       }));
     }
   }
-  const eligible = (c) => c.speed === 0.5 && (!c.reverse || process.platform === 'darwin');
+  const eligible = (c) => c.speed === 0.5 && c.preservesPitch !== false && (!c.reverse || process.platform === 'darwin');
   if (!clips.some(eligible)) return;
   const soundKey = (c) => JSON.stringify([c.file, options.soundIndex(c.stream)]);
   const counts = new Map();

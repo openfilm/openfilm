@@ -3,9 +3,9 @@
  * until the person picks a target. The preview turns the film's sound by the same amount and catches its peaks the
  * same way (plugins/film/src/player/player `setDelivery`), so what is heard while editing is what the export gives.
  *
- * As mixed, each sound is as loud as its file at its clip's volume: on the timeline as in the library, as CapCut,
- * Premiere and Resolve play and export a timeline. A target is the person's own pick: with -14 by default (before
- * 0.5.0), a voice recorded quietly was heard some 20 dB louder on the timeline than in the library, its room noise
+ * As mixed, each sound is as loud as its file at its clip's volume: on the timeline as in the library.
+ * A target is the person's own pick: with -14 by default (before 0.5.0), a voice recorded quietly was heard some 20 dB
+ * louder on the timeline than in the library, its room noise
  * with it.
  *
  * Kept with the export's settings (components/export/ExportCenter, `openfilm.exportCenter.v1`); a change is told to

@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { createTurnJournal, ownChange, writersOf, TOUCH_BEFORE_MS } from '../../../packages/openfilm/studio/server/turn-journal.mjs';
 import { replaceFile, writingFor } from '../../../packages/openfilm/studio/server/atomic.mjs';
 import { keepTurn, turnHold, undoTurn } from '../../../packages/openfilm/studio/server/history-turns.mjs';
+import { checkoutVersion, discardChanges, saveVersion } from '../../../packages/openfilm/studio/server/history.mjs';
 
 before(() => {
   process.env.OPENFILM_TRASH_DIR = mkdtempSync(join(tmpdir(), 'of-journal-trash-'));
@@ -347,6 +348,36 @@ test('undoing a turn keeps what the person changed while it ran, and a file only
     assert.ok(undone);
     assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), edit(LINES, 7, 'person 7'), 'the agent\'s line back, the person\'s kept');
     assert.equal(readFileSync(join(root, 'b.txt'), 'utf8'), edit(LINES, 4, 'person 4'), 'not touched');
+  } finally {
+    journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('going back to a version while a turn runs: what that writes and takes away is the person\'s, none of the turn\'s', async () => {
+  const root = project();
+  const film = '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=1920, height=1080">\n</head>\n<body>\n<section>\n</section>\n</body>\n</html>\n';
+  writeFileSync(join(root, 'film.html'), film);
+  const { journal, heard } = journalOn();
+  try {
+    const first = await saveVersion(root, { message: 'One' });
+    writeFileSync(join(root, 'later.txt'), LINES);
+    writeFileSync(join(root, 'b.txt'), edit(LINES, 4, 'later 4'));
+    await saveVersion(root, { message: 'Two' });
+    const kept = await runTurn(root, 't1', journal, async () => {
+      writeFileSync(join(root, 'a.txt'), edit(LINES, 2, 'agent 2'));
+      heard(root, ['a.txt']);
+      /* the agent's change is kept, and goes with the rest */
+      const { before } = await checkoutVersion(root, first);
+      assert.ok(before);
+      heard(root, ['a.txt', 'b.txt', 'later.txt']);
+      assert.ok(!readdirSync(root).includes('later.txt'));
+      /* a file of the person's own that is discarded, too */
+      writeFileSync(join(root, 'title.html'), edit(LINES, 1, 'person 1'));
+      await discardChanges(root);
+      heard(root, ['title.html']);
+    });
+    assert.deepEqual([kept.files, kept.own], [0, [{ path: 'b.txt', as: 'none' }, { path: 'later.txt', as: 'none' }]]);
   } finally {
     journal.close();
     rmSync(root, { recursive: true, force: true });

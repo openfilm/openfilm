@@ -1,0 +1,40 @@
+/* What is said in one's files: a line with the moment it is from, two or three to a row. */
+.quotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 0 24px; margin: 0 -8px; }
+.quote { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 56px; padding: 8px 12px 8px 8px; border-radius: 8px; outline: none; cursor: default; }
+.quote:hover { background: var(--row-hover); }
+.quote[data-heard] { background: var(--bg-pressed); }
+.quote:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+.moment { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; width: 72px; height: 40px; border-radius: 6px; background: var(--box-hover); color: var(--text-muted); }
+.moment > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* the mark over a picture stands on a darker one, only when it is asked for */
+.moment > img + * { position: relative; color: #fff; opacity: 0; }
+.quote:is(:hover, :focus-visible, [data-heard]) .moment > img { filter: brightness(.62); }
+.quote:is(:hover, :focus-visible, [data-heard]) .moment > img + * { opacity: 1; }
+.line { flex: 1; min-width: 0; }
+.line b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 400; line-height: 20px; }
+.line em { color: var(--accent); font-style: normal; font-weight: 500; }
+.line small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* under the search while nothing is typed: what is in one's own pictures, each a press */
+.seen { position: absolute; z-index: 30; top: 50px; right: min(0px, 100% - 340px); left: min(0px, 100% - 340px); padding: 16px 12px 12px; border-radius: 14px; background: var(--menu-bg); box-shadow: 0 0 0 1px var(--frame-line), 0 16px 48px rgba(0, 0, 0, .32); animation: seen .14s ease-out; }
+@keyframes seen { from { opacity: 0; transform: translateY(-4px); } }
+.seen h2 { margin: 0 0 8px; padding: 0 4px; color: var(--text-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
+.seen > div { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.seen button { display: flex; align-items: center; gap: 10px; min-width: 0; height: 48px; padding: 0 8px 0 4px; border-radius: 8px; text-align: start; }
+.seen button:hover { background: var(--bg-hover); }
+.seen button > span { position: relative; flex: none; overflow: hidden; width: 40px; height: 40px; border-radius: 6px; background: var(--cell); }
+.seen button img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.seen button b { overflow: hidden; flex: 0 1 auto; min-width: 0; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.seen button small { flex: none; margin-left: -4px; color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.seen p { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--frame-line); color: var(--text-muted); font-size: 12px; line-height: 16px; }
+.seen p svg { flex: none; }
+@media (prefers-reduced-motion: reduce) { .seen { animation: none; } }
+
+/* beside a film (page.module.css `.ground`) */
+[data-film-library] .quotes { grid-template-columns: minmax(0, 1fr); margin: 0 -6px; }
+[data-film-library] .quote { gap: 10px; padding: 6px; }
+[data-film-library] .moment { width: 64px; height: 36px; }
+[data-film-library] .seen { top: 42px; right: 0; left: 0; padding: 12px 8px 10px; border-radius: 12px; }
+[data-film-library] .seen > div { grid-template-columns: 1fr; }
+[data-film-library] .seen button { height: 40px; }
+[data-film-library] .seen button > span { width: 32px; height: 32px; }

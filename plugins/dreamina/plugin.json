@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dreamina",
+  "description": "Make pictures and clips in Dreamina: the agent works on your Dreamina canvas with models such as Seedream and Seedance, on your own credits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/dreamina",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 122,
+      "icon": "plug",
+      "title": {
+        "en": "Dreamina",
+        "zh-CN": "Dreamina",
+        "ja": "Dreamina",
+        "ko": "Dreamina",
+        "es": "Dreamina"
+      },
+      "summary": {
+        "en": "Make pictures and clips in Dreamina: the agent works on your Dreamina canvas with models such as Seedream and Seedance, on your own credits.",
+        "zh-CN": "用 Dreamina（即梦国际版）生成画面：智能体在你的画布上用 Seedream、Seedance 这些模型出图、出视频，花你自己的积分。",
+        "ja": "Dreamina で画像と動画を生成：あなたのキャンバスで Seedream や Seedance などのモデルを使います。使うのはあなたのクレジットです。",
+        "ko": "Dreamina로 이미지와 영상 만들기: 에이전트가 내 캔버스에서 Seedream, Seedance 같은 모델을 씁니다. 내 크레딧을 씁니다.",
+        "es": "Crea imágenes y clips en Dreamina: el agente trabaja en tu lienzo con modelos como Seedream y Seedance, con tus propios créditos."
+      },
+      "details": {
+        "en": "When to use it: you have a Dreamina plan or credits and want its models for your film's shots.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a product still in Dreamina, then turn it slowly in a 5-second shot\". Generating uses your Dreamina credits; the agent asks you before it makes or changes anything there.",
+        "zh-CN": "什么时候用：你有 Dreamina 的会员或积分，想用它的模型给片子做画面。国内的即梦账号请连「即梦」。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Dreamina 里做一张产品海报，再让产品慢慢转起来，做成 5 秒的镜头」。生成会用你的 Dreamina 积分；智能体生成或改动里面的东西前会先问你。",
+        "ja": "使うとき：Dreamina のプランかクレジットがあり、そのモデルで作品の画を作りたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Dreamina で商品の画像を作って、ゆっくり回る 5 秒のショットにして」。生成にはあなたの Dreamina のクレジットを使います。生成や変更の前には確認されます。",
+        "ko": "언제: Dreamina 요금제나 크레딧이 있고 그 모델로 영상의 장면을 만들고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Dreamina에서 제품 이미지를 만들고 천천히 도는 5초짜리 샷으로 만들어 줘\". 생성에는 내 Dreamina 크레딧이 쓰입니다. 만들거나 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes un plan o créditos de Dreamina y quieres sus modelos para los planos de tu vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Crea en Dreamina una imagen del producto y hazla girar despacio en un plano de 5 segundos». Generar gasta tus créditos de Dreamina; el agente te pregunta antes de crear o cambiar algo allí."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Dreamina 里做一张产品海报，再让产品慢慢转起来，做成 5 秒的镜头",
+            "does": "先在你的画布上出图，再用这张图做视频。"
+          },
+          {
+            "say": "把我 Dreamina 画布上的几段镜头拿来做片子",
+            "does": "读你的画布，把这几段放进片子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a product still in Dreamina, then turn it slowly in a 5-second shot",
+            "does": "Makes the picture on your canvas, then a clip from it."
+          },
+          {
+            "say": "Use the clips on my Dreamina canvas for the film",
+            "does": "Reads your canvas and puts those clips in the film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Dreamina で商品の画像を作って、ゆっくり回る 5 秒のショットにして",
+            "does": "キャンバスで画像を作り、それを動画にします。"
+          },
+          {
+            "say": "Dreamina のキャンバスにあるクリップを作品に使って",
+            "does": "キャンバスを読み、そのクリップを作品に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Dreamina에서 제품 이미지를 만들고 천천히 도는 5초짜리 샷으로 만들어 줘",
+            "does": "캔버스에서 이미지를 만들고 그것으로 영상을 만듭니다."
+          },
+          {
+            "say": "내 Dreamina 캔버스에 있는 클립을 영상에 써 줘",
+            "does": "캔버스를 읽고 그 클립들을 영상에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Crea en Dreamina una imagen del producto y hazla girar despacio en un plano de 5 segundos",
+            "does": "Crea la imagen en tu lienzo y luego un clip a partir de ella."
+          },
+          {
+            "say": "Usa en el vídeo los clips de mi lienzo de Dreamina",
+            "does": "Lee tu lienzo y pone esos clips en el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "出图",
+              "text": "用 Seedream 等模型。"
+            },
+            {
+              "icon": "video",
+              "title": "出视频",
+              "text": "用 Seedance 等模型。"
+            },
+            {
+              "icon": "layers",
+              "title": "你的画布",
+              "text": "都留在 Dreamina 里，之后还能改。"
+            },
+            {
+              "icon": "gauge",
+              "title": "你的积分",
+              "text": "花你自己的会员和积分。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Pictures",
+              "text": "With models such as Seedream."
+            },
+            {
+              "icon": "video",
+              "title": "Clips",
+              "text": "With models such as Seedance."
+            },
+            {
+              "icon": "layers",
+              "title": "Your canvas",
+              "text": "It all stays in Dreamina to edit."
+            },
+            {
+              "icon": "gauge",
+              "title": "Your credits",
+              "text": "Your own plan and credits."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "画像",
+              "text": "Seedream などのモデルで。"
+            },
+            {
+              "icon": "video",
+              "title": "動画",
+              "text": "Seedance などのモデルで。"
+            },
+            {
+              "icon": "layers",
+              "title": "あなたのキャンバス",
+              "text": "Dreamina に残り、後で直せます。"
+            },
+            {
+              "icon": "gauge",
+              "title": "あなたのクレジット",
+              "text": "自分のプランとクレジットで。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "이미지",
+              "text": "Seedream 같은 모델로."
+            },
+            {
+              "icon": "video",
+              "title": "영상",
+              "text": "Seedance 같은 모델로."
+            },
+            {
+              "icon": "layers",
+              "title": "내 캔버스",
+              "text": "Dreamina에 남아 나중에 고치기."
+            },
+            {
+              "icon": "gauge",
+              "title": "내 크레딧",
+              "text": "내 요금제와 크레딧으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Imágenes",
+              "text": "Con modelos como Seedream."
+            },
+            {
+              "icon": "video",
+              "title": "Clips",
+              "text": "Con modelos como Seedance."
+            },
+            {
+              "icon": "layers",
+              "title": "Tu lienzo",
+              "text": "Todo queda en Dreamina para editar."
+            },
+            {
+              "icon": "gauge",
+              "title": "Tus créditos",
+              "text": "Tu plan y tus créditos."
+            }
+          ]
+        }
+      },
+      "about": "makes pictures and clips on the person's Dreamina canvas with their own credits (Dreamina's own MCP server; Jimeng is its mainland China twin)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make shots with Dreamina",
+        "zh-CN": "用 Dreamina 做画面的创作者",
+        "ja": "Dreamina で画を作るクリエイター",
+        "ko": "Dreamina로 장면을 만드는 크리에이터",
+        "es": "Creadores que hacen planos con Dreamina"
+      },
+      "on": false
+    }
+  }
+}

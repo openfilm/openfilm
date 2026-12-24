@@ -38,6 +38,7 @@ test('videos, pictures and pages take an animation; words, filters, effects, tra
   assert.equal(takesMotion({ kind: 'mg', src: 'saved/openfilm/templates-weekend-vlog/slot.html' }), true);
   assert.equal(takesMotion({ kind: 'mg', src: 'saved/openfilm/text-text/text.html' }), false);
   assert.equal(takesMotion({ kind: 'mg', src: 'saved/openfilm/filters-warm/layer.html' }), false);
+  assert.equal(takesMotion({ kind: 'mg', src: 'saved/openfilm/community-v1-filter-warm-v1-0a1b2c3d/layer.html' }), false);
   assert.equal(takesMotion({ kind: 'mg', src: 'saved/openfilm/effects-snow/snow.html' }), false);
   assert.equal(takesMotion({ kind: 'music', src: 'assets/song.mp3' }), false);
 });

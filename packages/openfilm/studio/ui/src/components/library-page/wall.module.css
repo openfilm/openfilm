@@ -1,0 +1,121 @@
+/* The wall: pictures in their own shapes, none cut, in rows as wide as the page. No names on it: they come with the
+   pointer, with what can be done to one, or stand under each for who wants them (`--under`: the room they have). */
+.wall { position: relative; }
+.row { position: absolute; left: 0; right: 0; display: flex; gap: 8px; }
+.cell { position: relative; flex: none; min-width: 0; height: 100%; outline: none; cursor: default; }
+.in { position: absolute; inset: 0 0 var(--under, 0px); overflow: hidden; border-radius: 8px; background: var(--cell); container-type: inline-size; }
+.in > :is(img, video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.in > canvas { object-fit: fill; }
+.in > img { transition: opacity .12s; }
+.in > canvas + img { transition-duration: .3s; }
+.in > img[data-waits] { opacity: 0; }
+.cell[data-picked] .in { box-shadow: var(--ring); }
+.cell:focus-visible .in { box-shadow: var(--ring-key); }
+
+.shade { position: absolute; inset: auto 0 0; height: 60%; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); opacity: 0; transition: opacity .1s; pointer-events: none; }
+.name { position: absolute; right: 80px; bottom: 10px; left: 10px; color: #fff; font-size: 12px; line-height: 18px; opacity: 0; transition: opacity .1s; pointer-events: none; }
+.name b { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.name small { display: block; overflow: hidden; color: rgba(255, 255, 255, .72); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.said.name small { color: var(--text-muted); }
+.under { position: absolute; right: 2px; bottom: 0; left: 2px; overflow: hidden; height: 20px; color: var(--text-muted); font-size: 12px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.cell:is(:hover, [data-picked]) .under { color: var(--text); }
+.cell:is(:hover, :focus-visible) :is(.shade, .name) { opacity: 1; }
+.length { position: absolute; z-index: 1; right: 8px; bottom: 8px; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); transition: opacity .1s; pointer-events: none; }
+.length svg { display: inline; margin: 0 3px 1px 0; vertical-align: baseline; }
+.cell:is(:hover, :focus-visible, :focus-within) .length { opacity: 0; }
+.starred { position: absolute; z-index: 1; top: 8px; left: 8px; color: #fff; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); pointer-events: none; }
+/* on a tile without a picture white would not be seen in the light theme */
+.cell[data-plain] .starred { color: var(--star); filter: none; }
+.acts { position: absolute; z-index: 2; right: 8px; bottom: calc(8px + var(--under, 0px)); display: flex; gap: 6px; opacity: 0; transition: opacity .1s; }
+.cell:is(:hover, :focus-visible, :focus-within) .acts { opacity: 1; }
+.act { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--glass); color: #fff; backdrop-filter: blur(12px); }
+.act:hover { background: var(--glass-hover); }
+.act[data-starred] { color: var(--star); }
+.place { position: absolute; top: 8px; left: 10px; color: #fff; font-size: 12px; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7); opacity: 0; transition: opacity .1s; pointer-events: none; }
+.cell:hover .place { opacity: 1; }
+/* how far along it the pointer is */
+/* where in the clip what was looked for is seen: a line along its foot, lit there */
+.found { position: absolute; z-index: 1; right: 0; bottom: 0; left: 0; height: 4px; background: rgba(12, 12, 14, .5); pointer-events: none; }
+.found i { position: absolute; top: 0; bottom: 0; min-width: 4px; background: var(--found); }
+.head { position: absolute; z-index: 2; bottom: 0; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px; background: #fff; pointer-events: none; }
+.along { position: absolute; bottom: 0; left: 0; z-index: 1; height: 2px; background: #fff; pointer-events: none; }
+
+/* several nearly the same: two edges behind it, how many at its corner */
+.heap.cell .in { box-shadow: 0 -3px 0 -1px var(--bg-panel), 0 -4px 0 -1px color-mix(in srgb, var(--text) 34%, var(--bg-panel)); }
+.count { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border-radius: 12px; background: var(--glass); backdrop-filter: blur(12px); color: #fff; font-size: 12px; font-weight: 500; line-height: 1; }
+.count:hover { background: var(--glass-hover); }
+
+
+/* a recording: its sound; something to read: a sheet with its words' shape */
+.sound { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 8% 6%; background: color-mix(in srgb, var(--accent) 9%, var(--cell)); color: color-mix(in srgb, var(--accent) 56%, var(--text)); }
+.sound svg { width: 100%; height: 36%; }
+.sheet { position: absolute; inset: 0 0 24px; display: grid; place-items: center; container-type: size; }
+.sheet > div { display: flex; flex-direction: column; gap: 4cqh; aspect-ratio: .73; height: 76cqh; padding: 7cqh 6cqh; overflow: hidden; border-radius: 3px; background: #f4f3f0; box-shadow: 0 2cqh 6cqh rgba(0, 0, 0, .2); }
+.sheet b { display: -webkit-box; flex: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: #33322f; font-size: max(6.4cqh, 7px); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.sheet i { display: block; flex: none; height: 1.5cqh; border-radius: 1cqh; background: #d3d1cb; }
+.sheet i:nth-of-type(3n) { width: 64%; }
+.said { opacity: 1; right: 44px; color: var(--text); }
+.mark { position: absolute; inset: 0 0 20px; display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--text-muted); }
+.mark small { font-size: 12px; line-height: 18px; }
+@container (max-width: 132px) { .name:not(.said) { display: none; } }
+
+/* the same files as a list, for who goes by names and sizes */
+.list { position: relative; }
+.listHead, .listRow { display: grid; grid-template-columns: 56px minmax(0, 1fr) 64px 112px 80px 140px; align-items: center; gap: 16px; margin: 0 -12px; padding: 0 12px; }
+.listHead { height: 28px; color: var(--text-muted); font-size: 12px; }
+.listHead button { justify-self: start; margin: 0 -6px; padding: 0 6px; border-radius: 6px; color: inherit; }
+.listHead button:hover { background: var(--bg-hover); color: var(--text); }
+.listRow { height: 44px; border-radius: 8px; outline: none; }
+.listRow:hover { background: var(--row-hover); }
+.listRow[data-picked] { background: var(--bg-pressed); }
+.listRow:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+.listRow > span { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.listRow > span:nth-child(n + 3) { color: var(--text-muted); }
+.listRow > .listPicture { position: relative; width: 56px; height: 32px; border-radius: 4px; background: var(--cell); }
+.listPicture > img { width: 100%; height: 100%; object-fit: cover; }
+.listPicture > svg { position: absolute; inset: 0; margin: auto; color: var(--text-muted); }
+@container library-page (max-width: 760px) {
+  .listHead, .listRow { grid-template-columns: 56px minmax(0, 1fr) 56px 72px; }
+  :is(.listHead, .listRow) > span:is(:nth-child(4), :nth-child(6)) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .in > img, .shade, .name, .acts, .length { transition: none; } }
+
+/* where things will be (Waiting); from the free sites (Stock), one being downloaded, more being looked for */
+.waiting { display: flex; flex-wrap: wrap; gap: 8px; height: 640px; overflow: hidden; }
+.waiting:not([data-now]) { animation: comes .2s .3s both; }
+@keyframes comes { from { opacity: 0; } }
+.waitingRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); height: auto; }
+.waitingRows span { height: 56px; }
+.waiting span { height: 208px; border-radius: 8px; background: var(--cell); animation: breathe 1.6s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 1; } to { opacity: .5; } }
+.coming { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: rgba(12, 12, 14, .5); color: #fff; }
+.coming svg, .more svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.more { display: flex; align-items: center; justify-content: center; gap: 8px; height: 56px; color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .waiting span { animation: none; } .coming svg, .more svg { animation-duration: 4s; } }
+
+/* something to read, under its sheet its name */
+.papers { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 24px 16px; padding-top: 8px; }
+.paper > div:first-child { aspect-ratio: 1; }
+.paper .sheet { inset: 0; }
+.paper img { object-fit: contain; }
+
+/* beside a film (page.module.css `.ground`); how high the rows are is worked out (lib/wall-layout rowHeight) */
+[data-film-library] .row { gap: 6px; }
+[data-film-library] .in { border-radius: 6px; }
+[data-film-library] .name { right: 60px; bottom: 5px; left: 8px; }
+[data-film-library] .said.name { right: 8px; }
+[data-film-library] .said.name:has(+ .length) { right: 40px; }
+[data-film-library] .said.name small { display: none; }
+[data-film-library] .length { right: 6px; bottom: 4px; font-size: 11px; }
+[data-film-library] .acts { inset: 0 0 var(--under, 0px); pointer-events: none; }
+[data-film-library] .act { position: absolute; right: 4px; bottom: 4px; width: 24px; height: 24px; pointer-events: auto; }
+[data-film-library] .act[data-act='star'] { top: 4px; right: auto; bottom: auto; left: 4px; }
+[data-film-library] .starred { top: 9px; right: auto; left: 9px; }
+[data-film-library] .count { top: 5px; right: 5px; gap: 3px; height: 20px; padding: 0 6px 0 5px; font-size: 11px; }
+[data-film-library] .place { top: 4px; left: 7px; font-size: 11px; }
+[data-film-library] .papers { grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 12px 8px; padding-top: 2px; }
+[data-film-library] .waiting { gap: 6px; height: 460px; }
+[data-film-library] .waiting span { height: 84px; border-radius: 6px; }
+[data-film-library] .waitingRows { gap: 2px; height: auto; }
+[data-film-library] .waitingRows span { height: 46px; }

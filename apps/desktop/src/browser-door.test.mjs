@@ -290,7 +290,7 @@ test('a tab the person took over is theirs; with the browser off, nothing is', a
     assert.equal((await call('get_page_text')).isError, undefined, 'reading it is still allowed');
     assert.deepEqual(t.seen.clicked, []);
   } finally { await t.done(); }
-  const off = await setUp({ may: () => 'The browser is off in OpenFilm.' });
+  const off = await setUp({ may: async () => 'The browser is off in OpenFilm.' });
   try {
     const { call } = await off.connect('film-a');
     const result = await call('open_tab', { url: 'https://example.com/' });

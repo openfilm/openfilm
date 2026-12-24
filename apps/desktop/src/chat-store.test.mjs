@@ -401,7 +401,7 @@ test('a conversation deleted goes to the trash file by file, a file the trash re
 
 /* the list is never lost to a read or a write (River, 2026-12-05: a person's chat history went missing now and then) */
 const said = (dir, id, sessionId, createdAt, more = {}) => saveTurn(dir, {
-  turn: { id, sessionId, createdAt, updatedAt: createdAt, prompt: `[1: clip]  said   in ${id}`, status: 'ready', ...more },
+  turn: { id, sessionId, createdAt, updatedAt: createdAt, prompt: `[1: clip](assets/clip%20%281%29.mp4)  said   in ${id}`, status: 'ready', ...more },
   items: [{ kind: 'text', text: id }],
 });
 const listOnDisk = (dir) => JSON.parse(readFileSync(join(chatDir(dir), 'sessions.json'), 'utf8'));

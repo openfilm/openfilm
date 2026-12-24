@@ -1,12 +1,12 @@
 /**
- * A post as it is read, OpenFilm's own and everyone's on one page, in one of two forms as X shows a post and an article.
- * A long one (an article's length) is read as X's article: one column with a line each side under a top bar (back,
+ * A post as it is read, OpenFilm's own and everyone's on one page, in one of two forms, an article's and a post's.
+ * A long one (an article's length) is read as an article: one column with a line each side under a top bar (back,
  * 文章, read it alone), who wrote it (Follow, translate, ⋯), its film or cover, its title (精选 when it is a pick), its
  * line, reply, like, views, save and share, its words and tags, when and how many saw it, the bar again, what people
- * said; beside it, held in view as it is read, its author and its sections. A short one is X's post: one column with a line each side, who, its
- * title and words, its picture, when and where, reply, like, save and share, and the replies under it; beside it its
- * author and their other posts. Its author does there what anyone does (likes, saves and shares their own, as X's),
- * managing it from ⋯.
+ * said; beside it, held in view as it is read, its author and its sections. A short one is a post: one column with a
+ * line each side, who, its title and words, its picture, when and where, reply, like, save and share, and the replies
+ * under it; beside it its author and their other posts. Its author does there what anyone does (likes, saves and shares
+ * their own), managing it from ⋯.
  *
  * Read from the Community in the app's language when its author wrote that one too. Its Markdown is the shared
  * Article's (nothing in it runs), with blocks of an article's own: a ```prompt fence is 对 AI 说 (copied, or put in the
@@ -28,7 +28,7 @@ import { studioHost } from '@/lib/host';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useSeen } from '@/lib/community-views';
-import { useFollow, useMyName, usePublicMaker } from '@/lib/community-profiles';
+import { useFollow, useIsMine, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { closePlugins, openExample, showPluginsLine } from '@/lib/plugins-window';
 import { openProject } from '@/lib/navigate';
@@ -52,13 +52,13 @@ import { Toast, useToast } from '../Toast';
 import { headingsOf, type DocBlock } from '@/lib/article-doc';
 import styles from './ArticlePage.module.css';
 
-/* the article editor's blocks, read-only: loaded only for an article written in it (it is large) */
-const ArticleBlockEditor = React.lazy(() => import('./ArticleBlockEditor'));
+/* the article editor's blocks, read-only: loaded only for an article written in it (it is large), its stylesheet with it */
+import { ArticleBlockEditor } from './article-block-editor-load';
 
 type Blocks = ReturnType<typeof parseDoc>['blocks'];
 type Block = Blocks[number];
 
-/** An article's words while they come: lines as long as a paragraph's, quiet, in the column they will fill (as Medium's and Notion's pages wait). */
+/** An article's words while they come: lines as long as a paragraph's, quiet, in the column they will fill. */
 function BodySkeleton() {
   return (
     <div className={styles.skeleton} role="status" aria-busy="true" aria-label="…" data-article-loading="">
@@ -189,8 +189,8 @@ const headingOf = (id: string): HTMLElement | null => document.getElementById(id
  * the section being read).
  * At the page's end the last one is marked, however short it is.
  *
- * A section chosen here is marked at once and stays marked while the page glides to it, as documentation sites' and
- * Notion's contents do: the marking by scroll waits until the glide has ended (and until the reader scrolls after it),
+ * A section chosen here is marked at once and stays marked while the page glides to it:
+ * the marking by scroll waits until the glide has ended (and until the reader scrolls after it),
  * so the bar does not run through the sections passed on the way (River, 2026-12-05: a chosen entry shook in place until
  * the page reached it).
  */
@@ -294,7 +294,7 @@ function Contents({ contents }: { contents: ReturnType<typeof readArticle>['cont
 }
 
 /**
- * Who wrote it, the first card beside it as X's article page has it (River, 2026-12-05: the author's card first):
+ * Who wrote it, the first card beside it (River, 2026-12-05: the author's card first):
  * their picture, name and handle with Follow, their words, how many posts and followers.
  */
 function AuthorCard({ owner, shownName, avatar, bio, posts, followers, say }: {
@@ -328,12 +328,13 @@ function AuthorCard({ owner, shownName, avatar, bio, posts, followers, say }: {
  */
 export function FollowButton({ name, say, solid = false }: { name: string; say: (text: string) => void; solid?: boolean }) {
   const t = useT();
-  const me = useMyName();
+  const isMine = useIsMine();
   const shown = usePublicMaker(name)?.displayName || makerName(name);
   /* as last seen on any page at once, read again under it; a change shows at once (lib/community-profiles useFollow) */
   const { following, change: follow } = useFollow(name);
   const busy = React.useRef(false);
-  if (me && me.toLowerCase() === name.toLowerCase()) return null;
+  /* their own, under any name they have had (issue 718) */
+  if (isMine(name)) return null;
   const change = (on: boolean) => {
     if (busy.current) return;
     busy.current = true;
@@ -353,7 +354,7 @@ const lengthOf = (seconds: number | null | undefined) => (seconds ? `${Math.floo
 
 /* ------------------------------------------------------------------------------------------- the page */
 
-/* an article read alone, wider, nothing beside it (its top bar's expand, as X's): kept from one article to the next */
+/* an article read alone, wider, nothing beside it (its top bar's expand): kept from one article to the next */
 let focusRead = false;
 
 /**
@@ -380,7 +381,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const toast = useToast();
   const said = useSocialSaid();
   const social = useSocial();
-  const me = useMyName();
+  const isMine = useIsMine();
   const profile = usePublicMaker(owner);
   const { articles } = useArticles();
   const listed = articles?.find((a) => a.owner.toLowerCase() === owner.toLowerCase() && a.name === name) ?? null;
@@ -423,7 +424,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const entry = articleEntry({ owner, name });
   const link = workUrl(entry);
   const official = byOpenFilm(owner);
-  const own = Boolean(me && me.toLowerCase() === owner.toLowerCase());
+  const own = isMine(owner);
   const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
   /* its words in the app's language: its author's when they wrote it in that one, else the Community's translation */
   const title = got && got.language === language ? got.title : listed ? articleTitle(listed, language) : got?.title ?? '';
@@ -465,7 +466,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   }, [articles, owner, name, type, social.counts]);
   /* how many the author has posted */
   const theirCount = (articles ?? []).filter((a) => a.owner.toLowerCase() === owner.toLowerCase()).length;
-  /* its picture under its title, as a Reddit post's: a film's, a picture's or an article's own, whatever its board
+  /* its picture under its title: a film's, a picture's or an article's own, whatever its board
      (lib/community-tutorials postMedia); never one of OpenFilm's drawn covers */
   const withCover = listed ? hasPicture(listed) : Boolean(got?.cover) && isArticleLength(got?.body.length ?? 0, got?.language ?? language);
 
@@ -481,7 +482,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const share = () => { void navigator.clipboard?.writeText(link).then(() => toast.show(t('articles.linkCopied')), () => {}); };
   const toComments = () => document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const toAuthor = () => showPluginsLine(`author:${owner}`);
-  const openFilmProject = film && !film.videoOnly ? () => { if (film.url) setGetting(true); else openExample(film.id); } : null;
+  const openFilmProject = film && !film.videoOnly && film.remixable !== false ? () => { if (film.url) setGetting(true); else openExample(film.id); } : null;
   const avatar = (size: number) => <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />;
   const picture = React.useCallback((path: string) => pictures.get(path.toLowerCase()) ?? null, [pictures]);
   const documentLink = React.useCallback((href: string) => {
@@ -490,7 +491,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   }, []);
   const stepWord = t('articles.step').split('{n}');
   /* an article (lib/community-tutorials postKind) is read as one, what is done with it and what people said beside it;
-     a post as X's, its replies under it */
+     a post has its replies under it */
   const long = listed ? postKind(listed) === 'article' : got ? isArticleLength(got.body.length, got.language) : true;
   const picks = usePicked();
   const picked = Boolean(picks?.some((a) => articleEntry(a) === entry));
@@ -499,7 +500,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
     [articles, owner, name, social.counts]);
   /* the page's height, so what is held beside a long one as it scrolls is never taller than it (--page-h) */
   const pageRef = React.useRef<HTMLDivElement | null>(null);
-  /* seen as X counts a view (lib/community-views): its page open, a second, again each time it is opened */
+  /* a view is counted (lib/community-views): its page open, a second, again each time it is opened */
   const seen = useSeen(read === 'failed' && !listed ? null : entry);
   const pageEl = React.useCallback((el: HTMLDivElement | null) => { pageRef.current = el; seen(el); }, [seen]);
   React.useLayoutEffect(() => {
@@ -564,13 +565,15 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
       style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>
       {read === 'failed' ? <p role="alert" className={styles.status}>{t('tutorial.readFailed')}</p>
         : showTranslated && translatedDoc ? <Body parts={translatedDoc.parts} steps={translatedDoc.contents} picture={picture} documentLink={documentLink} />
-        : blocks ? (blocks.length ? <div className={styles.blocks}><React.Suspense fallback={<BodySkeleton />}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></React.Suspense></div> : null)
+        /* the skeleton while the editor first loads in the column's own width, not in .blocks (54 wider each side for
+           the editor's own room): there it showed wider than the words, then drew in as they came */
+        : blocks ? (blocks.length ? <React.Suspense fallback={<BodySkeleton />}><div className={styles.blocks}><ArticleBlockEditor initial={blocks} editable={false} resolveFileUrl={shownMedia} /></div></React.Suspense> : null)
         : doc ? (doc.parts.length ? <Body parts={doc.parts} steps={doc.contents} picture={picture} documentLink={documentLink} /> : null)
           : <BodySkeleton />}
     </article>
   );
   const tagsLine = tags.length ? <div className={styles.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null;
-  /* reply, like, how many saw it, save and share, each a mark of a post's (PostActs) as X draws them */
+  /* reply, like, how many saw it, save and share, each a mark of a post's (PostActs) */
   const reply = <PostAct tone="reply" size="lg" label={t('social.reply')} icon={<ReplyIcon size={19} />} count={counts?.comments ? compactCount(counts.comments, language) : null} onClick={toComments} />;
   const like = (
     <PostAct tone="like" size="lg" label={t(liked ? 'social.liked' : 'social.like')} pressed={liked} onClick={() => act(() => setLiked(entry, !liked))}
@@ -584,11 +587,11 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const shareMark = <PostShare size="lg" url={link} title={title} data="article" />;
   const comments = <PostComments key={entry} entry={entry} op={owner} language={got?.language} />;
   const sections = doc?.contents ?? blockContents ?? [];
-  /* a short one's, under its when (where how many saw it is said), spread along the row as X's */
+  /* a short one's, under its when (where how many saw it is said), spread along the row */
   const acts = (at: 'post') => (
     <div className={styles.xActs} data-article-acts={at}>{reply}{like}{save}{shareMark}</div>
   );
-  /* an article's, under its title and at its end, as X's: reply, like and how many saw it, then save and share at the
+  /* an article's, under its title and at its end: reply, like and how many saw it, then save and share at the
      right */
   const articleActs = (at: 'top' | 'end') => (
     <div className={`${styles.xActs} ${styles.articleActs}`} data-article-acts={at}>
@@ -629,8 +632,8 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   return (
     <div ref={pageEl} className={styles.page} data-community-scroll="" data-community-article={`${owner}/${name}`} data-layout={long ? 'long' : 'short'}>
       {long ? (
-        /* a long one, read as X's article (River, 2026-12-05, with X's article page: "版式样式完全和X article对标一致"):
-           one column with a line each side, its top bar held over it (back, 文章, read it alone); who wrote it, its
+        /* a long one, read as an article (River, 2026-12-05): one column with a line each side, its top bar held over
+           it (back, 文章, read it alone); who wrote it, its
            cover, its title, reply, like, views, save and share, its words; at its end when and how many saw it, the same
            bar again, then what people said, written and read there. Beside it, held in view as it is read, who wrote it,
            then its sections (or their other posts) */
@@ -656,7 +659,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
                   </span>
                 </button>
                 <span className={styles.bylineFollow}><FollowButton name={owner} say={toast.show} solid /></span>
-                {/* put in the reader's language by their own agent, where X has its own AI's mark */}
+                {/* put in the reader's language by their own agent */}
                 {foreign ? (
                   <button type="button" className={styles.topMore} aria-pressed={translatedOn} data-article-translate=""
                     onClick={() => (translatedOn ? page.set(false) : translate())}
@@ -667,7 +670,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
                 ) : null}
                 {moreButton}
               </div>
-              {/* its cover (or film) at the top, under who wrote it and over its title, as X's articles */}
+              {/* its cover (or film) at the top, under who wrote it and over its title */}
               {figure}
               <h1 className={styles.title}>{shownTitle}</h1>
               {picked || translatedOn ? <p className={styles.kicker}>{picked ? <PickMark /> : null}{translatedOn ? translateControls : null}</p> : null}
@@ -677,7 +680,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
               {words}
               {tagsLine}
               {license ? <p className={styles.license}>{t('articles.license').replace('{license}', license === 'CC-BY-4.0' ? 'CC BY 4.0' : license === 'CC0-1.0' ? 'CC0' : license)}</p> : null}
-              {/* when, and how many saw it, at its end, as X says it */}
+              {/* when, and how many saw it, at its end */}
               <p className={`${styles.xWhen} ${styles.articleWhen}`} data-article-when="">
                 {when ? <time dateTime={when}>{new Date(when).toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' })} · {day}</time> : null}
                 {counts?.views ? <span className={styles.xViews} data-post-views="">{when ? '· ' : ''}{t('articles.viewCount').replace('{n}', compactCount(counts.views, language))}</span> : null}
@@ -694,7 +697,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
           </aside>
         </div>
       ) : (
-        /* a short one, as X's post: one column with a line each side, who, its words and picture, when and where, reply,
+        /* a short one, a post: one column with a line each side, who, its words and picture, when and where, reply,
            like, save and share, then the replies under it; beside it its author and their other posts */
         <div className={`${styles.frame} ${styles.xFrame}`}>
           <main className={styles.xColumn}>
@@ -714,7 +717,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
               {tagsLine}
               <p className={styles.xWhen}>
                 {when ? <time dateTime={when}>{new Date(when).toLocaleString(language, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time> : null}
-                {/* how many times it was seen, after when, as X says it under a post */}
+                {/* how many times it was seen, after when */}
                 {counts?.views ? <span className={styles.xViews} data-post-views="">{t('articles.viewCount').replace('{n}', counts.views.toLocaleString(language))}</span> : null}
                 {picked ? <PickMark /> : null}
                 {writtenIn ? <span>{t('articles.writtenIn').replace('{lang}', writtenIn)}</span> : null}

@@ -38,7 +38,7 @@ export function gradeShot(text) {
     // A Studio split preserves its frame rate. Volume automation belongs
     // to the separate sound mix. Fades, including clip fades, affect pixels.
     || (c.attrs && (!frameCutRate(c) || !Object.keys(c.attrs).every(k => k === 'data-openfilm-frame-cut')))
-    || (c.overrides && !c.overrides.every(o => Object.keys(o).every(k => k === 'volume')))
+    || (c.overrides && !c.overrides.every(o => Object.keys(o).every(k => k === 'volume' || k === 'audio')))
     || !Object.keys(c).every(k => ['src','id','time','at','volume','style','attrs','overrides'].includes(k)))) return null;
   const byStart = (a, b) => (a.at ?? 0) - (b.at ?? 0);
   return { clips: clips.sort(byStart), overlays: overlays.sort(byStart) };
@@ -156,7 +156,7 @@ export async function gradeDelivery({ shot, grades, root, entry, format, encoder
       signal?.throwIfAborted();
       const file = fileOf(root, entry, srcHref(clip.src));
       const luts = lutsOf(clip).map(lut => fileOf(root, entry, srcHref(lut)));
-      const grade = !luts.length ? { file, luts } : grades.find(g => g.file === file && same(luts, g.luts) && !g.steady);
+      const grade = !luts.length ? { file, luts } : grades.find(g => g.file === file && same(luts, g.luts) && !g.treat);
       if (!grade) return null;
       const plan = await planGradeDelivery(grade, root, { size, fps, from, count: b - a, encoder, signal, display });
       if (!plan || (bytes += plan.tableBytes) > 64 * 1024 ** 2) return null;

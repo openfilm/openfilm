@@ -34,8 +34,9 @@ export type BrowseListing = {
   places: { id: string; path: string }[];
   recent: string[];
 };
-export type FetchPhase = 'lookup' | 'download' | 'checkout' | 'copy';
+export type FetchPhase = 'lookup' | 'download' | 'checkout' | 'verify' | 'copy';
 export type FetchJob = {
+  videoOnly?: boolean;
   id: string;
   url: string;
   label: string;
@@ -61,13 +62,13 @@ export const makerOf = (skill: { uid: string; repository?: string }) => /^https:
 /** One of Discover's, installed or not, made by someone other than OpenFilm: the community's, under its owner's name. */
 export const communityOf = (skill: { uid: string; source: string; core?: true }) => skill.source === 'official' && !skill.core && ownerOf(skill) !== 'openfilm';
 /**
- * The person's own copy of one of Discover's they published themselves (`myName`, their @name in the Community), not
- * installed from there: their own of the same name (made here, or added from a folder) is that work. The Community says
+ * The person's own copy of one of Discover's they published themselves (`isMine`: a name in the Community is theirs,
+ * now or before a rename), not installed from there: their own of the same name (made here, or added from a folder) is that work. The Community says
  * it is here and does what is done with it (turn off, open, remove) to that copy, so the Library and the Community never
  * disagree on it, and it is never got a second time. None when it is someone else's, or installed from Discover.
  */
-export const ownCopyOf = (skill: SkillEntry, skills: readonly SkillEntry[], myName: string | null | undefined): SkillEntry | undefined =>
-  (skill.source === 'official' && !skill.core && skill.installed === false && myName && authorOf(skill).toLowerCase() === myName.toLowerCase()
+export const ownCopyOf = (skill: SkillEntry, skills: readonly SkillEntry[], isMine: (name: string) => boolean): SkillEntry | undefined =>
+  (skill.source === 'official' && !skill.core && skill.installed === false && isMine(authorOf(skill))
     ? skills.find((k) => k.source === 'mine' && k.name === skill.name)
     : undefined);
 
@@ -171,6 +172,8 @@ export type SkillEntry = {
 /** an example film's part, as its index names it (`S2-Hook`), from and to in seconds */
 export type ExampleSegment = { title: string; from: number; to: number };
 export type Example = {
+  /** False when the Community has no complete editable project for this version. */
+  remixable?: boolean;
   /** Playback only. No project, source files or remix URL. */
   videoOnly?: true;
   id: string; title: string; description: string; poster: string | null; video: string | null; duration: number | null; url: string;
@@ -185,6 +188,7 @@ export type Example = {
 /** The Community's news (studio/server/examples.mjs readNews): its words by language, English always there. */
 export type News = {
   id: string; title: Record<string, string>; text: Record<string, string>; image: string | null;
+  popup?: 'corner' | 'modal';
   /** an https address, or `openfilm://community/<line>` */
   link: string | null; from: string; until: string | null;
 };
@@ -311,10 +315,13 @@ export const sourcesApi = {
   browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
   /** opens the folder only when it holds a film: else a SourceError with code 'not-a-project' (or 'not-found') */
   openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }).then((r) => r.project),
-  startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }).then((r) => r.job),
+  startFetch: (url: string, videoOnly = false) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url, ...(videoOnly ? { videoOnly } : {}) }).then((r) => r.job),
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
   news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
+  events: () => call<{ events: import('../../../../src/community-event.mjs').CommunityEvent[] }>('news/events', 'GET', undefined, 12_000),
+  eventActive: (id: string) => call<{ active: boolean }>(`news/events/${encodeURIComponent(id)}`, 'GET', undefined, 12_000),
+  claimEvent: (id: string) => call<{ claimed: boolean }>(`news/events/${encodeURIComponent(id)}`, 'POST', undefined, 2000),
   /** the films the Community lists, with those read past what its index carries (lib/community-feed); the read just
    *  made shared (sharedList), unless `anew` (one of the person's own deleted here) */
   examples: ({ anew = false }: { anew?: boolean } = {}) => sharedList('examples', anew,
@@ -556,6 +563,11 @@ export function pathCrumbs(path: string, root: string, rootName = '~'): { name: 
 /** The words for a failed fetch, by its code (i18n keys under projects.fetch); null: say the server's own message. */
 export function fetchErrorKey(code: string | null | undefined): string | null {
   switch (code) {
+    case 'community-network': return 'projects.fetch.error.communityNetwork';
+    case 'community-access': return 'projects.fetch.error.communityAccess';
+    case 'remix-incomplete': return 'projects.fetch.error.incomplete';
+    case 'remix-video': return 'projects.fetch.error.videoOnly';
+    case 'disk-full': return 'projects.fetch.error.diskFull';
     case 'url':
     case 'host':
     case 'access':

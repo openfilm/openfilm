@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "または再生ヘッドに字幕を追加",
     "captionsAddOneOn": "または再生ヘッドで {track} に字幕を追加",
-    "captionsAutoOff": "{track} の字幕は手で編集され、自動では更新されません。下で作り直せます。",
+    "captionsAutoOff": "{track} の字幕は手で編集されています。編集はそのままに、カットに合わせて更新されます。下で作り直すと、編集は残らず音声から作り直されます。",
     "captionsAutoOn": "{track} に字幕が自動で作られました。カットに合わせて更新されます。",
     "captionsConnect": "サービスを接続",
     "captionsFile": "字幕を読み込む",
@@ -61,8 +61,6 @@
   },
   "captionTrack": {
     "multiTrackHint": "トラックを追加すると複数の字幕を同時に表示できます。字幕をトラック間でドラッグし、画面上で位置を調整して並べられます。",
-    "savedLook": "保存したプリセット",
-    "savedLookDrop": "プリセットを削除",
     "stepNew": "新しい字幕トラック"
   },
   "covers": {
@@ -91,6 +89,19 @@
     "failedAll": "書き出しに失敗しました",
     "failedOne": "書き出しに失敗しました",
     "finished": "書き出しが完了しました"
+  },
+  "hand": {
+    "seeing": "表示中：{name}",
+    "scoring": "合わせ中：{name}",
+    "hearing": "再生中：{name}",
+    "getting": "取得中：{name}…",
+    "original": "押している間、元の映像",
+    "isOriginal": "元の映像",
+    "move": "ドラッグして移動",
+    "size": "ドラッグして大きさを変更",
+    "playExample": "見本を再生",
+    "pauseExample": "見本を一時停止",
+    "noExample": "見本を再生できません"
   },
   "player": {
     "captionsTitle": "字幕（c）",
@@ -122,9 +133,6 @@
       "playbackStatsHint": "再生中、ビューアの隅に、1 秒間に描いた作品のフレーム数、画面が新しいフレームを得られなかった回数、レンダリング済みの区間を再生しているかを表示します。"
     },
     "playbackGroup": "再生"
-  },
-  "textInspector": {
-    "none": "なし"
   },
   "timeline": {
     "captionsMaking": "字幕を生成中…",

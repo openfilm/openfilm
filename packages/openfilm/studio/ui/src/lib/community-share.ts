@@ -20,6 +20,8 @@ export interface CommunityProfile {
   pronouns?: string; headline?: string; location?: string; links?: string[]; followers?: number; following?: number;
   /** the background at the top of their page, one OpenFilm draws, by name (lib/profile-backgrounds; none: the one their name picks) */
   banner?: string;
+  /** the names they had before, the newest first: what they shared under one is still listed under it (lib/community-profiles namesOf) */
+  formerNames?: string[];
 }
 /** Someone in a list of followers or of those followed: who they are in a line; whether the person follows them; the person themselves. */
 export interface CommunityPerson { name: string; displayName: string; avatar: string | null; headline: string | null; following?: boolean; self?: true }
@@ -59,15 +61,17 @@ export interface Submission {
  * files only they show), each chosen or not.
  */
 export type FilmPart = string;
-export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big' | 'unreadable' | 'render-name' | 'remix-missing' | 'remix-page' | 'remix-outside';
+export type FilmProblem = 'no-film' | 'no-length' | 'too-big' | 'too-many' | 'secret' | 'left-empty' | 'left-name' | 'left-too-big' | 'unreadable' | 'render-name' | 'remix-missing' | 'remix-outside' | 'remix-page';
 export type { WebLibrary } from './web-libraries';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
+  /** Files whose local references will be rewritten in the private publication copy. */
+  repairs?: number;
   title: string; duration?: number;
   /** each part that holds something, in its order; one that always goes (the film itself) says so */
   parts: ({ id: FilmPart; always?: boolean } & Held)[];
-  limits: { files: number; bytes: number; fileBytes: number };
+  limits: { files: number; bytes: number; fileBytes: number; renderBytes?: number };
   /** what cannot go, why, and the part it would have gone in (one the film plays: a problem, the film is not shared) */
   left: { path: string; why: 'empty' | 'name' | 'too-big'; part: FilmPart }[];
   /**
@@ -120,6 +124,7 @@ export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender' | 'video
  * person. `kind` and `title`: what is shared; `began`, `ended`: when (ms).
  */
 export interface ShareJob {
+  reconnecting?: boolean;
   state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string; detail?: string;
   kind?: ShareKind; title?: string; doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking'; rendering?: number; shrinking?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
 }

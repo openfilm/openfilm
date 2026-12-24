@@ -23,7 +23,7 @@ import {
 import type { StageArrangeResult } from './stage-menu';
 import { PANE_BAR, PANE_BTN, PANE_ICON, PANE_TITLE, Tooltip } from 'openfilm/studio/ui';
 import { filmSrcIsStill, parseFilmDocLoc } from '@openfilm/film/page';
-import { isLibrarySticker } from '@openfilm/film/page';
+import { isLibraryEffect, isLibrarySticker } from '@openfilm/film/page';
 
 const ROW_H = 26;
 const INDENT = 12;
@@ -37,7 +37,7 @@ function clipIcon(clip: { kind: string; src?: string; words?: boolean } | null):
   const src = clip?.src?.split('#')[0] ?? '';
   if (clip?.words) return Type;
   if (isLibrarySticker(src)) return Sticker;
-  if (src.startsWith('saved/openfilm/effects-')) return Sparkles;
+  if (isLibraryEffect(src)) return Sparkles;
   if (clip?.kind === 'caption') return Captions;
   if (clip?.kind === 'video') return src && filmSrcIsStill(src) ? ImageIcon : Film;
   return clip?.kind === 'mg' ? Globe : ImageIcon;

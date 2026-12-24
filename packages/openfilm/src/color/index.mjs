@@ -3,7 +3,8 @@
  * `openfilm/color`: how a film's pictures are graded, as the edit's color adjustments and the Color workbench change
  * them and the film plays and renders them: the adjustments (exposure, curves, wheels, HSL…, adjust.mjs), a clip's
  * grade as a chain of transforms (chain.mjs), ASC CTF files read and written (ctf.mjs), a chain edited (edit.mjs),
- * compiled and baked into a LUT (ops.mjs), a page's grade (page-grade.mjs), the curves' splines (bspline.mjs). The
+ * compiled and baked into a LUT (ops.mjs), one whose numbers move (moving.mjs), a page's grade (page-grade.mjs), the
+ * curves' splines (bspline.mjs). The
  * page, a worker and Node load it by this name alike (the page's import map; the package's ./color).
  */
 export * from './adjust.mjs';
@@ -11,6 +12,7 @@ export * from './bspline.mjs';
 export * from './chain.mjs';
 export * from './ctf.mjs';
 export * from './edit.mjs';
+export * from './moving.mjs';
 export * from './ops.mjs';
 export * from './page-grade.mjs';
 /* the hue curves a person adjusts (adjust.mjs); every hue curve a CTF file may hold is CTF_HUE_CURVES */

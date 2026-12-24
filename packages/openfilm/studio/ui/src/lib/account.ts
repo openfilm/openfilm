@@ -1,5 +1,5 @@
 /**
- * Which way the person's OpenFilm account is, as Settings → General → Account shows it (components/settings/AccountGroup):
+ * Which way the person's OpenFilm account is, as Settings → Account shows it (components/settings/AccountGroup):
  * `local` (not signed in: everything works, only the OpenFilm service waits for a sign-in), `signing-in` (the browser
  * is open on the website), `signed-in` (the account's email), or `env` (a key in the environment, which stays there).
  */

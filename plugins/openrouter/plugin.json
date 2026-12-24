@@ -403,8 +403,8 @@
               }
             },
             {
-              "id": "bytedance/seedance-2.5",
-              "name": "Seedance 2.5",
+              "id": "bytedance/seedance-2.6",
+              "name": "Seedance 2.6",
               "spec": {
                 "ratios": [
                   "21:9",
@@ -421,8 +421,8 @@
                 "refs": 30,
                 "frames": true,
                 "sizes": [
-                  "480p",
-                  "720p"
+                  "720p",
+                  "1080p"
                 ],
                 "defaultResolution": "720p"
               },
@@ -444,8 +444,8 @@
                 "voice": 10,
                 "clip": 10,
                 "sizes": [
-                  "480p",
-                  "720p"
+                  "720p",
+                  "1080p"
                 ],
                 "defaultResolution": "720p"
               }
@@ -671,48 +671,6 @@
                 ],
                 "defaultResolution": "768p",
                 "voiceNeedsVisual": true
-              }
-            },
-            {
-              "id": "kwaivgi/kling-v3.0-std",
-              "name": "Kling 3.0 Standard",
-              "spec": {
-                "ratios": [
-                  "16:9",
-                  "9:16",
-                  "1:1"
-                ],
-                "seconds": [
-                  3,
-                  15
-                ],
-                "refs": 0,
-                "frames": true,
-                "sizes": [
-                  "720p"
-                ],
-                "defaultResolution": "720p"
-              }
-            },
-            {
-              "id": "kwaivgi/kling-v3.0-pro",
-              "name": "Kling 3.0 Pro",
-              "spec": {
-                "ratios": [
-                  "16:9",
-                  "9:16",
-                  "1:1"
-                ],
-                "seconds": [
-                  3,
-                  15
-                ],
-                "refs": 0,
-                "frames": true,
-                "sizes": [
-                  "720p"
-                ],
-                "defaultResolution": "720p"
               }
             },
             {

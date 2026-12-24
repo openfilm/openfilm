@@ -398,7 +398,7 @@ function AutoCleanRow() {
       description={(
         <>
           {t('settings.storage.autoHint').replace('{cache}', String(auto.cacheDays)).replace('{budget}', budgetSize(auto.budget ?? 20e9))
-            .replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays))}
+            .replace('{bin}', String(auto.binDays)).replace('{app}', String(auto.appCacheDays)).replaceAll('{versions}', String(auto.versionDays))}
           {auto.on && auto.last && auto.last.freed >= SHOWN ? <span className="mt-1 block text-[13px] text-[var(--text-faint)]">{t('settings.storage.autoLast').replace('{when}', when).replace('{size}', amount(auto.last.freed))}</span> : null}
         </>
       )}

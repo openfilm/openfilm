@@ -41,6 +41,8 @@ async function withDesktop(dir, run) {
     };
     const home = await find('/');
     await home.waitForFunction(() => window.openfilmNative?.tabs);
+    /* its folder is a fresh one, and whoever is new is shown round first (lib/first-time) */
+    await home.evaluate(() => localStorage.setItem('openfilm.first-time', '{}'));
     const studio = JSON.parse(await readFile(join(dir, 'home', 'run.json'), 'utf8'));
     assert.equal(studio.origin, new URL(home.url()).origin);
     await run(async root => {

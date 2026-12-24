@@ -4,7 +4,9 @@
  * what it is and its pictures (a portrait or main view, the full body, expressions, a turnaround or sheet, any other),
  * kept to be put on any project's canvas and used as a reference (named with @ in a node's words), so the same one
  * looks the same in every picture and clip made of it. Kept in the shared Studio home (`canvas-characters/<id>/`), as
- * the canvas templates are: `character.json` and `files/`. One kept before kinds is a character.
+ * the canvas templates are: `character.json` and `files/`. One kept before kinds is a character. The Library's 角色 are
+ * the same ones (studio/server roles.mjs), which says more of each (a voice, whether its pictures are photos of someone
+ * real): what is not known here is written back as it was.
  *
  * The canvas plugin's routes (server.mjs, in the plugin host), under `/api/plugins/canvas/`:
  *
@@ -51,7 +53,8 @@ async function readKept(id) {
     .then((text) => { try { return JSON.parse(text); } catch { return null; } }, () => null);
   if (!raw || typeof raw.name !== 'string') return null;
   const pictures = (Array.isArray(raw.pictures) ? raw.pictures : []).filter((/** @type {any} */ p) => p && ROLES.includes(p.role) && FILE.test(String(p.file)));
-  return { name: raw.name, kind: kindOf(raw.kind), ...(typeof raw.about === 'string' && raw.about ? { about: raw.about } : {}), created: Number(raw.created) || 0, pictures };
+  const { name, kind, about, created, pictures: _, ...more } = raw;
+  return { ...more, name, kind: kindOf(kind), ...(typeof about === 'string' && about ? { about } : {}), created: Number(created) || 0, pictures };
 }
 
 /** @param {string} id @param {Kept} kept */

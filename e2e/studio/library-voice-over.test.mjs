@@ -21,7 +21,7 @@ test('voice-over is the library’s, captions the timeline’s: recording is a l
     await writeFile(join(root, 'card.html'), '<!doctype html><body style="margin:0;background:#123"><script>window.film={duration:8,width:640,height:360,frame(){}}</script>');
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'card', src: 'card.html', time: [0, 8] }] }] }));
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     /* a microphone of Chromium's own (a tone), allowed without asking */
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
@@ -95,14 +95,14 @@ test('a pack of the library’s side bar held and moved: the others make room as
   for (const name of names) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
   let studio, browser;
   try {
-    /* three packs of the person's own, of media (the media's side has its packs, not the person's folders) */
+    /* Three personal music packs. Keep the catalog empty so only these three rows can be reordered. */
     await mkdir(process.env.OPENFILM_SAVED, { recursive: true });
-    for (const name of ['Alpha', 'Beta', 'Gamma']) await editOwnPack({ op: 'create', name, kind: 'media' });
+    for (const name of ['Alpha', 'Beta', 'Gamma']) await editOwnPack({ op: 'create', name, kind: 'music' });
     const root = join(process.env.OPENFILM_LIBRARY, 'Rail');
     await mkdir(root, { recursive: true });
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [] }));
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
     const errors = [];
@@ -112,15 +112,17 @@ test('a pack of the library’s side bar held and moved: the others make room as
       localStorage.setItem('openfilm.language', 'en');
     });
     await page.route('**/api/examples', (route) => route.fulfill({ json: { examples: [] } }));
+    await page.route('**/api/library', route => route.fulfill({ json: { items: [], groups: {} } }));
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const drawer = page.locator('[data-studio-library]');
     const line = (key) => drawer.locator(`[data-rail-line="${key}"]`);
     /* each pack's place in the side, by the key the shelf keeps it by */
     const row = (key) => drawer.locator(`[data-rail-pack="${key}"]`);
     const packs = () => drawer.locator('[data-rail-pack]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-rail-pack')));
+    await drawer.locator('[data-library-tab="cat:music"]').click();
     await line('library:ownpack:Gamma').waitFor();
-    /* the project's line is "Import" */
-    assert.equal((await line('project').innerText()).trim(), 'Import');
+    await line('library:ownpack:Beta').click();
+    assert.equal(await line('library:ownpack:Beta').getAttribute('aria-pressed'), 'true');
     const start = await packs();
     assert.equal(start.length, 3);
     const [first, second, third] = start;
@@ -158,7 +160,7 @@ test('a pack of the library’s side bar held and moved: the others make room as
     }
     /* a pack let go is not also clicked: the one shown stays */
     assert.equal(await line('library:ownpack:Alpha').getAttribute('aria-pressed'), 'false');
-    assert.equal(await line('project').getAttribute('aria-pressed'), 'true');
+    assert.equal(await line('library:ownpack:Beta').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

@@ -7,13 +7,19 @@ test('every preset is a ratio W:H, cinema ones included', () => {
   assert.ok(Math.abs(frameRatioOf('2.39:1')! - 2.39) < 1e-9);
 });
 
-test('a custom ratio is kept between 1:4 and 4:1; anything else is not a frame', () => {
+test('a custom ratio is kept between 1:10 and 10:1; anything else is not a frame', () => {
   assert.equal(customFilmFrame(2.39, 1), '2.39:1');
   assert.equal(customFilmFrame(5, 4), '5:4');
-  assert.equal(customFilmFrame(9, 1), null);
+  /* a wall of screens, lying and standing (#723) */
+  assert.equal(customFilmFrame(8000, 1000), '8000:1000');
+  assert.equal(customFilmFrame(10, 1), '10:1');
+  assert.equal(customFilmFrame(1, 10), '1:10');
+  assert.equal(customFilmFrame(11, 1), null);
+  assert.equal(customFilmFrame(1, 10.5), null);
   assert.equal(customFilmFrame(0, 1), null);
   assert.equal(parseFilmFrame('7:5'), '7:5');
-  assert.equal(parseFilmFrame('1:9'), 'native');
+  assert.equal(parseFilmFrame('1:9'), '1:9');
+  assert.equal(parseFilmFrame('1:12'), 'native');
   assert.equal(parseFilmFrame('wide'), 'native');
 });
 

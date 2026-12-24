@@ -1,6 +1,6 @@
 /**
  * Writing an article (Write article in the Posts page's box, or Publish ▾ Post), laid out as it will be read (library/
- * ArticlePage) and as X's article editor (River, 2026-12-05: the cover at the top, in the reading page and here): its
+ * ArticlePage; River, 2026-12-05: the cover at the top, in the reading page and here): its
  * cover at the top of the column (none yet, its place to add one: a press, or a picture dropped on it), a title, a line
  * of what it is about if they like, then its blocks (library/ArticleBlockEditor). A cover is a picture of the author's
  * own (picked, dropped or from a link: library/ArticleCoverPicker); one published with none is read as words. With no
@@ -36,7 +36,7 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { askPublishKind, takeAskedBoard } from '@/lib/community-share';
 import { ago } from './CommunitySocial';
 import { ARTICLE_TYPES, articleAgain, postKind, refreshArticles, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
-import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
+import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, oversizedArticleVideo, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { importFile } from '@/lib/article-import';
 import { translateArticle } from '@/lib/article-translate';
 import { TranslateError } from '@/lib/community-tutorials';
@@ -59,7 +59,7 @@ import { Toast, useToast } from '../Toast';
 import type { ArticleEditor } from './article-blocks';
 import styles from './ArticleWritePage.module.css';
 
-const ArticleBlockEditor = React.lazy(() => import('./ArticleBlockEditor'));
+import { ArticleBlockEditor } from './article-block-editor-load';
 
 /** An article being written, as this computer keeps it. */
 interface ArticleDraft {
@@ -122,7 +122,7 @@ function clearDraft(of: string | null) {
   try { localStorage.removeItem(draftAt(of)); if (!of) localStorage.removeItem(OLD_DRAFT_AT); } catch { /* off */ }
 }
 
-/* new posts' drafts, as Reddit keeps them: each 发帖 starts a new one, and those written before wait in the Drafts
+/* new posts' drafts: each 发帖 starts a new one, and those written before wait in the Drafts
    menu, the latest first (twenty at most). The one draft kept before there were many is the first of them. */
 const DRAFTS_AT = 'openfilm.post-drafts';
 interface KeptDraft { id: string; at: number; draft: Partial<ArticleDraft> }
@@ -156,6 +156,7 @@ export function draftMediaUrl(path: string): string {
 
 /** A picture, clip or sound put into the article, kept by Studio: → what the article names it by. */
 export async function keepArticleMedia(file: File): Promise<string> {
+  if (oversizedArticleVideo(file)) throw new RangeError('article-video');
   if (file.type.startsWith('video/') || VIDEO_EXT.test(file.name) || file.type.startsWith('audio/') || AUDIO_EXT.test(file.name)) {
     const kept = await tutorialsApi.keepMedia(file);
     return `pictures/${kept.id}.${kept.ext}`;
@@ -164,7 +165,7 @@ export async function keepArticleMedia(file: File): Promise<string> {
   return `pictures/${(await tutorialsApi.keepPicture(file)).id}.jpg`;
 }
 
-/** Autosizing words: a title or a line, as Notion's page heads are. */
+/** Words in a box that grows with them: a title or a line. */
 function Words({ value, onChange, placeholder, className, max, onEnter }: { value: string; onChange: (v: string) => void; placeholder: string; className: string; max: number; onEnter?: () => void }) {
   const ref = React.useRef<HTMLTextAreaElement>(null);
   React.useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`; } }, [value]);
@@ -324,10 +325,16 @@ export function ArticleWritePage({ of = null, start = null }: { of?: string | nu
   const signIn = () => askSignIn('publish', { then: () => { you.read(); setDialog(true); } });
   const profile = usePublicMaker(me ?? '');
 
+  const showUploadError = toast.showError;
   const upload = React.useCallback(async (file: File) => {
     try { return await keepArticleMedia(file); }
-    catch (e) { toast.showError(e instanceof Error && e.message === 'kind' ? t('articleEditor.kindRefused') : t('articleEditor.uploadFailed')); throw e; }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    catch (e) {
+      showUploadError(e instanceof RangeError && e.message === 'article-video'
+        ? t('articleEditor.videoLarge').replace('{size}', `${Math.ceil(file.size / 1024 ** 2).toLocaleString(language)} MiB`)
+        : e instanceof Error && e.message === 'kind' ? t('articleEditor.kindRefused') : t('articleEditor.uploadFailed'));
+      throw e;
+    }
+  }, [language, t, showUploadError]);
   const resolve = React.useCallback(async (url: string) => draftMediaUrl(url), []);
 
   /* the cover: one of the defaults (kept as any picture is), a picture of one's own, or one from a link, each shown in

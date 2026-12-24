@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { call, landing, list, needed, serviceUrl, sleep, text, wav, withDoor } from 'openfilm/service';
 
 /** Where a Doubao Speech key goes: its own host, or an OPENFILM_DOUBAO_*_URL the person set (doubao.mjs declares it). */
-export const DOUBAO_KEY = { hosts: ['openspeech.bytedance.com'], urls: ['OPENFILM_DOUBAO_URL', 'OPENFILM_DOUBAO_ASR_URL', 'OPENFILM_DOUBAO_AUDIO_URL', 'OPENFILM_DOUBAO_TTS_URL', 'OPENFILM_DOUBAO_PODCAST_URL'] };
+export const DOUBAO_KEY = { hosts: ['openspeech.bytedance.com', 'voice.cn-beijing.volces.com'], urls: ['OPENFILM_DOUBAO_URL', 'OPENFILM_DOUBAO_ASR_URL', 'OPENFILM_DOUBAO_TTS_URL', 'OPENFILM_DOUBAO_VOICE_URL', 'OPENFILM_DOUBAO_PODCAST_URL'] };
 
 /** The model, as OpenFilm names it; Doubao's resource for it. */
 export const DIALOGUE_MODEL = 'seed-podcast';

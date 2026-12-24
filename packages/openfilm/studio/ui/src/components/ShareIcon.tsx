@@ -1,6 +1,6 @@
 /**
- * The Community's mark for sharing, in the shape X gives its share mark: an arrow going up out of an open tray, the
- * tray's corners round (River, 2026-12-05: the share button as X's). Drawn as lucide draws its icons (a 24 grid, a
+ * The Community's mark for sharing: an arrow going up out of an open tray, the
+ * tray's corners round (River, 2026-12-05). Drawn as lucide draws its icons (a 24 grid, a
  * stroke of `strokeWidth`, round ends and joins), so it sits beside them at any size, as ReplyIcon does.
  */
 import * as React from 'react';

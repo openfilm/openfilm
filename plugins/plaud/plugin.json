@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "plaud",
+  "description": "Your Plaud recordings for the agent: it lists them and reads each one's summary and its transcript with speakers and times.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/plaud",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 160,
+      "icon": "plug",
+      "title": {
+        "en": "Plaud",
+        "zh-CN": "Plaud",
+        "ja": "Plaud",
+        "ko": "Plaud",
+        "es": "Plaud"
+      },
+      "summary": {
+        "en": "Your Plaud recordings for the agent: it lists them and reads each one's summary and its transcript with speakers and times.",
+        "zh-CN": "让智能体用你的 Plaud 录音：列出录音，读每一条的摘要，还有带说话人和时间的文字稿。",
+        "ja": "Plaud の録音をエージェントに：一覧を見て、それぞれの要約と、話者・時刻付きの文字起こしを読みます。",
+        "ko": "에이전트가 내 Plaud 녹음을 사용: 목록을 보고, 각각의 요약과 화자·시간이 있는 대본을 읽습니다.",
+        "es": "Tus grabaciones de Plaud para el agente: las lista y lee el resumen de cada una y su transcripción con hablantes y hora."
+      },
+      "details": {
+        "en": "When to use it: you record interviews or ideas on a Plaud device. Turn on Cloud Sync in Plaud first, or there is nothing for it to read.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn the idea I recorded this morning into a short video script\". The agent asks you before it changes anything in Plaud.",
+        "zh-CN": "什么时候用：你用 Plaud 录采访或随想。先在 Plaud 里打开云同步，不然它读不到东西。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我今天早上录的想法写成一条短视频的稿子」。智能体改动 Plaud 里的东西前会先问你。",
+        "ja": "使うとき：取材や思いつきを Plaud で録っているとき。先に Plaud でクラウド同期をオンにしてください。オフのままだと読めるものがありません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今朝録った思いつきを短い動画の台本にして」。Plaud の中を変える前には確認されます。",
+        "ko": "언제: 인터뷰나 떠오른 생각을 Plaud로 녹음할 때. 먼저 Plaud에서 클라우드 동기화를 켜세요. 꺼져 있으면 읽을 것이 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"오늘 아침에 녹음한 생각을 짧은 영상 대본으로 만들어 줘\". Plaud의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: grabas entrevistas o ideas con un Plaud. Activa antes la sincronización en la nube de Plaud; si no, no tendrá nada que leer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte la idea que grabé esta mañana en un guion corto». El agente te pregunta antes de cambiar algo en Plaud."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我今天早上录的想法写成一条短视频的稿子",
+            "does": "读那条录音的文字稿，整理成稿子。"
+          },
+          {
+            "say": "从昨天的采访里挑出可以当开头的一句",
+            "does": "读带说话人的文字稿，挑几句给你选。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn the idea I recorded this morning into a short video script",
+            "does": "Reads that recording's transcript and shapes it into a script."
+          },
+          {
+            "say": "Find a line in yesterday's interview I could open with",
+            "does": "Reads the transcript with its speakers and offers a few."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今朝録った思いつきを短い動画の台本にして",
+            "does": "その録音の文字起こしを読み、台本に整えます。"
+          },
+          {
+            "say": "昨日の取材から、冒頭に使えそうな一言を探して",
+            "does": "話者付きの文字起こしを読み、いくつか候補を出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "오늘 아침에 녹음한 생각을 짧은 영상 대본으로 만들어 줘",
+            "does": "그 녹음의 대본을 읽고 영상 대본으로 다듬습니다."
+          },
+          {
+            "say": "어제 인터뷰에서 첫머리에 쓸 만한 한마디를 찾아 줘",
+            "does": "화자가 표시된 대본을 읽고 몇 개를 골라 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Convierte la idea que grabé esta mañana en un guion corto",
+            "does": "Lee la transcripción de esa grabación y le da forma de guion."
+          },
+          {
+            "say": "Busca en la entrevista de ayer una frase para abrir el vídeo",
+            "does": "Lee la transcripción con sus hablantes y propone varias."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "audio",
+              "title": "你的录音",
+              "text": "一条条列出来。"
+            },
+            {
+              "icon": "message",
+              "title": "文字稿",
+              "text": "说话人、时间都有。"
+            },
+            {
+              "icon": "list",
+              "title": "摘要",
+              "text": "重点和待办。"
+            },
+            {
+              "icon": "pen",
+              "title": "写成稿子",
+              "text": "随口一说变成脚本。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "audio",
+              "title": "Your recordings",
+              "text": "Listed one by one."
+            },
+            {
+              "icon": "message",
+              "title": "Transcripts",
+              "text": "With speakers and times."
+            },
+            {
+              "icon": "list",
+              "title": "Summaries",
+              "text": "Key points and tasks."
+            },
+            {
+              "icon": "pen",
+              "title": "Into a script",
+              "text": "From a spoken thought."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "audio",
+              "title": "自分の録音",
+              "text": "ひとつずつ一覧に。"
+            },
+            {
+              "icon": "message",
+              "title": "文字起こし",
+              "text": "話者と時刻付き。"
+            },
+            {
+              "icon": "list",
+              "title": "要約",
+              "text": "要点とやること。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本に",
+              "text": "話した思いつきから。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "audio",
+              "title": "내 녹음",
+              "text": "하나씩 목록으로."
+            },
+            {
+              "icon": "message",
+              "title": "대본",
+              "text": "화자와 시간 표시."
+            },
+            {
+              "icon": "list",
+              "title": "요약",
+              "text": "핵심과 할 일."
+            },
+            {
+              "icon": "pen",
+              "title": "대본으로",
+              "text": "말로 한 생각에서."
+            }
+          ],
+          "es": [
+            {
+              "icon": "audio",
+              "title": "Tus grabaciones",
+              "text": "Una por una."
+            },
+            {
+              "icon": "message",
+              "title": "Transcripciones",
+              "text": "Con hablantes y hora."
+            },
+            {
+              "icon": "list",
+              "title": "Resúmenes",
+              "text": "Puntos clave y tareas."
+            },
+            {
+              "icon": "pen",
+              "title": "Un guion",
+              "text": "A partir de una idea dicha."
+            }
+          ]
+        }
+      },
+      "about": "lists the person's Plaud recordings and reads their summaries and transcripts with speakers and times (Plaud's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who record with a Plaud",
+        "zh-CN": "用 Plaud 录音的人",
+        "ja": "Plaud で録音する人",
+        "ko": "Plaud로 녹음하는 사람",
+        "es": "Quienes graban con un Plaud"
+      },
+      "on": false
+    }
+  }
+}

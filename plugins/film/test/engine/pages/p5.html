@@ -8,7 +8,17 @@ import { label } from './label.js';
 let T = 0, inst;
 const ready = new Promise((res) => {
   inst = new p5((p) => {
-    p.setup = () => { p.createCanvas(1920, 1080); p.pixelDensity(1); p.noLoop(); res(); };
+    p.setup = () => {
+      // Skia on Windows can batch overlapping strokes differently between
+      // frames. Give p5 a deterministic 2D canvas for this exact-pixel test.
+      if (navigator.platform.startsWith('Win')) {
+        const canvas = document.createElement('canvas');
+        canvas.getContext('2d', { willReadFrequently: true });
+        document.body.appendChild(canvas);
+        p.createCanvas(1920, 1080, canvas);
+      } else p.createCanvas(1920, 1080);
+      p.pixelDensity(1); p.noLoop(); res();
+    };
     p.draw = () => {
       p.randomSeed(7); p.noiseSeed(7); p.background(12, 12, 18); p.strokeWeight(1.4); p.noFill();
       const steps = Math.floor(10 + T * 60);

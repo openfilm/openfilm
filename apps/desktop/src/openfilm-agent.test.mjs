@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { agentOffer, createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createRoster } from './agent-roster.mjs';
 import { orderedModels } from './openfilm-models.mjs';
+import { accountId } from '../../../packages/openfilm/studio/server/accounts.mjs';
 
 const deepseek = 'deepseek/deepseek-v4.1-flash-1214';
 const catalog = { default: deepseek, data: [
@@ -74,6 +75,34 @@ test('account switches and signing out in Services invalidate agent sessions and
   assert.equal(s.closed(), 1, 'signed out: closed at once');
   assert.equal(s.agent.state().status, 'sign-in');
   await assert.rejects(s.agent.harness(), { code: 'sign-in' });
+});
+
+test('retiring a credential aborts only its work and stale catalog replies cannot restore it', async () => {
+  const s = setup();
+  Object.assign(s.account, { key: 'ofk-first', email: 'first@example.com' });
+  const first = await s.agent.harness();
+  Object.assign(s.account, { key: 'ofk-second', email: 'second@example.com' });
+  const second = await s.agent.harness();
+  assert.equal(first.disconnected.aborted, false);
+  s.agent.dropCredential(accountId('ofk-first'));
+  assert.equal(first.disconnected.aborted, true);
+  assert.equal(second.disconnected.aborted, false);
+  const waiting = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  s.answer(() => { started.resolve(); return waiting.promise; });
+  const stale = s.agent.refresh({ fresh: true });
+  await started.promise;
+  s.agent.dropCredential(accountId('ofk-second'));
+  assert.equal(second.disconnected.aborted, true);
+  Object.assign(s.account, { key: 'ofk-third', email: 'third@example.com' });
+  s.answer(() => Response.json(catalog));
+  const third = await s.agent.harness();
+  waiting.resolve(new Response(null, { status: 401 }));
+  await stale;
+  assert.equal(s.agent.state().account.email, 'third@example.com');
+  assert.equal(third.disconnected.aborted, false);
+  s.agent.dropCredential(null);
+  assert.equal(third.disconnected.aborted, true);
 });
 
 test('an unavailable relay can be refreshed; a revoked account needs sign-in and cannot start a session', async () => {

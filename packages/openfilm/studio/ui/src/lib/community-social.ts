@@ -57,7 +57,7 @@ const keepCounts = () => {
 
 /* the store: counts for everyone, the person's likes and saves; each change a new version for the hooks */
 const store = {
-  /* views: how many times a film was played (as YouTube counts) or a post seen (as X counts): lib/community-views */
+  /* views: how many times a film was played or a post seen: lib/community-views */
   counts: keptCounts(),
   /** what the person liked, the newest first */
   liked: new Set<string>(),

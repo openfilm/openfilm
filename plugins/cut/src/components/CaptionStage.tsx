@@ -17,7 +17,7 @@ import {
 } from '@openfilm/film/page';
 import {
   captionApplyAllNow, captionSelectionNow, captionTrackNow, setCaptionSelection, useCaptionSelection, useCaptionTracksVersion, writeCaptionTrack,
-} from '../lib/caption-tracks';
+} from '@openfilm/film/page';
 import { FRAME_COLOR, StageTransformFrame } from './StageTransformFrame';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -32,11 +32,13 @@ const SNAP_PX = 6;
 /** The words' size a corner can make (cqmin). */
 const SIZE_MIN = 1, SIZE_MAX = 30;
 
-export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onPause }: {
+export function CaptionStage({ previewRef, projectId, stage, timeMs, askRef, onPick, onPause }: {
   previewRef: React.RefObject<PreviewHandle | null>;
   projectId: string;
   stage: { w: number; h: number };
   timeMs: number;
+  /** Its frames placed again now: the cues were drawn another way (a look being tried, nothing written). */
+  askRef: React.RefObject<(() => void) | null>;
   /** A cue picked: its look and words in the inspector. */
   onPick: () => void;
   /** Pressed while the film plays: it stops, as a picture pressed does. */
@@ -65,15 +67,17 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
       void previewRef.current?.stage?.<ShownCue[]>('captions').then((list) => {
         if (gone || dragging.current) return;
         const next = list ?? [];
+        if (JSON.stringify(next) === JSON.stringify(shown.current)) return;
         /* drawn where they went: the cues held as dragged are let go */
-        if (JSON.stringify(next) !== JSON.stringify(shown.current)) setHeld(null);
+        setHeld(null);
         shown.current = next;
         setCues(next);
       });
     };
+    askRef.current = ask;
     const timers = [40, 300, 900].map((ms) => window.setTimeout(ask, ms));
-    return () => { gone = true; for (const id of timers) window.clearTimeout(id); };
-  }, [previewRef, timeMs, version, again, stage.w]);
+    return () => { gone = true; askRef.current = null; for (const id of timers) window.clearTimeout(id); };
+  }, [previewRef, askRef, timeMs, version, again, stage.w]);
 
   /* the overlay's scale, as the picture's size changes (the inspector opening narrows it) */
   const hasCues = cues.length > 0;

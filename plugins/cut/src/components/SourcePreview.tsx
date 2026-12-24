@@ -14,7 +14,7 @@ import {
   voiceTranscriptText, type Anchor,
 } from '@openfilm/film/page';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
-import type { SourceRange } from '../lib/media-place';
+import type { SourceRange } from '@openfilm/film/page';
 import {
   clearResourceDrag, dragPicture, keyAction, setResourceDragData, type MediaSources,
   type ProjectFile as WorkspaceResource,
@@ -33,6 +33,11 @@ function rangeOf(marks: Marks, duration: number): SourceRange | null {
   const outSec = marks.out ?? duration;
   return outSec > inSec ? { inMs: Math.round(inSec * 1000), outMs: Math.round(outSec * 1000) } : null;
 }
+/** The part marked of a file in here, asked by who puts it in from beside; null: all of it. */
+export const partMarked = (path: string, durationMs = 0): SourceRange | null => {
+  const marks = marksByPath.get(path);
+  return marks && (marks.out != null || durationMs > 0) ? rangeOf(marks, durationMs / 1000) : null;
+};
 
 /** What the source's keys and its bar's buttons do. */
 type SourceAction = 'mark-in' | 'mark-out' | 'clear-range' | 'insert-source' | 'overwrite-source' | 'refer';

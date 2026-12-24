@@ -1,12 +1,17 @@
 // @ts-check
 /**
- * Blur a copy under the clip across the stage. For a plain picture, cut its rectangle out of the
+ * A clip's backdrop across the stage (SPEC.md `--of-fill`): its own picture blurred, or a color. For a plain picture,
+ * cut its rectangle out of the
  * backdrop. For a transformed or masked one, let the browser composite both as one layer so its
  * actual silhouette, including soft edges, is respected at every point of a fade.
  */
+import { stageFill } from './film-doc.mjs';
+import { asLight } from './video-effects.mjs';
+import { lutPicture } from './video-lut.mjs';
+
 /** The canvas is drawn at this part of the stage: a picture blurred needs no more, and a 4K film stays light. */
 const SCALE = 0.25;
-/** How far the blur reaches, as a part of the filled surface's long side. */
+/** How far the blur reaches at its middle strength (50), as a part of the filled surface's long side. */
 export const FILL_REACH = 0.05;
 const STAGE_FILL_INHERIT = ['opacity', 'mix-blend-mode', 'filter', 'z-index'];
 
@@ -17,10 +22,15 @@ const loading = new WeakSet();
 /** @type {HTMLCanvasElement | undefined} where a picture is blurred, past each side of a clip's canvas (see drawFill) */
 let blurring;
 
-/** Whether clip `c` fills its bars with its picture blurred (`--of-fill: blur`). @param {{ el: Element }} c */
-export function fillsBlurred(c) {
-  return Boolean(c.el) && getComputedStyle(c.el).getPropertyValue('--of-fill').trim() === 'blur';
+/** What `--of-fill` says (stageFill); a word that is no color here is nothing. @param {string} said */
+export function fillOf(said) {
+  const fill = stageFill(said);
+  return fill && 'color' in fill && !CSS.supports('color', fill.color) ? null : fill;
 }
+/** What clip `c` fills the stage behind it with; null: nothing. @param {{ el: Element }} c */
+export const clipFill = (c) => (c.el ? fillOf(getComputedStyle(c.el).getPropertyValue('--of-fill')) : null);
+/** Whether clip `c` fills the stage behind it. @param {{ el: Element }} c */
+export const fills = (c) => clipFill(c) != null;
 
 /** A picture's own size: a video's frame, a still's pixels; null before it has one. @param {Element} el */
 function own(el) {
@@ -52,7 +62,7 @@ export function fillBars(pic, bw, bh, fit, position) {
  * Where a picture `pic` lands inside a box `bw` × `bh` laid out as `fit` at `position`.
  * @param {{ w: number, h: number }} pic @param {number} bw @param {number} bh @param {string} fit @param {string} position
  */
-function pictureInBox(pic, bw, bh, fit, position) {
+export function pictureInBox(pic, bw, bh, fit, position) {
   if (fit !== 'contain' && fit !== 'scale-down') return { x: 0, y: 0, w: bw, h: bh };
   let k = Math.min(bw / pic.w, bh / pic.h);
   if (fit === 'scale-down') k = Math.min(1, k);
@@ -75,7 +85,7 @@ function plainAlignedRect(placed, css) {
   return !(radius > 0);
 }
 
-/** @typedef {{ el: HTMLElement, node?: HTMLElement, shown?: boolean }} Clip */
+/** @typedef {{ el: HTMLElement, node?: HTMLElement, shown?: boolean, lighter?: string }} Clip */
 /** @type {WeakMap<object, HTMLElement>} */
 const groups = new WeakMap();
 /** @type {HTMLStyleElement | undefined} */
@@ -140,11 +150,12 @@ function ungroup(c) {
 }
 
 /**
- * Position the blurred stage-filling canvas right before `c.el`, covering the full stage (`sw` × `sh`) and inheriting
+ * Position the stage-filling canvas right before `c.el`, covering the full stage (`sw` × `sh`) and inheriting
  * the clip's compositing look (opacity, blend mode, filter, z-index, visibility) without its box transform or crop.
- * @param {Clip} c @param {HTMLCanvasElement} canvas @param {number} sw @param {number} sh
+ * A color (`flat`) is as it was picked, whatever filter the picture has.
+ * @param {Clip} c @param {HTMLCanvasElement} canvas @param {number} sw @param {number} sh @param {boolean} flat
  */
-function placeStageFill(c, canvas, sw, sh) {
+function placeStageFill(c, canvas, sw, sh, flat) {
   const css = getComputedStyle(c.el);
   const fixed = {
     position: 'absolute', left: '0px', top: '0px', right: 'auto', bottom: 'auto', margin: '0px',
@@ -155,22 +166,25 @@ function placeStageFill(c, canvas, sw, sh) {
     if (canvas.style.getPropertyValue(key) !== value) canvas.style.setProperty(key, value);
   }
   for (const key of STAGE_FILL_INHERIT) {
-    const value = css.getPropertyValue(key);
+    let value = css.getPropertyValue(key);
+    /* a finish (finish.mjs) is the picture's own, laid out on it, not on what is behind it */
+    if (key === 'filter') value = flat ? 'none' : asLight(c, value.replace(/url\("?#of-finish-\d+"?\)\s*/g, '').trim() || 'none');
     if (canvas.style.getPropertyValue(key) !== value) canvas.style.setProperty(key, value);
   }
-  canvas.style.visibility = c.shown && c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
+  canvas.style.visibility = c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
   if (canvas.nextElementSibling !== c.el) c.el.before(canvas);
 }
 
 /**
- * Clip `c`'s exposed background filled with its own picture blurred, on a canvas under it. When `stage` is given, the
+ * Clip `c`'s exposed background filled with its own picture blurred, or a color, on a canvas under it. The
  * fill covers the whole stage (`stage.w` × `stage.h`) so a clip in a smaller or aspect-matched box still fills the
  * stage behind it without manually stretching the clip box.
  * @param {{ el: HTMLVideoElement | HTMLImageElement, id: string, shown?: boolean, placed?: { x: number, y: number, w: number, h: number, r?: number } }} c
  * @param {{ w: number, h: number }} stage
  */
 export function drawFill(c, stage) {
-  if (!fillsBlurred(c)) { clearFill(c); return; }
+  const fill = clipFill(c);
+  if (!fill) { clearFill(c); return; }
   const el = c.el;
   const pic = own(el);
   if (!pic && el instanceof HTMLImageElement && !loading.has(el)) {
@@ -199,28 +213,34 @@ export function drawFill(c, stage) {
   const w = Math.max(1, Math.round(sw * SCALE)), h = Math.max(1, Math.round(sh * SCALE));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  const reach = Math.max(sw, sh) * FILL_REACH * SCALE;
-  /* blurred on a canvas larger by three times the blur's reach each side, covered by the picture: a blur fades to
-     clear at its canvas's edges, there, and the middle copied is whole to the stage's edges */
-  const pad = Math.ceil(3 * reach), ow = w + 2 * pad, oh = h + 2 * pad;
-  blurring ??= document.createElement('canvas');
-  if (blurring.width !== ow || blurring.height !== oh) { blurring.width = ow; blurring.height = oh; }
-  const b = /** @type {CanvasRenderingContext2D} */ (blurring.getContext('2d'));
-  const cover = Math.max(ow / pic.w, oh / pic.h);
-  const dw = pic.w * cover, dh = pic.h * cover;
-  b.clearRect(0, 0, ow, oh);
-  b.filter = `blur(${reach}px)`;
-  b.drawImage(el, (ow - dw) / 2, (oh - dh) / 2, dw, dh);
-  b.filter = 'none';
   g.clearRect(0, 0, w, h);
-  g.drawImage(blurring, -pad, -pad);
+  if ('color' in fill) {
+    g.fillStyle = fill.color;
+    g.fillRect(0, 0, w, h);
+  } else {
+    const reach = Math.max(sw, sh) * FILL_REACH * SCALE * fill.blur / 50;
+    /* blurred on a canvas larger by three times the blur's reach each side, covered by the picture: a blur fades to
+       clear at its canvas's edges, there, and the middle copied is whole to the stage's edges */
+    const pad = Math.ceil(3 * reach), ow = w + 2 * pad, oh = h + 2 * pad;
+    blurring ??= document.createElement('canvas');
+    if (blurring.width !== ow || blurring.height !== oh) { blurring.width = ow; blurring.height = oh; }
+    const b = /** @type {CanvasRenderingContext2D} */ (blurring.getContext('2d'));
+    const cover = Math.max(ow / pic.w, oh / pic.h);
+    const dw = pic.w * cover, dh = pic.h * cover;
+    b.clearRect(0, 0, ow, oh);
+    b.filter = reach > 0 ? `blur(${reach}px)` : 'none';
+    /* as it is graded, where that is drawn in the page */
+    b.drawImage(lutPicture(c) ?? el, (ow - dw) / 2, (oh - dh) / 2, dw, dh);
+    b.filter = 'none';
+    g.drawImage(blurring, -pad, -pad);
+  }
   /* the picture's own place left clear (when plain and axis-aligned): the clip's picture there alone */
   if (plain) {
     const x0 = Math.max(0, Math.ceil(picRect.x * SCALE)), y0 = Math.max(0, Math.ceil(picRect.y * SCALE));
     const x1 = Math.min(w, Math.floor((picRect.x + picRect.w) * SCALE)), y1 = Math.min(h, Math.floor((picRect.y + picRect.h) * SCALE));
     if (x1 > x0 && y1 > y0) g.clearRect(x0, y0, x1 - x0, y1 - y0);
   }
-  placeStageFill(c, canvas, sw, sh);
+  placeStageFill(c, canvas, sw, sh, 'color' in fill);
   composite(c, canvas, plain);
 }
 

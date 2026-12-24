@@ -3,22 +3,24 @@
  * The library's lines of words (its text component, taken into a project under `saved/openfilm/text-text/`) in a 剪映
  * or CapCut draft as the editor's own text, not a rendered picture: one types into them there. What they look like is
  * read from the browser that draws the film (sampleTextPage): the words, the font and its file, the size, color, edge,
- * shadow, spacing and alignment as computed, and where the words are on the picture frame by frame, with the clip's own
+ * shadow, underline, spacing and alignment as computed, and where the words are on the picture frame by frame, with the clip's own
  * animation, the page's way in, loop and way out, and the clip's fades. That becomes the text's place, size, turn and
  * opacity and their keyframes (draftText), as few as reproduce every frame.
  *
  * Some characters in a look of their own (an override's runs) are the editor's own too: a style of their own for that
- * stretch of the text (its font and file, size, weight and color), as the editor keeps a text's styles by ranges.
+ * stretch of the text (its font and file, size, weight, color and underline), as the editor keeps a text's styles by
+ * ranges.
  *
  * A look the editor's text can't hold (a gradient fill, a glow, a box behind the words, a blur, a wipe, more than one
- * shadow, a turn in 3D, a skew) leaves the clip a rendered picture, as every page is.
+ * shadow, columns, an arc, lines closer or further apart than usual, a turn in 3D, a skew) leaves the clip a rendered
+ * picture, as every page is.
  */
 import { LIBRARY, TEXT_COMPONENT } from 'openfilm/kernel/server/saved';
 import { BUILT_IN } from 'openfilm/kernel/server/library';
 import { existsSync } from 'node:fs';
 import { installedFontFile } from 'openfilm/kernel/server/fonts';
 import { fadeGain } from '../lib/film-doc.mjs';
-import { jianyingShadow } from './jianying-captions.mjs';
+import { casedAs, jianyingShadow } from './jianying-captions.mjs';
 import { exportNameKey } from './nle.mjs';
 
 /** Where a project keeps the library's text component (as the editor's isTextClip has it). */
@@ -40,10 +42,10 @@ export const isTextClipSrc = (src) => {
  *   and turn as drawn), and how much of them shows (0–1, without the clip's fades)
  * @typedef {{ url: string, weight: string }} TextFace The @font-face the words are drawn with: its file, its weight
  * @typedef {{ from: number, to: number, family: string, px: number, weight: number, italic: boolean, face: TextFace | null,
- *   color: string }} TextRunLook
+ *   color: string, underline: boolean }} TextRunLook
  *   Characters `from` up to `to` of the words (as their text has them) in a look of their own
  * @typedef {{ words: string, family: string, px: number, weight: number, italic: boolean, face: TextFace | null,
- *   color: string, spacing: number, stroke: { px: number, color: string }, shadow: string, align: string,
+ *   color: string, underline: boolean, transform: string, spacing: number, stroke: { px: number, color: string }, shadow: string, align: string,
  *   samples: TextSample[], runs: TextRunLook[] }} TextLook
  *   As sampleTextPage reads a line of words: px in the page's own px
  */
@@ -121,7 +123,10 @@ export function sampleTextPage({ id, times, pageTimes }) {
   if (ownCss.borderRadius !== '0px' || ownCss.boxShadow !== 'none' || ownCss.borderStyle.split(' ').some((s) => s !== 'none' && s !== 'hidden') && ownCss.borderWidth !== '0px'
     || !clear(ownCss.backgroundColor) || ownCss.backgroundImage !== 'none') return { reason: 'a look on the clip' };
   if (!clear(boxCss.backgroundColor) || boxCss.backgroundImage !== 'none' || boxCss.boxShadow !== 'none') return { reason: 'a box behind the words' };
-  if (wordsCss.backgroundImage !== 'none' || wordsCss.webkitTextFillColor !== wordsCss.color) return { reason: 'a fill of its own' };
+  /* the page draws a fill over an edge on a copy of the words (data-over), and along stretches of their own (data-apart) */
+  if (wordsCss.backgroundImage !== 'none' || wordsCss.webkitTextFillColor !== wordsCss.color || words.hasAttribute('data-over') || words.hasAttribute('data-apart')) return { reason: 'a fill of its own' };
+  if (wordsCss.writingMode !== 'horizontal-tb') return { reason: 'columns' };
+  if (words.querySelector('.c')) return { reason: 'words on an arc' };
   /* lines the browser broke where no new line was typed (pre-wrap in a narrow box): the editor's text does not */
   const range = doc.createRange();
   range.selectNodeContents(words);
@@ -135,6 +140,8 @@ export function sampleTextPage({ id, times, pageTimes }) {
     if (line) { line.top = Math.min(line.top, r.top); line.bottom = Math.max(line.bottom, r.bottom); } else lines.push({ top: r.top, bottom: r.bottom });
   }
   if (lines.length > (words.textContent ?? '').split('\n').length) return { reason: 'lines broken to fit its box' };
+  const apart = parseFloat(wordsCss.lineHeight) / parseFloat(wordsCss.fontSize);
+  if (lines.length > 1 && Number.isFinite(apart) && Math.abs(apart - 1.15) > 0.01) return { reason: 'lines closer or further apart' };
   /* more than one shadow (a comma outside a color's parentheses) */
   if (wordsCss.textShadow !== 'none' && /,(?![^(]*\))/.test(wordsCss.textShadow)) return { reason: 'more than one shadow' };
   const familyOf = (/** @type {CSSStyleDeclaration} */ cs) => (cs.fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) ?? []).map((f) => f.trim().replace(/^["']|["']$/g, ''))[0] ?? '';
@@ -160,6 +167,7 @@ export function sampleTextPage({ id, times, pageTimes }) {
     }
     return face;
   };
+  const underlined = (/** @type {CSSStyleDeclaration} */ cs) => cs.textDecorationLine.includes('underline');
   const family = familyOf(wordsCss);
   const weight = Number(wordsCss.fontWeight) || 400;
   const face = faceOf(family, weight);
@@ -174,7 +182,7 @@ export function sampleTextPage({ id, times, pageTimes }) {
       const cs = style(/** @type {Element} */ (node));
       if (cs.backgroundImage !== 'none' || cs.webkitTextFillColor !== cs.color || !plain(cs)) return { reason: 'characters in a look the editor\'s text has not' };
       const w = Number(cs.fontWeight) || 400;
-      runs.push({ from: at, to: at + n, family: familyOf(cs), px: parseFloat(cs.fontSize), weight: w, italic: cs.fontStyle === 'italic', face: faceOf(familyOf(cs), w), color: cs.color });
+      runs.push({ from: at, to: at + n, family: familyOf(cs), px: parseFloat(cs.fontSize), weight: w, italic: cs.fontStyle === 'italic', face: faceOf(familyOf(cs), w), color: cs.color, underline: underlined(cs) || underlined(wordsCss) });
     }
     at += n;
   }
@@ -199,7 +207,7 @@ export function sampleTextPage({ id, times, pageTimes }) {
   }
   return {
     words: words.textContent ?? '', family, px: parseFloat(wordsCss.fontSize), weight, italic: wordsCss.fontStyle === 'italic', face,
-    color: wordsCss.color, spacing, stroke: { px: parseFloat(wordsCss.webkitTextStrokeWidth) || 0, color: wordsCss.webkitTextStrokeColor },
+    color: wordsCss.color, underline: underlined(wordsCss), transform: wordsCss.textTransform, spacing, stroke: { px: parseFloat(wordsCss.webkitTextStrokeWidth) || 0, color: wordsCss.webkitTextStrokeColor },
     shadow: wordsCss.textShadow, align: boxCss.textAlign, samples, runs,
   };
 }
@@ -343,7 +351,7 @@ export async function jianyingText(look, { stage, seconds, length, fade, fontFil
   /** @param {TextLook | TextRunLook} l @param {boolean} bold */
   const cssOf = (l, bold) => ({
     'font-family': l.family, 'font-size': `${r6(motion.size * (l.px / look.px))}px`, 'font-weight': bold ? '700' : '400', 'font-style': l.italic ? 'italic' : 'normal',
-    color: l.color, 'letter-spacing': em(look.spacing, l.px), 'text-align': look.align,
+    color: l.color, 'text-decoration': l.underline ? 'underline' : 'none', 'letter-spacing': em(look.spacing, l.px), 'text-align': look.align,
     '-webkit-text-stroke-width': em(look.stroke.px, l.px), '-webkit-text-stroke-color': look.stroke.color,
   });
   const type = await typeOf(look);
@@ -354,7 +362,7 @@ export async function jianyingText(look, { stage, seconds, length, fade, fontFil
     const own = await typeOf(r);
     return { from: r.from, to: r.to, css: cssOf(r, own.bold), ...(own.font ? { font: own.font } : {}), ownFont: own.own, shadow: jianyingShadow(textShadowOf(look.shadow), r.px) };
   }));
-  return { motion, words: look.words, css, ...(type.font ? { font: type.font } : {}), ownFont: type.own, shadow: jianyingShadow(textShadowOf(look.shadow), look.px), runs };
+  return { motion, words: casedAs(look.words, look.transform), css, ...(type.font ? { font: type.font } : {}), ownFont: type.own, shadow: jianyingShadow(textShadowOf(look.shadow), look.px), runs };
 }
 
 /** `name`, or with a number before its extension when `taken` has it (`font (2).ttf`). @param {string} name @param {ReadonlySet<string>} taken */

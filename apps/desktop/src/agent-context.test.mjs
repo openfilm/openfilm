@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { bringIn } from 'openfilm/kernel/server/files';
 import { systemPrompt } from 'openfilm/system-prompt';
-import { CONTEXT, NOTE, agentGuidance, catalogueLib, compactedBy, contextFor, contextNote, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldOf, toldStore, wholeContext } from './agent-context.mjs';
+import { CONTEXT, NOTE, agentGuidance, catalogueLib, compactedBy, contextFor, contextNote, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldOf, toldStore, whoIsKept, whoIsWorn, wholeContext } from './agent-context.mjs';
 
 const lib = await catalogueLib();
 const skill = (name, description = `What ${name} is for.`, after = []) => ({ name, after, description });
@@ -220,4 +220,54 @@ test('the language to answer in, said in it, when the person writes in one OpenF
   assert.equal(note('给 intro 加上 fade in 和 fade out'), '', 'half English: none');
   assert.equal(note('```js\nconst 片子 = 1;\n```'), '', 'code is not said');
   assert.equal(replyLanguageNote([{ type: 'image', data: '' }]), '');
+});
+
+test('brands: the one new films wear, told whole, and again when another is worn or none', async () => {
+  const lib = { catalogueLines: () => [], head: '' };
+  const home = mkdtempSync(join(tmpdir(), 'of-brands-'));
+  assert.deepEqual(await whoIsWorn(home), [], 'none kept');
+  for (const [i, name] of ['山野咖啡', 'Northpeak'].entries()) { mkdirSync(join(home, 'brands', `b-${i}`), { recursive: true }); writeFileSync(join(home, 'brands', `b-${i}`, 'brand.json'), JSON.stringify({ name, inks: [], created: i })); }
+  const wear = (/** @type {string | null} */ id) => writeFileSync(join(home, 'brands', 'worn.json'), JSON.stringify({ id }));
+  wear('b-0');
+  const brands = await whoIsWorn(home);
+  assert.deepEqual(brands, [{ id: 'b-0', name: '山野咖啡', worn: true }, { id: 'b-1', name: 'Northpeak' }]);
+  const now = (/** @type {object} */ more = {}) => /** @type {any} */ ({ cwd: '/p', skills: [], connectors: [], instructions: [], ...more });
+  const first = wholeContext(now({ brands }), lib);
+  assert.match(first.text, /their brand 山野咖啡 \(brand:b-0\): every new film you make wears it, unless they say otherwise/);
+  assert.match(first.text, /`openfilm media get my-media --take brand:b-0` puts its logo/);
+  assert.match(first.text, /They keep other brands too, for a film they say is of one: Northpeak \(brand:b-1\)\. Taken the same way\./);
+  assert.equal(wholeContext(now({ brands: [] }), lib).text.includes('brand'), false, 'none: not a word of it');
+  const kept = /** @type {any} */ (toldOf(JSON.parse(JSON.stringify(first.told))));
+  assert.equal(contextNote(kept, now({ brands }), lib).text, '', 'nothing is said twice');
+  wear(null);
+  const none = contextNote(kept, now({ brands: await whoIsWorn(home) }), lib).text;
+  assert.match(none, /The person keeps brands, for a film they say is of one: 山野咖啡 \(brand:b-0\), Northpeak \(brand:b-1\)\. `openfilm media get my-media --take brand:<id>` puts/);
+  assert.doesNotMatch(none, /wears it/);
+  assert.match(contextNote(kept, now(), lib).text, /keeps no brands now/);
+});
+
+test('roles: whom the person means by a name, told whole, and again when one is made, gone or renamed', async () => {
+  const lib = { catalogueLines: () => [], head: '' };
+  const home = mkdtempSync(join(tmpdir(), 'of-roles-'));
+  assert.deepEqual(await whoIsKept(home), [], 'none kept');
+  const keep = (/** @type {string} */ id, /** @type {object} */ role) => { mkdirSync(join(home, 'canvas-characters', id), { recursive: true }); writeFileSync(join(home, 'canvas-characters', id, 'character.json'), JSON.stringify(role)); };
+  keep('role-1', { name: '小满', kind: 'person', about: '棕色长发', created: 2, voice: { key: 'voice:doubao/zh_1', name: '邻家女孩' }, pictures: [] });
+  keep('cup-2', { name: 'Cup', kind: 'object', created: 1, pictures: [] });
+  keep('.aside', { name: 'Gone', created: 3, pictures: [] });
+  const roles = await whoIsKept(home);
+  assert.deepEqual(roles, [{ id: 'role-1', name: '小满', kind: 'person', voice: '邻家女孩' }, { id: 'cup-2', name: 'Cup', kind: 'object' }], 'the latest first; one deleted is not told of');
+  const now = (/** @type {object} */ more = {}) => /** @type {any} */ ({ cwd: '/p', skills: [], connectors: [], instructions: [], ...more });
+  const first = wholeContext(now({ roles }), lib);
+  assert.match(first.text, /--take role:<id>/);
+  assert.match(first.text, /\n- 小满: a person, speaks with "邻家女孩" \(role:role-1\)\n- Cup: a thing \(role:cup-2\)/);
+  assert.equal(wholeContext(now({ roles: [] }), lib).text.includes('roles'), false, 'none: not a word of it');
+  /* what was told is read back the same: nothing is said twice */
+  const kept = /** @type {any} */ (toldOf(JSON.parse(JSON.stringify(first.told))));
+  assert.equal(contextNote(kept, now({ roles }), lib).text, '');
+  assert.match(contextNote(kept, now({ roles: [{ ...roles[0], name: '阿满' }, roles[1]] }), lib).text, /- 阿满: a person/);
+  assert.match(contextNote(kept, now(), lib).text, /keeps no roles now/);
+  const many = wholeContext(now({ roles: Array.from({ length: 70 }, (_, i) => ({ id: `r-${i}`, name: `R${i}`, kind: 'place' })) }), lib).text;
+  assert.match(many, /- R59: a place/);
+  assert.match(many, /and 10 more: `openfilm media get my-media --kind role/);
+  assert.doesNotMatch(many, /- R60:/);
 });

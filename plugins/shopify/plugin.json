@@ -1,0 +1,226 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "shopify",
+  "description": "Videos for your Shopify products, through Shopify's own command line: the agent uploads a finished film and puts it on the product's page, once you have said yes.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/shopify",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 189,
+      "icon": "export",
+      "title": {
+        "en": "Shopify",
+        "zh-CN": "Shopify",
+        "ja": "Shopify",
+        "ko": "Shopify",
+        "es": "Shopify"
+      },
+      "summary": {
+        "en": "Videos for your Shopify products: the agent uploads a finished film and puts it on the product's page, once you have said yes.",
+        "zh-CN": "给 Shopify 商品加视频：你点头后，智能体把成片上传到店铺，放到商品页上。",
+        "ja": "Shopify の商品に動画を：あなたが OK すると、エージェントが完成した動画をストアにアップロードし、商品ページに載せます。",
+        "ko": "Shopify 상품에 영상을: 승인하면 에이전트가 완성한 영상을 스토어에 올려 상품 페이지에 넣습니다.",
+        "es": "Vídeos para tus productos de Shopify: cuando dices que sí, el agente sube la película terminada y la pone en la página del producto."
+      },
+      "details": {
+        "en": "When to use it: a product in your Shopify store needs a video.\nHow: it uses Shopify's own command line on this computer, which needs Node 22.12 or later and Git. The first time, the agent offers to install it and turns off its usage reports and self-updates; then Shopify's page opens in your browser, where you allow it to work with your products and files. After that, just ask, for example \"Put this film on the Linen shirt product\". It shows you the product and what will change, and does nothing in the store before you say yes. A video can be up to 10 minutes, 1 GB and 4K.\nTurned off: the agent no longer works in your store. The permission stays saved on this computer until it expires.",
+        "zh-CN": "什么时候用：Shopify 店铺里的商品要加视频。\n怎么用：它用的是 Shopify 官方的命令行，装在这台电脑上，需要 Node 22.12 或更新的版本，还要有 Git。第一次用，智能体会问你要不要装，装好后先关掉它的使用统计和自动升级，再在浏览器里打开 Shopify 的页面，由你允许它管理商品和文件。之后直接说就行，比如「把这条片子加到亚麻衬衫的商品页」。它会先告诉你是哪个商品、要改什么，你同意之前不动店铺里的任何东西。视频最长 10 分钟，最大 1 GB，最高 4K。\n关掉后：智能体不再动你的店铺。授权还存在这台电脑上，到期后失效。",
+        "ja": "使うとき：Shopify ストアの商品に動画を付けたいとき。\n使い方：Shopify 公式のコマンドラインをこのコンピュータで使います（Node 22.12 以降と Git が必要）。初回はエージェントがインストールしてよいか尋ね、利用状況の送信と自動更新をオフにします。続いてブラウザに Shopify の画面が開くので、商品とファイルの操作を許可してください。あとは頼むだけです。例：「この動画をリネンシャツの商品ページに載せて」。対象の商品と変わる内容を先に見せ、あなたが OK するまでストアには何もしません。動画は 10 分、1 GB、4K までです。\nオフにすると：エージェントはあなたのストアを操作しません。許可は期限が切れるまでこのコンピュータに残ります。",
+        "ko": "언제: Shopify 스토어의 상품에 영상이 필요할 때.\n사용법: 이 컴퓨터에서 Shopify 공식 명령줄을 쓰며, Node 22.12 이상과 Git이 필요합니다. 처음에는 에이전트가 설치해도 되는지 묻고, 사용 통계 전송과 자동 업데이트를 끕니다. 이어서 브라우저에 Shopify 페이지가 열리면 상품과 파일을 다루도록 허용하세요. 그다음에는 바로 말하면 됩니다. 예: \"이 영상을 리넨 셔츠 상품에 넣어 줘\". 어떤 상품에서 무엇이 바뀌는지 먼저 보여 주고, 승인하기 전에는 스토어를 건드리지 않습니다. 영상은 최대 10분, 1GB, 4K입니다.\n끄면: 에이전트가 내 스토어를 건드리지 않습니다. 허용한 권한은 만료될 때까지 이 컴퓨터에 남아 있습니다.",
+        "es": "Cuándo: un producto de tu tienda Shopify necesita un vídeo.\nCómo: usa la línea de comandos oficial de Shopify en este ordenador, con Node 22.12 o posterior y Git. La primera vez el agente te pregunta si la instala y desactiva sus informes de uso y sus actualizaciones automáticas; luego se abre en tu navegador la página de Shopify, donde le permites trabajar con tus productos y archivos. Después, pídelo sin más, por ejemplo «Pon esta película en el producto Camisa de lino». Te enseña el producto y qué va a cambiar, y no toca nada de la tienda hasta que dices que sí. Un vídeo puede durar hasta 10 minutos y tener hasta 1 GB y 4K.\nSi se desactiva: el agente deja de trabajar en tu tienda. El permiso queda guardado en este ordenador hasta que caduca."
+      },
+      "needs": {
+        "en": "Node 22.12 or later, Git, and Shopify's own command line (shopify), which the agent helps you install",
+        "zh-CN": "Node 22.12 或更新的版本、Git，和 Shopify 官方的命令行 shopify，第一次用时智能体帮你装",
+        "ja": "Node 22.12 以降、Git と、Shopify 公式のコマンドライン shopify（初回にエージェントがインストールを手伝います）",
+        "ko": "Node 22.12 이상, Git, Shopify 공식 명령줄 shopify(처음 쓸 때 에이전트가 설치를 도와줍니다)",
+        "es": "Node 22.12 o posterior, Git y la línea de comandos oficial de Shopify (shopify); el agente te ayuda a instalarla"
+      },
+      "commandLine": "shopify",
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子加到亚麻衬衫的商品页",
+            "does": "找到商品，告诉你要改什么，你同意后上传片子、加到页面上。"
+          },
+          {
+            "say": "我店里哪些商品还没有视频？",
+            "does": "翻一遍商品，把没有视频的列给你，不做任何改动。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Put this film on the Linen shirt product in my store",
+            "does": "Finds the product, shows you what will change, then uploads the film and adds it to the page."
+          },
+          {
+            "say": "Which of my products have no video yet?",
+            "does": "Goes through your products and lists the ones without one. It changes nothing."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画をリネンシャツの商品ページに載せて",
+            "does": "商品を探し、変わる内容を見せてから、動画をアップロードしてページに加えます。"
+          },
+          {
+            "say": "まだ動画のない商品はどれ？",
+            "does": "商品を見て、動画のないものを一覧にします。何も変えません。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 리넨 셔츠 상품에 넣어 줘",
+            "does": "상품을 찾아 무엇이 바뀌는지 보여 주고, 승인하면 영상을 올려 페이지에 넣습니다."
+          },
+          {
+            "say": "아직 영상이 없는 상품이 뭐야?",
+            "does": "상품을 살펴보고 영상이 없는 것을 알려 줍니다. 아무것도 바꾸지 않습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Pon esta película en el producto Camisa de lino de mi tienda",
+            "does": "Busca el producto, te enseña qué va a cambiar y, si aceptas, sube la película y la añade a la página."
+          },
+          {
+            "say": "¿Qué productos míos aún no tienen vídeo?",
+            "does": "Repasa tus productos y te da la lista de los que no tienen. No cambia nada."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找到商品",
+              "text": "按名字找，看清页面上现有的图和视频。"
+            },
+            {
+              "icon": "upload",
+              "title": "上传片子",
+              "text": "最长 10 分钟，最大 1 GB，最高 4K。"
+            },
+            {
+              "icon": "video",
+              "title": "加到页面",
+              "text": "排在原有的图片后面。"
+            },
+            {
+              "icon": "eye",
+              "title": "先给你看",
+              "text": "你同意之前，店铺里什么都不动。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Finds the product",
+              "text": "By its name, with what is on its page now."
+            },
+            {
+              "icon": "upload",
+              "title": "Uploads the film",
+              "text": "Up to 10 minutes, 1 GB and 4K."
+            },
+            {
+              "icon": "video",
+              "title": "Adds it to the page",
+              "text": "After the pictures already there."
+            },
+            {
+              "icon": "eye",
+              "title": "You see it first",
+              "text": "Nothing changes in the store before your yes."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "商品を探す",
+              "text": "名前で探し、いまの画像と動画も確認します。"
+            },
+            {
+              "icon": "upload",
+              "title": "動画をアップロード",
+              "text": "10 分、1 GB、4K まで。"
+            },
+            {
+              "icon": "video",
+              "title": "ページに追加",
+              "text": "いまある画像のあとに入ります。"
+            },
+            {
+              "icon": "eye",
+              "title": "先に確認",
+              "text": "OK するまでストアは変わりません。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "상품 찾기",
+              "text": "이름으로 찾고, 지금 있는 이미지와 영상도 확인합니다."
+            },
+            {
+              "icon": "upload",
+              "title": "영상 올리기",
+              "text": "최대 10분, 1GB, 4K."
+            },
+            {
+              "icon": "video",
+              "title": "페이지에 추가",
+              "text": "이미 있는 이미지 뒤에 들어갑니다."
+            },
+            {
+              "icon": "eye",
+              "title": "먼저 보여 줍니다",
+              "text": "승인 전에는 스토어가 바뀌지 않습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Encuentra el producto",
+              "text": "Por su nombre, con lo que ya hay en su página."
+            },
+            {
+              "icon": "upload",
+              "title": "Sube la película",
+              "text": "Hasta 10 minutos, 1 GB y 4K."
+            },
+            {
+              "icon": "video",
+              "title": "La añade a la página",
+              "text": "Detrás de las imágenes que ya hay."
+            },
+            {
+              "icon": "eye",
+              "title": "Lo ves antes",
+              "text": "Nada cambia en la tienda hasta tu sí."
+            }
+          ]
+        }
+      },
+      "about": "teaches the agent Shopify's own command line (shopify store): uploads finished films to the person's store and puts them on products, each change after a yes",
+      "category": "tool",
+      "difficulty": 3,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Shopify merchants who make product videos",
+        "zh-CN": "给商品做视频的 Shopify 卖家",
+        "ja": "商品動画を作る Shopify のストア運営者",
+        "ko": "상품 영상을 만드는 Shopify 판매자",
+        "es": "Tiendas Shopify que hacen vídeos de producto"
+      },
+      "on": false
+    }
+  }
+}

@@ -20,18 +20,26 @@ for (const compose of [true, false]) {
   test(`a ${compose ? 'composed' : 'direct'} export shows the incoming picture at a rounded cut`, { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'of-render-cut-'));
     try {
-      for (const color of ['gray', 'white']) {
+      // Composed, no middle tones: a browser on a Mac draws them lighter in a small film like this one, and what it
+      // draws unlike FFmpeg is not composed.
+      const first = compose ? 'blue' : 'gray';
+      // The color source makes BT.601 samples. Convert and tag the composed pair so Windows Chromium
+      // and FFmpeg agree on the blue, otherwise the colour check rejects composition before the cut is tested.
+      const colors = compose ? ['-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709',
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'] : [];
+      for (const color of [first, 'white']) {
         execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=160x90:r=30:d=2`,
-          '-pix_fmt', 'yuv420p', join(dir, color + '.mp4')]);
+          ...colors, '-pix_fmt', 'yuv420p', join(dir, color + '.mp4')]);
       }
       writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
-        { clips: [{ id: 'first', src: 'gray.mp4', time: [0, 32 / 30] }, { id: 'next', src: 'white.mp4', at: 1.067, time: [0, 0.5] }] },
+        { clips: [{ id: 'first', src: `${first}.mp4`, time: [0, 32 / 30] }, { id: 'next', src: 'white.mp4', at: 1.067, time: [0, 0.5] }] },
       ] }));
       const result = await render([dir], { out: join(dir, 'cut.mp4'), compose, fps: 30, workers: 1, hardware: false, silent: true, onProgress() {} });
       assert.equal(compose ? result.composed : result.straight, 47, result.lines.join('\n'));
       const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', result.out, '-vf', 'scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       assert.equal(rgb.length, 47 * 3);
-      assert.ok(rgb[31 * 3] > 80 && rgb[31 * 3] < 180, 'last gray frame');
+      const [red, , blue] = rgb.subarray(31 * 3);
+      assert.ok(compose ? red < 80 && blue > 200 : red > 80 && red < 180, `last ${first} frame`);
       assert.ok(rgb[32 * 3] > 200, 'first white frame at the cut');
       assert.ok(rgb[33 * 3] > 200, 'next white frame');
     } finally {

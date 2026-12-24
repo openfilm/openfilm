@@ -272,7 +272,8 @@ export function TransportIconBtn({
       style={{
         border: 0,
         background: active ? 'rgba(255,255,255,.2)' : 'transparent',
-        color: '#fff',
+        /* white over the picture; a bar under it says its own (Screening's) */
+        color: 'var(--player-control, #fff)',
         cursor: 'pointer',
         padding: '4px 6px',
         borderRadius: 6,

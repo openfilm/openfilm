@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "O añade un subtítulo en el cabezal",
     "captionsAddOneOn": "O añade un subtítulo a {track} en el cabezal",
-    "captionsAutoOff": "Los subtítulos de {track} se editaron a mano y ya no siguen los cortes; vuelve a crearlos abajo.",
+    "captionsAutoOff": "Los subtítulos de {track} se editaron a mano; siguen tus cortes y conservan tus cambios. Si los vuelves a crear abajo, se rehacen a partir del habla, sin tus cambios.",
     "captionsAutoOn": "Los subtítulos se crearon solos en {track}; siguen tus cortes.",
     "captionsConnect": "Conectar un servicio",
     "captionsFile": "Importar subtítulos",
@@ -61,8 +61,6 @@
   },
   "captionTrack": {
     "multiTrackHint": "Añade más pistas para mostrar varios subtítulos a la vez. Arrastra los subtítulos entre pistas y muévelos en la imagen para organizar las líneas.",
-    "savedLook": "Tu ajuste",
-    "savedLookDrop": "Quitar ajuste",
     "stepNew": "Nueva pista de subtítulos"
   },
   "covers": {
@@ -91,6 +89,19 @@
     "failedAll": "Las exportaciones fallaron",
     "failedOne": "La exportación falló",
     "finished": "Exportaciones terminadas"
+  },
+  "hand": {
+    "seeing": "Viendo: {name}",
+    "scoring": "Con la música: {name}",
+    "hearing": "Escuchando: {name}",
+    "getting": "Descargando: {name}…",
+    "original": "Mantén para ver sin él",
+    "isOriginal": "Sin él",
+    "move": "Arrastra para moverlo",
+    "size": "Arrastra para cambiar el tamaño",
+    "playExample": "Reproducir el ejemplo",
+    "pauseExample": "Pausar el ejemplo",
+    "noExample": "No se puede reproducir el ejemplo"
   },
   "player": {
     "captionsTitle": "Subtítulos (c)",
@@ -122,9 +133,6 @@
       "playbackStatsHint": "Mientras se reproduce la película, la esquina del visor muestra cuántos fotogramas de la película dibuja por segundo, cuántas veces por segundo la pantalla no recibió un fotograma nuevo y si un tramo se reproduce desde su render."
     },
     "playbackGroup": "Reproducción"
-  },
-  "textInspector": {
-    "none": "Ninguno"
   },
   "timeline": {
     "captionsMaking": "Generando subtítulos…",

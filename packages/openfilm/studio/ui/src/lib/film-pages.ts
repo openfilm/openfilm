@@ -32,6 +32,8 @@ export type FilmExample = Example & {
    *  `pictureAt`: its own address on the Community's CDN while Studio has not kept it, fetched from there (CardPicture `direct`) */
   picture?: string; pictureAt?: string; look?: PictureLook;
 };
+/** Whether 做同款 is offered: unless Studio says the Community has no whole project of it to copy (`remixable: false`). */
+export const canRemix = (film: Example): boolean => (film as { remixable?: boolean }).remixable !== false;
 /** A picture's look as Studio keeps it: its colour, itself 16 wide (a JPEG's data address), shown blurred, and its shape (width over height). */
 export interface PictureLook { color: string; lqip: string; shape?: number }
 

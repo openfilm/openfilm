@@ -17,7 +17,7 @@ import { typedAddress } from '../src/browser-policy.mjs';
 import { macInset, windowsInset } from '../src/titlebar.mjs';
 import { windowRect } from '../src/page-zoom.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWatching, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -32,6 +32,7 @@ interface Native {
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
+  social: Omit<NonNullable<StudioHost['social']>, 'fromExport' | 'reveal'>;
   /* base64: a JPEG, or a PNG with `lossless` */
   capture(rect: { x: number; y: number; width: number; height: number }, how?: { lossless?: boolean }): Promise<string | null>;
   appFocused(): Promise<boolean>;
@@ -41,9 +42,9 @@ interface Native {
   /* the window's tabs (src/tabs.mjs) */
   conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
-    open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+    open(projectId: string, sessionId: string | null, message?: FirstMessage): Promise<unknown>;
     switching(): void;
-    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
+    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: FirstMessage}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
     publish(projectId: string, list: HostConversationList | null): void;
@@ -70,6 +71,12 @@ interface Native {
   onStudioBrowser(listener: Listener<unknown>): Stop;
   /* the browser (src/browser.mjs): an agent drives a tab of this page's project (src/browser-door.mjs) */
   browser?: { open(text: string): Promise<string | null>; onShow?(listener: Listener<{ projectId: string }>): Stop };
+  /* pages of the web looked at out of sight (src/browser.mjs) */
+  library?: NonNullable<StudioHost['library']>;
+  /* the person's own browsers let in (src/extension-door.mjs) */
+  extension?: NonNullable<StudioHost['extension']>;
+  web?: { look(address: string): ReturnType<NonNullable<StudioHost['web']>['look']>; lookAway(): void; picture(address: string, page: string): Promise<{ type: string; bytes: Uint8Array<ArrayBuffer> } | null>;
+    watch?(address: string, name: string): ReturnType<NonNullable<NonNullable<StudioHost['web']>['watch']>>; watchAway?(name: string): void; onWatching?(listener: (now: HostWatching & { name: string }) => void): () => void };
   /* the editors in windows of their own (src/workbench-windows.mjs): this page's own (null: the main window's page) */
   window?: { projectId: string; workbench: string } | null;
   windows?: {
@@ -220,15 +227,15 @@ const conversationList = signal<HostProjectConversations | null>(null);
 const titleSlot = signal<HTMLElement | null>(null);
 const managerSlot = signal<ConversationManagerSlot | null>(null);
 /* a conversation asked for (with a new one's first message) before the project's chat listens, given to it once it does */
-let pendingConversation: { projectId: string; sessionId: string | null; message?: string } | null = null;
-let conversationAction: { projectId: string; select: (id: string | null, message?: string) => void } | null = null;
+let pendingConversation: { projectId: string; sessionId: string | null; message?: FirstMessage } | null = null;
+let conversationAction: { projectId: string; select: (id: string | null, message?: FirstMessage) => void } | null = null;
 /* the chat of the project shown changes its own conversations (the sidebar asks it; another window's sidebar too) */
 let conversationEditor: { projectId: string; edit: (id: string, edit: HostConversationEdit) => boolean } | null = null;
 native.conversations.onEdit(request => {
   if (request.projectId === chatProjectId() && conversationEditor?.projectId === request.projectId) conversationEditor.edit(request.sessionId, request.edit);
 });
 
-function selectConversation(request: {projectId: string; sessionId: string | null; message?: string}) {
+function selectConversation(request: {projectId: string; sessionId: string | null; message?: FirstMessage}) {
   if (request.projectId !== chatProjectId()) return;
   setChatOpen(true);
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
@@ -534,6 +541,7 @@ const macRoom = () => (fullScreen.get() ? 0 : macInset(zoom.get()));
 
 export const host: StudioHost = {
   version: 1,
+  manyConnections: true,
   name: 'OpenFilm',
   projectChanged,
   conversations: {
@@ -544,9 +552,9 @@ export const host: StudioHost = {
       return current?.projectId === id ? current : native.conversations.list(id);
     },
     listMany: native.conversations.listMany,
-    open: async (id, sessionId) => {
-      if (id !== chatProjectId()) return native.conversations.open(id, sessionId);
-      selectConversation({ projectId: id, sessionId });
+    open: async (id, sessionId, message) => {
+      if (id !== chatProjectId()) return native.conversations.open(id, sessionId, message);
+      selectConversation({ projectId: id, sessionId, ...(message ? { message } : {}) });
       return true;
     },
     edit: async (id, sessionId, change) => {
@@ -599,13 +607,32 @@ export const host: StudioHost = {
     /* an agent drives a tab of the project's browser: its Browser workbench shown, so the person sees what it does */
     native.browser?.onShow?.((shown) => { if (typeof shown?.projectId === 'string') command?.({ type: 'show-workbench', projectId: shown.projectId, workbench: 'browser' }); });
   },
-  settings: { onOpen: (listener) => native.onOpenSettings(listener) },
+  settings: { accountView: !ownWindow, onOpen: (listener) => native.onOpenSettings(listener) },
   ...(native.browser ? { browser: {
     address: (text: string) => {
       const address = typedAddress(text, { search: () => '' });
       return address && /^https?:\/\//i.test(address) ? address : null;
     },
     open: (url: string) => native.browser!.open(url),
+  } } : {}),
+  ...(native.library ? { library: native.library } : {}),
+  ...(native.extension ? { extension: native.extension } : {}),
+  ...(native.web ? { web: {
+    async look(address: string, signal?: AbortSignal) {
+      if (signal?.aborted) return null;
+      signal?.addEventListener('abort', native.web!.lookAway, { once: true });
+      try { return await native.web!.look(address); } finally { signal?.removeEventListener('abort', native.web!.lookAway); }
+    },
+    async picture(address: string, page: string) {
+      const got = await native.web!.picture(address, page);
+      return got && new Blob([got.bytes], { type: got.type });
+    },
+    ...(native.web.watch ? { async watch(address: string, told: (now: HostWatching) => void, signal?: AbortSignal) {
+      if (signal?.aborted) return { failed: 'left' as const };
+      const name = crypto.randomUUID(), away = () => native.web!.watchAway?.(name), quiet = native.web!.onWatching?.((now) => { if (now.name === name) told(now); });
+      signal?.addEventListener('abort', away, { once: true });
+      try { return await native.web!.watch!(address, name); } finally { quiet?.(); signal?.removeEventListener('abort', away); }
+    } } : {}),
   } } : {}),
   /* read live: Studio may read the panel before or after the kept layout arrives */
   panel: {
@@ -646,6 +673,28 @@ export const host: StudioHost = {
   ...(native.platform === 'win32' ? { tray } : {}),
   update,
   folders: { pick: native.pickFolder, pickFiles: native.pickFiles, pathOf: native.pathForFile },
+  social: {
+    bilibili: native.social.bilibili,
+    load: native.social.load,
+    save: native.social.save,
+    open: native.social.open,
+    authorizeExport: native.social.authorizeExport,
+    derive: native.social.derive,
+    cancelDerive: native.social.cancelDerive,
+    async fromExport(source) {
+      const approved = await native.social.authorizeExport(source);
+      if (!approved) throw new Error('Export unavailable');
+      const { openSocialExport } = await import('openfilm/studio-ui/lib/social-open.ts');
+      openSocialExport(approved);
+    },
+    recent: native.social.recent,
+    pickVideo: native.social.pickVideo,
+    inspect: native.social.inspect,
+    frame: native.social.frame,
+    dragVideo: native.social.dragVideo,
+    dragCover: native.social.dragCover,
+    reveal: native.revealPath,
+  },
   tabs: native.tabs,
   useSkill: (skill) => { setChatOpen(true); skillPicked.set(skill); },
   skills: {
@@ -796,7 +845,7 @@ export const ready = hello.then((h) => {
     conversationEditor = editor;
     return () => { if (conversationEditor === editor) conversationEditor = null; };
   },
-  onSelectConversation: (projectId: string, select: (id: string | null, message?: string) => void) => {
+  onSelectConversation: (projectId: string, select: (id: string | null, message?: FirstMessage) => void) => {
     const action = { projectId, select };
     conversationAction = action;
     if (pendingConversation?.projectId === projectId) {
@@ -811,7 +860,7 @@ export const ready = hello.then((h) => {
   showWorkbench: (projectId: string, id: string) => command?.({ type: 'show-workbench', projectId, workbench: id }),
   setEditorHidden: (projectId: string, hidden: boolean) => command?.({ type: 'set-editor-hidden', projectId, hidden }),
   /* a conversation of a project shown in its tab; a new one's first message sent by its chat (the chat at home) */
-  openConversation: (projectId: string, sessionId: string | null, message?: string) => native.conversations.open(projectId, sessionId, message),
+  openConversation: (projectId: string, sessionId: string | null, message?: FirstMessage) => native.conversations.open(projectId, sessionId, message),
   onChatOpen: chatOpenSignal.on,
   onStudioBrowser: native.onStudioBrowser,
   /* Studio failing to start leaves no page to tell: the app shows that itself (src/main.mjs) */

@@ -1,10 +1,11 @@
 // @ts-check
 /**
- * Volcengine Ark with the person's own key: ByteDance's Seedance clips and Seedream pictures from their maker
- * (https://www.volcengine.com/docs/82379/1520757), key as a bearer token. A clip is asynchronous: a task is created, asked
- * after until it is done, then its file (a temporary address, valid a day) is fetched. Ark bills a clip by the video
- * tokens it made, which its answer reports (`usage.completion_tokens`); the receipt carries them as `tokens`. A picture
- * comes in the answer, billed by its size and the pictures it was made from.
+ * Volcengine Ark with the person's own key: ByteDance's Seedance clips, Seedream pictures and Seed-Audio sound from their
+ * maker (https://www.volcengine.com/docs/82379/1520757), key as a bearer token. A clip is asynchronous: a task is
+ * created, asked after until it is done, then its file (a temporary address, valid a day) is fetched. Ark bills a clip by
+ * the video tokens it made, which its answer reports (`usage.completion_tokens`); the receipt carries them as `tokens`.
+ * A picture comes in the answer, billed by its size and the pictures it was made from. Sound comes when it is made, at
+ * an address of Ark's storage, billed by the length the model made (`usage.duration_ms`).
  */
 import { billedBy, call, clamp, dataUri, download, landing, list, madePicture, mediaSeconds, modelOf, mp4Facts, needed, notes, number, pictureSize, RATIO_SIZE, service, serviceUrl, sleep, text } from 'openfilm/service';
 
@@ -20,32 +21,34 @@ const MODELS = {
     { id: 'doubao-seedance-2-0-fast-260128', name: 'Seedance 2.0 Fast' },
     { id: 'doubao-seedance-2-0-mini-260615', name: 'Seedance 2.0 Mini' },
     { id: 'doubao-seedance-2-0-260128', name: 'Seedance 2.0' },
-    { id: 'doubao-seedance-2-5-flash-261115', name: 'Seedance 2.5 Flash' },
-    { id: 'doubao-seedance-2-5-260628', name: 'Seedance 2.5' },
+    { id: 'doubao-seedance-2-6-flash-261215', name: 'Seedance 2.6 Flash' },
     { id: 'doubao-seedance-2-6-261215', name: 'Seedance 2.6' },
   ],
   image: [{ id: 'doubao-seedream-5-5-261028', name: 'Seedream 5.5' }],
+  sfx: [{ id: 'doubao-seed-audio-1-5-261128', name: 'Seed-Audio 1.5' }],
+  music: [{ id: 'doubao-seed-audio-1-5-261128', name: 'Seed-Audio 1.5' }],
 };
 
 const RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
 /** The shortest reference clip Seedance takes (https://docs.volcengine.com/docs/ark/create-video-generation-task-api). */
 const MIN_CLIP_SECONDS = 2;
 const SEEDANCE_20 = { seconds: /** @type {[number, number]} */ ([4, 15]), refs: 9, clips: 3, voice: 3, voiceNeedsVisual: /** @type {const} */ (true), maxClipSeconds: 15 };
-const SEEDANCE_25_26 = { seconds: /** @type {[number, number]} */ ([4, 30]), refs: 30, clips: 10, voice: 10, maxClipSeconds: 30, keepsShape: /** @type {const} */ (true) };
+const SEEDANCE_26 = { seconds: /** @type {[number, number]} */ ([4, 30]), refs: 30, clips: 10, voice: 10, maxClipSeconds: 30, keepsShape: /** @type {const} */ (true) };
 
 /**
  * Each model's lengths, the most reference pictures, clips and recordings it takes, and its sizes. Seedance 2.0 takes
- * a recording only beside a picture or a clip. The 2.5 and 2.6 models keep the shape of the first frame or of a
- * clip they edit or continue. Ark's own sizes here are independent of the ones OpenFilm offers for credits.
+ * a recording only beside a picture or a clip; 2.6 and 2.6 Flash make up to 30 s, 2.6 from up to 30 pictures and 10
+ * clips and recordings (2.6 Flash: 10 pictures, 5 of each; 30 s of them in all), and keep the shape of a first frame or
+ * of a clip they edit or continue. 2.6 makes no 480p, 2.6 Flash no 4K. Ark's own sizes here are independent of the ones
+ * OpenFilm offers for credits (https://docs.volcengine.com/docs/ark/create-video-generation-task-api).
  * @type {Record<string, { seconds: [number, number], refs: number, clips: number, voice: number, voiceNeedsVisual?: true, maxClipSeconds: number, sizes: string[], keepsShape?: true }>}
  */
 const VIDEO = {
   'doubao-seedance-2-0-fast-260128': { ...SEEDANCE_20, sizes: ['480p', '720p'] },
   'doubao-seedance-2-0-mini-260615': { ...SEEDANCE_20, sizes: ['480p', '720p'] },
   'doubao-seedance-2-0-260128': { ...SEEDANCE_20, sizes: ['480p', '720p', '1080p', '4K'] },
-  'doubao-seedance-2-5-flash-261115': { ...SEEDANCE_25_26, refs: 10, clips: 5, voice: 5, sizes: ['480p', '720p'] },
-  'doubao-seedance-2-5-260628': { ...SEEDANCE_25_26, sizes: ['480p', '720p', '1080p'] },
-  'doubao-seedance-2-6-261215': { ...SEEDANCE_25_26, sizes: ['720p', '1080p', '4K'] },
+  'doubao-seedance-2-6-flash-261215': { ...SEEDANCE_26, refs: 10, clips: 5, voice: 5, sizes: ['480p', '720p', '1080p'] },
+  'doubao-seedance-2-6-261215': { ...SEEDANCE_26, sizes: ['720p', '1080p', '4K'] },
 };
 
 /** What a model makes, as the canvas offers it; recordings and clips only where the run can give them an address. */
@@ -63,6 +66,9 @@ const MAX_REFS = 10;
 // Bound the total inline data before base64 expansion. Larger references still use signed links.
 const SEEDREAM_INLINE_BYTES = 8 * 1024 * 1024;
 for (const model of MODELS.image) Object.assign(model, { spec: { ratios: Object.keys(RATIO_SIZE), refs: MAX_REFS, sizes: ['1k', '2k'], transparent: true } });
+/** The longest sound Seed-Audio 1.5 makes, in seconds (https://docs.volcengine.com/docs/ark/generate-audio-api), and its prompt's length. */
+const AUDIO_SECONDS = 360;
+const AUDIO_PROMPT = 10_000;
 
 /** Ark's names for the sizes. */
 const SIZE = /** @type {Record<string, string>} */ ({ '480p': '480p', '720p': '720p', '1080p': '1080p', '4K': '4k' });
@@ -88,13 +94,13 @@ const definition = {
   keysUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
   pricingUrl: 'https://www.volcengine.com/docs/82379/1544106',
   billingUrl: 'https://console.volcengine.com/finance/account-overview',
-  verbs: ['video', 'image'],
+  verbs: ['video', 'image', 'sfx', 'music'],
   models: MODELS,
   async run(verb, args, ctx) {
-    if (verb !== 'video' && verb !== 'image') throw new Error(`${NAME} does not do ${verb}.`);
-    if (verb === 'video' && text(args.audio)) throw new Error('--audio: a clip whose lips follow a recording word for word is fal\'s (OmniHuman, Kling Avatar): use fal for it. Here --voice gives a recording of whose voice speaks.');
+    if (verb !== 'video' && verb !== 'image' && verb !== 'sfx' && verb !== 'music') throw new Error(`${NAME} does not do ${verb}.`);
+    if (verb === 'video' && text(args.audio)) throw new Error('--audio: a clip whose lips follow a recording word for word is fal\'s (OmniHuman, Kling Avatar), with your own fal key. Here a person speaks the words written in the prompt in quotes, and --voice gives a recording of whose voice speaks.');
     try {
-      return verb === 'image' ? await image(args, ctx) : await video(args, ctx);
+      return verb === 'image' ? await image(args, ctx) : verb === 'video' ? await video(args, ctx) : await audio(verb, args, ctx);
     } catch (e) {
       if (e instanceof Error && ACCOUNT.test(e.message)) throw Object.assign(new Error(`${NAME} has no balance for this: ${e.message}`), { code: 'balance' });
       throw e;
@@ -264,6 +270,44 @@ async function image(args, ctx) {
   const made = madePicture({ path: landing('image', args.out, 'png'), bytes: new Uint8Array(Buffer.from(b64, 'base64')), prompt, provider: 'volcengine', model, notes: said });
   /* what Ark bills it by: the picture's size, and each picture it was made from */
   return { ...made, receipt: { ...made.receipt, size, ...(refs.length ? { refs: refs.length } : {}) }, cost: billedBy(NAME) };
+}
+
+/**
+ * Sound effects or music from Seed-Audio 1.5: one prompt, which may also ask for ambience and voices in the same track;
+ * up to 6 minutes. It has no length setting: a length asked (`--sec`) is said in the prompt, in its language, as its
+ * guide says to (https://docs.volcengine.com/docs/ark/seed-audio-1-5). The answer comes when the sound is made: its file
+ * at an address of Ark's storage (valid a day), fetched without the key, and the length Ark bills (`usage.duration_ms`,
+ * what the model made before any change of speed).
+ * @param {'sfx' | 'music'} verb @param {Record<string, unknown>} args @param {RunContext} ctx
+ */
+async function audio(verb, args, ctx) {
+  const prompt = needed(args, 'prompt');
+  const model = modelOf(MODELS, verb, ctx);
+  const sec = number(args.sec);
+  const length = sec === null ? null : clamp(Math.round(sec), 1, AUDIO_SECONDS);
+  const said = [];
+  if (sec !== null && length !== sec) said.push(`Seed-Audio makes up to ${AUDIO_SECONDS} s: ${length} s asked`);
+  const asked = length === null ? prompt : `${prompt}\n\n${/\p{Script=Han}/u.test(prompt) ? `总时长 ${length} 秒。` : `Total length: ${length} seconds.`}`;
+  const body = {
+    model, content: [{ type: 'text', text: asked.slice(0, AUDIO_PROMPT) }], output_format: 'mp3', audio_config: { sample_rate: 44100 }, watermark: false,
+  };
+  const url = `${serviceUrl('ARK', 'https://ark.cn-beijing.volces.com')}/api/v3/contents/generations`;
+  const answer = /** @type {any} */ (await (await call(NAME, url, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: JSON.stringify(body) }, ctx)).json());
+  if (answer?.error) throw Object.assign(new Error(`${NAME} could not make it: ${text(answer.error.message) || text(answer.error.code)}`), { rejected: true });
+  const address = text(answer?.content?.audios?.[0]?.url);
+  if (!address) throw new Error(`${NAME} made it but gave no file.`);
+  const billed = number(answer?.usage?.duration_ms);
+  const made = number(answer?.usage?.final_duration_ms) ?? billed;
+  const dur = made === null ? 0 : made / 1000;
+  const path = landing(verb === 'sfx' ? 'audio/sfx' : 'audio/music', args.out, 'mp3');
+  /* a signed address of its own storage, fetched without the key: by whoever ran it, when it fetches files itself */
+  const bytes = ctx.handOff ? null : (await download(NAME, address, ctx)).bytes;
+  return {
+    files: [bytes ? { path, bytes } : { path, url: address, type: 'audio/mpeg' }],
+    index: [{ src: path, kind: 'audio', dur, from: { mode: 'generate', prompt, ...(sec !== null ? { sec } : {}), provider: 'volcengine', model } }],
+    receipt: { provider: 'volcengine', model, src: path, dur, ...(billed !== null ? { billedSeconds: billed / 1000 } : {}), ...(text(answer?.id) ? { requestId: text(answer.id) } : {}), ...notes(said) },
+    cost: billedBy(NAME),
+  };
 }
 
 export default service(definition);

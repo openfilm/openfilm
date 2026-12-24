@@ -54,10 +54,42 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 // Runs in a fresh Chromium context for each camera. A small reference queue
 // matters because retaining too many output surfaces can stall the decoder.
 async function checkCamera({ src, index, shader }) {
+  const { playbackPlan } = await import("/__film/hevc-preview-playback.mjs");
+  const { commonSamples } = await import("/__film/hevc-preview.mjs");
   const { packets, order, description, width, height, rotation, codec } = index;
   const response = await fetch("/" + src, { cache: "no-store" });
   if (!response.ok) throw Error("Could not read original");
   const bytes = await response.arrayBuffer();
+  const request = (endpoint, params) =>
+    fetch(
+      "/__film/hevc-" +
+        endpoint +
+        "?" +
+        new URLSearchParams({ of: "/" + src, ...params }),
+      { cache: "no-store" }
+    );
+  // Obtain the host's revision and register its validated packet table.
+  // Keep the independent local index for the existing reference decodes.
+  const host = await (await request("index")).json();
+  if (
+    !host?.selective ||
+    !index.engine ||
+    host.engine !== index.engine ||
+    index.shared?.length !== packets.length ||
+    host.shared?.length !== packets.length ||
+    host.identity !== response.headers.get("x-openfilm-media-id") ||
+    host.bytes !== bytes.byteLength ||
+    host.packets.length !== packets.length ||
+    host.packets.some(
+      (p, i) =>
+        p.pts !== packets[i].pts ||
+        p.offset !== packets[i].offset ||
+        p.size !== packets[i].size ||
+        JSON.stringify(host.shared[i]) !== JSON.stringify(index.shared[i]) ||
+        JSON.stringify(p.seek) !== JSON.stringify(packets[i].seek)
+    )
+  )
+    throw Error("Host packet table does not match " + src);
   const config = {
     codec,
     codedWidth: width,
@@ -66,11 +98,11 @@ async function checkCamera({ src, index, shader }) {
     description: Uint8Array.from(atob(description), (c) => c.charCodeAt(0)),
     hardwareAcceleration: "prefer-hardware",
   };
-  const chunk = (p) =>
+  const chunk = (p, data = new Uint8Array(bytes, p.offset, p.size)) =>
     new EncodedVideoChunk({
       type: p.key ? "key" : "delta",
       timestamp: p.pts,
-      data: new Uint8Array(bytes, p.offset, p.size),
+      data,
     });
   const n = order.length;
   const targets = [
@@ -166,6 +198,7 @@ async function checkCamera({ src, index, shader }) {
   }
 
   const saved = new Map();
+  const bank = new Map();
   let target, selected, control;
   const error = (e) => errors.push(e.message);
   const continuous = new VideoDecoder({
@@ -179,11 +212,16 @@ async function checkCamera({ src, index, shader }) {
   const random = new VideoDecoder({
     error,
     output(f) {
-      if (target.pts === f.timestamp && !selected) selected = f;
+      if (target) {
+        if (target.pts === f.timestamp && !selected) selected = f;
+        else f.close();
+      } else if (wanted.has(f.timestamp) && !bank.has(f.timestamp))
+        bank.set(f.timestamp, f);
       else f.close();
     },
   });
   const frames = [];
+  let prior = { ids: [], chunks: [] };
   let cursor = 0,
     negativeControl = 0;
   try {
@@ -211,7 +249,19 @@ async function checkCamera({ src, index, shader }) {
           (j) =>
             j === ix || (!packets[j].discardable && packets[j].pts >= head.pts)
         );
-      for (const j of path) random.decode(chunk(packets[j]));
+      // Retain only consecutive compressed samples from this seek, with
+      // the same eight-packet / 2 MiB budget as the moving preview.
+      const current = { ids: [], chunks: [] };
+      let held = 0;
+      for (const j of path) {
+        const sample = chunk(packets[j]);
+        random.decode(sample);
+        held += sample.byteLength;
+        if (target.seek && current.ids.length < 8 && held <= 2 * 1024 ** 2) {
+          current.ids.push(j);
+          current.chunks.push(sample);
+        }
+      }
       await random.flush();
       if (!selected) throw Error("No random access frame at " + target.pts);
       const different = await compare(original, selected);
@@ -232,17 +282,154 @@ async function checkCamera({ src, index, shader }) {
         control.close();
         control = null;
       }
+      // Resume from the preceding sampled PTS, including leading
+      // pictures and windows ending before a future reference.
+      if (frames.length > 1) {
+        const previous = packets[order[targets[frames.length - 2]]].pts;
+        const plan = playbackPlan(
+          { ...index, selective: true },
+          previous,
+          target.pts + 1
+        );
+        if (!plan) throw Error("No continuation plan at " + target.pts);
+        selected.close();
+        selected = null;
+        for (const p of plan.feed) random.decode(chunk(p));
+        await random.flush();
+        if (!selected) throw Error("Missing resumed frame at " + target.pts);
+        frames.at(-1).resumedDifferent = await compare(original, selected);
+      }
+      // Replay the previous seek's actual chunks on the flushed decoder.
+      // Always obtain the target packet from a new revision-checked response.
+      const list = host.packets[ix].seek;
+      const skip = list ? commonSamples(prior.ids, list) : 0;
+      if (skip) {
+        if (skip >= list.length || list.at(-1) !== ix)
+          throw Error("Prefix included target packet " + ix);
+        selected.close();
+        selected = null;
+        for (let j = 0; j < skip; j++) random.decode(prior.chunks[j]);
+        const tail = list.slice(skip);
+        const expected = tail.reduce((n, j) => n + packets[j].size, 0);
+        const packed = await request("packets", {
+          identity: host.identity,
+          frame: ix,
+          skip,
+        });
+        if (
+          packed.status !== 200 ||
+          Number(packed.headers.get("content-length")) !== expected
+        )
+          throw Error("Missing packed suffix for frame " + ix);
+        const data = new Uint8Array(await packed.arrayBuffer());
+        if (data.byteLength !== expected)
+          throw Error("Incomplete packed suffix");
+        let pos = 0;
+        for (const j of tail) {
+          const p = packets[j];
+          random.decode(chunk(p, data.subarray(pos, pos + p.size)));
+          pos += p.size;
+        }
+        await random.flush();
+        if (!selected) throw Error("Missing prefix decode at " + target.pts);
+        const row = frames.at(-1);
+        row.prefixPackets = skip;
+        row.suffixPackets = tail.length;
+        row.prefixDifferent = await compare(original, selected);
+      }
+      prior = current;
       if (!negativeControl) control = original;
       else original.close();
       saved.delete(target.pts);
       selected.close();
       selected = null;
     }
-    return { frames, negativeControl, errors, width, height, rotation, codec };
+    // Pick a non-key seek per GOP, preferring a B picture with a past
+    // and a future reference. shared[] is ordered by presentation time,
+    // unlike the compressed feed. Keep only the nearest two candidates.
+    const groups = new Map();
+    for (const ix of order) {
+      const p = packets[ix];
+      if (p.key || !p.seek || !index.shared[ix].length) continue;
+      const before = [],
+        after = [];
+      let last = -Infinity;
+      for (const j of index.shared[ix]) {
+        const pts = packets[j].pts;
+        if (j === ix || pts === p.pts || !p.seek.includes(j) || pts <= last)
+          throw Error("Invalid shared reference for packet " + ix);
+        last = pts;
+        if (Math.abs(pts - p.pts) <= 300000)
+          (pts < p.pts ? before : after).push(j);
+      }
+      const both = before.length && after.length;
+      const refs = both
+        ? [before.at(-1), after[0]]
+        : before.length
+        ? before.slice(-2)
+        : after.slice(0, 2);
+      const score = both
+        ? refs.every((j) => !packets[j].key)
+          ? 4
+          : 3
+        : refs.length;
+      if (score > (groups.get(p.start)?.score ?? 0))
+        groups.set(p.start, { ix, refs, score });
+    }
+    // Compare the actual non-target decoder outputs, with no copy or
+    // conversion. Restart the independent sequential pass at packet zero
+    // per sample so neither decoder ever pins more than two output frames.
+    const shared = [];
+    target = null;
+    control?.close();
+    control = null;
+    for (const { ix, refs } of [...groups.values()].slice(0, 3)) {
+      const p = packets[ix];
+      continuous.reset();
+      continuous.configure(config);
+      wanted.clear();
+      for (const j of refs) wanted.add(packets[j].pts);
+      for (let j = 0; j <= ix; j++) continuous.decode(chunk(packets[j]));
+      for (const j of p.seek) random.decode(chunk(packets[j]));
+      await Promise.all([continuous.flush(), random.flush()]);
+      for (const j of refs) {
+        const pts = packets[j].pts;
+        const original = saved.get(pts);
+        const reference = bank.get(pts);
+        if (!original || !reference)
+          throw Error("Missing shared frame " + j + " for packet " + ix);
+        shared.push({
+          start: p.start,
+          target: ix,
+          targetPtsUs: p.pts,
+          decodeIndex: j,
+          ptsUs: pts,
+          different: await compare(original, reference),
+        });
+        original.close();
+        saved.delete(pts);
+        reference.close();
+        bank.delete(pts);
+      }
+    }
+    return {
+      frames,
+      engine: index.engine,
+      shared,
+      sharedFrames: shared.length,
+      sharedDifferent: shared.reduce((n, f) => n + f.different, 0),
+      negativeControl,
+      errors,
+      width,
+      height,
+      rotation,
+      codec,
+    };
   } finally {
     selected?.close();
     control?.close();
     for (const f of saved.values()) f.close();
+    for (const f of bank.values()) f.close();
     if (continuous.state !== "closed") continuous.close();
     if (random.state !== "closed") random.close();
     device.destroy();
@@ -253,7 +440,7 @@ const site = await serve(root);
 let browser;
 const report = {
   comparison:
-    "Sequential vs indexed HEVC decode. GPU Display-P3 float32 external-texture samples, all components and pixels.",
+    "Sequential vs indexed, resumed, shared-prefix and non-target reference HEVC decode. GPU Display-P3 float32 external-texture samples, all components and pixels.",
   scope:
     "One camera at a time, before CSS. Does not compare raw P010 bytes or measure display luminance.",
   cameras: [],
@@ -302,7 +489,16 @@ try {
         decoders.has("kIsPlatformVideoDecoder=true") &&
         checked.negativeControl > 0 &&
         checked.errors.length === 0 &&
-        checked.frames.every((f) => f.different === 0);
+        checked.sharedFrames > 0 &&
+        checked.sharedDifferent === 0 &&
+        new Set(checked.shared.map((f) => f.start)).size >= 2 &&
+        checked.frames.some((f) => f.prefixPackets > 0) &&
+        checked.frames.every(
+          (f, i) =>
+            f.different === 0 &&
+            (!i || f.resumedDifferent === 0) &&
+            (!f.prefixPackets || f.prefixDifferent === 0)
+        );
       report.cameras.push({
         id,
         digest,
@@ -312,8 +508,11 @@ try {
       });
       console.log(
         id,
+        checked.engine,
         checked.frames.length,
         "frames",
+        checked.sharedFrames,
+        "shared",
         passed ? "OK" : "FAILED"
       );
     } finally {
@@ -323,12 +522,21 @@ try {
   }
   const all = report.cameras.flatMap((c) => c.frames);
   const summary = {
+    engines: [...new Set(report.cameras.map((c) => c.engine))],
     frames: all.length,
     pixels: report.cameras.reduce(
       (n, c) => n + c.width * c.height * c.frames.length,
       0
     ),
     different: all.reduce((n, f) => n + f.different, 0),
+    resumedFrames: all.filter((f) => f.resumedDifferent != null).length,
+    resumedDifferent: all.reduce((n, f) => n + (f.resumedDifferent ?? 0), 0),
+    prefixFrames: all.filter((f) => f.prefixDifferent != null).length,
+    prefixDifferent: all.reduce((n, f) => n + (f.prefixDifferent ?? 0), 0),
+    sharedFrames: report.cameras.reduce((n, c) => n + c.sharedFrames, 0),
+    sharedDifferent: report.cameras.reduce((n, c) => n + c.sharedDifferent, 0),
+    prefixPackets: all.reduce((n, f) => n + (f.prefixPackets ?? 0), 0),
+    suffixPackets: all.reduce((n, f) => n + (f.suffixPackets ?? 0), 0),
     packetsInRange: all.reduce((n, f) => n + f.range, 0),
     packetsFed: all.reduce((n, f) => n + f.fed, 0),
     framesWithExactReferences: all.filter((f) => f.exactReferences).length,

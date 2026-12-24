@@ -5,7 +5,7 @@
  * and is refused when it changed since, so nothing someone else wrote is written over.
  */
 import * as React from 'react';
-import type { OutsideStep } from '../editor/use-film';
+import type { OutsideStep } from '@openfilm/film/page';
 import inRec709 from 'openfilm/color/transforms/in-rec709.ctf?raw';
 import outRec709 from 'openfilm/color/transforms/out-rec709.ctf?raw';
 import type { ColorText } from './clip-color.ts';
@@ -20,6 +20,11 @@ const COLOR = /\.(ctf|clf|cube)$/i;
 const key = (projectId: string, path: string) => `${projectId}\0${path}`;
 /** each file as read (null: not there), or being read */
 const files = new Map<string, Read | Promise<Read>>();
+/**
+ * What a file being read again said until now: it is shown until it is read, so that a control does not go blank after
+ * every change it writes, with what was being typed in it.
+ */
+const before = new Map<string, Read>();
 const heard = new Set<() => void>();
 let version = 0;
 const tell = () => { version++; for (const fn of heard) fn(); };
@@ -41,7 +46,7 @@ function read(projectId: string, path: string): Read | Promise<Read> {
   const p = filmApi.readPage(projectId, path).then(
     (r): Read => r,
     (e: unknown): Read => { if (e instanceof ApiError && e.status === 404) return null; throw e; },
-  ).then((r) => { if (files.get(k) === p) { files.set(k, r); tell(); } return r; }, () => { if (files.get(k) === p) files.delete(k); return null; });
+  ).then((r) => { if (files.get(k) === p) { files.set(k, r); before.delete(k); tell(); } return r; }, () => { if (files.get(k) === p) { files.delete(k); before.delete(k); } return null; });
   files.set(k, p);
   return p;
 }
@@ -51,15 +56,20 @@ export function colorFilesChanged(projectId: string, paths: readonly string[] | 
   let any = false;
   for (const k of [...files.keys()]) {
     const [id, path] = k.split('\0') as [string, string];
-    if (id === projectId && (!paths || (COLOR.test(path) && paths.includes(path)))) { files.delete(k); any = true; }
+    if (id !== projectId || (paths && !(COLOR.test(path) && paths.includes(path)))) continue;
+    const had = files.get(k);
+    if (had !== undefined && !(had instanceof Promise)) before.set(k, had);
+    files.delete(k);
+    any = true;
   }
   if (any) tell();
 }
 
-/** A file as read now: its text, null when it is not there, undefined while it is being read. */
+/** A file as read now (as it was, while it is read again): its text, null when it is not there, undefined while it is read for the first time. */
 function now(projectId: string, path: string): string | null | undefined {
   const r = read(projectId, path);
-  return r instanceof Promise ? undefined : (r?.text ?? null);
+  const known = r instanceof Promise ? before.get(key(projectId, path)) : r;
+  return known === undefined ? undefined : (known?.text ?? null);
 }
 
 /** The project's color files `paths` read (each, or as kept), as a reader of them. */
@@ -93,11 +103,14 @@ export async function writeColorFiles(projectId: string, writes: readonly { path
   };
   try {
     for (const w of writes) {
-      const was = await read(projectId, w.path);
+      /* as it was shown when the change was made, which is refused if the file is another by now */
+      const k = key(projectId, w.path), shown = before.get(k);
+      const was = shown !== undefined ? shown : await read(projectId, w.path);
       if (was?.text === w.text) continue;
       const rev = await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null);
-      files.set(key(projectId, w.path), rev ? { text: w.text, rev } : null);
-      written.set(key(projectId, w.path), w.text);
+      files.set(k, rev ? { text: w.text, rev } : null);
+      before.delete(k);
+      written.set(k, w.text);
       done.push({ path: w.path, was, text: w.text, rev });
     }
   } catch (e) {
@@ -115,6 +128,7 @@ export async function writeColorFiles(projectId: string, writes: readonly { path
       try {
         const rev = await filmApi.writePage(projectId, d.path, text, from, to === 'was');
         files.set(key(projectId, d.path), rev && text != null ? { text, rev } : null);
+        before.delete(key(projectId, d.path));
         written.set(key(projectId, d.path), text);
       } catch (e) {
         colorFilesChanged(projectId, [d.path]);
@@ -132,8 +146,21 @@ export interface ColorHost {
   projectId: string;
   /** The clips `ids` shown as `write` grades them, nothing written (null: as written again). */
   preview(write: import('./clip-color.ts').ColorWrite | null, ids: readonly string[]): void;
-  /** `write` written as one step of the undo (`label` its name in the history); why not, or null. */
-  commit(write: import('./clip-color.ts').ColorWrite, label?: string): Promise<string | null>;
-  /** Every video clip of the film, in its order: what the inspector's "Apply to all" copies a grade to. */
+  /**
+   * `write` written as one step of the undo (`label` its name in the history); why not, or null. `along`: the edits of
+   * the same step, given the styles to write, and the keyframes.
+   */
+  commit(write: import('./clip-color.ts').ColorWrite, label?: string, along?: (edits: { clip: string; prop: 'style' | 'motion'; value: unknown }[]) => import('@openfilm/film/page').Op[]): Promise<string | null>;
+  /** Every video and still of the film, in its order: what the inspector's "Apply to all" copies a grade to. */
   clips?(): import('./clip-color.ts').ColorClip[];
+  /** A clip's keyframes: with a color that moves, "Apply to all" copies them too. */
+  motion?(id: string): import('@openfilm/film/page').Motion;
+  /** Where the playhead is on a clip, s of it; null: not on it. */
+  at?(id: string): number | null;
+  /** A clip's own picture, small, for the filters to be shown on (null: none). */
+  picture?(ids: readonly string[]): string | null;
+  /** A clip's own pictures at a few moments of it, small and as its file has them, for its color to be measured on (a still: itself). */
+  moments?(id: string): string[];
+  /** The film's other videos and stills, in their order, that a clip's color can be matched to. */
+  others?(ids: readonly string[]): { clip: import('./clip-color.ts').ColorClip; name: string }[];
 }

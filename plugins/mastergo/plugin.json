@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mastergo",
+  "description": "Your MasterGo designs for the agent: it reads a design's layout, colors, text and vector shapes to rebuild and animate it in the film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mastergo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 173,
+      "icon": "plug",
+      "title": {
+        "en": "MasterGo",
+        "zh-CN": "莫高设计 MasterGo",
+        "ja": "MasterGo",
+        "ko": "MasterGo",
+        "es": "MasterGo"
+      },
+      "summary": {
+        "en": "Your MasterGo designs for the agent: it reads a design's layout, colors, text and vector shapes to rebuild and animate it in the film.",
+        "zh-CN": "让智能体用你的莫高设计稿：读出布局、颜色、文字和矢量图形，在片子里照样做出来、动起来。",
+        "ja": "MasterGo のデザインをエージェントに：配置、色、文字、ベクター図形を読み取り、映像の中で組み直して動かします。",
+        "ko": "에이전트가 내 MasterGo 디자인을 사용: 배치, 색, 글자, 벡터 도형을 읽어 영상에서 다시 만들고 움직입니다.",
+        "es": "Tus diseños de MasterGo para el agente: lee la composición, los colores, los textos y los vectores para rehacerlos y animarlos en el vídeo."
+      },
+      "details": {
+        "en": "When to use it: your team designs in MasterGo. It needs a Team plan or higher, and the file has to be in a team project: drafts cannot be read.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a product demo from this MasterGo link\". The agent asks you before it changes anything in MasterGo.",
+        "zh-CN": "什么时候用：你们团队用莫高设计做设计。要团队版或更高的版本，文件得放在团队项目里，草稿箱里的读不到。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「照这个莫高设计稿的链接，做一段产品演示」。智能体改动 MasterGo 里的东西前会先问你。",
+        "ja": "使うとき：チームのデザインが MasterGo にあるとき。チーム版以上が必要で、ファイルはチームのプロジェクトに置いてください。下書きは読めません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この MasterGo のリンクから製品デモを作って」。MasterGo の中を変える前には確認されます。",
+        "ko": "언제: 팀이 MasterGo로 디자인할 때. 팀 버전 이상이 필요하고, 파일은 팀 프로젝트에 있어야 합니다. 초안함의 파일은 읽을 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 MasterGo 링크로 제품 데모를 만들어 줘\". MasterGo의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo diseña en MasterGo. Hace falta el plan de equipo o superior, y el archivo debe estar en un proyecto del equipo: los borradores no se pueden leer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una demo del producto con este enlace de MasterGo». El agente te pregunta antes de cambiar algo en MasterGo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "照这个莫高设计稿的链接，做一段产品演示",
+            "does": "读出设计，按原样搭好界面，再做成演示动画。"
+          },
+          {
+            "say": "把设计稿里的主色和字体用到这条片子上",
+            "does": "读出颜色和字体，整条片子统一换上。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a product demo from this MasterGo link",
+            "does": "Reads the design, rebuilds the screens and animates the demo."
+          },
+          {
+            "say": "Use the design's colors and fonts in this film",
+            "does": "Reads them and applies them to the whole film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この MasterGo のリンクから製品デモを作って",
+            "does": "デザインを読み、画面を組み直してデモにします。"
+          },
+          {
+            "say": "デザインの色とフォントをこの動画にも使って",
+            "does": "読み取って、動画全体にそろえます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 MasterGo 링크로 제품 데모를 만들어 줘",
+            "does": "디자인을 읽고 화면을 다시 만들어 데모로 움직입니다."
+          },
+          {
+            "say": "디자인의 색과 글꼴을 이 영상에도 써 줘",
+            "does": "읽어서 영상 전체에 맞춥니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz una demo del producto con este enlace de MasterGo",
+            "does": "Lee el diseño, rehace las pantallas y anima la demo."
+          },
+          {
+            "say": "Usa en este vídeo los colores y las letras del diseño",
+            "does": "Los lee y los aplica a todo el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "eye",
+              "title": "读设计稿",
+              "text": "贴链接就行。"
+            },
+            {
+              "icon": "palette",
+              "title": "颜色和字体",
+              "text": "片子跟设计保持一致。"
+            },
+            {
+              "icon": "copy",
+              "title": "文字和矢量",
+              "text": "照原样取出来。"
+            },
+            {
+              "icon": "wand",
+              "title": "做成动画",
+              "text": "界面在片子里动起来。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "eye",
+              "title": "Reads the design",
+              "text": "Just paste the link."
+            },
+            {
+              "icon": "palette",
+              "title": "Colors and type",
+              "text": "The film matches the design."
+            },
+            {
+              "icon": "copy",
+              "title": "Text and vectors",
+              "text": "Taken as they are."
+            },
+            {
+              "icon": "wand",
+              "title": "Into motion",
+              "text": "Your screens come alive."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "eye",
+              "title": "デザインを読む",
+              "text": "リンクを貼るだけ。"
+            },
+            {
+              "icon": "palette",
+              "title": "色と文字",
+              "text": "映像をデザインにそろえる。"
+            },
+            {
+              "icon": "copy",
+              "title": "文字とベクター",
+              "text": "そのまま取り出す。"
+            },
+            {
+              "icon": "wand",
+              "title": "動きに",
+              "text": "画面が映像の中で動く。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "eye",
+              "title": "디자인 읽기",
+              "text": "링크만 붙이세요."
+            },
+            {
+              "icon": "palette",
+              "title": "색과 글꼴",
+              "text": "영상을 디자인에 맞춥니다."
+            },
+            {
+              "icon": "copy",
+              "title": "글자와 벡터",
+              "text": "있는 그대로 가져옵니다."
+            },
+            {
+              "icon": "wand",
+              "title": "움직임으로",
+              "text": "화면이 살아납니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "eye",
+              "title": "Lee el diseño",
+              "text": "Solo pega el enlace."
+            },
+            {
+              "icon": "palette",
+              "title": "Color y letra",
+              "text": "El vídeo va a juego."
+            },
+            {
+              "icon": "copy",
+              "title": "Textos y vectores",
+              "text": "Tal como están."
+            },
+            {
+              "icon": "wand",
+              "title": "En movimiento",
+              "text": "Tus pantallas cobran vida."
+            }
+          ]
+        }
+      },
+      "about": "reads designs in the person's MasterGo team files by link: layout, colors, text, vector shapes and components (MasterGo's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who design in MasterGo",
+        "zh-CN": "用莫高设计的团队",
+        "ja": "MasterGo でデザインするチーム",
+        "ko": "MasterGo로 디자인하는 팀",
+        "es": "Equipos que diseñan en MasterGo"
+      },
+      "on": false
+    }
+  }
+}

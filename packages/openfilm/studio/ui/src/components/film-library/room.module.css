@@ -1,0 +1,97 @@
+/*
+ * The Library beside a film: its kinds at the left as they stand in the app's own left column, what is in the kind
+ * shown at the right, and at the foot, over the words one writes, what is in hand. What the things themselves are
+ * smaller in here stands with each of them (library-page/*.module.css, `[data-film-library]`).
+ */
+.room {
+  composes: ground from '../library-page/page.module.css';
+  --pad: 12px;
+  --ring: 0 0 0 1.5px var(--bg-panel), 0 0 0 3.5px var(--accent);
+  position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-panel);
+  container: film-library / inline-size;
+}
+.room:focus { outline: none; }
+.room[data-shown] > * { animation: come .2s cubic-bezier(.2, 0, 0, 1); }
+@keyframes come { from { opacity: 0; transform: translateY(16px); } }
+
+/* its name, in place of the conversation's (shell/top-bar), or over it where it has a place of its own */
+.head { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; height: 36px; padding: 0 0 0 4px; color: var(--text); font-size: 13px; }
+.head b { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.head button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); -webkit-app-region: no-drag; app-region: no-drag; }
+.head button:hover { background: var(--bg-hover); color: var(--text); }
+.room > .head { flex: none; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); background: var(--bg-sidebar, var(--bg-panel)); }
+
+.columns { position: relative; display: grid; flex: 1; grid-template: auto auto minmax(0, 1fr) / fit-content(148px) minmax(0, 1fr); min-height: 0; }
+
+/* the kinds */
+.list { grid-area: 1 / 1 / 4 / 2; min-width: 106px; min-height: 0; padding: 8px 6px 12px; overflow: hidden auto; border-right: 1px solid var(--border); background: var(--bg-sidebar, var(--bg-panel)); scrollbar-width: none; }
+.list::-webkit-scrollbar { display: none; }
+.name { height: 24px; margin-top: 6px; padding: 5px 8px 3px; overflow: hidden; color: var(--text-muted); font-size: 11px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; margin-bottom: 1px; padding: 0 8px; border-radius: 8px; color: color-mix(in srgb, var(--text) 88%, transparent); font-size: 13px; line-height: 20px; text-align: start; white-space: nowrap; }
+.row > svg { flex: none; width: 16px; color: var(--text-muted); }
+.row > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.row:hover { background: var(--nav-hover); color: var(--text); }
+.row:hover > svg { color: var(--text); }
+.row[aria-current] { background: var(--nav-selected); color: var(--text); }
+.row[aria-current] > svg { color: var(--accent); }
+.row:focus-visible { outline-offset: -2px !important; }
+.more { color: var(--text-muted); }
+.rule { height: 1px; margin: 8px; background: var(--border); border: 0; }
+
+.search { display: flex; grid-area: 1 / 2; align-items: center; gap: 4px; min-width: 0; padding: 10px 8px 4px var(--pad); }
+
+/* where something is made, a plugin's own page, and the project's files */
+.pane, .surface, .media { grid-area: 3 / 2; min-width: 0; min-height: 0; }
+.pane { padding: 6px var(--pad) 16px; overflow: hidden auto; --cv-bg: var(--bg-panel); --drawer-foot: 0px; }
+.surface { grid-row: 1 / 4; display: flex; background: var(--bg-panel); z-index: 6; }
+.media { display: flex; flex-direction: column; --drawer-foot: 0px; }
+
+/* the film: its shots, and what is on it */
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
+.shot { min-width: 0; color: var(--text-muted); font-size: 12px; line-height: 18px; text-align: start; }
+.shot > span { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; margin-bottom: 4px; border-radius: 6px; background: var(--cell); }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.shot small { position: absolute; right: 5px; bottom: 3px; color: #fff; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 16px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); }
+.shot:hover { color: var(--text); }
+.shot:hover img { filter: brightness(1.08); }
+.uses { display: grid; gap: 1px; margin: 0 -6px 8px; }
+.use { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.use:hover { background: var(--row-hover); }
+.use > button:first-child { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 48px; padding: 0 6px; border-radius: 8px; text-align: start; }
+.use > button:first-child > :first-child { width: 56px; height: 36px; }
+.kind, .mark { display: grid; flex: none; place-items: center; height: 36px; border-radius: 6px; background: var(--cell); color: var(--text-muted); }
+.out { position: absolute; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); opacity: 0; }
+.use:hover .out, .out:focus-visible { opacity: 1; }
+.use:hover .words { padding-right: 28px; }
+.out:hover { background: var(--bg-hover); color: var(--text); }
+.dropin { display: grid; place-content: center; justify-items: center; gap: 2px; min-height: 74px; margin-top: 8px; padding: 10px 14px; border-radius: 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); color: var(--text-muted); text-align: center; text-wrap: balance; }
+.dropin b { font-weight: 400; }
+.dropin small { color: var(--text-faint); font-size: 12px; line-height: 18px; }
+.of { display: flex; align-items: center; gap: 3px; max-width: 120px; height: 26px; padding: 0 6px 0 8px; border-radius: 6px; color: var(--text-muted); font-size: 12px; }
+.of > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of > svg { flex: none; }
+.of:is(:hover, [aria-expanded='true']) { background: var(--bg-hover); color: var(--text); }
+.first { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--text); color: var(--bg-panel); font-weight: 500; }
+
+/* what is in hand */
+.words { flex: 1; min-width: 0; }
+.words b, .words small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.words b { font-weight: 500; line-height: 20px; }
+.words small { color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.bar { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 10px 14px 10px 16px; border-top: 1px solid var(--border); background: var(--bg-panel); animation: bar .18s cubic-bezier(.2, 0, 0, 1); }
+@keyframes bar { from { margin-bottom: -58px; opacity: 0; } }
+.thumb { flex: none; }
+.thumb > * { width: 52px; height: 36px; }
+.thumb > [data-square] { width: 36px; }
+.heap { display: flex; flex: none; padding-right: 22px; }
+.heap > * { width: 36px !important; height: 36px; margin-right: -22px; box-shadow: 0 0 0 2px var(--bg-panel); }
+.mark { overflow: hidden; width: 36px; height: 36px; color: var(--text); font-weight: 600; }
+.mark > img { width: 100%; height: 100%; padding: 4px; object-fit: contain; }
+.quiet, .main { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; font-weight: 500; white-space: nowrap; }
+.quiet { color: var(--text-muted); }
+.quiet:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.main { background: var(--text); color: var(--bg-panel); }
+.main:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 88%, var(--bg-panel)); }
+.bar :is(.quiet, .main):disabled { opacity: .5; }
+
+@media (prefers-reduced-motion: reduce) { .room[data-shown] > *, .bar { animation: none; } }

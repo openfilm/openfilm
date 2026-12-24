@@ -187,7 +187,7 @@ export function FilmBillboard({ films, onRemix }: { films: readonly FilmExample[
             .filter((w): w is string => Boolean(w)).map((w) => <span key={w}>{w}</span>)}
         </p>
         <span className={styles.acts}>
-          {!film.videoOnly ? <button type="button" className={styles.remix} onClick={() => onRemix(film)} title={t('film.remixHow')} data-film-remix=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
+          {!film.videoOnly && film.remixable !== false ? <button type="button" className={styles.remix} onClick={() => onRemix(film)} title={t('film.remixHow')} data-film-remix=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
           <button type="button" className={styles.watch} onClick={() => openExample(film.id)}><Play size={15} fill="currentColor" aria-hidden />{t('film.watch')}</button>
         </span>
       </div>

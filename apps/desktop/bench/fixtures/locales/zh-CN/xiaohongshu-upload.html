@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Xiaohongshu video editor fixture</title>
+<style>
+  body { max-width: 680px; margin: 24px auto; font: 15px/1.6 system-ui; }
+  .upload-wrapper, .upload-btn, .tiptap, input, button { padding: 12px; border: 1px solid #aaa; margin: 8px 0; font: inherit; }
+  input { width: 70%; }
+  img:not([hidden]) { display: block; width: 180px; height: 128px; object-fit: contain; background: #eee; }
+  #editor { min-height: 180vh; }
+  .d-input { margin-top: max(16px, calc(100vh - 365px)); }
+  .tiptap { min-height: 60px; white-space: pre-wrap; }
+  #post { position: fixed; bottom: 0; left: 0; right: 0; height: 94px; text-align: center; background: #eee; }
+  .cover-plugin-preview { position: relative; }
+  .cover > .default { width: 224px; height: 126px; background-size: cover; }
+  .cover > .default:not(:hover) .operator { display: none; }
+  .cover-edit-entry { padding: 12px; text-align: center; background: #fffc; cursor: pointer; }
+  .pk-cover-guide-popover { position: absolute; top: 20%; left: 10%; background: white; padding: 12px; border: 1px solid #aaa; }
+  .pk-cover-guide-close { width: 32px; height: 32px; text-align: center; cursor: pointer; }
+  .cover-modal { position: fixed; inset: 10%; padding: 24px; background: white; border: 1px solid #aaa; }
+  .upload-btn { display: inline-block; }
+</style>
+<body data-fixture="/publish/publish">
+<div class="upload-content">
+  <div class="upload-wrapper">
+    <div class="drag-over">
+      <input class="upload-input" id="video" type="file" accept=".mp4,.mov,.flv,.f4v,.mkv,.rm,.rmvb,.m4v,.mpg,.mpeg,.ts" hidden>
+      <span>拖拽视频到此或点击上传</span>
+      <button type="button" id="pick">上传视频</button>
+    </div>
+  </div>
+</div>
+<section id="editor" hidden>
+  <div class="publish-page-content-media">
+    <span class="video-plugin-title-action">上传中</span>
+    <div class="cover-container">
+      <div class="preview-new"><div class="left"><div class="name"></div></div></div>
+    </div>
+    <div class="cover-plugin-preview">
+      <div class="cover-plugin-title">设置封面</div>
+      <div class="cover">
+        <div class="default row">
+          <img id="preview" alt="" hidden>
+          <div class="operator default">
+            <div class="cover-edit-stack">
+              <div id="edit" class="cover-edit-entry"><span class="cover-edit-entry-text">编辑封面</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="pk-cover-panel">
+        <div class="pk-cover-guide-popover" role="dialog">
+          <strong class="pk-cover-guide-title">视频可以PK封面啦，快来试试吧</strong>
+          <div class="pk-cover-guide-close" aria-label="关闭PK封面新功能引导">×</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="d-input"><input id="title" type="text" placeholder="填写标题会有更多赞哦" maxlength="20"></div>
+  <div id="body" class="tiptap ProseMirror" contenteditable="true"><p><br></p></div>
+  <form id="post">
+    <button type="button" id="outside">完成</button>
+    <button type="button" id="draft">存草稿</button>
+    <button type="submit" id="publish">发布</button>
+  </form>
+</section>
+<template id="cover-editor">
+  <div class="d-modal cover-modal">
+    <div class="d-space">设置封面</div>
+    <div class="cover-container-video">
+      <div class="cover-choose-container">
+        <div class="upload-slot">
+          <label class="upload-btn">
+            <input class="upload-input" id="cover" type="file" aria-label="上传封面图片" accept="image/png, image/jpeg, image/*" hidden>
+            <span class="upload-label">上传</span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="editor-panel">
+      <div class="bottom">
+        <div class="bottom-content">
+          <button class="d-button" type="button" id="generate">生成封面</button>
+          <button class="d-button" type="button" id="done">完成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+<script>
+const one = selector => document.querySelector(selector);
+window.fixtureEvents = [];
+async function send(path, file) {
+  const data = new FormData();
+  data.append('file', file);
+  const response = await fetch(path, { method: 'POST', body: data });
+  if (!response.ok) throw new Error('Fixture upload failed');
+}
+one('#video').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  window.fixtureVideo = event.target;
+  const fresh = event.target.cloneNode();
+  fresh.removeAttribute('id');
+  fresh.value = '';
+  one('.publish-page-content-media').append(fresh);
+  one('.upload-content').remove();
+  one('.preview-new .name').textContent = file.name;
+  one('#editor').hidden = false;
+  await send('/video', file);
+  one('.cover > .default').style.backgroundImage = 'url("' + document.createElement('canvas').toDataURL() + '")';
+  one('.video-plugin-title-action').textContent = '重新上传';
+};
+one('.pk-cover-guide-close').onclick = () => one('.pk-cover-guide-popover').remove();
+one('.video-plugin-title-action').onclick = () => window.fixtureEvents.push('replace-video');
+one('#edit').onclick = () => {
+  history.pushState({}, '', location.href);
+  document.body.append(one('#cover-editor').content.cloneNode(true));
+  one('#generate').onclick = () => window.fixtureEvents.push('generate');
+  one('#cover').onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    window.fixtureCover = event.target;
+    await send('/cover', file);
+    const thumbnail = document.createElement('button');
+    thumbnail.type = 'button';
+    thumbnail.className = 'uploaded-thumbnail';
+    const image = document.createElement('img');
+    image.className = 'uploaded-thumbnail-img';
+    image.src = URL.createObjectURL(file);
+    thumbnail.append(image);
+    one('.upload-btn').replaceWith(thumbnail);
+  };
+  one('#done').onclick = () => {
+    const image = one('.uploaded-thumbnail-img');
+    if (!image?.naturalWidth) return;
+    one('#preview').src = image.src;
+    one('.cover > .default').style.backgroundImage = 'url("' + one('#preview').src + '")';
+    one('.cover-modal').remove();
+    history.back();
+  };
+};
+one('#post').onclick = event => window.fixtureEvents.push(event.target.id);
+one('#pick').onclick = () => window.fixtureEvents.push('manual-picker');
+one('#post').onsubmit = event => { event.preventDefault(); window.fixtureEvents.push('submit'); };
+document.onkeydown = event => { if (event.key === 'Enter') window.fixtureEvents.push('Enter'); };
+</script>
+</body>
+</html>

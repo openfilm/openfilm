@@ -13,8 +13,8 @@
  *               patterns' files, in its terms, merged into the version's summary; `changed: true` in it says that is
  *               worth a version of its own
  *   made        {} → [{ path, make, at, prompt?, via?, model? }]   the files it made and how (media-made.mjs); asked
- *               only of a project holding a file its `made` patterns name, where it keeps that record (as VS Code starts
- *               an extension for a folder that contains its files): a project it never worked in never starts the host
+ *               only of a project holding a file its `made` patterns name, where it keeps that record: a project it
+ *               never worked in never starts the host
  *   notes       { agent } → { line, id } | null   what the person did by hand in it since that agent last wrote, told
  *               to the agent with its next message; notes-said { id } → { said }: the note was told
  *

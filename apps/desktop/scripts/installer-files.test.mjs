@@ -8,11 +8,29 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ownNode } from '../src/node-runtime.mjs';
 import { execFileSync } from 'node:child_process';
-import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { ADDED_AFTER_PACK, INSTALLER_7Z_METHODS, PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, countPackageFiles, namedIn, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES } from './node-programs.mjs';
 
 const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8');
 const words = readFileSync(new URL('../build/i18n/installer.nsh', import.meta.url), 'utf8');
+
+test('the Windows builder omits only third-party dependency declarations and source maps', () => {
+  const require = createRequire(import.meta.url);
+  const { getNodeModuleFileMatcher } = createRequire(require.resolve('electron-builder'))('app-builder-lib/out/fileMatcher');
+  const root = join(tmpdir(), 'stage');
+  const filter = getNodeModuleFileMatcher(root, '', s => s, {}, {
+    config: { files: ['node_modules/**/*', WINDOWS_DEPENDENCY_EXCLUDE] }, debugLogger: { isEnabled: false },
+  }).createFilter();
+  const included = name => filter(join(root, 'node_modules', name), { isDirectory: () => false });
+  for (const file of ['openai/paging.js.map', '@scope/sdk/lib/schema.d.mts', 'sdk/node_modules/x/index.d.cts',
+    'api/client.d.ts.map', 'api/index.d.mts.map', 'api/test.d.cts.map', 'api/main.cjs.map', 'api/module.mjs.map']) {
+    assert.equal(included(file), false, file);
+  }
+  for (const file of ['openfilm/plugins/foo/api.d.mts', 'openfilm/example.js.map', 'x/data.map', 'x/index.ts',
+    'x/package.json', 'x/LICENSE', 'x/main.js', 'x/utils.mjs', 'x/lib.cjs', 'x/helper.exe', 'x/win32.node', 'x/ort.wasm']) {
+    assert.equal(included(file), true, file);
+  }
+});
 /** a function of installer.nsh, from `Function <name>` to its `FunctionEnd` */
 const fn = (/** @type {string} */ name) => new RegExp(`Function ${name.replace('.', '\\.')}\\r?\\n([\\s\\S]*?)FunctionEnd`).exec(nsh)?.[1] ?? '';
 

@@ -14,7 +14,8 @@ import { arch, homedir, platform, release, version as osVersion } from 'node:os'
 import { join } from 'node:path';
 import { freeSpace, libraryProjects, libraryRoot, studioHomeDir } from './locations.mjs';
 import { problemLines, problemsFile, redact } from './problems.mjs';
-import { folderSizeAsync } from './skills.mjs';
+import { walkRoom } from './folder-room.mjs';
+import { clonedMedia } from '../studio/server/history-records.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const FROM_SOURCE = existsSync(new URL('../studio/ui/src', import.meta.url));
@@ -112,6 +113,9 @@ function writable(folder) {
 
 /** @param {number | null} bytes */
 const gb = (bytes) => (bytes == null ? '' : `, ${(bytes / 1e9).toFixed(bytes < 10e9 ? 1 : 0)} GB free`);
+
+/** The parts of a project's `.openfilm`, by its folders, as the report calls them. @type {Record<string, string>} */
+const PARTS = { cache: 'cache', history: 'versions', chat: 'conversations', logs: 'logs' };
 
 /** @param {number} bytes */
 const size = (bytes) => (bytes < 1e6 ? `${Math.round(bytes / 1e3)} kB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`);
@@ -226,8 +230,23 @@ export async function doctor({ run = 'openfilm', env = process.env, studio = nul
      Read a project at a time, without holding Studio: Copy report and the diagnostics file call this from the server. */
   const films = libraryProjects(projects);
   let usage = 0;
-  for (const folder of films) usage += await folderSizeAsync(join(folder, '.openfilm'));
-  checks.push({ label: 'Film files', text: `${size(usage)} in ${films.length} project${films.length === 1 ? '' : 's'}' .openfilm folders (cache, history and logs)` });
+  /** @type {Map<string, number>} what each part of it takes: which one grew is what a report of a full disk has to say */
+  const parts = new Map();
+  for (const folder of films) {
+    /* the work is met first: the links to its media a conversation keeps to undo a turn take no room of their own */
+    /** @type {Set<string>} */
+    const seen = new Set();
+    await walkRoom(folder, () => {}, { seen, skip: '.openfilm' });
+    const cloned = await clonedMedia(folder);
+    await walkRoom(join(folder, '.openfilm'), (below, bytes, name) => {
+      if (cloned.has(name) && below[0] === 'history') return;
+      const part = below[0] === 'cache' && below[1] === 'turn-files' ? 'to undo turns' : PARTS[below[0]] ?? 'other';
+      usage += bytes;
+      parts.set(part, (parts.get(part) ?? 0) + bytes);
+    }, { seen });
+  }
+  const each = [...parts].filter(([, bytes]) => bytes >= 1e6).sort((a, b) => b[1] - a[1]).map(([part, bytes]) => `${part} ${size(bytes)}`).join(', ');
+  checks.push({ label: 'Film files', text: `${size(usage)} in ${films.length} project${films.length === 1 ? '' : 's'}' .openfilm folders${each ? ` (${each})` : ''}` });
 
   if (network) {
     const reached = await fetch('https://registry.npmjs.org/openfilm', { method: 'HEAD', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);

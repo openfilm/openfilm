@@ -107,6 +107,14 @@ export function prepare(dir) {
     encode([...source, ...f.args], join(dir, 'alpha', 'assets', f.file));
     made[f.id] = true;
   }
+  // Each track occupies one line in the fixture. An unavailable encoder
+  // (e.g. VideoToolbox on Windows) must not leave a broken source in the film.
+  const unavailable = ALPHA_FORMATS.filter(f => !made[f.id]);
+  if (process.platform === 'win32' && unavailable.length) {
+    const film = join(dir, 'alpha', 'film.html');
+    const lines = readFileSync(film, 'utf8').split('\n');
+    writeFileSync(film, lines.filter(line => !unavailable.some(f => line.includes(`src="assets/${f.file}`))).join('\n'));
+  }
   return made;
 }
 

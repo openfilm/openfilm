@@ -19,7 +19,7 @@ import { Filmstrip } from './trim';
 
 export interface ClipMade { choice: ClipChoice; words: string; sec?: number; extras: string[]; style?: string; part?: [number, number] }
 
-/** the most of a clip a model takes as a reference (every one connected takes 15 s; Seedance 2.5 more) */
+/** the most of a clip a model takes as a reference (every one connected takes 15 s; Seedance 2.6 more) */
 export const CLIP_REFERENCE_MAX = 15;
 /** the shortest part sent */
 const PART_MIN = 2;

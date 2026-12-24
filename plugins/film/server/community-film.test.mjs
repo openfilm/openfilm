@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { filmHtml } from '../lib/film-doc.mjs';
+import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { cancelShare, shareJob, withdrawSubmission } from 'openfilm/kernel/server/community-share';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { exportedVideos, FILM_LIMITS, filmChapters, filmParts, filmShareable, putRender, readmePictures, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare } from './community-film.mjs';
@@ -391,6 +391,50 @@ test('sharing a film: only the parts chosen go, each file by its path, size and 
   assert.ok(!(await filmParts(root)).parts.edit.some((f) => f.name === '.openfilm/community.json'));
 });
 
+test('six film files can upload together, at most three over one MiB', async (t) => {
+  const mib = 1024 ** 2;
+  const more = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`assets/large-${i}.mov`, Buffer.alloc(mib + 1, i)]));
+  const { root } = project(t, { more });
+  const cloud = sharing();
+  let active = 0, peak = 0, large = 0, peakLarge = 0;
+  const send = async (url, init) => {
+    if (init.method !== 'PUT') return cloud.get(url, init);
+    const big = Number(init.headers['content-length']) > mib;
+    peak = Math.max(peak, ++active);
+    if (big) peakLarge = Math.max(peakLarge, ++large);
+    try { return await cloud.get(url, init); }
+    finally { active--; if (big) large--; }
+  };
+  const ended = await done((await startFilmShare(root, request({ parts: ['edit', 'media'] }), { ...how(), fetch: send })).job);
+  assert.equal(ended.state, 'done', ended.error);
+  assert.deepEqual([peak, peakLarge], [6, 3]);
+  assert.equal(ended.sent, ended.total);
+  for (const file of Object.values(more)) assert.ok(cloud.puts.get(sha(file)).equals(file));
+});
+
+test('an unauthorized whole or multipart file stops all uploads, including a valid first poster', async (t) => {
+  const { root, files } = project(t);
+  const poster = { sha256: sha(JPEG), url: 'https://storage.test/poster', headers: {} };
+  const outside = { sha256: sha(files['assets/unused.mov']), url: 'https://storage.test/unused', headers: {} };
+  for (const plan of [
+    { uploads: [poster, outside] },
+    { uploads: [poster], multipart: [outside] },
+    { uploads: [poster], multipart: [poster] },
+  ]) {
+    for (const edit of [false, true]) {
+      const route = edit ? 'POST /v1/community/films/rain-night/edit' : 'POST /v1/community/films';
+      const cloud = service({ [route]: { submission: submission('uploading'), ...plan } });
+      const sent = edit
+        ? await startFilmEdit(request({ poster: JPEG.toString('base64') }), { fetch: cloud.get })
+        : await startFilmShare(root, request(), { ...how(), fetch: cloud.get });
+      const job = await done(sent.job);
+      assert.deepEqual([job.state, job.code, job.sent], ['failed', 'failed', 0]);
+      assert.equal(cloud.puts.size, 0);
+      assert.deepEqual(cloud.calls.map((call) => call.what), [route]);
+    }
+  }
+});
+
 test('a film shared again whose files are byte for byte what the Community lists: its words alone go, with its poster; nothing is rendered or uploaded but a new poster', async (t) => {
   const { root } = project(t);
   const seen = {};
@@ -622,7 +666,7 @@ test('an agent\'s key shares a film and renders it for the Community as the pers
 
 /* ── a film someone else shared, fetched from OpenFilm's service ─────────── */
 
-const FILM = { 'film.html': Buffer.from('<film></film>'), 'assets/雨 窗.mp4': Buffer.from('a clip'), '.openfilm/canvas.json': Buffer.from('{"nodes":[]}') };
+const FILM = { 'film.html': Buffer.from('<section><video src="assets/雨 窗.mp4" at="0"></video></section>'), 'assets/雨 窗.mp4': Buffer.from('a clip'), '.openfilm/canvas.json': Buffer.from('{"nodes":[]}') };
 const listed = (files = FILM) => Object.entries(files).map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha(bytes), url: `https://storage.test/${encodeURIComponent(path)}` }));
 /** the service and its storage: the film's list, then each file's bytes */
 const hosting = (answer, bytes = FILM) => async (url) => {
@@ -701,7 +745,7 @@ test('the examples index: a film shared from OpenFilm is one of the examples, un
   library(t);
   const digest = 'b'.repeat(64);
   const github = { name: 'one-prompt', owner: 'openfilm', repo: 'https://github.com/openfilm/examples', path: 'one-prompt', commit: 'a'.repeat(40), title: 'One Prompt', poster: 'look.jpg', duration: '1:31' };
-  const shared = { name: 'rain-night', owner: 'mika', via: 'openfilm', version: 2, title: '雨夜', description: 'Rain.', poster: { size: 9, sha256: 'c'.repeat(64) }, duration: 42.3, category: 'music-video', license: 'CC-BY-4.0', hosted: { parts: ['edit'], files: 3, bytes: 99, manifest: digest } };
+  const shared = { name: 'rain-night', owner: 'mika', via: 'openfilm', version: 2, title: '雨夜', description: 'Rain.', poster: { size: 9, sha256: 'c'.repeat(64) }, duration: 42.3, category: 'music-video', license: 'CC-BY-4.0', hosted: { parts: ['edit'], files: 3, bytes: 99, manifest: digest, remixable: true } };
   const examples = readExamples({ version: 1, examples: [github, shared, { ...shared, owner: 'Mika' }, { ...shared, name: 'no-digest', hosted: {} }, { ...shared, name: 'other', owner: 'noor' }] });
   /* one listed from a repository, as before the Community was OpenFilm's own, is none */
   assert.deepEqual(examples.map((e) => e.id), ['mika.rain-night', 'noor.other']);
@@ -780,7 +824,10 @@ test('video only publishes playback and poster without the edit, even when the s
     assert.equal(unsupported.puts.size, 0);
   }
   for (const source of [files['film.html'], files['assets/clip.mp4'], readFileSync(file)]) {
-    const extra = service({ [route]: { submission: submission('uploading'), uploads: [{ sha256: sha(source), url: 'https://storage.test/private', headers: {} }] } });
+    const extra = service({ [route]: { submission: submission('uploading'), uploads: [
+      { sha256: sha(JPEG), url: 'https://storage.test/poster', headers: {} },
+      { sha256: sha(source), url: 'https://storage.test/private', headers: {} },
+    ] } });
     assert.equal((await video(extra.get)).state, 'failed');
     assert.equal(extra.puts.size, 0);
   }
@@ -880,7 +927,7 @@ test('making a film one\'s own does not fetch its render: it plays and renders a
   const library = join(dirname(root), 'library');
   mkdirSync(library, { recursive: true });
   const body = (text) => Buffer.from(text);
-  const files = [{ path: 'film.html', data: body('<html></html>') }, { path: 'assets/a.png', data: body('a picture') }, { path: 'Rain Night.mp4', data: body('the render') }];
+  const files = [{ path: 'film.html', data: body(filmHtml({ tracks: [{ clips: [{ id: 'pic', src: 'assets/a.png', at: 0, time: [0, 1] }] }] })) }, { path: 'assets/a.png', data: body('a picture') }, { path: 'Rain Night.mp4', data: body('the render') }];
   const listed = files.map((f) => ({ path: f.path, bytes: f.data.length, sha256: sha(f.data), url: `https://files.test/${f.path}` }));
   const fetched = [];
   const get = async (url) => {
@@ -987,10 +1034,14 @@ test('a film whose render is larger than the Community takes is shared with it m
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
     '-c:v', 'libx264', '-x264-params', 'nal-hrd=cbr:force-cfr=1', '-b:v', '20M', '-minrate', '20M', '-maxrate', '20M', '-bufsize', '10M', '-c:a', 'aac', '-shortest', render]);
   const own = readFileSync(render);
-  /* what a render may be, made small enough for a test's render to be more */
+  /* a render goes as it is up to 4 GiB (River, 2026-12-19), its other files up to 4 GiB in all */
+  assert.deepEqual([FILM_LIMITS.renderBytes, FILM_LIMITS.bytes, FILM_LIMITS.fileBytes], [4096 * 1024 * 1024, 4096 * 1024 * 1024, 4096 * 1024 * 1024]);
+  /* what a render may be, made small enough for a test's render to be more; and more than one other file may be: still
+     its render, never left out as too large */
   const limits = { ...FILM_LIMITS };
   t.after(() => Object.assign(FILM_LIMITS, limits));
   FILM_LIMITS.renderBytes = 3 * 1024 * 1024;
+  FILM_LIMITS.fileBytes = 3 * 1024 * 1024;
   assert.ok(own.length > FILM_LIMITS.renderBytes);
   /* not a problem before it goes: it is made smaller as it does */
   assert.equal((await filmShareable(root)).problem, undefined);
@@ -1011,6 +1062,278 @@ test('a film whose render is larger than the Community takes is shared with it m
   FILM_LIMITS.bytes = 4000;
   const over = await filmShareable(root);
   assert.deepEqual([over.problem, over.file], ['too-big', 'assets/clip.mp4']);
+});
+
+test('with server encoding the upload has one render, no streaming files and no unrelated drafts', async (t) => {
+  const { root } = project(t, { more: { 'Rain Night.mp4': 'opaque to the client', 'art/built.png': 'dynamic' } });
+  const seen = {};
+  const cloud = sharing(seen);
+  const get = (url, init) => String(url).endsWith('/film-playback') ? Response.json({ transcode: true }) : cloud.get(url, init);
+  const check = async () => ({ files: ['art/built.png'], missing: [], outside: [], failed: [], network: [], partial: [] });
+  const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: get, check })).job);
+  assert.deepEqual([ended.state, ended.error], ['done', undefined]);
+  assert.equal(seen.asked.transcode, true);
+  assert.equal(seen.asked.playback, undefined);
+  assert.equal(seen.asked.render, 'Rain Night.mp4');
+  const names = seen.asked.files.map((f) => f.path);
+  assert.equal(names.filter((p) => p === 'Rain Night.mp4').length, 1);
+  assert.ok(names.includes('art/built.png'));
+  assert.ok(!names.includes('assets/unused.mov'));
+});
+
+test('a broken edit is stopped before the render and upload, even without the publish page', async (t) => {
+  const { root } = project(t, { more: { 'assets/clip.mp4': undefined } });
+  const cloud = sharing();
+  let rendered = false;
+  const job = await startFilmShare(root, request(), { ...how(), fetch: cloud.get, render: async () => { rendered = true; } });
+  const refused = await done(job.job);
+  assert.deepEqual([refused.state, refused.code, refused.item], ['failed', 'remix-missing', 'assets/clip.mp4']);
+  assert.equal(rendered, false);
+  assert.deepEqual(cloud.calls, []);
+});
+
+const hostedFilm = { owner: 'mika', name: 'rain-night', manifest: null };
+
+test('legacy controls and unambiguous Unicode and case differences are repaired only in a verified copy', async (t) => {
+  const lib = library(t);
+  const original = '<section><video src="assets/CAFE\u0301.mp4" controls="false" at="0"></video></section>';
+  const bytes = { 'film.html': Buffer.from(original), 'assets/café.mp4': Buffer.from('clip') };
+  const files = listed(bytes);
+  const fetch = hosting({ files }, bytes);
+  const folder = await fetchHostedProject({ ...hostedFilm, manifest: manifestOf(files) }, { library: lib, fetch });
+  const edited = readFileSync(join(folder, 'film.html'), 'utf8');
+  assert.equal(readFilmFile(edited).value.tracks[0].clips[0].src, 'assets/café.mp4');
+  assert.equal(bytes['film.html'].toString(), original);
+  assert.ok(!edited.includes('controls='));
+});
+
+test('an external clip stops before media download. A separate request can use only the finished video', { skip: !ffmpeg }, async (t) => {
+  const lib = library(t);
+  const source = join(lib, 'source.mp4');
+  video(source, 1);
+  const bytes = {
+    'film.html': Buffer.from('<section><video src="../../assets/absent.mp4" at="0"></video></section>'),
+    'unused.mov': Buffer.from('heavy'),
+    'movie.mp4': readFileSync(source),
+  };
+  const get = hosting({ files: listed(bytes), render: 'movie.mp4' }, bytes);
+  const downloaded = [];
+  const fetch = (url) => {
+    if (String(url).startsWith('https://storage.test/')) downloaded.push(String(url).split('/').pop());
+    return get(url);
+  };
+  await assert.rejects(fetchHostedProject(hostedFilm, { library: lib, fetch }), { code: 'remix-video', message: '../../assets/absent.mp4' });
+  assert.deepEqual(downloaded, ['film.html']);
+  assert.deepEqual(readdirSync(lib), ['source.mp4']);
+  const folder = await fetchHostedProject(hostedFilm, { library: lib, fetch, videoOnly: true });
+  assert.deepEqual(downloaded, ['film.html', 'movie.mp4']);
+  const edit = readFilmFile(readFileSync(join(folder, 'film.html'), 'utf8')).value;
+  assert.equal(edit.tracks.length, 1);
+  assert.equal(edit.tracks[0].clips[0].src, 'assets/video.mp4');
+  assert.deepEqual(readFileSync(join(folder, 'assets/video.mp4')), bytes['movie.mp4']);
+});
+
+test('a transient failure retries one file and the finished project appears only after verification', async (t) => {
+  const lib = library(t);
+  const get = hosting({ files: listed(), title: 'Rain' });
+  let tries = 0;
+  const fetch = (url) => {
+    if (String(url).endsWith('.mp4') && !tries++) return new Response(null, { status: 503 });
+    return get(url);
+  };
+  let verified = false;
+  const preview = async (folder, check) => {
+    assert.ok(!existsSync(join(lib, 'Rain')));
+    assert.ok(existsSync(join(folder, 'film.html')));
+    await check('http://127.0.0.1:1/');
+    verified = true;
+  };
+  const folder = await fetchHostedProject(hostedFilm, { library: lib, fetch, preview });
+  assert.equal(tries, 2);
+  assert.equal(verified, true);
+  assert.equal(folder, join(lib, 'Rain'));
+  assert.deepEqual(readdirSync(lib), ['Rain']);
+});
+
+test('two names resolving to the same destination are refused before writing', async (t) => {
+  const lib = library(t);
+  for (const path of ['.film/canvas.json', 'assets/雨 窗.MP4', 'assets']) {
+    const bytes = { ...FILM, [path]: Buffer.from('other') };
+    const fetch = hosting({ files: listed(bytes) }, bytes);
+    await assert.rejects(fetchHostedProject(hostedFilm, { library: lib, fetch }), { code: path.endsWith('.MP4') ? 'failed' : 'not-a-project' });
+    assert.deepEqual(readdirSync(lib), []);
+  }
+});
+
+test('editing a source during rendering stops the upload before it can mix two edits', async (t) => {
+  const { root } = project(t);
+  const cloud = sharing();
+  const render = async () => {
+    writeFileSync(join(root, 'Rain Night.mp4'), 'render');
+    writeFileSync(join(root, 'assets/clip.mp4'), 'new footage');
+  };
+  const ended = await done((await startFilmShare(root, request(), { ...how(), fetch: cloud.get, render })).job);
+  assert.deepEqual([ended.state, ended.code, ended.item], ['failed', 'project-changed', 'assets/clip.mp4']);
+  assert.deepEqual(cloud.calls, []);
+});
+
+test('a failed download aborts every writer before the temporary folder is removed', async (t) => {
+  const lib = library(t);
+  const get = hosting({ files: listed() });
+  const started = Promise.withResolvers();
+  let stopped = false;
+  const fetch = async (url, init) => {
+    if (String(url).endsWith('.mp4')) {
+      return new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => { stopped = true; reject(init.signal.reason); }, { once: true });
+        started.resolve();
+      });
+    }
+    if (String(url).endsWith('canvas.json')) {
+      await started.promise;
+      return new Response('mismatching bytes');
+    }
+    return get(url);
+  };
+  await assert.rejects(fetchHostedProject(hostedFilm, { library: lib, fetch }), { code: 'failed' });
+  assert.ok(stopped);
+  assert.deepEqual(readdirSync(lib), []);
+});
+
+test('an unavailable edit keeps its poster and film page, and even a stale link stops before downloading media', async (t) => {
+  const lib = library(t);
+  const files = listed();
+  const entry = { via: 'openfilm', owner: 'mika', name: 'rain-night', title: 'Rain', hosted: { manifest: manifestOf(files), remixable: false } };
+  const [film] = readExamples({ examples: [entry] });
+  assert.equal(film.remixable, false);
+  assert.match(film.poster, /rain-night\/poster/);
+  const get = hosting({ files, remixable: false });
+  const fetch = (url) => {
+    assert.ok(!String(url).startsWith('https://storage.test/'));
+    return get(url);
+  };
+  await assert.rejects(fetchHostedProject(hostedFilm, { library: lib, fetch }), { code: 'remix-incomplete' });
+  assert.deepEqual(readdirSync(lib), []);
+});
+
+test('an isolated publication collects only reachable assets and repairs portable paths without changing the edit', async (t) => {
+  const { root } = project(t);
+  const original = filmHtml({ tracks: [{ clips: [{ id: 'clip', src: 'C:\\old folder\\CLIP.mp4', at: 0 }, { id: 'still', src: 'file:///old/still.png', at: 3, time: [0, 1] }] }] });
+  writeFileSync(join(root, 'film.html'), original);
+  const seen = {};
+  const cloud = sharing(seen);
+  const { job } = await startFilmShare(root, request(), { ...how(),
+    fetch: (url, init) => String(url).endsWith('/film-playback') ? Promise.resolve(Response.json({ transcode: true })) : cloud.get(url, init),
+    preview: async (copy, run) => {
+      assert.notEqual(root, copy);
+      assert.equal(existsSync(join(copy, 'assets/unused.mov')), false);
+      assert.equal(existsSync(join(copy, '.openfilm/chat/a.json')), false);
+      await run('http://127.0.0.1/');
+    },
+    render: async (_, signal, copy) => {
+      assert.notEqual(root, copy);
+      assert.equal(signal.aborted, false);
+      writeFileSync(join(root, 'assets/clip.mp4'), 'next version');
+      writeFileSync(join(copy, 'Rain Night.mp4'), 'render');
+    },
+  });
+  const result = await done(job);
+  assert.equal(result.state, 'done', JSON.stringify(result));
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), original);
+  assert.equal(seen.asked.files.find(f => f.path === 'assets/clip.mp4').sha256, sha('a clip, as far as this test goes'));
+  assert.ok(!seen.asked.files.some(f => f.path === 'assets/unused.mov'));
+});
+
+test('publish preflight uses on-disk spellings for nested CSS, fonts, srcset and a moved image, never guesses duplicate takes', async (t) => {
+  const { publicationPlan } = await import('./publication.mjs');
+  const { root } = project(t, { more: {
+    'film.html': '<section><iframe src="slides/title.html#t=0,3"></iframe></section>',
+    'slides/Title.html': '<link href="/styles/site.css" rel="stylesheet"><img srcset="old/A.png 1x, old/B.png 2x">',
+    'styles/site.css': '@import "print.css"; @font-face {src: url(../type/MAIN.woff2)}',
+    'styles/print.css': 'body{background:url("../assets/still.png")}',
+    'type/main.woff2': 'font', 'images/A.png': 'A', 'images/B.png': 'B', 'images/C.png': 'unused',
+    'one/take.png': 'A', 'two/take.png': 'B',
+  } });
+  const plan = await publicationPlan(root, ['type/MAIN.woff2']);
+  const files = (await filmParts(root, [], plan)).parts.edit.map(f => f.name);
+  for (const n of ['slides/Title.html', 'styles/print.css', 'assets/still.png', 'images/A.png', 'images/B.png', 'type/main.woff2']) assert.ok(files.includes(n), n);
+  assert.ok(!files.includes('images/C.png'));
+  const checked = await filmShareable(root, 3, { state: 'done', files: ['type/MAIN.woff2'], missing: [], failed: [], network: [], partial: [] }, true);
+  assert.equal(checked.problem, undefined);
+  writeFileSync(join(root, 'film.html'), '<section><img src="lost/take.png#t=0,3"></section>');
+  const problem = await filmShareable(root, 3, null, true);
+  assert.deepEqual([problem.problem, problem.file], ['remix-missing', 'lost/take.png']);
+});
+
+test('recovery after a process restart uses the frozen bytes and only the missing part, with no signed URL in the journal', async (t) => {
+  const { asking } = await import('openfilm/kernel/server/http');
+  const { holdShares, resumeShares } = await import('openfilm/kernel/server/community-share');
+  const { root, dir } = project(t, { more: { 'assets/clip.mp4': 'ABCDEFGH' } });
+  const path = '/api/plugins/film/projects/abc/community/share';
+  const sha256 = sha('ABCDEFGH');
+  const large = { sha256, uploadId: 'up-1', partBytes: 4, parts: [1, 2].map((n) => ({ n, url: 'https://parts.test/secret-' + n, headers: { 'content-length': '4' } })) };
+  const cloud = service({
+    'POST /v1/community/films': { submission: submission('uploading'), uploads: [], multipart: [large] },
+    'POST /v1/community/submissions/sub-9/resume': ({ body }) => {
+      if (first) return Response.json({ error: 'stopped', message: 'Studio stopped' }, { status: 409 });
+      assert.deepEqual(body, [{ sha256, uploadId: 'up-1' }]);
+      return { submission: submission('uploading'), uploads: [], multipart: [{ ...large, received: [{ n: 1, etag: 'first' }] }] };
+    },
+    [`POST /v1/community/uploads/${sha256}/complete`]: ({ body }) => {
+      assert.deepEqual(body.parts, [{ n: 1, etag: 'first' }, { n: 2, etag: 'second' }]);
+      return { sha256 };
+    },
+    'POST /v1/community/submissions/sub-9/commit': { submission: submission('reviewing') },
+  });
+  let first = true;
+  const sent = [];
+  const get = async (url, init = {}) => {
+    if (!String(url).startsWith('https://parts.test/')) return cloud.get(url, init);
+    const bytes = await new Response(init.body).text();
+    if (first && bytes === 'EFGH') throw new HttpError(409, 'Studio stopped', { code: 'stopped' });
+    sent.push(bytes);
+    return new Response(null, { headers: { etag: first ? 'first' : 'second' } });
+  };
+  const start = (body) => asking.run({ method: 'POST', path, body }, () => startFilmShare(root, body, {
+    fetch: get, ...how(), preview: async (_, run) => { assert.ok(first); await run('http://127.0.0.1/'); },
+  }));
+  holdShares();
+  t.after(() => holdShares(false));
+  assert.equal((await done((await start(request())).job)).state, 'failed');
+  const cache = join(dir, 'home/film-publications');
+  const receipt = readFileSync(join(cache, readdirSync(cache)[0], 'receipt.json'), 'utf8');
+  assert.doesNotMatch(receipt, /secret-|ofk_|https:/);
+  holdShares(false);
+  first = false;
+  writeFileSync(join(root, 'assets/clip.mp4'), 'NEW TAKE');
+  writeFileSync(join(root, 'film.html'), 'a new edit');
+  let next;
+  assert.equal(await resumeShares(async (_, body) => { next = (await start(body)).job; }), 1);
+  const finished = await done(next);
+  assert.equal(finished.state, 'done', JSON.stringify(finished));
+  assert.deepEqual([finished.sent, finished.total], [8, 8]);
+  assert.deepEqual(sent, ['ABCD', 'EFGH']);
+  assert.equal(cloud.calls.filter(c => c.what.endsWith('/films')).length, 1);
+});
+
+test('when the only clip has the render name, publish from a copy and keep its companion captions', async (t) => {
+  const original = '<section><video src="Rain Night.mp4"></video></section>';
+  const { root } = project(t, { more: { 'film.html': original, 'Rain Night.mp4': 'only clip', 'Rain Night.en.vtt': 'WEBVTT\n\n' } });
+  const seen = {};
+  const cloud = sharing(seen);
+  const ended = await done((await startFilmShare(root, request(), {
+    ...how(), preview: async (_, run) => run('http://127.0.0.1/'),
+    fetch: (url, init) => String(url).endsWith('/film-playback') ? Promise.resolve(Response.json({ transcode: true })) : cloud.get(url, init),
+    render: async (_, signal, copy) => {
+      assert.equal(existsSync(join(copy, 'Rain Night.mp4')), false);
+      writeFileSync(join(copy, 'Rain Night.mp4'), 'final movie');
+    },
+  })).job);
+  assert.equal(ended.state, 'done', JSON.stringify(ended));
+  assert.ok(seen.asked.files.some(f => f.path === 'assets/source/Rain Night.mp4' && f.sha256 === sha('only clip')));
+  assert.ok(seen.asked.files.some(f => f.path === 'assets/source/Rain Night.en.vtt'));
+  assert.equal(readFileSync(join(root, 'Rain Night.mp4'), 'utf8'), 'only clip');
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), original);
 });
 
 test('a finished film is playable with no project, even if an older project is still cached locally', async (t) => {

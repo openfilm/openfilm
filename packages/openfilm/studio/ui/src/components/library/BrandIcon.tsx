@@ -2,7 +2,7 @@
  * A company's app icon in the Community, as an app's icon is drawn (components/AppIcon): its mark (lib/provider-marks)
  * on its brand's colour, in the rounded square every icon shares, with a hairline round it. A service provider's row and
  * a model's (its maker's: "OpenAI/Whisper Small") show one, so every kind of plugin is listed with an icon of the same
- * shape (Figma's plugin rows). Google's is its own four-colour G (COLOR_MARKS). One with no mark drawn here: its logo
+ * shape. Google's is its own four-colour G (COLOR_MARKS). One with no mark drawn here: its logo
  * (lib/maker-logos) on a white tile; only a company OpenFilm has neither for is its initial, on a quiet grey.
  */
 import type { CSSProperties } from 'react';
@@ -18,6 +18,7 @@ const BRAND: Record<string, { bg: string; fg: string }> = {
   dashscope: { bg: '#ff6a00', fg: '#ffffff' },
   brave: { bg: '#fb542b', fg: '#ffffff' },
   cartesia: { bg: '#111111', fg: '#ffffff' },
+  /* its colour as Simple Icons has it, on white: as the model boards drew its logo before it had a mark here */
   fishaudio: { bg: '#ffffff', fg: '#9b90e8' },
   firecrawl: { bg: '#ffffff', fg: '#ff4d00' },
   fal: { bg: '#111111', fg: '#ffffff' },

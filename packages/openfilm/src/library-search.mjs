@@ -407,7 +407,7 @@ async function takeOne(verb, asked) {
   if (!('path' in taken) && !('clip' in taken)) return { code: 1, lines: [`openfilm media get ${verb}: ${item.name.en} is not one thing to use`] };
   const head = 'path' in taken ? [`${taken.path}  ${clock(item.durationMs ?? 0)}`] : [];
   for (const { value: using } of await fromPlugins('using')) {
-    const said = typeof using === 'function' ? await using(root, taken, { music: item.cat === 'music' }) : null;
+    const said = typeof using === 'function' ? await using(root, taken, { music: item.cat === 'music', item }) : null;
     if (Array.isArray(said) && said.length) return { code: 0, lines: [...head, ...said.map(String)] };
   }
   return { code: 0, lines: head.length ? head : [`saved: ${/** @type {{ clip: { src: string } }} */ (taken).clip.src}`] };

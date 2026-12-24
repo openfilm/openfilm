@@ -26,7 +26,7 @@
 import { join, posix } from 'node:path';
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { mediaReferences, readableLink, referenceSource } from 'openfilm/kernel/media-links';
-import { FILM_FILE, readFilmFile } from '../lib/film-doc.mjs';
+import { FILM_FILE, audioRepairOf, readFilmFile, srcHref } from '../lib/film-doc.mjs';
 import { srcOutOf } from './compound.mjs';
 import { AUDIO, VIDEO, isMediaFile, projectFiles } from 'openfilm/kernel/server/folder-files';
 
@@ -234,9 +234,11 @@ function htmlRefs(/** @type {string} */ text, resourcesOnly = false) {
 /**
  * The files of the film `view` holds: path → size. A project backup also follows the other timelines it includes,
  * resolved from the same project root even if the first timeline never plays them as clips.
- * @param {View} view @param {string | Iterable<string>} [timelines] @returns {Promise<Map<string, number>>}
+ * @param {View} view @param {string | Iterable<string>} [timelines]
+ * @param {{ includeSiblings?: boolean }} [options] Backups keep nearby code too. Community edits use actual page loads.
+ * @returns {Promise<Map<string, number>>}
  */
-export async function filmClosure(view, timelines = []) {
+export async function filmClosure(view, timelines = [], { includeSiblings = true } = {}) {
   /** @type {Map<string, number>} */
   const held = new Map();
   /** @type {Map<string, Promise<number | null>>} */
@@ -391,6 +393,8 @@ export async function filmClosure(view, timelines = []) {
         const file = source(clip?.src);
         if (!file) continue;
         await take(file, path);
+        const repair = source(audioRepairOf(clip)?.src);
+        if (repair) await take(repair, path);
         const dir = posix.dirname(file) === '.' ? '' : posix.dirname(file);
         for (const o of Array.isArray(clip.overrides) ? clip.overrides : []) {
           for (const v of Object.values(o?.style ?? {})) if (typeof v === 'string') for (const r of cssRefs(v)) await ref(r, [dir], file);
@@ -410,7 +414,7 @@ export async function filmClosure(view, timelines = []) {
     const pageDir = posix.dirname(page) === '.' ? '' : posix.dirname(page);
     if (ext === 'html' || ext === 'htm' || ext === 'svg') {
       if (path === FILM_FILE || path.endsWith('/' + FILM_FILE)) await clipsOf(text, path, here);
-      if (path !== FILM_FILE && ext !== 'svg') await besidePage(path);
+      if (includeSiblings && path !== FILM_FILE && ext !== 'svg') await besidePage(path);
       const found = htmlRefs(text);
       const map = { ...imports, ...found.imports };
       for (const r of found.refs) await ref(r, [here], ext === 'svg' ? page : path, map);
@@ -550,6 +554,11 @@ export async function timelineFiles(root, folder) {
       const { value } = readFilmFile(text);
       if (!value) throw new Error('Invalid film: ' + path);
       for (const track of value.tracks ?? []) for (const clip of track.clips ?? []) {
+        const repair = audioRepairOf(clip);
+        if (repair) {
+          const rel = posix.join(here, repair.src);
+          if (!rel.startsWith('../') && await timelineSource(root, rel)) add(srcHref(repair.src));
+        }
         for (const override of clip.overrides ?? []) for (const style of Object.values(override.style ?? {})) {
           if (typeof style === 'string') css(style, posix.dirname(posix.join(here, clip.src)));
         }

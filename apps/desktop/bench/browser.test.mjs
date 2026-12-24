@@ -6,13 +6,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, buildShell, benchDir, prepare } from './app.mjs';
+import { DESKTOP, buildShell, benchDir, inStudio, prepare } from './app.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
 if (!process.argv.includes('--no-build')) buildShell();
@@ -30,6 +30,10 @@ const page = (body) => `<!doctype html><meta charset="utf-8"><title>Test site</t
 const site = createServer((req, res) => {
   const path = (req.url ?? '/').split('?')[0];
   if (path === '/secret') { hits.secret += 1; res.writeHead(200, { 'access-control-allow-origin': '*' }).end('secret'); return; }
+  if (path === '/beach.jpg') { res.writeHead(200, { 'content-type': 'image/jpeg' }).end(readFileSync(new URL('../../../packages/openfilm/studio/ui/src/components/first/samples/beach.jpg', import.meta.url))); return; }
+  if (path === '/street') { res.writeHead(200, { 'content-type': 'text/html' }).end(page('<img src="/beach.jpg" alt="Beach" style="position:absolute;left:40px;top:40px;width:500px">')); return; }
+  if (path === '/film') { res.writeHead(200, { 'content-type': 'text/html' }).end(page('<meta property="og:type" content="video.other"><meta property="og:title" content="Three colours"><video src="/film.mp4" style="width:320px" controls></video>')); return; }
+  if (path === '/film.mp4') { res.writeHead(200, { 'content-type': 'video/mp4' }).end(readFileSync(join(dir, 'film.mp4'))); return; }
   if (path === '/clip.txt') { res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="clip.txt"' }).end('a clip'); return; }
   if (path === '/tool.dmg') { res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="tool.dmg"' }).end('not really'); return; }
   res.writeHead(200, { 'content-type': 'text/html' }).end(page('<h1>Hello</h1><a id="mail" href="mailto:someone@example.com">mail</a>'));
@@ -47,7 +51,7 @@ const { PATH } = await loginShellEnvironment();
 const app = await electron.launch({
   // Resolve the test server locally even on systems using a proxy. This only applies to this isolated bench.
   executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
-  env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
+  env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir, OPENFILM_SAVED: join(dir, 'library') },
 });
 const until = async (what, find, ms = 15_000) => {
   const end = Date.now() + ms;
@@ -63,6 +67,7 @@ const check = (name) => { passed.push(name); console.log(`✔ ${name}`); };
 try {
   await until('the window', () => app.context().pages().find((p) => p.url().startsWith('http://127.0.0.1:')));
   const run = JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8'));
+  await inStudio(app.context(), run.origin);
   // The shell can be visible before it subscribes to project-open events.
   let askedAt = 0;
   const studio = await until('the project', async () => {
@@ -159,6 +164,29 @@ try {
   assert.deepEqual(cookies, { browser: 1, studio: 0 });
   check('what a site keeps is in the browser\'s own session, not Studio\'s');
 
+  /* A second listener can attach and detach without losing the workbench's feed. */
+  await studio.evaluate(() => {
+    const native = globalThis.openfilmNative.browser;
+    globalThis.browserUpdates = [];
+    globalThis.stopChanges = native.onUpdates((update) => globalThis.browserUpdates.push(update));
+  });
+  await until('initial snapshot', async () => studio.evaluate(() => globalThis.browserUpdates.some((s) => s.tabs?.length && !s.partial)));
+  await web.evaluate(() => { document.title = 'Updated'; });
+  await until('title patch', async () => studio.evaluate(() => globalThis.browserUpdates.some((s) => s.partial && !s.bookmarks && s.tabs?.[0]?.title === 'Updated')));
+  await studio.evaluate(() => {
+    globalThis.stopChanges();
+    globalThis.stopFull = globalThis.openfilmNative.browser.onState((s) => { globalThis.fullSnapshot = s; });
+  });
+  await web.evaluate(() => { document.title = 'Legacy'; });
+  await until('complete state for legacy listeners', async () => studio.evaluate(() => {
+    const s = globalThis.fullSnapshot;
+    return s?.tabs?.[0]?.title === 'Legacy' && Array.isArray(s.bookmarks) && !s.partial;
+  }));
+  await studio.evaluate(() => globalThis.stopFull());
+  await web.evaluate(() => { document.title = 'Resumed'; });
+  await until('workbench still subscribed', async () => (await bench.locator('.tab .title').first().textContent()) === 'Resumed');
+  check('a full-state listener can join and leave the incremental workbench subscription');
+
   /* ── where it is drawn: the room the workbench leaves, and out of the way of anything over it ── */
   const viewOf = () => app.evaluate(({ BaseWindow }, part) => {
     const view = BaseWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL().includes(part));
@@ -167,12 +195,30 @@ try {
   const room = await bench.locator('.room').boundingBox();
   await until('the page to be placed', async () => (await viewOf())?.visible);
   const placed = await viewOf();
-  assert.deepEqual([placed.x, placed.y, placed.width, placed.height], [room.x, room.y, room.width, room.height].map(Math.round));
+  assert.deepEqual([placed.x, placed.y, placed.x + placed.width, placed.y + placed.height],
+    [room.x, room.y, room.x + room.width, room.y + room.height].map(Math.round));
   await studio.evaluate(() => { const over = document.createElement('div'); over.id = 'over-room'; over.style.cssText = 'position:fixed;right:40px;bottom:40px;width:200px;height:120px;z-index:99999;background:#333'; document.body.append(over); });
   await until('the page to step aside', async () => !(await viewOf())?.visible);
   await studio.evaluate(() => document.getElementById('over-room').remove());
   await until('the page to come back', async () => (await viewOf())?.visible);
   check('the page is drawn in the workbench\'s room, and steps aside while anything of Studio\'s lies over it');
+
+  /* ── something of a page kept in the Library: from the button beside the address, and from a picture ── */
+  await go(`http://web.test:${port}/street`);
+  const street = await webPage('/street');
+  await until('the page to be there', async () => { const now = await tab(); return now?.keepable && !now.loading; });
+  const library = () => { try { return readdirSync(join(dir, 'library', 'OpenFilm Inspiration')).filter((name) => /\.(png|jpg)$/.test(name)).sort(); } catch { return []; } };
+  await bench.locator('.keep').click();
+  await until('what there is to keep', async () => (await tab())?.keeping === 'asking');
+  await street.keyboard.press('Alt+Digit3');
+  await until('a picture of the page', () => library().length === 1);
+  await street.mouse.move(300, 200);
+  await new Promise((done) => setTimeout(done, 400));
+  await street.mouse.move(64, 64);
+  await street.mouse.click(64, 64);
+  await until('the picture itself', () => library().includes('Beach.jpg'));
+  assert.equal(await street.evaluate(() => [...document.querySelectorAll('[data-openfilm]')].every((host) => host.shadowRoot === null)), true, 'nothing of what is drawn over it is given to the page');
+  check('a page as it is seen, and a picture of it, are kept in the Library from the page itself');
 
   /* ── addresses that are not the web's ── */
   for (const refused of ['file:///etc/passwd', 'openfilm://community/x', `${run.origin}/`, `http://localhost:${new URL(run.origin).port}/api/projects`]) {
@@ -242,6 +288,20 @@ try {
   await until('the tab to leave', async () => (await tab())?.address.text.endsWith('?left'));
   assert.deepEqual(stays, ['beforeunload'], 'the page did ask to stay');
   check('a page that asks to stay does not hold its tab');
+
+  /* ── a video of a page, for an agent to learn from ── */
+  execFileSync('ffmpeg', ['-v', 'error', ...[['1e5f9f', 1.2], ['bd3e2e', 1.6], ['7bdb9b', 1.4]].flatMap(([color, d]) => ['-f', 'lavfi', '-i', `color=c=0x${color}:s=360x640:r=30:d=${d}`]), '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1:a=0,format=yuv420p', '-movflags', '+faststart', '-y', join(dir, 'film.mp4')]);
+  const windows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length), had = await windows();
+  const seen = await studio.evaluate(async (url) => {
+    const steps = [], json = (at, body) => fetch(at, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((said) => said.json());
+    const got = await globalThis.openfilmHost.web.watch(url, (now) => { if (steps.at(-1) !== now.do) steps.push(now.do); }, new AbortController().signal);
+    return { got, steps, again: await json(`/api/watched?page=${encodeURIComponent(url)}`), ...await json('/api/watched/place', { page: url }) };
+  }, `http://web.test:${port}/film`);
+  assert.deepEqual([seen.got.title, seen.got.shots.map((shot) => shot.at), seen.again?.id], ['Three colours', [0, 1200, 2800], seen.got.id], JSON.stringify(seen));
+  assert.equal(seen.steps[0], 'seen');
+  assert.deepEqual(JSON.parse(readFileSync(seen.about, 'utf8')).shots, seen.got.shots);
+  await until('its window to be gone', async () => (await windows()) === had);
+  check('a page’s video is played through out of sight, and its shots are there for an agent');
 
   /* ── a link for another app ── */
   await app.evaluate(({ shell }) => { globalThis.browserAnswer = { response: 1, checkboxChecked: false }; globalThis.openedOutside = []; shell.openExternal = async (url) => { globalThis.openedOutside.push(url); }; });

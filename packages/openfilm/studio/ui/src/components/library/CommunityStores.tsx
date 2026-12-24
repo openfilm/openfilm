@@ -20,7 +20,7 @@ import { usePublicMaker } from '@/lib/community-profiles';
 import { backgroundCss, backgroundOf } from '@/lib/profile-backgrounds';
 import { FollowButton } from './ArticlePage';
 import { MakerMark, type CreatorKind } from './CommunityHome';
-import { BrowseTabs } from './CommunityShelf';
+import { StoreBar } from './StoreBar';
 import { MakerPicture } from './WorkPage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { Own, opener } from './CommunityViews';
@@ -154,7 +154,7 @@ function MakerSpot({ maker, pill, say, onMaker }: { maker: MakerShown; pill: str
 }
 
 /** A maker's small page: their background, picture, name, words (none written: none), counts, follow; three works. */
-function MakerCard({ maker, say, onMaker }: { maker: MakerShown; say: (text: string) => void; onMaker: (name: string) => void }) {
+export function MakerCard({ maker, say, onMaker }: { maker: MakerShown; say: (text: string) => void; onMaker: (name: string) => void }) {
   const t = useT();
   const profile = usePublicMaker(maker.name);
   const handle = profile?.name ?? maker.name;
@@ -183,13 +183,15 @@ const MAKERS_SHOWN = 24;
 
 /**
  * The creators' front page. `spot`: Admin's maker (none: no spotlight); the tabs, by what makers make, each the sort
- * of work and how many make it, worked out from their works (one maker in as many tabs as they make sorts of work);
- * search narrows to the names.
+ * of work and how many make it, worked out from their works (one maker in as many tabs as they make sorts of work),
+ * in the stores' bar with the search at its right (library/StoreBar, as the films'); search narrows to the names.
  */
-export function CreatorsFront({ title, note, tools, search, makers, spot, kindName, say, onMaker, make }: {
+export function CreatorsFront({ title, note, field, searchLabel, search, makers, spot, kindName, say, onMaker, make }: {
   title: string; note: string;
-  /** the store's search, at the head's right (StoreTools) */
-  tools?: React.ReactNode;
+  /** the store's search (library/StoreSearch), at the bar's right */
+  field?: React.ReactNode;
+  /** its name, the tip of its mark when the bar is narrow */
+  searchLabel?: string;
   /** what the store's search holds: makers' names narrowed to it */
   search: string;
   makers: readonly MakerShown[]; spot: MakerShown | null;
@@ -214,11 +216,10 @@ export function CreatorsFront({ title, note, tools, search, makers, spot, kindNa
   const ordered = kind === 'all' ? listed : [...listed].sort((a, b) => (b.kinds.find((k) => k.kind === kind)?.n ?? 0) - (a.kinds.find((k) => k.kind === kind)?.n ?? 0));
   const grid = ordered.filter((m) => !spotOn || m.name !== spot.name);
   return (
-    <StorePage title={title} note={note} data="creators" aside={tools}>
+    <StorePage title={title} note={note} data="creators">
       {spotOn ? <MakerSpot maker={spot} pill={t('stores.makerPick')} say={say} onMaker={onMaker} /> : null}
-      <div className={styles.makerTabs}>
-        <BrowseTabs label={title} choices={tabs} value={kind} panel={panel} onChange={(key) => { setKind(key); setShown(MAKERS_SHOWN); }} />
-      </div>
+      <StoreBar className={styles.makerTabs} label={title} chips={tabs} chosen={kind} panel={panel} onChip={(key) => { setKind(key); setShown(MAKERS_SHOWN); }}
+        {...(field ? { search: field } : {})} {...(searchLabel ? { searchLabel } : {})} />
       <div id={panel} role="tabpanel" tabIndex={-1}>
         {grid.length ? <div className={styles.makers}>{grid.slice(0, shown).map((m) => <MakerCard key={m.name} maker={m} say={say} onMaker={onMaker} />)}</div>
           : <p className={styles.noneFound}>{t('stores.noneFound').replace('{q}', search.trim())}</p>}

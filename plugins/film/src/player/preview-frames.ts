@@ -4,7 +4,27 @@
  * has been put on screen: a frame all but transparent until then is blank for a moment as it comes up. Pure, so the
  * order of things is tested apart from React.
  */
+import type { ClipSpan } from '../lib/film-shape.ts';
+
 export type Frame = { key: number; ready: boolean; error?: string; leaving?: true };
+
+/** A page opened on demand, or a batch after playback. Copy the editor's snapshot at most once,
+    sharing unchanged clips and ignoring pages removed, replaced or moved during an edit. */
+export function learnedSpans(spans: ClipSpan[], changes?: ClipSpan | ClipSpan[]): ClipSpan[] {
+  if (!changes) return spans;
+  const updates = Array.isArray(changes) ? changes : [changes];
+  const byId = new Map(updates.map((span) => [span.id, span]));
+  let next = spans;
+  for (let i = 0; i < spans.length; i++) {
+    const current = spans[i];
+    const span = byId.get(current.id);
+    if (!span || span.src !== current.src || span.at !== current.at || span.end !== current.end) continue;
+    if (next === spans) next = spans.slice();
+    next[i] = span;
+    if (byId.size === 1) break;
+  }
+  return next;
+}
 
 /** The frame shown: drawn, and not one going. */
 export const shownOf = (list: readonly Frame[]): Frame | null => list.find((f) => f.ready && !f.leaving) ?? null;

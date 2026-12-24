@@ -76,6 +76,15 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
     }
     assert.fail(`${what}: ${JSON.stringify(last)}`);
   };
+  /* what film.html says, once it is written (the picture shows a change before) */
+  const says = async (/** @type {RegExp} */ what, /** @type {string} */ why) => {
+    let text = '';
+    for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+      text = await readFile(join(root, 'film.html'), 'utf8');
+      if (what.test(text)) return;
+    }
+    assert.fail(`${why}: ${text}`);
+  };
   /* its graded copy, once made: red and blue swapped */
   const graded = await until((s) => s.src.includes('of-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'the graded copy');
   original.resolve();
@@ -87,7 +96,7 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
 
   const video = page.locator('[data-block-kind="video"]').first();
   await video.click({ position: { x: 20, y: 10 } });
-  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Adjust', exact: true }).click();
+  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Color', exact: true }).click();
   const importLut = async (name, data) => {
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Import LUT…', exact: true }).click();
@@ -99,13 +108,27 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
   await importLut('Swap Red Blue.cube', SWAP);
   await page.getByText('Swap Red Blue.cube', { exact: true }).waitFor();
   await until((s) => s.src.includes('of-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'the imported LUT is playing');
+  /* the picture is there before the film is saved */
+  await says(/looks\/luts\/Swap Red Blue-[0-9a-f]+\.cube/, 'the film names the imported LUT');
   const imported = /looks\/luts\/Swap Red Blue-[0-9a-f]+\.cube/.exec(await readFile(join(root, 'film.html'), 'utf8'))?.[0];
   assert.ok(imported);
   assert.equal(await readFile(join(root, imported), 'utf8'), SWAP);
 
+  /* at half its strength: a LUT made from it, beside it, the picture halfway there; one step back */
+  const amount = page.locator('[data-inspector-workspace]').getByRole('textbox', { name: 'LUT strength', exact: true });
+  await amount.fill('50');
+  await amount.press('Enter');
+  await until((s) => s.src.includes('of-grade=') && Math.abs(s.rgb[0] - 112) < 16 && Math.abs(s.rgb[2] - 112) < 16, 'half of the LUT');
+  await says(/Swap Red Blue-[0-9a-f]{16}~50-0\.cube/, 'the film names it');
+  assert.equal(await page.getByText('Swap Red Blue.cube', { exact: true }).count(), 1, 'called by its own name still');
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.keyboard.press('ControlOrMeta+z');
+  await until((s) => s.src.includes('of-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'one step back it is whole');
+  await says(/Swap Red Blue-[0-9a-f]{16}\.cube/, 'and the film names the imported one');
+
   await page.getByRole('button', { name: 'Remove LUT', exact: true }).click();
   await until((s) => !s.src.includes('of-grade') && s.rgb[2] > 150 && s.rgb[0] < 70, 'removing the LUT restores the picture');
-  assert.doesNotMatch(await readFile(join(root, 'film.html'), 'utf8'), /--of-lut/);
+  await says(/^(?![^]*--of-lut)/, 'the film names no LUT');
 
   await video.focus();
   await page.keyboard.press('ControlOrMeta+z');

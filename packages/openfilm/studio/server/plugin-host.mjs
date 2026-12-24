@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Studio's side of the plugin host (plugin-host-main.mjs; internal/plugin-spec.md §17.6, as VS Code's extension host):
+ * Studio's side of the plugin host (plugin-host-main.mjs; internal/plugin-spec.md §17.6):
  * one Node apart from Studio in which the server code of every plugin that is not a library runs, OpenFilm's own and
  * anyone's, each plugin's `server.mjs` loaded the first time it is asked something. Started when a plugin is first
  * asked, directly (no shell, nothing between), with:
@@ -8,8 +8,7 @@
  *   the IPC channel   Studio's say (`remove`, `stop`) and its `ready`; when the channel closes, however Studio ended,
  *                     the host stops with every process a plugin started (the head of its own group of processes)
  *   PATH              `node` and `openfilm` first (programBin): OpenFilm's Node, with OpenFilm's public names, and this
- *                     Studio's command, for what a plugin starts of its own (a heavy job in a process of its own, as a
- *                     VS Code extension starts a language server)
+ *                     Studio's command, for what a plugin starts of its own (a heavy job in a process of its own)
  *   OPENFILM_RUN      how `openfilm` is typed
  *   the environment   Studio's, without the services' keys (`secrets`: a plugin reaches a service through the door,
  *                     service-programs.mjs) and without a project of Studio's own (OPENFILM_PROJECT)
@@ -18,9 +17,9 @@
  * and the door know it by), and is let only while the person lets that plugin run in that project (`mayRun`), asked
  * each time. A plugin turned off, or no longer let run, is told to the host (`stop`): its `close` is called and it is
  * asked nothing more. A plugin whose server.mjs changed since the host loaded it (updated, or edited while it is made)
- * starts the host anew at its next request, as VS Code starts its extension host anew: a module once loaded cannot be
- * unloaded. A host that stopped by itself starts again at the next request; three times in five minutes, it is not
- * started again until a plugin is turned off and on, or Studio starts anew (VS Code's rule too).
+ * starts the host anew at its next request: a module once loaded cannot be unloaded. A host that stopped by itself
+ * starts again at the next request; three times in five minutes, it is not
+ * started again until a plugin is turned off and on, or Studio starts anew.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';

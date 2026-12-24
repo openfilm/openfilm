@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vidiq",
+  "description": "YouTube research with vidIQ: the agent finds keywords, trends and standout videos to plan videos that get watched.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/vidiq",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 57,
+      "icon": "plug",
+      "title": {
+        "en": "vidIQ",
+        "zh-CN": "vidIQ",
+        "ja": "vidIQ",
+        "ko": "vidIQ",
+        "es": "vidIQ"
+      },
+      "summary": {
+        "en": "YouTube research with vidIQ: the agent finds keywords, trends and standout videos to plan videos that get watched.",
+        "zh-CN": "用 vidIQ 做 YouTube 选题：智能体找关键词、热门和爆款视频，帮你策划有人看的视频。",
+        "ja": "vidIQ で YouTube リサーチ：キーワードやトレンド、伸びた動画を調べ、見られる動画を企画します。",
+        "ko": "vidIQ로 YouTube 리서치: 키워드·트렌드·잘된 영상을 찾아 많이 볼 영상을 기획합니다.",
+        "es": "Investiga YouTube con vidIQ: el agente encuentra palabras clave, tendencias y vídeos destacados para planear vídeos que se vean."
+      },
+      "details": {
+        "en": "When to use it: you plan videos for YouTube, Instagram or TikTok and want to know what people watch.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find keywords and title ideas for a video about making espresso at home\". The agent asks you before it changes anything in vidIQ.",
+        "zh-CN": "什么时候用：你给 YouTube、Instagram 或 TikTok 策划视频，想知道大家在看什么。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给一条讲在家做意式咖啡的视频找关键词和标题」。智能体改动 vidIQ 里的东西前会先问你。",
+        "ja": "使うとき：YouTube・Instagram・TikTok 向けの動画を企画していて、何が見られているか知りたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「家でエスプレッソを淹れる動画のキーワードとタイトル案を探して」。vidIQ の中を変える前には確認されます。",
+        "ko": "언제: YouTube, Instagram, TikTok 영상을 기획하며 사람들이 무엇을 보는지 알고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"집에서 에스프레소 만드는 영상의 키워드와 제목 아이디어를 찾아 줘\". vidIQ의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: planeas vídeos para YouTube, Instagram o TikTok y quieres saber qué ve la gente.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca palabras clave e ideas de título para un vídeo sobre hacer espresso en casa». El agente te pregunta antes de cambiar algo en vidIQ."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给一条讲在家做意式咖啡的视频找关键词和标题",
+            "does": "查搜索量和竞争程度，给出几个标题。"
+          },
+          {
+            "say": "这个月我这个领域里哪些视频比平时火得多？",
+            "does": "找出爆款，说说它们有什么共同点。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find keywords and title ideas for a video about making espresso at home",
+            "does": "Looks up search volume and competition and suggests titles."
+          },
+          {
+            "say": "Which videos in my niche did far better than usual this month?",
+            "does": "Finds the outliers and says what they have in common."
+          }
+        ],
+        "ja": [
+          {
+            "say": "家でエスプレッソを淹れる動画のキーワードとタイトル案を探して",
+            "does": "検索ボリュームと競合を調べ、タイトルを提案します。"
+          },
+          {
+            "say": "今月、私のジャンルでいつもよりずっと伸びた動画は？",
+            "does": "伸びた動画を見つけ、共通点を説明します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "집에서 에스프레소 만드는 영상의 키워드와 제목 아이디어를 찾아 줘",
+            "does": "검색량과 경쟁도를 보고 제목을 제안합니다."
+          },
+          {
+            "say": "이번 달 내 분야에서 평소보다 훨씬 잘된 영상은?",
+            "does": "잘된 영상을 찾아 공통점을 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca palabras clave e ideas de título para un vídeo sobre hacer espresso en casa",
+            "does": "Mira el volumen de búsqueda y la competencia y propone títulos."
+          },
+          {
+            "say": "¿Qué vídeos de mi nicho funcionaron mucho mejor de lo normal este mes?",
+            "does": "Encuentra los destacados y explica qué tienen en común."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "关键词",
+              "text": "大家在搜什么。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "热门",
+              "text": "正在火起来的。"
+            },
+            {
+              "icon": "gauge",
+              "title": "爆款",
+              "text": "比频道平时好得多的视频。"
+            },
+            {
+              "icon": "image",
+              "title": "封面",
+              "text": "找相似的缩略图。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Keywords",
+              "text": "What people search for."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Trends",
+              "text": "What is taking off now."
+            },
+            {
+              "icon": "gauge",
+              "title": "Outliers",
+              "text": "Videos that beat their channel."
+            },
+            {
+              "icon": "image",
+              "title": "Thumbnails",
+              "text": "Finds similar thumbnails."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "キーワード",
+              "text": "何が検索されているか。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "トレンド",
+              "text": "今伸びているもの。"
+            },
+            {
+              "icon": "gauge",
+              "title": "伸びた動画",
+              "text": "チャンネル平均を超えた動画。"
+            },
+            {
+              "icon": "image",
+              "title": "サムネイル",
+              "text": "似たサムネイルを探す。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "키워드",
+              "text": "사람들이 검색하는 것."
+            },
+            {
+              "icon": "sparkles",
+              "title": "트렌드",
+              "text": "지금 뜨는 것."
+            },
+            {
+              "icon": "gauge",
+              "title": "아웃라이어",
+              "text": "채널 평균을 넘은 영상."
+            },
+            {
+              "icon": "image",
+              "title": "썸네일",
+              "text": "비슷한 썸네일 찾기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Palabras clave",
+              "text": "Lo que la gente busca."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Tendencias",
+              "text": "Lo que despega ahora."
+            },
+            {
+              "icon": "gauge",
+              "title": "Destacados",
+              "text": "Vídeos que superan a su canal."
+            },
+            {
+              "icon": "image",
+              "title": "Miniaturas",
+              "text": "Encuentra miniaturas parecidas."
+            }
+          ]
+        }
+      },
+      "about": "YouTube, Instagram and TikTok research from the person's vidIQ: keywords, outliers, trends, thumbnails and channel stats (vidIQ's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "YouTubers and short-form creators",
+        "zh-CN": "YouTube 博主和短视频创作者",
+        "ja": "YouTuber とショート動画のクリエイター",
+        "ko": "유튜버와 숏폼 크리에이터",
+        "es": "YouTubers y creadores de vídeo corto"
+      },
+      "on": false
+    }
+  }
+}

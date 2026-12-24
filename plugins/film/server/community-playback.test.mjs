@@ -6,7 +6,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmPlayback, PLAYBACK_LADDER, PLAYBACK_MAX_BYTES, playbackMade, playbackMaking, playbackRates, playbackWhole, probe, SMALLER_DIR, smallerRate, smallerRender } from './community-playback.mjs';
-import { prepareFilmPlayback } from './community-film.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
@@ -78,15 +77,13 @@ test('a render is cut with each size\'s init piece beside its playlist, and a cu
   assert.equal(await playbackWhole(again.dir), true);
 });
 
-test('a render\'s playback begun as Publish opens is joined by the share, not cut twice; none without a render', { skip: !haveFfmpeg && 'no ffmpeg here' }, async (t) => {
+test('a render\'s playback for a legacy service is shared by concurrent requests', { skip: !haveFfmpeg && 'no ffmpeg here' }, async (t) => {
   const root = join(folder(t), 'Rain Night');
   mkdirSync(root);
-  assert.deepEqual(await prepareFilmPlayback(root), { render: null, progress: null });
   const render = join(root, 'Rain Night.mp4');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3', '-c:v', 'libx264', render]);
-  const begun = await prepareFilmPlayback(root);
-  assert.equal(begun.render, 'Rain Night.mp4');
   const sha256 = createHash('sha256').update(readFileSync(render)).digest('hex');
+  const begun = filmPlayback(root, render, sha256);
   /* being made: the share waits for that one and hears how far it is */
   assert.equal(typeof playbackMaking(root, sha256), 'number');
   const heard = [];
@@ -95,7 +92,7 @@ test('a render\'s playback begun as Publish opens is joined by the share, not cu
   assert.equal(playbackMaking(root, sha256), null);
   assert.equal(await playbackWhole(made.dir), true);
   /* made before: found, nothing cut again */
-  assert.equal((await prepareFilmPlayback(root)).progress, 1);
+  assert.equal(await begun, made);
 });
 
 /** All a playback's sizes take at most, sound and the rest with them (bytes), at the rates given. */
@@ -122,7 +119,7 @@ test('each size takes no more bits than the render holds, and all of them fit wh
   /* a render whose bits are not known: the ladder, made to fit */
   assert.ok(most(playbackRates({ height: 1080, seconds: 3600 }), 3600) <= PLAYBACK_MAX_BYTES);
   /* too long to fit in one size: said before anything is made */
-  assert.throws(() => playbackRates({ height: 1080, seconds: 6 * 3600, kbps: 8000 }), /too long to be played in the Community/);
+  assert.throws(() => playbackRates({ height: 1080, seconds: 6 * 3600, kbps: 8000 }), (e) => e.extra?.code === 'playback-long' && Number(e.extra.detail) > 0 && /too long to be played in the Community/.test(e.message));
 });
 
 test('a playback kept larger than the Community takes is not used again', async (t) => {

@@ -12,7 +12,7 @@ import { Check, CircleHelp } from 'lucide-react';
 import { useT } from '@/i18n';
 import type { Plugin } from '@/lib/plugins';
 import { MAC } from '@/lib/keymap-store';
-import { usePluginWords } from './library/PluginsPane';
+import { usePluginWords } from './PluginWords';
 import { Popover } from './Popover';
 import { Tooltip } from './Tooltip';
 import { WorkbenchMark } from './WorkbenchMark';

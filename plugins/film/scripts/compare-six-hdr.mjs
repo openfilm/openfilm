@@ -13,8 +13,26 @@ if (!before || !after || !out)
 const runs = [before, after].map((path) =>
   JSON.parse(readFileSync(path, "utf8"))
 );
+// The extended trace includes two reference promotions, with additional
+// approach draws. Compare only matching traces on the same display mode.
+const extended = runs[0].shots?.commits === 5;
+const times = extended
+  ? [1.42, 3.73, 0.39, 14 / 30, 20 / 30]
+  : [1.42, 3.73, 0.39];
 if (
-  runs.some((r) => r.shots?.completed !== 3 || r.shots?.commits !== 3) ||
+  runs.some(
+    ({ shots: s }) =>
+      s?.completed !== (extended ? 10 : 3) ||
+      s.commits !== times.length ||
+      s.failures?.length ||
+      s.missing ||
+      s.late ||
+      [s.accuracy, s.final].some(
+        (m) => m && (m.invalidHdr || m.wrongPts || m.unavailable)
+      )
+  ) ||
+  runs[0].shots.displayHigh !== runs[1].shots.displayHigh ||
+  runs[0].deviceScaleFactor !== runs[1].deviceScaleFactor ||
   runs[0].browser !== runs[1].browser
 ) {
   throw Error("Use two complete screenshot runs made with the same browser");
@@ -90,7 +108,7 @@ function compare(suffix) {
   return { pngIdentical, ...scores };
 }
 const frames = [];
-for (const [i, t] of [1.42, 3.73, 0.39].entries()) {
+for (const [i, t] of times.entries()) {
   for (const action of ["scrub", "commit"]) {
     const result = compare("." + action + "-" + i + ".png");
     frames.push({ action, t, ...result });

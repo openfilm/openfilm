@@ -1,8 +1,8 @@
-/* A post as it is read (library/ArticlePage), in one of two forms, both as X shows them: one column 680 wide with a
+/* A post as it is read (library/ArticlePage), in one of two forms, both one column 680 wide with a
    line each side under a top bar held over it, and beside it, held in view as it is read and never taller than the
-   page (--page-h), who wrote it, then an article's sections or their other posts. A long one is X's article (who, its
+   page (--page-h), who wrote it, then an article's sections or their other posts. A long one is an article (who, its
    cover, its title, its bar, its words, when, the bar again, what people said), and can be read alone, wider (its top
-   bar's expand); a short one is X's post. In the window's own shades; the pictures, a pick's gold and an article's own
+   bar's expand); a short one is a post. In the window's own shades; the pictures, a pick's gold and an article's own
    blocks carry the colour. Its type: the title 36, an article's headings 28, 23 and 19, its words 17. */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; }
@@ -73,7 +73,7 @@ button.translate:hover { background: color-mix(in srgb, var(--text) 11%, transpa
 .tags span { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--bg-field); color: var(--text-muted); font-size: 12.5px; }
 .license { margin: 18px 0 0; color: var(--text-faint); font-size: 12px; }
 
-/* ---- an article's bar, under its title and at its end, as X's: reply, like and views at the left, save and share at
+/* ---- an article's bar, under its title and at its end: reply, like and views at the left, save and share at
    the right, a line over and under it */
 .xActs.articleActs { justify-content: flex-start; gap: 18px; margin-top: 16px; padding: 3px 0; border-top: 1px solid var(--border); }
 .xActs.articleActs > :first-child { margin-left: -9px; }

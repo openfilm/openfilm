@@ -1,6 +1,6 @@
 /**
- * A picture from the Community on a card (a film's poster, an article's cover), as Pinterest's and Medium's cards show
- * theirs: its look at once (its colour, and itself small and blurred, as Studio keeps it: studio/server
+ * A picture from the Community on a card (a film's poster, an article's cover):
+ * its look at once (its colour, and itself small and blurred, as Studio keeps it: studio/server
  * community-pictures.mjs), then the picture faded in over it once it is here, so a card is never a dark box while it
  * comes. Drawn inside a box that places it (`position: relative; overflow: hidden`), filling it. Only one that takes a
  * while fades in: one shown before in this run, or one the browser has at hand, is shown as it is, so a card that

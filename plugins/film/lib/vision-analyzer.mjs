@@ -7,6 +7,7 @@ import { refinedMatte, personComponents, protectFaceInterior } from './vision-re
 import { trackedMatte } from './vision-track.mjs';
 import { parseFaces } from './vision-parse.mjs';
 import { faceAnalysis } from './vision-face.mjs';
+import { findFaces } from './vision-find.mjs';
 import ModuleFactory from './vision/1.2.2/wasm/vision_wasm_module_internal.js';
 
 const cache = new AnalysisCache();
@@ -68,7 +69,7 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
   // MediaPipe's loader is global. Initialize its tasks sequentially.
   const person = settings.cutout && settings.mode === 0 && !savedMatte ? await personTask(progress) : null;
   const face = (beauty && !facial) || (settings.cutout && (settings.mode === 4 || settings.personPreview) && !savedMatte) ? await faceTask(progress) : null;
-  const faces = face ? face.detect(frame).faceLandmarks : [];
+  const faces = !face ? [] : beauty && !facial ? findFaces(face, frame, { src, time, playing: preview }) : face.detect(frame).faceLandmarks;
   analysis = savedMatte ? { person: savedMatte } : {};
   if (person) person.segment(frame, (result) => {
     const labels = person.getLabels(), index = Math.max(0, labels.findIndex((name) => /person|foreground/i.test(name)));
@@ -88,7 +89,7 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
   if (beauty) {
     if (!facial) {
       // All feature regions are strength-independent: turning a slider on no longer repeats neural inference.
-      facial = faceAnalysis(faces, frame.width, frame.height, preview, preview ? settings : { lip: 1, eyeBright: 1, teeth: 1, darkCircles: 1, blush: 1, shadow: 1 });
+      facial = faceAnalysis(faces, frame.width, frame.height, preview, preview ? settings : { lip: 1, eyeBright: 1, teeth: 1, darkCircles: 1, blush: 1, shadow: 1, smileLines: 1, light: 1 });
       if (settings.quality >= .5) await parseFaces(frame, faces, facial, progress);
       faceCache.set(faceKey, facial, analysisBytes(facial));
     }

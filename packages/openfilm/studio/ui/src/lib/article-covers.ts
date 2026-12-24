@@ -1,8 +1,8 @@
 /**
- * An article's default covers: Notion's cover gallery, drawn here on a canvas rather than shipped as pictures. Each is
+ * An article's default covers: a gallery drawn here on a canvas rather than shipped as pictures. Each is
  * drawn at any size from a seed: gradients (soft colour fields, as a mesh gradient's), film looks (a light leak, a strip
  * of film, a letterboxed sky, a storyboard sheet) and plain colours, each with a little grain. Add cover puts one of
- * the gradients on at random (as Notion's does); an article published with none gets its own, one of the gradients laid
+ * the gradients on at random; an article published with none gets its own, one of the gradients laid
  * out by its name, so no two look quite alike. All are 16:9, as every cover in the Community is shown.
  */
 

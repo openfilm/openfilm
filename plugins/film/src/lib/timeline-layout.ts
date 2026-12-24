@@ -10,6 +10,7 @@ import { clipSpan } from '../../lib/film-doc.mjs';
 import { fileStem, filmSrcIsLibrary, filmTrackBadges, filmTrackKind, filmTrackPrefix, type FilmBox } from './film.ts';
 
 import { DISPLAY_FPS, exactRate } from './timecode.ts';
+import { localMsOf, type SpeedCurve } from './clip-clock.ts';
 
 /**
  * What film.html says about a clip beyond its placement. Only drag gestures and menus read these; placement never
@@ -415,6 +416,8 @@ export interface TimelineBlock {
   inMs?: number;
   /** Source ms per film ms (the clip's `speed`); absent = 1. The block covers `[inMs, inMs + length × speed)` of its source. */
   speed?: number;
+  /** Its speed over its time, `speed` the average (lib/clip-clock). */
+  curve?: SpeedCurve;
   /** The block plays the source range from its upper end. */
   reverse?: boolean;
   /** Gain in dB. */
@@ -450,6 +453,13 @@ export interface TimelineBlock {
   durRef?: string;
   /** It has no length (see TimelineClipMeta): the film cannot be drawn until it gets one. */
   noLength?: boolean;
+  /**
+   * Something of the Library tried on the film (lib/tried-place): `new`, no clip of the film but where the thing would
+   * lie; `lit`, a clip of the film it would change; `placed`, a clip that has just gone in.
+   */
+  tried?: 'new' | 'lit' | 'placed';
+  /** What kind of thing that is (`new`). */
+  triedOf?: string;
 }
 
 export interface TimelineTrack {
@@ -500,6 +510,8 @@ export interface TimelineTrack {
    * track (they cut no film there).
    */
   overlay?: boolean;
+  /** Where something tried would go between two clips of this row, or after one (lib/tried-place): a mark there. */
+  triedAt?: { ms: number; name: string; of: string };
   blocks: TimelineBlock[];
 }
 
@@ -543,7 +555,9 @@ export interface TimelineFilm {
     /** The source millisecond the clip starts at. */
     inMs?: number;
     speed?: number;
+    curve?: SpeedCurve;
     rate?: number;
+    reverse?: boolean;
     gainDb?: number;
     duck?: boolean;
     off?: boolean;
@@ -560,6 +574,7 @@ export interface TimelineFilm {
     durMs: number;
     inMs?: number;
     speed?: number;
+    curve?: SpeedCurve;
     reverse?: boolean;
     /** The file's whole length: how far the clip can still be pulled. */
     sourceDurMs?: number;
@@ -603,6 +618,7 @@ interface Block {
   sourceDurMs?: number;
   inMs?: number;
   speed?: number;
+  curve?: SpeedCurve;
   reverse?: boolean;
   gainDb?: number;
   volume?: number;
@@ -803,8 +819,15 @@ function trimRoom(
   inMs?: number,
   speed = 1,
   reverse = false,
+  curve?: SpeedCurve,
 ): Pick<Block, 'room' | 'sourceDurMs'> {
   if (sourceDurMs == null) return {};
+  if (curve) {
+    /* at the speeds its curve says there */
+    const clip = { startMs: 0, endMs: durMs, inMs: inMs ?? 0, speed, reverse, curve };
+    const [head, tail] = reverse ? [sourceDurMs, 0] : [0, sourceDurMs];
+    return { room: { headMs: Math.max(0, -localMsOf(clip, head)), tailMs: Math.max(0, localMsOf(clip, tail) - durMs) }, sourceDurMs };
+  }
   const inPoint = Math.max(0, inMs ?? 0);
   /* the source's slack, in film ms: a sped-up clip reaches the end of its file sooner */
   const k = speed > 0 ? speed : 1;
@@ -818,8 +841,8 @@ function trimRoom(
   };
 }
 
-function speedOf(speed: number | undefined): Pick<Block, 'speed'> {
-  return speed != null && speed > 0 && speed !== 1 ? { speed } : {};
+function speedOf(speed: number | undefined, curve?: SpeedCurve): Pick<Block, 'speed' | 'curve'> {
+  return { ...(speed != null && speed > 0 && speed !== 1 ? { speed } : {}), ...(curve ? { curve } : {}) };
 }
 
 function soundBlockOf(s: TimelineFilm['sounds'][number]): Block {
@@ -837,9 +860,10 @@ function soundBlockOf(s: TimelineFilm['sounds'][number]): Block {
     ...(s.inMs ? { inMs: s.inMs } : {}),
     ...(s.clipId ? { clipId: s.clipId } : {}),
     ...(s.off ? { off: true } : {}),
-    ...speedOf(s.speed ?? s.rate),
+    ...speedOf(s.speed ?? s.rate, s.curve),
+    ...(s.reverse ? { reverse: true } : {}),
     ...audioExtras(s),
-    ...trimRoom(s.durMs, s.sourceDurMs, s.inMs, s.speed ?? s.rate),
+    ...trimRoom(s.durMs, s.sourceDurMs, s.inMs, s.speed ?? s.rate, s.reverse, s.curve),
     ...metaFields(s.meta),
   };
 }
@@ -891,9 +915,9 @@ function videoBlockOf(
     ...(anchor ? { anchor } : {}),
     ...(ownAudio ? { ownAudio: true } : {}),
     ...(v.streamsMissing?.length ? { streamsMissing: v.streamsMissing } : {}),
-    ...speedOf(v.speed),
+    ...speedOf(v.speed, v.curve),
     ...(v.reverse ? { reverse: true } : {}),
-    ...trimRoom(v.durMs, v.sourceDurMs, v.inMs, v.speed, v.reverse),
+    ...trimRoom(v.durMs, v.sourceDurMs, v.inMs, v.speed, v.reverse, v.curve),
     ...audioExtras(v),
     ...visualExtras(v),
     ...metaFields(v.meta),

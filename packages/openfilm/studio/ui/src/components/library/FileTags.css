@@ -1,0 +1,62 @@
+[data-file-tags] {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px var(--page-x) calc(20px + var(--drawer-under, 0px));
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--lf-text);
+}
+[data-file-tags] ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr));
+  gap: 2px 22px;
+}
+[data-file-tags] li { min-width: 0; }
+.file-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  width: 100%;
+  height: 36px;
+  text-align: start;
+  border-radius: 6px;
+}
+.file-tag-row:hover, .file-tag-row:focus-within { background: var(--file-quiet); }
+.file-tag-row:focus-visible { outline: 1px solid var(--lf-accent); }
+.file-tag-row svg {
+  flex: none;
+  color: var(--file-tint);
+  fill: color-mix(in srgb, currentColor 10%, transparent);
+}
+:root[data-theme=light] .file-tag-row svg { color: color-mix(in srgb, var(--file-tint) 60%, #111); }
+.file-tag-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-tag-row small {
+  margin-inline-start: auto;
+  color: var(--lf-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.file-tag-row input {
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: -5px;
+  padding: 0 5px;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--lf-surface);
+  outline: 1px solid var(--lf-accent);
+}
+.file-tags-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100%;
+  color: var(--lf-muted);
+  text-align: center;
+}

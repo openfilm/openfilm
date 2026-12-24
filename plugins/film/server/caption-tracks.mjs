@@ -7,9 +7,11 @@
  */
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CLIPS_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
+import { CLIPS_NOTE, SAID_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, saidNote, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
+import { followSpeech } from './caption-follow.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
+import { isTextClipSrc } from './draft-texts.mjs';
 import { editProjectFilm, readProjectFilm } from './film.mjs';
 import { FILM_SUBTITLE_DEFAULT, filmSubtitlePieces, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
 
@@ -30,7 +32,8 @@ function captionFile(/** @type {string} */ root, /** @type {unknown} */ src) {
 /**
  * A caption track's file from subtitles as the film plays them (film ms, word times when known, the speaker when
  * there are several): one cue for each, `c1`, `c2`…, in the region the style places them; noted as made of what is
- * said, with a print of its cues (speechNote), and of `clips` when only theirs (clipsNote).
+ * said, with a print of its cues (speechNote), of `clips` when only theirs (clipsNote), and of the line each cue shows
+ * (saidNote: what a caption whose words the person changes still follows).
  * @param {readonly import('./film-subtitle.mjs').FilmSubtitleCue[]} cues
  * @param {import('./film-subtitle.mjs').FilmSubtitleStyle} style
  * @param {readonly string[] | null} [clips]
@@ -42,7 +45,10 @@ export function subtitlesVtt(cues, style, clips = null) {
     return c.speaker ? `<v ${c.speaker.replace(/>/g, '')}>${said}</v>` : said;
   };
   const out = cues.map((c, i) => ({ id: `c${i + 1}`, start: c.startMs / 1000, end: (c.startMs + c.durMs) / 1000, settings: `region:main align:${look.align}`, text: text(c) }));
-  return writeVtt({ header: 'WEBVTT', notes: [speechNote(out), ...(clips ? [clipsNote(clips)] : [])], regions: [look.region], styles: [look.css], cues: out });
+  const said = cues.length && cues.every((c) => c.src !== undefined && c.line !== undefined)
+    ? [saidNote(cues.map((c, i) => ({ src: /** @type {string} */ (c.src), line: /** @type {number} */ (c.line), part: c.part ?? 0, startMs: c.startMs, endMs: c.startMs + c.durMs, words: cuePlain(out[i].text) })))]
+    : [];
+  return writeVtt({ header: 'WEBVTT', notes: [speechNote(out), ...(clips ? [clipsNote(clips)] : []), ...said], regions: [look.region], styles: [look.css], cues: out });
 }
 
 /**
@@ -58,8 +64,9 @@ function timedWords(line, words) {
  * The caption track routes under /api/projects/:id/ (`rest` is the part after it). Returns whether it answered.
  *   GET  caption-tracks/file?src=…   → { text } (404 when there is no such file)
  *   PUT  caption-tracks/file         { src, text } → { ok }: the file written whole
- *   POST caption-tracks/from-subtitles { name?, clips? } → { src, text }: what is said (by `clips` alone, their ids, when
- *                                    given) as a new caption track's file (captions/<name>.vtt, a number added when taken)
+ *   POST caption-tracks/from-subtitles { name?, clips? } → { src, text }: what is said (by `clips` alone when given: the
+ *                                    files they play, not their ids) as a new caption track's file (captions/<name>.vtt,
+ *                                    a number added when taken)
  *   GET  caption-tracks/speech?clips=a,b → { text }: the same, written nowhere (a caption track made again of it)
  *   POST caption-tracks/sync         { name?, label? } → { made?, updated? }: the captions of what is said kept in step
  *                                    with the film (syncSpeechCaptions): the track's file made, or written again
@@ -89,7 +96,7 @@ export async function captionTrackRoutes(req, res, root, rest, url, { translate 
   }
   if (rest === 'caption-tracks/from-subtitles' && req.method === 'POST') {
     const { name, clips } = /** @type {{ name?: unknown, clips?: unknown }} */ (await readJson(req));
-    json(res, 200, await subtitlesTrack(root, name, idsOf(clips)));
+    json(res, 200, await subtitlesTrack(root, name, filesOf(clips)));
     return true;
   }
   if (rest === 'caption-tracks/speech' && req.method === 'GET') {
@@ -140,7 +147,7 @@ export async function captionTrackRoutes(req, res, root, rest, url, { translate 
     const out = await freeSrc(root, typeof name === 'string' && name.trim() ? name : `${String(src ?? 'captions').replace(/^.*\//, '').replace(/\.vtt$/i, '')}.${language}`);
     /* the same cues, at the same times and places, in the same look: only the words are the other language's, and they
        are no longer Studio's words of what is said (a translation is not made again of the speech) */
-    const notes = vtt.notes.filter((n) => !n.startsWith(SPEECH_NOTE) && !n.startsWith(CLIPS_NOTE));
+    const notes = vtt.notes.filter((n) => !n.startsWith(SPEECH_NOTE) && !n.startsWith(CLIPS_NOTE) && !n.startsWith(SAID_NOTE));
     /* a line whose words were timed as said has its translation's words timed across it, so they light as the others do */
     const timed = (/** @type {string} */ text) => /<\d+:\d{2}/.test(text);
     const made = writeVtt({ ...vtt, notes, cues: vtt.cues.map((c, i) => {
@@ -179,8 +186,8 @@ async function freeSrc(root, name) {
   return src;
 }
 
-/** Clip ids asked for: a list of strings, else null (all of them). @param {unknown} v */
-const idsOf = (v) => (Array.isArray(v) && v.length ? v.map(String) : null);
+/** The files asked for, as film.html's clips name them (a clip's id is none): a list of strings, else null (all of them). @param {unknown} v */
+const filesOf = (v) => (Array.isArray(v) && v.length ? v.map(String) : null);
 
 /**
  * What is said in the film (by `clips` alone when given), as its subtitle style shows it, as a caption track's file.
@@ -212,13 +219,27 @@ async function subtitlesTrack(root, name, clips = null) {
   return { src, text };
 }
 
+/** Words as they are compared, whatever marks and spaces they are written with. @param {string} words */
+const bare = (words) => words.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * Whether all that is said is on the picture already as lines of words (a title read aloud): captions of it would show
+ * the same words twice.
+ * @param {import('../lib/film-doc.d.mts').FilmDoc} doc @param {import('../lib/captions.mjs').Vtt} said
+ */
+function shownAsWords(doc, said) {
+  const shown = doc.tracks.flatMap((t) => (t.hidden ? [] : t.clips)).filter((c) => isTextClipSrc(c.src))
+    .flatMap((c) => (Array.isArray(c.overrides) ? /** @type {{ text?: unknown }[]} */ (c.overrides) : []).flatMap((o) => (typeof o?.text === 'string' ? [bare(o.text)] : [])));
+  return shown.length > 0 && said.cues.every((c) => shown.some((words) => words.includes(bare(cuePlain(c.text)))));
+}
+
 /**
  * The captions of what is said kept in step with the film, from its transcripts as they are (a voice made with its
  * words timed has one; nothing is transcribed here). With no caption track in the film at all, and none made before (a
  * file of them in captions/ the film has no track for is one the person took out), a track of them is put on top once
- * something is said. One in the film still as Studio wrote it (untouchedSpeech) is written again when what is said
- * changes, its look kept (a cue's own look goes: the cues are new); one the person changed by hand is theirs. Either
- * write is Studio's own, so the agents are told of it (person-edits.mjs studioWrote).
+ * something is said that is not on the picture already (a line of words read aloud). One in the film still as Studio wrote it (untouchedSpeech) is written again when what is said
+ * changes, its look kept (a cue's own look goes: the cues are new). One whose words the person changed keeps them, and
+ * its captions still go where the speech they show is now (caption-follow.mjs followSpeech): the words are theirs, the
+ * times the speech's. Either write is Studio's own, so the agents are told of it (person-edits.mjs studioWrote).
  * @param {string} root @param {{ name?: unknown, label: string }} o
  * @returns {Promise<{ made?: string, updated?: string }>}
  */
@@ -238,9 +259,19 @@ export async function syncSpeechCaptions(root, { name, label }) {
   if (speech) {
     const was = speech.vtt;
     /* the person's words are theirs: written again only when they are Studio's, or when what is said now says them
-       all (a cut took out a caption's words with its sound) */
+       all (a cut took out a caption's words with its sound); else each caption, its words kept, goes with its speech */
     const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
-    if (!untouchedSpeech(was) && words(was) !== words(said)) return {};
+    if (!untouchedSpeech(was) && words(was) !== words(said)) {
+      const followed = followSpeech(was, said);
+      const next = followed ? writeVtt(followed) : null;
+      if (!followed || !next || next === writeVtt(was)) return {};
+      await writeAtomic(captionFile(root, speech.src), next);
+      /* only the note of what is said written again (the captions are where it is): nothing to tell */
+      const captions = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => writeVtt({ ...v, notes: [] });
+      if (captions(followed) === captions({ ...was, cues: [...was.cues].sort((a, b) => a.start - b.start || a.end - b.end) })) return {};
+      studioWrote(root, `file\0${speech.src}`, `OpenFilm's automatic captions moved the captions in ${speech.src} with what is said in the film now, keeping the words changed by hand.`);
+      return { updated: speech.src };
+    }
     const ordinary = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => writeVtt({ ...v, notes: v.notes.filter((n) => !n.startsWith(SUBTITLE_LAYOUT_NOTE)) });
     // Upgrade only a proven unedited migration. If somebody changed the track's styling, position or
     // words, keep that WebVTT authoritative; an editor opening it must not reinstate the old look.
@@ -266,7 +297,7 @@ export async function syncSpeechCaptions(root, { name, label }) {
   if (!said.cues.length) return {};
   /* a film with captions of its own (written by the person, or by another tool from what is said) is theirs: a track of
      Studio's on top would show the same words twice (#646) */
-  if (doc.tracks.some((t) => t.captions)) return {};
+  if (doc.tracks.some((t) => t.captions) || shownAsWords(doc, said)) return {};
   for (const f of await readdir(join(root, CAPTIONS_FOLDER)).catch(() => [])) {
     const vtt = f.endsWith('.vtt') ? await read(`${CAPTIONS_FOLDER}/${f}`) : null;
     if (vtt && madeOfSpeech(vtt)) return {};

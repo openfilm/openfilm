@@ -152,9 +152,9 @@ export function ModelMenu({ verb, state, pick, follow, onPick, onConnect, onSetD
  * The tag: the model a place makes with and the mark of its service, opening the menu. `compact`: the canvas's and
  * the editor's size; else Settings'.
  */
-export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boolean; disabled?: boolean; layer?: number }) {
+export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boolean; disabled?: boolean; layer?: number; shortName?: (name: string) => string }) {
   const t = useT();
-  const { verb, state, pick, compact, disabled, layer, label, none } = props;
+  const { verb, state, pick, compact, disabled, layer, label, none, shortName } = props;
   const [open, setOpen] = React.useState(false);
   const shown = none?.on ? null : shownPickOf(state, verb, pick);
   const close = <A extends unknown[]>(fn: ((...args: A) => void) | undefined) => (fn ? (...args: A) => { setOpen(false); fn(...args); } : undefined);
@@ -164,8 +164,8 @@ export function ModelTag(props: ModelMenuProps & { label?: string; compact?: boo
         ? 'inline-flex h-7 max-w-full items-center gap-1.5 rounded-[7px] bg-[var(--bg-field)] px-2 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-60'
         : `flex h-10 w-[300px] items-center gap-2.5 rounded-[9px] border px-3 text-left text-[14.5px] text-[var(--text)] transition disabled:opacity-60 ${open ? 'border-[var(--text-muted)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'}`}>
       {shown ? <ProviderMark id={shown.via} size={compact ? 13 : 15} /> : null}
-      <span className={`min-w-0 flex-1 truncate ${shown ? '' : 'text-[var(--text-muted)]'}`}>
-        {none?.on ? none.label : shown ? shown.name : t('models.choose')}
+      <span title={shortName ? shown?.name : undefined} className={`min-w-0 flex-1 truncate ${shown ? '' : 'text-[var(--text-muted)]'}`}>
+        {none?.on ? none.label : shown ? shortName?.(shown.name) ?? shown.name : t('models.choose')}
       </span>
       <ChevronDown size={compact ? 12 : 15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
     </button>

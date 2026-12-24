@@ -168,7 +168,7 @@ export function curveAt(motion: Motion, picked: ReadonlySet<string>): KeyCurve |
   return seen.size === 1 && !seen.has('hold') ? [...seen][0] as KeyCurve : null;
 }
 
-type Box = { x?: number; y?: number; w?: number; h?: number; r?: number };
+export type Box = { x?: number; y?: number; w?: number; h?: number; r?: number };
 const setAt =(keys: readonly Key[], t: number, v: Key['v'], frame: number): Key[] => {
   const was = keys.find((k) => Math.abs(k.t - t) < frame / 2);
   const rest = keys.filter((k) => k !== was);

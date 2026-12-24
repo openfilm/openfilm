@@ -5,19 +5,23 @@
  * what they shared) and Updates (OpenFilm's news, a new version waiting). Each opens what it is about and is read; a
  * new version is restarted into from where it is told.
  *
- * Drawn as Manus's notifications are: one size whatever a tab holds (its head and tabs stay put, the list under them
+ * One size whatever a tab holds (its head and tabs stay put, the list under them
  * scrolls), the title large, the tabs words with the one shown on a raised pill (← and → go between them), each thing
  * told under a hair line, and a tab with nothing a bell and 暂无通知 in its middle.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, CheckCheck, CircleAlert, CircleCheck, Download } from 'lucide-react';
+import { socialWords } from '@/i18n/social';
+import { extended, useOwner } from './library/social/store';
+import type { Draft } from './library/social/model';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
 import { openExample, openPlugins, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
 import { useCommunityService } from '@/lib/community-service';
 import { BrandLogo } from './BrandLogo';
+import { eventDestination } from '../../../../src/community-event.mjs';
 import styles from './Notifications.module.css';
 
 type Tab = 'all' | 'activity' | 'updates';
@@ -62,7 +66,8 @@ function openWhat(n: Notice) {
   if (n.kind === 'news') {
     const link = n.news.link;
     if (!link) return;
-    if (link.startsWith('openfilm://community/')) showPluginsLine(link.slice('openfilm://community/'.length) as PluginsLine);
+    if (n.news.popup && (!eventDestination(link) || !n.news.until || n.news.until < new Date().toISOString().slice(0, 10))) return;
+    if (link.startsWith('openfilm://community/')) openPlugins({ line: link.slice('openfilm://community/'.length) as PluginsLine });
     else if (/^https:\/\//.test(link)) window.open(link, '_blank', 'noopener');
     return;
   }
@@ -80,6 +85,24 @@ function Face({ actor }: { actor: CommunityNotification['actor'] }) {
   return <span className={styles.letter} style={{ background: `oklch(0.62 0.13 ${hue})` }}>{(actor.displayName || actor.name).slice(0, 1).toUpperCase()}</span>;
 }
 
+// Pending handoffs live only on this computer. Check when the panel opens, without adding an unread badge.
+function usePendingPosts(open: boolean) {
+  const owner = useOwner();
+  const [pending, setPending] = React.useState<{ owner: string; rows: Draft[] }>();
+  React.useEffect(() => {
+    if (!open || !studioHost?.social || !extended(owner)) return;
+    let active = true;
+    void studioHost.social.load(owner).then(records => {
+      if (!active) return;
+      const rows = Object.entries(records).filter(([key]) => key !== 'accounts')
+        .map(([, data]) => JSON.parse(data) as Draft).filter(d => d.targets.some(x => x.status === 'checking'));
+      setPending({ owner, rows });
+    }).catch(() => {});
+    return () => { active = false; setPending(undefined); };
+  }, [open, owner]);
+  return pending?.owner === owner ? pending.rows : [];
+}
+
 export function NotificationsButton() {
   const t = useT();
   const language = useLanguage();
@@ -87,6 +110,8 @@ export function NotificationsButton() {
   const service = useCommunityService();
   const { all, unread } = noticesOf(told);
   const [open, setOpen] = React.useState(false);
+  const pending = usePendingPosts(open);
+  const s = socialWords(language);
   const [tab, setTab] = React.useState<Tab>('all');
   const [place, setPlace] = React.useState<{ left: number; bottom: number; height: number } | null>(null);
   const button = React.useRef<HTMLButtonElement>(null);
@@ -147,8 +172,8 @@ export function NotificationsButton() {
           <button type="button" className={styles.news} data-notification="news" data-unread={row.read ? undefined : ''} onClick={() => pick(row)}>
             <span className={styles.newsHead}><b>{wordsOf(n.news.title)}</b>{unreadDot}</span>
             {wordsOf(n.news.text) ? <span className={styles.newsText}>{wordsOf(n.news.text)}</span> : null}
-            {n.news.image ? <img className={styles.newsImage} src={n.news.image} alt="" referrerPolicy="no-referrer" /> : null}
-            <span className={styles.when}>{new Date(n.news.from).toLocaleDateString(language, { month: 'short', day: 'numeric' })}</span>
+            {!n.news.popup && n.news.image ? <img className={styles.newsImage} src={n.news.image} alt="" referrerPolicy="no-referrer" /> : null}
+            <span className={styles.when}>{new Date(n.news.from).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
           </button>
         </li>
       );
@@ -193,6 +218,16 @@ export function NotificationsButton() {
       </li>
     );
   };
+  const posts = tab === 'updates' ? [] : pending.flatMap(d => d.targets.filter(x => x.status === 'checking').map(x =>
+    <li key={d.id + x.account.id}>
+      <button type="button" className={styles.news} data-notification="social" onClick={() => {
+        setOpen(false);
+        openPlugins({ line: 'studio', sub: ['social', 'review', d.id, x.account.id].join(':') });
+      }}>
+        <span className={styles.newsHead}><b>{[s(x.account.platform), x.account.label, s('checking')].filter(Boolean).join(' · ')}</b></span>
+        <span className={styles.newsText}>{x.overrides.title || d.source.name}</span>
+      </button>
+    </li>));
   const empty = tab === 'updates' ? t('notifications.none') : service === 'unavailable' && tab === 'activity' ? t('notifications.noCommunity')
     : !told.signedIn && tab === 'activity' ? t('notifications.signIn') : t('notifications.none');
   const label = unread ? t('notifications.titleUnread').replace('{n}', String(unread)) : t('notifications.title');
@@ -224,10 +259,10 @@ export function NotificationsButton() {
             ))}
           </div>
           <div ref={list} id={`${ids}-list`} role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`} className={styles.list}>
-            {told.list === null && tab !== 'updates' && told.signedIn ? (
+            {!posts.length && told.list === null && tab !== 'updates' && told.signedIn ? (
               /* read for the first time on this computer: the rows' shape while they come */
               <div className={styles.ghosts} aria-busy="true">{[0, 1, 2, 3].map((n) => <div key={n} className={styles.ghost}><i /><span><b /><b /></span></div>)}</div>
-            ) : shown.length ? <ol>{shown.map((row) => item(row))}</ol> : (
+            ) : posts.length || shown.length ? <ol>{posts}{shown.map((row) => item(row))}</ol> : (
               <div className={styles.empty}>
                 <Bell size={28} strokeWidth={1.6} aria-hidden />
                 <p>{empty}</p>

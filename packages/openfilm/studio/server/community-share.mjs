@@ -134,7 +134,10 @@ export async function ask(method, path, { key, body, fetch: get = serviceFetch, 
     throw new HttpError(502, 'OpenFilm\'s service could not be reached. Check your connection and try again.', { code: 'network' });
   }
   const answer = await res.json().catch(() => null);
-  if (res.ok) return answer;
+  if (res.ok) {
+    if (answer === null && res.status !== 204 && (path === '/v1/community/films' || /\/(?:resume|commit|complete)$/.test(path))) throw new HttpError(502, 'Incomplete response from the Community.', { code: 'network' });
+    return answer;
+  }
   if (res.status === 401) throw new HttpError(409, 'Your OpenFilm sign-in is no longer valid. Sign in again.', { code: 'sign-in' });
   const { error, message, ...more } = answer && typeof answer === 'object' ? answer : {};
   /* a service with no such route (one from before the Community was OpenFilm's own): not a failure to try again */
@@ -371,8 +374,8 @@ export function socialChanged(items) {
 }
 
 /**
- * Views of the Community's films and posts (Studio's lib/community-views.ts: a film each time it starts to play, as
- * YouTube counts; a post each time it is on the screen, as X counts) sent on to the service, which counts them
+ * Views of the Community's films and posts (Studio's lib/community-views.ts: a film each time it starts to play;
+ * a post each time it is on the screen) sent on to the service, which counts them
  * anonymously: the entries alone, no key, nothing of the person. OPENFILM_NO_STATS sends none; one not sent is let go.
  * @param {unknown} body `{ ids }` @param {Options} [o]
  */
@@ -466,7 +469,7 @@ export async function addComment(body, { fetch: get } = {}) {
 }
 
 /**
- * Likes a comment, or not (a post's comments are put in order by their likes, as Reddit's by their votes).
+ * Likes a comment, or not (a post's comments are put in order by their likes).
  * @param {unknown} comment @param {boolean} on @param {Options} [o] @returns {Promise<{ liked: boolean, likes: number }>}
  */
 export async function setCommentLike(comment, on, { fetch: get } = {}) {
@@ -716,7 +719,7 @@ const hashed = new Map();
 /** A file's SHA-256, read through once, never held whole; known again while the file is as it was. */
 export async function sha256OfFile(/** @type {string} */ abs) {
   const info = await stat(abs).catch(() => null);
-  const key = info ? `${abs}\0${info.size}\0${info.mtimeMs}` : null;
+  const key = info ? `${abs}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}\0${info.ino}` : null;
   const kept = key ? hashed.get(key) : undefined;
   if (kept) return kept;
   const hash = createHash('sha256');
@@ -734,7 +737,7 @@ export async function sha256OfFile(/** @type {string} */ abs) {
  * files it lacks. Failed: why (`error`), its code, the file it names (`item`) and more of why (`detail`). `kind` and
  * `title`: what is shared; `began`, `ended`: when (ms).
  * @typedef {{ state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled', sent: number, total: number, submission?: Submission, error?: string, code?: string, item?: string, detail?: string,
- *   kind?: ShareKind, title?: string, doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking', rendering?: number, shrinking?: number, read?: number, files?: number, encoding?: number, began?: number, ended?: number }} ShareJob
+ *   kind?: ShareKind, title?: string, reconnecting?: boolean, doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking', rendering?: number, shrinking?: number, read?: number, files?: number, encoding?: number, began?: number, ended?: number }} ShareJob
  * @typedef {'pack' | 'code' | 'tutorial' | 'film'} ShareKind
  */
 /** @type {Map<string, ShareJob & { at: number, away?: boolean }>} */
@@ -771,7 +774,7 @@ function stoppable(get, signal) {
  */
 export function newJob(kind, title, again, get = fetch) {
   const now = Date.now();
-  for (const [id, job] of jobs) if (now - job.at > JOB_KEPT_MS) { jobs.delete(id); agains.delete(id); stops.delete(id); }
+  for (const [id, job] of jobs) if (job.ended && now - job.ended > JOB_KEPT_MS) { jobs.delete(id); agains.delete(id); stops.delete(id); }
   const id = randomUUID();
   /** @type {ShareJob & { at: number }} */
   const job = { state: 'preparing', sent: 0, total: 0, at: now, kind, ...(title ? { title } : {}), began: now };
@@ -781,8 +784,14 @@ export function newJob(kind, title, again, get = fetch) {
   stops.set(id, stop);
   /* the request that began it, kept until it ends (http.mjs asking) */
   const request = asking.getStore();
-  if (request?.method === 'POST' && request.body !== undefined) keepShare(id, { path: request.path, body: request.body });
-  return { id, job, signal: stop.signal, get: stoppable(get, stop.signal) };
+  // A replay gets a new UI job id but keeps its private publication directory across restarts.
+  const previous = /** @type {{ filmSession?: unknown }} */ (request?.body)?.filmSession;
+  const session = typeof previous === 'string' && /^[a-f0-9-]{36}$/.test(previous) ? previous : id;
+  if (request?.method === 'POST' && request.body !== undefined) {
+    const body = kind === 'film' ? { .../** @type {object} */ (request.body), filmSession: session } : request.body;
+    keepShare(id, { path: request.path, body });
+  }
+  return { id, session, saved: kept.get(id)?.written, job, signal: stop.signal, get: stoppable(get, stop.signal) };
 }
 
 /*
@@ -791,6 +800,9 @@ export function newJob(kind, title, again, get = fetch) {
  * was asked once it has started again (resumeShares), the files the Community has already not sent again. River,
  * 2026-12-11: a film published again was left uploading in the creator studio for good once the app had quit.
  */
+export const publicationHome = (/** @type {string} */ session, /** @type {string} */ key, /** @type {string} */ identity) =>
+  join(studioHomeDir(), 'film-publications', createHash('sha256').update(JSON.stringify([api(), session, accountOf(key), identity])).digest('hex'));
+
 const keptShares = () => join(studioHomeDir(), 'shares');
 /** how long a share kept is begun again after: one older is let go */
 export const RESUME_WITHIN_MS = 7 * 24 * 3_600_000;
@@ -842,21 +854,35 @@ export function holdShares(on = true) { holding = on; }
  * @param {(path: string, body: unknown) => Promise<void>} post @param {number} [now]
  */
 export async function resumeShares(post, now = Date.now()) {
+  const drafts = join(studioHomeDir(), 'film-publications');
+  for (const name of await readdir(drafts).catch(() => [])) {
+    if (!/^[a-f0-9]{64}$/.test(name)) continue;
+    const folder = join(drafts, name);
+    const info = await stat(folder).catch(() => null);
+    if (info && now - info.mtimeMs > RESUME_WITHIN_MS) await rm(folder, { recursive: true, force: true }).catch(() => {});
+  }
   const dir = keptShares();
   const names = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith('.json'));
   if (!names.length) return 0;
   const key = await accountKey();
   const account = key ? accountOf(key) : null;
   let begun = 0;
+  const resumed = new Set();
   for (const name of names) {
+    // Startup recovery runs after the UI is usable. Never replay a share begun in this process.
+    const live = jobs.get(name.slice(0, -5));
+    if (live && !live.ended) continue;
     const file = join(dir, name);
     const record = await readFile(file, 'utf8').then((text) => JSON.parse(text)).catch(() => null);
     const fit = record && typeof record.path === 'string' && record.path.startsWith('/api/') && typeof record.account === 'string'
       && now - Date.parse(record.at) < RESUME_WITHIN_MS;
     if (!fit) { await rm(file, { force: true }); continue; }
     if (record.account !== account) continue;
+    const session = record.body?.filmSession;
+    if (session && resumed.has(session)) { await rm(file, { force: true }); continue; }
     try {
       await post(record.path, record.body);
+      if (session) resumed.add(session);
       begun += 1;
     } catch (e) {
       console.warn(`a share on its way when Studio stopped was not begun again: ${e instanceof Error ? e.message : String(e)}`);
@@ -1059,22 +1085,32 @@ export function countedBody(source, sent, touch = () => {}) {
   return { body, drop() { if (!live) return; live = false; sent(-told); told = 0; } };
 }
 
-/** One file to the address the service gave for it: streamed, cut when it stops moving, tried again after each of PUT_WAITS. */
-export async function put(/** @type {{ url: string, headers: Record<string, string> }} */ to, /** @type {{ abs?: string, bytes?: Uint8Array }} */ file, /** @type {typeof fetch} */ get, /** @type {(n: number) => void} */ sent) {
+/** Stream a whole file or one byte range. A resumable transfer reconciles at the submission
+ * boundary after a broken PUT. Other transfers retry the same address here.
+ * @param {{url:string, headers:Record<string,string>}} to
+ * @param {{abs?:string, bytes?:Uint8Array, range?:{start:number,end:number}}} file
+ * @param {typeof fetch} get @param {(n:number)=>void} sent */
+export async function put(to, file, get, sent, resume = false) {
   for (let attempt = 0; ; attempt += 1) {
     const idle = idleSignal(new AbortController().signal);
-    const source = file.abs ? /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(file.abs))) : new Blob([new Uint8Array(/** @type {Uint8Array} */ (file.bytes))]).stream();
+    const source = file.abs ? /** @type {ReadableStream<Uint8Array>} */ (Readable.toWeb(createReadStream(file.abs, file.range))) : new Blob([new Uint8Array(/** @type {Uint8Array} */ (file.bytes))]).stream();
     const counted = countedBody(source, sent, idle.touch);
     try {
       const res = await get(to.url, /** @type {RequestInit} */ ({ method: 'PUT', headers: to.headers, body: counted.body, signal: idle.signal, duplex: 'half' }));
       await res.body?.cancel();
-      if (!res.ok) throw new Error(`The upload answered ${res.status}.`);
-      return;
+      if (!res.ok) {
+        if (resume && res.status >= 400 && res.status < 500 && ![401, 403, 404, 408, 429].includes(res.status))
+          throw new HttpError(422, `Storage refused the upload (${res.status}).`, { code: 'failed' });
+        throw new Error(`The upload answered ${res.status}.`);
+      }
+      const etag = res.headers.get('etag')?.replace(/"/g, '') ?? '';
+      if (file.range && !etag) throw new Error('Storage did not acknowledge this part.');
+      return etag;
     } catch (e) {
       /* what this try counted as sent was not: the next try counts it again */
       counted.drop();
-      if (isCancelled(e)) throw e;
-      if (attempt >= PUT_WAITS.length) throw new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' });
+      if (e instanceof HttpError) throw e;
+      if (resume || attempt >= PUT_WAITS.length) throw new HttpError(502, 'A file could not be uploaded. Check your connection and share it again.', { code: 'network' });
       await new Promise((r) => setTimeout(r, PUT_WAITS[attempt]));
     } finally { idle.clear(); }
   }
@@ -1213,7 +1249,7 @@ export async function mySubmissions({ fetch: get } = {}) {
 
 /* ── a film ──────────────────────────────────────────────────────────────── */
 
-/** A film's description (说明): the README.md at the top of its project, in any case, as GitHub shows a repository's. */
+/** A film's description (说明): the README.md at the top of its project, in any case. */
 export const README = /^readme\.md$/i;
 
 /** Takes back what the person shared: one in review is no longer reviewed, one listed is no longer listed. @param {string} id @param {Options} [o] */
@@ -1226,7 +1262,7 @@ export async function withdrawSubmission(id, { fetch: get } = {}) {
 }
 
 /**
- * Deletes for good the work a submission of the person's is of (as YouTube's and Bilibili's are): every version of it,
+ * Deletes for good the work a submission of the person's is of: every version of it,
  * in whatever state, with its likes, saves, comments and notifications; what others already got of it stays theirs.
  * The Community's lists are read again at once, without it. @param {string} id @param {Options} [o]
  * @returns {Promise<{ deleted: { submissions: number, entries: string[] } }>}

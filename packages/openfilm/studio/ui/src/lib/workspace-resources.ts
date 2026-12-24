@@ -120,6 +120,10 @@ export interface MediaSources {
    * which the film's server makes a picture of). Undefined: the file itself is drawn.
    */
   still?(file: WorkspaceResource): string | undefined;
+  /** A video's picture at a moment (ms), so many pixels wide. */
+  frame?(file: WorkspaceResource, ms: number, width: number): string | undefined;
+  /** What is found out of a file as it is looked into: JSON `{ duration, width, height, fps }`, in seconds. */
+  probe?(file: WorkspaceResource): string | undefined;
   /** A sound's waveform, JSON `{ peaks: number[] }` with peaks 0..1 (a 503 is asked again: still being written). */
   wave(file: WorkspaceResource): string;
   /** A web page's own poster (its middle frame); undefined falls back to the timeline's frame, then an icon. */

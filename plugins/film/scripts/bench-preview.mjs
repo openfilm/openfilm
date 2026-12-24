@@ -5,8 +5,8 @@ import { resolve, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launch, serve } from '../lib/host.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
-import { probe } from '../../../packages/openfilm/studio/server/derived.mjs';
-import { ensureProxies, readyProxy } from '../../../packages/openfilm/studio/server/proxies.mjs';
+import { probe } from 'openfilm/kernel/server/derived';
+import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
 
 if (!process.argv[2]) throw new Error('Expected a local project copy');
 const root = resolve(process.argv[2]);
@@ -35,7 +35,7 @@ while (true) {
 console.log('720p proxies', proxies.size, 'ready in', Math.round(performance.now() - start), 'ms');
 console.log('Canvas', doc.stage.w, doc.stage.h, 'tracks', doc.tracks.length, 'proxy bytes',
   [...proxies.values()].reduce((n, file) => n + statSync(file).size, 0));
-const site = await serve(root, { swap: (file) => proxies.get(file) });
+const site = await serve(root, { swap: (file) => proxies.get(file), everyPicture: false });
 let browser;
 try {
   browser = await launch();

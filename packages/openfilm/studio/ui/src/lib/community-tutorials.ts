@@ -1,5 +1,5 @@
 /**
- * The Community's posts, set out as Reddit's are: each in a board (a film shown, a tutorial, a question, a talk, people
+ * The Community's posts, set out as a forum's: each in a board (a film shown, a tutorial, a question, a talk, people
  * sought to make one with, how a film was made, what someone learned, a comparison), sorted hot, new or top, the ones
  * OpenFilm pinned first. A post may be a title alone, words only, or a whole article with a cover. Every one is read
  * from the Community, OpenFilm's own as anyone's (published as @openfilm's); the app holds none. Kept by the
@@ -13,7 +13,7 @@ import { heardTotals, withExtra } from './community-feed';
 /** The boards a post goes in, in the order the Posts page offers them (the Community's COMMUNITY_ARTICLE_TYPES). */
 export const ARTICLE_TYPES = ['showcase', 'tutorial', 'question', 'discussion', 'collab', 'making-of', 'lessons', 'review'] as const;
 export type ArticleType = (typeof ARTICLE_TYPES)[number];
-/** Each board's colour, as Reddit's flairs have theirs: the word on a card, the board's tint. */
+/** Each board's colour: the word on a card, the board's tint. */
 export const BOARD_COLOR: Record<ArticleType, string> = {
   showcase: '#ff8a5c', tutorial: '#4cc9d6', question: '#6ea8ff', discussion: '#b9a3ff', collab: '#5fd39a', 'making-of': '#d39cff', lessons: '#8fd17a', review: '#f5c04a',
 };
@@ -162,7 +162,7 @@ export const hasCover = (a: { cover?: boolean }) => a.cover !== false;
 export const hasPicture = (a: { cover?: boolean; coverDrawn?: boolean }) => hasCover(a) && !a.coverDrawn;
 
 /**
- * What a post is, as its reader meets it (River, 2026-12-05: an article, not a long post; no reading time on a card, as X has none):
+ * What a post is, as its reader meets it (River, 2026-12-05: an article, not a long post; no reading time on a card):
  * an `article`, a piece to sit down and read, as long as three minutes of reading (articleMinutes's pace) or
  * longer, or a `post`, said in a few lines. Its board says what it is about, never what it is.
  */
@@ -171,10 +171,10 @@ export const isArticleLength = (length: number, language: string) => length / re
 export const postKind = (a: Pick<CommunityTutorial, 'length' | 'language'>): PostKind => (isArticleLength(a.length, a.language) ? 'article' : 'post');
 
 /**
- * How long a post may be, as X weighs a post's length (River, 2026-12-05: a post has a limit, not as an article, so
- * no one floods the feed): a character of the Latin, Greek or Cyrillic alphabets (to U+10FF), and a few marks of
- * punctuation, is one; any other (Chinese, Japanese, Korean, an emoji) two. POST_MOST in all: 500 letters, or 250
- * characters of Chinese; longer is an article, written in the article editor.
+ * How long a post may be (River, 2026-12-05: a post has a limit, not as an article, so no one floods the feed): a
+ * character of the Latin, Greek or Cyrillic alphabets (to U+10FF), and a few marks of punctuation, is one; any other
+ * (Chinese, Japanese, Korean, an emoji) two. POST_MOST in all: 500 letters, or 250 characters of Chinese; longer is
+ * an article, written in the article editor.
  */
 export const POST_MOST = 500;
 export function postWeight(text: string): number {
@@ -212,7 +212,7 @@ export function postMedia(a: CommunityTutorial): PostMedia {
   return a.film ? 'film' : 'picture';
 }
 
-/** How posts are put in order: hot (Reddit's: what people liked and said, against how long ago), new, or top over a while. */
+/** How posts are put in order: hot (what people liked and said, against how long ago), new, or top over a while. */
 export type PostSort = 'hot' | 'new' | 'top';
 export type TopWithin = 'week' | 'month' | 'year' | 'all';
 const WITHIN_DAYS: Record<TopWithin, number> = { week: 7, month: 30, year: 365, all: Infinity };
@@ -221,7 +221,7 @@ const atOf = (a: CommunityTutorial) => Date.parse(a.at ?? '') || 0;
 /** A post's points: its likes and its comments. */
 export const postPoints = (a: CommunityTutorial, counts: Counts) => (counts[articleEntry(a)]?.likes ?? 0) + (counts[articleEntry(a)]?.comments ?? 0);
 /**
- * Reddit's hot: ten times the points buys 12.5 hours; so a new post has its hours at the top, and one people take to
+ * Hot: ten times the points buys 12.5 hours; so a new post has its hours at the top, and one people take to
  * stays there longer. Points of none count as one.
  */
 export const hotOf = (a: CommunityTutorial, counts: Counts) => Math.log10(Math.max(1, postPoints(a, counts))) + atOf(a) / 45_000_000;
@@ -410,18 +410,6 @@ export function translatablePieces(markdown: string): Array<{ text: string; tran
   }
   if (fence) { out.push({ text: buf.join('\n'), translate: false }); buf = []; } else flush();
   return out;
-}
-
-/**
- * The posts the Community's first page shows in its row: those OpenFilm pinned, in its order (as the Posts page's
- * strip), then the posts with a picture of their own that people took to most (likes and comments, then the newest),
- * so the row has more than fits across.
- */
-export function postsForHome(list: readonly CommunityTutorial[], counts: Parameters<typeof postPoints>[1], pins: readonly string[] = [], most = 8): CommunityTutorial[] {
-  const pinned = pins.map((p) => list.find((a) => articleSub(a).toLowerCase() === p.toLowerCase())).filter((a): a is CommunityTutorial => Boolean(a));
-  const rest = list.filter((a) => !pinned.includes(a) && hasPicture(a))
-    .sort((a, b) => postPoints(b, counts) - postPoints(a, counts) || (b.at ?? '').localeCompare(a.at ?? ''));
-  return [...new Set([...pinned, ...rest])].slice(0, most);
 }
 
 /** The Posts' picks page, as the Posts line's sub-level (a post's is `<owner>/<name>`). */

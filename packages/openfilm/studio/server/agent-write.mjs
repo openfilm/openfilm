@@ -3,6 +3,7 @@
  * Words written by the person's own agent, the one they talk to in the app's chat (`askAgent`, get.mjs): a canvas's
  * text node, a prompt in the library's generation pane. What goes with the request (src/writing-attachments.mjs) is read
  * by Studio's rules for a project's files: text as it is, a picture or a clip looked at (a clip by three of its frames).
+ * For a desktop export, Creator Studio can instead send small visual references directly in memory.
  */
 import { open, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -20,6 +21,49 @@ const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** A project-relative path that stays in the project and out of Studio's own folder. @param {unknown} v */
 const projectPath = (v) => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !v.startsWith('/') && !v.includes('\\')
   && !v.split('/').some((part) => part === '..' || part === '' || part === TOOL_DIR);
+
+/**
+ * Desktop video exports can live outside a project. Take only the small baseline JPEGs the renderer
+ * produces, never a path. Buffer's base64 decoder is tolerant, so require the exact canonical spelling.
+ * @param {unknown} data @returns {data is string}
+ */
+function writingFrame(data) {
+  const limit = 256 << 10;
+  if (typeof data !== 'string' || data.length < 4 || data.length > Math.ceil(limit / 3) * 4) return false;
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.length < 4 || bytes.length > limit || bytes.toString('base64') !== data ||
+    bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) return false;
+
+  let components = 0, quantization = false, huffman = false;
+  for (let at = 2; at + 4 < bytes.length - 2;) {
+    if (bytes[at] !== 0xff) return false;
+    const marker = bytes[at + 1], length = bytes.readUInt16BE(at + 2);
+    const next = at + 2 + length;
+    if (length < 2 || next >= bytes.length - 2) return false;
+    if (marker === 0xc0) {
+      if (components || length < 11 || bytes[at + 4] !== 8) return false;
+      const h = bytes.readUInt16BE(at + 5), w = bytes.readUInt16BE(at + 7);
+      components = bytes[at + 9];
+      if (!w || !h || w > 640 || h > 640 || ![1, 3].includes(components) || length !== 8 + components * 3) return false;
+    } else if (marker === 0xdb) quantization = true;
+    else if (marker === 0xc4) huffman = true;
+    else if (marker === 0xda) {
+      if (!components || !quantization || !huffman || length !== 6 + components * 2 || bytes[at + 4] !== components) return false;
+      // A single scan. FF in the compressed data is stuffed with 00 or marks a restart.
+      for (let i = next; i < bytes.length - 2; i++) {
+        if (bytes[i] !== 0xff) continue;
+        const after = bytes[++i];
+        if (after !== 0 && (after < 0xd0 || after > 0xd7)) return false;
+      }
+      return true;
+    } else if (marker === 0xe2) {
+      // Chromium includes an ICC profile when the canvas draws a decoded image.
+      if (length < 16 || bytes.toString('latin1', at + 4, at + 16) !== 'ICC_PROFILE\0') return false;
+    } else if (marker !== 0xe0 && marker !== 0xdd) return false;
+    at = next;
+  }
+  return false;
+}
 
 /** Read files through Studio's project path rules and describe visual attachments in prompt-image order.
  * @param {string} root @param {string[]} paths
@@ -69,20 +113,24 @@ async function writingReferences(root, paths) {
 /**
  * Words written by the person's own agent (an app with a chat, `askAgent`), for a canvas's text node or a prompt in the
  * library's generation pane: POST a project's `agent-write` { prompt, inputs: [the words given with it], model?,
- * attachments?: [project paths], stream? } → { text }; with `stream`, a line of JSON for each piece as it comes, then
- * the whole.
+ * attachments?: [project paths] or frames?: [small base64 JPEGs], stream? } → { text }. With `stream`, a line of JSON
+ * for each piece as it comes, then the whole.
  * @param {import('./http.mjs').Req} req @param {import('./http.mjs').Res} res @param {string} rest
  * @param {import('./get.mjs').AskAgent | undefined} askAgent
  * @param {string} [root]
  */
 export async function agentWriteRoute(req, res, rest, askAgent, root = '') {
   if (rest !== 'agent-write' || req.method !== 'POST') return false;
-  const body = /** @type {{ prompt?: unknown, inputs?: unknown, model?: unknown, attachments?: unknown, stream?: unknown }} */ (await readJson(req));
+  const body = /** @type {{ prompt?: unknown, inputs?: unknown, model?: unknown, attachments?: unknown, frames?: unknown, stream?: unknown }} */ (await readJson(req));
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, TEXT_MAX) : '';
   const inputs = (Array.isArray(body.inputs) ? body.inputs : []).filter((i) => typeof i === 'string' && i.trim()).slice(0, 20).map((i) => /** @type {string} */ (i).slice(0, TEXT_MAX));
   const paths = body.attachments ?? [];
   if (!Array.isArray(paths) || paths.length > WRITING_ATTACHMENT_LIMIT || !paths.every(projectPath)) throw new HttpError(400, 'invalid writing attachments');
-  if (!prompt && !inputs.length && !paths.length) throw new HttpError(400, 'say what to write');
+  const frames = body.frames === undefined ? [] : body.frames;
+  if (!Array.isArray(frames) || frames.length > 3 || (frames.length && paths.length) || !frames.every(writingFrame)) {
+    throw new HttpError(400, 'invalid writing frames');
+  }
+  if (!prompt && !inputs.length && !paths.length && !frames.length) throw new HttpError(400, 'say what to write');
   const model = body.model;
   if (model !== undefined && (!isRecord(model) || !isId(model.agent) || !isRecord(model.options)
     || !Object.values(model.options).every((value) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'))) {
@@ -90,6 +138,10 @@ export async function agentWriteRoute(req, res, rest, askAgent, root = '') {
   }
   if (!askAgent) throw new HttpError(409, 'Writing is done by your agent, in the app with a chat.', { code: 'no-agent' });
   const { images, references } = await writingReferences(root, [...new Set(paths)]);
+  if (frames.length) {
+    for (const data of frames) images.push({ mimeType: 'image/jpeg', data });
+    references.push('Video reference frames in chronological order: ' + frames.map((_, i) => 'image ' + (i + 1)).join(', ') + '.');
+  }
   const ask = ['Write what the person asks, for a text node on the canvas of their film project (a script, a shot list, a prompt, a description).',
     'Answer with the text itself, in the language they ask in, with no preamble and no closing remark. Markdown headings, bold and lists are fine.',
     ...(inputs.length ? ['', 'What is wired into it:', ...inputs.map((i, n) => `[${n + 1}] ${i}`)] : []),

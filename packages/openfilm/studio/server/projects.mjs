@@ -26,10 +26,11 @@ import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, 
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { PROJECT_DIR, isProjectFolder, outerProject, projectMarks, projectParts, settleEarlierDir } from '../../src/project-folder.mjs';
-import { writeAtomic } from './atomic.mjs';
+import { whenFree, writeAtomic } from './atomic.mjs';
 import { CLONE_MIN_BYTES, cloneFile, eachLimited } from './clone.mjs';
 import { coverAt } from './cover.mjs';
 import { libraryProjects, libraryRoot, requireOutsideInstallation, savedRoot } from '../../src/locations.mjs';
+import { holding } from './history-lock.mjs';
 import { projectMissing } from './project-presence.mjs';
 import { readProjectFacts } from './project-facts.mjs';
 
@@ -228,15 +229,34 @@ export async function openProject(path, { create = true } = {}) {
   });
 }
 
-/** A new project in the library: "Untitled", "Untitled 2", … never an existing folder. */
-export async function createProject(name = 'Untitled') {
+/**
+ * A new project in the library: "Untitled", "Untitled 2", … never an existing folder. `fill` puts its files in the folder
+ * it is given, hidden until it is whole: when that fails, no project is left.
+ * @param {string} [name] @param {(folder: string) => Promise<void>} [fill]
+ */
+export async function createProject(name = 'Untitled', fill) {
   const clean = folderName(name);
   const root = libraryRoot();
   requireNewProjectFolder(root);
   await mkdir(root, { recursive: true });
-  let candidate = join(root, clean);
-  for (let n = 2; existsSync(candidate); n++) candidate = join(root, `${clean} ${n}`);
-  return openProject(candidate);
+  const free = () => {
+    let candidate = join(root, clean);
+    for (let n = 2; existsSync(candidate); n++) candidate = join(root, `${clean} ${n}`);
+    return candidate;
+  };
+  if (!fill) return openProject(free());
+  const staging = await mkdtemp(join(root, '.duplicate-'));
+  try {
+    const folder = join(staging, 'project');
+    await mkdir(folder);
+    await ensureProjectDir(folder);
+    await fill(folder);
+    const to = free();
+    await whenFree(() => rename(folder, to));
+    return await openProject(to);
+  } finally {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 /**
@@ -683,30 +703,40 @@ async function moveHeld(what, move, win) {
 }
 
 /**
- * Rename a project: its folder is renamed beside itself (the project's name is its folder's name). `release`, called
+ * Rename a project: its folder is renamed beside itself (the project's name is its folder's name), once what its version
+ * history is doing is done. `release`, called
  * once the rename is sure to happen, lets go of what Studio holds in the folder and its registered parts
  * (an agent's process between turns works there). On Windows a folder still held is tried again for a moment, then refused as `folder-busy`.
  * @param {string} id @param {string} name
  * @param {{ release?: (path: string, parts: { id: string, path: string }[]) => Promise<void> | void, win?: boolean }} [o]
  */
 export async function renameProject(id, name, { release, win = process.platform === 'win32' } = {}) {
-  return exclusive(async () => {
-    const state = await readState();
-    const entry = state.recent.find((r) => r.id === id);
-    if (!entry) throw new ProjectError('no such project', 404);
-    const to = join(dirname(entry.path), folderName(name));
-    if (to === entry.path) return describe(entry);
-    /* taken: retrying can't help, so it says so; the same folder in another case (on a disk that ignores it) is not */
-    if (existsSync(to) && !sameFolder(to, entry.path)) throw new ProjectError(`the name "${basename(to)}" is taken: there is already a folder by that name beside this project`, 409);
-    const parts = state.recent.filter(r => within(entry.path, r.path)).map(({ id, path }) => ({ id, path }));
-    await release?.(entry.path, parts);
-    await moveHeld('rename', () => rename(entry.path, to), win);
-    carryInside(state, entry.path, to);
-    entry.path = to;
-    await writeState(state);
-    return describe(entry);
-  });
+  for (;;) {
+    const { found, recent } = await registeredProject(id);
+    const renamed = await holding(withParts(found.path, recent), () => exclusive(async () => {
+      const state = await readState();
+      const entry = state.recent.find((r) => r.id === id);
+      if (!entry) throw new ProjectError('no such project', 404);
+      /* renamed by another while this waited: from where it is now */
+      if (entry.path !== found.path) return null;
+      const to = join(dirname(entry.path), folderName(name));
+      if (to === entry.path) return describe(entry);
+      /* taken: retrying can't help, so it says so; the same folder in another case (on a disk that ignores it) is not */
+      if (existsSync(to) && !sameFolder(to, entry.path)) throw new ProjectError(`the name "${basename(to)}" is taken: there is already a folder by that name beside this project`, 409);
+      const parts = state.recent.filter(r => within(entry.path, r.path)).map(({ id, path }) => ({ id, path }));
+      await release?.(entry.path, parts);
+      await moveHeld('rename', () => rename(entry.path, to), win);
+      carryInside(state, entry.path, to);
+      entry.path = to;
+      await writeState(state);
+      return describe(entry);
+    }));
+    if (renamed) return renamed;
+  }
 }
+
+/** A project's folder, and those of what is registered inside it: what is kept still while it moves (history-lock.mjs). @param {string} path @param {Recent[]} recent */
+const withParts = (path, recent) => [path, ...recent.filter((r) => within(path, r.path)).map((r) => r.path)];
 
 /**
  * Delete a project: its folder goes to the recycle bin (recycle-bin.mjs, where the person can still take it back), and it leaves the
@@ -715,15 +745,15 @@ export async function renameProject(id, name, { release, win = process.platform 
  * @param {string} id @param {{ release?: (path: string) => Promise<void> | void, win?: boolean }} [o]
  */
 export async function deleteProject(id, { release, win = process.platform === 'win32' } = {}) {
-  const found = (await readState()).recent.find((r) => r.id === id);
-  if (!found) throw new ProjectError('no such project', 404);
+  const { found, recent } = await registeredProject(id);
   const canonical = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   if ([libraryRoot(), savedRoot()].some(path => canonical(path) === canonical(found.path))) throw new ProjectError('Library roots cannot be deleted.', 403);
   /* there (with a film or none): to the recycle bin; a folder gone is only taken off the list */
-  if (projectMissing(found.path) !== 'folder') {
+  await holding(withParts(found.path, recent), async () => {
+    if (projectMissing(found.path) === 'folder') return;
     await release?.(found.path);
     await moveHeld('delete', () => recycle(found.path, 'project'), win);
-  }
+  });
   await forgetProject(id);
 }
 
@@ -771,9 +801,10 @@ export async function moveLibrary(to, { move = false, choose }) {
   let moved = 0;
   if (!move || !relative(from, into) || sameFolder(from, into) || !existsSync(from)) return { moved, failed, left };
   await mkdir(into, { recursive: true });
-  return exclusive(async () => {
+  const realFrom = realpathSync(from);
+  const inIt = (await readState()).recent.map((r) => r.path).filter((path) => within(realFrom, path) || within(from, path));
+  return holding(inIt, () => exclusive(async () => {
     const state = await readState();
-    const realFrom = realpathSync(from);
     for (const folder of libraryProjects(from, previousSaved)) {
       let target = join(into, basename(folder));
       for (let n = 2; existsSync(target); n++) target = join(into, `${basename(folder)} ${n}`);
@@ -804,5 +835,5 @@ export async function moveLibrary(to, { move = false, choose }) {
     }
     await writeState(state);
     return { moved, failed, left };
-  });
+  }));
 }

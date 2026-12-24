@@ -1,0 +1,226 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wecom",
+  "description": "Your WeCom for the agent, through WeCom's own command line: fetches footage from its drive, puts finished films there, and sends them to a chat after your yes.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wecom",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 192,
+      "icon": "export",
+      "title": {
+        "en": "WeCom",
+        "zh-CN": "企业微信",
+        "ja": "WeCom",
+        "ko": "WeCom",
+        "es": "WeCom"
+      },
+      "summary": {
+        "en": "Your WeCom for the agent: fetches footage from its drive, puts finished films there, and sends them to a chat after your yes.",
+        "zh-CN": "让智能体用你的企业微信：从微盘取素材，把成片传到微盘，你同意后发进会话。",
+        "ja": "あなたの WeCom（企业微信）をエージェントが使います：ドライブから素材を取り、完成した動画を置き、あなたの OK のあとでチャットに送ります。",
+        "ko": "에이전트가 내 WeCom을 씁니다: 드라이브에서 자료를 받고, 완성한 영상을 올리고, 승인하면 채팅으로 보냅니다.",
+        "es": "Tu WeCom para el agente: trae material de su unidad, deja allí la película terminada y la envía a un chat cuando dices que sí."
+      },
+      "details": {
+        "en": "When to use it: your footage is in WeCom's drive, or the finished film goes to a chat or a shared folder there.\nGood to know: with every request, WeCom's command line tells WeCom the names of the programs it was started from, and that cannot be turned off. The agent tells you this before it starts.\nHow: it uses WeCom's own command line on this computer (macOS, Linux, or Windows on Intel and AMD, with Node 18 or later). The first time, the agent offers to install it, and you scan a code with the WeCom app, which makes a bot of your own. After that, just ask, for example \"Send the finished film to the Launch group\". Messages come from that bot and reach only the chats it was active in lately; the agent asks you before each one.\nTurned off: the agent no longer uses your WeCom. The bot stays signed in on this computer.",
+        "zh-CN": "什么时候用：素材在企业微信的微盘里，或者成片要发到会话、放进共享空间。\n要知道：企业微信的命令行每次请求，都会告诉企业微信它是被哪些程序启动的，这一项关不掉。智能体开始之前会先跟你说明。\n怎么用：它用的是企业微信官方的命令行，装在这台电脑上（macOS、Linux，或者英特尔、AMD 处理器的 Windows，需要 Node 18 或更新的版本）。第一次用，智能体会问你要不要装，再由你用企业微信扫码，生成一个属于你的机器人。之后直接说就行，比如「把成片发到新品发布群」。消息由这个机器人发出，只能发到它最近有往来的会话，每条都先问你。\n关掉后：智能体不再用你的企业微信。机器人还在这台电脑上登录着。",
+        "ja": "使うとき：素材が WeCom（企业微信）のドライブにあるとき、または完成した動画をチャットや共有スペースに届けるとき。\n知っておくこと：WeCom のコマンドラインは、リクエストのたびに、自分を起動したプログラムの名前を WeCom に伝えます。これはオフにできません。エージェントは始める前にそのことを伝えます。\n使い方：WeCom 公式のコマンドラインをこのコンピュータで使います（macOS、Linux、または Intel・AMD の Windows、Node 18 以降）。初回はエージェントがインストールしてよいか尋ね、あなたが WeCom アプリでコードを読み取ると、あなた専用のボットができます。あとは頼むだけです。例：「完成した動画を新製品グループに送って」。メッセージはそのボットから、最近やり取りのあったチャットにだけ届き、送る前に毎回確認します。\nオフにすると：エージェントはあなたの WeCom を使いません。ボットはこのコンピュータでサインインしたままです。",
+        "ko": "언제: 자료가 WeCom(企业微信) 드라이브에 있거나, 완성한 영상을 채팅이나 공유 공간으로 보내야 할 때.\n알아 둘 점: WeCom 명령줄은 요청할 때마다 자신을 실행한 프로그램의 이름을 WeCom에 알립니다. 이것은 끌 수 없습니다. 에이전트가 시작하기 전에 알려 줍니다.\n사용법: 이 컴퓨터에서 WeCom 공식 명령줄을 씁니다(macOS, Linux, 또는 Intel·AMD Windows, Node 18 이상). 처음에는 에이전트가 설치해도 되는지 묻고, WeCom 앱으로 코드를 스캔하면 내 전용 봇이 만들어집니다. 그다음에는 바로 말하면 됩니다. 예: \"완성한 영상을 신제품 그룹에 보내 줘\". 메시지는 그 봇이 보내며 최근 대화한 채팅에만 갈 수 있고, 보내기 전에 매번 묻습니다.\n끄면: 에이전트가 내 WeCom을 쓰지 않습니다. 봇은 이 컴퓨터에 로그인된 채 남아 있습니다.",
+        "es": "Cuándo: tu material está en la unidad de WeCom, o la película terminada va a un chat o a un espacio compartido.\nConviene saber: con cada petición, la línea de comandos de WeCom le dice a WeCom los nombres de los programas que la iniciaron, y eso no se puede desactivar. El agente te lo cuenta antes de empezar.\nCómo: usa la línea de comandos oficial de WeCom en este ordenador (macOS, Linux o Windows con Intel o AMD, y Node 18 o posterior). La primera vez el agente te pregunta si la instala, y tú escaneas un código con la app de WeCom, que crea un bot tuyo. Después, pídelo sin más, por ejemplo «Envía la película terminada al grupo Lanzamiento». Los mensajes salen de ese bot y solo llegan a los chats donde ha estado activo hace poco; el agente te pregunta antes de cada uno.\nSi se desactiva: el agente deja de usar tu WeCom. El bot sigue con la sesión iniciada en este ordenador."
+      },
+      "needs": {
+        "en": "Node 18 or later, and WeCom's own command line (wecom-cli), which the agent helps you install",
+        "zh-CN": "Node 18 或更新的版本，和企业微信官方的命令行 wecom-cli，第一次用时智能体帮你装",
+        "ja": "Node 18 以降と、WeCom 公式のコマンドライン wecom-cli（初回にエージェントがインストールを手伝います）",
+        "ko": "Node 18 이상과 WeCom 공식 명령줄 wecom-cli(처음 쓸 때 에이전트가 설치를 도와줍니다)",
+        "es": "Node 18 o posterior y la línea de comandos oficial de WeCom (wecom-cli); el agente te ayuda a instalarla"
+      },
+      "commandLine": "wecom-cli",
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把微盘里上周活动的素材拿过来",
+            "does": "在微盘里搜，让你挑，再下载到项目里。"
+          },
+          {
+            "say": "把成片发到新品发布群",
+            "does": "先跟你核对群名和要发的内容，你同意后由你的机器人发出。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Get last week's event footage from WeCom's drive",
+            "does": "Searches the drive, lets you pick and downloads the files into the project."
+          },
+          {
+            "say": "Send the finished film to the Launch group",
+            "does": "Tells you the chat and what it will send; the film goes out from your bot once you agree."
+          }
+        ],
+        "ja": [
+          {
+            "say": "WeCom のドライブから先週のイベントの素材を持ってきて",
+            "does": "ドライブを検索し、選んでもらったものをプロジェクトにダウンロードします。"
+          },
+          {
+            "say": "完成した動画を新製品グループに送って",
+            "does": "チャット名と内容を確認し、OK のあとであなたのボットから送ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "WeCom 드라이브에서 지난주 행사 영상을 가져와 줘",
+            "does": "드라이브를 검색해 고르게 한 뒤 프로젝트로 내려받습니다."
+          },
+          {
+            "say": "완성한 영상을 신제품 그룹에 보내 줘",
+            "does": "채팅 이름과 보낼 내용을 확인하고, 승인하면 내 봇이 보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Trae de la unidad de WeCom el material del evento de la semana pasada",
+            "does": "Busca en la unidad, te deja elegir y descarga los archivos al proyecto."
+          },
+          {
+            "say": "Envía la película terminada al grupo Lanzamiento",
+            "does": "Te dice el chat y lo que va a enviar; cuando aceptas, sale desde tu bot."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找素材",
+              "text": "在微盘和你能看到的共享空间里找。"
+            },
+            {
+              "icon": "upload",
+              "title": "成片进微盘",
+              "text": "放到你说的文件夹。"
+            },
+            {
+              "icon": "send",
+              "title": "发进会话",
+              "text": "以视频发出，发送的是你自己的机器人。"
+            },
+            {
+              "icon": "message",
+              "title": "每条都先问",
+              "text": "你点头一次，才发一条。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Finds footage",
+              "text": "In your drive and the spaces you share."
+            },
+            {
+              "icon": "upload",
+              "title": "Films into the drive",
+              "text": "To the folder you name."
+            },
+            {
+              "icon": "send",
+              "title": "Sends to a chat",
+              "text": "As a video, from a bot of your own."
+            },
+            {
+              "icon": "message",
+              "title": "Asks every time",
+              "text": "One yes, one message."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "素材を探す",
+              "text": "ドライブと共有スペースから。"
+            },
+            {
+              "icon": "upload",
+              "title": "ドライブへ",
+              "text": "指定のフォルダに置きます。"
+            },
+            {
+              "icon": "send",
+              "title": "チャットへ送る",
+              "text": "動画として、あなたのボットから。"
+            },
+            {
+              "icon": "message",
+              "title": "毎回確認",
+              "text": "OK 1 回につき、1 通だけ送ります。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "자료 찾기",
+              "text": "드라이브와 공유 공간에서."
+            },
+            {
+              "icon": "upload",
+              "title": "드라이브로",
+              "text": "말한 폴더에 올립니다."
+            },
+            {
+              "icon": "send",
+              "title": "채팅으로",
+              "text": "영상으로, 내 봇이 보냅니다."
+            },
+            {
+              "icon": "message",
+              "title": "매번 확인",
+              "text": "승인 한 번에 메시지 하나."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca material",
+              "text": "En tu unidad y en los espacios compartidos."
+            },
+            {
+              "icon": "upload",
+              "title": "A la unidad",
+              "text": "En la carpeta que digas."
+            },
+            {
+              "icon": "send",
+              "title": "Envía a un chat",
+              "text": "Como vídeo, desde tu propio bot."
+            },
+            {
+              "icon": "message",
+              "title": "Pregunta cada vez",
+              "text": "Un sí, un mensaje."
+            }
+          ]
+        }
+      },
+      "about": "teaches the agent WeCom's (企业微信) own command line (wecom-cli): fetches and uploads files in its drive (微盘), sends films to chats as the person's bot, each message after a yes",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who work in WeCom",
+        "zh-CN": "用企业微信办公的团队",
+        "ja": "WeCom で仕事をするチーム",
+        "ko": "WeCom으로 일하는 팀",
+        "es": "Equipos que trabajan en WeCom"
+      },
+      "on": false
+    }
+  }
+}

@@ -2,8 +2,48 @@
 // This renders the real workbench in Chromium without opening any external website.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { serialize } from 'node:v8';
 import { launch } from '../../../plugins/film/lib/host.mjs';
+import { browserUpdates } from '../src/browser-updates.mjs';
 
+// An open start page, downloads in progress and changing background titles.
+// Count V8-serialized payloads for one mounted window. This is a byte estimate,
+// not network traffic or a measurement of Electron's transport overhead.
+function trace() {
+  const icon = (n) => {
+    const dots = Array.from({ length: 24 }, (_, i) =>
+      `<circle cx="${i * 7 % 48}" cy="${(i * 9 + n) % 48}" r="6" fill="hsl(${n * i} 55% 60%)"/>`).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">${dots}</svg>`;
+    return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+  };
+  let state = {
+    projectId: 'bench', active: '0', downloads: [],
+    tabs: Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), title: 'Page ' + i, icon: i ? icon(i) : null,
+      address: i ? { state: 'secure', host: 'example.org', text: 'https://example.org/' + i } : { state: 'none', text: '', host: '' },
+    })),
+    bookmarks: Array.from({ length: 36 }, (_, i) => ({ url: 'https://example.org/mark/' + i, title: 'Mark ' + i, icon: icon(20 + i) })),
+  };
+  const changes = [], snapshots = [];
+  const view = { mainFrame: {}, send: (_channel, message) => changes.push(message) };
+  const feed = browserUpdates(() => state);
+  feed.watch('bench', view, 'changes');
+  const initial = changes.shift();
+  for (let n = 1; n <= 60; n++) {
+    state = n % 3 === 0
+      ? { ...state, tabs: state.tabs.map((tab, i) => i === 1 + n % 11 ? { ...tab, title: 'Update ' + n } : tab) }
+      : { ...state, downloads: [{ id: 'd', name: 'movie.mov', received: n, total: 60, state: 'progressing' }] };
+    snapshots.push(state);
+    feed.tell('bench', [view]);
+  }
+  const bytes = (items) => items.reduce((sum, item) => sum + serialize(item).byteLength, 0);
+  assert.equal(changes.length, snapshots.length);
+  assert.ok(bytes(changes) < bytes(snapshots) / 10);
+  console.log('60 updates, excluding initial snapshot', { fullBytes: bytes(snapshots), incrementalBytes: bytes(changes) });
+  return { initial, changes, snapshots };
+}
+
+const { initial, changes, snapshots } = trace();
 const browser = await launch();
 try {
   for (const file of [...process.argv.slice(2), new URL('../../../plugins/browser/ui.js', import.meta.url)]) {
@@ -36,7 +76,7 @@ try {
       const timing = [];
       const draw = view.draw.bind(view);
       let paints = 0, spent = 0;
-      view.draw = () => { const t = performance.now(); draw(); paints++; spent += performance.now() - t; };
+      view.draw = (...args) => { const t = performance.now(); draw(...args); paints++; spent += performance.now() - t; };
       for (let round = 0; round < 7; round++) {
         spent = 0;
         const t = performance.now();
@@ -74,6 +114,53 @@ try {
     console.log(typeof file === 'string' ? 'reference' : 'current', JSON.stringify(stats));
     for (const check of ['updated', 'switched', 'hidden', 'restored', 'stopped']) assert.ok(stats[check], check);
     if (typeof file !== 'string') { assert.ok(stats.kept && stats.titleKept); assert.equal(stats.draws, 7); }
+    const work = await page.evaluate(async ({ initial, messages, expected, incremental }) => {
+      let receive;
+      const subscribe = (fn) => { receive = fn; return () => {}; };
+      globalThis.openfilmNative = { browser: { onState: subscribe, onUpdates: subscribe, state: async () => initial,
+        onFocusAddress: () => () => {}, place() {} } };
+      const view = document.createElement('of-browser');
+      view.style.cssText = 'display:block;width:1000px;height:700px';
+      document.body.appendChild(view);
+      receive(initial);
+      const frame = () => new Promise(requestAnimationFrame);
+      await frame();
+      await frame();
+      const paint = view.draw.bind(view), tabs = view.drawTabs?.bind(view);
+      let spent = 0, tabPasses = 0;
+      view.draw = (...args) => { const start = performance.now(); paint(...args); spent += performance.now() - start; };
+      if (tabs) view.drawTabs = (...args) => { tabPasses++; tabs(...args); };
+      const times = [];
+      for (const message of messages) {
+        const start = performance.now();
+        receive(message);
+        spent += performance.now() - start;
+        await frame();
+        times.push(spent);
+        spent = 0;
+      }
+      const matched = ['tabs', 'bookmarks', 'downloads'].every((key) => JSON.stringify(view.shown[key]) === JSON.stringify(expected[key]));
+      const tiles = view.shadowRoot.querySelectorAll('.mark').length;
+      const result = { tabPasses, matched, tiles, updateMs: times.reduce((a, b) => a + b, 0), medianMs: times.sort((a, b) => a - b)[29] };
+      if (incremental) {
+        // Several messages can arrive before the animation frame. A tab switch
+        // must consume the pending title/icon/download changes synchronously.
+        const delta = { projectId: 'bench', partial: true, active: '0' };
+        receive({ ...delta, tabs: [{ id: '1', title: 'Pending' }, '0'] });
+        receive({ ...delta, downloads: [], bookmarks: [initial.bookmarks[2].url] });
+        receive({ ...delta, active: '1' });
+        await frame();
+        result.merged = view.tab.title === 'Pending' && view.tab.icon === initial.tabs[1].icon
+          && view.shown.bookmarks[0].icon === initial.bookmarks[2].icon && view.shown.downloads.length === 0
+          && view.shadowRoot.querySelector('[aria-selected="true"] .title').textContent === 'Pending';
+      }
+      view.remove();
+      return result;
+    }, { initial, messages: typeof file === 'string' ? snapshots : changes, expected: snapshots.at(-1), incremental: typeof file !== 'string' });
+    console.log(typeof file === 'string' ? 'reference multi-tab' : 'current multi-tab', JSON.stringify(work));
+    assert.ok(work.matched);
+    assert.equal(work.tiles, 36);
+    if (typeof file !== 'string') { assert.equal(work.tabPasses, 20); assert.ok(work.merged); }
     await page.close();
   }
 } finally {

@@ -14,7 +14,7 @@ import { DEFAULT_STAGE, filmHtml } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { readPrefs } from 'openfilm/kernel/server/prefs';
-import { partsProxy, readyProxy, undecodable } from 'openfilm/kernel/server/proxies';
+import { dragProxy, partsProxy, readyProxy, undecodable } from 'openfilm/kernel/server/proxies';
 import { gradedCopy, gradeSoon, madeCopy, preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
 import { isPreviewKey, previewDir } from './preview-cache.mjs';
 
@@ -48,8 +48,12 @@ export function pageSource({ editorOrigin, policy }) {
     ? JSON.stringify([root, file, source, query.toString()]) : '';
   return {
     files: (root) => folderFiles(root, {
+      /* a still moment shows its own picture, right before a key frame too, and the timeline passes quickly over where
+         that takes long (timeline.mjs passedOver). Not of a video whose pictures the preview decodes itself
+         (`of-native`: hevc-preview.mjs): it has them at rest, and Play would wait longer for the player */
+      everyPicture: (video, query) => !(query?.has('of-native') && video.hlg && video.width * video.height >= 3840 * 2160),
       inject: `<script>${HOST_FLAG}${GL_COUNT}${PAGE_SCALE}</script>${scripts(BRIDGE)}`,
-      timelineInject: `<script>${HOST_FLAG}window.filmHost.studioPreview=true;</script>${scripts(BRIDGE, STAGE)}`,
+      timelineInject: `<script>${HOST_FLAG}window.filmHost.studioPreview=true;window.filmHost.macScrub=${process.platform === 'darwin' && process.env.OPENFILM_MAC_SCRUB !== '0'};</script>${scripts(BRIDGE, STAGE)}`,
       staleRevisionPage: `<!doctype html>${scripts("parent.postMessage({ source: 'openfilm-film', type: 'revision-stale' }, __EDITOR__);")}`,
       /* a project with no film yet (src/project-folder.mjs): the preview plays an empty one, which Cut fills as it
          starts the film; nothing is written. Only a project's own folder: a version's snapshot cleared is not found */
@@ -82,7 +86,8 @@ export function pageSource({ editorOrigin, policy }) {
         /* the part a clip plays (`?of-time=from,to`, timeline.mjs): from a proxy of the film's parts of a long video
            when the part is in it (proxies.mjs partsProxy) */
         const time = query?.get('of-time')?.split(',').map(Number);
-        const parts = proxies.on && time?.length === 2 && time.every(Number.isFinite) ? partsProxy(root, rel, proxies.height, time[0], time[1]) : null;
+        const lookup = query?.has('of-scrub') ? dragProxy : partsProxy;
+        const parts = proxies.on && time?.length === 2 && time.every(Number.isFinite) ? lookup(root, rel, proxies.height, time[0], time[1]) : null;
         const copy = parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? readyPreviewMatrix(source, root) ?? madeCopy(source, root, { recheck: true });
         if (load) {
           loads.set(load, { copy, expires: setTimeout(() => loads.delete(load), 5 * 60_000).unref() });
@@ -93,10 +98,10 @@ export function pageSource({ editorOrigin, policy }) {
         }
         return copy;
       },
-      /* a video graded by LUTs or steadied: its copy begun in the project's cache, the preview playing it as it is meanwhile */
-      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {{ strength: number, crop: boolean } | null | undefined} */ steady) => {
+      /* a video graded by LUTs or treated (steadied, its noise out…): its copy begun in the project's cache, the preview playing it as it is meanwhile */
+      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {import('../lib/film-doc.mjs').Treat | null | undefined} */ treat) => {
         const { proxies } = readPrefs();
-        return gradeSoon(file, luts, root, time, steady ?? null, proxies.on ? proxies.height : 0);
+        return gradeSoon(file, luts, root, time, treat ?? null, proxies.on ? proxies.height : 0);
       },
     }),
     /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the

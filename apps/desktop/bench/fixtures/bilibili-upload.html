@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Bilibili upload fixture</title>
+<style>
+  body { max-width: 720px; margin: 25px auto; font: 15px/1.6 system-ui; }
+  section, label, .ql-editor, .tag-container { display: block; margin: 10px 0; }
+  input, .ql-editor, button, .button { font: inherit; border: 1px solid #aaa; border-radius: 5px; padding: 6px; }
+  .ql-editor { min-height: 50px; }
+  .cover-editor:not([hidden]) { background: white; position: fixed; inset: 10%; padding: 20px; border: 1px solid #aaa; }
+  .cover-editor-panel-canvas { display: flex; gap: 10px; }
+  canvas { background: #eee; }
+  .active canvas { outline: 2px solid blue; }
+  .cover-img { width: 100px; height: 75px; background-size: cover; }
+  .cover-main span, .button { cursor: pointer; }
+</style>
+<body>
+<div class="york_videoup_wrapper">
+  <input hidden type="file" accept=".mp4">
+  <input hidden type="file" accept=".txt">
+  <section class="upload-wrp">
+    <label>上传视频<input id="video" type="file" multiple accept=".mp4,.flv,.avi,.mkv,.mov,.webm,.asf" hidden></label>
+  </section>
+  <section id="info" hidden>
+    <div class="file-item"><span class="file-name"></span> <span class="file-status">上传中</span></div>
+    <label class="title-container">标题 <input id="title" placeholder="请输入稿件标题" maxlength="80"><span id="count">0/80</span></label>
+    <div class="desc-container">简介<div class="ql-container"><div class="ql-editor" contenteditable="true"><p><br></p></div></div></div>
+    <div class="fans-container" hidden><div class="ql-container"><div class="ql-editor" contenteditable="true"><p><br></p></div></div></div>
+    <div class="tag-container">标签 <input id="tags" placeholder="按回车键Enter创建标签"></div>
+    <div class="cover-main"><div class="cover-slot"><div class="cover-empty"><span class="add-text">添加封面</span></div></div></div>
+    <button type="button" id="publish"><span class="submit-add">立即投稿</span></button>
+  </section>
+  <div class="cover-editor" role="dialog" hidden>
+    <h2>&#x5C01;&#x9762;&#x8BBE;&#x7F6E;</h2>
+    <div class="cover-editor-panel-canvas">
+      <div class="active"><canvas id="editor_4_3" width="200" height="150"></canvas></div>
+      <div class="inactive"><canvas id="editor_16_9" width="240" height="135"></canvas></div>
+    </div>
+    <label><span class="upload-text">上传图片</span><input id="cover" type="file" accept="image/jpeg,image/png" hidden></label>
+    <div class="button submit disabled" aria-disabled="true">完成</div>
+  </div>
+</div>
+<script>
+const one = selector => document.querySelector(selector);
+const titleField = one('#title');
+titleField.oninput = () => { one('#count').textContent = titleField.value.length + '/80'; };
+async function send(path, file) {
+  const data = new FormData();
+  data.append('file', file);
+  const response = await fetch(path, { method: 'POST', body: data });
+  if (!response.ok) throw new Error('Fixture upload failed');
+}
+one('#video').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  one('.upload-wrp').hidden = true;
+  one('#info').hidden = false;
+  one('.file-name').textContent = file.name;
+  titleField.value = file.name.replace(/\.[^.]+$/, '');
+  titleField.oninput();
+  await send('/video', file);
+  one('.file-status').textContent = '上传完成';
+};
+one('#tags').onpaste = event => {
+  event.preventDefault();
+  for (const tag of event.clipboardData.getData('text/plain').split(/[,，\s]+/).filter(Boolean)) {
+    const item = document.createElement('span');
+    item.className = 'tag-item';
+    item.textContent = tag;
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('class', 'close');
+    icon.setAttribute('width', 12);
+    icon.setAttribute('height', 12);
+    item.append(icon);
+    one('#tags').before(item);
+  }
+};
+let coverUrl;
+one('.add-text').onclick = () => { one('.cover-editor').hidden = false; };
+one('#cover').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  await send('/cover', file);
+  const image = new Image();
+  coverUrl = URL.createObjectURL(file);
+  image.src = coverUrl;
+  await image.decode();
+  one('#editor_4_3').getContext('2d').drawImage(image, 0, 0, 200, 150);
+  one('.button.submit').setAttribute('aria-disabled', 'false');
+  one('.button.submit').classList.remove('disabled');
+};
+one('.button.submit').onclick = () => {
+  if (!coverUrl || one('.button.submit').classList.contains('disabled')) return;
+  const preview = document.createElement('div');
+  preview.className = 'cover-img';
+  preview.style.backgroundImage = 'url(' + coverUrl + ')';
+  one('.cover-slot').replaceChildren(preview);
+  one('.cover-editor').hidden = true;
+};
+one('#publish').onclick = () => { document.body.dataset.published = 'yes'; };
+</script>
+</body>
+</html>

@@ -1,11 +1,11 @@
 // @ts-check
 /**
- * The plugin host (internal/plugin-spec.md §17.6), as VS Code's extension host: one Node apart from Studio, started by
+ * The plugin host (internal/plugin-spec.md §17.6): one Node apart from Studio, started by
  * it (plugin-host.mjs), in which the server code of every plugin that is not a library runs, OpenFilm's own and
  * anyone's alike: its folder's `server.mjs`, written as OpenFilm's own plugins' server code always was (plugin-servers.mjs:
  * its default export called with `studio`, returning its routes; `history`, `made`, `notes` and `close` its other
  * exports). A plugin's code is loaded the first time it is asked something, so one never used costs nothing; it does on
- * this computer what Studio could, as an extension does in VS Code: what keeps people safe is the Community's review,
+ * this computer what Studio could: what keeps people safe is the Community's review,
  * and the person letting anyone's plugin run here first (src/skills.mjs pluginRuns), which Studio checks at each request.
  *
  * Studio asks it over HTTP on this computer, each request with the host's secret (`x-openfilm-host`, which no plugin
@@ -16,7 +16,7 @@
  *   POST /h/<name> one of the kernel's questions (program-hooks.mjs): merge, summary, made, notes, notes-said
  *   POST /s/<what> the service it brings, its server.mjs's `service` export (service-programs.mjs): a run of it
  *                  (`run`), a file the run made written in place (`land`), the run let go (`finish`), what was pasted
- *                  beside its key held to its rules (`check`)
+ *                  beside its key held to its rules (`check`), and what a search of it finds (`look`)
  *
  * each with the project it is for (`x-openfilm-project`, its id; `x-openfilm-folder`, its folder, URI-encoded) and the
  * agent's conversation it came from (`x-openfilm-session`). The plugin's `studio` asks Studio for what only Studio
@@ -434,6 +434,23 @@ const SERVICE = /** @type {Record<string, (plugin: Loaded, body: any, req: impor
     if (kept && kept.uid === plugin.who.uid) await letGo(String(body.run), body.complete === true);
     return {};
   },
+  look: async (plugin, body, _req, res) => {
+    const provider = serviceIn(plugin);
+    if (!provider.look || typeof body?.verb !== 'string' || !body.key || typeof body.key !== 'object') throw new HttpError(400, 'This service has nothing to look at.');
+    const stop = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) stop.abort(new DOMException('No one is looking any more.', 'AbortError')); });
+    try {
+      return await provider.look(/** @type {any} */ (body.verb), body.args ?? {}, /** @type {any} */ ({
+        door: hostDoor(plugin.who, { key: body.key, account: body.account && typeof body.account === 'object' ? body.account : {}, keyless: body.keyless === true }),
+        root: '', signal: stop.signal, say: () => {}, read: () => Promise.reject(new Error('A look reads nothing of the project.')),
+        /* someone is looking at the page meanwhile: a site that is down is said to be */
+        patience: 4000,
+      }));
+    } catch (e) {
+      if (stop.signal.aborted) throw e;
+      throw new HttpError(502, e instanceof Error ? e.message : String(e));
+    }
+  },
   check: async (plugin, body) => {
     const provider = serviceIn(plugin);
     try { provider.checkAccount?.(body?.account && typeof body.account === 'object' ? body.account : {}); } catch (e) {
@@ -522,7 +539,7 @@ function watched() {
   watchdog.postMessage({ type: 'plugins', plugins: loadedNow });
 }
 
-/* a plugin's error that nothing caught is said and kept, as VS Code's extension host does, not the end of every plugin */
+/* a plugin's error that nothing caught is said and kept, not the end of every plugin */
 const uncaught = (/** @type {string} */ how) => (/** @type {unknown} */ e) => {
   const stack = e instanceof Error ? e.stack ?? e.message : String(e);
   const uid = whoseStack(stack);
@@ -535,7 +552,11 @@ process.on('unhandledRejection', uncaught('a promise nothing caught'));
 /** Stop every process a plugin started, and this one: the group it heads (POSIX), its tree (Windows). */
 function stopAll() {
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(process.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, detached: true }).on('error', () => process.exit(0)).unref();
+    // The detached helper can outlive the host. Do not keep plugin-bin
+    // locked after Studio has observed the host's exit.
+    spawn('taskkill', ['/pid', String(process.pid), '/T', '/F'], {
+      cwd: dirname(process.execPath), stdio: 'ignore', windowsHide: true, detached: true,
+    }).on('error', () => process.exit(0)).unref();
     setTimeout(() => process.exit(0), 2000).unref();
     return;
   }

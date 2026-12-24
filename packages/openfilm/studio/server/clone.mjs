@@ -6,13 +6,38 @@
  */
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { copyFile, rm, stat } from 'node:fs/promises';
+import { copyFile, rm, stat, statfs } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 /**
  * A file smaller than this is copied, not cloned: on macOS a clone starts a process (`cp`), which costs more than
  * writing so few bytes again, and so few bytes take little room.
  */
 export const CLONE_MIN_BYTES = 1 << 20;
+
+/** From this size on, media is never written a second time when it cannot be cloned: it is linked, or left where it is. */
+export const LEAVE_IN_PLACE = 100 * 1024 * 1024;
+
+/** macOS says a disk is APFS (the one of its file systems that makes clones) by this number. */
+const APFS = 0x1a;
+
+/** Whether a clone of something at `from` can be made in the folder `into`, as far as macOS says without making one. */
+export async function macClones(/** @type {string} */ from, /** @type {string} */ into) {
+  const [source, target, disk] = await Promise.all([stat(from), stat(into), statfs(into)]);
+  return source.dev === target.dev && disk.type === APFS;
+}
+
+/**
+ * A clone of the file `from` at `to`, or nothing: fails where the disk makes none, with no byte written again. On macOS,
+ * Node's own copy never clones (asked to clone if it can, it writes the bytes again; asked to clone or fail, it says it
+ * cannot): the system's `cp -c` does, on one APFS volume.
+ * @param {string} from @param {string} to
+ */
+export async function cloneOnly(from, to) {
+  if (process.platform !== 'darwin') { await copyFile(from, to, constants.COPYFILE_FICLONE_FORCE); return; }
+  if (!(await macClones(from, dirname(to)))) throw Object.assign(new Error('this disk makes no clones'), { code: 'ENOTSUP' });
+  await new Promise((done, fail) => { execFile('/bin/cp', ['-c', from, to], (e) => (e ? fail(e) : done(undefined))); });
+}
 
 /**
  * Copy `from` to `to` as a clone where the disk can (no room taken, and a later change to either never reaches the

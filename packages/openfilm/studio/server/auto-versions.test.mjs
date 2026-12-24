@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createAutoVersions } from './auto-versions.mjs';
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+/** Until it is so, ten seconds at most. */
+const until = async (/** @type {() => unknown} */ so) => { for (let i = 0; !so(); i++) { assert.ok(i < 1000, String(so)); await wait(10); } };
 
 /** Auto versions over fake projects: what was saved, when, of which kind. */
 function setup({ on = true, idleMs = 40, maxMs = 120 } = {}) {
@@ -28,12 +30,14 @@ test('off by default for the person: nothing is saved on its own while it is off
 });
 
 test('on: a version once the folder rests, one for a burst of changes', async () => {
-  const { saved, auto } = setup();
+  /* a rest far longer than the waits here, however busy the computer is */
+  const { saved, auto } = setup({ idleMs: 1000, maxMs: 10_000 });
   auto.changed('/film');
   await wait(20);
   auto.changed('/film');
   await wait(20);
   assert.deepEqual(saved, [], 'not while it is still changing');
+  await until(() => saved.length);
   await wait(50);
   assert.deepEqual(saved, [['/film', 'auto']]);
   auto.stop();
@@ -77,4 +81,37 @@ test('a project closed with changes still awaiting a rest is saved then', async 
   auto.poll();
   assert.deepEqual(saved, [['/film', 'auto']]);
   auto.stop();
+});
+
+test('one that cannot be saved is said once, tried again on its own, and says why until one is saved', async () => {
+  const said = [];
+  let full = true, tries = 0;
+  const auto = createAutoVersions({
+    on: () => true, working: () => false, roots: () => ['/film'],
+    save: async () => { tries += 1; if (full) throw Object.assign(new Error('no room'), { code: 'room' }); },
+    failed: (root, error) => said.push([root, error?.message ?? null]),
+    idleMs: 10, maxMs: 40, pollMs: 1000, retryMs: 20,
+  });
+  assert.equal(auto.failing('/film'), null);
+  auto.changed('/film');
+  await until(() => tries >= 3);
+  assert.deepEqual(said, [['/film', 'no room']], 'once, however often it is tried');
+  assert.equal(auto.failing('/film').code, 'room');
+  assert.equal(auto.failing('/other'), null);
+  full = false;
+  await until(() => said.length === 2);
+  assert.deepEqual([said[1], auto.failing('/film')], [['/film', null], null]);
+  auto.stop();
+});
+
+test('closing saves what still awaits a rest, and does not wait for ever for one that is stuck', async () => {
+  const { saved, auto } = setup({ idleMs: 10_000 });
+  auto.changed('/film');
+  await auto.close();
+  assert.deepEqual(saved, [['/film', 'auto']]);
+  const stuck = createAutoVersions({ on: () => true, working: () => false, roots: () => ['/film'], save: () => new Promise(() => {}), idleMs: 10_000 });
+  stuck.changed('/film');
+  const at = Date.now();
+  await stuck.close(50);
+  assert.ok(Date.now() - at < 3000);
 });

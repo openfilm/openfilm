@@ -1,7 +1,7 @@
 /**
  * The one window that asks the person to sign in to OpenFilm, for whatever in the Community is done with their account
- * (lib/sign-in-gate): what signing in is for (the action's mark, a title and a line for each, as X's "Like a post to
- * share the love"), one button that signs in in the browser, Not now. Signed in, their Community page is made if they
+ * (lib/sign-in-gate): what signing in is for (the action's mark, a title and a line for each),
+ * one button that signs in in the browser, Not now. Signed in, their Community page is made if they
  * have none (lib/community-start), and what they asked for carries on by itself. Mounted once, for the whole app (main.tsx).
  */
 import * as React from 'react';

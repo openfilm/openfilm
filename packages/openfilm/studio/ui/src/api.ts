@@ -3,7 +3,7 @@
  * cookie `/open` set; writes are refused from any other origin.
  */
 import { partsAll } from './studio/parts.ts';
-import { studioHost, type HostWritingModel } from '@/lib/host';
+import { studioHost, type HostWatched, type HostWritingModel } from '@/lib/host';
 import { notifyProjectRenamed } from '@/lib/projects-page';
 import { watchStudioVersion } from '@/lib/studio-version';
 
@@ -43,6 +43,14 @@ export type StorageUsage = {
   savedCache?: { cache: number; clearable: number };
 };
 export type MissingMedia = { path: string; name: string; folder: boolean; linked: boolean; was: string };
+/** A region of a video's picture: its middle and its size (% of the picture's width and height), its turn (degrees), and whether it is an ellipse. */
+export interface FollowRegion { x: number; y: number; w: number; h: number; turn?: number; round?: boolean }
+/** What of a video to follow: the region as it is at `at`, over the part from `from` to `to` (s of the file); `copy`: in its copy a player shows in its place (`?of-grade=` its key), which begins at `from`. */
+export interface FollowWhat { at: number; from: number; to: number; region: FollowRegion; copy?: { key: string; from: number } }
+/** Where it is at a moment (`t`, s of the file): its middle (%), its size and its turn against the region's, and how sure that is (0 to 1; 0: passed over). */
+export interface FollowPlace { t: number; x: number; y: number; size: number; turn: number; sure: number }
+export interface FollowEnd { end: 'over' | 'lost' | 'plain'; back?: 'over' | 'lost' }
+
 /**
  * How a media file was made (studio/server/media-made.mjs): the words it was asked with, who made it with which model,
  * the rest of what was asked, the files it was made from (each where it is now; null: gone), every version of the
@@ -94,6 +102,23 @@ export interface BeautyPreset {
   createdAt: string;
 }
 
+/**
+ * A person's own color preset (studio/server/color-presets.mjs): `layer`, a color file's text; the files after it,
+ * each by its path in a project and its name in the store (colorPresetFile reads it); the finish; and a small table of
+ * the whole look, for its picture.
+ */
+export interface ColorPreset {
+  id: string;
+  name: string;
+  layer: string | null;
+  after: { path: string; file: string }[];
+  finish: Record<string, string>;
+  table: string;
+  createdAt: string;
+}
+/** What one is saved from: the files after its layer with their texts. */
+export type ColorPresetInput = Pick<ColorPreset, 'name' | 'layer' | 'finish' | 'table'> & { after: { path: string; text: string }[] };
+
 /** Studio's own preferences, the same for every project (studio/server/prefs.mjs). */
 export interface StudioPrefs {
   proxies: { on: boolean; height: 540 | 720 | 1080 };
@@ -117,7 +142,7 @@ export interface StudioLocations {
   saved: { path: string; target: string; followsProjects: boolean; chosen?: boolean; default?: string; free?: number | null; fixed?: boolean };
 }
 /** Cleaning by itself (studio/server/storage.mjs autoClean): its rules in days, the budget the caches are kept under (bytes). */
-export type AutoClean = { on: boolean; cacheDays: number; binDays: number; appCacheDays: number; budget: number; last: { at: string; freed: number } | null };
+export type AutoClean = { on: boolean; cacheDays: number; binDays: number; appCacheDays: number; versionDays: number; budget: number; last: { at: string; freed: number } | null };
 /**
  * What the desktop sidebar says of the room OpenFilm takes (studio/server/storage.mjs storageHint): the caches that can
  * be cleared and the budget they are kept under (bytes), whether they are kept so, and the disk with projects on it
@@ -202,6 +227,8 @@ export const api = {
   moveSaved: () => call<StorageMove>('locations/saved', { method: 'PUT' }),
   /** give the asset library a place of its own (`path`, a folder: it goes in a Saved folder there, unless named Saved); null: back with the projects */
   chooseSaved: (path: string | null) => call<StorageMove>('locations/saved', { method: 'PUT', json: { path } }),
+  /** the library is not where it was: `path` is where it is now (`find`; 404 when no library is there), or where an empty one begins (`fresh`) */
+  replaceSaved: (path: string, lost: 'find' | 'fresh') => call<StorageMove>('locations/saved', { method: 'PUT', json: { path, lost } }),
   /** a project's folder, shown in the system's file manager */
   revealProject: (id: string) => call<object>(`projects/${encodeURIComponent(id)}/reveal`, { method: 'POST', json: {} }),
   /** one of them in the system's file manager */
@@ -218,11 +245,32 @@ export const api = {
     call<{ preset: BeautyPreset; presets: BeautyPreset[] }>(`beauty-presets/${encodeURIComponent(id)}`, { method: 'PATCH', json: { name } }),
   deleteBeautyPreset: (id: string) =>
     call<{ presets: BeautyPreset[] }>(`beauty-presets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  colorPresets: () => call<{ presets: ColorPreset[] }>('color-presets').then((r) => r.presets),
+  saveColorPreset: (input: ColorPresetInput) => call<{ preset: ColorPreset; presets: ColorPreset[] }>('color-presets', { method: 'POST', json: input }),
+  renameColorPreset: (id: string, name: string) => call<{ preset: ColorPreset; presets: ColorPreset[] }>(`color-presets/${encodeURIComponent(id)}`, { method: 'PATCH', json: { name } }),
+  deleteColorPreset: (id: string) => call<{ presets: ColorPreset[] }>(`color-presets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  colorPresetFile: (file: string) => call<{ text: string }>(`color-presets/files/${encodeURIComponent(file)}`).then((r) => r.text),
   /** the system's folder dialog, opened by Studio (a page in a browser cannot learn a path): the folder, or null when
       cancelled; throws (501) where this system has none */
   pickFolder: (title: string, at?: string) => call<{ path: string | null }>('pick-folder', { method: 'POST', json: { title, ...(at ? { at } : {}) } }).then((r) => r.path),
+  /** a picture the page cannot draw (a HEIC photo, a TIFF), as a JPEG Studio made of it (studio/server/page-picture.mjs);
+      null where it cannot read it either */
+  pictureOf: (file: Blob) => fetch('/api/picture', { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' } })
+    .then((res) => (res.ok ? res.blob() : null), () => null),
   /** a new project: named, and made with what the plugins on add (studio/parts `project.create`, Studio's `created` hooks read it) */
   newProject: (name?: string) => call<{ project: Project }>('projects', { method: 'POST', json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name } }).then((r) => r.project),
+  /** a new project with the person's files in it, and the film a template of the library makes of them (studio/server/begin.mjs);
+      `files`: where each landed, in the order given; `made`: what an agent is told of that film. `shape`: `tall` or
+      `wide` (none: as most of the pictures are). `later`: the film waits for files sent up after (`beginWith`) */
+  beginProject: (name: string, { files, fileModes, begin }: { files: string[]; fileModes?: ('copy' | 'link' | 'auto')[]; begin?: { template: string; music?: string; shape?: string; later?: boolean } }) => call<{ project: Project; files?: string[]; made?: string[] }>('projects', { method: 'POST',
+    json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name, files, fileModes, ...(begin ? { begin } : {}) } }).then((r) => ({ project: r.project, files: r.files ?? [], made: r.made ?? [] })),
+  /** the film a template makes, in a project just made, of the files that are in it now */
+  beginWith: (id: string, asked: { files: string[]; begin: { template: string; music?: string; shape?: string } }) => call<{ made: string[] }>(`${p(id)}/begin`, { method: 'POST', json: asked }).then((r) => r.made),
+  /** a file the page holds, put in a project: where it landed (a taken name gets a number) */
+  sendFile: (id: string, path: string, file: Blob) => call<{ path: string }>(`${p(id)}/files?path=${encodeURIComponent(path)}`, { method: 'PUT', body: file }).then((r) => r.path),
+  /** a video of this computer taken apart, and one of the web that was not long ago (studio/server/watched.mjs) */
+  takeApart: (file: string) => call<HostWatched>('watched', { method: 'POST', json: { file } }),
+  watched: (page: string) => call<HostWatched | null>(`watched?page=${encodeURIComponent(page)}`),
   duplicateProject: (id: string, name: string) => call<{ project: Project }>(`${p(id)}/duplicate`, { method: 'POST', json: { name } }).then((r) => r.project),
   /** open a folder (its full path) as a project: made one when it is not yet */
   openFolder: (path: string) => call<{ project: Project }>('projects', { method: 'POST', json: { path } }).then((r) => r.project),
@@ -254,10 +302,10 @@ export const api = {
   /** words written by the person's own agent (studio/server/agent-write.mjs): a canvas's note, a prompt; 409 without one */
   agentWrite: (id: string, prompt: string, inputs: string[], model?: HostWritingModel, attachments: string[] = []) =>
     call<{ text: string }>(`${p(id)}/agent-write`, { method: 'POST', json: { prompt, inputs, model, attachments } }),
-  /** the same, each piece of the words to `onDelta` as the agent writes it; the whole at the end */
-  agentWriteStream: async (id: string, prompt: string, inputs: string[], model: HostWritingModel | undefined, attachments: string[], onDelta: (delta: string) => void, signal?: AbortSignal): Promise<{ text: string }> => {
+  /** the same, each piece of the words to `onDelta` as the agent writes it; the whole at the end. Optional frames are small base64 JPEGs. */
+  agentWriteStream: async (id: string, prompt: string, inputs: string[], model: HostWritingModel | undefined, attachments: string[], onDelta: (delta: string) => void, signal?: AbortSignal, frames?: string[]): Promise<{ text: string }> => {
     const res = await fetch(`/api/${p(id)}/agent-write`, {
-      method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, inputs, model, attachments, stream: true }),
+      method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, inputs, model, attachments, frames, stream: true }),
     });
     if (res.status === 401) markLocked();
     if (!res.ok || !res.body) {
@@ -291,6 +339,39 @@ export const api = {
   sceneCuts: (id: string, path: string, from: number, to: number) => call<number[]>(
     `${p(id)}/media?what=scene-cuts&path=${encodeURIComponent(path)}&from=${from}&to=${to}`,
   ),
+  /**
+   * Where something in a video goes: `region` of its picture (%: the middle, the size; degrees) as it is at `at` (s of
+   * the file), followed on to `to` and back to `from`. `onFound` is given the places as they are found; answers how it
+   * ended each way ('lost': out of the picture or behind something; 'plain': nothing there to follow it by). Aborting it
+   * (`signal`) stops it.
+   */
+  follow: async (id: string, path: string, what: FollowWhat, onFound: (places: FollowPlace[]) => void, signal?: AbortSignal): Promise<FollowEnd> => {
+    const { region: r } = what;
+    const query = new URLSearchParams({ what: 'follow', path, at: String(what.at), from: String(what.from), to: String(what.to),
+      x: String(r.x), y: String(r.y), w: String(r.w), h: String(r.h), turn: String(r.turn ?? 0), ...(r.round ? { round: '1' } : {}), ...(what.copy ? { copy: what.copy.key, since: String(what.copy.from) } : {}) });
+    const res = await fetch(`/api/${p(id)}/media?${query}`, { signal });
+    if (res.status === 401) markLocked();
+    if (!res.ok || !res.body) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(String(body.error ?? `Studio answered ${res.status}`), res.status, body);
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      rest += value ?? '';
+      const lines = done ? [rest] : rest.split('\n');
+      rest = done ? '' : lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const said = JSON.parse(line) as { places?: FollowPlace[]; error?: string } & Partial<FollowEnd>;
+        if (said.places) onFound(said.places);
+        else if (said.error) throw new ApiError(said.error, 200, { error: said.error });
+        else if (said.end) return { end: said.end, ...(said.back ? { back: said.back } : {}) };
+      }
+      if (done) throw new ApiError('It stopped before its end.', 200, {});
+    }
+  },
   /** a video's frame (`ms` of its own time) made a still beside it; answers its path */
   freezeFrame: (id: string, path: string, ms: number) => call<{ path: string }>(`${p(id)}/files/still`, { method: 'POST', json: { path, ms } }).then((r) => r.path),
   /** The project's own cover for its card (studio/server/cover.mjs): a picture from this computer, or a picture of the
@@ -329,6 +410,11 @@ export const api = {
   takeSaved: (id: string, path: string) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string>; whole?: boolean } | { path: string }>(
     `${p(id)}/saved/take`, { method: 'POST', json: { path } },
   ),
+  /** the same thing ready to be shown in the project's film, which stays as it is (studio/server/tried.mjs): what `takeSaved`
+      would give, its files served from the project's address without being in the project */
+  tryOut: (id: string, path: string) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string>; whole?: boolean } | { path: string }>(
+    `${p(id)}/saved/try`, { method: 'POST', json: { path } },
+  ),
   /** a page of the project as text, with its rev (studio/server/page-text.mjs) */
   readPage: (id: string, path: string) => call<{ text: string; rev: string }>(`${p(id)}/page?path=${encodeURIComponent(path)}`),
   /** a page written (text null: taken away) when it is still the page of rev `expect` (null: none there yet); its new
@@ -356,6 +442,8 @@ export type StudioNotice = { id: string; kind: 'balance'; provider: string; prov
 export type FolderEvent = { type: 'followed'; file: string | null; rev?: string; missing?: true } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'open'; to: string }
   | { type: 'project-cover'; projectId: string }
   | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
+  /* a version could not be saved on its own (`code`: why, lib/project-history historyErrorKey), or can again */
+  | { type: 'history-auto'; ok: boolean; code?: string }
   | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project; parent?: Project }
   /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */
   | { type: 'restored'; paths: string[] }

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The accounts signed in to a provider on this computer (OpenFilm's: sign-in.mjs), as Notion's or X's: one in use, the
+ * The accounts signed in to a provider on this computer (OpenFilm's: sign-in.mjs): one in use, the
  * others kept signed in and switched to at once.
  *
  * The one in use is the provider's key and email as before (`keys`, `accounts` in providers.json, keys.mjs), so every

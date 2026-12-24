@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "videodb",
+  "description": "Search and cut video with VideoDB: the agent finds moments by what is said or shown and turns them into clips.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/videodb",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 75,
+      "icon": "plug",
+      "title": {
+        "en": "VideoDB",
+        "zh-CN": "VideoDB",
+        "ja": "VideoDB",
+        "ko": "VideoDB",
+        "es": "VideoDB"
+      },
+      "summary": {
+        "en": "Search and cut video with VideoDB: the agent finds moments by what is said or shown and turns them into clips.",
+        "zh-CN": "用 VideoDB 搜视频、剪片段：智能体按说了什么、画面里有什么找到片段，剪成短片。",
+        "ja": "VideoDB で動画を検索して切り出し：話された内容や映っているものから場面を探し、クリップにします。",
+        "ko": "VideoDB로 영상 검색과 편집: 말한 내용이나 화면에 나온 것으로 장면을 찾아 클립으로 만듭니다.",
+        "es": "Busca y corta vídeo con VideoDB: el agente encuentra momentos por lo que se dice o se ve y los convierte en clips."
+      },
+      "details": {
+        "en": "When to use it: you have hours of footage and need to find the right moments.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find every mention of the new product in my VideoDB videos and join them into one clip\". Videos go in from a link, a public file or YouTube; upload those on your computer in VideoDB's console first. The agent asks you before it changes anything in VideoDB.",
+        "zh-CN": "什么时候用：你有好几个小时的素材，要从里面找对的片段。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在我 VideoDB 里的视频中找出所有提到新品的片段，拼成一条」。视频从链接导入（公开的文件或 YouTube）；电脑上的视频先到 VideoDB 的控制台上传。智能体改动 VideoDB 里的东西前会先问你。",
+        "ja": "使うとき：何時間もの素材から、使える場面を探したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「VideoDB の動画から新製品に触れたところを全部探して、1 本につなげて」。動画はリンク（公開ファイルか YouTube）から取り込みます。パソコンの動画は先に VideoDB のコンソールでアップロードします。VideoDB の中を変える前には確認されます。",
+        "ko": "언제: 몇 시간 분량의 영상에서 필요한 장면을 찾아야 할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"VideoDB에 있는 영상에서 신제품을 언급한 부분을 모두 찾아 하나로 이어 줘\". 영상은 링크(공개 파일이나 YouTube)로 가져오며, 컴퓨터의 영상은 먼저 VideoDB 콘솔에서 올려야 합니다. VideoDB의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes horas de material y necesitas encontrar los momentos justos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca cada mención del nuevo producto en mis vídeos de VideoDB y júntalas en un clip». Los vídeos entran desde un enlace, un archivo público o YouTube; los de tu ordenador se suben antes en la consola de VideoDB. El agente te pregunta antes de cambiar algo en VideoDB."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在我 VideoDB 里的视频中找出所有提到新品的片段，拼成一条",
+            "does": "按说的话搜出片段，拼成一条短片。"
+          },
+          {
+            "say": "这段视频里哪里出现了红色的车",
+            "does": "按画面搜，列出出现的时间点。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find every mention of the new product in my VideoDB videos and join them into one clip",
+            "does": "Searches what was said and compiles the moments into one clip."
+          },
+          {
+            "say": "Where does a red car show up in this video",
+            "does": "Searches what is shown and lists the times it appears."
+          }
+        ],
+        "ja": [
+          {
+            "say": "VideoDB の動画から新製品に触れたところを全部探して、1 本につなげて",
+            "does": "話された内容で検索し、見つけた場面を 1 本のクリップにまとめます。"
+          },
+          {
+            "say": "この動画で赤い車が出てくるのはどこ",
+            "does": "映っているもので検索し、出てくる時間を一覧にします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "VideoDB에 있는 영상에서 신제품을 언급한 부분을 모두 찾아 하나로 이어 줘",
+            "does": "말한 내용으로 검색해 찾은 장면을 한 클립으로 묶습니다."
+          },
+          {
+            "say": "이 영상에서 빨간 차가 나오는 곳이 어디야",
+            "does": "화면 내용으로 검색해 나오는 시간을 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca cada mención del nuevo producto en mis vídeos de VideoDB y júntalas en un clip",
+            "does": "Busca lo que se dijo y une los momentos en un clip."
+          },
+          {
+            "say": "¿En qué momento sale un coche rojo en este vídeo?",
+            "does": "Busca por lo que se ve y te lista los momentos en que aparece."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "按话搜",
+              "text": "说过的每句话都能搜。"
+            },
+            {
+              "icon": "eye",
+              "title": "按画面搜",
+              "text": "人、物、场景都能找。"
+            },
+            {
+              "icon": "scissors",
+              "title": "拼成短片",
+              "text": "找到的片段连成一条。"
+            },
+            {
+              "icon": "crop",
+              "title": "改成竖屏",
+              "text": "给短视频平台重新构图。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search speech",
+              "text": "Every word said, searchable."
+            },
+            {
+              "icon": "eye",
+              "title": "Search scenes",
+              "text": "People, objects and places."
+            },
+            {
+              "icon": "scissors",
+              "title": "Compile clips",
+              "text": "Moments joined into one."
+            },
+            {
+              "icon": "crop",
+              "title": "Reframe",
+              "text": "Vertical for Shorts and Reels."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "発言で検索",
+              "text": "話した言葉をすべて検索。"
+            },
+            {
+              "icon": "eye",
+              "title": "映像で検索",
+              "text": "人・物・場所を探せる。"
+            },
+            {
+              "icon": "scissors",
+              "title": "クリップにまとめる",
+              "text": "見つけた場面を 1 本に。"
+            },
+            {
+              "icon": "crop",
+              "title": "リフレーム",
+              "text": "ショート動画向けの縦長に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "말로 검색",
+              "text": "말한 모든 내용을 검색."
+            },
+            {
+              "icon": "eye",
+              "title": "장면 검색",
+              "text": "사람, 사물, 장소까지."
+            },
+            {
+              "icon": "scissors",
+              "title": "클립 묶기",
+              "text": "찾은 장면을 하나로."
+            },
+            {
+              "icon": "crop",
+              "title": "세로로 바꾸기",
+              "text": "쇼츠와 릴스용으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca lo dicho",
+              "text": "Cada palabra, buscable."
+            },
+            {
+              "icon": "eye",
+              "title": "Busca lo que se ve",
+              "text": "Personas, objetos y lugares."
+            },
+            {
+              "icon": "scissors",
+              "title": "Une clips",
+              "text": "Los momentos en uno solo."
+            },
+            {
+              "icon": "crop",
+              "title": "Reencuadra",
+              "text": "En vertical para Shorts y Reels."
+            }
+          ]
+        }
+      },
+      "about": "searches videos by what is said or shown and compiles the moments into clips in the person's VideoDB, from links, not this computer (VideoDB's own MCP server)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams with lots of footage to search",
+        "zh-CN": "素材多、要从里面找片段的创作者和团队",
+        "ja": "大量の素材から場面を探すクリエイターとチーム",
+        "ko": "많은 영상에서 장면을 찾는 크리에이터와 팀",
+        "es": "Creadores y equipos con mucho material que buscar"
+      },
+      "on": false
+    }
+  }
+}

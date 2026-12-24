@@ -617,26 +617,6 @@ const sessions = new Map<string, LiveSession>();
 export function forgetLocalAgentSessions(agent: LocalAgentId): void {
   for (const [k, s] of sessions) if (s.agent === agent) sessions.delete(k);
 }
-/* ── how full the agent's context is (ACP usage_update): tokens in the conversation now, of its context window, as
-   the agent's own chat shows it. By session: each conversation has its own. ── */
-
-export interface AgentContext { used: number; size: number }
-
-const contextByKey = new Map<string, AgentContext>();
-const contextListeners = new Set<() => void>();
-const tellContext = () => { for (const listener of contextListeners) listener(); };
-
-/** How full the agent's context is in this conversation, once its session has said; null before. */
-export function useAgentContext(projectId: string, conversation: string, agent: LocalAgentId): AgentContext | null {
-  return React.useSyncExternalStore(
-    (listener) => { contextListeners.add(listener); return () => { contextListeners.delete(listener); }; },
-    () => {
-      const session = sessions.get(`${projectId}:${conversation}:${agent}`);
-      return session ? contextByKey.get(session.key) ?? null : null;
-    },
-    () => null,
-  );
-}
 
 /* ── the agent working with nobody having written: a background task of its own that ended after its turn (a
    command it ran in the background, a subagent), which it takes up by itself, as in its own chat. Its work is shown
@@ -745,8 +725,7 @@ function listen(): void {
       return;
     }
     if (event.kind === 'update' && event.update.sessionUpdate === 'usage_update') {
-      const { used, size, _meta } = event.update as { used?: unknown; size?: unknown; _meta?: Record<string, unknown> };
-      if (typeof used === 'number' && typeof size === 'number' && size > 0) { contextByKey.set(event.key, { used, size }); tellContext(); }
+      const { _meta } = event.update as { _meta?: Record<string, unknown> };
       /* the agent's result for work it took up by itself (Claude Code says where it came from): that turn is done */
       const origin = _meta?.['_claude/origin'] as { kind?: unknown } | undefined;
       if (origin && origin.kind !== 'human' && unprompted.has(event.key)) endUnprompted(event.key);
@@ -900,7 +879,6 @@ export async function runLocalAgentTurn({
     if (renewForSources && session && session.key !== started.key) await bridge.close(session.key).catch(() => {});
     session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
     sessions.set(sessionKey, session);
-    tellContext();
     /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
     if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
       if (meta?.recovery && !meta.handoff) {

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "lottiefiles": {
+      "type": "streamable-http",
+      "url": "https://creator.mcp.lottiefiles.com/mcp"
+    }
+  }
+}

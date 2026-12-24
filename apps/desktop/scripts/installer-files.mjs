@@ -15,6 +15,14 @@ export const PACKAGE_RECORD = 'resources\\package-files.txt';
 export const ADDED_AFTER_PACK = ['resources\\elevate.exe', 'resources\\app-update.yml'];
 
 /**
+ * electron-builder already omits .d.ts. Omit the other declaration formats and
+ * source maps of third-party packages too. Each unpacked file costs a separate
+ * extraction and verification during Windows installation. Keep OpenFilm's own
+ * package intact, including the declarations shipped with its plugins.
+ */
+export const WINDOWS_DEPENDENCY_EXCLUDE = '!node_modules/!(openfilm)/**/*.{d.mts,d.cts,d.ts.map,d.cts.map,d.mts.map,js.map,mjs.map,cjs.map}';
+
+/**
  * The methods the installer's 7-Zip plugin unpacks. electron-builder's NSIS brings Nsis7z 19.00, made from 7-Zip 19.00,
  * and a file packed with a later method (ARM64, from 7-Zip 23) is left out without an error. electron-builder packs
  * with its own 7-Zip, 24.09, which picks the ARM64 filter for any ARM program it finds: pi-tui's three ARM prebuilds

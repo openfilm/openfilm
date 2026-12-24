@@ -77,6 +77,31 @@ export function buildRuns<T extends ActivityRunItem>(items: T[]): ActivityRun<T>
   return runs;
 }
 
+/* how an agent works, rather than what it makes: its commands, and the files it reads, looks through and changes */
+const BEHIND_THE_WORK = new Set(['act.command.run', 'act.files.read', 'act.files.search', 'act.files.edit']);
+/* a row without the file or command it named, by the row: the same one each time, as the list's memos need */
+const unnamed = new WeakMap<object, object>();
+
+/**
+ * A turn's rows for someone who came for a film (the app's Chat, lib/developer `usePlainSteps`): what the agent says,
+ * and the steps that are about the film, none naming a file or a command. The rest are left out; while one of them runs
+ * the status row says the agent is working.
+ */
+export function plainRows<T extends ActivityRunItem & { detail?: string }>(items: readonly T[]): T[] {
+  return items.flatMap((item) => {
+    if (item.kind !== 'act') return [item];
+    if (item.label != null && BEHIND_THE_WORK.has(item.label) && !item.asset) return [];
+    if (!item.detail) return [item];
+    let row = unnamed.get(item) as T | undefined;
+    if (!row) {
+      const { detail: _detail, ...rest } = item;
+      row = rest as T;
+      unnamed.set(item, row);
+    }
+    return [row];
+  });
+}
+
 /** Work still running now (for the status row). */
 export function pendingWork<T extends ActivityRunItem>(items: readonly T[]): T[] {
   return items.filter((item) => (item.kind === 'act' || item.kind === 'thought') && item.pending && !isEphemeral(item));
