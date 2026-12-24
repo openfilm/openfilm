@@ -44,6 +44,9 @@ import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
+import { registerBilibili } from './bilibili.mjs';
+import { registerSocialMediaIpc } from './social-media.mjs';
+import { registerSocialStoreIpc } from './social-store.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
 import { accountProtocol, accountScheme, createAccountView } from './account-view.mjs';
@@ -2262,6 +2265,16 @@ async function start() {
   /* on the window of the page that asks (an editor's own one: its export's "Save to") */
   ipcMain.handle('desktop:pick-folder', (event, options) => (fromPage(event) ? pickFolder(options, pageOf(event.sender)?.window) : null));
   ipcMain.handle('desktop:pick-files', (event, options) => (fromPage(event) ? pickFiles(options, pageOf(event.sender)?.window) : []));
+  const store = registerSocialStoreIpc({ ipcMain, fromPage, dataDir: DATA });
+  const media = registerSocialMediaIpc({
+    ipcMain, app, dialog, shell, nativeImage, studioApi, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
+    dataDir: DATA, env: { ...process.env, PATH: env.PATH },
+  });
+  registerBilibili({
+    ipcMain, app, shell, nativeImage, store, media, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
+    ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
   /* a picture of part of the window (the viewer, for a reference in the chat): what the person sees at the screen's
      pixels, as JPEG; as PNG with `how.lossless` (a moment kept as a cover's picture, drawn again pixel for pixel: Cut's
      cover design; a JPEG's color is half as fine, and a red line went soft) */

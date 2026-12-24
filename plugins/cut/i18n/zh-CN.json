@@ -768,6 +768,8 @@
     "close": "关闭"
   },
   "exportTray": {
+    "more": "更多",
+    "social": "多平台发布…",
     "showFailureDetails": "导出失败。点按查看错误详情，可复制详情用于反馈。",
     "almostDone": "马上就好…",
     "cancel": "取消",

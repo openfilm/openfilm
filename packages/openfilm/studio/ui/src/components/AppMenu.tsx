@@ -277,6 +277,8 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
   const signedIn = Boolean(own?.source);
   /* their Community page as kept (the sidebar's button shows the same), read again under it at most once a minute */
   const profile = useOwnCommunityProfile(accountOf(own));
+  const studio = <button type="button" role="menuitem" tabIndex={-1} className={styles.panelButton} data-account-row="studio"
+    onMouseEnter={onPointerIn} onClick={() => { onPick(); openPlugins({ line: 'studio' }); }}>{t('studio.title')}</button>;
   if (!signedIn) {
     return (
       <>
@@ -284,6 +286,7 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
           <button type="button" role="menuitem" tabIndex={-1} className={`${styles.panelButton} ${styles.panelButtonMain}`} onMouseEnter={onPointerIn} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
             <LogIn size={14} aria-hidden />{t('appMenu.signIn')}
           </button>
+          {studio}
         </div>
         <div className="of-menu-sep" role="separator" />
       </>
@@ -318,13 +321,7 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
             </button>
           ) : null}
         </div>
-        {/* their creator studio, a button of the panel's own (their profile made first when they have none) */}
-        {community ? (
-          <button type="button" role="menuitem" tabIndex={-1} className={styles.panelButton} data-account-row={profile ? 'studio' : 'profile'}
-            onClick={() => { onPick(); openPlugins({ line: profile ? 'studio' : 'me' }); }}>
-            {t(profile ? 'studio.title' : 'communityHome.makeProfile')}
-          </button>
-        ) : null}
+        {studio}
       </div>
       <div className="of-menu-sep" role="separator" />
     </>

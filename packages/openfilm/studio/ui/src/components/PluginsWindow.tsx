@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, Clapperboard, Import, LibraryBig, MessagesSquare, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
 import { PluginsPane, QuickSearch } from './library/LazyPluginsPane';
+import { socialWords } from '@/i18n/social';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -164,6 +165,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     const store = own === null && isStore(line);
     const toLibrary = () => { closePlugins(); sideHistory.open({ page: 'library', place: placeOfStore(line, sub), at: '' }); };
     const root = own ?? t(store ? 'desktopNavigation.library' : 'assetDrawer.pluginsWindow');
+    const standalone = line === 'studio' || line === 'publish';
+    const step = sub?.split(':')[1];
+    const socialCrumb = line === 'studio' && sub?.startsWith('social:') && step ?
+      [{ label: step === 'accounts' || step === 'analytics' || step === 'choose' || step === 'review' ? socialWords(language)(step)
+        : step === 'works' ? t('studio.works') : socialWords(language)('distribute') }] : [];
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
     /* a sort of a store's things (素材's kind; 插件's editors or connectors; 技能's job, or all of them): its crumb under the store */
@@ -191,10 +197,10 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     return createPortal(
       <LargeDialog embedded label={root} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
-        <CommunityFrame home={root} bare={own !== null || line === 'write'}
+        <CommunityFrame home={standalone ? t('studio.title') : root} bare={own !== null || line === 'write'}
           /* one's own page: back to it from a work opened in it (a film, a pack, a skill), which stays in it */
-          onHome={() => { leaveSearch(); if (own !== null) { if (line === 'me') showPluginsPage(null); else showPluginsLine('me'); } else if (store) toLibrary(); else showPluginsLine('featured'); }}
-          crumbs={own !== null ? [...studioWay, ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])]
+          onHome={() => { leaveSearch(); if (standalone) showPluginsLine('studio'); else if (own !== null) { if (line === 'me') showPluginsPage(null); else showPluginsLine('me'); } else if (store) toLibrary(); else showPluginsLine('featured'); }}
+          crumbs={own !== null ? [...(standalone ? studioWay.slice(1) : studioWay), ...socialCrumb, ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])]
             : committed && !page ? [{ label: t('communityHome.searchCrumb') }]
             : [
               /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */

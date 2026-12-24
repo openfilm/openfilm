@@ -302,10 +302,10 @@ export const api = {
   /** words written by the person's own agent (studio/server/agent-write.mjs): a canvas's note, a prompt; 409 without one */
   agentWrite: (id: string, prompt: string, inputs: string[], model?: HostWritingModel, attachments: string[] = []) =>
     call<{ text: string }>(`${p(id)}/agent-write`, { method: 'POST', json: { prompt, inputs, model, attachments } }),
-  /** the same, each piece of the words to `onDelta` as the agent writes it; the whole at the end */
-  agentWriteStream: async (id: string, prompt: string, inputs: string[], model: HostWritingModel | undefined, attachments: string[], onDelta: (delta: string) => void, signal?: AbortSignal): Promise<{ text: string }> => {
+  /** the same, each piece of the words to `onDelta` as the agent writes it; the whole at the end. Optional frames are small base64 JPEGs. */
+  agentWriteStream: async (id: string, prompt: string, inputs: string[], model: HostWritingModel | undefined, attachments: string[], onDelta: (delta: string) => void, signal?: AbortSignal, frames?: string[]): Promise<{ text: string }> => {
     const res = await fetch(`/api/${p(id)}/agent-write`, {
-      method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, inputs, model, attachments, stream: true }),
+      method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, inputs, model, attachments, frames, stream: true }),
     });
     if (res.status === 401) markLocked();
     if (!res.ok || !res.body) {

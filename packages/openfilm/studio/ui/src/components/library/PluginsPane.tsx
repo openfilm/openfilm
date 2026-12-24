@@ -102,6 +102,7 @@ import { Toast, useToast } from '../Toast';
 import { useCommunityIndexEra } from '@/lib/community-live';
 
 const Beta = Badge;
+const StudioHome = React.lazy(() => import('./social/StudioHome').then(m => ({ default: m.StudioHome })));
 
 /** A page asked for of one of OpenFilm's own plugins: `plugin:<id>` (anything else names a skill). */
 export const PLUGIN_PAGE = 'plugin:';
@@ -636,9 +637,15 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     return <PluginsPage title={t('works.title')} note={t('works.note')} noHead={Boolean(sub)}>{body}</PluginsPage>;
   }
 
-  /* the creator studio (创作者中心): its dashboard, the comments on the person's works, their followers (`sub`); its
-     works are 'publish' above. It needs their Community page: with none, the way to make one, as their profile has */
+  // Local publishing works before sign-in. Only the community sections below depend on the profile.
   if (line === 'studio') {
+    if (studioHost?.social && (!sub || sub.startsWith('social:'))) {
+      return (
+        <React.Suspense fallback={<div className="grid flex-1 place-items-center" role="status" aria-label={t('gallery.loading')}><Loader2 size={20} className="animate-spin" /></div>}>
+          <StudioHome profile={me.profile} projectId={projectId} sub={sub ?? ''} />
+        </React.Suspense>
+      );
+    }
     const section = sub === 'comments' ? 'comments' : sub === 'followers' ? 'followers' : sub === 'collections' ? 'collections' : sub?.startsWith('guide') ? 'guide' : 'overview';
     /* a page of the guide (`guide:<kind>`, or `guide:rules`): its own page, the way back to the guide at its top */
     const asked = sub?.startsWith('guide:') ? sub.slice('guide:'.length) : '';

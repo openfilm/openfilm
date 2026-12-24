@@ -767,6 +767,8 @@
     "close": "Cerrar"
   },
   "exportTray": {
+    "more": "Más",
+    "social": "Publicar en varias plataformas…",
     "showFailureDetails": "La exportación ha fallado. Abre los detalles del error para leerlos o copiarlos.",
     "almostDone": "Casi listo…",
     "cancel": "Cancelar",

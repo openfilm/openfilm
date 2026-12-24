@@ -137,12 +137,13 @@ const menuEntries = (items: readonly CommunityMenuItem[], withNotes = true): Con
 /**
  * The title bar uses single-line actions. The creator studio's wider button also offers an explanation of each kind.
  */
-export function PublishMenu({ label, items, wide = false, page = false, compact = false }: {
+export function PublishMenu({ label, items, wide = false, page = false, compact = false, local = false }: {
   label: string; items: readonly CommunityMenuItem[]; wide?: boolean;
   /** in a page (the first page's row, a store's bar): a filled pill as the films' Publish */
   page?: boolean;
   /** its mark alone, its words its tip (a store's bar at its narrowest, library/StoreBar) */
   compact?: boolean;
+  local?: boolean;
 }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number; flipTo: number } | null>(null);
@@ -157,11 +158,11 @@ export function PublishMenu({ label, items, wide = false, page = false, compact 
     <div className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
       <Tooltip label={compact && !at ? label : ''} side="bottom">
         <button ref={trigger} type="button" className={wide ? styles.publishWideButton : page ? styles.publishPage : 'side-page-primary'} data-community-publish data-compact={compact || undefined}
-          {...(compact ? { 'aria-label': label } : {})} {...(only ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': Boolean(at) })}
+          aria-label={label} {...(only ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': Boolean(at) })}
           onClick={(event) => {
             if (only) { only.onPick(); return; }
-            /* publishing is the account's: no one signed in, signing in is asked first, the menu opening once they are */
-            if (!at && !requireAccount('publish', () => trigger.current?.click())) return;
+            // Local preparation works offline. Each Community action still asks for an account.
+            if (!at && !local && !requireAccount('publish', () => trigger.current?.click())) return;
             const box = event.currentTarget.getBoundingClientRect();
             setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6, flipTo: box.top - 6 });
           }}>

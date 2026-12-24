@@ -9,6 +9,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "paths": { "@/*": ["../../../packages/openfilm/studio/ui/src/*"] },
     "types": ["vite/client"]
   },
   "files": ["bridge.ts"]

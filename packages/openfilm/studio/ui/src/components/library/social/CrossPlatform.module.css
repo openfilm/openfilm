@@ -1,0 +1,73 @@
+.panel, .batch {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  color: var(--text); font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.panel { border: 1px solid var(--frame-line); border-radius: 14px; padding: 16px; container-type: inline-size; }
+.panel h3 { font-size: 15px; font-weight: 650; margin: 0; }
+.panel small, .panel p { color: var(--text-muted); font-size: 12px; font-weight: 450; margin: 0; }
+.panel small { display: inline-block; margin-inline-start: 5px; }
+.panel svg { flex: none; }
+.head, .tools, .pages, .name, .link, .figure, .change, .chips, .batch label {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
+}
+.head { justify-content: space-between; gap: 8px; }
+.panel .action, .panel .save, .pages button, .panel select {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  max-width: 100%; min-height: 31px; border: 1px solid var(--frame-line); border-radius: 20px;
+  color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.25; padding: 5px 11px; cursor: pointer;
+}
+.panel select { border-radius: 7px; padding-inline: 7px; background: var(--bg-field); }
+.panel button:hover, .action:hover { background: var(--bg-hover); }
+.panel button:disabled { opacity: .45; cursor: default; }
+.panel :is(button, a, select, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pages { color: var(--text-muted); font-size: 12px; }
+.pages button { min-height: 26px; padding: 4px; }
+.grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.panel .tile, .panel .version {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 3px;
+  min-width: 0; padding: 12px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text-muted); text-align: start; font-size: 12px; font-weight: 450; cursor: pointer;
+}
+.panel .name { color: var(--text); flex-wrap: nowrap; font-size: 13px; font-weight: 600; }
+.name bdi { flex: 1; min-width: 0; }
+.name > svg, .name > span { color: var(--text-muted); }
+.name > span { font-size: 12px; font-weight: 500; }
+.figure { align-items: baseline; margin-top: 4px; }
+.figure b { font-size: 22px; color: var(--text); font-weight: 650; }
+.change strong { font-weight: 600; color: var(--text); }
+.change strong[data-up='true'] { color: var(--accent); }
+.panel .pending, .panel [role='alert'] { color: var(--warn); }
+.time { margin-top: auto; padding-top: 4px; }
+.pending { padding-block: 12px; }
+.link { gap: 4px; }
+.panel .version { gap: 8px; padding: 10px; }
+.chips { gap: 4px 12px; }
+.chips span { min-width: 0; }
+.chips bdi { color: var(--text); }
+.batch { padding-top: 12px; border-top: 1px solid var(--frame-line); }
+.batch summary { cursor: pointer; }
+.batch code { user-select: text; }
+.batch input[type='file'] { min-width: 0; max-width: 100%; }
+.batch input[type='file']::file-selector-button { margin-inline-end: 10px; font-weight: 500; cursor: pointer; }
+.batch label { flex: 1 1 220px; flex-wrap: nowrap; }
+.batch input[type='checkbox'] { width: 15px; height: 15px; flex: none; accent-color: var(--accent); }
+.panel .save, .panel .save:hover { color: var(--bg-panel); background: var(--text); }
+.scroll { overflow: auto; max-height: 320px; border: 1px solid var(--frame-line); border-radius: 8px; }
+.scroll table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: start; }
+.scroll th, .scroll td { min-width: 102px; padding: 7px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--frame-line); }
+.scroll th:first-child, .scroll td:first-child { min-width: 42px; }
+.scroll th { position: sticky; top: 0; background: var(--bg-panel); font-weight: 600; }
+.scroll td[data-result] { color: var(--warn); }
+.scroll td[data-result='ready'] { color: var(--accent); }
+.scroll td[data-result='duplicate'] { color: var(--text-muted); }
+.panel .jump { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; color: var(--text); text-decoration: underline; }
+@container social (max-width: 450px) {
+  .panel { padding: 12px; }
+  .panel .version { padding: 8px; }
+}
+@container (max-width: 400px) {
+  .panel small { display: block; margin: 3px 0 0; }
+  .tools > * { flex: 1 1 auto; }
+  .scroll th, .scroll td { min-width: 88px; }
+}

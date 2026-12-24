@@ -8,6 +8,9 @@
 import React from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
+import { keptCrop, leastCropWidth } from 'openfilm/kernel/cover-crop';
+
+export { keptCrop };
 
 /** Where a picture is on the cover, in the cover's own pixels. */
 export type CropBox = { x: number; y: number; w: number; h: number };
@@ -19,25 +22,6 @@ type Size = { w: number; h: number };
 export function fillBox(stage: Size, aspect: number): CropBox {
   const w = Math.max(stage.w, stage.h * aspect), h = w / aspect;
   return { x: (stage.w - w) / 2, y: (stage.h - h) / 2, w, h };
-}
-
-/** The largest part of the picture in the cover's shape, centered: what filling the cover shows. */
-function largest(img: Size, stage: Size): CropRect {
-  const ar = stage.w / stage.h;
-  const w = Math.min(img.w, img.h * ar), h = w / ar;
-  return { x: (img.w - w) / 2, y: (img.h - h) / 2, w, h };
-}
-
-/** The least the box may be: an eighth of the largest, and never under 24 of the picture's pixels. */
-const leastW = (img: Size, stage: Size) => Math.max(largest(img, stage).w / 8, 24 * Math.max(1, stage.w / stage.h));
-
-/** A part of the picture kept in the cover's shape, within the picture, no smaller than leastW: its middle kept where it can be. */
-export function keptCrop(r: CropRect, img: Size, stage: Size): CropRect {
-  const ar = stage.w / stage.h;
-  const most = largest(img, stage).w;
-  const w = Math.max(Math.min(leastW(img, stage), most), Math.min(most, r.w)), h = w / ar;
-  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-  return { x: Math.max(0, Math.min(img.w - w, cx - w / 2)), y: Math.max(0, Math.min(img.h - h, cy - h / 2)), w, h };
 }
 
 /** The part of the picture a place of it on the cover shows. */
@@ -116,7 +100,7 @@ export function CoverCropView({ stage, img, url, rect, onRect, onDone, onReset, 
     const ax = east ? was.x : was.x + was.w, ay = south ? was.y : was.y + was.h;
     const at = inPicture(e.clientX, e.clientY);
     const most = Math.min(east ? img.w - ax : ax, (south ? img.h - ay : ay) * ar);
-    const w = Math.max(Math.min(leastW(img, stage), most), Math.min(most, Math.max(Math.abs(at.x - ax), Math.abs(at.y - ay) * ar)));
+    const w = Math.max(Math.min(leastCropWidth(img, stage), most), Math.min(most, Math.max(Math.abs(at.x - ax), Math.abs(at.y - ay) * ar)));
     const h = w / ar;
     onRect({ x: east ? ax : ax - w, y: south ? ay : ay - h, w, h });
   };

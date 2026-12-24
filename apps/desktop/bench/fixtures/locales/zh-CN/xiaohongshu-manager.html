@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Xiaohongshu note manager fixture</title>
+<style>
+  body { max-width: 720px; margin: 24px auto; font: 15px/1.6 system-ui; }
+  .note-item { border: 1px solid #ccc; padding: 16px; margin: 12px; }
+  .metrics { display: flex; gap: 24px; }
+  .metric span { display: block; text-align: center; min-width: 64px; }
+</style>
+<body data-fixture="/new/note-manager">
+<div class="note-list">
+  <div class="note-item">
+    <a class="note-title" href="https://www.xiaohongshu.com/explore/64abcdef0000000012345002">Unselected note</a>
+    <div class="metrics">
+      <div class="metric"><span class="label">观看</span><span class="value">98765</span></div>
+    </div>
+  </div>
+  <div class="note-item">
+    <a class="note-title" href="https://www.xiaohongshu.com/explore/64abcdef0000000012345001?source=fixture-only">Along the coast</a>
+    <div class="metrics">
+      <div class="metric"><span class="label">观看</span><span class="value">4,321</span></div>
+      <div class="metric"><span class="label">评论</span><span class="value">0</span></div>
+      <div class="metric"><span class="label">点赞</span><span class="value">72</span></div>
+      <div class="metric"><span class="label">收藏</span><span class="value">36</span></div>
+      <div class="metric"><span class="label">分享</span><span class="value">8</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

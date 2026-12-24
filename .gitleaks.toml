@@ -26,3 +26,10 @@ condition = "AND"
 paths = ['''(^|/)apps/desktop/extension/manifest\.json$''']
 regexTarget = "secret"
 regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA''']
+
+[[allowlists]]
+description = "The mismatched card UUID in the Creator Studio test before its fixture was replaced (148375fd4)."
+condition = "AND"
+paths = ['''(^|/)packages/openfilm/studio/ui/src/components/social-flow\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^a4dc5160-bb01-4a45-a666-da229c0c1801$''']

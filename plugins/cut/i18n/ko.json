@@ -767,6 +767,8 @@
     "close": "닫기"
   },
   "exportTray": {
+    "more": "더 보기",
+    "social": "여러 플랫폼에 게시…",
     "showFailureDetails": "내보내지 못했습니다. 오류 세부 정보를 열어 내용을 확인하거나 복사할 수 있습니다.",
     "almostDone": "거의 다 됐어요…",
     "cancel": "취소",

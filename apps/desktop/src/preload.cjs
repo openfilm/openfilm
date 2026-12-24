@@ -211,6 +211,21 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   pickFolder: (options) => ipcRenderer.invoke('desktop:pick-folder', options ?? null),
   /* files the person picks (the media pane's Import): their paths, none when cancelled */
   pickFiles: (options) => ipcRenderer.invoke('desktop:pick-files', options ?? null),
+  social: {
+    bilibili: invoke('desktop:social:bilibili'),
+    load: invoke('desktop:social:load'),
+    save: (owner, key, previous, json) => ipcRenderer.invoke('desktop:social:save', { owner, key, previous, json }),
+    open: invoke('desktop:social:open'),
+    authorizeExport: invoke('desktop:social:authorize-export'),
+    recent: invoke('desktop:social:recent'),
+    pickVideo: () => ipcRenderer.invoke('desktop:social:pick-video'),
+    inspect: invoke('desktop:social:inspect'),
+    derive: invoke('desktop:social:derive'),
+    cancelDerive: invoke('desktop:social:cancel-derive'),
+    frame: (path, seconds) => ipcRenderer.invoke('desktop:social:frame', { path, seconds }),
+    dragVideo: (source) => ipcRenderer.send('desktop:social:drag-video', source),
+    dragCover: (dataURL) => ipcRenderer.send('desktop:social:drag-cover', dataURL),
+  },
   /* part of the window as a JPEG (base64), for a reference's picture: null when it could not be taken */
   capture: (rect, how) => ipcRenderer.invoke('desktop:capture', rect, how),
   /* one of the app's windows has the focus: the page blurred for the app's Browser or another window, not another app */

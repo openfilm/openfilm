@@ -51,3 +51,42 @@ test("a picture given with the words is looked at: a JPEG as the cover's frame i
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// A 1×1 JPEG from Chromium's canvas.toDataURL('image/jpeg', .77), independent of an ffmpeg installation.
+const still = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAcFBgYGBQcGBgYICAcJCxIMCwoKCxcQEQ0SGxccHBoXGhkdISokHR8oIBkaJTIlKCwtLzAvHSM0ODQuNyouLy7/2wBDAQgICAsKCxYMDBYuHhoeLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi7/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJtAB//Z';
+
+test('an exported video can supply three small frames without a file path or project folder', async () => {
+  const body = { prompt: 'Suggest a caption', frames: [still, still, still], stream: true };
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST' });
+  const lines = [];
+  const res = { on() {}, writeHead(s) { assert.equal(s, 200); }, write(line) { lines.push(JSON.parse(line)); }, end() {} };
+  let called = false;
+  await agentWriteRoute(req, res, 'agent-write', async (text, _signal, _model, images, onText) => {
+    called = true;
+    assert.match(text, /chronological order: image 1, image 2, image 3/);
+    assert.ok(!text.includes(still));
+    assert.deepEqual(images, body.frames.map(data => ({ mimeType: 'image/jpeg', data })));
+    onText('Draft');
+    return 'Draft';
+  });
+  assert.equal(called, true);
+  assert.deepEqual(lines, [{ delta: 'Draft' }, { text: 'Draft' }]);
+});
+
+test('invalid frame payloads fail before an agent is called or a path is read', async () => {
+  let called = false;
+  const agent = async () => { called = true; return 'unexpected'; };
+  const wide = Buffer.from(still, 'base64');
+  wide.writeUInt16BE(641, wide.indexOf(Buffer.from([0xff, 0xc0])) + 7);
+  for (const body of [
+    { frames: null }, { frames: 'file:///movie.mp4' }, { frames: [null] }, { frames: [still, still, still, still] },
+    { frames: [still], attachments: ['movie.mp4'] }, { frames: ['data:image/jpeg;base64,' + still] },
+    { frames: [still + '=='] }, { frames: [still + '\n'] }, { frames: [still.slice(0, -4)] }, { frames: [still + still] },
+    { frames: [wide.toString('base64')] }, { frames: [Buffer.alloc((256 << 10) + 1).toString('base64')] },
+    { frames: ['/9j/2Q=='] }, { frames: [Buffer.from('Not a JPEG').toString('base64')] },
+  ]) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ prompt: 'Caption', ...body }))]), { method: 'POST' });
+    await assert.rejects(agentWriteRoute(req, {}, 'agent-write', agent), e => e.status === 400 && /frames/.test(e.message));
+  }
+  assert.equal(called, false);
+});

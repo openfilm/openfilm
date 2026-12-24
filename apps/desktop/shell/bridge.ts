@@ -32,6 +32,7 @@ interface Native {
   revealPath(path: string): Promise<void>;
   pickFolder(options?: { title?: string; button?: string; at?: string }): Promise<string | null>;
   pickFiles(options?: { title?: string; button?: string }): Promise<string[]>;
+  social: Omit<NonNullable<StudioHost['social']>, 'fromExport' | 'reveal'>;
   /* base64: a JPEG, or a PNG with `lossless` */
   capture(rect: { x: number; y: number; width: number; height: number }, how?: { lossless?: boolean }): Promise<string | null>;
   appFocused(): Promise<boolean>;
@@ -672,6 +673,28 @@ export const host: StudioHost = {
   ...(native.platform === 'win32' ? { tray } : {}),
   update,
   folders: { pick: native.pickFolder, pickFiles: native.pickFiles, pathOf: native.pathForFile },
+  social: {
+    bilibili: native.social.bilibili,
+    load: native.social.load,
+    save: native.social.save,
+    open: native.social.open,
+    authorizeExport: native.social.authorizeExport,
+    derive: native.social.derive,
+    cancelDerive: native.social.cancelDerive,
+    async fromExport(source) {
+      const approved = await native.social.authorizeExport(source);
+      if (!approved) throw new Error('Export unavailable');
+      const { openSocialExport } = await import('openfilm/studio-ui/lib/social-open.ts');
+      openSocialExport(approved);
+    },
+    recent: native.social.recent,
+    pickVideo: native.social.pickVideo,
+    inspect: native.social.inspect,
+    frame: native.social.frame,
+    dragVideo: native.social.dragVideo,
+    dragCover: native.social.dragCover,
+    reveal: native.revealPath,
+  },
   tabs: native.tabs,
   useSkill: (skill) => { setChatOpen(true); skillPicked.set(skill); },
   skills: {
