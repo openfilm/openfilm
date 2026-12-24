@@ -7,6 +7,7 @@ import {
   feedPackets,
   playback,
   playbackPlan,
+  seekPage,
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
 import { textureReceiver } from "./hevc-preview-native.mjs";
@@ -1245,6 +1246,21 @@ async function runBatch(targets, current, nudge, moving, share, on) {
         check(valid());
         if (!current()) return null;
       }
+    }
+    const pages = batch.filter(([l]) => l.index?.paged);
+    if (pages.length) {
+      if (moving) preempt = () => {
+        if (!current() && valid()) work.abort();
+      };
+      await Promise.race([
+        cancelled,
+        Promise.all(pages.map(([l, t]) =>
+          seekPage(l, packetFor(l.index, Math.round((t + nudge) * 1e6)), signal)
+        )),
+      ]);
+      preempt = null;
+      check(valid());
+      if (signal.aborted || !current()) return null;
     }
     // Isolated random seeks keep six P010 surfaces. Start a composition
     // for a drag or reuse the one already visible for an exact release.

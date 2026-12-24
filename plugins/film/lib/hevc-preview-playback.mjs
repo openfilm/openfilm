@@ -98,12 +98,69 @@ export function commonSamples(ids, list) {
   return n;
 }
 
+// Keep the full time map, but only one checked dependency window per lane.
+// The host and native decoder work in page-local ordinals. All renderer
+// consumers (motion, references, packet requests) keep global ordinals.
+export async function seekPage(lane, target, signal) {
+  const index = lane.index;
+  if (!index?.paged || target < 0 || index.packets[target]?.seek) return;
+  const catalog = lane.catalog ?? index;
+  try {
+    const path = new URL(lane.path);
+    path.searchParams.set("frame", String(target));
+    const r = await fetch(path, { signal, cache: "no-store" });
+    const page = r.ok && (await r.json());
+    const first = page?.segment?.first;
+    if (
+      signal.aborted ||
+      lane.signal.aborted ||
+      lane.index !== index ||
+      !page?.selective ||
+      page.identity !== catalog.identity ||
+      page.bytes !== catalog.bytes ||
+      page.segment?.total !== catalog.packets.length ||
+      !Number.isInteger(first) ||
+      first < 0 ||
+      page.packets.length > 4096 ||
+      !page.packets[target - first]?.seek
+    )
+      return;
+    const packets = catalog.packets.slice();
+    const shared = catalog.shared.slice();
+    const global = (i) => first + i;
+    for (const [i, row] of page.packets.entries()) {
+      const original = packets[first + i];
+      if (
+        original?.pts !== row.pts ||
+        original.offset !== row.offset ||
+        original.size !== row.size
+      )
+        return;
+      if (!row.seek) continue;
+      if (
+        row.seek.at(-1) !== i ||
+        global(row.seek[0]) !== original.start ||
+        !row.seek.every((j, k) => Number.isInteger(j) && j >= 0 && j <= i &&
+          (!k || j > row.seek[k - 1]))
+      )
+        return;
+      packets[first + i] = { ...original, seek: row.seek.map(global) };
+      shared[first + i] = page.shared[i].map(global);
+    }
+    lane.catalog = catalog;
+    lane.index = { ...catalog, packets, shared, selective: true, engine: page.engine };
+  } catch {
+    // Unsupported pages, identity changes and cancelled reads retain the
+    // conservative contiguous path. Every media read rechecks the revision.
+  }
+}
+
 // Build the union in decode order, starting with the *next* visible
 // picture. A leading picture before a CRA may belong to the old GOP.
 // A picture after the trim can still be a necessary reference.
 export function playbackPlan(index, shown, end) {
   const { packets, order } = index;
-  if (!index.selective || order.length > 4096 || !Number.isFinite(end))
+  if (!index.selective || order.length > (index.paged ? 65536 : 4096) || !Number.isFinite(end))
     return null;
   const visible = [];
   const needed = new Uint8Array(packets.length);
