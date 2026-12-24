@@ -3459,6 +3459,32 @@ test('an export that failed keeps what it was asked and the folder it went to (#
   assert.equal(exports.list('p').find((j) => j.id === failed.id)?.againAs, 'next');
 });
 
+test('subtitle exports keep simultaneous lines from a VTT track and at a range cut (#821)', async () => {
+  const dir = mkdtempSync(join(scratch, 'Shared-start-'));
+  const pj = project('Shared start', dir);
+  writeFileSync(join(dir, 'film.html'), '<section><track kind="captions" src="words.vtt" label="Words" srclang="en"></section>');
+  writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:01.000 --> 00:02.500\nFirst\n\n00:01.000 --> 00:04.000\nSecond\n');
+  const queue = createExports();
+  const file = async (ask) => {
+    const job = await ended(queue, queue.start(pj, ask));
+    assert.equal(job.status, 'done', job.error);
+    return readFileSync(job.out, 'utf8');
+  };
+  assert.equal(await file({ kind: 'subtitles', format: 'srt' }),
+    '1\n00:00:01,000 --> 00:00:02,500\nFirst\nSecond\n\n2\n00:00:02,500 --> 00:00:04,000\nSecond\n');
+  const xml = await file({ kind: 'nle', format: 'fcpxml', fps: 30 });
+  assert.match(xml, /<gap [^>]*duration="120\/30s"/);
+  assert.match(xml, /<title [^>]*name="First&#10;Second"[^>]*offset="30\/30s"[^>]*duration="45\/30s"/);
+  assert.match(xml, /<title [^>]*name="Second"[^>]*offset="75\/30s"[^>]*duration="45\/30s"/);
+
+  writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:00.000 --> 00:02.500\nFirst\n\n00:01.000 --> 00:04.000\nSecond\n');
+  const range = [2, 3];
+  assert.equal(await file({ kind: 'subtitles', format: 'vtt', range }),
+    'WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nFirst\nSecond\n\n00:00:00.500 --> 00:00:01.000\nSecond\n');
+  assert.equal(await file({ kind: 'subtitles', format: 'txt', timecodes: true, range }),
+    '[00:00:00.000] First\n[00:00:00.000] Second\n');
+});
+
 test('a caption-only edit gets the duration of the captions its editor can represent', ffmpeg, async () => {
   const dir = mkdtempSync(join(scratch, 'Caption-only-'));
   const drafts = join(dir, 'Drafts');
