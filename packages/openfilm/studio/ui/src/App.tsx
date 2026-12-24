@@ -12,11 +12,13 @@
  * shown in front, the others behind it (lib/page-front), mounted one at a time once the one in front is laid out, so
  * going from one to another is instant and each keeps what it had.
  */
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, listen, studioConnection } from './api';
 import { useT } from './i18n';
 import { afterPaintIdle } from './lib/after-paint-idle';
 import { BrandLoadingScreen } from './components/BrandLoadingScreen';
+import { PageLoadFailure } from './components/PageLoadFailure';
+import { lazyPage } from './lib/lazy-page';
 import { ProjectsPopover } from './components/ProjectsLibrary';
 import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
@@ -29,7 +31,8 @@ import { useLibraries } from './lib/plugins';
 import { activatePlugin } from './components/surfaces';
 import { heardFromStudio } from '@/lib/community-live';
 
-const ProjectPage = lazy(() => import('./components/ProjectPage').then((m) => ({ default: m.ProjectPage })));
+const ProjectPage = lazyPage(() => import('./components/ProjectPage').then((m) => m.ProjectPage),
+  (_, retry) => <PageLoadFailure retry={retry} />);
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
 export function App() {

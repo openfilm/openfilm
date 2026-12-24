@@ -53,6 +53,8 @@ import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { ProjectTabs } from '@/components/ProjectTabs';
 import tabStyles from '@/components/ProjectTabs.module.css';
 import { ProjectTitle } from '@/components/ProjectTitle';
+import { PageLoadFailure } from '@/components/PageLoadFailure';
+import { lazyPage } from '@/lib/lazy-page';
 import { SettingsModal, useSettings } from '@/components/settings/use-settings';
 import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
@@ -64,7 +66,8 @@ import { useWiring, useWiringsOf } from './frame';
 import { useHistoryWindow } from './history';
 import { LayoutMenu } from './layout';
 
-const LibraryPage = React.lazy(() => import('@/components/library-page/LibraryPage').then((m) => ({ default: m.LibraryPage })));
+const LibraryPage = lazyPage(() => import('@/components/library-page/LibraryPage').then((m) => m.LibraryPage),
+  (_, retry) => <PageLoadFailure retry={retry} />);
 
 /** A button of the top bar: the layout's menu, and a workbench's own beside it. */
 export const TOP_BTN =

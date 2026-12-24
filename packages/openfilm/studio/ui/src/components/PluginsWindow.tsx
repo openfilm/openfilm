@@ -13,6 +13,8 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, Clapperboard, Import, LibraryBig, MessagesSquare, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
+import { PageLoadFailure } from './PageLoadFailure';
+import { lazyPage } from '@/lib/lazy-page';
 import { CategoryIcon } from './library/icons';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -29,8 +31,10 @@ import { useCommunityIndexEra, watchCommunity } from '@/lib/community-live';
 import { seenFeatured, sourcesApi } from '@/lib/project-sources';
 
 /* Keep the window's command and history listeners live, even before the first visit to the Community. */
-const PluginsPane = React.lazy(() => import('./library/PluginsPane').then((m) => ({ default: m.PluginsPane })));
-const QuickSearch = React.lazy(() => import('./library/PluginsPane').then((m) => ({ default: m.QuickSearch })));
+const PluginsPane = lazyPage(() => import('./library/PluginsPane').then((m) => m.PluginsPane),
+  (_, retry) => <PageLoadFailure retry={retry} />);
+const QuickSearch = lazyPage(() => import('./library/PluginsPane').then((m) => m.QuickSearch),
+  (_, retry) => <PageLoadFailure retry={retry} />);
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
