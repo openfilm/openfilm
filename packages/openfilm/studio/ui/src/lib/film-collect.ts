@@ -49,20 +49,28 @@ function script(text: string, add: Add, page: string) {
 }
 
 function html(text: string, add: Add, page: string) {
-  const tags = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi,
-    (_, tag, attrs, body) => {
-      if (/^style$/i.test(tag)) css(body, add);
+  /* Skip comments in the original text. Removing them could join fragments into a new tag. */
+  const tags = /<!--[\s\S]*?(?:-->|$)|<([a-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
+  for (let tag = tags.exec(text); tag; tag = tags.exec(text)) {
+    if (!tag[1]) continue;
+    const element = tag[1].toLowerCase(), attrs = tag[2];
+    if (element === 'script' || element === 'style') {
+      const end = element === 'script' ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+      end.lastIndex = tags.lastIndex;
+      const close = end.exec(text);
+      const body = text.slice(tags.lastIndex, close?.index);
+      tags.lastIndex = close ? end.lastIndex : text.length;
+      if (element === 'style') css(body, add);
       else if (!/\bsrc\s*=/i.test(attrs)) script(body, add, page);
-      return '<' + tag + attrs + '>';
-    });
-  for (const tag of tags.matchAll(/<([a-z][\w:-]*)\s+([^>]*)>/gi)) {
-    for (const a of tag[2].matchAll(/([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+    }
+    for (const a of attrs.matchAll(/([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
       const name = a[1].toLowerCase();
-      const value = (a[2] ?? a[3] ?? a[4]).replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&apos;/gi, "'");
+      const value = (a[2] ?? a[3] ?? a[4]).replace(/&(amp|quot|apos);/gi,
+        (_, key: string) => /^amp$/i.test(key) ? '&' : /^quot$/i.test(key) ? '"' : "'");
       if (name === 'style') css(value, add);
       else if (/^(?:image)?srcset$/.test(name)) srcset(value, add, page);
-      else if (/^(?:src|poster|xlink:href)$/.test(name) || (name === 'href' && !/^(?:a|base|area)$/i.test(tag[1]))
-        || (name === 'data' && /^object$/i.test(tag[1]))) add(value);
+      else if (/^(?:src|poster|xlink:href)$/.test(name) || (name === 'href' && !/^(?:a|base|area)$/.test(element))
+        || (name === 'data' && element === 'object')) add(value);
     }
   }
 }

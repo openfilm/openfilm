@@ -48,6 +48,19 @@ test('does not load URLs, run code, follow accidental strings or read unrelated 
   assert.equal(reads, 0);
 });
 
+test('comments never join resource names, and attribute entities are decoded only once', async () => {
+  const page = pick('index.html', [
+    '<!-- <img src="ignored.png"> --><img src="first.png">',
+    '<im<!-- removed -->g src="joined.png">',
+    '<img src="rock&amp;roll.png"><img src="a&amp;apos;b.png">',
+    '<script>const label = \'<img src="ignored.png">\';</script>',
+    '<!-- unfinished <img src="ignored.png">',
+  ].join(''));
+  const choices = ['ignored.png', 'joined.png', 'first.png', 'rock&roll.png', "a'b.png", 'a&apos;b.png'];
+  const result = await filmCollection([page, ...choices.map(name => pick(name))], page.name);
+  assert.deepEqual([...result!.files.keys()], [page.name, 'first.png', 'rock&roll.png', 'a&apos;b.png']);
+});
+
 test('requires one readable HTML entry in the chosen folder and bounds text inspection', async () => {
   const name = 'test.html';
   const page = pick(name);
