@@ -60,6 +60,20 @@ export function lengthAtSpeed(clip: SpeedClip, speed: number): number {
   return sourceMsOf(clip) / speed;
 }
 
+/**
+ * The speed several clips together last `ms` at, by how long they last at each (`lengthAt`, shorter the faster): to
+ * the ten-thousandth, the slowest that is no longer than asked.
+ */
+export function speedLasting(lengthAt: (speed: number) => number, ms: number, min = SPEED_MIN): number {
+  let slow = Math.ceil(min * 1e4), fast = SPEED_MAX * 1e4;
+  if (lengthAt(slow / 1e4) <= ms) return slow / 1e4;
+  while (fast - slow > 1) {
+    const mid = Math.floor((slow + fast) / 2);
+    if (lengthAt(mid / 1e4) <= ms) fast = mid; else slow = mid;
+  }
+  return fast / 1e4;
+}
+
 /* ── the slider ── */
 
 /** The speeds marked under the inspector's slider. */

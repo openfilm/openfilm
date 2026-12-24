@@ -7,19 +7,20 @@ import * as React from 'react';
 import { Play, Sparkles } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { CAPTIONS, FREE, refOf, TIDY, useLibrarySpot } from '@/lib/library-kinds';
-import { useIsPicked } from '@/lib/library-picked';
+import { useLibraryPlace } from '@/lib/library-place';
 import { answers, findFiles, findItems, narrowed, whyFound, type Asked, type Known } from '@/lib/library-search';
 import { useRoles } from '@/lib/library-roles';
 import { useLibraryVoices } from '@/lib/library-voices';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
-import { momentsOf } from '@/lib/library-seen';
 import { useMediaImage } from '@/lib/media-queue';
 import { usePrivateVoices } from '@/lib/private-voices';
 import { SAVED } from '@/lib/saved';
 import { voiceFinds } from '@/lib/voice-words';
+import { ConnectorKeyDialog } from '../library/ConnectorPanel';
 import { useNearViewport } from '../MediaPreview';
 import { Away } from './Away';
 import { cell } from './cell';
+import { Services, useServicesFound } from './Connectors';
 import { queryCell, searchIn, useDesk } from './desk';
 import { cellShape } from './FileCell';
 import { FilterBand, FilterButton } from './FilterBand';
@@ -30,7 +31,7 @@ import { useItems, type ItemKind } from './items';
 import { FilesWall, useLaid, useStacks } from './laid';
 import { LikedWall } from './Liked';
 import { useHeardFrom, usePlaying } from './listen';
-import { momentsCell, noMoments } from './moments';
+import { useMoments } from './moments';
 import { bandCell, dropConditions, labelOf, pressCondition, useKnown } from './narrow';
 import page from './page.module.css';
 import { Grown } from './parted';
@@ -44,18 +45,20 @@ import { tellAgent } from './tell-agent';
 import { fileThing, itemThing, likedThing, ownVoiceThing, roleThing, voiceThing, type Thing, type ThingOf } from './things';
 import tiles from './tiles.module.css';
 import { inRows } from './Wall';
-import { awaySaid, clock, fillIn, plainName } from './words';
+import { awaySaid, clock, fillIn } from './words';
 
 type File = ThingOf<'file'>;
-type Ready = ItemKind | 'voice' | 'skill' | 'role' | 'ref';
+type Ready = ItemKind | 'voice' | 'skill' | 'role' | 'ref' | 'connector';
 /** In the order the left column has them; what one learns from stands after one's own, how captions look after the titles. */
-const READY: readonly Ready[] = ['role', 'ref', 'template', 'music', 'sound', 'text', 'caption', 'sticker', 'effect', 'transition', 'filter', 'skill', 'voice'];
+const READY: readonly Ready[] = ['role', 'ref', 'template', 'music', 'sound', 'text', 'caption', 'sticker', 'effect', 'transition', 'filter', 'skill', 'voice', 'connector'];
 const ROWS = 2;
-/** How many lines said are shown among the other parts. */
+/** How many lines said are shown among the other parts, and how many services. */
 const LINES = 6;
+const SERVICES = 4;
 /** The kind looked at alone, or what is in the place one came from, for as long as the search is there. */
 const chipCell = cell<'' | 'here' | 'files' | Ready>('');
 const NO_FILES: readonly OwnFile[] = [];
+const NO_WORDS: readonly string[] = [];
 const KINDS: readonly FileKind[] = ['video', 'image', 'audio', 'other'];
 
 /* ── the ready-made ones ── */
@@ -73,6 +76,7 @@ function useReady(asked: Asked): ReadonlyMap<Ready, readonly Thing[]> {
     /* the conditions are of one's own files: a shape, a day, a camera */
     if (!words.length || conditions.length) return found;
     for (const kind of READY) {
+      if (kind === 'connector') continue; /* no thing to pick: a row with its own button */
       const things: readonly Thing[] = kind === 'ref' ? liked.filter((file) => answers(words, `${file.name} ${file.note ?? ''}`)).map(likedThing)
         : kind === 'role' ? (roles ?? []).filter((role) => answers(words, `${role.name} ${role.about ?? ''}`)).map(roleThing)
         : kind === 'skill' ? skills.filter(({ skill }) => answers(words, `${skill.title} ${skill.gist}`))
@@ -127,7 +131,7 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
   const asked = React.useDeferredValue(typed);
   const words = asked.words.join(' ');
   const says = useSays(words);
-  const known = useKnown(asked.conditions, bandCell.use() && !desk.chat);
+  const known = useKnown(asked.conditions, bandCell.use() && desk.tools);
   /* the place among one's files one came from: what is found is told apart there */
   const from = spot.kind === 'files' && refOf(spot.at) === null && spot.at !== TIDY && spot.at !== FREE ? spot.at : '';
   const place = usePlace(from, known);
@@ -135,35 +139,40 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
   const everywhere = useOwn(asked, says, every, known);
   const inside = useOwn(asked, says, from ? place.files : NO_FILES, known);
   const ready = useReady(asked);
+  const services = useServicesFound(asked.conditions.length ? NO_WORDS : asked.words);
   const chosen = chipCell.use();
   const here = chosen === 'here' && inside.all.length > 0;
   const own = here ? inside : everywhere;
   const room = roomCell.use();
+  const at = useLibraryPlace();
   const across = useAcross();
   const stack = useStacks();
-  React.useEffect(() => () => { chipCell.set(''); noMoments(); }, []);
+  React.useEffect(() => () => chipCell.set('', at), [at]);
   /* a clip among them is shown, and played, from where it is seen */
-  React.useLayoutEffect(() => {
-    momentsCell.set(momentsOf(says.shown));
-  }, [says.shown]);
+  useMoments(says.shown);
 
   const kinds = React.useMemo(() => {
-    const all: ('files' | Ready)[] = [...(everywhere.all.length ? ['files' as const] : []), ...READY.filter((kind) => ready.has(kind))];
+    const all: ('files' | Ready)[] = [...(everywhere.all.length ? ['files' as const] : []), ...READY.filter((kind) => (kind === 'connector' ? services.length > 0 : ready.has(kind)))];
     return all.sort((a, b) => Number(b === front) - Number(a === front));
-  }, [everywhere.all.length, ready, front]);
+  }, [everywhere.all.length, ready, services.length, front]);
   const chip = here || kinds.includes(chosen as Ready) ? chosen : '';
   /* one kind has it all: that kind, whole */
   const only = here ? 'files' : (chip as '' | 'files' | Ready) || (kinds.length === 1 ? kinds[0]! : '');
 
   /* every part with what is shown of it, in the order it is seen */
   const parts = React.useMemo(() => {
-    const list: { id: string; name: React.ReactNode; note?: string; all: number; kind: 'files' | Ready; things: readonly Thing[]; body: React.ReactNode }[] = [];
+    const list: { id: string; name: React.ReactNode; note?: string; all: number; shown?: number; kind: 'files' | Ready; things: readonly Thing[]; body: React.ReactNode }[] = [];
     for (const kind of only ? [only] : kinds) {
+      if (kind === 'connector') {
+        const some = only ? services : services.slice(0, SERVICES);
+        list.push({ id: kind, name: only ? null : t('libraryKinds.connector'), all: services.length, shown: some.length, kind, things: [], body: <><Services of={some} /><ConnectorKeyDialog /></> });
+        continue;
+      }
       if (kind !== 'files') {
         const all = ready.get(kind)!;
         if (kind === 'ref') {
           const liked = all as readonly ThingOf<'liked'>[];
-          list.push({ id: kind, name: only ? null : t('libraryKinds.ref'), all: all.length, kind, things: only ? liked : liked.slice(0, inRows(liked, cellShape, ROWS, room)), body: <LikedWall things={liked} {...(only ? {} : { rows: ROWS })} /> });
+          list.push({ id: kind, name: only ? null : t('libraryKinds.ref'), all: all.length, kind, things: only ? liked : liked.slice(0, inRows(liked, cellShape, ROWS, room, at)), body: <LikedWall things={liked} {...(only ? {} : { rows: ROWS })} /> });
           continue;
         }
         const things = only ? all : all.slice(0, across(kind));
@@ -175,20 +184,20 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
       const walls = own.reasons.map((reason) => {
         const { files, of } = stack(reason.files);
         const things = files.map(fileThing);
-        return { id: reason.id, name: reason.name, ...(reason.id === 'shown' ? { note: t('libraryPage.seenNote') } : {}), all: things.length, kind, things: only ? things : things.slice(0, inRows(things, cellShape, ROWS, room)), body: <FilesWall parts={[{ id: reason.id, things, ...(only ? {} : { rows: ROWS }) }]} of={of} /> };
+        return { id: reason.id, name: reason.name, ...(reason.id === 'shown' ? { note: t('libraryPage.seenNote') } : {}), all: things.length, kind, things: only ? things : things.slice(0, inRows(things, cellShape, ROWS, room, at)), body: <FilesWall parts={[{ id: reason.id, things, ...(only ? {} : { rows: ROWS }) }]} of={of} /> };
       });
       /* what a picture shows, then what is said, then names */
       list.push(...walls.filter((one) => one.id === 'shown'), ...quotes, ...walls.filter((one) => one.id !== 'shown'));
     }
     return list;
-  }, [only, kinds, ready, own, words, asked.words, across, stack, room, t]);
+  }, [only, kinds, ready, services, own, words, asked.words, across, stack, room, at, t]);
   const order = React.useMemo(() => [...new Map(parts.flatMap((part) => part.things).map((thing) => [thing.key, thing])).values()], [parts]);
 
-  const chips: Chip[] = kinds.length > 1 || (inside.all.length && inside.all.length < everywhere.all.length) ? [{ id: '', label: t('libraryPage.everything') }, ...(inside.all.length ? [{ id: 'here', label: fillIn(t('libraryPage.inPlace'), { name: place.title }), count: inside.all.length }] : []), ...kinds.map((kind) => ({ id: kind, label: t(`libraryKinds.${kind}`), count: kind === 'files' ? everywhere.all.length : ready.get(kind)!.length }))] : [];
+  const chips: Chip[] = kinds.length > 1 || (inside.all.length && inside.all.length < everywhere.all.length) ? [{ id: '', label: t('libraryPage.everything') }, ...(inside.all.length ? [{ id: 'here', label: fillIn(t('libraryPage.inPlace'), { name: place.title }), count: inside.all.length }] : []), ...kinds.map((kind) => ({ id: kind, label: t(`libraryKinds.${kind}`), count: kind === 'files' ? everywhere.all.length : kind === 'connector' ? services.length : ready.get(kind)!.length }))] : [];
   const settled = (wall.error || (says.settled && wall.ready)) && asked === typed;
   /* in Studio they are over what is found, with the filter */
-  const conditions = desk.chat ? typed.conditions.map((id) => ({ id, label: labelOf(id, lang, known.seen), onDrop: () => pressCondition(id, lang) })) : undefined;
-  const filters = !desk.chat && (everywhere.whole.length > 0 || typed.conditions.length > 0);
+  const conditions = !desk.tools ? typed.conditions.map((id) => ({ id, label: labelOf(id, lang, known.seen), onDrop: () => pressCondition(id, lang) })) : undefined;
+  const filters = desk.tools && (everywhere.whole.length > 0 || typed.conditions.length > 0);
   const elsewhere = words ? <>
     <button type="button" className={`${page.button} ${page.quietButton} ${page.small}`} data-library-web="" onClick={() => searchIn('files', words, FREE)}>{t('libraryPage.onWeb')}</button>
     <button type="button" className={`${page.button} ${page.outlined} ${page.small}`} data-library-have-made="" onClick={() => tellAgent(desk, fillIn(t('libraryPage.sayMake'), { words }))}><Sparkles size={14} strokeWidth={1.8} />{fillIn(t('libraryPage.haveMade'), { words })}</button>
@@ -209,7 +218,7 @@ export function SearchPage({ asked: typed }: { asked: Asked }) {
         : <>
           {parts.map((part) => (
             <React.Fragment key={part.id}>
-              {part.name ? <Section name={part.name} note={part.note} {...(part.all > (part.id === 'said' ? LINES : part.things.length) && !only ? { more: part.all, onMore: () => chipCell.set(part.kind) } : {})} /> : null}
+              {part.name ? <Section name={part.name} note={part.note} {...(part.all > (part.id === 'said' ? LINES : part.shown ?? part.things.length) && !only ? { more: part.all, onMore: () => chipCell.set(part.kind) } : {})} /> : null}
               {part.body}
             </React.Fragment>
           ))}
@@ -228,25 +237,22 @@ function Plain({ files }: { files: readonly OwnFile[] }) {
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A line someone said, with the words asked for lit in it: pressed, it is heard from that moment. */
 const Quote = React.memo(function Quote({ thing, line, words }: { thing: File; line: Line; words: readonly string[] }) {
-  const t = useT();
-  const { chat } = useDesk();
   const { file } = thing;
   const from = line.at / 1000;
   const [ref, near] = useNearViewport<HTMLDivElement>(600);
   const picture = useMediaImage(file.kind === 'video' ? `/api/saved/media?what=frame&ms=${Math.round(line.at)}&w=240&path=${encodeURIComponent(file.path)}&v=${Math.round(file.mtimeMs)}` : undefined, near, 'visible');
   const heard = useHeardFrom(thing.key) === from;
   const playing = usePlaying(thing.key);
-  const picked = useIsPicked(thing.key);
   const lit = React.useMemo(() => line.text.split(new RegExp(`(${words.map(escaped).join('|')})`, 'giu')), [line.text, words]);
   return (
-    <div ref={ref} className={css.quote} data-thing={thing.key} data-from={from} data-heard={heard || undefined} role="button" tabIndex={0} draggable aria-pressed={chat ? picked : heard}>
+    <div ref={ref} className={css.quote} data-thing={thing.key} data-from={from} data-heard={heard || undefined} role="button" tabIndex={0} draggable aria-pressed={heard}>
       <span className={css.moment}>
         {picture ? <img src={picture} alt="" draggable={false} /> : null}
         {heard && playing === 'playing' ? <span className={tiles.bars} aria-hidden><i /><i /><i /></span> : <Play size={14} fill="currentColor" strokeWidth={0} />}
       </span>
       <span className={css.line}>
         <b title={line.text}>{lit.map((piece, i) => (i % 2 ? <em key={i}>{piece}</em> : piece))}</b>
-        <small>{chat ? plainName(file, t) : file.name} · {clock(line.at)}</small>
+        <small>{file.name} · {clock(line.at)}</small>
       </span>
     </div>
   );

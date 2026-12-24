@@ -11,9 +11,10 @@
  * account in use (the last used other one is used then). What they saved is the Community's (its Saved).
  */
 import React from 'react';
-import { Check, ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Plus, Settings2, Star, UserRound, Users, X } from 'lucide-react';
+import { Check, ChevronRight, ChevronsUpDown, Compass, LogIn, LogOut, MessageSquare, Plus, Settings2, Star, UserRound, Users, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
+import { firstTime } from '@/lib/first-time';
 import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
@@ -217,7 +218,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
       {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} onPointerIn={hideCommunitySoon}
         switcher={{ ref: accountsTrigger, open: side === 'accounts', onOpen: openAccounts, controls: `${id}-accounts` }} /> : null}
-      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
+      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('account'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
       <button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
@@ -226,6 +227,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
         onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); openCommunity(true); } }} onClick={(event) => { openCommunity(event.detail === 0); if (event.detail > 0) focusPanel(true); }}>
         <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight aria-hidden />
       </button>
+      {firstTime.can() ? row('first', <Compass />, t('firstTime.again'), firstTime.again) : null}
       {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare />)}
       {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
       {showsAccount ? <AccountFoot row={row} /> : null}

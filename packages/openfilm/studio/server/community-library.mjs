@@ -150,7 +150,7 @@ async function libraryFetch(url, init = {}) {
   return serviceFetch(next.href, init);
 }
 
-/** @param {Response} res @param {number} limit @param {() => void} [poke] told as each part comes */
+/** @param {Response} res @param {number} limit @param {(part: Uint8Array) => void} [poke] told as each part comes */
 async function bounded(res, limit, poke) {
   if (!res.ok || !res.body || Number(res.headers.get('content-length')) > limit) throw new Error('Community library response unavailable');
   const chunks = [];
@@ -160,9 +160,9 @@ async function bounded(res, limit, poke) {
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
-      poke?.();
       total += part.value.byteLength;
       if (total > limit) throw new Error('Community library response exceeds its size limit');
+      poke?.(part.value);
       chunks.push(part.value);
     }
   } finally {
@@ -668,44 +668,40 @@ export function communityReady(root, rel) {
   return files.every((file) => ready(root, file));
 }
 
-/** @type {Map<string, Promise<string | null>>} */
+/**
+ * A file being fetched: one fetch for all who want it. `got`: what has come of it so far; `more`: told each further part
+ * of it, and null at its end; `begun`: whether it comes at all; `whole`: its place here, kept once checked.
+ * @typedef {{ got: Uint8Array[], more: Set<(part: Uint8Array | null) => void>, begun: Promise<boolean>, whole: Promise<string> }} Fetching
+ */
+/** @type {Map<string, Fetching>} */
 const loading = new Map();
 
-/**
- * A sound or a piece of music of the Community heard before it is here: its bytes passed on to `res` as they arrive, so
- * it plays at once, then kept and checked once whole, as fetchCommunity keeps it. False, with nothing sent, when it is
- * here already, being fetched, not the catalog's, or not reachable: the caller serves it the usual way.
- * @param {string} root @param {string} rel @param {import('node:http').ServerResponse} res
- */
-export async function streamCommunity(root, rel, res) {
-  await catalogNow();
-  const file = catalog.files.get(rel);
-  const target = join(root, rel);
-  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel) || loading.has(target)) return false;
-  /** @type {(sent: boolean) => void} */
-  let started = () => {};
-  const began = new Promise((resolve) => { started = resolve; });
-  const stall = stalling(STALL_MS);
-  const job = (async () => {
-    const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
-    if (!response.ok || !response.body || Number(response.headers.get('content-length') || file.bytes) !== file.bytes) throw new Error('Community library response unavailable');
-    res.writeHead(200, { 'content-type': rel.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4', 'content-length': file.bytes, 'cache-control': 'no-store' });
-    started(true);
-    const chunks = [];
-    let total = 0;
-    const reader = response.body.getReader();
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      stall.poke();
-      total += part.value.byteLength;
-      if (total > file.bytes) throw new Error('Community library response exceeds its size limit');
-      chunks.push(part.value);
-      /* the listener may have gone (another sound picked): the file is still kept for the next time */
-      if (!res.destroyed) res.write(part.value);
-    }
-    if (!res.destroyed) res.end();
-    const bytes = Buffer.concat(chunks, total);
+/** The catalog's file `key` fetched into `root`: the fetch there is, or one begun now. @param {string} root @param {string} key @returns {Fetching} */
+function fetching(root, key) {
+  const target = join(root, key);
+  const now = loading.get(target);
+  if (now) return now;
+  const file = /** @type {Blob} */ (catalog.files.get(key));
+  /** @type {(comes: boolean) => void} */
+  let begin = () => {};
+  /** @type {Fetching['begun']} */
+  const begun = new Promise((resolve) => { begin = resolve; });
+  /** @type {Fetching['got']} */
+  const got = [];
+  /** @type {Fetching['more']} */
+  const more = new Set();
+  const whole = (async () => {
+    const stall = stalling(STALL_MS);
+    let bytes;
+    try {
+      const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
+      bytes = await bounded(response, file.bytes, (part) => {
+        stall.poke();
+        got.push(part);
+        begin(true);
+        for (const tell of more) tell(part);
+      });
+    } finally { stall.stop(); }
     if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) throw new Error('Community file checksum mismatch');
     await mkdir(dirname(target), { recursive: true });
     const temp = `${target}.part-${randomUUID()}`;
@@ -714,10 +710,48 @@ export async function streamCommunity(root, rel, res) {
       await rename(temp, target);
     } finally { await rm(temp, { force: true }); }
     return target;
-  })().finally(() => { stall.stop(); loading.delete(target); });
-  loading.set(target, job);
-  job.then(() => {}, () => { if (res.headersSent) res.destroy(); started(false); });
-  return began;
+  })().finally(() => { loading.delete(target); begin(false); for (const tell of more) tell(null); });
+  whole.catch(() => {});
+  const it = { got, more, begun, whole };
+  loading.set(target, it);
+  return it;
+}
+
+/**
+ * A sound or a piece of music of the Community that is not here yet, as it comes: how long it is and what has come of
+ * it. Null when it is here already, not the catalog's, or not reachable: it is had the usual way.
+ * @param {string} root @param {string} rel @returns {Promise<(Fetching & { bytes: number, type: string }) | null>}
+ */
+export async function comingCommunity(root, rel) {
+  await catalogNow();
+  const file = catalog.files.get(rel);
+  if (!file || !/\.(m4a|mp3)$/.test(rel) || ready(root, rel)) return null;
+  const it = fetching(root, rel);
+  return await it.begun ? { ...it, bytes: file.bytes, type: rel.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4' } : null;
+}
+
+/**
+ * A sound or a piece of music of the Community heard before it is here: its bytes passed on to `res` as they arrive, so
+ * it plays at once, then kept and checked once whole, as fetchCommunity keeps it. False, with nothing sent, when it is
+ * here already, not the catalog's, or not reachable: the caller serves it the usual way.
+ * @param {string} root @param {string} rel @param {import('node:http').ServerResponse} res
+ */
+export async function streamCommunity(root, rel, res) {
+  const it = await comingCommunity(root, rel);
+  if (!it) return false;
+  res.writeHead(200, { 'content-type': it.type, 'content-length': it.bytes, 'cache-control': 'no-store' });
+  /* the listener may go (another sound picked): the file is still kept for the next time */
+  let sent = 0;
+  const tell = (/** @type {Uint8Array | null} */ part) => {
+    if (part) { sent += part.byteLength; if (!res.destroyed) res.write(part); return; }
+    it.more.delete(tell);
+    if (sent === it.bytes) res.end(); else res.destroy();
+  };
+  for (const part of it.got) tell(part);
+  it.more.add(tell);
+  /* all of it had come already */
+  if (sent === it.bytes) tell(null);
+  return true;
 }
 
 /**
@@ -734,30 +768,9 @@ export async function fetchCommunity(root, rel) {
   const one = async () => {
     for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
       const file = /** @type {Blob} */ (catalog.files.get(key));
-      const target = join(root, key);
-      if (ready(root, key) && hashOf(target) === file.sha256) continue;
-      let job = loading.get(target);
-      if (!job) {
-        job = (async () => {
-          const stall = stalling(STALL_MS);
-          let bytes;
-          try {
-            const response = await libraryFetch(`${endpoint()}/blobs/${file.sha256}`, { signal: stall.signal });
-            bytes = await bounded(response, file.bytes, stall.poke);
-          } finally { stall.stop(); }
-          if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) throw new Error('Community file checksum mismatch');
-          await mkdir(dirname(target), { recursive: true });
-          const temp = `${target}.part-${randomUUID()}`;
-          try {
-            await writeFile(temp, bytes, { flag: 'wx' });
-            await rename(temp, target);
-          } finally { await rm(temp, { force: true }); }
-          return target;
-        })().finally(() => loading.delete(target));
-        loading.set(target, job);
-      }
+      if (ready(root, key) && hashOf(join(root, key)) === file.sha256) continue;
       // eslint-disable-next-line no-await-in-loop
-      await job;
+      await fetching(root, key).whole;
     }
   };
   try {

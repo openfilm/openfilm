@@ -98,10 +98,10 @@ export function pageSource({ editorOrigin, policy }) {
         }
         return copy;
       },
-      /* a video graded by LUTs or steadied: its copy begun in the project's cache, the preview playing it as it is meanwhile */
-      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {{ strength: number, crop: boolean } | null | undefined} */ steady) => {
+      /* a video graded by LUTs or treated (steadied, its noise out…): its copy begun in the project's cache, the preview playing it as it is meanwhile */
+      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {import('../lib/film-doc.mjs').Treat | null | undefined} */ treat) => {
         const { proxies } = readPrefs();
-        return gradeSoon(file, luts, root, time, steady ?? null, proxies.on ? proxies.height : 0);
+        return gradeSoon(file, luts, root, time, treat ?? null, proxies.on ? proxies.height : 0);
       },
     }),
     /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the

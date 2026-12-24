@@ -21,18 +21,16 @@ import { clampColumn, COLUMN_WIDTH, setFolderColumn, unfoldFolder, unfoldTo, use
 import { filesByFilm, type FolderNode } from '@/lib/library-folders';
 import { BIN, filmPlace, folderOf, folderPlace, LOOSE, MADE, REFS, showLibrarySpot, smartPlace } from '@/lib/library-kinds';
 import { useLibraryPlaces, type OwnFolder } from '@/lib/library-places';
-import { sayError } from '@/lib/library-undo';
 import { useLibraryWall } from '@/lib/library-wall';
 import { openProject } from '@/lib/navigate';
 import { SAVED, useStarredSaved } from '@/lib/saved';
 import { shortcutHint } from '@/lib/shortcut-hint';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Unfold } from '../Unfold';
-import { dragFolder, dropOver, heldFolderCell, type Side } from './column-drops';
+import { dragFolder } from './column-drops';
 import css from './column.module.css';
 import { queryCell, useTarget } from './desk';
 import { FilmPicture } from './Dock';
-import { heldCell } from './drag';
 import { folderEntries, FolderMark } from './folder-menu';
 import { awayWord, useFolders } from './folders';
 import { jumpCell } from './jump';
@@ -40,14 +38,13 @@ import { likeCell } from './moments';
 import { askToDelete, chooseFiles, newFolderFor } from './own-files';
 import { conditionsOf, filesOfSmart } from './place';
 import { beginSmart, smartEntries } from './smart';
+import { useDrops } from './use-drops';
 import { fillIn } from './words';
 
 /** How many films are listed before one asks for all of them. */
 const FILMS = 5;
 /** From this many folders on, one is looked for by its name. */
 const MANY = 12;
-/** How long something is held over a folder before it unfolds (ms). */
-const HOLD = 350;
 
 /** Go to a place among one's files, whatever was looked for. */
 function goTo(at: string): void {
@@ -235,50 +232,6 @@ function walk(event: React.KeyboardEvent, rows: HTMLElement): void {
   else return;
   event.preventDefault();
   event.stopPropagation();
-}
-
-/** What is held over the rows: the one it would go into is lit, and one with others in it unfolds. */
-function useDrops(rows: React.RefObject<HTMLElement | null>, folders: ReturnType<typeof useFolders>, onOver: () => void) {
-  const t = useT();
-  const over = React.useRef<HTMLElement | null>(null);
-  const held = React.useRef<HTMLElement | null>(null);
-  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const light = (row: HTMLElement | null, side: Side = 'into') => { if (over.current !== row) over.current?.removeAttribute('data-drop'); row?.setAttribute('data-drop', side); over.current = row; };
-  const hold = (row: HTMLElement | null) => {
-    if (row === held.current) return;
-    clearTimeout(timer.current);
-    held.current = row;
-    const dir = row && row.ariaExpanded === 'false' ? folderOf(row.dataset.place!) : null;
-    if (dir) timer.current = setTimeout(() => unfoldFolder(dir, true), HOLD);
-  };
-  const done = () => { light(null); hold(null); };
-  React.useEffect(() => { window.addEventListener('dragend', done, true); return () => { window.removeEventListener('dragend', done, true); clearTimeout(timer.current); }; }, []);
-  return {
-    onDragOver: (event: React.DragEvent<HTMLElement>) => {
-      const row = (event.target as Element).closest<HTMLElement>('[data-place]');
-      hold(row);
-      const found = dropOver(event, { folders, t });
-      light(found?.row ?? null, found?.drop.side);
-      /* beside the rows, files of the computer are the page's to take */
-      if (!row && !found && !heldCell.get() && !heldFolderCell.get()) return;
-      onOver();
-      event.preventDefault();
-      event.stopPropagation();
-      event.dataTransfer.dropEffect = !found ? 'none' : found.drop.move ? 'move' : 'copy';
-    },
-    onDragLeave: (event: React.DragEvent<HTMLElement>) => { if (!rows.current?.contains(event.relatedTarget as Node | null)) done(); },
-    onDrop: (event: React.DragEvent<HTMLElement>) => {
-      const found = dropOver(event, { folders, t });
-      done();
-      if (!found) return;
-      event.preventDefault();
-      event.stopPropagation();
-      /* let go of by hand here: the window's own end of the drag is not heard of */
-      heldCell.set(null);
-      heldFolderCell.set(null);
-      void Promise.resolve(found.drop.run()).catch(() => sayError(t('libraryPage.failed')));
-    },
-  };
 }
 
 /** Its right edge: dragged, or with the arrows, it is wider or narrower; pressed twice, as it came. */

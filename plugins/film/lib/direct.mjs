@@ -19,7 +19,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { readVtt, subtitleLayout } from './captions.mjs';
-import { clipFade, clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipFade, clipOutsideRanges, clipSpan, FINISH, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { resolveClips } from './film-videos.mjs';
 import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
@@ -129,7 +129,7 @@ export function footageOf(s, platform = process.platform) {
 }
 
 /** What the film's page says of its clips' elements, in the page: each track's, in order, with how its CSS leaves it. */
-const pageFacts = (/** @type {boolean} */ checkBox) => {
+const pageFacts = (/** @type {{ checkBox: boolean, FINISH: string[] }} */ { checkBox, FINISH }) => {
   const spans = /** @type {any} */ (window).__filmSpans?.();
   if (!spans) return null;
   const flat = (/** @type {string} */ v) => v === 'none' || v === 'normal' || v === 'matrix(1, 0, 0, 1, 0, 0)';
@@ -158,6 +158,8 @@ const pageFacts = (/** @type {boolean} */ checkBox) => {
         // A crop or a border inside the box can change the picture without changing its outer rect.
         const crop = checkBox && css.getPropertyValue('object-view-box');
         const plain = (!crop || crop === 'none' || crop === 'auto')
+          /* its finish, which only a frame it is drawn in shows as a filter (film-doc.mjs FINISH) */
+          && FINISH.every((name) => !Number(css.getPropertyValue(`--of-${name}`)))
           && (!checkBox || (css.backgroundImage === 'none' && (css.outlineStyle === 'none' || parseFloat(css.outlineWidth) === 0)
             && [css.borderRightWidth, css.borderBottomWidth].every((v) => parseFloat(v) === 0)))
           && css.opacity === '1' && flat(css.mixBlendMode) && flat(css.clipPath) && !filtered(el) && flat(css.maskImage) && flat(css.animationName)
@@ -187,7 +189,7 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
   signal?.throwIfAborted();
   const text = timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8');
   const doc = readFilmFile(text).doc;
-  const facts = doc && await film.page.evaluate(pageFacts, process.platform === 'darwin');
+  const facts = doc && await film.page.evaluate(pageFacts, { checkBox: process.platform === 'darwin', FINISH: Object.keys(FINISH) });
   if (!doc || !facts || facts.depth !== 'none' || facts.tracks.length !== doc.tracks.length) return null;
   const stage = doc.stage;
   /* the stage behind the clips: a plain color, for what a video does not cover of it */
@@ -220,8 +222,8 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
       if (kind !== 'video' || (process.platform === 'darwin' && clipOutsideRanges(clip, renderRanges))) continue;
       /* a video's file, plain or not: what a browser needs a copy of, where it draws it (render.mjs) */
       try { layer.file = resolveClip(clip.src); } catch { continue; }
-      // Reversed cuts are sought by the timeline. The direct decoder reads forward.
-      if (clip.reverse) continue;
+      // Reversed cuts are sought by the timeline, and so is footage whose speed changes. The direct decoder reads forward, at one speed.
+      if (clip.reverse || clip.speedCurve) continue;
       if (el.tag !== 'VIDEO' || !el.plain || !(layer.own.w > 0 && layer.own.h > 0)) continue;
       if (el.fit !== 'contain' && el.fit !== 'cover') continue;
       /* its box is the stage */

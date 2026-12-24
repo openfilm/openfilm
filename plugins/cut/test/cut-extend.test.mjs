@@ -112,9 +112,7 @@ test('a plugin that extends Cut adds a tab of the inspector and rows under the c
     await blocks.nth(1).waitFor({ state: 'visible' });
     await blocks.nth(0).click({ position: { x: 20, y: 10 } });
     await page.locator('[data-inspector-workspace]').first().waitFor({ state: 'visible' });
-    await page.waitForTimeout(500);
-    assert.equal(await page.locator('[data-plugin-tab^="local/grade:"]').count(), 0);
-    assert.equal(await page.locator('[data-plugin-lane^="local/grade:"]').count(), 0);
+    await until(async () => await page.locator('[data-plugin-tab^="local/grade:"], [data-plugin-lane^="local/grade:"]').count() === 0, 'the plugin turned off is still drawn');
   } finally {
     await browser?.close();
     await studio?.close();

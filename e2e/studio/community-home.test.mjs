@@ -1,8 +1,8 @@
 /**
- * The Community's first page (studio/ui library/CommunityHome): a banner with one thing to do at once, a film to remix
- * or a skill to install, then a shelf of each of the four kinds people come for; the other three are only named at its
- * foot. What the Community lists here is the test's own, and nothing is copied or installed: what the buttons ask of
- * Studio is only written down.
+ * The Community's first page (studio/ui library/CommunityHome): a banner of films, each to watch or to make one like,
+ * then a shelf of films, of posts and of the people who make them; the model leaderboard is only named at its foot. What
+ * one works with is not there: its stores belong to the Library, and are come to from it. What the Community lists here
+ * is the test's own, and nothing is copied: what the buttons ask of Studio is only written down.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,9 +19,14 @@ const film = (name, color, day, more = {}) => ({
   url: `https://openfilm.test/films/mira/${name}`, category: null, segments: [], at: `2026-12-${day}T00:00:00.000Z`, ...more,
 });
 const skill = (name) => ({ uid: `mira/${name}`, name, description: `What ${name} does.`, source: 'official', installed: false, scripts: 0, shown: { title: { en: name }, summary: { en: `What ${name} does.` } }, version: '1.0.0' });
+const post = (owner, title, day, more = {}) => ({
+  owner, name: title.toLowerCase().replaceAll(' ', '-'), title, description: `About ${title}.`, language: 'en', languages: ['en'], tags: [], license: 'CC0-1.0', version: 1, length: 300, pictures: 0, type: 'making-of', cover: false,
+  at: `2026-12-${day}T00:00:00.000Z`, ...more,
+});
+const POSTS = [post('ana', 'First cut', '19'), post('mira', 'How night was made', '22')];
 const FILMS = [film('morning', '#f2ead8', '20'), film('night', '#14213d', '22'), film('noon', '#b03a2e', '21', { remixable: false })];
 
-test('the first page: a film to remix and a skill to install, four shelves, three kinds named at its foot', { timeout: 120_000 }, async () => {
+test('the first page: films to make one like, a shelf of films, of posts and of makers; what one works with is the Library\'s', { timeout: 120_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-community-home-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -32,7 +37,7 @@ test('the first page: a film to remix and a skill to install, four shelves, thre
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const errors = [];
     /** The page open in a browser of its own, as the Community lists things and Admin orders them. */
-    const firstPage = async ({ skills = [skill('cut-to-music'), skill('paper-look')], homeOrder } = {}) => {
+    const firstPage = async ({ posts = POSTS, homeOrder } = {}) => {
       /* the banner turns by itself unless less motion is asked for */
       const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
       page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
@@ -48,21 +53,23 @@ test('the first page: a film to remix and a skill to install, four shelves, thre
           tabs: { list: async () => ({ self: null, tabs: [] }), onChange: () => () => {}, onPick: () => () => {}, report: () => {}, open: () => {}, openRequest: () => {}, show: () => {}, close: () => {}, move: () => {} },
         };
       });
-      const asked = [];
+      const asked = [], skills = [skill('cut-to-music'), skill('paper-look')];
       const answers = {
         '/api/examples': { examples: FILMS },
-        '/api/skills': { skills: skills ?? [], catalog: skills ? { read: new Date().toISOString() } : null, replaced: {} },
+        '/api/skills': { skills, catalog: { read: new Date().toISOString() }, replaced: {} },
+        '/api/skills/catalog': { catalog: { read: new Date().toISOString() } },
+        ...(posts ? { '/api/community/tutorials': { tutorials: posts } } : {}),
         '/api/community/featured': { featured: { shelves: [], makers: [], ...(homeOrder ? { homeOrder } : {}) } },
         '/api/community/stats': { stats: {} },
+        '/api/community/search': { films: [], posts: ['tutorial:ana/first-cut'], skills: ['mira/cut-to-music'], plugins: [], packs: [], creators: [] },
+        '/api/community/social': { items: { 'example:mira/noon': { likes: 7, comments: 0, views: 4321 } } },
         '/api/library': { version: 2, items: [], groups: {}, packs: [] },
       };
       await page.route('**/api/**', (route) => {
         const { pathname } = new URL(route.request().url());
         const read = route.request().method() === 'GET';
         if (read && answers[pathname]) return route.fulfill({ json: answers[pathname] });
-        /* never answered: the list of skills is still being read */
-        if (pathname === '/api/skills/catalog') return skills ? route.fulfill({ json: { catalog: answers['/api/skills'].catalog } }) : undefined;
-        if (/^\/api\/(projects\/fetch|skills\/.+\/installed)$/.test(pathname)) { asked.push([route.request().method(), decodeURIComponent(pathname), route.request().postDataJSON()?.url]); return route.fulfill({ status: 503, json: { error: 'Not in this test.' } }); }
+        if (pathname === '/api/projects/fetch') { asked.push([route.request().method(), decodeURIComponent(pathname), route.request().postDataJSON()?.url]); return route.fulfill({ status: 503, json: { error: 'Not in this test.' } }); }
         return pathname.startsWith('/api/community/') ? route.fulfill({ status: 503, json: { error: 'Not in this test.' } }) : route.fallback();
       });
       await page.route('https://openfilm.test/**', (route) => route.abort());
@@ -74,14 +81,16 @@ test('the first page: a film to remix and a skill to install, four shelves, thre
     const shelves = (page) => page.locator('[data-community-shelf]').evaluateAll((all) => all.map((shelf) => shelf.getAttribute('data-community-shelf')));
 
     const { page, asked } = await firstPage();
-    assert.deepEqual(await shelves(page), ['Films', 'Skills', 'Assets', 'Plugins']);
-    assert.equal(await page.locator('[data-community-more] button').count(), 3);
+    assert.deepEqual(await shelves(page), ['Films', 'Posts', 'Creators']);
+    assert.equal(await page.locator('[data-community-more] button').count(), 1);
+    await page.locator('[data-community-shelf="Posts"]').getByText('How night was made', { exact: true }).waitFor();
+    assert.deepEqual((await page.locator('[data-maker-card]').evaluateAll((all) => all.map((one) => one.dataset.makerCard))).filter((name) => name !== 'openfilm'), ['mira', 'ana'], 'who made the most first');
 
     /* the newest film first, on its cover's own ground; the shelf under it starts with the next */
     const banner = page.locator('[data-community-hero]');
-    const turn = banner.locator('[data-hero-section]').first();
+    const turn = banner.locator('[data-hero-turn]').first();
     assert.equal(await banner.getAttribute('data-community-hero'), 'example:mira/night');
-    await page.waitForFunction(() => document.querySelector('[data-hero-section]')?.getAttribute('data-tone') === 'dark');
+    await page.waitForFunction(() => document.querySelector('[data-hero-turn]')?.getAttribute('data-tone') === 'dark');
     assert.equal(await page.locator('[data-film-card]').first().getAttribute('data-film-card'), 'mira.noon');
     await banner.locator('[data-hero-act]').click();
     await page.getByRole('dialog').waitFor();
@@ -89,23 +98,20 @@ test('the first page: a film to remix and a skill to install, four shelves, thre
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
 
-    /* by the keyboard to the skills, the focus staying where it was; Install is asked for that skill */
+    /* by the keyboard to the next film, the focus staying where it was; of this one there is no whole project, so it is only watched */
     await banner.locator('h1 button').focus();
     await page.keyboard.press('ArrowRight');
     /* the turn before fades out over it, and is gone */
-    await page.locator('[data-hero-section="films"]').waitFor({ state: 'detached' });
-    assert.equal(await turn.getAttribute('data-hero-section'), 'skills');
+    await page.locator('[data-hero-turn="example:mira/night"]').waitFor({ state: 'detached' });
+    assert.equal(await turn.getAttribute('data-hero-turn'), 'example:mira/noon');
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-community-hero] h1'))), true);
-    const [, uid] = (await banner.getAttribute('data-community-hero')).split(':');
-    await banner.locator('[data-hero-act]').click();
-    await page.waitForFunction(() => !document.querySelector('[data-hero-act]:disabled'));
-    assert.deepEqual(asked.shift()?.slice(0, 2), ['PUT', `/api/skills/${uid}/installed`]);
+    assert.equal(await banner.locator('[data-hero-act]').count(), 0);
 
     /* back by the round button after those; where less motion is asked for it stands still, until the last of them is pressed */
     const round = (name) => banner.getByRole('button', { name, exact: true });
     await round('Previous').click();
-    await page.locator('[data-hero-section="skills"]').waitFor({ state: 'detached' });
-    assert.equal(await turn.getAttribute('data-hero-section'), 'films');
+    await page.locator('[data-hero-turn="example:mira/noon"]').waitFor({ state: 'detached' });
+    assert.equal(await turn.getAttribute('data-hero-turn'), 'example:mira/night');
     await round('Play slideshow').click();
     await round('Pause slideshow').click();
     await round('Play slideshow').waitFor();
@@ -118,22 +124,38 @@ test('the first page: a film to remix and a skill to install, four shelves, thre
     await page.getByRole('dialog').waitFor();
     assert.deepEqual(asked.shift(), ['POST', '/api/projects/fetch', FILMS[0].url]);
     await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
 
-    /* the plugins: what can be added, then apps people already work in; never the editors every project has */
-    const plugins = await page.locator('[data-community-shelf="Plugins"]').innerText();
-    for (const app of ['Browser', 'Blender', 'DaVinci Resolve', 'Figma', 'Notion']) assert.match(plugins, new RegExp(app), app);
-    assert.equal(await page.locator('[data-community-shelf="Plugins"]').getByText('Built in', { exact: true }).count(), 0);
+    /* searched, only what people made is looked through; the rest is a press away, in the Library, under whose name its store stands */
+    const search = page.locator('[data-side-page-host="community"] input').first(), results = page.locator('[data-community-search]');
+    await search.fill('cut');
+    await search.press('Enter');
+    await results.getByText('First cut', { exact: true }).first().waitFor();
+    assert.doesNotMatch(await results.innerText(), /cut-to-music/);
+    await results.locator('[data-search-library]').click();
+    await page.locator('[data-side-page-host="library"]').waitFor();
+    assert.equal(await page.locator('[data-navigation-page="community"]').getAttribute('aria-current'), null);
+    await page.locator('[data-navigation-page="community"]').click();
+    await banner.waitFor();
 
-    /* the foot's names lead to their pages */
+    /* the foot's name leads to its page */
     await page.locator('[data-community-more] button').last().click();
     await page.locator('[data-model-benchmark-page]').waitFor();
     await page.close();
 
-    /* an order Admin published is kept within the four; skills still being read hold their places, and the banner is the films' alone */
-    const { page: other } = await firstPage({ skills: null, homeOrder: ['hero', 'plugins', 'films', 'posts', 'skills', 'assets', 'creators', 'benchmark'] });
-    assert.deepEqual(await shelves(other), ['Plugins', 'Films', 'Skills', 'Assets']);
-    await other.locator('[data-community-shelf="Skills"] [aria-busy="true"]').waitFor({ state: 'attached' });
-    assert.equal(await other.locator('[data-community-hero]').getByRole('button', { name: 'Next', exact: true }).count(), 0);
+    /* an order Admin published is kept; what it says of the stores, which were on this page once, counts for nothing. Posts that cannot be read leave no empty shelf */
+    const { page: other } = await firstPage({ posts: null, homeOrder: ['hero', 'plugins', 'creators', 'films', 'skills', 'posts', 'assets', 'benchmark'] });
+    assert.deepEqual(await shelves(other), ['Creators', 'Films']);
+
+    /* how often a film was played is counted and never shown, on its card or its page; its likes are */
+    const played = /4[.,]?3|views|plays/i;
+    const liked = other.locator('[data-film-card="mira.noon"]');
+    await liked.getByText('7', { exact: true }).waitFor();
+    assert.doesNotMatch(await liked.innerText(), played);
+    await liked.click();
+    const watch = other.locator('[data-film-page="mira.noon"]');
+    await watch.locator('[data-film-like]').getByText('7', { exact: true }).first().waitFor({ state: 'attached' });
+    assert.doesNotMatch(await watch.innerText(), played);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

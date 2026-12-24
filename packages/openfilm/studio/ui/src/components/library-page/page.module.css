@@ -3,8 +3,12 @@
  * close together, words only where they help. Four sizes of words (20, 15, 13, 12), three weights (400, 500, 600),
  * corners 6, 8, 12 and round, spaces 4, 8, 12, 16, 24, 32. The accent is only for what is picked, plays or has the
  * keyboard.
+ *
+ * The same things stand beside a film too (components/film-library, `data-film-library`), where there is a third of the
+ * room: what is smaller there is at the end of each sheet, for the parts it is of.
  */
-.page {
+/* what all of it stands on, wherever it is */
+.ground {
   --pad: 24px;
   --cell: color-mix(in srgb, var(--text) 6%, var(--bg-panel));
   --box: color-mix(in srgb, var(--text) 3.6%, var(--bg-panel));
@@ -16,21 +20,16 @@
   --glass-hover: rgba(20, 20, 22, .88);
   --ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--accent);
   --ring-key: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--text);
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
   color: var(--text);
   font-size: 13px;
   line-height: 20px;
   text-autospace: normal;
-  container: library-page / inline-size;
 }
+.page { composes: ground; position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; container: library-page / inline-size; }
 /* without a weight of its own: a part of another page shown here (a plugin's) keeps the distances it gives itself */
-:where(.page) :where(h1, h2, h3, p) { margin: 0; }
+:where(.ground) :where(h1, h2, h3, p) { margin: 0; }
 /* 「 at the start of a heading stands in line with what is under it, without the empty half of its square */
-.page :is(h1, h2) { text-spacing-trim: trim-start; }
+.ground :is(h1, h2) { text-spacing-trim: trim-start; }
 /* the head over all of it; under it one's folders (FolderColumn), the things with what narrows them over them
    (FilterBand), and what is known of one (Info), each as wide as it is while it is there. What floats over the things
    has their place (Dock, .said) */
@@ -111,7 +110,7 @@
 .icon[data-starred] { color: var(--star); }
 .dotted { position: relative; }
 .dotted i { width: 6px; height: 6px; border-radius: 50%; background: var(--found); }
-.page :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ground :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* one's own words, which all that is under them is seen in: they stay as it goes by */
 .wordsWhole { position: sticky; z-index: 3; top: 4px; display: flex; align-items: center; gap: 12px; height: 48px; margin: 4px 0 16px; padding: 0 12px 0 16px; border-radius: 12px; background: color-mix(in srgb, var(--text) 7%, var(--bg-panel)); box-shadow: 0 0 0 4px var(--bg-panel); color: var(--text-muted); cursor: text; transition: background .1s; }
@@ -137,7 +136,7 @@
 .section > button small { margin-left: 6px; color: var(--text-faint); font-size: 12px; }
 .sectionTools { align-self: center; margin: -4px 0 -4px auto; }
 .section .all { opacity: 0; }
-.section:hover .all, .section .all:focus-visible, .ticking .section .all { opacity: 1; }
+.section:hover .all, .section .all:focus-visible { opacity: 1; }
 .note { display: flex; align-items: center; gap: 8px; height: 36px; margin-bottom: 4px; color: var(--text-muted); }
 .note > svg { flex: none; color: var(--found); }
 .note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -207,6 +206,8 @@
 /* what was just done, above the bar */
 .said { position: absolute; z-index: 30; grid-area: 3 / 2 / 4 / 3; color: var(--text); font-size: 13px; line-height: 20px; bottom: 20px; left: 50%; display: flex; align-items: center; gap: 4px; width: max-content; max-width: calc(100% - 48px); min-height: 40px; padding: 0 6px 0 16px; border-radius: 12px; background: color-mix(in srgb, var(--menu-bg) 92%, transparent); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 12px 32px rgba(0, 0, 0, .32); transform: translateX(-50%); animation: rise .2s cubic-bezier(.2, 0, 0, 1); }
 .said[data-over] { bottom: 96px; }
+/* over a window, whose veil is a grid of its own: in the middle of all of it */
+.said[data-window] { grid-area: auto; }
 .said > span { overflow: hidden; padding: 9px 10px 9px 0; text-overflow: ellipsis; }
 .said[data-error] > span { color: var(--err, #ff6b6b); }
 .said button { flex: none; height: 28px; padding: 0 10px; border-radius: 6px; font-weight: 500; }
@@ -223,7 +224,50 @@
   .finder { right: calc(var(--pad) + var(--titlebar-right-x, 0px) + var(--corner-w, 80px) + 12px); left: auto; }
   .title { width: calc(100cqw - var(--pad) * 2 - var(--find-w) - var(--corner-w, 80px) - 28px); }
 }
+
+/* beside a film */
+[data-film-library] .finder { position: relative; z-index: 6; top: auto; left: auto; flex: 1; width: auto; min-width: 0; height: 34px; }
+[data-film-library] .corner { position: static; gap: 4px; height: 34px; }
+.deeper { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.deeper > button { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--box); color: var(--text-muted); font-size: 12px; }
+.deeper > button:hover { background: var(--box-hover); color: var(--text); }
+.deeper > button > svg { flex: none; }
+.deeper > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deeper > button > small { color: var(--text-faint); font-size: 11px; }
+.deeper > button[data-drop] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+[data-film-library] .body { padding: 6px var(--pad) 20px; scrollbar-gutter: auto; }
+[data-film-library] .section { gap: 8px; margin: 18px 0 8px; }
+[data-film-library] :is(.section:first-child, .first) { margin-top: 4px; }
+[data-film-library] .section h2 { flex: none; max-width: 100%; font-size: 13px; line-height: 20px; }
+[data-film-library] .section > span { flex: 1; font-size: 12px; }
+[data-film-library] .section > button { height: 22px; margin: -1px -6px -1px auto; padding: 0 6px; font-size: 12px; }
+[data-film-library] .section > button small { margin-left: 4px; font-size: 11px; }
+[data-film-library] .wordsWhole { top: 0; gap: 8px; height: 40px; margin: 2px 0 10px; padding: 0 6px 0 12px; border-radius: 10px; }
+[data-film-library] .wordsWhole input { font-size: 14px; }
+[data-film-library] .hello { flex-direction: column; align-items: stretch; gap: 14px; margin: 4px 0 8px; padding: 14px; }
+[data-film-library] .hello h2 { font-size: 13px; line-height: 20px; }
+[data-film-library] .hello p { font-size: 12px; line-height: 18px; }
+[data-film-library] .sources button { flex: 1; min-width: 0; height: 64px; }
+[data-film-library] .blank { min-height: 220px; padding: 0 12px; }
+[data-film-library] .blank b { font-size: 13px; line-height: 20px; }
+[data-film-library] .blank p { font-size: 12px; line-height: 18px; }
+[data-film-library] :is(.own, .offer) { flex-direction: column; align-items: stretch; gap: 10px; margin: 14px 0 4px; padding: 12px; border-radius: 10px; }
+[data-film-library] .offer b { font-size: 13px; line-height: 20px; }
+[data-film-library] :is(.own > p, .offer small) { font-size: 12px; line-height: 18px; }
+[data-film-library] .own .button { height: 28px; }
+[data-film-library] .foot { margin-top: 16px !important; font-size: 12px; }
+[data-film-library] .foot .button { font-size: 12px; }
+[data-film-library] .words { width: 132px; height: 26px; }
+[data-film-library] .seenOn { gap: 4px; height: 26px; padding: 0 4px; }
+[data-film-library] .seenOn > img { width: 28px; height: 16px; border-radius: 3px; }
+[data-film-library] .said { bottom: 12px; max-width: calc(100% - 24px); padding-left: 12px; }
+
 @media (prefers-reduced-motion: reduce) {
   .said { animation: none; }
   .chips button { transition: none; }
 }
+/* the plugins and the connectors in it: what each does on two lines, and no keys, which are in its menu */
+[data-film-library] .pane { margin-top: 0; }
+[data-film-library] .pane > :global(.library-pane-body) { padding-top: 0; }
+[data-film-library] .pane :global([data-row-text]) kbd { display: none; }
+[data-film-library] .pane :global([data-row-text]) p { display: -webkit-box; overflow: hidden; font-size: 12px; line-height: 18px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

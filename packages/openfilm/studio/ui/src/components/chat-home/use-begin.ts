@@ -9,17 +9,16 @@ import { sideHistory } from '@/lib/side-history';
 /* the refusals of studio/server/begin.mjs that say what to do */
 const REFUSALS = new Set(['too-many-files', 'file-gone', 'template-unavailable']);
 
-/** `begin` makes the film and shows its conversation, `begun` called in between; `failed`: why it could not, in words. */
-export function useBegin(): { busy: boolean; failed: string | null; begin: (what: Begin, begun: () => void) => void } {
+/** `begin` makes the film (once what it is to be is known) and shows its conversation, `begun` called in between; `failed`: why it could not, in words. */
+export function useBegin(): { busy: boolean; failed: string | null; begin: (what: Begin | Promise<Begin>, begun: () => void) => void } {
   const t = useT();
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState<string | null>(null);
-  const begin = (what: Begin, begun: () => void) => {
+  const begin = (what: Begin | Promise<Begin>, begun: () => void) => {
     if (busy) return;
     setBusy(true);
     setFailed(null);
-    void beginFilm(what).then(() => {
-      letGo(what.files);
+    void Promise.resolve(what).then((is) => beginFilm(is).then(() => { letGo(is.files); })).then(() => {
       begun();
       sideHistory.leave();
     }, (error: unknown) => {

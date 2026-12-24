@@ -102,7 +102,7 @@ import { isCompanion, nameRetries, publishFile, publishFolder, removePublishedFi
 export { renameSafely } from './export-publish.mjs';
 import { recoverMoviePairs } from './movie-pair.mjs';
 import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, alternateWindowsEncoder, broken, BT709, H264_709, HEVC_709, mp4ChipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
-import { audioDirection, checkSound, COMMAND_ROOM, filmSound, filterScriptOption, kill as killProcess, mix, open, rangeArgument } from '../lib/shared.mjs';
+import { audioDirection, checkSound, COMMAND_ROOM, curvedSound, filmSound, filterScriptOption, kill as killProcess, mix, open, rangeArgument } from '../lib/shared.mjs';
 import { browserBacklog, minuteFramePace } from './picture-eta.mjs';
 import { draftProgress } from './draft-progress.mjs';
 import { AS_DRAWN, decoderMemory, defaultWorkers, drawingMemory, machine, memoryBack, memoryShort, moreWorkers, peakWorkerMemory } from '../lib/render.mjs';
@@ -113,7 +113,9 @@ import { exactRate, ffmpegRate } from '../lib/rate.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../lib/loudness.mjs';
 import { selectionClips } from '../lib/render-ranges.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
-import { FILM_FILE, audioRepairOf, clipAudio, clipFade, clipLevels, filmHtml, fittedFade, frameCutRate, kindOf, lutsOf, mapClipSources, pictureLutsOf, pictureRect, readFilmFile, steadyOf } from '../lib/film-doc.mjs';
+import { FILM_FILE, audioRepairOf, audioSteps, clipAudio, clipMix, clipFade, clipLevels, filmHtml, fittedFade, frameCutRate, kindOf, lutsOf, mapClipSources, pictureLutsOf, pictureRect, readFilmFile, treatOf } from '../lib/film-doc.mjs';
+import { movedColor } from '../lib/color-motion.mjs';
+import { curveClock } from '../lib/speed-curve.mjs';
 import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -1205,7 +1207,7 @@ const MOVES_IT = /^(?:animation|transition|translate|rotate|scale|opacity|object
  * @param {import('../lib/film-doc.mjs').FilmClip} row
  */
 function layerDrawnBy(row) {
-  return JSON.stringify([row.class ?? '', lutsOf(row), steadyOf(row), ownLook(row.style ?? '').filter(([key]) => !MOVES_IT.test(key)).map((d) => d.join(':')).sort()]);
+  return JSON.stringify([row.class ?? '', lutsOf(row), treatOf(row), ownLook(row.style ?? '').filter(([key]) => !MOVES_IT.test(key)).map((d) => d.join(':')).sort()]);
 }
 
 /**
@@ -1439,6 +1441,14 @@ function tempo(speed) {
 async function transcode(make, out, signal, video, premultiplied = false, onTime) {
   if (make.to === 'wav') {
     const seg = make.segment;
+    if (seg?.curve) {
+      const bent = `${out}.curve.wav`;
+      try {
+        await curvedSound({ ...seg, file: make.from, curve: seg.curve }, bent, signal);
+        await run(['-i', bent, '-af', `apad=whole_dur=${seg.seconds},atrim=0:${seg.seconds}`, '-c:a', 'pcm_s16le', '-ar', '48000', out], signal, undefined, onTime);
+      } finally { await rm(bent, { force: true }); }
+      return;
+    }
     /* the part is cut from the source before its speed changes, as the film's mix cuts it (after the -i, -ss and -t
        would count the seconds coming out, slowed or sped); then padded with silence or trimmed to its clip's length,
        so the file ends where its clip does */
@@ -1644,7 +1654,7 @@ async function stemSources(clips, signal) {
   try {
     for (const group of groups.values()) {
       signal.throwIfAborted();
-      if (group.length < 2 || group.length > 512 || group.some(c => c.chain?.length)) continue;
+      if (group.length < 2 || group.length > 512 || group.some(c => c.chain?.length || c.bent)) continue;
       const windows = group.map(c => ({ from: c.from, to: c.to ?? Infinity }));
       const first = group[0], track = (first.stream ?? 1) - 1;
       const earliest = Math.min(...windows.map(c => c.from)), last = Math.max(...windows.map(c => c.to));
@@ -1716,6 +1726,27 @@ async function soundOfFile(path, stream, dir, signal) {
   if (existsSync(out)) return out;
   await mkdir(dir, { recursive: true });
   await run(['-i', path, '-map', `0:a:${stream - 1}`, '-vn', '-sn', '-dn', ...(aac ? ['-c:a', 'copy'] : ['-c:a', 'pcm_s16le', '-ar', '48000']), out], signal);
+  return out;
+}
+
+/**
+ * A clip's sound as the film plays it, for an editor that has nothing of its own for what changes it (what it goes
+ * through, `chain`; its pitch gone with its speed): the part the clip plays, at its speed, in a WAV as long as the clip.
+ * Its volume and its fades are not in it: they are the editor's own there.
+ * @param {{ file: string, stream?: number, from: number, to: number, speed: number, curve?: [number, number][], reverse?: boolean, preservesPitch?: false, chain?: import('../lib/film-doc.mjs').AudioStep[], joined?: readonly [number, number] }} sound
+ * @param {string} dir @param {AbortSignal} signal
+ */
+async function changedSound(sound, dir, signal) {
+  const out = join(dir, `${createHash('sha1').update(JSON.stringify(sound)).digest('hex').slice(0, 16)}.wav`);
+  if (existsSync(out)) return out;
+  await mkdir(dir, { recursive: true });
+  const part = `${out}.part.wav`;
+  try {
+    const { curve, ...plain } = sound, length = (sound.to - sound.from) / sound.speed;
+    const bent = curve ? { from: sound.from, to: sound.to, speed: sound.speed, curve, ...(sound.reverse ? { reverse: true } : {}), ...(sound.preservesPitch === false ? { preservesPitch: /** @type {const} */ (false) } : {}) } : null;
+    await mix([{ ...plain, at: 0, volume: 1, ...(bent ? { bent, from: 0, to: length, speed: 1, reverse: undefined, preservesPitch: undefined } : {}) }], length, part, SOUND_CODECS.wav, { limit: true, signal });
+    await rename(part, out);
+  } finally { await rm(part, { force: true }); }
   return out;
 }
 
@@ -2945,7 +2976,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
        * @param {string} kind @param {import('./nle.mjs').SourceFacts | null} f
        * @returns {import('./nle.mjs').DraftClipLook | undefined} */
       const draftLookFor = (row, c, kind, f) => {
-        if (app !== 'jianying' || kind !== 'video' || !f?.w || !f.h || row.overrides?.length) return;
+        if (app !== 'jianying' || kind !== 'video' || !f?.w || !f.h || clipFade(row)) return;
         if (draftLooks.has(row.id)) return draftLooks.get(row.id);
         const rect = pictureRect(kind, { w: f.w, h: f.h }, doc.stage, row.box);
         const maskFits = Math.abs(rect.w / rect.h - f.w / f.h) < 1e-6;
@@ -3041,17 +3072,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const kind = kindOf(row);
           /* its fades are its opacity's keyframes and its volume line its sound's (written on the sound); another tweak of
              its look over its time is not read here */
-          if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade' && k !== 'volume')) || /\.svg$/i.test(row.src)
-            || pictureLutsOf(row).length || !(c.speed > 0) || !(c.end > c.at)) continue;
+          if (!c || (kind !== 'video' && kind !== 'still') || row.reverse || row.speedCurve || row.overrides?.some((o) => Object.keys(o).some((k) => k !== 'fade' && k !== 'volume' && k !== 'audio')) || /\.svg$/i.test(row.src)
+            || pictureLutsOf(row).length || (kind === 'still' && movedColor(row, doc.keyframes).length) || !(c.speed > 0) || !(c.end > c.at)) continue;
           const fade = fittedFade(clipFade(row), c.end - c.at);
           const probed = await factsOf(clipPath(root, row.src));
           const f = { ...probed, ...(ownSize(probed, c, doc.stage, kind === 'still' ? row.src : undefined) ?? {}) };
           if (!f.w || !f.h) continue;
           /* what the plan places as it is (nle.mjs containMotion) stays as it was */
-          const styled = Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect || lutsOf(row).length || steadyOf(row));
-          /* its bars filled with it blurred (video-fill.mjs): no editor's own look draws that, so it is drawn as a picture */
-          if (/--of-fill\s*:\s*blur/.test(row.style ?? '')) {
-            pictureMotions.set(row.id, { reason: 'a blurred fill' });
+          const styled = Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect || lutsOf(row).length || treatOf(row));
+          /* the stage behind it filled (video-fill.mjs): no editor's own look draws that, so it is drawn as a picture */
+          if (/--of-fill\s*:\s*(?!none\b)\S/.test(row.style ?? '')) {
+            pictureMotions.set(row.id, { reason: 'a fill behind it' });
             continue;
           }
           if (!fade) {
@@ -3153,7 +3184,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               f = { ...f, w: Math.max(1, Math.round(f.w * k)), h: Math.max(1, Math.round(f.h * k)) };
             }
             const draftLook = fade ? undefined : draftLookFor(row, c, kind, f);
-            const moved = pictureMotions.get(row.id);
+            const moved = pictureMotions.get(row.id), treat = kind === 'video' ? treatOf(row) : null;
             /* another timeline of the export: a clip of its sequence (its sound said once the sounds are read) */
             const into = several && !app && kind === 'page' ? films?.find((f) => f.folder === timelineOfSrc(row.src, film.folder)) : undefined;
             const intoText = into && into !== film ? textOf(into) : undefined;
@@ -3161,7 +3192,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             pictures.push({ id: row.id, kind, src: row.src, path, at: c.at, end: c.end, from: c.from, speed: c.speed, box: row.box,
               ...(sourceStarts && kind === 'video' ? { writtenFrom: sourceStarts.get(row.id) ?? c.from, to: c.to } : {}),
               ...(nested ? { nested } : {}),
-              ...(row.reverse ? { reverse: true, to: c.to } : {}),
+              ...(kind === 'video' && row.speedCurve ? { curve: row.speedCurve, to: c.to } : {}),
+              ...(row.reverse ? { reverse: true, to: c.to } : {}), ...(treat?.speed || treat?.curve ? { paced: true } : {}),
               ...(draftLook ? { draftLook } : {}), ...(moved && !('reason' in moved) ? { draftMotion: moved } : {}),
               track: ti, hidden: Boolean(track.hidden || row.disabled), styled: Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect),
               ...(c.fit ? { fit: c.fit } : {}), ...(c.position ? { position: c.position } : {}), ...(fade ? { faded: true, fade } : {}), facts: f,
@@ -3177,12 +3209,23 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             const stream = audio === path ? row.stream ?? 1 : 1;
             const own = stream > 1 && f.hasAudio ? await soundOfFile(path, stream, join(scratch, 'sounds'), signal) : null;
             /* its volume over its time, at seconds into it on the film */
-            const levels = clipLevels(row, { from: c.from, to: c.to, speed: c.speed });
-            if (f.hasAudio) {
+            const levels = clipLevels(row, { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { clock: curveClock(row.speedCurve, c.from, c.to, c.speed) } : {}) });
+            /* how it is changed (its audio): its sound made as the film plays it, a file of its own */
+            const settings = clipAudio(row), mix = clipMix(row);
+            const chain = [...(mix.chain ?? []), ...audioSteps(settings)], retuned = settings?.preservesPitch === false && (c.speed !== 1 || Boolean(row.speedCurve));
+            if (f.hasAudio && heard && (chain.length || retuned) && c.to > c.from) {
+              const joined = nestedSounds.find((s) => s.clip === row.id)?.joined;
+              const made = await changedSound({ file: audio, ...(stream > 1 ? { stream } : {}), from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { curve: row.speedCurve } : {}),
+                ...(row.reverse ? { reverse: true } : {}), ...(retuned ? { preservesPitch: false } : {}), ...(chain.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
+              sounds.push({ id: row.id, src: `${row.src}#sound=${row.id}`, path: made, at: c.at, from: 0, to: (c.to - c.from) / c.speed, speed: 1, volume,
+                enabled: heard, role: mix.role ?? soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: await factsOf(made),
+                extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - ${row.id} sound`,
+                ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
+            } else if (f.hasAudio) {
               sounds.push({ id: row.id, src: own ? `${row.src}#track=${stream}` : repair && audio !== path ? repair.src : row.src, path: own ?? audio, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
-                enabled: heard, role: soundStem(row.src), ...clipAudio(row), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
+                enabled: heard, role: mix.role ?? soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
+                ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(row.speedCurve ? { curve: row.speedCurve } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
             }
           } else if (kind === 'page' && (((xmeml || otio) && compoundFolder(row.src)) || timelineOfSrc(row.src, film.folder) !== null)) {
             /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
@@ -3208,12 +3251,22 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
                 if (sound.audioOnly) throw new UnavailableMediaError({ clip: sound.clip, source: src, reason: 'noAudio' });
                 continue;
               }
+              const { chain, joined } = sound, retuned = sound.preservesPitch === false && (sound.speed !== 1 || Boolean(sound.curve));
+              if (heard && (chain?.length || retuned)) {
+                const made = await changedSound({ file: source, ...(stream > 1 ? { stream } : {}), from: sound.from, to: sound.to, speed: sound.speed,
+                  ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}), ...(retuned ? { preservesPitch: false } : {}), ...(chain?.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
+                sounds.push({ id: sound.clip, src: `${src}#sound=${sound.clip}`, path: made, at: sound.at, from: 0, to: (sound.to - sound.from) / sound.speed, speed: 1,
+                  volume: sound.volume, enabled: heard, role: sound.role ?? soundStem(src), track: ti, facts: await factsOf(made),
+                  extracted: `${basename(src).replace(/\.[^.]+$/, '')} - ${sound.clip.split('/').at(-1)} sound`,
+                  ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}), ...(within !== undefined ? { within } : {}) });
+                continue;
+              }
               const own = stream > 1 ? await soundOfFile(source, stream, join(scratch, 'sounds'), signal) : null;
               sounds.push({ id: sound.clip, src: own ? `${src}#track=${stream}` : src, path: own ?? source,
                 at: sound.at, from: sound.from, to: sound.to, speed: sound.speed, volume: sound.volume, enabled: heard,
                 role: sound.role ?? soundStem(src), ...(sound.chain ? { chain: sound.chain } : {}), track: ti, facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}),
+                ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}),
                 ...(within !== undefined ? { within } : {}) });
             }
           }
@@ -3306,7 +3359,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             if (!part.length) continue;
             if (signal.aborted) throw new Error('cancelled');
             const file = join(scratch, `${role}.wav`);
-            await mix(part.map((x) => ({ file: x.path, chain: x.chain, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
+            await mix(part.map((x) => ({ file: x.path, ...(x.chain ? { chain: x.chain } : {}), at: x.at, volume: x.volume,
+              ...(x.curve ? { from: 0, to: (x.to - x.from) / x.speed, speed: 1, bent: { from: x.from, to: x.to, speed: x.speed, curve: x.curve, ...(x.reverse ? { reverse: true } : {}) } }
+                : { from: x.from, to: x.to, speed: x.speed, reverse: x.reverse }),
               ...(x.fade || x.levels?.length ? { fade: { in: x.fade?.[0] ?? 0, out: x.fade?.[1] ?? 0, length: (x.to - x.from) / x.speed, skip: 0,
                 ...(x.levels?.length ? { levels: x.levels } : {}) } } : {}) })),
               duration || 0.001, file, SOUND_CODECS.wav);
@@ -3630,6 +3685,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
            long as it is told */
         const seconds = frames / rate.fps;
         const time = played ? [played[0], Math.min(limit, played[1])]
+          : p.curve && p.to != null ? [p.from, p.to]
           : p.kind === 'video'
             ? p.reverse && p.to != null ? [Math.max(p.from, p.to - seconds * p.speed), p.to] : [p.from, Math.min(limit, p.from + seconds * p.speed)]
             : [p.from, p.from + seconds * (p.speed > 0 ? p.speed : 1)];
@@ -3687,7 +3743,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         try {
           const one = layer ? await layerFilm(root, id, layer, time, doc, markup, played ? 1 : undefined)
             : fullSource ? await sourceClipFilm(root, p, native, doc, markup)
-            : await clipFilm(root, id, { change: { time, disabled: undefined }, doc, timeline: markup, privateRate: exactReverse ? rate.fps : undefined });
+            : await clipFilm(root, id, { change: { time, disabled: undefined, /* all of its part, over exactly its frames */ ...(p.curve ? { speed: (time[1] - time[0]) / seconds } : {}) }, doc, timeline: markup, privateRate: exactReverse ? rate.fps : undefined });
           try {
             /** @param {Record<string, unknown>} how @param {string} [to] */
             const draw = async (how, to = staged(file)) => {
@@ -3773,14 +3829,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const audio = /** @type {Extract<import('./nle.mjs').NleMediaJob, { kind: 'render' }>} */ (file.job).audio;
           if (audio) {
             const seconds = file.durationFrames / rate.fps;
-            const temp = `${staged(file)}.audio.mov`;
+            const temp = `${staged(file)}.audio.mov`, bent = audio.curve ? `${staged(file)}.audio.wav` : null;
             try {
-              await run(['-i', staged(file), '-ss', String(audio.from), '-t', String(audio.to - audio.from), '-i', audio.path,
+              if (bent) await curvedSound({ ...audio, file: audio.path, curve: /** @type {[number, number][]} */ (audio.curve) }, bent, stop.signal);
+              await run(['-i', staged(file), ...(bent ? ['-i', bent] : ['-ss', String(audio.from), '-t', String(audio.to - audio.from), '-i', audio.path]),
                 '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
-                '-af', `${audioDirection(audio)},${tempo(audio.speed)},apad=whole_dur=${seconds},atrim=0:${seconds}`,
+                '-af', `${bent ? 'anull' : `${audioDirection(audio)},${tempo(audio.speed)}`},apad=whole_dur=${seconds},atrim=0:${seconds}`,
                 '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', String(file.audio?.channels ?? 2), '-t', String(seconds), temp], stop.signal);
               await rename(temp, staged(file));
-            } finally { await rm(temp, { force: true }); }
+            } finally { await rm(temp, { force: true }); if (bent) await rm(bent, { force: true }); }
           }
           const bytes = (await Promise.all((parts ?? [{ suffix: '' }]).map((part) => stat(draftPartPath(staged(file), part.suffix))))).reduce((n, s) => n + s.size, 0);
           const stats = { clip: several ? `${ctx.name}/${id}` : id, kind: p.kind, workers, cached: false, frames: file.durationFrames, bytes, seconds: (performance.now() - started) / 1000,

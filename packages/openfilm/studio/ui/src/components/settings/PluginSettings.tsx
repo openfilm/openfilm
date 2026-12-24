@@ -74,7 +74,7 @@ export function PluginSettingsDialog({ plugin, onClose }: { plugin: Plugin; onCl
         })}
         {found.length === 0 ? <p role="status" className="px-2.5 pt-4 text-[14px] text-[var(--text-faint)]">{t('settings.noResults')}</p> : null}
         <div className="mt-auto px-2.5 pt-6 text-[13px] text-[var(--text-faint)]">
-          <button type="button" data-openfilm-settings="" onClick={() => { onClose(); openSettings('general'); }}
+          <button type="button" data-openfilm-settings="" onClick={() => { onClose(); openSettings('account'); }}
             className="inline-flex items-center gap-0.5 rounded-[4px] transition hover:text-[var(--text)]">
             {t('pluginSettings.openfilm')}<ChevronRight size={14} aria-hidden />
           </button>

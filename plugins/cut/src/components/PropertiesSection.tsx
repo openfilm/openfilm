@@ -28,6 +28,8 @@ type T = ReturnType<typeof useT>;
 
 /** What the section needs of the clip: its page as it is on the picture, its overrides and properties, the picture. */
 export interface PropsHost {
+  /** Which clip it is of. */
+  id?: string;
   /** What the page shows now (its variables, words and pictures); null when the clip is not on the picture now. */
   read: () => Promise<TemplateControls | null>;
   overrides: () => readonly FilmOverride[] | undefined;
@@ -58,6 +60,10 @@ export interface PropsHost {
   previewOverrides?: (next: readonly unknown[] | null) => void;
   /** Play the part of the clip a motion is in (its way in, its loop, its way out), so a change to it is seen. */
   playMotion?: (slot: 'in' | 'loop' | 'out') => void;
+  /** A line of words: whether its page draws words on an arc (lib/text-page). */
+  arcs?: () => Promise<boolean>;
+  /** Have a line's words read aloud by a voice of the library, the sound put where they are on the film. */
+  speak?: (words: string) => void;
 }
 
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;

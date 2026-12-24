@@ -30,7 +30,7 @@ import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
 import { FrontContext } from '@/lib/page-front';
 import { communityTarget, takeHostCommands } from '@/lib/host-commands';
-import { useSidePageShown } from '@/lib/side-page';
+import { setChatStart, useChatStart, useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
 import { macHeic } from '../../../../src/media-kind.mjs';
 import { factsOfProbe, mediaListingOf, srcHitsAsset, usesStudioPoster, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
@@ -472,18 +472,25 @@ export function useProjectFrame(projectId: string, front = true) {
   /* ── the workbench shown (shell/workbenches) ── */
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
   const rearranging = React.useRef(false);
-  const [hideEditor, setHideEditor] = React.useState(false);
+  const [editorPutAway, setHideEditor] = React.useState(false);
   /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar), from
      before the page is read (lib/workbench-start useWindowProject) */
   const windowProjectId = useWindowProject(projectId, loaded && loaded.project.id === projectId ? (loaded.outer?.kind === 'timeline' ? loaded.outer.id : null) : undefined);
+  const startingChat = useChatStart(windowProjectId);
+  const hideEditor = editorPutAway || startingChat;
   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor, front, windowProjectId);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
   const projectSidebar = useHoverOpen();
   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
-  const layout = useLayout({ dockSidebar: projectSidebar.docked && !ownWindow(), keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, front,
+  const layout = useLayout({ dockSidebar: projectSidebar.docked && !ownWindow(), keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, startingChat, front,
     where: loaded ? { page: projectId, window: loaded.outer?.kind === 'timeline' ? loaded.outer.id : projectId } : null });
   const chatOpen = layout.chat?.open;
+  React.useEffect(() => {
+    if (!front || !startingChat) return;
+    if (shown.inChat || !chatOpen) setChatStart(null);
+    else wiringStore.get()?.pause?.();
+  }, [front, startingChat, shown.inChat, chatOpen]);
   React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
   /* every workbench of the main window's gone into windows of their own: the chat alone in it, while it is open (the
      editor shown again, the new tab); one of them back while none is shown, the editor shown again with it */
@@ -509,14 +516,8 @@ export function useProjectFrame(projectId: string, front = true) {
   React.useEffect(() => {
     declareOpens([...plugins, ...(chatBench ? [chatBench] : [])].flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
   }, [plugins, chatBench]);
-  /* in Chat (lib/app-mode) the conversation is beside the film, always: both are there as the person comes to it, a
-     chat folded or an editor put away in Studio */
-  const chatPanel = layout.chat;
-  const chatFolded = chatPanel != null && !chatPanel.open;
-  const toChat = React.useRef(() => {});
-  toChat.current = () => { setHideEditor(false); if (chatFolded) chatPanel.toggle(); };
-  const chatThere = chatPanel != null;
-  React.useEffect(() => { if (front && shown.inChat && chatThere) toChat.current(); }, [front, shown.inChat, chatThere]);
+  /* in Chat (lib/app-mode) the film is always there, an editor put away in Studio or not */
+  React.useEffect(() => { if (front && shown.inChat) setHideEditor(false); }, [front, shown.inChat]);
   /* a link to what only an editor shows (the canvas's), opened in Chat: Studio, and there */
   const inStudio = React.useRef<{ link: string; fromApp: boolean } | null>(null);
   React.useEffect(() => {
@@ -556,6 +557,7 @@ export function useProjectFrame(projectId: string, front = true) {
       if (listed) library.showFile(route.file); else openUnlisted(route.file);
       return;
     }
+    setChatStart(null);
     setHideEditor(false);
     if ((route.workbench !== showing && route.workbench !== nowShown) || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
     showIn(route.workbench, route.link);
@@ -575,6 +577,7 @@ export function useProjectFrame(projectId: string, front = true) {
     if (own && (command.type === 'set-editor-hidden' || command.type === 'show-workbench' || command.type === 'settings' || command.type === 'show-examples')) return;
     if (command.type === 'set-editor-hidden') {
       if (command.projectId !== projectId || (command.hidden && (!chatOpen || !shown.nowShown || rearranging.current))) return;
+      if (!command.hidden) setChatStart(null);
       if (!hideEditor && command.hidden) wiringStore.get()?.pause?.();
       setHideEditor(command.hidden);
       return;
@@ -586,6 +589,7 @@ export function useProjectFrame(projectId: string, front = true) {
       if (ours && shown.workModes.includes(command.workbench)) {
         /* one in a window of its own: that window in front, the main window as it is */
         if (!shownHere(windowProjectId, command.workbench)) { studioHost?.windows?.show(windowProjectId, command.workbench); return; }
+        setChatStart(null);
         setHideEditor(false);
         if (shown.nowShown !== command.workbench || shown.newWorkbenchTab === 'active') shown.showWorkbench(command.workbench);
       }
@@ -760,6 +764,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
       {/* `data-project-shown`: the project is laid out (lib/navigate showProjectHere waits for it) */}
       <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }} data-project-shown={read && told && slots ? projectId : undefined}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* the lines between the panels are this ground */}
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
             <div style={pendingDisplay} inert={picking || state.editorHidden || covered || state.chatPending}>

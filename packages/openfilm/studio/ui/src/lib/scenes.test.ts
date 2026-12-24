@@ -6,6 +6,7 @@ import { LANGUAGES, type Language } from '../i18n/index.ts';
 import { heldAs, heldKind, placed, type HeldAs } from './held-files.ts';
 import { SCENES, cardsOn, templateScene } from './scene-cards.ts';
 import { PICKS, choicesOf, languageSaid, type PickId } from './scene-picks.ts';
+import { NEW_YEAR_DAYS } from './season.ts';
 import { CALLED, KINDS, TOPICS, apart, asksOf, byWanted, inSeason, linkIn, madeOf, offered, pageIn, pickedFirst, picksOf, ratioOf, sentence, siteOf, wanted, whyWanted, within, type Scene } from './scenes.ts';
 
 const languages = LANGUAGES.map((l) => l.code);
@@ -136,15 +137,35 @@ test('no kind and no topic is bare, whoever reads and whatever the day', () => {
 });
 
 test('the days a card is for', () => {
-  const overNewYear = { from: 1227, to: 106 };
-  assert.deepEqual(['2026-12-26', '2026-12-27', '2027-01-06', '2027-01-07'].map((day) => within(overNewYear, on(day))), [false, true, true, false]);
+  assert.deepEqual(['2026-11-30', '2026-12-01', '2027-01-06', '2027-01-07'].map((day) => within(NEW_YEAR_DAYS, on(day))), [false, true, true, false]);
   assert.deepEqual(['2027-05-01', '2027-05-09', '2027-05-10'].map((day) => within({ from: 501, to: 509 }, on(day))), [true, true, false]);
-  assert.equal(offered({ days: { ...overNewYear, only: true } }, on('2027-07-20')), false);
-  assert.equal(offered({ days: overNewYear }, on('2027-07-20')), true, 'it can be made all year, and is the season\'s in its days');
-  const said = (day: string, language: Language) => cardsOn(on(day), language).map(({ id }) => id);
-  for (const id of ['christmas-card', 'santa-letter', 'santa-at-home']) {
-    assert.ok(said('2026-12-16', 'en').includes(id), id);
-    assert.ok(!said('2027-07-20', 'en').includes(id), `${id} in July`);
+  assert.equal(offered({ days: { ...NEW_YEAR_DAYS, only: true } }, on('2027-07-20')), false);
+  assert.equal(offered({ days: NEW_YEAR_DAYS }, on('2027-07-20')), true, 'it can be made all year, and is the season\'s in its days');
+});
+
+test('New Year cards follow the home season, with ordinary reviews and templates available all year', () => {
+  const template = templateScene({ cid: 'template/new-year', name: { en: 'New Year' } });
+  for (const date of ['2026-11-30', '2026-12-01', '2026-12-25', '2027-01-01', '2027-01-06', '2027-01-07']) {
+    const day = on(date);
+    const active = date >= '2026-12-01' && date <= '2027-01-06';
+    for (const scene of [sceneOf('my-year'), sceneOf('year-review'), template]) {
+      assert.ok(offered(scene, day), scene.id);
+      assert.equal(inSeason(scene, day), active, `${scene.id} on ${date}`);
+    }
+    for (const language of languages) {
+      const cards = cardsOn(day, language);
+      const wishes = cards.filter(({ id }) => id === 'new-year-wishes' || id === 'nengajo');
+      assert.deepEqual(wishes.map(({ id }) => id), active ? [language === 'ja' ? 'nengajo' : 'new-year-wishes'] : []);
+      assert.ok(!cards.some(({ id }) => id === 'spring-festival' || id === 'seollal'));
+    }
+  }
+  assert.ok(cardsOn(on('2027-01-10'), 'zh-CN').some(({ id }) => id === 'spring-festival'));
+});
+
+test('Christmas cards stay off Chat in every language, including their former holiday dates', () => {
+  const retired = ['christmas-card', 'santa-letter', 'santa-at-home', 'reyes-magos'];
+  for (const language of languages) for (const day of [on('2026-11-20'), on('2026-12-25'), ...DAYS]) {
+    assert.deepEqual(cardsOn(day, language).filter(({ id }) => retired.includes(id)), [], `${language} on ${day.toDateString()}`);
   }
 });
 
@@ -163,15 +184,15 @@ test('a place\'s own custom stands where everyone\'s would, for those who read i
 test('the popular are in the order they are wanted: by need, by how fast that grows, and by the time of year', () => {
   for (const { id, want: [need, heat] } of SCENES) assert.ok(need >= 1 && need <= 100 && heat >= -1 && heat <= 1, `${id}: ${need}, ${heat}`);
   const card = (need: number, heat = 0, days?: Scene['days']): Pick<Scene, 'want' | 'days'> => ({ want: [need, heat], ...(days ? { days } : {}) });
-  const christmas = { from: 1201, to: 1226 };
   const [day, july] = [on('2026-12-16'), on('2027-07-20')];
   assert.ok(wanted(card(60, 0.5), day) > wanted(card(80), day), 'what rises fast goes before what is needed a little more');
-  assert.ok(wanted(card(60, 0, christmas), day) > wanted(card(80), day) && wanted(card(60, 0, christmas), july) < wanted(card(80), july), 'the season\'s goes first in its season alone');
-  assert.deepEqual([whyWanted(card(60, 0.5, christmas), day), whyWanted(card(60, 0.5, christmas), july), whyWanted(card(90, 0.1), day)], ['season', 'rising', 'always']);
+  assert.ok(wanted(card(60, 0, NEW_YEAR_DAYS), day) > wanted(card(80), day) && wanted(card(60, 0, NEW_YEAR_DAYS), july) < wanted(card(80), july), 'the season\'s goes first in its season alone');
+  assert.deepEqual([whyWanted(card(60, 0.5, NEW_YEAR_DAYS), day), whyWanted(card(60, 0.5, NEW_YEAR_DAYS), july), whyWanted(card(90, 0.1), day)], ['season', 'rising', 'always']);
   assert.deepEqual(without(home, ['why_season', 'why_rising']), []);
   for (const language of languages) {
     const first = byWanted(cardsOn(day, language), day).slice(0, 12);
-    assert.ok(first.filter((scene) => inSeason(scene, day)).length >= 3, `the season is there in ${language}: ${first.map(({ id }) => id)}`);
+    const seasonal = first.filter((scene) => inSeason(scene, day)).map(({ id }) => id);
+    assert.ok(seasonal.includes('my-year') && seasonal.includes(language === 'ja' ? 'nengajo' : 'new-year-wishes'), `${language}: ${seasonal}`);
   }
 });
 

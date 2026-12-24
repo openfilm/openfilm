@@ -11,6 +11,21 @@ const offer = agentOffer({ default: 'deepseek/deepseek-v4.1-flash-1214', data: [
 ] }, 'https://openfilm.test/v1/agent');
 const harness = { ...offer, env: { OPENFILM_ACCOUNT_KEY: 'ofk-test' } };
 
+test('sign-out aborts a running quick request and blocks a late start with its old key', async () => {
+  const controller = new AbortController();
+  let requests = 0;
+  const ask = () => quickAsk({ harness: { ...harness, disconnected: controller.signal }, text: 'hello',
+    signal: new AbortController().signal, fetch: async (_, { signal }) => {
+      requests++;
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    } });
+  const current = ask();
+  controller.abort();
+  await assert.rejects(current, { name: 'AbortError' });
+  await assert.rejects(ask(), { name: 'AbortError' });
+  assert.equal(requests, 1);
+});
+
 test('the lightest effort: off where offered, else the least; auto and names of its own are not ranked', () => {
   assert.equal(lightestEffort(['low', 'high', 'max']), 'low');
   assert.equal(lightestEffort(['auto', 'off', 'low']), 'off');

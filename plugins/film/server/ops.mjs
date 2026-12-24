@@ -4,7 +4,7 @@
  * (which shows the change at once, before the server has written it) apply, so the two never disagree. Pure: no file,
  * no clock, nothing but the film's value.
  */
-import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, isAudioRepair, kindOf, levelAt } from '../lib/film-doc.mjs';
+import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 
@@ -36,7 +36,8 @@ import { plainTrack } from './track-layout.mjs';
  * One property of one clip, as the timeline, the inspector and the picture write it: a field of the clip (`at`,
  * `start` / `end` = its trim in source seconds, `volume`, `speed`, `box`, `overrides`, `link` = its `data-link`, `fade` = its
  * fades `[in, out]` in seconds, kept in its `overrides`, `volumeKeys` = its volume over its time, `[[second of its file,
- * level, curve to the next?], …]`, kept there too, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
+ * level, curve to the next?], …]`, and `audio` = how its sound is changed (plugins/film/lib/clip-audio.mjs), kept there
+ * too, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
  * its track (`locked` / `hidden` / `muted`), the track it goes to (`track`: an index, or `{ insert: index }` for a
  * new track there), or the order of the tracks (`trackOrder`: `{ from, to }`). `null` removes the field.
  * @typedef {{ clip: string, prop: string, value: PropValue }} PropEdit
@@ -104,10 +105,14 @@ const STAGE_SIDE_MAX = 16384;
 const STAGE_AREA_MAX = 8192 * 8192;
 
 /** Fields a person sets from Studio, by kind of clip (the rest of a clip is the agent's to write). */
-const SETTABLE = new Set(['at', 'time', 'box', 'size', 'volume', 'speed', 'reverse', 'overrides', 'src']);
+const SETTABLE = new Set(['at', 'time', 'box', 'size', 'volume', 'speed', 'speedCurve', 'reverse', 'overrides', 'src']);
 
-/** @param {FilmValue} value @param {Op[]} ops */
-export function applyOps(value, ops) {
+/**
+ * `keepEmpty`: tracks the edit leaves empty stay, so more operations planned on what comes out name the tracks this
+ * same edit has (an edit planned in steps: src/lib/film-now.ts).
+ * @param {FilmValue} value @param {Op[]} ops @param {{ keepEmpty?: boolean }} [options]
+ */
+export function applyOps(value, ops, { keepEmpty = false } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new EditError('an edit needs at least one operation', 'invalid');
   /* a film that had no keyframes keeps none said when the edit leaves it none (an empty set says: take them away) */
   const hadKeyframes = value.keyframes !== undefined;
@@ -296,7 +301,7 @@ export function applyOps(value, ops) {
   /* Organizing tracks keeps every clip's fields and any tracks outside the rearranged runs. */
   if (ops.every((op) => op.op === 'track-layout')) return value;
   /* After the whole edit, so every operation in it names tracks as the ones before it left them. */
-  dropEmptyTracks(value);
+  if (!keepEmpty) dropEmptyTracks(value);
   /* A repair belongs to just one recording and stream. Replacing either drops the old binding. */
   for (const track of value.tracks) for (const clip of track.clips) {
     if (Array.isArray(clip.overrides) && clip.overrides.some(o => o?.audioRepair) && !audioRepairOf(clip)) {
@@ -328,27 +333,6 @@ function splitVolumeKeys(/** @type {Clip} */ left, /** @type {Clip} */ right) {
   const keys = clipVolumeKeys(/** @type {{ overrides?: unknown[] }} */ (left));
   if (!keys) return;
   for (const half of [left, right]) setField(half, 'volumeKeys', /** @type {PropValue} */ (volumeKeysWithin(keys, /** @type {unknown} */ (half.time))));
-}
-
-/**
- * Points of a volume over time within a part of the file, `time` a clip's `[start, end]` (`[start]` or none: to its
- * end), with a point at each edge the line goes on past: on the line there where it is straight, the point beyond the
- * edge where it curves (its curve is the stretch's whole, so the half hears what it heard).
- * @param {[number, number, string?][]} keys @param {unknown} time @returns {[number, number, string?][]}
- */
-export function volumeKeysWithin(keys, time) {
-  const part = Array.isArray(time) ? /** @type {number[]} */ (time) : [];
-  const lo = Number(part[0] ?? 0), hi = part.length === 2 ? Number(part[1]) : Infinity;
-  const eps = 1e-6;
-  const out = keys.filter(([s]) => s >= lo - eps && s <= hi + eps);
-  /* the last point before the part, and the first after it; the stretch going on past the end starts at the last
-     point up to the end */
-  const before = keys.filter(([s]) => s < lo - eps).at(-1);
-  const after = Number.isFinite(hi) ? keys.find(([s]) => s > hi + eps) : undefined;
-  const into = keys.filter(([s]) => s <= hi + eps).at(-1);
-  if (before && !(out.length && Math.abs(out[0][0] - lo) <= eps)) out.unshift(before[2] ? before : [lo, levelAt(keys, lo)]);
-  if (after && !(out.length && Math.abs(/** @type {[number, number]} */ (out.at(-1))[0] - hi) <= eps)) out.push(into?.[2] ? after : [hi, levelAt(keys, hi)]);
-  return out;
 }
 
 /**
@@ -511,6 +495,15 @@ function volumeKeysValue(v) {
   return keys.length ? keys : undefined;
 }
 
+/** How a clip's sound is changed as film.html keeps it (clip-audio.mjs), what changes nothing left out; undefined for none. @param {PropValue} v */
+function audioValue(v) {
+  if (v === null || (typeof v === 'object' && !Object.keys(v).length)) return undefined;
+  const problems = /** @type {string[]} */ ([]);
+  checkAudio(v, '', problems);
+  if (problems.length) throw new EditError(problems.join(' '), 'invalid');
+  return tidyAudio(/** @type {import('../lib/clip-audio.mjs').ClipAudio} */ (v)) ?? undefined;
+}
+
 /** One field of a clip, as film.html writes it (defaults are not written). */
 function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @type {PropValue} */ v) {
   const raw = /** @type {Record<string, unknown>} */ (clip);
@@ -550,9 +543,9 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else raw.at = v;
     return;
   }
-  if (prop === 'fade' || prop === 'volumeKeys' || prop === 'voiceClean' || prop === 'audioRepair') {
+  if (prop === 'fade' || prop === 'volumeKeys' || prop === 'audio' || prop === 'voiceClean' || prop === 'audioRepair') {
     /* the clip's own entry of its overrides (the one without `at`): first, and gone when it holds nothing. It keeps
-       the clip's fades and its volume over its time, each written apart */
+       the clip's fades, its volume over its time and how its sound is changed, each written apart */
     const all = Array.isArray(raw.overrides) ? /** @type {Record<string, unknown>[]} */ (raw.overrides) : [];
     const was = all.find((o) => o && typeof o === 'object' && o.at === undefined);
     const list = all.filter((o) => o?.at !== undefined);
@@ -560,7 +553,9 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     let volume = /** @type {unknown} */ (was?.volume);
     let voiceClean = was?.voiceClean;
     let audioRepair = was?.audioRepair;
-    if (prop === 'fade') {
+    let audio = /** @type {unknown} */ (was?.audio);
+    if (prop === 'audio') audio = audioValue(v);
+    else if (prop === 'fade') {
       if (v !== null && !(Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0))) {
         throw new EditError('fade has to be [in, out]: seconds, 0 or more', 'invalid');
       }
@@ -578,7 +573,7 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
       }
       audioRepair = v ?? undefined;
     } else volume = volumeKeysValue(v);
-    const own = { ...(fade !== undefined ? { fade } : {}), ...(volume !== undefined ? { volume } : {}), ...(voiceClean ? { voiceClean } : {}), ...(audioRepair ? { audioRepair } : {}) };
+    const own = { ...(fade !== undefined ? { fade } : {}), ...(volume !== undefined ? { volume } : {}), ...(audio !== undefined ? { audio } : {}), ...(voiceClean ? { voiceClean } : {}), ...(audioRepair ? { audioRepair } : {}) };
     if (Object.keys(own).length) list.unshift(own);
     if (list.length) raw.overrides = list;
     else delete raw.overrides;

@@ -5,7 +5,7 @@
  * clip's length. A picture is replaced by a picture (a video, a still, a page), a sound by a sound (a sound file, or a
  * video's own sound).
  */
-import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from '@openfilm/film/page';
+import { averageSpeed, curveSlid, filmSrcIsPage, filmSrcIsStill, filmSrcKind, localMsOf, type SpeedCurve } from '@openfilm/film/page';
 import { type Clip, type PropValue } from '@openfilm/film/page';
 
 export type ReplaceFile = { path: string; kind: string; durationMs?: number; endless?: boolean };
@@ -43,6 +43,9 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile, fromMs
   const edits: { prop: string; value: PropValue }[] = [{ prop: 'src', value: file.path }];
   const secs = (ms: number) => Math.round(ms) / 1000;
   let shortMs = 0;
+  /* a still and a page have one speed at most */
+  const curve = clip.speedCurve as SpeedCurve | undefined;
+  if (curve && (endless || page)) edits.push({ prop: 'speedCurve', value: null });
   if (endless && !page) {
     /* a still has no length of its own: it lasts the clip's; it has no speed, and no sound */
     edits.push({ prop: 'time', value: [0, secs(durMs)] }, { prop: 'speed', value: null }, { prop: 'volume', value: null });
@@ -55,15 +58,26 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile, fromMs
     const has = file.durationMs && file.durationMs > 0 ? file.durationMs - fromMs : wanted;
     if (fromMs > 0 && has <= SHORTEST_MS) return { error: 'short' };
     const plays = Math.min(wanted, has);
-    shortMs = Math.max(0, Math.round((wanted - plays) / speed));
+    if (curve && !page) {
+      /* its speed bends at the same moments of the clip: the curve's points go to where the new file plays them */
+      const inMs = (clip.time?.[0] ?? 0) * 1000;
+      edits.push({ prop: 'speedCurve', value: curveSlid(curve, fromMs - inMs) });
+      if (plays < wanted) {
+        const lasts = localMsOf({ startMs: 0, endMs: durMs, inMs, speed, curve }, inMs + plays);
+        shortMs = Math.max(0, Math.round(durMs - lasts));
+        edits.push({ prop: 'speed', value: averageSpeed(plays, lasts) });
+      }
+    } else shortMs = Math.max(0, Math.round((wanted - plays) / speed));
     edits.push({ prop: 'time', value: [secs(fromMs), secs(fromMs + plays)] });
     if (page) edits.push({ prop: 'volume', value: null });
   }
   /* a page's tweaks are of that page's elements: another file has none of them. Its fades (the entry without `at`) are
-     the clip's own, and stay */
+     the clip's own, and stay; its volume over its time and how its sound is changed go where there is no sound */
   if (clip.overrides) {
-    const own = (clip.overrides as readonly { at?: unknown }[]).filter((o) => o.at === undefined);
-    if (own.length !== clip.overrides.length) edits.push({ prop: 'overrides', value: own.length ? own as unknown as PropValue : null });
+    const heard = !endless && !page;
+    const own = (clip.overrides as readonly { at?: unknown; fade?: unknown }[]).filter((o) => o.at === undefined)
+      .flatMap((o) => (heard ? [o] : o.fade ? [{ fade: o.fade }] : []));
+    if (JSON.stringify(own) !== JSON.stringify(clip.overrides)) edits.push({ prop: 'overrides', value: own.length ? own as unknown as PropValue : null });
   }
   /* a video file is heard alone through `sound` (a song kept as an .mp4 too, though the pane calls it a sound) */
   if (sound) edits.push({ prop: 'sound', value: filmSrcKind(file.path) === 'video' ? true : null });

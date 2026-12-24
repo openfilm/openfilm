@@ -2,11 +2,15 @@
 // undone whenever, any of them, taking back what the turn changed and keeping what changed since.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { keepTurn, mergeFile, sweepMedia, turnHold, turnPath, turnsKept, undoTurn } from '../../../packages/openfilm/studio/server/history-turns.mjs';
-import { git, log, saveVersion } from '../../../packages/openfilm/studio/server/history.mjs';
+import './own-temp.mjs';
+import { keepTurn, mergeFile, turnHold, turnPath, turnsKept, undoTurn } from '../../../packages/openfilm/studio/server/history-turns.mjs';
+import { MediaStore } from '../../../packages/openfilm/studio/server/history-store.mjs';
+import { sweepMedia } from '../../../packages/openfilm/studio/server/history-tidy.mjs';
+import { log, saveVersion } from '../../../packages/openfilm/studio/server/history.mjs';
 
 let trash;
 before(() => {
@@ -255,7 +259,7 @@ test('media only a turn let go held is swept from the store; what a version hold
   const store = join(root, '.openfilm', 'history', 'media');
   assert.equal(readdirSync(store).length, 2, 'the shot, by the version; the sound, by the turn');
   assert.equal(await sweepMedia(root), 0, 'both named');
-  await git(root, ['update-ref', '-d', 'refs/openfilm/turns/local-t9']);
+  execFileSync('git', ['--git-dir', join(root, '.openfilm', 'history'), 'update-ref', '-d', 'refs/openfilm/turns/local-t9']);
   assert.equal(await sweepMedia(root), 1);
   assert.equal(readdirSync(store).length, 1);
   await assert.rejects(undoTurn(root, 'local:t9'), (e) => e.code === 'gone');
@@ -265,4 +269,14 @@ test('media only a turn let go held is swept from the store; what a version hold
   const [version] = (await log(root)).versions;
   await checkoutVersion(root, version.commit, { discard: true });
   assert.deepEqual(readFileSync(join(root, 'media', 'shot.mp4')), FOOTAGE);
+});
+
+test('what a turn left that the history can have none of (a full disk) goes to the trash as the turn is undone, never away', async (t) => {
+  const root = project();
+  await runTurn(root, 'local:t10', async () => { rmSync(join(root, 'media', 'bed.wav')); writeFileSync(join(root, 'media', 'bed.wav'), 'the agent\'s one take'); });
+  const keep = MediaStore.prototype.keep;
+  t.mock.method(MediaStore.prototype, 'keep', function (from, ...rest) { if (String(from).endsWith('bed.wav')) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return keep.call(this, from, ...rest); });
+  assert.deepEqual(await undoTurn(root, 'local:t10'), { restored: 1, missed: [], kept: [], state: [] });
+  assert.deepEqual(readFileSync(join(root, 'media', 'bed.wav')), FOOTAGE.subarray(0, 5000));
+  assert.ok(readdirSync(trash).some((n) => readFileSync(join(trash, n)).equals(Buffer.from('the agent\'s one take'))));
 });

@@ -54,8 +54,11 @@ export function wallRows(shapes: readonly number[], width: number, height: numbe
   return rows;
 }
 
-/** How high a row is on a page this wide: a sixth of it, and `size` times that (the person's own, 1 as it comes). */
-export const rowHeight = (width: number, size = 1): number => Math.round(Math.min(224, Math.max(120, width / 6)) * size);
+/**
+ * How high a row is on a page this wide: a sixth of it, and `size` times that (the person's own, 1 as it comes); in a
+ * room beside something else (`narrow`), a quarter, for three or four to a row there.
+ */
+export const rowHeight = (width: number, size = 1, narrow = false): number => Math.round((narrow ? Math.min(120, Math.max(64, width / 4)) : Math.min(224, Math.max(120, width / 6))) * size);
 
 /** A line of the wall: how far down it stands, how high it is, and its pictures (none: a part's name). */
 export interface WallLine { top: number; height: number; part: number; row: WallRow | null }

@@ -7,6 +7,7 @@
  */
 import { BUILT_IN, TEXT_COMPONENT, type LibraryItem } from 'openfilm/studio';
 import { declared, withDeclarations } from './clip-look.ts';
+import { filmLibraryPath, filmSrcIsLibrary } from './film.ts';
 import { gradeOf, withGrade } from './grade.ts';
 
 /* a template's clips laid out for a picture: the server's too, as a film is begun from one (server/template-film.mjs) */
@@ -80,13 +81,13 @@ const TEXT_IN_PROJECT = `saved/${BUILT_IN}/${TEXT_COMPONENT.replace('/', '-')}/`
  * Whether a clip is a thing of the library (a sticker, an effect, a title, a line of words: taken into the project
  * under `saved/openfilm/`): one thing on the picture, picked and moved whole, never by the parts its page is made of.
  */
-export const isLibraryClip = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/`));
+export const isLibraryClip = filmSrcIsLibrary;
 /**
  * Whether a clip is one of the library's stickers: drawn on the timeline by its picture. One of the Community's
  * (`saved/openfilm/community-v1-sticker-…`, every sticker since 0.5.0) as well as OpenFilm's own of before
  * (`saved/openfilm/stickers-…`): only those were, and a sticker on a cover was a "Layer".
  */
-export const isLibrarySticker = (src: string | undefined): boolean => /^saved\/openfilm\/(?:stickers-|community-v\d+-sticker-)/.test(src?.split('#')[0] ?? '');
+export const isLibrarySticker = (src: string | undefined): boolean => /^saved\/openfilm\/(?:stickers-|community-v\d+-sticker-)/.test(filmLibraryPath(src) ?? '');
 
 /**
  * A filter of the library on a track of its own: its see-through page, taken into the project under the filter's name
@@ -94,10 +95,13 @@ export const isLibrarySticker = (src: string | undefined): boolean => /^saved\/o
  * before 0.5.0 `saved/openfilm/filters-warm-film/layer.html`), the clip's `backdrop-filter` grading every layer under
  * it while it is on.
  */
-export const isFilterLayer = (src: string | undefined): boolean => /^saved\/openfilm\/(?:filters-|community-v\d+-filter-)[^/]+\/layer\.html$/.test(src?.split('#')[0] ?? '');
+export const isFilterLayer = (src: string | undefined): boolean => /^saved\/openfilm\/(?:filters-|community-v\d+-filter-)[^/]+\/layer\.html$/.test(filmLibraryPath(src) ?? '');
 
 /** An effect of the library (its page laid over the whole picture), the Community's or OpenFilm's own of before. */
-export const isLibraryEffect = (src: string | undefined): boolean => /^saved\/openfilm\/(?:effects-|community-v\d+-effect-)/.test(src?.split('#')[0] ?? '');
+export const isLibraryEffect = (src: string | undefined): boolean => /^saved\/openfilm\/(?:effects-|community-v\d+-effect-)/.test(filmLibraryPath(src) ?? '');
+
+/** Words of the library: a line of text in any style, or one of its titles, the Community's or OpenFilm's own. */
+export const isLibraryTitle = (src: string | undefined): boolean => /^saved\/openfilm\/(?:text-|community-v\d+-text-)/.test(filmLibraryPath(src) ?? '');
 
 /**
  * Whether a clip is the text component, which a text style or motion goes on: the project's copy, or one that came in

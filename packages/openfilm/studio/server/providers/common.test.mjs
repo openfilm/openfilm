@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, downloadTo, fitPcm, imageSize, isOutputName, landing, mp4Facts, outOfBalance, pcmBytes, plainWords, programHeaders, speechPieces, translatedLines, translationAsk, wav, wavPcm, wavSeconds, wordsFromCharacters } from './common.mjs';
+import { call, downloadTo, fitPcm, imageSize, isOutputName, landing, mp4Facts, outOfBalance, pcmBytes, plainWords, programHeaders, speechPieces, steadily, translatedLines, translationAsk, wav, wavPcm, wavSeconds, wordsFromCharacters } from './common.mjs';
 
 test('words from character timings: spaces split, punctuation stays, each Chinese character is a word, times clamped', () => {
   const said = 'Hi, there 你好';
@@ -142,6 +142,7 @@ test('no balance, as each service says it, is one error for all; a plain rate li
   assert.ok(outOfBalance(401, JSON.stringify({ detail: { status: 'quota_exceeded', message: 'This request exceeds your quota.' } })));
   assert.ok(outOfBalance(403, JSON.stringify({ detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' })));
   assert.ok(outOfBalance(429, JSON.stringify({ error: { code: 429, message: 'Your prepayment credits are depleted.', status: 'RESOURCE_EXHAUSTED' } })));
+  assert.ok(outOfBalance(429, JSON.stringify({ error: { code: 'credit_balance_exhausted', message: 'You have no credits remaining.' } })));
   assert.ok(outOfBalance(402, ''));
   /* Tavily's plan and pay-as-you-go limits */
   assert.ok(outOfBalance(432, '') && outOfBalance(433, ''));
@@ -263,4 +264,30 @@ test('a search\'s words, without what a search engine reads as a sign of its own
   const began = Date.now();
   assert.equal(plainWords(`a${"'".repeat(200_000)}b ${"-".repeat(200_000)}`), `a${"'".repeat(200_000)}b`);
   assert.ok(Date.now() - began < 2000);
+});
+
+test('a request sent once only: begun again while no connection is made, then a plain failure; one that broke off stays unknown', async () => {
+  const first = steadily.first;
+  steadily.first = 1;
+  let tries = 0;
+  const failing = (/** @type {number} */ times, /** @type {any} */ cause) => ({ signal: new AbortController().signal, door: { hide: (/** @type {string} */ s) => s,
+    fetch: async () => { if (tries++ < times) throw Object.assign(new TypeError('fetch failed'), { cause }); return new Response('ok'); } } });
+  const post = (/** @type {any} */ ctx) => call('Doubao', 'https://voice.test', { method: 'POST', body: '{}' }, ctx);
+  try {
+    const slow = { code: 'UND_ERR_CONNECT_TIMEOUT' };
+    assert.equal(await (await post(failing(2, slow))).text(), 'ok');
+    assert.equal(tries, 3);
+    tries = 0;
+    await assert.rejects(post(failing(9, slow)), (/** @type {any} */ e) => e.message === 'Doubao could not be reached (UND_ERR_CONNECT_TIMEOUT).' && !e.mediaUncertain && !e.unreached);
+    assert.equal(tries, 3);
+    /* each address tried and none connected (happy eyeballs) */
+    tries = 0;
+    await assert.rejects(post(failing(9, { code: 'ETIMEDOUT', errors: [{ code: 'ETIMEDOUT', syscall: 'connect' }, { code: 'ENETUNREACH', syscall: 'connect' }] })), (/** @type {any} */ e) => !e.mediaUncertain);
+    /* connected, then lost: it may have been taken, so never sent twice */
+    for (const cause of [{ code: 'ECONNRESET', syscall: 'read' }, { code: 'UND_ERR_SOCKET' }, { code: 'UND_ERR_HEADERS_TIMEOUT' }, undefined]) {
+      tries = 0;
+      await assert.rejects(post(failing(9, cause)), (/** @type {any} */ e) => e.mediaUncertain === true);
+      assert.equal(tries, 1);
+    }
+  } finally { steadily.first = first; }
 });

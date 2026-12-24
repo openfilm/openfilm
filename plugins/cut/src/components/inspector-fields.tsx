@@ -11,7 +11,7 @@
  * typed or dragged goes to each — `apply` turns each one's own value into its new one (`+20` moves each by 20).
  */
 import * as React from 'react';
-import { ChevronDown, RotateCcw } from 'lucide-react';
+import { ChevronDown, Pencil, RotateCcw, X } from 'lucide-react';
 
 import { useT } from 'openfilm/studio/react';
 import { applyFieldInput, parseFieldInput, type FieldContext } from '../lib/field-input';
@@ -138,10 +138,12 @@ export function Note({ children, bad = false, className = '', ...rest }: { child
 }
 
 /** On or off, the whole row to click; what it brings (`children`) is under it while it is on. */
-export function ToggleRow({ label, name = label, on, onChange, disabled, children }: {
+export function ToggleRow({ label, name = label, title, on, onChange, disabled, children }: {
   label: string;
   /** What it is called to a screen reader, where the row says less. */
   name?: string;
+  /** Why it cannot be turned on now, said under the pointer. */
+  title?: string;
   on: boolean;
   onChange: (on: boolean) => void;
   disabled?: boolean;
@@ -149,7 +151,7 @@ export function ToggleRow({ label, name = label, on, onChange, disabled, childre
 }) {
   return (
     <div>
-      <button type="button" role="switch" aria-label={name} aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} className={styles.toggle}>
+      <button type="button" role="switch" aria-label={name} aria-checked={on} title={title} disabled={disabled} onClick={() => onChange(!on)} className={styles.toggle}>
         <span>{label}</span>
         <span aria-hidden className={styles.switch}><i /></span>
       </button>
@@ -181,12 +183,22 @@ export function Settings({ label, children }: { label: string; children: React.R
   return <div role="group" aria-label={label} className={styles.settings}><h5>{label}</h5>{children}</div>;
 }
 
-/** A group that opens under its name; `note` says what is in it while it is closed (how many were changed). */
-export function Fold({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
-  const [open, setOpen] = React.useState(false);
+/** The groups with an `id`, open or closed as they were left: the next clip's are the same. */
+const foldsLeft = new Map<string, boolean>();
+
+/**
+ * A group that opens under its name; `note` says what is in it while it is closed (how many were changed). With an
+ * `id` it stays as it was left from one clip to the next; `start`: open until it is closed.
+ */
+export function Fold({ id, label, note, start = false, children }: { id?: string; label: string; note?: string; start?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(() => (id ? foldsLeft.get(id) : undefined) ?? start);
+  const turn = () => {
+    setOpen(!open);
+    if (id) foldsLeft.set(id, !open);
+  };
   return (
-    <div>
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={styles.fold}>
+    <div {...(id ? { 'data-fold': id } : {})}>
+      <button type="button" aria-expanded={open} onClick={turn} className={styles.fold}>
         <span>{label}</span>
         {note ? <small>{note}</small> : null}
         <ChevronDown size={13} aria-hidden />
@@ -223,6 +235,45 @@ export function Tile({ label, on, onPick, onHover, children, after, name, title,
       {typeof label === 'string' ? null : label}
       {after}
     </div>
+  );
+}
+
+/**
+ * A tile of something a person saved: two small buttons over it rename it, in place of its name, and delete it.
+ * `renaming`: its name is there to be typed over from the start (it was saved just now).
+ */
+export function OwnTile({ name, words, renaming = false, on, onPick, onHover, onRename, onRemove, children, ...rest }: {
+  name: string;
+  words: { rename: string; remove: string };
+  renaming?: boolean;
+  on: boolean;
+  onPick: () => void;
+  onHover?: (over: boolean) => void;
+  onRename: (name: string) => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+} & { [data: `data-${string}`]: string | undefined }) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  React.useEffect(() => { if (renaming) setDraft(name); }, [renaming]); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = (keep: boolean) => {
+    const next = draft?.trim();
+    setDraft(null);
+    if (keep && next && next !== name) onRename(next);
+  };
+  return (
+    <Tile {...rest} name={name} title={name} on={on} onPick={onPick} {...(onHover ? { onHover } : {})}
+      label={draft === null ? name : (
+        <input type="text" aria-label={words.rename} value={draft} maxLength={40} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setDraft(e.target.value)} onBlur={() => done(true)}
+          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') done(true); else if (e.key === 'Escape') { e.stopPropagation(); done(false); } }} className={styles.rename} />
+      )}
+      after={(
+        <div className={styles.over}>
+          <button type="button" aria-label={words.rename} title={words.rename} onClick={() => setDraft(name)}><Pencil size={10} /></button>
+          <button type="button" aria-label={words.remove} title={words.remove} onClick={onRemove}><X size={11} /></button>
+        </div>
+      )}>
+      {children}
+    </Tile>
   );
 }
 
@@ -349,7 +400,13 @@ export function NumField({
   const typed = React.useRef(false);
   /* while typing, don't follow the value from outside — a preview's re-render would overwrite the half-typed number;
      while dragging the mark neither: the outside value is this preview measured back, and following it jitters */
-  React.useEffect(() => { if (!focused && !dragging) { typed.current = false; setRaw(shown(num)); } }, [num, mixed, focused, dragging, shown]);
+  React.useEffect(() => {
+    if (focused || dragging) return;
+    typed.current = false;
+    /* only another text is set: a `format` made anew at each render would ask for one more render each time */
+    const next = shown(num);
+    if (next !== raw) setRaw(next);
+  }, [num, mixed, focused, dragging, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const clamp = (n: number) => round3(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)));
   const context: FieldContext = { negative: (min ?? -Infinity) < 0, ...(unit === '%' ? { percent: 'self' as const } : {}), ...ctx, units: unitMarks(unit) };
   /** What `text` does to a value, or null when it does not read. */
@@ -676,9 +733,11 @@ export function MetricField({
  * everything a number field takes.
  */
 export function SliderField({
-  label, nameless = false, value, min, max, neutral = min, reset = neutral, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth, onPreview, onCommit, onRevert, disabled, placeholder, nav, aux, format, ctx, row,
+  label, title, nameless = false, value, min, max, neutral = min, reset = neutral, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth, onPreview, onCommit, onRevert, disabled, placeholder, nav, aux, format, ctx, row,
 }: {
   label: string;
+  /** What it does, said under the pointer (its name without one). */
+  title?: string;
   /** Its section's title is its name already: not said again, the slider the whole width. */
   nameless?: boolean;
   value: number | undefined | Mixed;
@@ -745,7 +804,7 @@ export function SliderField({
   return (
     <div className={`${styles.row} ${nameless ? styles.whole : ''} ${disabled ? styles.off : ''}`} {...(row ? { 'data-key-row': row } : {})}>
       {nav}
-      {nameless ? null : <div className={styles.name}><span title={label} onDoubleClick={putBack}>{label}</span>{aux}</div>}
+      {nameless ? null : <div className={styles.name}><span title={title ?? label} onDoubleClick={putBack}>{label}</span>{aux}</div>}
       <div className={styles.slide} style={fieldWidth ? { '--in-number': `${fieldWidth}px` } as React.CSSProperties : undefined}>
         <div className={`${styles.track} ${mixed && slide == null ? styles.mixed : ''}`}>
           <i className={styles.rail} />
@@ -820,8 +879,11 @@ export function Segmented({
   label: string;
   /** MIXED, or a value none of the options has: none is on. */
   value: string | Mixed;
-  /** `title`: its name, where the label is a picture; `hint`: more about it, said under the pointer. */
-  options: { value: string; label: React.ReactNode; title?: string; hint?: string }[];
+  /**
+   * `title`: its name, where the label is a picture; `hint`: more about it, said under the pointer; `changed`: what it
+   * leads to was changed (a dot beside its name).
+   */
+  options: { value: string; label: React.ReactNode; title?: string; hint?: string; changed?: boolean }[];
   onChange: (next: string) => void;
 }) {
   const at = options.findIndex((opt) => opt.value === value);
@@ -830,7 +892,7 @@ export function Segmented({
       {at < 0 ? null : <i aria-hidden className={styles.thumb} style={{ left: `calc(2px + ${at} * (100% - 4px) / ${options.length})`, width: `calc((100% - 4px) / ${options.length})` }} />}
       {options.map((opt, i) => {
         const button = (
-          <button key={opt.value} type="button" role="radio" aria-checked={i === at} aria-label={opt.title} onClick={() => { if (i !== at) onChange(opt.value); }}>
+          <button key={opt.value} type="button" role="radio" aria-checked={i === at} aria-label={opt.title} {...(opt.changed ? { 'data-changed': '' } : {})} onClick={() => { if (i !== at) onChange(opt.value); }}>
             {opt.label}
           </button>
         );
@@ -895,10 +957,12 @@ const hexOfRgb = (v: string): string | null => {
  * swatch — that is not one color, and the picker cannot make it.
  */
 export function ColorField({
-  label, value, onCommit, onPreview, opaque = false,
+  label, value, none, onCommit, onPreview, opaque = false,
 }: {
   label: string;
   value: string | Mixed;
+  /** Where it has no color of its own: what it is painted with instead, by name and as CSS (else "None"). */
+  none?: { name: string; paint: string } | null;
   onCommit: (next: string) => void;
   /** While picking (the picker dragged): the picture only, nothing written. */
   onPreview?: (next: string) => void;
@@ -950,7 +1014,7 @@ export function ColorField({
               <span
                 style={hex
                   ? { background: `linear-gradient(${hex}, ${hex}), repeating-conic-gradient(#d5d5d5 0 25%, #fff 0 50%) 0 0 / 6px 6px` }
-                  : { backgroundImage: 'repeating-conic-gradient(#d5d5d5 0 25%, #fff 0 50%)', backgroundSize: '6px 6px' }}
+                  : none && !mixed ? { background: none.paint } : { backgroundImage: 'repeating-conic-gradient(#d5d5d5 0 25%, #fff 0 50%)', backgroundSize: '6px 6px' }}
               />
             </button>
           )}
@@ -968,7 +1032,7 @@ export function ColorField({
           type="text"
           aria-label={label}
           value={raw}
-          placeholder={mixed ? t('plugin.cut.inspector.mixed') : own === 'transparent' ? t('plugin.cut.inspector.colorNone') : undefined}
+          placeholder={mixed ? t('plugin.cut.inspector.mixed') : own === 'transparent' ? none?.name ?? t('plugin.cut.inspector.colorNone') : undefined}
           onChange={(e) => { cancelled.current = false; setRaw(e.target.value.replace(/^#/, '')); }}
           onFocus={() => { cancelled.current = false; }}
           onBlur={commit}

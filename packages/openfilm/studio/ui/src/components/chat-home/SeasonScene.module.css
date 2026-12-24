@@ -1,59 +1,124 @@
-/* The season's dress of Chat's home (SeasonScene). The drawings are in units of their own (`--unit`, one of them in
-   px, smaller on a narrow page: ChatHome.module.css), their ground at 168 on the composer's upper edge. */
-
-.sky, .tree, .maker { --wire: #47605c; --camera: #3f5560; --camera-deep: #263841; --camera-hole: #dcebf2; }
-:global([data-theme='dark']) :is(.sky, .tree, .maker) { --wire: #6f8f93; --camera: #8fa9b5; --camera-deep: #5c7683; --camera-hole: #1c3038; }
-
-/* ── over the page ── */
-.sky { position: absolute; z-index: -1; inset: 0; overflow: hidden; background: linear-gradient(#cfe4f2, transparent min(460px, 90%)); color: #8fb9d3; pointer-events: none; }
-:global([data-theme='dark']) .sky { background: linear-gradient(#143038, transparent min(460px, 90%)); color: #fff; }
-.snow { position: absolute; inset: 0; width: 100%; height: 100%; mask-image: linear-gradient(#000 72%, transparent); }
-/* the same lamps however wide the page is, more of them on a wider one; gone at both its ends */
-.lights { position: absolute; inset: 0 0 auto; height: 60px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
-.lights > svg { position: absolute; top: 0; left: 50%; width: 2664px; height: 60px; translate: -50% 0; }
-
-/* each group of lamps dims in its turn */
-.lit { animation: dim 3.9s ease-in-out infinite; }
-.lit + .lit { animation-delay: -1.3s; }
-.lit + .lit + .lit { animation-delay: -2.6s; }
-@keyframes dim { 50% { opacity: .42; } }
-
-/* ── the hat ── */
-.hatted { position: relative; display: inline-block; }
-.hat { position: absolute; left: -.34em; top: -.3em; width: .92em; height: auto; overflow: visible; rotate: -16deg; }
-.tip { transform-origin: 32px 40px; animation: sway 5s ease-in-out infinite alternate; }
-@keyframes sway { from { transform: rotate(-1.6deg); } to { transform: rotate(2.2deg); } }
-
-/* ── on the composer ── */
-.defs { position: absolute; width: 0; height: 0; }
-.tree, .maker { position: absolute; z-index: 2; top: calc(-168 * var(--unit)); height: calc(186 * var(--unit)); pointer-events: none; user-select: none; }
-.tree { left: calc(14 * var(--unit)); width: calc(255 * var(--unit)); }
-.maker { right: calc(14 * var(--unit)); width: calc(217 * var(--unit)); }
-:is(.tree, .maker) > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-
-.gift { position: absolute; left: calc(150 * var(--unit)); top: calc(98 * var(--unit)); width: calc(62 * var(--unit)); height: calc(72 * var(--unit)); border-radius: 8px; outline: none; pointer-events: auto; }
-.gift > svg { display: block; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 97%; animation: wobble 7s ease-in-out infinite; }
-/* it is still most of the time, then moves as if something in it did */
-@keyframes wobble { 0%, 88% { transform: none; } 90% { transform: rotate(-5deg); } 92.5% { transform: rotate(4deg); } 95% { transform: rotate(-3deg); } 97.5% { transform: rotate(1.5deg); } }
-.lid { transform-box: fill-box; transform-origin: 12% 100%; transition: transform .24s cubic-bezier(.3, 1.6, .5, 1); }
-.gift:is(:hover, :focus-visible) .lid { transform: translateY(-5px) rotate(-9deg); }
-.gift:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.halo { position: absolute; left: calc(74 * var(--unit)); top: calc(-2 * var(--unit)); width: calc(48 * var(--unit)); height: calc(48 * var(--unit)); border-radius: 50%; background: radial-gradient(closest-side, rgb(255 224 138 / .9), rgb(255 210 94 / .3) 45%, transparent); animation: shine 3.4s ease-in-out infinite alternate; }
-@keyframes shine { from { opacity: .62; transform: scale(.88); } to { opacity: 1; transform: scale(1.1); } }
-
-.maker > .snowman { transform-origin: 69% 90%; animation: sway 4.6s ease-in-out infinite alternate; }
-.maker > .reel { inset: auto; overflow: visible; animation: turn 7s linear infinite; }
-.maker > .reelFront { left: calc(39 * var(--unit)); top: calc(44 * var(--unit)); width: calc(28 * var(--unit)); height: calc(28 * var(--unit)); }
-.maker > .reelBack { left: calc(68.5 * var(--unit)); top: calc(49.5 * var(--unit)); width: calc(23 * var(--unit)); height: calc(23 * var(--unit)); animation-duration: 5.6s; }
-@keyframes turn { to { transform: rotate(-360deg); } }
-.rec { position: absolute; left: calc(72.5 * var(--unit)); top: calc(74.5 * var(--unit)); width: calc(15 * var(--unit)); height: calc(15 * var(--unit)); border-radius: 50%; background: radial-gradient(closest-side, #ff4a42 46%, rgb(255 90 82 / .32) 50%); animation: blink 1.8s ease-in-out infinite; }
-@keyframes blink { 0%, 46%, 100% { opacity: 1; } 60%, 88% { opacity: .22; } }
-
-/* the window is not the one in use */
-[data-still], [data-still] * { animation-play-state: paused !important; }
-
-@media (prefers-reduced-motion: reduce) {
-  .lit, .tip, .gift > svg, .halo, .maker > :is(.snowman, .reel), .rec { animation: none; }
-  .lid { transition: none; }
+/* The sky fades before the first row of actions. The lights stay the same size even when the sidebar moves. */
+.sky, .cities {
+  --gold: #ec9a32;
+  --cord: #a2967b;
+  --bulb: #ffba4b;
+  pointer-events: none;
+  user-select: none;
 }
+:global([data-theme='dark']) :is(.sky, .cities) {
+  --gold: #ffdb91;
+  --cord: #af9670;
+  --bulb: #ffeaaf;
+}
+.sky {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(#badbf6, #dcf0fb 52%, transparent 100%);
+  color: #76a6c6;
+}
+:global([data-theme='dark']) .sky {
+  background: linear-gradient(#102138, #192f43 46%, transparent 100%);
+  color: #cee9f5;
+}
+.lights {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  width: max(100%, 2240px);
+}
+.stars {
+  position: absolute;
+  inset: 0;
+  opacity: .52;
+  mask-image: radial-gradient(ellipse 235px 60% at 50% 52%, transparent 68%, #000 100%), linear-gradient(#000 48%, transparent 90%);
+  mask-composite: intersect;
+}
+
+/* Each sheet travels exactly one tile. The clear centre keeps the greeting and input legible. */
+.snow {
+  position: absolute;
+  inset: 0;
+  color: white;
+  mask-image: radial-gradient(ellipse 170px 95px at 50% 43%, transparent 54%, #000), linear-gradient(transparent, #000 18%, #000 55%, transparent 82%);
+  mask-composite: intersect;
+}
+.snow i {
+  position: absolute;
+  inset: -240px -16px 0;
+  opacity: .44;
+  background:
+    radial-gradient(circle at 34px 114px, currentColor 1px, transparent 2px),
+    radial-gradient(circle at 177px 209px, currentColor 1.4px, transparent 2.5px),
+    radial-gradient(circle at 109px 35px, currentColor 1px, transparent 1.7px),
+    radial-gradient(circle at 256px 70px, currentColor 1.5px, transparent 2.4px),
+    radial-gradient(circle at 389px 162px, currentColor 1px, transparent 1.7px);
+  background-size: 460px 240px;
+}
+.snow i + i { background-position: -142px -67px; background-size: 415px 240px; opacity: .27; }
+
+/* The silhouettes stand on the message field without occupying any space in it. */
+.cities {
+  position: absolute;
+  bottom: 100%;
+  inset-inline: 1%;
+  display: flex;
+  justify-content: space-between;
+  opacity: .93;
+  color: var(--gold);
+}
+.cities svg { width: min(43%, 330px); background: url('./new-year-cities.svg') left bottom / 200% 100% no-repeat; }
+.cities svg + svg { background-position: right bottom; }
+.flake { opacity: 0; fill: #f5fcff; transform-box: fill-box; transform-origin: center; }
+
+.mark {
+  --ink: #163c5b;
+  --sun: #ee9b31;
+  --ocean: #367bca;
+  --land: #76dec8;
+  display: block;
+  width: min(268px, 49cqw, 36vh);
+  margin: 0 auto;
+  border-radius: 18px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+:global([data-theme='dark']) .mark {
+  --ink: #fff3d4;
+  --sun: #ffd379;
+  --ocean: #528fe6;
+  --land: #87e1ce;
+}
+/* The stars move past the edges of the year on hover. Only the globe clips its contents. */
+.mark svg { display: block; width: 100%; overflow: visible; }
+.mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bulbs { animation: glow 6.8s ease-in-out infinite; }
+  .bulbs + .bulbs { animation-delay: -3.4s; }
+  @keyframes glow { 50% { opacity: .46; } }
+  .snow i { animation: fall 14s linear infinite; }
+  .snow i + i { animation-duration: 22s; animation-delay: -8s; }
+  @keyframes fall {
+    25% { transform: translate3d(9px, 60px, 0); }
+    75% { transform: translate3d(-9px, 180px, 0); }
+    to { transform: translate3d(0, 240px, 0); }
+  }
+  .flake { animation-name: settle; animation-iteration-count: infinite; animation-timing-function: linear; }
+  @keyframes settle {
+    0% { transform: translate(-4px, -74px); opacity: 0; }
+    22% { transform: translate(3px, -53px); opacity: .65; }
+    55% { transform: translate(-3px, -22px); opacity: .8; }
+    78% { transform: translate(0, 0); opacity: .85; }
+    100% { transform: scale(1.5, .5); opacity: 0; }
+  }
+  .sky[data-paused] :is(.bulbs, .snow i),
+  .sky[data-paused] ~ * .flake { animation-play-state: paused; }
+  .mark:is(:hover, :focus-visible) .land { animation: travel 2.4s ease-in-out; }
+  .confetti { transform-origin: center; transition: transform .32s ease-out; }
+  .mark:is(:hover, :focus-visible) .confetti { transform: scale(1.07); }
+  @keyframes travel { to { transform: translateX(-180px); } }
+}
+@media (prefers-reduced-motion: reduce) { .snow { display: none; } }

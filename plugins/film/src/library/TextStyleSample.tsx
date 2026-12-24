@@ -4,7 +4,7 @@
  */
 import type { Language } from 'openfilm/studio';
 import * as React from 'react';
-import { BUILT_IN, TEXT_COMPONENT, builtInItem, libraryUrl, pageUrl } from 'openfilm/studio';
+import { BUILT_IN, TEXT_COMPONENT, builtInItem, libraryUrl, pageUrl, sampleWords } from 'openfilm/studio';
 import { TEXT_DEFAULTS } from '../lib/text-look.ts';
 
 /* the display fonts the text component comes with (library/text/text/files/fonts), on Studio's page under names of
@@ -21,9 +21,6 @@ function putFontsIn(): void {
   document.head.append(style);
 }
 const fontOf = (font: string) => FONTS.reduce((f, [family]) => f.replaceAll(`'${family}'`, `'${OWN}${family}'`), font);
-
-/** The words a style is shown with, in the app's language. */
-export const sampleWords = (lang: Language): string => (lang === 'zh-CN' ? '花字' : lang === 'ja' ? '文字' : lang === 'ko' ? '글자' : 'Aa');
 
 const CARD = 'radial-gradient(120% 95% at 50% 30%, #3b3c40 0%, #222326 75%)';
 
@@ -68,6 +65,32 @@ function poseOf(moving: Record<string, string>): { 'data-posed': string; style: 
 }
 
 /**
+ * Words in a look (`vars`: the text's variables, the page's own where it says none), as large as the type around them:
+ * its edge, shadow and glow are in em of them. A fill of several colors lies over the edge and the shadow, as the
+ * component and the captions draw it. The box behind is its caller's.
+ */
+function StyledWords({ vars, words, style }: { vars?: Readonly<Record<string, string>> | undefined; words: string; style?: React.CSSProperties }) {
+  putFontsIn();
+  const v = { ...TEXT_DEFAULTS, ...vars };
+  const says = (key: string) => Boolean(v[key] && v[key] !== 'none');
+  const fill: React.CSSProperties = says('--fill') ? { background: v['--fill'], WebkitBackgroundClip: 'text', backgroundClip: 'text' } : {};
+  const over = says('--fill') && (Number.parseFloat(v['--stroke']!) > 0 || says('--shadow'));
+  return (
+    <span style={{
+      display: 'inline-block', position: 'relative', whiteSpace: 'pre', lineHeight: 1.15,
+      fontFamily: fontOf(v['--font']!), fontWeight: v['--weight'], fontStyle: v['--italic'], letterSpacing: v['--spacing'],
+      textDecoration: v['text-decoration'], textTransform: v['text-transform'] as React.CSSProperties['textTransform'], writingMode: v['writing-mode'] as React.CSSProperties['writingMode'],
+      color: v['--color'], ...(over ? {} : fill),
+      WebkitTextStroke: `${v['--stroke']} ${v['--stroke-color']}`, paintOrder: 'stroke fill',
+      textShadow: v['--shadow'], filter: v['--glow'], ...style,
+    }}>
+      {words}
+      {over ? <span style={{ position: 'absolute', inset: 0, color: 'transparent', WebkitTextStroke: '0', textShadow: 'none', textDecoration: 'inherit', ...fill }}>{words}</span> : null}
+    </span>
+  );
+}
+
+/**
  * A text style (`vars`: its variables, none for the page's own) on a dark card, the words filling it; a motion
  * (`moving`: its variables) played on them by the text component itself while `playing`, and standing in the middle of it
  * otherwise where asked (`posed`). Fills its parent.
@@ -81,14 +104,13 @@ export function TextStyleSample({ vars, lang, moving, playing, posed = false, wo
   /** the picture it is read on (none: the dark card) */
   on?: string | undefined;
 }) {
-  putFontsIn();
   const v = { ...TEXT_DEFAULTS, ...vars };
   const pad = padOf(v['--box-pad']!);
   /* the words as large as the card's height and width let them be, with their box and a little room for an edge, a
      shadow or a glow */
-  const wide = wordsEm(words, em(v['--spacing'])) + pad.x + 0.3;
-  const tall = 1.15 + pad.y + 0.25;
-  const fill = v['--fill'] && v['--fill'] !== 'none' ? v['--fill'] : undefined;
+  const long = wordsEm(words, em(v['--spacing'])), down = v['writing-mode'] !== TEXT_DEFAULTS['writing-mode'];
+  const wide = (down ? 1.15 : long) + pad.x + 0.3;
+  const tall = (down ? long : 1.15) + pad.y + 0.25;
   const own = moving && (playing || posed) ? builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`) : null;
   const component = playing ? own : null;
   if (posed && own) putMotionsIn(pageUrl(own));
@@ -123,14 +145,7 @@ export function TextStyleSample({ vars, lang, moving, playing, posed = false, wo
         position: 'relative', fontSize: `min(${(on ? 12.5 : 78 / tall).toFixed(2)}cqh, ${(88 / wide).toFixed(2)}cqw)`, lineHeight: 1,
         background: v['--box'], padding: v['--box-pad'], borderRadius: v['--box-radius'], ...pose,
       }}>
-        <span style={{
-          display: 'inline-block', whiteSpace: 'pre', lineHeight: 1.15,
-          fontFamily: fontOf(v['--font']!), fontWeight: v['--weight'], fontStyle: v['--italic'], letterSpacing: v['--spacing'],
-          color: v['--color'],
-          ...(fill ? { background: fill, WebkitBackgroundClip: 'text', backgroundClip: 'text' } : {}),
-          WebkitTextStroke: `${v['--stroke']} ${v['--stroke-color']}`, paintOrder: 'stroke fill',
-          textShadow: v['--shadow'], filter: v['--glow'],
-        }}>{words}</span>
+        <StyledWords vars={vars} words={words} />
       </span>
     </span>
   );

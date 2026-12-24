@@ -160,6 +160,11 @@ export interface Wiring {
    */
   blocks?: BlockSizer;
   /**
+   * The film held out to the library beside it (components/film-library): a thing tried on the picture, where it would go,
+   * put in, taken out again. The same one until something of it changes. Without it nothing of the library is tried.
+   */
+  hand?: import('@/lib/film-hand').FilmHand;
+  /**
    * What the library (shell/library) does in the workbench. Without it the library is only browsed: nothing of it is
    * put in a film, taken in hand or tried.
    */

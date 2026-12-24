@@ -30,8 +30,8 @@ const PICTURES = 12;
 const SPEEDS = [1, 1.5, 2, 0.5];
 /* how clips are looked at, the same from one to the next while the window is open */
 let manner = { speed: 1, round: false, quiet: false };
-const between = (n: number, least: number, most: number) => Math.min(most, Math.max(least, n));
-const share = (at: number, long: number) => `${long ? (between(at / long, 0, 1) * 100).toFixed(3) : 0}%`;
+export const between = (n: number, least: number, most: number) => Math.min(most, Math.max(least, n));
+export const share = (at: number, long: number) => `${long ? (between(at / long, 0, 1) * 100).toFixed(3) : 0}%`;
 
 function Still({ src }: { src: string }) {
   const shown = useMediaImage(src, true, 'visible');
@@ -40,7 +40,7 @@ function Still({ src }: { src: string }) {
 }
 
 /** Pressed with the pointer it does not take the keyboard, which stays with the clip. */
-function Does({ label, shortcut, on, className, disabled, onPress, children }: { label: string; shortcut?: string; on?: boolean; className?: string | undefined; disabled?: boolean; onPress: () => void; children: React.ReactNode }) {
+export function Does({ label, shortcut, on, className, disabled, onPress, children }: { label: string; shortcut?: string; on?: boolean; className?: string | undefined; disabled?: boolean; onPress: () => void; children: React.ReactNode }) {
   return (
     <Tooltip label={label} {...(shortcut ? { shortcut } : {})}>
       <button type="button" className={className} aria-label={label} aria-pressed={on} data-on={on || undefined} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onPress}>{children}</button>

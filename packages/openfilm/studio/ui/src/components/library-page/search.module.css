@@ -29,3 +29,12 @@
 .seen p { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--frame-line); color: var(--text-muted); font-size: 12px; line-height: 16px; }
 .seen p svg { flex: none; }
 @media (prefers-reduced-motion: reduce) { .seen { animation: none; } }
+
+/* beside a film (page.module.css `.ground`) */
+[data-film-library] .quotes { grid-template-columns: minmax(0, 1fr); margin: 0 -6px; }
+[data-film-library] .quote { gap: 10px; padding: 6px; }
+[data-film-library] .moment { width: 64px; height: 36px; }
+[data-film-library] .seen { top: 42px; right: 0; left: 0; padding: 12px 8px 10px; border-radius: 12px; }
+[data-film-library] .seen > div { grid-template-columns: 1fr; }
+[data-film-library] .seen button { height: 40px; }
+[data-film-library] .seen button > span { width: 32px; height: 32px; }

@@ -45,7 +45,7 @@ export interface Laid { parts: readonly WallPart<File>[]; /** all of them, as th
 /** One's files as the person has them laid out. `landing`: where what is brought in goes (its shoot is named by its day). */
 export function useLaid(files: readonly OwnFile[], landing = ''): Laid {
   const lang = useLanguage();
-  const view = useView(useDesk().chat);
+  const view = useView(useDesk().tools);
   const stack = useStacks();
   return React.useMemo(() => {
     if (view.as === 'list') return { parts: [], order: ordered(files, view.sort).map(fileThing), of: NO_STACKS };
@@ -65,6 +65,6 @@ export function useLaid(files: readonly OwnFile[], landing = ''): Laid {
 
 /** Files on the wall, in the parts given, with their stacks. */
 export function FilesWall({ parts, of, size }: { parts: readonly WallPart<File>[]; of: ReadonlyMap<string, Stack>; size?: number }) {
-  const { names } = useView(useDesk().chat);
+  const { names } = useView(useDesk().tools);
   return <Wall parts={parts} shape={cellShape} under={names ? NAMED : 0} {...(size === undefined ? {} : { size })} draw={(thing, width) => { const one = of.get(thing.file.path); return <FileCell thing={thing} width={width} named={names} heap={one?.n} spread={one?.open} onHeap={spread} />; }} />;
 }

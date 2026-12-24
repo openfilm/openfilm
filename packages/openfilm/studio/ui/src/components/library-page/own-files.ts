@@ -1,8 +1,7 @@
 /** What can be done to one's own files from any page of the Library: named, moved, thrown away, brought in. */
 import { lookup } from '@/i18n';
-import { inChat } from '@/lib/app-mode';
 import { studioHost } from '@/lib/host';
-import { bareName } from './things';
+import { firstTime } from '@/lib/first-time';
 import { letGo } from '@/lib/library-picked';
 import { say, sayError } from '@/lib/library-undo';
 import { LIKED } from '@/lib/library-kept';
@@ -21,8 +20,6 @@ import { awaySaid, fillIn, Told } from './words';
 
 const t = lookup;
 const nameIn = (path: string) => path.split('/').at(-1) ?? path;
-/** A file as it is spoken of: in Chat without its ending, as it stands under its picture there. */
-const nameOf = (path: string) => (inChat() ? bareName(nameIn(path)) : nameIn(path));
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 /** What files are picked under, whether as one's own footage or as something saved to look at (things.ts). */
 const keysOf = (paths: readonly string[]) => new Set(paths.flatMap((path) => [`f:${path}`, `r:${path}`]));
@@ -131,7 +128,7 @@ export async function nameFile(file: OwnFile, value: string): Promise<void> {
   if (renameChangesKind(file.path, to)) throw new Told(t('libraryPage.keepEnding'));
   const answer = await goes(file.path, to);
   if (answer !== 'ok') throw new Told(t(answer === 'taken' ? 'libraryPage.nameTaken' : 'libraryPage.failed'));
-  say(fillIn(t('libraryPage.renamed'), { name: nameOf(to) }), { undo: async () => { if (await goes(to, file.path) !== 'ok') throw new Error('move'); } });
+  say(fillIn(t('libraryPage.renamed'), { name: nameIn(to) }), { undo: async () => { if (await goes(to, file.path) !== 'ok') throw new Error('move'); } });
 }
 export function renameFile(file: OwnFile): void {
   askCell.set({
@@ -180,7 +177,7 @@ export function trashFiles(files: readonly OwnFile[]): void {
   if (!files.length) return;
   const paths = files.map((file) => file.path);
   letGo(keysOf(paths));
-  out(paths, fillIn(t(files.length > 1 ? 'libraryPage.trashedMany' : 'libraryPage.trashed'), { n: files.length, name: nameOf(files[0]!.path) }));
+  out(paths, fillIn(t(files.length > 1 ? 'libraryPage.trashedMany' : 'libraryPage.trashed'), { n: files.length, name: nameIn(files[0]!.path) }));
 }
 /** A folder with all that is in it; one only pointed at is let go of, and stays where it is kept. */
 export function trashFolder(path: string): void {
@@ -209,7 +206,7 @@ export async function putBack(gone: readonly Gone[], into?: { path: string; name
   const home = parentOf(first.path);
   /* where it was can not be reached: it is said where it is */
   const words = failed.length ? 'putBackSome' : into ? (back.length > 1 ? 'movedMany' : 'moved') : back.length > 1 ? 'putBackMany' : home === parentOf(from) ? 'putBackOne' : 'putBackIn';
-  say(fillIn(t(`libraryPage.${words}`), { name: into?.name ?? (folder ? nameIn : nameOf)(first.path), n: back.length, failed: failed.length, folder: nameIn(home) }), {
+  say(fillIn(t(`libraryPage.${words}`), { name: into?.name ?? nameIn(first.path), n: back.length, failed: failed.length, folder: nameIn(home) }), {
     undo: async () => { if ((await savedActions.throwAway(back.map((one) => one.path))).failed.length) throw new Error('bin'); },
     also: { label: t('libraryPage.look'), run: () => { if (folder) showLibrarySpot({ kind: 'files', at: folderPlace(relOf(first.path)) }); else showInFolder(first.path); } },
   });
@@ -246,11 +243,11 @@ function sayBrought(landed: readonly string[], missed: readonly NotIn[], linked:
   const whys = [...new Set(missed.map((one) => whyNot(one.error)))];
   const because = (what: string) => (whys.length === 1 && whys[0] ? fillIn(t('libraryPage.because'), { what, why: whys[0] }) : what);
   if (!landed.length) {
-    if (missed.length) sayError(because(fillIn(t(missed.length > 1 ? 'libraryPage.joinFailedMany' : 'libraryPage.joinFailed'), { n: missed.length, name: nameOf(missed[0]!.name) })));
+    if (missed.length) sayError(because(fillIn(t(missed.length > 1 ? 'libraryPage.joinFailedMany' : 'libraryPage.joinFailed'), { n: missed.length, name: nameIn(missed[0]!.name) })));
     return;
   }
   const words = missed.length ? 'joinedSome' : landed.length > 1 ? 'joinedMany' : linked ? 'joinedFolder' : 'joined';
-  say(because(fillIn(t(`libraryPage.${words}`), { n: landed.length, failed: missed.length, name: (linked ? nameIn : nameOf)(landed[0]!) })), {
+  say(because(fillIn(t(`libraryPage.${words}`), { n: landed.length, failed: missed.length, name: nameIn(landed[0]!) })), {
     /* what was only pointed at is let go of; what was kept goes to the system's trash */
     undo: async () => { for (const path of landed) if (await savedActions.unmake(path) !== 'ok') throw new Error('remove'); },
   });
@@ -260,7 +257,7 @@ function sayBrought(landed: readonly string[], missed: readonly NotIn[], linked:
  * Folders, which stay where they are and are pointed at, and files, which are kept in the library (that takes no room
  * where the disk allows). Each comes for itself: one that can not does not keep the rest out. Answers where the files are.
  */
-async function bringIn(folders: { paths: readonly string[]; into: string }, files: { names: readonly string[]; bring: (miss: (one: NotIn) => void) => Promise<string[]> }): Promise<readonly string[]> {
+async function bringIn(folders: { paths: readonly string[]; into: string }, files: { names: readonly string[]; bring: (miss: (one: NotIn) => void) => Promise<string[]> }): Promise<{ linked: readonly string[]; kept: readonly string[] }> {
   const missed: NotIn[] = [];
   const miss = (one: NotIn) => { missed.push(one); };
   /* none of them came: the library is not there, or Studio itself did not answer */
@@ -271,18 +268,20 @@ async function bringIn(folders: { paths: readonly string[]; into: string }, file
   }));
   arrived([...linked, ...kept]);
   sayBrought([...linked, ...kept], missed, linked.length > 0);
-  return kept;
+  if (linked.length || kept.length) firstTime.did('put');
+  return { linked, kept };
 }
-/** Files of this computer, or a folder pointed at where it is kept, chosen in the system's dialog. */
-export async function chooseFiles(folder: boolean, into: string): Promise<void> {
+/** Files of this computer, or a folder pointed at where it is kept, chosen in the system's dialog. Answers where they are. */
+export async function chooseFiles(folder: boolean, into: string): Promise<readonly string[]> {
   const paths = await pickFromComputer(t(folder ? 'libraryPage.pickFolder' : 'libraryPage.pickFiles'), folder).catch(() => []);
-  if (paths === 'no-dialog') sayError(t('media.noDialog'));
-  else if (folder) await bringIn({ paths, into: SAVED }, { names: [], bring: async () => [] });
-  else await bringIn({ paths: [], into: SAVED }, { names: paths.map(nameIn), bring: (miss) => savedActions.bring(paths, into, 'auto', miss) });
+  if (paths === 'no-dialog') { sayError(t('media.noDialog')); return []; }
+  const { linked, kept } = folder ? await bringIn({ paths, into: SAVED }, { names: [], bring: async () => [] })
+    : await bringIn({ paths: [], into: SAVED }, { names: paths.map(nameIn), bring: (miss) => savedActions.bring(paths, into, 'auto', miss) });
+  return [...linked, ...kept];
 }
 /** What was dropped on the page: folders pointed at, files kept. Answers where the files are. */
 export async function dropIn(files: File[], folders: File[], into: string): Promise<readonly string[]> {
   const paths = folders.map((folder) => studioHost?.folders?.pathOf(folder) ?? '').filter(Boolean);
-  return bringIn({ paths, into: into === LIKED ? LIKED : SAVED }, { names: files.map((file) => file.name), bring: (miss) => importIntoSaved(files, into, () => {}, '', 'auto', miss) });
+  return (await bringIn({ paths, into: into === LIKED ? LIKED : SAVED }, { names: files.map((file) => file.name), bring: (miss) => importIntoSaved(files, into, () => {}, '', 'auto', miss) })).kept;
 }
 export { parentOf, nameIn };

@@ -14,6 +14,7 @@ import { isBeat, musicBeats, withBeats } from '../lib/music-beats';
 import { loadWave } from './BlockWaveform';
 import { reselectable } from '../lib/clip-reselect';
 import { freezeSourceMs, planFreeze } from '../lib/freeze-frame';
+import { loudnessOf, loudParts, soundsAlike } from '../lib/clip-sound';
 import { LOUDNESS_TARGETS, measuredSpan, normalizeVolume } from '../lib/loudness';
 import { canChangeVoice } from '../lib/voice-change';
 import {
@@ -24,11 +25,11 @@ import type { ClipEdit } from '../lib/film-clip-edits';
 import { retimeMarkers } from '../lib/clip-retime';
 import { historyMoved, projectEvents, type ActionId, type MediaListing } from 'openfilm/studio';
 import { heardClips, placeSolo, toggleSolo } from '../lib/solo';
-import { filmApi, linkedIds, parseFilmDocLoc, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
+import { filmApi, linkedIds, parseFilmDocLoc, sourceMsAt, type EditModel, type Player, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 import { type Clip, type Film, type Op, type ProjectSettings, type PropValue } from '@openfilm/film/page';
 import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
 import { ownTrackHeight, sizeOf, withTrackHeight, TRACK_SIZES, type TrackSize } from '../lib/track-heights';
-import type { OutsideStep } from '../editor/use-film';
+import type { OutsideStep } from '@openfilm/film/page';
 import type { ContextMenuEntry } from 'openfilm/studio/ui';
 import type { MarkerLaneView } from './Timeline';
 import { ClipMarkers, LaneMarkers, MarkerGlyph, type MarkerActions } from './TimelineMarkers';
@@ -180,8 +181,7 @@ export function useEditorTools({
       if (m?.clip && change.t !== undefined) {
         const p = placedRef.current.find((x) => x.marker.id === id);
         if (p?.clip) {
-          const direction = p.clip.reverse ? -1 : 1;
-          change = { ...change, t: m.t + ((change.t * 1000 - p.ms) * direction * (p.clip.speed ?? 1)) / 1000 };
+          change = { ...change, t: sourceMsAt(p.clip, change.t * 1000 - p.clip.startMs) / 1000 };
         }
       }
       saveMarkers(changeMarker(markersRef.current, id, change));
@@ -324,7 +324,7 @@ export function useEditorTools({
       const wave = await loadWave(waveUrl(block.src, block.stream));
       if (scope !== analysisScope.current || !tracksRef.current.some(tr => !tr.locked && tr.blocks.some(b =>
         b.clipId === id && b.src === block.src && b.stream === block.stream && b.inMs === block.inMs &&
-        b.speed === block.speed && b.endMs - b.startMs === block.endMs - block.startMs))) return;
+        b.speed === block.speed && b.curve === block.curve && b.endMs - b.startMs === block.endMs - block.startMs))) return;
       if (!wave) { toast.showError(t('plugin.cut.editorTools.beatsFailed')); return; }
       const { from, to } = measuredSpan(block);
       const hits = musicBeats(wave.peaks, wave.peakMs ?? wave.durationMs / wave.peaks.length, from * 1000, to * 1000);
@@ -347,11 +347,13 @@ export function useEditorTools({
     setMeasuring(true);
     toast.show(t('plugin.cut.editorTools.normalizing'));
     try {
-      const measured = await Promise.all(heardBlocks.map(async (b) => {
-        const { from, to } = measuredSpan(b);
-        try { return { b, lufs: (await filmApi.loudness(projectId, b.src!, from, to, b.stream)).lufs, error: null as string | null }; }
-        catch (e) { return { b, lufs: null, error: (e as Error).message }; }
-      }));
+      const clipOf = (b: TimelineBlock) => filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === b.clipId);
+      /* as each is heard, what is done to its sound with it; the pieces of one shot together */
+      const measured = (await Promise.all(loudParts(heardBlocks, (a, b) => soundsAlike(clipOf(a), clipOf(b))).map(async ({ whole, pieces }) => {
+        const said = (lufs: number | null, error: string | null) => pieces.map((b) => ({ b, lufs, error }));
+        try { return said(await loudnessOf(filmApi, projectId, whole, clipOf(whole)).ask(), null); }
+        catch (e) { return said(null, (e as Error).message); }
+      }))).flat();
       const edits: ClipEdit[] = [];
       const notes: string[] = [];
       for (const { b, lufs, error } of measured) {

@@ -1,6 +1,6 @@
 /** One of one's own files on the wall: its picture and nothing else; under the pointer its name, and what can be done. */
 import * as React from 'react';
-import { Check, Copy, File as FileIcon, HardDrive, Maximize2, Play, Star, Unlink } from 'lucide-react';
+import { Copy, File as FileIcon, HardDrive, Play, Star, Unlink } from 'lucide-react';
 import { useT } from '@/i18n';
 import { comesAndGoes } from '@/lib/library-away';
 import { useMediaImage } from '@/lib/media-queue';
@@ -10,10 +10,11 @@ import type { OwnFile } from '@/lib/library-wall';
 import { shapeOf } from '@/lib/wall-layout';
 import { savedSources } from '@/lib/saved';
 import { loadWavePeaks, warmedWavePeaks } from '@/lib/workspace-resources';
-import { useDesk, useStarred } from './desk';
+import { CellActs } from './cell-acts';
+import { useStarred } from './desk';
 import { middleOf, momentsCell } from './moments';
 import css from './wall.module.css';
-import { clock, fillIn, plainName } from './words';
+import { clock, fillIn } from './words';
 import { useWait } from './wait';
 import { opens, type ThingOf } from './things';
 
@@ -43,6 +44,9 @@ export function stillOf(file: OwnFile, w: number): string {
   if (file.kind === 'image' && (/\.(svg|gif)$/i.test(file.name) || file.size < 1_500_000)) return savedSources.file(file);
   return `/api/saved/media?what=frame&ms=${file.kind === 'video' && (file.durationMs ?? 0) > 2200 ? 1000 : 0}&w=${w}&path=${enc(file.path)}&v=${stamp(file)}`;
 }
+
+/** A line of words kept from a film: long and low, so it is seen whole and not by its middle. */
+export const isLine = (file: OwnFile | undefined): boolean => { const size = file?.bundle?.size; return Boolean(size && size.w > size.h * 2.2); };
 
 /** A small picture, drawn once it is there: asked for in turn with the others (lib/media-queue), and there at once the next time. */
 export function Small({ file, className, at }: { file: OwnFile; className?: string; at?: number | undefined }) {
@@ -148,37 +152,33 @@ export const FileCell = React.memo(function FileCell({ thing, width, named, heap
   heap?: number | undefined; spread?: boolean | undefined; onHeap?: ((path: string) => void) | undefined;
 }) {
   const t = useT();
-  const { chat } = useDesk();
   const { file } = thing;
   const picked = useIsPicked(thing.key);
   const starred = useStarred(thing);
   const box = React.useRef<HTMLDivElement>(null);
   const [over, setOver] = React.useState(false);
   const rests = useWait(over && file.kind === 'video' && !file.bundle && !file.link?.missing, 90);
-  /* saved to look at: it is opened by a press, so it has no tick and nothing to enlarge it with */
+  /* saved to look at: it is opened by a press, so it has nothing to enlarge it with */
   const aside = thing.kind === 'liked';
-  const name = chat ? plainName(file, t) : aside ? thing.name : file.name;
+  const name = aside ? thing.name : file.name;
   const reads = file.kind === 'other';
   const moment = momentsCell.use().get(file.path);
   return (
-    <div ref={box} className={`${css.cell} ${chat ? css.chat : css.studio} ${heap && !spread ? css.heap : ''}`} data-heap={heap ? (spread ? 'open' : 'closed') : undefined} data-plain={reads || file.kind === 'audio' || undefined} style={{ width }} data-thing={thing.key} {...(moment ? { 'data-seen-at': moment.at / 1000 } : {})} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name}
+    <div ref={box} className={`${css.cell} ${heap && !spread ? css.heap : ''}`} data-heap={heap ? (spread ? 'open' : 'closed') : undefined} data-plain={reads || file.kind === 'audio' || undefined} style={{ width }} data-thing={thing.key} {...(moment ? { 'data-seen-at': moment.at / 1000 } : {})} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <div className={css.in}>
         {file.kind === 'audio' && !file.link?.missing ? <span className={css.sound}><WaveOf file={file} /></span> : reads && !file.link?.missing ? <Sheet name={file.name} /> : <Small file={file} at={moment && middleOf(moment)} />}
         {rests ? moment ? <From file={file} moment={moment} /> : <Along file={file} box={box} /> : null}
         {reads || file.kind === 'audio' ? null : <span className={css.shade} />}
         {named ? null : <span className={`${css.name} ${reads || file.kind === 'audio' ? css.said : ''}`}><b>{name}</b></span>}
+        {file.from?.video !== undefined ? <span className={css.length}><Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />{file.from.video ? clock(file.from.video) : null}</span> : null}
         {file.durationMs && (file.kind === 'video' || file.kind === 'audio') ? <span className={css.length} style={file.kind === 'audio' ? { color: 'inherit', textShadow: 'none' } : undefined}>{moment ? <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden /> : null}{clock(moment?.at ?? file.durationMs)}</span> : null}
         {moment && file.durationMs ? <span className={css.found}>{moment.all.map(([from, until]) => <i key={from} style={{ left: `${(from / file.durationMs!) * 100}%`, width: `${((until - from) / file.durationMs!) * 100}%` }} />)}</span> : null}
       </div>
       {named ? <span className={css.under} title={name}>{name}</span> : null}
-      {chat && !aside ? <span className={css.tick}><Check size={14} strokeWidth={2.6} /></span> : null}
-      {starred && !(chat && picked) ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+      {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
       {heap ? <button type="button" className={css.count} data-library-heap="" title={spread ? undefined : fillIn(t('libraryPage.nearSame'), { n: heap })} onClick={(event) => { event.stopPropagation(); onHeap?.(file.path); }}><Copy size={13} strokeWidth={1.8} />{spread ? t('libraryPage.foldBack') : heap}</button> : null}
-      <span className={css.acts}>
-        <button type="button" className={css.act} data-act="star" data-starred={starred || undefined} aria-label={t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star')} title={t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star')} tabIndex={-1}><Star size={14} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.8} /></button>
-        {opens(thing) ? null : <button type="button" className={css.act} data-act="enlarge" aria-label={t('libraryPage.enlarge')} title={t('libraryPage.enlarge')} tabIndex={-1}><Maximize2 size={13} strokeWidth={1.9} /></button>}
-      </span>
+      <CellActs thing={thing} starred={starred} css={css} large={!opens(thing)} />
     </div>
   );
 });

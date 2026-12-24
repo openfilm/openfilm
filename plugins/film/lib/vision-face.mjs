@@ -13,28 +13,50 @@ export function faceAnalysis(faces, width, height, preview = false, settings = {
     const pixels = ctx.getImageData(0, 0, w, h).data;
     return Uint8Array.from({ length: w * h }, (_, i) => pixels[i * 4 + 3]);
   };
-  const polygon = (face, ids) => {
+  const outline = (points) => {
     ctx.beginPath();
-    ids.forEach((id, i) => ctx[i ? 'lineTo' : 'moveTo'](face[id].x * w, face[id].y * h));
+    points.forEach(({ x, y }, i) => ctx[i ? 'lineTo' : 'moveTo'](x * w, y * h));
     ctx.closePath();
     ctx.fill();
   };
+  const polygon = (face, ids) => outline(ids.map((id) => face[id]));
   const oval = [
     10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150,
     136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
   ];
   const left = [33, 160, 158, 133, 153, 144],
     right = [362, 385, 387, 263, 373, 380];
+  // Around each eye: the lash line above it, the lower edge of its brow, and the three lines the skin under it falls in.
+  const lids = [
+    { lash: [33, 246, 161, 160, 159, 158, 157, 173, 133], brow: [46, 46, 53, 53, 52, 52, 65, 65, 55],
+      under: [25, 110, 24, 23, 22, 26, 112], bag: [31, 228, 229, 230, 231, 232, 233], trough: [111, 117, 118, 119, 120, 121, 128] },
+    { lash: [263, 466, 388, 387, 386, 385, 384, 398, 362], brow: [276, 276, 283, 283, 282, 282, 295, 295, 285],
+      under: [255, 339, 254, 253, 252, 256, 341], bag: [261, 448, 449, 450, 451, 452, 453], trough: [340, 346, 347, 348, 349, 350, 357] },
+  ];
   const lips = [61, 40, 37, 0, 267, 270, 291, 321, 314, 17, 84, 91];
   const inner = [78, 81, 13, 311, 308, 402, 14, 178];
   const brows = [
     [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
     [336, 296, 334, 293, 300, 276, 283, 282, 295, 285],
   ];
-  const ellipse = (x, y, rx, ry, angle = 0) => {
-    ctx.beginPath();
-    ctx.ellipse(x * w, y * h, Math.max(0.5, rx * w), Math.max(0.5, ry * h), angle, 0, Math.PI * 2);
-    ctx.fill();
+  const folds = [
+    [129, 203, 206, 216, 212],
+    [358, 423, 426, 436, 432],
+  ];
+  // The mask has the frame's proportions, so its pixels are square: sizes and angles are worked out in them.
+  const span = (a, b) => Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
+  const between = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+  /** A patch that is strongest in its middle and ends nowhere in particular. */
+  const patch = (x, y, rx, ry, angle) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(Math.max(1, rx), Math.max(1, ry));
+    const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [at, alpha] of [[0, 1], [0.25, 0.86], [0.5, 0.5], [0.75, 0.14], [1, 0]]) fade.addColorStop(at, `rgba(255,255,255,${alpha})`);
+    ctx.fillStyle = fade;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
   };
   const center = (face, ids) => ({
     x: ids.reduce((s, id) => s + face[id].x, 0) / ids.length,
@@ -97,35 +119,60 @@ export function faceAnalysis(faces, width, height, preview = false, settings = {
     : null;
   const dark = settings.darkCircles
     ? mask(() => {
-        for (const face of faces)
-          for (const ids of [left, right]) {
-            const p = center(face, ids),
-              rx = Math.abs(face[ids[0]].x - face[ids[3]].x) * 0.58;
-            ellipse(p.x, p.y + rx * 0.4, rx, rx * 0.23);
-          }
+        for (const face of faces) {
+          ctx.filter = `blur(${Math.max(1, span(face[454], face[234]) * 0.014)}px)`;
+          for (const { under, bag, trough } of lids)
+            outline([...under.map((id) => face[id]), ...bag.map((id, i) => between(face[id], face[trough[i]], 0.35)).reverse()]);
+        }
       })
     : null;
+  // On the apple of each cheek, drawn out and up toward the ear. A cheek turned away is as narrow as it is seen.
   const cheek = settings.blush
     ? mask(() => {
+        ctx.filter = 'none';
         for (const face of faces)
-          for (const side of [
-            [50, 101, 205],
-            [280, 330, 425],
+          for (const [ids, ear] of [
+            [[50, 101, 205], 234],
+            [[280, 330, 425], 454],
           ]) {
-            const p = center(face, side),
-              fw = Math.abs(face[454].x - face[234].x);
-            ellipse(p.x, p.y, fw * 0.14, fw * 0.065);
+            const p = between(center(face, ids), face[ear], 0.16);
+            const side = span(face[ear], face[1]);
+            patch(p.x * w, p.y * h, side * 0.5, Math.min(side * 0.36, span(face[10], face[152]) * 0.135),
+              Math.atan2((face[ear].y - p.y) * h, (face[ear].x - p.x) * w));
           }
       })
     : null;
+  // From the lashes up over the lid, gone before the brow.
   const shadow = settings.shadow
     ? mask(() => {
-        for (const face of faces)
-          for (const ids of [
-            [33, 160, 158, 133, 107, 66, 105, 63, 70],
-            [362, 385, 387, 263, 300, 293, 334, 296, 336],
-          ])
-            polygon(face, ids);
+        for (const face of faces) {
+          ctx.filter = `blur(${Math.max(1, span(face[454], face[234]) * 0.012)}px)`;
+          for (const { lash, brow } of lids)
+            outline([...lash.map((id) => face[id]), ...lash.map((id, i) => between(face[id], face[brow[i]], 0.62)).reverse()]);
+        }
+      })
+    : null;
+  // From beside each nostril down past the corner of the mouth, as wide as the fold and the shade beside it.
+  const lines = settings.smileLines
+    ? mask(() => {
+        for (const face of faces) {
+          const reach = span(face[454], face[234]);
+          ctx.filter = `blur(${Math.max(1, reach * 0.018)}px)`;
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = Math.max(1, reach * 0.075);
+          ctx.lineCap = ctx.lineJoin = 'round';
+          for (const ids of folds) {
+            ctx.beginPath();
+            ids.forEach((id, i) => ctx[i ? 'lineTo' : 'moveTo'](face[id].x * w, face[id].y * h));
+            ctx.stroke();
+          }
+        }
+      })
+    : null;
+  // Skin tones reach under the brows too, or a face made lighter keeps a dark patch around each.
+  const brow = settings.light || settings.warm || settings.rosy
+    ? mask(() => {
+        for (const face of faces) for (const ids of brows) polygon(face, ids);
       })
     : null;
   const rgba = (...channels) => {
@@ -171,11 +218,19 @@ export function faceAnalysis(faces, width, height, preview = false, settings = {
       i * 24,
     );
   });
+  // What the finer shapes hold on to, beside the anchors: the corners of the mouth, the brows, the wings of the nose
+  // and the cheekbones, each a pair (4 faces of 4 pairs).
+  const marks = new Float32Array(4 * 4 * 4);
+  faces.slice(0, 4).forEach((face, i) => {
+    const pairs = [[face[61], face[291]], brows.map((ids) => center(face, ids)), [face[129], face[358]], [face[116], face[345]]];
+    marks.set(pairs.flat().flatMap(({ x, y }) => [x, y]), i * 16);
+  });
   return {
     skin: { w, h, data: skin },
     features: rgba(lip, eye, mouth, dark),
-    makeup: rgba(cheek, shadow),
+    makeup: rgba(cheek, shadow, lines, brow),
     anchors,
+    marks,
     faceCount: Math.min(4, faces.length),
   };
 }

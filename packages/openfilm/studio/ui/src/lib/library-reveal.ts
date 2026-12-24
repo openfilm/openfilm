@@ -8,14 +8,18 @@ import { sideHistory } from './side-history';
  * A category, and a group of it when one is asked for; or a line of its side bar (`line`: the text's 个人预设
  * `presets`, a pack of one's own `library:ownpack:<pack>`), shown as a click on it would.
  */
-export interface Revealed { category: string; group?: string; line?: string }
+export interface Revealed { category: string; group?: string; line?: string; /** one thing of it: what the Library knows it by (an item's id, a voice's key) */ one?: string }
 const listeners = new Set<(asked: Revealed) => void>();
 let asked: Revealed | null = null;
+/** The same for the Library beside a film (components/film-library), which takes a moment to be there the first time: whoever opens it may have taken what was asked for by then. */
+let sent: { asked: Revealed; at: number } | null = null;
 
 /** Open the library on a category (its id: `sound`, `transition`…), on one of its groups (or its lines) when given. */
-export function revealInLibrary(category: string, group?: string, line?: string): void {
-  asked = { category, ...(group ? { group } : {}), ...(line ? { line } : {}) };
-  for (const l of listeners) l(asked);
+export function revealInLibrary(category: string, group?: string, line?: string, one?: string): void {
+  const now: Revealed = { category, ...(group ? { group } : {}), ...(line ? { line } : {}), ...(one ? { one } : {}) };
+  asked = now;
+  sent = { asked: now, at: Date.now() };
+  for (const l of listeners) l(now);
 }
 
 /* ── in another project ──
@@ -37,7 +41,7 @@ function takeNote(): void {
     localStorage.removeItem(NOTE);
     if (Date.now() - (note.at ?? 0) > NOTE_MS) return;
     sideHistory.leave();
-    revealInLibrary(note.revealed.category, note.revealed.group, note.revealed.line);
+    revealInLibrary(note.revealed.category, note.revealed.group, note.revealed.line, note.revealed.one);
   } catch { /* nothing asked */ }
 }
 if (typeof window !== 'undefined') window.addEventListener('storage', (event) => { if (event.key === NOTE && event.newValue) takeNote(); });
@@ -54,4 +58,11 @@ export function takeRevealed(): Revealed | null {
   const was = asked;
   asked = null;
   return was;
+}
+/** What the Library beside a film is to show, taken: asked for just now. */
+export function takeSent(): Revealed | null {
+  const was = sent;
+  sent = null;
+  asked = null;
+  return was && Date.now() - was.at < NOTE_MS ? was.asked : null;
 }

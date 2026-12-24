@@ -12,9 +12,9 @@ import { mediaFetch } from './media-queue';
 import {
   factsOfProbe, mediaListingOf, usesStudioPoster, type FilesListing, type MediaFacts, type MediaListing, type MediaResult, type MediaSources, type WorkspaceResource,
 } from './workspace-resources';
+import { keptList } from './kept-list.ts';
 import { recycleRefusalOf } from './recycle.ts';
 import type { Thrown } from './library-bin';
-import { takeFavorites } from './library';
 
 /** The library's top folder as its paths name it. */
 export const SAVED = 'saved';
@@ -68,7 +68,16 @@ export const savedSources: MediaSources = {
   pageSurface: (f) => (f.bundle ? (f.bundle.page ? pageAt(f.bundle.page) : undefined) : pageAt(f.path.slice(SAVED.length + 1))),
 };
 
+export interface FileNavStats {
+  total: number;
+  unfiled: number;
+  untagged: number;
+  /** By path relative to the library root, including indexed files in subfolders. */
+  folders: Readonly<Record<string, { count: number; hasChildren: boolean }>>;
+}
+
 export interface SavedMediaListing extends MediaListing {
+  navStats?: FileNavStats;
   /** what the person said of each file listed (its identity, tags, stars, a note: lib/library-meta), by its path */
   meta: Readonly<Record<string, { id: string; tags?: string[]; rating?: number; note?: string }>>;
   /** listed as duplicates: each file's group (the same bytes) */
@@ -81,14 +90,14 @@ export interface SavedMediaListing extends MediaListing {
  * Only the current directory is read; the recent view uses the already visited index. `base`: a folder of the library
  * (relative to its top) shown as the top, as the media drawer shows a place of the shelf; `at` is then within it.
  */
-export function useSavedListing(on: boolean, probe = true, options: { at?: string; view?: string; query?: string; base?: string } = {}): SavedMediaListing {
+export function useSavedListing(on: boolean, probe = true, options: { at?: string; view?: string; query?: string; base?: string; probeAll?: boolean } = {}): SavedMediaListing {
   const seen = useSavedRevision();
   const base = options.base ?? '';
   const at = base ? (options.at ? `${base}/${options.at}` : base) : options.at ?? '';
   const view = options.view ?? '';
   const query = options.query ?? '';
   const key = JSON.stringify([at, view, query]);
-  type ScopedFiles = FilesListing & { made?: string[]; scanned?: string[]; at?: string; missing?: boolean; catalog?: { items?: Record<string, { id: string; tags?: string[]; rating?: number; note?: string }> }; dupes?: Record<string, string> };
+  type ScopedFiles = FilesListing & { navStats?: FileNavStats; made?: string[]; scanned?: string[]; at?: string; missing?: boolean; catalog?: { items?: Record<string, { id: string; tags?: string[]; rating?: number; note?: string }> }; dupes?: Record<string, string> };
   const [loaded, setLoaded] = React.useState<{ key: string; revision: number; body: ScopedFiles } | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [facts, setFacts] = React.useState<ReadonlyMap<string, MediaFacts>>(new Map());
@@ -127,7 +136,8 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     return () => window.removeEventListener('focus', back);
   }, [on]);
   const raw = loaded?.body;
-  /* Only the first rendered batch can request background facts. Unopened folders have no candidates at all. */
+  // Browsing probes one batch. An explicit filter or sort on dimensions or duration
+  // needs the facts for all matching files, even those beyond the first page.
   React.useEffect(() => {
     if (!on || !probe || !raw || loaded?.key !== key) return;
     let live = true;
@@ -135,7 +145,7 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     let timer: ReturnType<typeof setTimeout> | undefined;
     const abort = new AbortController();
     const pending = new Map<string, MediaFacts>();
-    const candidates = raw.files.slice(0, 160);
+    const candidates = options.probeAll ? raw.files : raw.files.slice(0, 160);
     const offline = Object.entries(raw.links ?? {}).filter(([, link]) => link.missing).map(([path]) => path);
     const flush = () => { clearTimeout(timer); timer = undefined; if (!live || !pending.size) return; const batch = new Map(pending); pending.clear(); setFacts(previous => new Map([...previous, ...batch])); };
     const work = async () => {
@@ -153,7 +163,7 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     };
     void Promise.all([work(), work()]);
     return () => { live = false; abort.abort(); clearTimeout(timer); };
-  }, [raw, key, on, probe]);
+  }, [raw, key, on, probe, options.probeAll]);
   return React.useMemo(() => {
     const same = loaded?.key === key;
     const sameDirectory = loaded && JSON.parse(loaded.key)[0] === at && JSON.parse(loaded.key)[1] === view;
@@ -167,7 +177,8 @@ export function useSavedListing(on: boolean, probe = true, options: { at?: strin
     return { ...listing, meta: body.catalog?.items ?? {}, dupes: body.dupes ?? {}, dirs: within(dirs), made: within(dirs), scannedDirs: [...within(scanned.current), ...(base && scanned.current.has(base) ? [''] : [])], loading: !same || loaded?.revision !== seen,
       /* read again (the window focused, a file changed): what it had stays shown until the new reading is in, so the
          files never blink out and back */
-      ready: Boolean(same && !failed), error: failed };
+      // These counts are library-wide and can stay visible while the next directory loads.
+      navStats: raw?.navStats, ready: Boolean(same && !failed), error: failed };
   }, [raw, loaded, key, facts, failed, seen, at, base]);
 }
 
@@ -288,9 +299,11 @@ export const savedActions = {
  * this computer (each card giving way to it as it lands); in a browser it is sent through the page. `onFailed`: as in
  * savedActions.bring.
  */
-export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: 'auto' | 'copy' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> {
+export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: 'auto' | 'copy' | 'link' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> {
   const paths = files.map((file) => studioHost?.folders?.pathOf(file) ?? '');
   if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into, mode, onFailed).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
+  // Browser drops without absolute paths cannot be linked. Never silently copy instead.
+  if (mode === 'link') return Promise.reject(new Error(failed));
   return savedActions.upload(files, into, onProgress, failed, onFailed);
 }
 
@@ -307,37 +320,29 @@ export async function pickFromComputer(title: string, folder: boolean): Promise<
 
 /* ── the person's own files starred: among the favorites by their identity, shown under 收藏 wherever they are ── */
 
-let starredPaths: ReadonlySet<string> | null = null;
-let readingStars = false;
-const starListeners = new Set<() => void>();
-const tellStars = () => { for (const fn of starListeners) fn(); };
+const starredOf = async (response: Response): Promise<readonly string[] | null> => {
+  const body = await response.json().catch(() => null) as { paths?: string[] } | null;
+  return response.ok && Array.isArray(body?.paths) ? body.paths : null;
+};
+const stars = keptList({
+  read: async () => starredOf(await fetch('/api/saved/star', { cache: 'no-store' })),
+  tell: async ([path], on) => starredOf(await send('PUT', '/api/saved/star', { path, on })),
+});
+/* for as many tiles as there are, one set of them, and one reading each time the library changed */
+let shown: { of: readonly string[] | null; paths: ReadonlySet<string> } = { of: null, paths: new Set() };
+const starredNow = () => { const of = stars.now(); if (shown.of !== of) shown = { of, paths: new Set(of) }; return shown.paths; };
+let starsReadFor = -1;
 
-/** The places of the person's own files starred (read once, then kept as stars change). */
+/** The places of the person's own files starred, the last starred last. */
 export function useStarredSaved(): ReadonlySet<string> {
-  const seen = React.useSyncExternalStore(
-    fn => { starListeners.add(fn); return () => { starListeners.delete(fn); }; },
-    () => starredPaths,
-    () => starredPaths,
-  );
+  const seen = React.useSyncExternalStore(stars.subscribe, starredNow, starredNow);
   const revision = useSavedRevision();
-  React.useEffect(() => {
-    if (readingStars) return;
-    readingStars = true;
-    void fetch('/api/saved/star', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null), () => null)
-      .then((body: { paths?: string[] } | null) => { if (body && Array.isArray(body.paths)) { starredPaths = new Set(body.paths); tellStars(); } })
-      .finally(() => { readingStars = false; });
-  }, [revision]);
-  return seen ?? EMPTY_STARS;
+  React.useEffect(() => { if (starsReadFor !== revision) { starsReadFor = revision; void stars.read(); } }, [revision]);
+  return seen;
 }
-const EMPTY_STARS: ReadonlySet<string> = new Set();
 
 /** One of the person's own files starred, or no longer (`on`). */
 export async function starSaved(path: string, on: boolean): Promise<void> {
-  starredPaths = new Set([...(starredPaths ?? [])].filter(p => p !== path).concat(on ? [path] : []));
-  tellStars();
-  const response = await send('PUT', '/api/saved/star', { path, on });
-  const body = await response.json().catch(() => null) as { ids?: string[]; paths?: string[] } | null;
-  if (body?.paths) { starredPaths = new Set(body.paths); tellStars(); }
-  if (body?.ids) takeFavorites(body.ids);
+  await stars.change([path], on);
   refreshSaved();
 }

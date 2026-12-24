@@ -1,20 +1,20 @@
 /**
  * 文件: every file of one's own as a wall of pictures in their own shapes, by the shoot it is of, the newest first.
  * Nobody has to have put them in order; the folders of who did are beside it (FolderColumn), over it where these are
- * folded away and in Chat (FolderRow), and one pressed is the same wall with only its own. So are the other places there:
+ * folded away (FolderRow), and one pressed is the same wall with only its own. So are the other places there:
  * what was not put anywhere yet, what a model made, what is in a film.
  */
 import * as React from 'react';
-import { ArrowUpRight, FolderOpen, Image, Trash2, Unlink, WandSparkles } from 'lucide-react';
+import { ArrowUpRight, FolderOpen, Image, Images, Trash2, Unlink, WandSparkles } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { isPicked, usePicked } from '@/lib/library-picked';
 import { comesAndGoes } from '@/lib/library-away';
 import { useBinned } from '@/lib/library-binned';
 import { BIN, folderOf, folderPlace, LOOSE, MADE, smartOf, TIDY } from '@/lib/library-kinds';
+import { useLibraryPlace } from '@/lib/library-place';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { firstOfEach, shelved } from '@/lib/library-parts';
 import { groupOf, meets, narrowed, type Asked, type Condition } from '@/lib/library-search';
-import { momentsOf } from '@/lib/library-seen';
 import type { Lost } from '@/lib/library-tidy';
 import { sayError } from '@/lib/library-undo';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
@@ -28,6 +28,7 @@ import { useColumn } from './column-here';
 import { AudioRows } from './audio';
 import { cell } from './cell';
 import { useDesk } from './desk';
+import { Deeper, useFileChips } from './file-chips';
 import { FileList } from './FileList';
 import { FilterBand, FilterButton } from './FilterBand';
 import { FolderMore, follow, More } from './folder-menu';
@@ -38,9 +39,10 @@ import { KIND_ASKED, useHere, type FileKind } from './here';
 import { InfoButton } from './Info';
 import { useItems } from './items';
 import { FilesWall, useLaid, type Laid } from './laid';
-import { momentsCell, noMoments } from './moments';
+import { useMoments } from './moments';
 import { bandCell, dropConditions, labelOf, pressCondition, useKnown } from './narrow';
 import { chooseFiles, nameFolder } from './own-files';
+import { bringSamples } from '../first/samples';
 import page from './page.module.css';
 import { Papers } from './Papers';
 import { usePlace } from './place';
@@ -67,9 +69,9 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
   const lang = useLanguage();
   const desk = useDesk();
   const wall = useLibraryWall();
-  const view = useView(desk.chat);
+  const view = useView(desk.tools);
   const kind = kindCell.use();
-  const band = bandCell.use() && !desk.chat;
+  const band = bandCell.use() && desk.tools;
   const { smart: folders } = useLibraryPlaces();
   const own = smartOf(at);
   const all = [...asked.conditions, ...own === null ? [] : folders.find((one) => one.id === own)?.conditions ?? []];
@@ -77,13 +79,14 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
   const { seen } = known;
   const { title, say, files: inside, dir, film, smart, shown: found, gone } = usePlace(at, known);
   const column = useColumn();
+  const small = useLibraryPlace() === 'film';
   const landing = useLanding();
   const land = landing === SAVED ? '' : relOf(landing);
   /* a film or a folder that fills itself, there no longer */
   React.useEffect(() => { if (gone) desk.go({ kind: 'files', at: '' }); }, [gone, desk]);
   const kinds = React.useMemo(() => new Set(inside.flatMap((file) => [file.kind === 'mg' ? 'other' : file.kind, ...(file.made ? ['made'] : [])])), [inside]);
   /* what a model made has a row of its own where one's folders stand beside the page */
-  const chips: Chip[] = [{ id: '', label: t('libraryPage.everything') }, ...(['video', 'image', 'audio', 'other', 'made'] as const).filter((one) => kinds.has(one) && !(desk.chat && (one === 'audio' || one === 'other')) && !(one === 'made' && (column.open || at === MADE))).map((one) => ({ id: one, label: t(`libraryPage.kind_${one}`) }))];
+  const chips: Chip[] = [{ id: '', label: t('libraryPage.everything') }, ...(['video', 'image', 'audio', 'other', 'made'] as const).filter((one) => kinds.has(one) && !(one === 'made' && (column.open || at === MADE))).map((one) => ({ id: one, label: t(`libraryPage.kind_${one}`) }))];
   /* a kind that was typed is the one shown; two of them are both */
   const typed = asked.conditions.filter((id) => groupOf(id) === 'kind');
   const shown = typed.length ? (typed.length > 1 ? '' : chips.find((chip) => ASKED_BY[chip.id as Kind] === typed[0])?.id ?? '') as Kind : chips.some((chip) => chip.id === kind) ? kind : '';
@@ -97,7 +100,7 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
   const thing = sought.length === 1 ? seen?.word(sought[0]!.slice(5)) ?? '' : '';
   const { shown: showing } = useSays(thing);
   const moments = thing ? showing : found;
-  React.useLayoutEffect(() => { momentsCell.set(momentsOf(moments)); return noMoments; }, [moments]);
+  useMoments(moments);
   /* what can be put in order: said here when it was known as the page came up, so that nothing moves while one looks */
   const tidy = useTidy();
   const news = useTidyNews(tidy);
@@ -106,15 +109,19 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
   const moved = told && !asked.conditions.length ? tidy.lost.filter((one) => one.to && (!top || one.path === top)) : [];
   /* what was just brought in is not left unseen for another kind being shown */
   const due = useDue();
-  React.useEffect(() => { if (shown && due.some((path) => { const file = wall.byPath.get(path); return file && !isOf(file, shown); })) kindCell.set(''); }, [due, wall.byPath, shown]);
+  const room = useLibraryPlace();
+  React.useEffect(() => { if (shown && due.some((path) => { const file = wall.byPath.get(path); return file && !isOf(file, shown); })) kindCell.set('', room); }, [due, wall.byPath, shown, room]);
   /* one just made has its name written over at once, and from then on is as the others */
   const naming = namingCell.use();
-  React.useEffect(() => () => { if (naming && naming === smart?.id) namingCell.set(null); }, [naming, smart?.id]);
+  React.useEffect(() => () => { if (naming && naming === smart?.id) namingCell.set(null, room); }, [naming, smart?.id, room]);
   const link = top ? wall.links[top] : undefined;
   const folder = dir ? `${SAVED}/${dir}` : '';
   const place = `files:${at}:${shown}:${asked.conditions.join()}`;
   const there = wall.ready && !none && !wall.away;
-  const back = dir ? { name: dir.split('/').at(-2) ?? t('libraryKinds.files'), at: folderPlace(dir.split('/').slice(0, -1).join('/')) } : at ? { name: t('libraryKinds.files'), at: '' } : null;
+  /* beside a film the places are named over the files: what is one of them, or in one, needs no way back but a folder's own */
+  const places = useFileChips(at);
+  const named = small && places.chip !== null && (!dir || places.chip === at);
+  const back = named ? null : dir ? { name: dir.split('/').at(-2) ?? t('libraryKinds.files'), at: folderPlace(dir.split('/').slice(0, -1).join('/')) } : at ? { name: t('libraryKinds.files'), at: '' } : null;
   const press = (id: Condition) => pressCondition(id, lang);
   const onKind = (id: Kind) => { typed.forEach(press); kindCell.set(id); };
   useHere(there ? { all: inside, shown: files, kind: shown === 'made' ? '' : shown, onKind, narrows: true, top: !at } : null);
@@ -122,18 +129,19 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
     <Frame at={place} title={title} naming={Boolean(smart && naming === smart.id)}
       onTitle={smart ? (name) => void renameSmart(folders, smart.id, name) : folder ? (name) => void nameFolder(folder, name, follow).catch((error: unknown) => sayError(toldOf(error, t('libraryPage.failed')))) : undefined}
       more={smart ? <More items={() => smartEntries(t, smart, folders)} /> : folder ? <FolderMore path={folder} link={wall.links[folder]} /> : undefined}
-      conditions={desk.chat ? asked.conditions.map((id) => ({ id, label: labelOf(id, lang, seen), onDrop: () => press(id) })) : undefined}
+      conditions={!desk.tools ? asked.conditions.map((id) => ({ id, label: labelOf(id, lang, seen), onDrop: () => press(id) })) : undefined}
       say={link?.missing && !moved.length ? t(comesAndGoes(link.to) ? 'libraryPage.diskAway' : 'libraryPage.folderLost') : say} order={none ? starts.order : laid.order}
       back={back ? { label: back.name, onBack: () => desk.go({ kind: 'files', at: back.at }) } : undefined}
-      chips={there ? chips : undefined} chip={shown} onChip={(id) => onKind(id as Kind)}
-      tools={there ? <>
+      {...(small ? { chips: there ? places.chips : undefined, chip: places.chip ?? undefined, onChip: places.onChip } : { chips: there ? chips : undefined, chip: shown, onChip: (id: string) => onKind(id as Kind) })}
+      tools={there && !small ? <>
         {film ? <button type="button" className={`${page.button} ${page.soft} ${page.small}`} data-library-this-film="" onClick={() => { if (film === desk.projectId) sideHistory.leave(); else openProject(film); }}>{t('libraryPage.openAFilm')}<ArrowUpRight size={14} strokeWidth={1.8} /></button> : null}
         {!at ? <button type="button" className={`${page.button} ${page.quietButton} ${page.small} ${page.dotted}`} data-library-tidy="" onClick={() => goTidy()}><WandSparkles size={14} strokeWidth={1.8} />{t('libraryPage.tidy')}{news ? <i title={t('libraryPage.tidySome')} /> : null}</button> : at === LOOSE ? <Found /> : null}
-        {desk.chat ? null : <><FilterButton on={asked.conditions.length > 0} /><ArrangeButton /><InfoButton /></>}
+        {!desk.tools ? null : <><FilterButton on={asked.conditions.length > 0} /><ArrangeButton /><InfoButton /></>}
       </> : undefined}
-      band={there && !desk.chat ? <FilterBand files={whole} asked={asked} known={known} kind={ASKED_BY[at === MADE ? 'made' : shown]} within={folder || undefined} keeps={!film && !smart && at !== LOOSE} /> : undefined}>
+      band={there && desk.tools ? <FilterBand files={whole} asked={asked} known={known} kind={ASKED_BY[at === MADE ? 'made' : shown]} within={folder || undefined} keeps={!film && !smart && at !== LOOSE} /> : undefined}>
       {moved.length ? <Moved moved={moved} /> : null}
-      {there && column.tiles && (!at || dir) && !shown && !asked.conditions.length ? <FolderRow dir={dir} files={wall.files} liked={wall.liked} /> : null}
+      {there && small && dir ? <Deeper dir={dir} /> : null}
+      {there && !small && column.tiles && (!at || dir) && !shown && !asked.conditions.length ? <FolderRow dir={dir} files={wall.files} liked={wall.liked} /> : null}
       {wall.away ? <Away at={wall.away} />
         : !wall.ready ? (wall.error ? <Blank title={t('libraryPage.readFailed')}>{t('libraryPage.triesAgain')}</Blank> : <Waiting />)
         : none ? <><Hello landing={landing} />{starts.body}</>
@@ -146,7 +154,7 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
         : view.as === 'list' ? <FileList things={laid.order} />
         : shown === 'audio' ? <AudioRows things={laid.order} />
         : shown === 'other' ? <Papers key={place} of={place} things={laid.order} />
-        : <><Shoots laid={laid} size={view.size} of={title} />{desk.chat ? null : <Pinch />}</>}
+        : <><Shoots laid={laid} size={view.size} of={title} />{desk.tools ? <Pinch /> : null}</>}
     </Frame>
   );
 }
@@ -199,14 +207,17 @@ function Moved({ moved }: { moved: readonly Lost[] }) {
 /** Nothing of one's own yet: where to take it from. */
 function Hello({ landing }: { landing: string }) {
   const t = useT();
-  const { chat, go } = useDesk();
+  const { go } = useDesk();
   const { items: gone } = useBinned();
+  const [busy, setBusy] = React.useState(false);
+  const samples = async () => { setBusy(true); const folder = await bringSamples(); setBusy(false); if (folder === null) sayError(t('firstTime.samplesFailed')); else go({ kind: 'files', at: folderPlace(folder) }); };
   return (
     <section className={page.hello} data-library-hello="">
-      <div><h2>{t(chat ? 'libraryPage.helloChat' : 'libraryPage.helloStudio')}</h2><p>{t('libraryPage.helloNote')}</p></div>
+      <div><h2>{t('libraryPage.hello')}</h2><p>{t('libraryPage.helloNote')}</p></div>
       <div className={page.sources}>
-        <button type="button" onClick={() => void chooseFiles(false, landing)}><Image size={20} strokeWidth={1.6} />{t('libraryPage.pickMedia')}</button>
+        <button type="button" data-first-from="files" onClick={() => void chooseFiles(false, landing)}><Image size={20} strokeWidth={1.6} />{t('libraryPage.pickMedia')}</button>
         <button type="button" onClick={() => void chooseFiles(true, landing)}><FolderOpen size={20} strokeWidth={1.6} />{t('libraryPage.pickAFolder')}</button>
+        <button type="button" disabled={busy} aria-busy={busy || undefined} data-library-samples="" onClick={() => void samples()}><Images size={20} strokeWidth={1.6} />{t('firstTime.samples')}</button>
       </div>
       {/* all of it was thrown away */}
       {gone.length ? <button type="button" className={`${page.button} ${page.quietButton} ${page.small}`} data-library-bin-left="" onClick={() => go({ kind: 'files', at: BIN })}><Trash2 size={14} strokeWidth={1.8} />{fillIn(t('libraryPage.binHas'), { n: gone.length.toLocaleString() })}</button> : null}

@@ -1,9 +1,10 @@
 /**
  * A caption track's inspector (SPEC §1 Captions). Captions: every line of the track numbered, to find, correct, add after or delete, the one playing lit; lines
- * ticked cut out of the film with their picture and sound; the track translated. Text: the words of the caption picked,
- * font, size, bold / underline / italic, color, spacing, alignment, edge, box, shadow, where it sits, and preset looks,
- * the person's own saved too. Word art and Motion: the text inspector's (TextInspector), Motion with the words' own way
- * of coming as they are said first.
+ * ticked cut out of the film with their picture and sound; the track translated. Text: the words of the caption picked
+ * (read aloud, where one is), a few preset looks, font, size, bold / underline / italic, case, one color or several,
+ * alignment, spacing, where it sits, an edge, a box, a shadow and a glow. Word art: every preset, the person's own
+ * saved too, and the text inspector's looks (TextInspector). Motion: its motions, the words' own way of coming as they
+ * are said first.
  *
  * A look is written in the file's STYLE (the caption renderer styles a cue's words by the library text's variables,
  * plugins/film/lib/captions.mjs; underline and line height are WebVTT's own `::cue` CSS): with "Apply to all captions" on (as
@@ -12,20 +13,21 @@
  * for them once changed. The size is a share of the frame's short side, shown as a % of it.
  */
 import React from 'react';
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
-import { CAPTION_DEFAULTS, captionLookSet, captionPresetOf, captionPresetSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, joinCue, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, splitCueAtWords, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
-import { captionLookVars, CaptionPresets, useSavedLooks } from '@openfilm/film/page';
-import { appHost as studioHost } from 'openfilm/studio';
+import { ChevronRight, Italic, Languages, Loader2, Plus, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
+import { CAPTION_CSS, CAPTION_DEFAULTS, captionHasLook, captionLookVars, captionPresetOf, captionPresetSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, joinCue, LOOK_CSS, LOOK_VARS, lookDecls, MOTION_VARS, ownCueRules, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, splitCueAtWords, TEXT_DEFAULTS, textPaint, textVars, varsOf, withLookOnAll, withSettings, withVars, WORDS_AT, writeVtt, type Vtt } from '@openfilm/film/page';
+import { appHost as studioHost, speakWords, useSavedLooks } from 'openfilm/studio';
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '../lib/caption-tracks';
+import { setCaptionApplyAll, setCaptionSelection, useCaptionApplyAll, useCaptionSelection, useCaptionTrack } from '@openfilm/film/page';
+import type { MotionShown } from '../lib/motion-shown';
 import { joinFontFamily, splitFontFamily } from '../lib/font-styles';
 import { InspectorPanel } from './InspectorPanel';
 import type { PropsHost } from './PropertiesSection';
-import { ColorField, FIELD, FieldRow, IconGroup, Note, Section, Segmented, SliderField, ToggleRow, fieldStyles } from './inspector-fields';
+import { FIELD, FieldRow, IconGroup, MIXED, Note, Section, Segmented, SelectField, SliderField, ToggleRow, fieldStyles } from './inspector-fields';
 import { InspectorWorkspaceContext } from './InspectorWorkspace';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { Popover, Tooltip } from 'openfilm/studio/ui';
-import { TextInspector } from './TextInspector';
+import { ReadAloud, TextInspector } from './TextInspector';
+import { CaseField, common, FillField, hasCase, LayoutFields, LooksGrid, PartsFields, type Change, type ReadyLookTile, type WordsModel } from './WordsLook';
 import { Transcript, WordEffects } from './CaptionWords';
 import { wordEffectOf } from '../lib/word-effects';
 
@@ -36,10 +38,10 @@ let lastTab: Tab = 'text';
 /** Where a caption sits: a line of the picture, % from its top. */
 const PLACES = [{ id: 'top', at: 12 }, { id: 'middle', at: 55 }, { id: 'bottom', at: 90 }] as const;
 const num = (v: string | undefined, or = 0) => { const n = Number.parseFloat(v ?? ''); return Number.isFinite(n) ? n : or; };
-const colorIn = (shadow: string | undefined) => /(#[0-9a-f]{3,8}|rgba?\([^)]*\))\s*$/i.exec(shadow ?? '')?.[1] ?? 'transparent';
-const clear = (c: string) => !c || c === 'transparent' || c === 'none' || /^#[0-9a-f]{6}00$/i.test(c) || /rgba\([^)]*,\s*0\)$/.test(c);
+/** What of a look a caption draws: how its letters are, what is around them, its motions. */
+const DRAWN: readonly string[] = [...LOOK_VARS, ...CAPTION_CSS, ...Object.values(MOTION_VARS).flat()];
 
-export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, onTranslated, onCut, onAdd }: {
+export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, onTranslated, onCut, onAdd, onPreview, onShowMotion }: {
   projectId: string;
   width: number;
   onClose: () => void;
@@ -52,6 +54,10 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   onCut: (ranges: readonly { startMs: number; endMs: number }[]) => Promise<string | null>;
   /** A caption put on the track at a time (it picked, its words to type): null, or why not. */
   onAdd: (src: string, atMs: number) => Promise<string | null>;
+  /** The track shown on the picture as `text` has it, nothing written; null: as its file has it again. */
+  onPreview: (src: string, text: string | null) => void;
+  /** A motion just written, played on the picture where a caption has it (asked a moment later, when it is there). */
+  onShowMotion: (way: MotionShown, on: () => { startMs: number; endMs: number; ms: number } | null) => void;
 }) {
   const t = useT();
   const sel = useCaptionSelection();
@@ -73,18 +79,27 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   /* the Text tab's words box, to be typed in again once Enter cut its caption in two (the second half picked, at its
      start) or Backspace / Delete joined it to the next one (the one made picked, where they met) */
   const [wordsAgain, setWordsAgain] = React.useState<TypeAgain | null>(null);
-  /* the look now: the track's, under the first picked cue's own when only they change */
+  /* the look now: the track's; with only the picked ones' to change, each one's own over it */
   const trackRule = vtt ? cueRule(vtt, '::cue') : {};
-  const ownRule = vtt && scope === 'selected' && ids[0] ? cueRule(vtt, `::cue(#${ids[0]})`) : {};
-  const look: Record<string, string> = { ...CAPTION_DEFAULTS, ...varsOf(trackRule), ...varsOf(ownRule) };
-  const css = (k: string) => ownRule[k] ?? trackRule[k];
-  /* the text inspector's parts (Word art, Animation) read the same look */
-  const host = React.useMemo(() => {
-    if (!vtt || !sel) return null;
-    const first = vtt.cues.find((c) => c.id === ids[0]);
-    const style = { ...look, '--size': toInspector(look['--size'] ?? '5cqmin') };
-    const words = ids.length === 1 && first ? [{ at: WORDS_AT, text: cuePlain(first.text) }] : [];
-    return { overrides: () => [{ at: ':root', style }, ...words], preview: () => {}, point: () => {} } as unknown as PropsHost;
+  const looks: Record<string, string>[] = (scope === 'all' || !ids.length || !vtt ? [{}] : ids.map((id) => varsOf(cueRule(vtt, `::cue(#${id})`))))
+    .map((own) => ({ ...CAPTION_DEFAULTS, ...varsOf(trackRule), ...own }));
+  /* a motion picked is seen on the caption picked (none: the one playing, or the next) */
+  const showMotion = (way: MotionShown) => onShowMotion(way, () => {
+    const now = vttRef.current;
+    const cue = now?.cues.find((c) => ids.includes(c.id)) ?? now?.cues.find((c) => c.end * 1000 > timeMs) ?? now?.cues[0];
+    if (!now || !cue) return null;
+    const look: Record<string, string> = { ...CAPTION_DEFAULTS, ...varsOf(cueRule(now, '::cue')), ...varsOf(cueRule(now, `::cue(#${cue.id})`)) };
+    return { startMs: cue.start * 1000, endMs: cue.end * 1000, ms: (way === 'whole' ? 0 : Number.parseFloat(look[`--${way}-time`] ?? '') || 0.5) * 1000 };
+  });
+  const showRef = React.useRef(showMotion);
+  showRef.current = showMotion;
+  /* the text inspector's parts (word art, motion) read the same looks */
+  const hosts = React.useMemo(() => {
+    const first = vtt?.cues.find((c) => c.id === ids[0]);
+    return looks.map((look) => {
+      const overrides = [...withVars(undefined, look), ...(ids.length === 1 && first ? [{ at: WORDS_AT, text: cuePlain(first.text) }] : [])];
+      return { overrides: () => overrides, preview: () => {}, playMotion: (slot: 'in' | 'loop' | 'out') => showRef.current(slot) } as unknown as PropsHost;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vtt, sel, scope, ids]);
   /* Enter in a caption's words: cut in two there (lib/caption-edits splitCueAtWords), the second half picked. Where
@@ -110,69 +125,77 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     setCaptionSelection({ src: sel.src, ids: new Set([joined.id]) });
     return { id: joined.id, at: joined.at, words: cuePlain(joined.vtt.cues.find((c) => c.id === joined.id)!.text) };
   };
-  if (!sel || !vtt || !host) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><div className="pt-4"><Note>{t('plugin.cut.captionTrack.pickHint')}</Note></div></InspectorPanel>;
+  if (!sel || !vtt) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><div className="pt-4"><Note>{t('plugin.cut.captionTrack.pickHint')}</Note></div></InspectorPanel>;
 
-  /**
-   * A look written for the scope: `set` the text's variables (a look from before given up for them), `own` WebVTT's
-   * own CSS (null: taken away).
-   */
-  const apply = (set: Record<string, string>, own: Record<string, string | null> = {}) => {
-    let out: Vtt = vttRef.current ?? vtt;
-    const vars = Object.keys(set).length > 0;
-    if (scope === 'all') {
-      out = setCueRule(out, '::cue', { ...(vars ? lookDecls(cueRule(out, '::cue'), set) : {}), ...own });
-      /* every cue takes the track's look for these: their own say of them goes */
-      const off = Object.fromEntries([...Object.keys(set), ...Object.keys(own), ...(vars ? PLAIN : [])].map((k) => [k, null]));
-      for (const c of out.cues) out = setCueRule(out, `::cue(#${c.id})`, off);
-    } else {
-      for (const id of ids) out = setCueRule(out, `::cue(#${id})`, { ...(vars ? lookDecls(cueRule(out, `::cue(#${id})`), set) : {}), ...own });
-    }
-    void write(out, 'plugin.cut.captionTrack.stepLook');
+  /* on the picture as it would be, nothing written; the file written, one step (as it was again where it is not) */
+  const show = (next: Vtt) => onPreview(sel.src, writeVtt(next));
+  const hide = () => onPreview(sel.src, null);
+  const put = (next: Vtt, step: string): Promise<void> => {
+    if (writeVtt(next) === writeVtt(vtt)) { hide(); return Promise.resolve(); }
+    return write(next, step).then((why) => { if (why) hide(); });
   };
-  const setVar = (k: string, v: string) => apply({ [k]: v });
+  /**
+   * The track with a look changed for the scope: `change` says what the text's variables and WebVTT's own CSS become (a
+   * look from before given up for them). For all captions, every cue takes the track's (lib caption-look withLookOnAll).
+   * Of picked ones all of it is said, also what is as captions are with nothing said: the track may say otherwise.
+   */
+  const styled = (change: Change): Vtt => (scope === 'all' ? withLookOnAll(vtt, change(looks[0]!, 0)) : ids.reduce((out, id, i) => {
+    const set = change(looks[i]!, i), rule = `::cue(#${id})`;
+    return Object.keys(set).length ? setCueRule(out, rule, lookDecls(cueRule(out, rule), set)) : out;
+  }, vtt));
+  const model: WordsModel = {
+    id: `${sel.src} ${scope} ${ids.join(' ')}`,
+    all: looks,
+    preview: (change) => show(styled(change)),
+    revert: hide,
+    commit: (change) => { void put(styled(change), 'plugin.cut.captionTrack.stepLook'); },
+  };
+  const apply = (set: Record<string, string>) => model.commit(() => set);
 
-  /* Word art and Animation (the text inspector's): the variables they changed */
-  const commit = (next: Record<string, unknown>[]) => {
-    const was = textVars(host.overrides() as never);
-    const now = textVars(next);
-    const set: Record<string, string> = {};
-    for (const k of Object.keys(now)) if (now[k] !== was[k] && k !== '--align') set[k] = k === '--size' ? fromInspector(now[k]!) : now[k]!;
-    if (Object.keys(set).length) { apply(set); return; }
-    const words = textWords(next);
-    if (ids.length === 1 && words?.trim() && words !== cuePlain(vtt.cues.find((c) => c.id === ids[0])?.text ?? '')) void write(setCueText(vtt, ids[0]!, words.trim()), 'plugin.cut.captionTrack.stepText');
+  /* Word art and Motion (the text inspector's): what of the looks they changed */
+  const commit = (next: readonly Record<string, unknown>[][]) => {
+    const sets = next.map((overrides, i) => {
+      const was = textVars(hosts[i]!.overrides()), now = textVars(overrides);
+      return Object.fromEntries(DRAWN.flatMap((key) => (now[key] !== was[key] ? [[key, now[key]!]] : [])));
+    });
+    return put(styled((_, i) => sets[i] ?? {}), 'plugin.cut.captionTrack.stepLook');
   };
 
   /* a preset: its look on every caption (they take it, their own look given up) or on the picked ones; none: no look */
-  const preset = (vars: Record<string, string> | null) => {
-    if (vars) { apply(captionPresetSet(vars)); return; }
-    const off = Object.fromEntries([...LOOK_VARS, ...PLAIN].map((k) => [k, null]));
+  const preset = (look: ReadyLookTile | null) => {
+    if (look) { apply(captionPresetSet(look.vars)); return; }
+    const off = Object.fromEntries([...LOOK_VARS, ...LOOK_CSS, ...PLAIN].map((k) => [k, null]));
     let out: Vtt = vtt;
-    if (scope === 'all') { out = setCueRule(out, '::cue', off); for (const c of out.cues) out = setCueRule(out, `::cue(#${c.id})`, off); }
-    else for (const id of ids) out = setCueRule(out, `::cue(#${id})`, off);
-    void write(out, 'plugin.cut.captionTrack.stepLook');
+    for (const rule of scope === 'all' ? ['::cue', ...ownCueRules(vtt)] : ids.map((id) => `::cue(#${id})`)) out = setCueRule(out, rule, off);
+    put(out, 'plugin.cut.captionTrack.stepLook');
   };
-  const lookNow = captionLookSet(look);
-  const same = (vars: Record<string, string>) => { const set = captionLookSet(vars); return LOOK_VARS.every((k) => set[k] === lookNow[k]); };
-  const presetOn = !LOOK_VARS.some((k) => k in varsOf(trackRule) || k in varsOf(ownRule)) ? ''
-    : saved.find((s) => same(s.vars))?.id ?? Object.keys(FILM_SUBTITLE_LOOKS).find((id) => same(captionLookVars(id))) ?? null;
+  const savedTiles: ReadyLookTile[] = saved.map((s) => ({ id: s.id, name: t('plugin.cut.captionTrack.savedLook'), vars: s.vars, drop: () => dropLook(s.id) }));
+  const presets: ReadyLookTile[] = PRESETS().map((p) => ({ ...p, name: t(`plugin.film.assetDrawer.captionLook_${p.id}`) }));
+  const plainNow = [trackRule, ...ids.map((id) => cueRule(vtt, `::cue(#${id})`))].every((rule) => { const own = varsOf(rule); return ![...LOOK_VARS, ...LOOK_CSS].some((k) => k in own); });
+  const presetOn = plainNow ? '' : [...savedTiles, ...presets].find((p) => looks.every((look) => captionHasLook(look, p.vars)))?.id ?? null;
+  const keepLook = (
+    <button type="button" data-caption-save-look="" onClick={() => saveLook(captionPresetOf(looks[0]!))} className={fieldStyles.link}><Plus size={13} />{t('plugin.cut.captionTrack.saveLook')}</button>
+  );
 
   const first = vtt.cues.find((c) => ids.includes(c.id));
   const line = first ? Number.parseFloat(cueSettings(first.settings).line ?? '') : Number.NaN;
   const align = first ? cueSettings(first.settings).align : undefined;
   const alignNow = align === 'start' || align === 'left' ? 'left' : align === 'end' || align === 'right' ? 'right' : 'center';
   const targets = () => new Set(scope === 'all' ? vtt.cues.map((c) => c.id) : ids);
-  const placeAt = (pct: number) => {
-    /* a place of its own: out of its region, its line where it was put, its text kept in the middle */
-    void write(setCueSettings(vtt, targets(), (s) => withSettings(s, { region: null, line: `${Math.round(pct)}%`, position: null })), 'plugin.cut.captionTrack.stepPlace');
-  };
-  const alignTo = (a: string) => void write(setCueSettings(vtt, targets(), (s) => withSettings(s, { align: a === 'left' ? 'start' : a === 'right' ? 'end' : 'center' })), 'plugin.cut.captionTrack.stepPlace');
+  /* a place of its own: out of its region, its line where it was put, its text kept in the middle */
+  const placed = (pct: number) => setCueSettings(vtt, targets(), (s) => withSettings(s, { region: null, line: `${Math.round(pct)}%`, position: null }));
+  const placeAt = (pct: number) => put(placed(pct), 'plugin.cut.captionTrack.stepPlace');
+  const alignTo = (a: string) => put(setCueSettings(vtt, targets(), (s) => withSettings(s, { align: a === 'left' ? 'start' : a === 'right' ? 'end' : 'center' })), 'plugin.cut.captionTrack.stepPlace');
   const ownCount = ids.filter((id) => Object.keys(cueRule(vtt, `::cue(#${id})`)).length).length;
-  const family = splitFontFamily(look['--font'] ?? '')[0] ?? '';
+  const fontNow = common(looks, (v) => v['--font']!), weight = common(looks, (v) => String(v['--weight'] === 'bold' ? 700 : num(v['--weight'], 400)));
   const withFont = (f: string) => joinFontFamily(f, splitFontFamily(TEXT_DEFAULTS['--font']!)[1]);
-  const bold = num(look['--weight'], 400) >= 600;
-  const italic = look['--italic'] === 'italic';
-  const underline = /underline/.test(css('text-decoration') ?? '');
-  const box = look['--box'] ?? 'transparent';
+  const italic = looks.every((v) => v['--italic'] === 'italic'), underline = looks.every((v) => v['text-decoration'] === 'underline');
+  const caseNow = common(looks, (v) => v['text-transform']!);
+  const cased = caseNow !== 'none' || vtt.cues.some((c) => hasCase(cuePlain(c.text)));
+  /* a value of the look: shown while it is picked, written once it is */
+  const field = (set: (value: string) => Record<string, string>) => ({ onPreview: (value: string) => model.preview(() => set(value)), onRevert: hide, onCommit: (value: string) => apply(set(value)) });
+  const color = field(textPaint.colorVars);
+  const sizeSet = (n: number) => ({ '--size': `${Math.round(n * 100) / 100}cqmin` });
 
   /* what captions have that a text has not: one look for all of them, or the picked ones' own */
   const scopeBar = (
@@ -184,7 +207,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
         <div data-caption-own="" className={fieldStyles.said}>
           <span>{t(ownCount === 1 && ids.length === 1 ? 'plugin.cut.captionTrack.ownOne' : 'plugin.cut.captionTrack.ownSome').replace('{n}', String(ownCount))}</span>
           <button type="button"
-            onClick={() => { let next = vtt; for (const cid of ids) next = setCueRule(next, `::cue(#${cid})`, null); void write(next, 'plugin.cut.captionTrack.stepLook'); }}>
+            onClick={() => { let next = vtt; for (const cid of ids) next = setCueRule(next, `::cue(#${cid})`, null); put(next, 'plugin.cut.captionTrack.stepLook'); }}>
             {t('plugin.cut.captionTrack.useTrack')}
           </button>
         </div>
@@ -194,67 +217,47 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const basic = (
     <div data-caption-basic="" className={fieldStyles.group}>
       <Section id="text" title={t('plugin.cut.textInspector.text')} bare>
-        <Words key={`${sel.src}:${ids.join(',')}`} text={ids.length === 1 && first ? cuePlain(first.text) : ''} many={ids.length > 1 ? ids.length : 0}
-          onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'plugin.cut.captionTrack.stepText'); }}
-          onSplit={(words, at) => { const cut = ids.length === 1 ? splitAt(ids[0]!, words, at) : null; if (cut) setWordsAgain(cut); return Boolean(cut); }}
-          onJoin={(words, side) => { const joined = ids.length === 1 ? joinTo(ids[0]!, words, side) : null; if (joined) setWordsAgain(joined); return Boolean(joined); }}
-          typeAgain={wordsAgain} onTyping={() => setWordsAgain(null)} />
+        <div>
+          <Words key={`${sel.src}:${ids.join(',')}`} text={ids.length === 1 && first ? cuePlain(first.text) : ''} many={ids.length > 1 ? ids.length : 0}
+            onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'plugin.cut.captionTrack.stepText'); }}
+            onSplit={(words, at) => { const cut = ids.length === 1 ? splitAt(ids[0]!, words, at) : null; if (cut) setWordsAgain(cut); return Boolean(cut); }}
+            onJoin={(words, side) => { const joined = ids.length === 1 ? joinTo(ids[0]!, words, side) : null; if (joined) setWordsAgain(joined); return Boolean(joined); }}
+            typeAgain={wordsAgain} onTyping={() => setWordsAgain(null)} />
+          {ids.length === 1 && first ? <ReadAloud words={cuePlain(first.text)} onSpeak={(words) => speakWords({ text: words, atMs: Math.round(first.start * 1000) })} /> : null}
+        </div>
       </Section>
       <Section id="caption-scope" title={t('plugin.cut.captionTrack.scopeAll')} bare>{scopeBar}</Section>
+      {/* a few looks a click away, the rest on their own tab */}
+      <Section id="caption-presets" title={t('plugin.cut.captionTrack.presets')}
+        aside={<button type="button" data-caption-more-looks="" onClick={() => setTab('wordart')} className={fieldStyles.link}>{t('plugin.cut.wordsLook.more')}<ChevronRight size={13} /></button>}>
+        <LooksGrid label={t('plugin.cut.captionTrack.presets')} looks={[...savedTiles, ...presets]} on={presetOn} few onPick={preset} data-caption-looks="" />
+      </Section>
       <Section id="typography" title={t('plugin.cut.inspector.typography')}>
         <FieldRow label={t('plugin.cut.textInspector.font')}>
-          <FontFamilyPicker label={t('plugin.cut.textInspector.font')} value={family} sample={first ? cuePlain(first.text) : 'Aa'}
-            onPreview={() => {}} onRevert={() => {}} onCommit={(f) => setVar('--font', withFont(f))} className={FIELD} />
+          <FontFamilyPicker label={t('plugin.cut.textInspector.font')} value={fontNow === MIXED ? '' : splitFontFamily(fontNow)[0] ?? ''} placeholder={fontNow === MIXED ? t('plugin.cut.inspector.mixed') : undefined}
+            sample={first ? cuePlain(first.text) : 'Aa'} {...field((f) => ({ '--font': withFont(f) }))} className={FIELD} />
         </FieldRow>
-        <SliderField label={t('plugin.cut.textInspector.size')} value={num(look['--size'], 5)} min={1} max={20} step={0.5} unit="%" onCommit={(n) => setVar('--size', `${n}cqmin`)} />
+        <SliderField label={t('plugin.cut.textInspector.size')} value={common(looks, (v) => num(v['--size'], 5))} min={1} max={20} step={0.1} fieldMax={60} reset={5} unit="%"
+          onPreview={(_, by) => model.preview((v) => sizeSet(by(num(v['--size'], 5))))} onRevert={hide} onCommit={(_, by) => model.commit((v) => sizeSet(by(num(v['--size'], 5))))} />
         <FieldRow label={t('plugin.cut.captionTrack.style')}>
+          <SelectField label={t('plugin.cut.textInspector.weight')} value={weight}
+            options={['200', '300', '400', '500', '600', '700', '800', '900'].map((w) => ({ value: w, label: t(`plugin.cut.inspector.weights.w${w}`) }))}
+            {...field((w) => ({ '--weight': w }))} />
           <IconGroup label={t('plugin.cut.captionTrack.style')} items={[
-            { id: 'bold', label: t('plugin.cut.captionTrack.bold'), icon: <Bold size={14} />, on: bold, onClick: () => setVar('--weight', bold ? '400' : '700') },
-            { id: 'underline', label: t('plugin.cut.captionTrack.underline'), icon: <Underline size={14} />, on: underline, onClick: () => apply({}, { 'text-decoration': underline ? null : 'underline' }) },
-            { id: 'italic', label: t('plugin.cut.captionTrack.italic'), icon: <Italic size={14} />, on: italic, onClick: () => setVar('--italic', italic ? 'normal' : 'italic') },
+            { id: 'italic', label: t('plugin.cut.captionTrack.italic'), icon: <Italic size={14} />, on: italic, onClick: () => apply({ '--italic': italic ? 'normal' : 'italic' }) },
+            { id: 'underline', label: t('plugin.cut.captionTrack.underline'), icon: <Underline size={14} />, on: underline, onClick: () => apply({ 'text-decoration': underline ? 'none' : 'underline' }) },
           ]} />
         </FieldRow>
-        <FieldRow label={t('plugin.cut.textInspector.color')}>
-          <ColorField label={t('plugin.cut.textInspector.color')} value={look['--color'] ?? '#ffffff'} onCommit={(c) => apply({ '--color': c, '--fill': 'none' })} />
-        </FieldRow>
-        <FieldRow label={t('plugin.cut.textInspector.align')}>
-          <Segmented label={t('plugin.cut.textInspector.align')} value={alignNow} onChange={alignTo} options={[
-            { value: 'left', label: <AlignLeft size={14} />, title: t('plugin.cut.textInspector.left') },
-            { value: 'center', label: <AlignCenter size={14} />, title: t('plugin.cut.textInspector.center') },
-            { value: 'right', label: <AlignRight size={14} />, title: t('plugin.cut.textInspector.right') },
-          ]} />
-        </FieldRow>
-        <SliderField label={t('plugin.cut.captionTrack.letterSpacing')} value={look['--spacing'] === 'normal' ? 0 : num(look['--spacing'])} unit="em" step={0.01} min={-0.1} max={1} neutral={0}
-          onCommit={(n) => setVar('--spacing', `${n}em`)} />
-        <SliderField label={t('plugin.cut.captionTrack.lineSpacing')} value={num(css('line-height'), 1.25)} step={0.05} min={0.8} max={3} reset={1.25}
-          onCommit={(n) => apply({}, { 'line-height': String(n) })} />
+        {cased ? <FieldRow label={t('plugin.cut.wordsLook.case')}><CaseField value={caseNow} onChange={(next) => apply({ 'text-transform': next })} /></FieldRow> : null}
+        <FillField model={model} color={{ value: common(looks, (v) => v['--color'] ?? '#ffffff'), preview: color.onPreview, commit: color.onCommit }} />
+        <LayoutFields model={model} align={{ value: alignNow, onChange: alignTo }} clip={false} line={num(CAPTION_DEFAULTS['line-height'], 1.25)} />
       </Section>
       <Section id="caption-place" title={t('plugin.cut.captionTrack.place')}>
         <Segmented label={t('plugin.cut.captionTrack.place')} value={PLACES.find((p) => Math.abs(p.at - line) < 1)?.id ?? ''} onChange={(v) => placeAt(PLACES.find((p) => p.id === v)!.at)}
           options={PLACES.map((p) => ({ value: p.id, label: t(`plugin.cut.captionTrack.place_${p.id}`) }))} />
-        <SliderField label={t('plugin.cut.captionTrack.height')} value={Number.isFinite(line) ? line : 90} min={0} max={100} unit="%" onCommit={placeAt} />
+        <SliderField label={t('plugin.cut.captionTrack.height')} value={Number.isFinite(line) ? line : 90} min={0} max={100} unit="%" onPreview={(n) => show(placed(n))} onRevert={hide} onCommit={placeAt} />
       </Section>
-      <Section id="text-edge" title={t('plugin.cut.textInspector.edgeAndBox')}>
-        <SliderField label={t('plugin.cut.textInspector.edge')} value={num(look['--stroke'])} unit="em" step={0.01} min={0} max={0.4} onCommit={(n) => setVar('--stroke', `${n}em`)} />
-        {num(look['--stroke']) > 0 ? (
-          <FieldRow label={t('plugin.cut.textInspector.edgeColor')}>
-            <ColorField label={t('plugin.cut.textInspector.edgeColor')} value={look['--stroke-color'] ?? '#000000'} onCommit={(c) => setVar('--stroke-color', c)} />
-          </FieldRow>
-        ) : null}
-        <FieldRow label={t('plugin.cut.textInspector.box')}>
-          <ColorField label={t('plugin.cut.textInspector.box')} value={clear(box) ? 'transparent' : box}
-            onCommit={(c) => apply(clear(c) ? { '--box': 'transparent' } : { '--box': c, ...(num(look['--box-pad']) ? {} : { '--box-pad': '0.1em 0.35em', '--box-radius': '0.15em' }) })} />
-        </FieldRow>
-        <FieldRow label={t('plugin.cut.captionTrack.shadow')}>
-          <ColorField label={t('plugin.cut.captionTrack.shadow')} value={look['--shadow'] && look['--shadow'] !== 'none' ? colorIn(look['--shadow']) : 'transparent'}
-            onCommit={(c) => setVar('--shadow', clear(c) ? 'none' : `0 0.05em 0.25em ${c}`)} />
-        </FieldRow>
-      </Section>
-      <Section id="caption-presets" title={t('plugin.cut.captionTrack.presets')} aside={(
-        <button type="button" data-caption-save-look="" onClick={() => saveLook(captionPresetOf(look))} className={fieldStyles.link}><Plus size={13} />{t('plugin.cut.captionTrack.saveLook')}</button>
-      )}>
-        <CaptionPresets on={presetOn} saved={saved} onDrop={dropLook} onPick={(_, vars) => preset(vars)} />
-      </Section>
+      <Section id="text-edge" title={t('plugin.cut.wordsLook.around')} bare><PartsFields model={model} /></Section>
     </div>
   );
 
@@ -274,10 +277,25 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
               {tab === 'wordart' ? <Section id="caption-scope" title={t('plugin.cut.captionTrack.scopeAll')} bare>{scopeBar}</Section> : null}
               {/* a text's inspector, its one part shown */}
               <InspectorWorkspaceContext.Provider value={tab === 'motion' ? MOTION_PART : WORDART_PART}>
-                <TextInspector key={`${sel.src}:${scope}:${ids.join(',')}`} host={host} commit={commit as never} captions={{
-                  words: <WordEffects vtt={vtt} onWrite={(next, step) => void write(next, step ?? 'plugin.cut.captionTrack.stepLook')} />,
+                <TextInspector key={model.id} texts={hosts.map((host) => ({ host }))} commit={commit} captions={{
+                  words: <WordEffects vtt={vtt} onWrite={(next, step) => {
+                    void put(next, step ?? 'plugin.cut.captionTrack.stepLook').then(() => { if (wordEffectOf(next).id !== 'none') showMotion('whole'); });
+                  }} />,
                   hasWords: wordEffectOf(vtt).id !== 'none',
                   scope: scopeBar,
+                  plain: { on: plainNow, put: () => preset(null) },
+                  looks: (
+                    <>
+                      {savedTiles.length ? (
+                        <Section id="wordart-mine" title={t('plugin.cut.captionTrack.savedLook')} aside={keepLook}>
+                          <LooksGrid label={t('plugin.cut.captionTrack.savedLook')} looks={savedTiles} on={presetOn} none={false} onPick={preset} />
+                        </Section>
+                      ) : null}
+                      <Section id="wordart-basic" title={t('plugin.cut.wordsLook.basic')} aside={savedTiles.length ? null : keepLook}>
+                        <LooksGrid label={t('plugin.cut.wordsLook.basic')} looks={presets} on={presetOn} onPick={preset} data-caption-presets="" />
+                      </Section>
+                    </>
+                  ),
                 }} />
               </InspectorWorkspaceContext.Provider>
             </>
@@ -287,6 +305,10 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     </InspectorPanel>
   );
 }
+
+/** OpenFilm's caption looks (lib/film-subtitle), each its variables, read once. */
+let presetsRead: { id: string; vars: Record<string, string> }[] | null = null;
+const PRESETS = () => presetsRead ??= Object.keys(FILM_SUBTITLE_LOOKS).map((id) => ({ id, vars: captionLookVars(id) }));
 
 /** The parts of a text's inspector shown here, each alone. */
 const alone = (active: string) => ({ active, register: () => {}, remove: () => {} });

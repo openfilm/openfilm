@@ -61,8 +61,6 @@
   },
   "captionTrack": {
     "multiTrackHint": "트랙을 추가해 여러 자막을 동시에 표시하세요. 자막을 트랙 사이로 드래그하고 화면에서 위치를 옮겨 여러 줄로 배치할 수 있어요.",
-    "savedLook": "내 프리셋",
-    "savedLookDrop": "프리셋 삭제",
     "stepNew": "새 자막 트랙"
   },
   "covers": {
@@ -91,6 +89,19 @@
     "failedAll": "내보내기에 모두 실패했습니다",
     "failedOne": "내보내기에 실패했습니다",
     "finished": "내보내기 완료"
+  },
+  "hand": {
+    "seeing": "보는 중: {name}",
+    "scoring": "맞춰 듣는 중: {name}",
+    "hearing": "듣는 중: {name}",
+    "getting": "가져오는 중: {name}…",
+    "original": "누르고 있으면 원래 화면",
+    "isOriginal": "원래 화면",
+    "move": "끌어서 옮기기",
+    "size": "끌어서 크기 바꾸기",
+    "playExample": "예시 재생",
+    "pauseExample": "예시 일시정지",
+    "noExample": "지금은 예시를 재생할 수 없습니다"
   },
   "player": {
     "captionsTitle": "자막 (c)",
@@ -122,9 +133,6 @@
       "playbackStatsHint": "재생 중 뷰어 모서리에 초당 그린 영상 프레임 수, 화면이 새 프레임을 받지 못한 횟수, 렌더링된 구간을 재생 중인지를 표시합니다."
     },
     "playbackGroup": "재생"
-  },
-  "textInspector": {
-    "none": "없음"
   },
   "timeline": {
     "captionsMaking": "자막 생성 중…",

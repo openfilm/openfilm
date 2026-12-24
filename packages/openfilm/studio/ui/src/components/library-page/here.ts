@@ -1,5 +1,6 @@
 /** What the page in front holds, for what is told of it while nothing on it is picked (InfoHere). */
 import * as React from 'react';
+import { useLibraryPlace } from '@/lib/library-place';
 import type { Condition } from '@/lib/library-search';
 import type { OwnFile } from '@/lib/library-wall';
 import { cell } from './cell';
@@ -24,6 +25,7 @@ export const hereCell = cell<Here | null>(null);
 
 /** For a page of files, with what it holds now. */
 export function useHere(here: Here | null): void {
-  React.useLayoutEffect(() => { hereCell.set(here); });
-  React.useLayoutEffect(() => () => hereCell.set(null), []);
+  const place = useLibraryPlace();
+  React.useLayoutEffect(() => { hereCell.set(here, place); });
+  React.useLayoutEffect(() => () => hereCell.set(null, place), [place]);
 }

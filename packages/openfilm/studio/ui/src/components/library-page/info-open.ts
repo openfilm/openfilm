@@ -17,14 +17,14 @@ const folded = kept<boolean>('openfilm.library.info-folded', (raw) => raw === '1
 const among = ({ kind, at }: LibrarySpot): boolean => kind === 'files' && at !== TIDY && at !== FREE && !refOf(at);
 
 export function useInfo(): { belongs: boolean; open: boolean } {
-  const { chat } = useDesk();
+  const { tools } = useDesk();
   const spot = useLibrarySpot();
   const wall = useLibraryWall();
   const asked = infoCell.use();
   const wide = wideCell.use() >= ROOM;
   const away = React.useSyncExternalStore(folded.subscribe, folded.get, () => false);
-  const belongs = !chat && among(spot) && !wall.away && (!wall.ready || wall.files.length + wall.liked.length > 0);
-  return { belongs, open: !chat && (asked || (belongs && wide && !away)) };
+  const belongs = tools && among(spot) && !wall.away && (!wall.ready || wall.files.length + wall.liked.length > 0);
+  return { belongs, open: tools && (asked || (belongs && wide && !away)) };
 }
 /** Open it, or put it away; `on`: whichever it is now. */
 export function turnInfo(on?: boolean): void {

@@ -6,22 +6,25 @@
 import * as React from 'react';
 import type { Project } from '@/api';
 import { lookup, useLanguage, useT, type Language } from '@/i18n';
-import { useAppMode } from '@/lib/app-mode';
 import { BUILT_IN, byOpenFilm, setAdded, starFavorites, useLibraryFavorites } from '@/lib/library';
+import type { Brand } from '@/lib/library-brands';
 import { packKey, shelfActions } from '@/lib/library-places';
 import { librarySpot, refOf, refPlace, REFS, sameSpot, showLibrarySpot, type LibraryKind, type LibrarySpot } from '@/lib/library-kinds';
 import { clearPicked, isPicked, pickedNow, pressed, setPicked } from '@/lib/library-picked';
+import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { putInto, takeOut, useFilms, type Films, type Put, type PutIn } from '@/lib/library-put';
 import { revealInProject } from '@/lib/library-reveal';
 import { roleActions } from '@/lib/library-roles';
 import { ontoTimeline } from '@/lib/library-timeline';
 import { say, sayError } from '@/lib/library-undo';
 import { openProject } from '@/lib/navigate';
+import type { Reference } from '@/lib/references';
 import { sideHistory } from '@/lib/side-history';
 import { starSaved, useStarredSaved } from '@/lib/saved';
 import { wiringStore } from '@/shell/frame';
 import { openInAssets } from '../library/LibraryKind';
 import { cell } from './cell';
+import { isKeptLook } from './kept-look';
 import { hear, hearFrom, hearOn, hush, isPlaying } from './listen';
 import { openSkill } from './skill-dialog';
 import { dropStock, forgetInFilm, inFilm, keepStock, putStock, stockPath, useStockPath } from './stock-take';
@@ -30,7 +33,10 @@ import { isHeard, isMaterial, opens, type Thing, type ThingOf } from './things';
 import { seconds } from './words';
 
 export interface Desk {
-  chat: boolean;
+  /** on the Library's own page, or beside the film (components/film-library, whose desk is this one with its own ways of pressing and putting in) */
+  place: Place;
+  /** the pages have what narrows and lays out, and what is known of a thing: the Library's own page */
+  tools: boolean;
   lang: Language;
   /** this window's project */
   projectId: string | null;
@@ -51,7 +57,24 @@ export interface Desk {
   /** starred, or no longer when they all are; `give`: starred, whatever they were (let go of on 收藏) */
   star: (things: readonly Thing[], give?: true) => void;
   put: (things: readonly Thing[], film?: Project | null) => Promise<void>;
+  /** beside a film, what there is to do with things there and nowhere else */
+  beside?: {
+    /** what the button says that puts these into the film; null: a film takes none of them */
+    putWords: (things: readonly Thing[]) => string | null;
+    /** said to the AI: a tag in what one writes to it; undefined: there is none to write to */
+    tell?: ((what: readonly Thing[] | Brand | Reference) => void) | undefined;
+    /** what they are said to the AI by, let go of on what one writes to it; null: they are used some other way, which has begun */
+    said?: ((things: readonly Thing[]) => Promise<Reference[] | null>) | undefined;
+    /** whether the film takes any of these where they are let go of on its picture */
+    onto: (things: readonly Thing[]) => boolean;
+    /** the film's captions made: from what is said in it, from a file; undefined: nothing here makes them */
+    caption?: ((from: 'speech' | 'file') => void) | undefined;
+    /** files brought in from outside onto the film, by where they lie now: they go into it too */
+    took: (paths: readonly string[]) => Promise<void>;
+  };
 }
+/** What a desk of another place does in its own way: laid over the page's, which it is given to go on with. */
+export type DeskOver = (desk: Desk) => Partial<Desk>;
 
 /** What is seen large over the page, among what; `from`: a clip, at that moment (s). */
 export const largeCell = cell<{ list: readonly Thing[]; at: number; from?: number } | null>(null);
@@ -73,9 +96,13 @@ export function searchIn(kind: LibraryKind, words: string, at = ''): void {
 }
 export const takeCarried = (): string => { const words = carried; carried = ''; return words; };
 
-const DeskContext = React.createContext<Desk | null>(null);
-/** The film things go into, and the others there are. */
-export const useTarget = (): Films => useFilms(useDesk().projectId);
+export const DeskContext = React.createContext<Desk | null>(null);
+/** The film things go into, and the others there are. Beside a film it is that one, whichever the page has things go into. */
+export function useTarget(): Films {
+  const { projectId, place } = useDesk();
+  const films = useFilms(projectId);
+  return React.useMemo(() => (place === 'film' ? { ...films, target: films.list?.find((one) => one.id === projectId) ?? null } : films), [films, place, projectId]);
+}
 export function useDesk(): Desk {
   const desk = React.useContext(DeskContext);
   if (!desk) throw new Error('outside the Library');
@@ -83,7 +110,7 @@ export function useDesk(): Desk {
 }
 
 /** What a star is kept under: a thing of the library's by its id, one's own file by its place. */
-export const starId = (thing: Thing): string | null => (thing.kind === 'item' ? thing.item.id : thing.kind === 'voice' ? thing.key : thing.kind === 'own-voice' ? `voice:${thing.voice.uid}` : thing.kind === 'skill' ? `skill:${thing.skill.id}` : null);
+export const starId = (thing: Thing): string | null => (thing.kind === 'item' ? isKeptLook(thing) ? null : thing.item.id : thing.kind === 'voice' ? thing.key : thing.kind === 'own-voice' ? `voice:${thing.voice.uid}` : thing.kind === 'skill' ? `skill:${thing.skill.id}` : null);
 /** Whether it can be seen as large as the window (Large). */
 const isSeen = (thing: Thing): boolean => ['file', 'item', 'stock', 'liked'].includes(thing.kind) || (thing.kind === 'gone' && !thing.gone.folder && Boolean(thing.gone.file));
 /** Whether a thing is starred, for a tile. */
@@ -100,17 +127,16 @@ export function useStarred(thing: Thing): boolean {
 
 const fill = (text: string, values: Record<string, string | number>) => Object.entries(values).reduce((said, [key, value]) => said.replaceAll(`{${key}}`, String(value)), text);
 
-export function DeskProvider({ projectId, children }: { projectId: string | null; children: React.ReactNode }) {
+export function DeskProvider({ projectId, over, children }: { projectId: string | null; over?: DeskOver | undefined; children: React.ReactNode }) {
   const t = useT();
   const lang = useLanguage();
-  const { mode } = useAppMode();
-  const chat = mode === 'chat';
+  const place = useLibraryPlace();
   const films = useFilms(projectId);
   const favorites = useLibraryFavorites();
   const starredFiles = useStarredSaved();
   const order = React.useRef<readonly Thing[]>([]);
-  const now = React.useRef({ chat, films, favorites, starredFiles, t });
-  now.current = { chat, films, favorites, starredFiles, t };
+  const now = React.useRef({ films, favorites, starredFiles, t });
+  now.current = { films, favorites, starredFiles, t };
 
   const desk = React.useMemo<Desk>(() => {
     const isStarred = (thing: Thing) => (thing.kind === 'file' || thing.kind === 'liked' ? now.current.starredFiles.has(thing.file.path) : now.current.favorites.includes(starId(thing) ?? ''));
@@ -148,16 +174,16 @@ export function DeskProvider({ projectId, children }: { projectId: string | null
       if (change.length > 1 || !on || give) say(on ? fill(words(change.length > 1 ? 'libraryPage.starredMany' : 'libraryPage.starredOne'), { n: change.length }) : change.length > 1 ? fill(words('libraryPage.unstarredMany'), { n: change.length }) : words('libraryPage.unstarred'), { undo: () => set(!on) });
     };
     const desk: Desk = {
-      chat, lang, projectId, order, star,
+      place, tools: place === 'page', lang, projectId, order, star,
       find: (key) => order.current.find((thing) => thing.key === key) ?? pickedNow<Thing>().list.find((thing) => thing.key === key),
-      go: showLibrarySpot,
+      go: (spot) => showLibrarySpot(spot),
       open: (thing) => {
         const spot: LibrarySpot | null = thing.kind === 'role' ? { kind: 'role', at: thing.role.id } : thing.kind === 'liked' ? { kind: 'files', at: refPlace(thing.file.path) } : null;
         if (!spot) return;
         const words = queryCell.get();
         const from = listOf(librarySpot());
         cameFrom = words || !sameSpot(from, listOf(spot)) ? { from, words, to: spot.at } : null;
-        if (!desk.chat) clearPicked();
+        clearPicked();
         queryCell.set('');
         showLibrarySpot(spot);
       },
@@ -170,7 +196,7 @@ export function DeskProvider({ projectId, children }: { projectId: string | null
         searchIn(to.from.kind, to.words, to.from.at);
       },
       press: (thing, how = {}) => {
-        const more = chat || how.more === true;
+        const more = how.more === true;
         const was = isPicked(thing.key);
         const picked = pickedNow<Thing>();
         /* a line of it: the file is picked, and stays so as another of its lines is pressed */
@@ -229,7 +255,7 @@ export function DeskProvider({ projectId, children }: { projectId: string | null
           if (!put || (put.failed && !came && !put.had)) { sayError(fill(words('libraryPage.putFailed'), { film: film.name })); return; }
           const open = film.id === projectId ? { label: words('libraryPage.backToFilm'), run: () => sideHistory.leave() } : { label: words('libraryPage.openFilm'), run: () => openProject(film.id) };
           /* only a part of a clip is meant: that goes on the timeline too, and not only among the film's files */
-          const parts = chat ? [] : material.flatMap((thing) => {
+          const parts = material.flatMap((thing) => {
             const [part, to] = thing.kind === 'file' ? [stretchOf(thing.file.path), put.at.get(thing.file.path)] : [];
             return part && to && thing.kind === 'file' ? [{ file: { ...thing.file, path: to }, part }] : [];
           });
@@ -247,18 +273,18 @@ export function DeskProvider({ projectId, children }: { projectId: string | null
         }
         /* a look, a voice, a title: put on the film's own picture, in its editor, opened on it */
         const [look] = looks;
-        const where = look?.kind === 'item' ? { cat: look.item.cat, group: look.item.group, kind: look.item.kind } : look?.kind === 'voice' || look?.kind === 'own-voice' ? { cat: 'voice' } : null;
+        const where = look?.kind === 'item' ? { cat: look.item.cat, group: look.item.group, kind: look.item.kind, one: look.item.id } : look?.kind === 'voice' || look?.kind === 'own-voice' ? { cat: 'voice', one: look.key } : null;
         if (!where) return;
         clearPicked();
         hush();
-        if (film.id === projectId) { openInAssets(where.cat, where.group, where.kind); return; }
+        if (film.id === projectId) { openInAssets(where.cat, where.group, where.kind, where.one); return; }
         const at = !where.group ? undefined : where.cat === 'text' ? `${where.kind === 'page' ? 'tpl' : 'art'}:${where.group}` : where.group;
-        revealInProject(film.id, { category: where.cat, ...(at ? { group: at } : {}) });
+        revealInProject(film.id, { category: where.cat, ...(at ? { group: at } : {}), one: where.one });
         openProject(film.id);
       },
     };
-    return desk;
-  }, [chat, lang, projectId]);
+    return over ? Object.assign(desk, over({ ...desk })) : desk;
+  }, [place, lang, projectId, over]);
   return <DeskContext.Provider value={desk}>{children}</DeskContext.Provider>;
 }
 

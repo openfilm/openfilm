@@ -85,6 +85,20 @@ test('a picture through the queue: submitted with the key, asked after, its file
   assert.equal(result.receipt.notes.length, 2);
 });
 
+test('a job done with a refusal for its result failed: said as such, also when it is asked after again', async () => {
+  const model = 'fal-ai/flux-2-pro';
+  const queued = queue(model, null, 1);
+  let refusal = [422, { detail: [{ loc: ['body'], msg: 'The content could not be processed.', type: 'content_policy_violation' }] }];
+  reply = (call) => call.url.pathname === '/app/requests/r1' ? refusal : queued(call);
+  const refused = { message: 'fal.ai could not make it: fal.ai answered 422: The content could not be processed.', rejected: true };
+  await assert.rejects(fal.run('image', { out: 'hero', prompt: 'a key' }, ctx()), refused);
+  const resume = { status_url: `${base}/app/requests/r1/status`, response_url: `${base}/app/requests/r1` };
+  await assert.rejects(fal.run('image', { out: 'hero', prompt: 'a key' }, { ...ctx(), resume }), refused);
+  /* the result out of reach for now is no refusal: the job may still be had */
+  refusal = [500, { detail: 'try later' }];
+  await assert.rejects(fal.run('image', { out: 'hero', prompt: 'a key' }, { ...ctx(), resume }), (e) => !/could not make it/.test(e.message));
+});
+
 test('a video from a first and last frame: the image-to-video model, the pictures inline, the length within 4–15 s', async () => {
   seen.length = 0;
   reply = queue('bytedance/seedance-2.0/image-to-video', { video: { url: `${base}/files/out.mp4` } });

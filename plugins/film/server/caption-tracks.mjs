@@ -11,6 +11,7 @@ import { CLIPS_NOTE, SAID_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayou
 import { followSpeech } from './caption-follow.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
+import { isTextClipSrc } from './draft-texts.mjs';
 import { editProjectFilm, readProjectFilm } from './film.mjs';
 import { FILM_SUBTITLE_DEFAULT, filmSubtitlePieces, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
 
@@ -218,11 +219,24 @@ async function subtitlesTrack(root, name, clips = null) {
   return { src, text };
 }
 
+/** Words as they are compared, whatever marks and spaces they are written with. @param {string} words */
+const bare = (words) => words.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * Whether all that is said is on the picture already as lines of words (a title read aloud): captions of it would show
+ * the same words twice.
+ * @param {import('../lib/film-doc.d.mts').FilmDoc} doc @param {import('../lib/captions.mjs').Vtt} said
+ */
+function shownAsWords(doc, said) {
+  const shown = doc.tracks.flatMap((t) => (t.hidden ? [] : t.clips)).filter((c) => isTextClipSrc(c.src))
+    .flatMap((c) => (Array.isArray(c.overrides) ? /** @type {{ text?: unknown }[]} */ (c.overrides) : []).flatMap((o) => (typeof o?.text === 'string' ? [bare(o.text)] : [])));
+  return shown.length > 0 && said.cues.every((c) => shown.some((words) => words.includes(bare(cuePlain(c.text)))));
+}
+
 /**
  * The captions of what is said kept in step with the film, from its transcripts as they are (a voice made with its
  * words timed has one; nothing is transcribed here). With no caption track in the film at all, and none made before (a
  * file of them in captions/ the film has no track for is one the person took out), a track of them is put on top once
- * something is said. One in the film still as Studio wrote it (untouchedSpeech) is written again when what is said
+ * something is said that is not on the picture already (a line of words read aloud). One in the film still as Studio wrote it (untouchedSpeech) is written again when what is said
  * changes, its look kept (a cue's own look goes: the cues are new). One whose words the person changed keeps them, and
  * its captions still go where the speech they show is now (caption-follow.mjs followSpeech): the words are theirs, the
  * times the speech's. Either write is Studio's own, so the agents are told of it (person-edits.mjs studioWrote).
@@ -283,7 +297,7 @@ export async function syncSpeechCaptions(root, { name, label }) {
   if (!said.cues.length) return {};
   /* a film with captions of its own (written by the person, or by another tool from what is said) is theirs: a track of
      Studio's on top would show the same words twice (#646) */
-  if (doc.tracks.some((t) => t.captions)) return {};
+  if (doc.tracks.some((t) => t.captions) || shownAsWords(doc, said)) return {};
   for (const f of await readdir(join(root, CAPTIONS_FOLDER)).catch(() => [])) {
     const vtt = f.endsWith('.vtt') ? await read(`${CAPTIONS_FOLDER}/${f}`) : null;
     if (vtt && madeOfSpeech(vtt)) return {};

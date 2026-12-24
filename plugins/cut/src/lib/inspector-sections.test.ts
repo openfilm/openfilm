@@ -19,7 +19,8 @@ test('a tab has the pages something is on', () => {
   const video = ['position', 'crop', 'cutout', 'mask', 'beauty', 'beauty-adjust', 'filter', 'adjust', 'hsl', 'curves', 'wheels', 'sound'];
   assert.deepEqual(inspectorPages(video, 'picture'), ['basic', 'cutout', 'mask', 'beauty']);
   assert.deepEqual(inspectorPages(video, 'color'), ['filter', 'basic', 'hsl', 'curves', 'wheels']);
-  assert.deepEqual(inspectorPages(video, 'sound'), []);
+  assert.deepEqual(inspectorPages(video, 'sound'), ['basic']);
+  assert.deepEqual(inspectorPages(['sound', 'loudness', 'speech', 'equalizer', 'sides', 'fades', 'voice', 'voices', 'scene'], 'sound'), ['basic', 'voice', 'scene']);
   assert.deepEqual(inspectorPages(['position', 'mask'], 'picture'), ['basic', 'mask']);
   assert.deepEqual(inspectorPages(['adjust'], 'color'), ['basic']);
 });

@@ -14,7 +14,7 @@ process.env.OPENFILM_SHARED_HOME = join(home, 'shared');
 process.env.OPENFILM_SAVED = join(home, 'saved');
 await mkdir(join(home, 'saved', 'OpenFilm Inspiration'), { recursive: true });
 const { coloursOf, cutsOf, tinyFrames } = await import('./picture-cuts.mjs');
-const { cameFrom, carrySource, takenApart, whereFroms } = await import('./library-liked.mjs');
+const { cameFrom, carrySource, markSource, takenApart, whereFroms, whereFromsOf } = await import('./library-liked.mjs');
 test.after(() => rm(home, { recursive: true, force: true }));
 
 const ffmpeg = (/** @type {string[]} */ ...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
@@ -54,41 +54,30 @@ test('its colours: the ones there is most of, a colour before a grey, near ones 
   assert.equal(coloursOf(new Uint8Array(0)).length, 0);
 });
 
-/** A binary property list that is a list of these words, as macOS writes one. @param {string[]} words */
-function plist(words) {
-  const parts = [Buffer.from('bplist00', 'latin1')];
-  const offsets = [8];
-  let at = 8;
-  const push = (/** @type {Buffer} */ part) => { parts.push(part); at += part.length; };
-  push(Buffer.from([0xa0 | words.length, ...words.map((_, i) => i + 1)]));
-  for (const word of words) {
-    offsets.push(at);
-    const plain = /^[\x20-\x7e]*$/.test(word);
-    const body = plain ? Buffer.from(word, 'latin1') : Buffer.from(word, 'utf16le').swap16();
-    const kind = plain ? 0x50 : 0x60;
-    push(word.length < 15 ? Buffer.from([kind | word.length]) : Buffer.from([kind | 15, 0x10, word.length]));
-    push(body);
-  }
-  const table = at;
-  push(Buffer.from(offsets));
-  const tail = Buffer.alloc(32);
-  tail[6] = 1; tail[7] = 1;
-  tail.writeBigUInt64BE(BigInt(offsets.length), 8); tail.writeBigUInt64BE(0n, 16); tail.writeBigUInt64BE(BigInt(table), 24);
-  push(tail);
-  return Buffer.concat(parts);
-}
-
 test('where a browser saved it from is read as macOS keeps it', () => {
   const words = ['https://cdn.example.com/a.mp4', 'https://www.example.com/watch?v=1', '雨夜'];
-  assert.deepEqual(whereFroms(plist(words)), words);
+  assert.deepEqual(whereFroms(whereFromsOf(words)), words);
   assert.deepEqual(whereFroms(Buffer.from('no list')), []);
   assert.deepEqual(whereFroms(Buffer.concat([Buffer.from('bplist00'), Buffer.alloc(60, 0xff)])), []);
+});
+
+test('what is taken from the web says where it is from, to the system too', { skip: process.platform !== 'darwin' }, async () => {
+  const at = join(home, 'taken.jpg');
+  await writeFile(at, 'x');
+  const long = `https://cdn.example.com/${'a'.repeat(300)}.jpg`;
+  await markSource(at, { file: long, page: 'https://www.example.com/a' });
+  assert.equal(await cameFrom(at), 'https://www.example.com/a');
+  const list = join(home, 'list.plist');
+  await writeFile(list, Buffer.from(execFileSync('xattr', ['-px', 'com.apple.metadata:kMDItemWhereFroms', at], { encoding: 'utf8' }).replace(/\s+/g, ''), 'hex'));
+  assert.deepEqual(JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', list], { encoding: 'utf8' })), [long, 'https://www.example.com/a']);
+  await markSource(at, { file: 'https://cdn.example.com/b.jpg', page: '' });
+  assert.equal(await cameFrom(at), 'https://cdn.example.com/b.jpg');
 });
 
 test('a copy that lost where it was saved from gets it again', { skip: process.platform !== 'darwin' }, async () => {
   const [from, to] = [join(home, 'saved from.txt'), join(home, 'a copy.txt')];
   await writeFile(from, 'x');
-  execFileSync('xattr', ['-wx', 'com.apple.metadata:kMDItemWhereFroms', plist(['https://www.example.com/a.jpg', 'https://www.example.com/a']).toString('hex'), from]);
+  execFileSync('xattr', ['-wx', 'com.apple.metadata:kMDItemWhereFroms', whereFromsOf(['https://www.example.com/a.jpg', 'https://www.example.com/a']).toString('hex'), from]);
   await writeFile(to, 'x');
   await carrySource(from, to);
   assert.equal(await cameFrom(to), 'https://www.example.com/a');
@@ -98,7 +87,7 @@ test('a clip of the library is taken apart once, and what was found is kept', as
   const path = 'saved/OpenFilm Inspiration/one.mp4';
   const file = join(home, path);
   clip(file, [[MOVES[1], 1], [MOVES[2], 1.5]]);
-  if (process.platform === 'darwin') execFileSync('xattr', ['-wx', 'com.apple.metadata:kMDItemWhereFroms', plist(['https://cdn.example.com/a.mp4', 'https://www.example.com/watch?v=1']).toString('hex'), file]);
+  if (process.platform === 'darwin') execFileSync('xattr', ['-wx', 'com.apple.metadata:kMDItemWhereFroms', whereFromsOf(['https://cdn.example.com/a.mp4', 'https://www.example.com/watch?v=1']).toString('hex'), file]);
   const look = await takenApart(path);
   assert.equal(look.shots?.length, 2, JSON.stringify(look));
   assert.equal(look.shots?.[0], 0);

@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { Images, Star, Undo2 } from 'lucide-react';
 import { lookup, useLanguage, useT } from '@/i18n';
 import { isWords } from '@/lib/file-words';
+import { useLibraryPlace } from '@/lib/library-place';
 import { canUndoSaid, say, sayError, undoLast } from '@/lib/library-undo';
 import { savedActions, savedSources } from '@/lib/saved';
 import { AssetViewer, type Viewed } from '../viewer/AssetViewer';
@@ -37,11 +38,11 @@ const farOf = ({ key, name, stock }: ThingOf<'stock'>): Far => ({ path: key, nam
 const farSources: MediaSources = { file: (file) => (file as Far).stock.preview ?? (file as Far).stock.thumb, poster: (file) => (file as Far).stock.thumb, wave: () => '' };
 /** The file it is, one's own: kept, saved to look at, or thrown away. */
 const fileOf = (thing: Thing): OwnFile | undefined => (thing.kind === 'file' || thing.kind === 'liked' ? thing.file : thing.kind === 'gone' && !thing.gone.folder ? thing.gone.file : undefined);
-const viewed = (thing: Thing): Viewed | null => {
+const viewed = (thing: Thing, plain?: (file: OwnFile) => string): Viewed | null => {
   if (thing.kind === 'item') return { kind: 'item', item: thing.item };
   if (thing.kind === 'stock') return { kind: 'file', file: farOf(thing), sources: farSources, small: thing.stock.thumb };
   const file = fileOf(thing);
-  return file ? { kind: 'file', file, sources: savedSources, small: file.kind === 'image' ? smallPicture(file)[0] : undefined } : null;
+  return file ? { kind: 'file', file, sources: savedSources, name: plain?.(file), small: file.kind === 'image' ? smallPicture(file)[0] : undefined } : null;
 };
 
 /** The frame of a clip at a moment (s) kept as a photo beside it; `into`: the folder for it when nothing can be written there. */
@@ -59,14 +60,14 @@ async function keepFrame(file: OwnFile, at: number, into: string): Promise<void>
 export function Large() {
   const open = largeCell.use();
   /* the page is left with it open, by what was said over it: it is not to be there when one comes back */
-  React.useEffect(() => () => largeCell.set(null), []);
+  const place = useLibraryPlace();
+  React.useEffect(() => () => largeCell.set(null, place), [place]);
   return open ? <Opened list={open.list} at={open.at} from={open.from} /> : null;
 }
 
 function Opened({ list, at, from }: { list: readonly Thing[]; at: number; from?: number | undefined }) {
   const t = useT();
   const lang = useLanguage();
-  const { chat } = useDesk();
   const { landing } = useFolders();
   const { list: films } = useTarget();
   const { byPath } = useLibraryWall();
@@ -89,8 +90,8 @@ function Opened({ list, at, from }: { list: readonly Thing[]; at: number; from?:
     const key = (event: KeyboardEvent) => {
       const field = (event.target as Element | null)?.closest?.('input, textarea, video, audio, button');
       const back = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'z';
-      /* Space puts it away as it brought it up; a clip plays and stops with it */
-      if (back ? !canUndoSaid() : event.key !== ' ' || field || document.querySelector('[data-viewer-clip]')) return;
+      /* Space puts it away as it brought it up; a clip and a sound play and stop with it */
+      if (back ? !canUndoSaid() : event.key !== ' ' || field || document.querySelector('[data-viewer-clip], [data-viewer-sound]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (back) void undoLast({ undone: t('libraryPage.undone'), failed: t('libraryPage.undoFailed') }); else close();
@@ -111,7 +112,7 @@ function Opened({ list, at, from }: { list: readonly Thing[]; at: number; from?:
       actions={(one) => <Acts thing={thingOf(one)} />}
       work={(one): ClipWork | undefined => {
         const thing = thingOf(one);
-        if (chat || (thing.kind !== 'file' && thing.kind !== 'liked') || thing.file.bundle) return undefined;
+        if ((thing.kind !== 'file' && thing.kind !== 'liked') || thing.file.bundle) return undefined;
         const { file } = thing;
         /* what was only saved to look at goes into no film, and no part of it does */
         return { keep: (moment) => keepFrame(file, moment, landing), ...(thing.kind === 'file' ? { part: { now: part, take: (next) => takeStretch(file.path, next) } } : {}) };
@@ -126,10 +127,12 @@ function Acts({ thing }: { thing: Thing }) {
   const { target } = useTarget();
   const starred = useStarred(thing);
   const own = thing.kind === 'file' ? thing.file : null;
-  const part = useStretch(desk.chat ? null : own?.path ?? null);
+  const part = useStretch(own?.path ?? null);
   /* what cannot be shown here is shown where it is, to be opened in its own app */
   const shut = own?.kind === 'other' && !isWords(own.name) ? own.path : null;
-  const looks = own && !desk.chat && looksLike(own) ? own : null;
+  const looks = own && looksLike(own) ? own : null;
+  const into = desk.beside ? desk.beside.putWords([thing])
+    : target && thing.kind !== 'liked' && !(thing.kind === 'item' && thing.item.cat === 'template') ? fillIn(putWords([thing], t, part), { film: target.name }) : null;
   const like = t(looks?.kind === 'video' ? 'libraryPage.likeClip' : 'libraryPage.likePhoto');
   const round = 'grid h-9 w-9 place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white';
   if (thing.kind === 'gone') return <button type="button" data-viewer-put-back="" className="mx-1 flex h-8 items-center gap-1.5 rounded-[8px] bg-white px-3 text-[13px] font-medium text-black transition hover:bg-white/85" onClick={() => { largeCell.set(null); void putBack([thing.gone]); }}><Undo2 size={14} strokeWidth={1.9} aria-hidden />{t('libraryPage.putBack')}</button>;
@@ -138,8 +141,8 @@ function Acts({ thing }: { thing: Thing }) {
     {looks ? <button type="button" aria-label={like} title={like} className={round} onClick={() => { largeCell.set(null); showLike(looks.path); }}><Images size={17} strokeWidth={1.7} /></button> : null}
     <button type="button" aria-label={t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star')} title={t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star')} onClick={() => desk.star([thing])}
       className={round} style={starred ? { color: '#ffc53d' } : undefined}><Star size={17} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.7} /></button>
-    {target && thing.kind !== 'liked' && !(thing.kind === 'item' && thing.item.cat === 'template')
+    {into
       ? <button type="button" data-viewer-put="" className="mx-1 h-8 max-w-[260px] truncate rounded-[8px] bg-white px-3 text-[13px] font-medium text-black transition hover:bg-white/85"
-        onClick={() => { /* a look is put on the film's own picture, in its editor */ if (!isMaterial(thing)) largeCell.set(null); void desk.put([thing]); }}>{fillIn(putWords([thing], t, part), { film: target.name })}</button> : null}
+        onClick={() => { /* a look is put on the film's own picture, in its editor; beside a film one sees it there */ if (desk.beside || !isMaterial(thing)) largeCell.set(null); void desk.put([thing]); }}>{into}</button> : null}
   </>;
 }

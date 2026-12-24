@@ -359,9 +359,11 @@ export function GitHubDialog({
   const run = React.useRef(0);
   const running = starting || job?.state === 'running';
 
+  const [offerVideo, setOfferVideo] = React.useState(false);
   const say = React.useCallback((code: string | null | undefined, message: string) => {
     const key = fetchErrorKey(code);
-    setError(key ? t(key) : message);
+    setOfferVideo(code === 'remix-video');
+    setError(key ? t(key).replace('{file}', () => message) : message);
   }, [t]);
 
   /* `begin`: a fetch started, or one begun already followed */
@@ -390,7 +392,11 @@ export function GitHubDialog({
       if (current()) setStarting(false);
     }
   }, [onDone, say]);
-  const get = React.useCallback((address: string) => watch(() => sourcesApi.startFetch(address)), [watch]);
+  const fromVideo = React.useRef(resume?.videoOnly ?? false);
+  const get = React.useCallback((address: string, videoOnly = false) => {
+    fromVideo.current = videoOnly;
+    return watch(() => sourcesApi.startFetch(address, videoOnly));
+  }, [watch]);
 
   /* closed or gone while it runs: it is stopped (a half-fetched copy is never left) */
   const latest = React.useRef<FetchJob | null>(null);
@@ -446,7 +452,8 @@ export function GitHubDialog({
             {error ? (
               <>
                 <CardButton key="close" weight="quiet" onClick={close}>{t('projects.fetch.close')}</CardButton>
-                <CardButton key="retry" weight="primary" onClick={() => void get(initialUrl)}>{t('projects.fetch.retry')}</CardButton>
+                <CardButton key="retry" weight={offerVideo ? 'secondary' : 'primary'} onClick={() => void get(initialUrl, fromVideo.current)}>{t('projects.fetch.retry')}</CardButton>
+                {offerVideo ? <CardButton weight="primary" onClick={() => void get(initialUrl, true)}>{t('projects.fetch.fromVideo')}</CardButton> : null}
               </>
             ) : (
               <CardButton key="cancel" weight="secondary" onClick={cancel}>{t('projects.fetch.cancel')}</CardButton>

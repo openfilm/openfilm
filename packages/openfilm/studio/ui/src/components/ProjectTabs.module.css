@@ -40,7 +40,9 @@
   border-inline-start: 1px solid var(--frame-line);
 }
 .header[data-editor-hidden] .chatHeader { flex: 1; max-width: none; }
-.header[data-editor-hidden] .editorHeader { display: none; }
+.header[data-editor-hidden] .editorHeader, .header[data-chat-start] .editorHeader { display: none; }
+/* The empty composer runs under this drag region, as it does on Chat's home. */
+.header[data-chat-start] { background: transparent; border-bottom-color: transparent; }
 /* docked, the steps are at the sidebar's top right: the corner is the window's controls and the sidebar's button */
 .header[data-sidebar-docked] { --corner-width: calc(var(--corner-inset) + 26px); }
 /* full screen (no window controls at the left; Windows too): the docked sidebar's button 13 px from its left */
@@ -107,6 +109,7 @@
 .chatTitle > * { min-width: 0; max-width: 100%; pointer-events: auto; }
 /* where the chat puts its title and its menu (lib/host conversations.setTitleSlot) */
 .titleSlot { display: flex; flex: 1; align-items: center; }
+.titleSlot[hidden] { display: none; }
 /* a sidebar page (the projects, the Community) in place of the chat and the editor: the bar keeps only its corner */
 .header[data-side-page] :is(.chatHeader, .editorHeader) { display: none; }
 /* and no bar of its own: the page runs to the window's top and drags the window itself (components/SidePage), so the
@@ -128,6 +131,12 @@
   app-region: no-drag;
 }
 .sidebar[data-docked] { box-shadow: none; }
+/* Chat's home goes on behind it (components/chat-home, how it looks): it is glass over that */
+:global(:root[data-home-under]) .sidebar[data-docked] { background: none; border-right-color: color-mix(in srgb, var(--text) 7%, transparent); }
+:global(:root[data-home-under]) .sidebar[data-docked]::before { content: ''; position: absolute; z-index: -1; inset: 0; background: color-mix(in srgb, var(--bg-titlebar) 54%, transparent); backdrop-filter: blur(46px) saturate(1.8); }
+/* the season's sky is on the page alone: here it is the same colours, as far down as there */
+:global(:root[data-home-under='season']) .sidebar[data-docked]::before { background: linear-gradient(#badbf6, #dcf0fb 52%, transparent 100%) 0 0 / 100% var(--home-sky, 380px) no-repeat, var(--bg-panel); opacity: .86; backdrop-filter: none; }
+:global(:root[data-home-under='season'][data-theme='dark']) .sidebar[data-docked]::before { background: linear-gradient(#102138, #192f43 46%, transparent 100%) 0 0 / 100% var(--home-sky, 380px) no-repeat, var(--bg-panel); }
 /* the docked sidebar's edge (components/SidebarEdge): 7 px to catch; as the workspace's other seams, nothing lights up
    when it is pointed at or dragged, only a line in the accent while the keyboard is on it */
 .sidebarEdge { position: absolute; right: -4px; bottom: 0; z-index: 3; width: 7px; cursor: col-resize; outline: none; touch-action: none; }

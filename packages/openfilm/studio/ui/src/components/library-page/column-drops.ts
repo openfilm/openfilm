@@ -11,7 +11,7 @@ import { isLiked, LIKED } from '@/lib/library-kept';
 import { relOf, shelfActions, type OwnFolder } from '@/lib/library-places';
 import { filmNow, putInto, takeOut } from '@/lib/library-put';
 import { say, sayError } from '@/lib/library-undo';
-import { isMediaFileDrop } from '@/lib/media-drop';
+import { isMediaFileDrop, isWebDrop } from '@/lib/media-drop';
 import { inOwnPacks } from '@/lib/own-packs';
 import { SAVED } from '@/lib/saved';
 import { moveInList } from '@/lib/sidebar-state';
@@ -20,15 +20,16 @@ import { cell } from './cell';
 import { queryCell } from './desk';
 import { heldCell } from './drag';
 import { follow, throwFolder } from './folder-menu';
-import type { Folders } from './folders';
+import { folderName, type Folders } from './folders';
 import { landFiles } from './landing';
 import { moveFiles, moveFolder, parentOf, putBack, trashFiles } from './own-files';
 import { keepAll, stockPath } from './stock-take';
 import type { ThingOf } from './things';
+import { fromBrowser, landWeb } from './web-in';
 import { fillIn } from './words';
 
 /** A folder in the hand; `own`: one of the person's own at the library's top; `link`: kept elsewhere, and only pointed at. */
-export const heldFolderCell = cell<{ path: string; name: string; own: boolean; link: boolean } | null>(null);
+export const heldFolderCell = cell<{ path: string; name: string; own: boolean; link: boolean } | null>(null, true);
 const FOLDER_TYPE = 'application/x-openfilm-folder';
 export function dragFolder(event: React.DragEvent<HTMLElement>, folder: NonNullable<ReturnType<typeof heldFolderCell.get>>): void {
   event.dataTransfer.setData(FOLDER_TYPE, folder.path);
@@ -57,7 +58,7 @@ export function dropOver(event: React.DragEvent<HTMLElement>, now: Now): { row: 
   const row = (event.target as Element).closest<HTMLElement>('[data-place]');
   if (!row) return null;
   const held = heldCell.get();
-  const drop = folder ? ofFolder(row, event.clientY, folder, now) : held ? ofThings(rowOf(row), held, now) : isMediaFileDrop(event.dataTransfer) ? ofFiles(rowOf(row), event.dataTransfer, now) : null;
+  const drop = folder ? ofFolder(row, event.clientY, folder, now) : held ? ofThings(rowOf(row), held, now) : isMediaFileDrop(event.dataTransfer) || isWebDrop(event.dataTransfer) ? ofFiles(rowOf(row), event.dataTransfer, now) : null;
   return drop ? { row, drop } : null;
 }
 
@@ -93,15 +94,18 @@ function ofThings(row: Row, { things, desk }: NonNullable<ReturnType<typeof held
 function ofFiles(row: Row, data: DataTransfer, { folders, t }: Now): Drop | null {
   const film = row.film ? filmNow(row.film) : undefined;
   if (row.away || (row.at && row.at !== LOOSE && row.at !== REFS && !row.path && !film)) return null;
-  if (row.at === REFS && ![...data.items].some((item) => /^(image|video)\//.test(item.type))) return null;
+  if (row.at === REFS && !isWebDrop(data) && ![...data.items].some((item) => /^(image|video)\//.test(item.type))) return null;
   return {
     side: 'into',
     run: async () => {
-      const got = dropped(data);
+      const [web, got] = [fromBrowser(data), dropped(data)];
       /* where they land is where one looks next */
       queryCell.set('');
-      showLibrarySpot({ kind: 'files', at: film ? filmPlace(film.id) : row.path ? folderPlace(relOf(row.path)) : row.at });
-      await landInFilm(film, landFiles('files', got.files, got.folders.map((one) => one.file), row.at === REFS ? LIKED : row.path || folders.landing), t);
+      const at = film ? filmPlace(film.id) : row.path ? folderPlace(relOf(row.path)) : row.at;
+      showLibrarySpot({ kind: 'files', at: at || !web || 'link' in web ? at : REFS });
+      const into = row.at === REFS ? LIKED : row.path || folders.landing;
+      await landInFilm(film, web ? landWeb('files', web, { ...(at ? { into: { path: into, name: folderName(into, folders, t) } } : {}), landing: folders.landing })
+        : landFiles('files', got.files, got.folders.map((one) => one.file), into), t);
     },
   };
 }

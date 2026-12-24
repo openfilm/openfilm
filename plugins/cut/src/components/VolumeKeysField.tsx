@@ -38,8 +38,8 @@ export interface VolumeKeysFieldProps {
   keys: VolumeKeys | null;
   playhead: PlayheadHost;
   fps: number;
-  /** The Volume slider, at `value` (linear), its change given as a change of dB, `nav` its mark before it. */
-  field: (value: number, onCommit: (apply: FieldApply) => void, nav: React.ReactNode) => React.ReactNode;
+  /** The Volume slider, at `value` (linear), its change given as a change of dB, `nav` its mark before it; `keyed`: it changes over the clip's time. */
+  field: (value: number, onCommit: (apply: FieldApply) => void, nav: React.ReactNode, keyed: boolean) => React.ReactNode;
   /** The clip's Volume without keyframes, as the field writes it. */
   plain: (apply: FieldApply) => ClipEdit[];
   commit: (edits: ClipEdit[]) => void;
@@ -96,7 +96,7 @@ export function VolumeKeysSection({ t, title, block, keys, playhead, fps, field,
   return (
     <Section id="sound" title={title} aside={nav}>
       <div className="contents" data-volume-keys-field={shown.length}>
-        {field(keyed ? heard : volume, onField, <KeyMark t={t} keys={keysNow} on={on} at={local / 1000} frame={frame / 1000} onDiamond={diamond} />)}
+        {field(keyed ? heard : volume, onField, <KeyMark t={t} keys={keysNow} on={on} at={local / 1000} frame={frame / 1000} onDiamond={diamond} />, keyed)}
         {keyed && !on ? <Note>{t('plugin.cut.inspector.keyOutside')}</Note> : null}
       </div>
       {children}

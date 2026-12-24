@@ -180,6 +180,9 @@ test('the preview of a drop looks as it will land: a line of words its words, a 
   const text = assetDropPreview(words, tracks, { lane: 0, band: 'body' }, 12_000);
   assert.equal(text?.title, '默认文本');
   assert.equal(text?.look, 'text');
+  /* a title that says what its page says: by its name, drawn as words */
+  const title = assetDropPreview({ ...words, name: 'Bold', words: '' }, tracks, { lane: 0, band: 'body' }, 12_000);
+  assert.deepEqual([title?.title, title?.look], ['Bold', 'text']);
   const sticker = assetDropPreview({ path: 'openfilm/stickers/tap/files/tap.html', name: 'Tap', kind: 'mg', durationMs: 3000, saved: 'openfilm/stickers/tap' }, tracks, { lane: 0, band: 'body' }, 12_000);
   assert.equal(sticker?.look, 'sticker');
   assert.equal(assetDropPreview(video, tracks, { lane: 0, band: 'body' }, 12_000)?.look, undefined);

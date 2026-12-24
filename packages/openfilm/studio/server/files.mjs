@@ -12,7 +12,7 @@ import { execFile } from 'node:child_process';
 import { parseFfprobeJson } from '../../src/ffprobe-json.mjs';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
-import { copyFile, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, statfs, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, cp, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -27,6 +27,7 @@ import { linkKind, rewriteLinks } from './page-links.mjs';
 import { ffmpeg } from '../../src/media-tools.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
 import { removeFile, replaceFile } from './atomic.mjs';
+import { LEAVE_IN_PLACE, cloneOnly, macClones } from './clone.mjs';
 import { FileError, inside, readable } from './project-paths.mjs';
 
 export const ASSETS = 'assets';
@@ -702,26 +703,19 @@ function freeIn(/** @type {string} */ root, /** @type {string} */ dir, /** @type
   }
 }
 
-/** macOS says a disk is APFS (the one of its file systems that makes clones) by this number. */
-const APFS = 0x1a;
-
 /**
  * A clone of the file or folder `from` at `to`: a file of its own that takes no room until one of the two is changed.
- * Fails where the disk makes none. On macOS, Node's own copy never clones (asked to clone if it can, it writes the
- * bytes again; asked to clone or fail, it says it cannot): the system's `cp -c` does, on one APFS volume. Hidden
- * files of a folder are left out.
+ * Fails where the disk makes none (clone.mjs cloneOnly). Hidden files of a folder are left out.
  * @param {string} from @param {string} to @param {boolean} folder
  */
 export async function cloneTo(from, to, folder) {
-  const hidden = (/** @type {string} */ src) => src === from || !basename(src).startsWith('.');
+  if (!folder) { await cloneOnly(from, to); return; }
   if (process.platform !== 'darwin') {
-    await (folder ? cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE_FORCE, filter: hidden }) : copyFile(from, to, constants.COPYFILE_FICLONE_FORCE));
+    await cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE_FORCE, filter: (src) => src === from || !basename(src).startsWith('.') });
     return;
   }
-  const [source, target, disk] = await Promise.all([stat(from), stat(dirname(to)), statfs(dirname(to))]);
-  if (source.dev !== target.dev || disk.type !== APFS) throw Object.assign(new Error('this disk makes no clones'), { code: 'ENOTSUP' });
-  await new Promise((done, fail) => { execFile('/bin/cp', folder ? ['-cR', from, to] : ['-c', from, to], (e) => (e ? fail(e) : done(undefined))); });
-  if (!folder) return;
+  if (!(await macClones(from, dirname(to)))) throw Object.assign(new Error('this disk makes no clones'), { code: 'ENOTSUP' });
+  await new Promise((done, fail) => { execFile('/bin/cp', ['-cR', from, to], (e) => (e ? fail(e) : done(undefined))); });
   const drop = async (/** @type {string} */ dir) => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.name.startsWith('.')) await rm(join(dir, entry.name), { recursive: true, force: true });
@@ -731,8 +725,8 @@ export async function cloneTo(from, to, folder) {
   await drop(to);
 }
 
-/** From this size on, media that cannot come in without taking room is left where it is kept (`auto`). */
-export const LEAVE_IN_PLACE = 100 * 1024 * 1024;
+/* From this size on, media that cannot come in without taking room is left where it is kept (`auto`). */
+export { LEAVE_IN_PLACE };
 
 /** How Windows refuses a link: no Developer Mode or admin rights for a file's, a share that refuses reparse points. */
 const LINK_REFUSED = ['UNKNOWN', 'EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS', 'EXDEV'];

@@ -31,7 +31,7 @@ export function useRemix(): { remix: (film: Example) => void; dialog: React.Reac
       onMinimize={(job) => { keepRemix({ id: job.id, title: getting.title, url: getting.url }); setGetting(null); }}
       onClose={() => setGetting(null)} />
   ) : null;
-  return { remix: (film) => { if (!film.videoOnly && film.url) setGetting(film); }, dialog };
+  return { remix: (film) => { if (!film.videoOnly && film.url && film.remixable !== false) setGetting(film); }, dialog };
 }
 
 export function ExamplePage({ id, projectId, onBack }: { id: string; projectId: string | null; onBack: () => void }) {

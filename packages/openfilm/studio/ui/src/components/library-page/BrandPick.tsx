@@ -8,12 +8,13 @@ import { Pause, Play, Search } from 'lucide-react';
 import { familyOf } from '../../../../../src/brand-pages.mjs';
 import { useLanguage, useT } from '@/i18n';
 import { fontBy, fontName, localeOf, nearestWeight, scriptOf, useInstalledFonts, type InstalledFont } from '@/lib/installed-fonts';
-import { BUILT_IN, libraryUrl, useLibraryFavorites } from '@/lib/library';
+import { BUILT_IN, useLibraryFavorites } from '@/lib/library';
 import type { BrandMusic, Letters } from '@/lib/library-brands';
 import { answers, findItems } from '@/lib/library-search';
 import { useLibraryWall } from '@/lib/library-wall';
 import { useNearViewport } from '../MediaPreview';
 import css from './brands.module.css';
+import { Cover } from './Cover';
 import { useItems } from './items';
 import { hear, stopHearing, usePlaying } from './listen';
 import { useOwnFiles } from './Own';
@@ -167,8 +168,8 @@ function SongLine({ song, chosen, onPress, onTake }: { song: Song; chosen: boole
   const ms = song.kind === 'item' ? song.item.durationMs : song.file.durationMs;
   return (
     <button ref={ref} type="button" className={tiles.row} style={{ flex: 'none', textAlign: 'start' }} data-picked={chosen || undefined} data-plays={plays ? playing : undefined} aria-pressed={chosen} onClick={onPress} onDoubleClick={onTake}>
-      <span className={tiles.cover}>
-        {song.kind === 'item' && song.item.cover && near ? <img src={libraryUrl(song.item.cover)} alt="" loading="lazy" draggable={false} /> : null}
+      <span className={tiles.cover} data-drawn={song.kind === 'item' ? '' : undefined}>
+        {song.kind === 'item' ? <Cover item={song.item} near={near} /> : null}
         {plays ? <Pause size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}
       </span>
       <span className={tiles.words}><b>{song.kind === 'file' ? bareName(song.name) : song.name}</b>{song.kind === 'item' ? <small>{listed(feelOf(song.item, lang).slice(0, 3), lang)}</small> : null}</span>

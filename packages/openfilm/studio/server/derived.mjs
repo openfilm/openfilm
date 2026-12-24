@@ -14,14 +14,14 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { audioClips, audioDirection, clipTempo, knowAudioChannels, mix, soundIndex } from '../../src/media-tools.mjs';
+import { audioChannels, audioClips, audioDirection, clipTempo, curvedSound, knowAudioChannels, mix, retuned, soundIndex } from '../../src/media-tools.mjs';
 import { RATE as MIX_RATE } from '../../src/sound-engine.mjs';
 import { fileOf } from '../../src/media-links.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
 import { simdPeakCounter } from '../../src/waveform-kernel.mjs';
 import { heicPicture } from '../../src/heic-picture.mjs';
 import { clipKind, macHeic, soundOnly } from '../../src/media-kind.mjs';
-import { hasAlpha, keyFrameGap } from '../../src/seekable.mjs';
+import { displayTable, hasAlpha, hdrKind, keyFrameGap } from '../../src/seekable.mjs';
 import { readable } from './files.mjs';
 import { simpleKeyTimes } from './media-facts.mjs';
 import { pcmWindow } from './pcm-window.mjs';
@@ -30,8 +30,10 @@ import { replaceFile, writeAtomic } from './atomic.mjs';
 
 /**
  * A sound as a mix lays it (the film's, as its host reads it): a file's stream, from `from` to `to` (s) of it, at `at`
- * (s), its volume, speed and whether it plays backwards.
- * @typedef {{ clip: string, src: string, stream?: number, at: number, from: number, to?: number, volume: number, speed: number, reverse?: boolean }} MixedSound
+ * (s), its volume, speed and whether it plays backwards, whether its pitch goes with its speed, its volume over its time,
+ * and what it goes through before those (src/sound-engine.mjs clipChain).
+ * @typedef {{ clip: string, src: string, stream?: number, at: number, from: number, to?: number, volume: number, speed: number, curve?: [number, number][], reverse?: boolean,
+ *   preservesPitch?: false, levels?: readonly (readonly [number, number, string?])[], chain?: import('../../src/sound-engine.mjs').Step[] }} MixedSound
  */
 
 export class MediaError extends Error {
@@ -204,7 +206,7 @@ async function cached(/** @type {string} */ root, /** @type {string} */ kind, /*
 const cameraContainer = (/** @type {string} */ rel) => process.platform === 'darwin' && /\.(?:dv|m2t|mpg|mpeg|mod|mkv|mov|avi)$/i.test(rel);
 // Refresh opacity facts for containers that commonly store stereoscopic HEVC, and the count of sounds for those an
 // iPhone's spatial sound comes in (it used to be counted, and was again by an FFmpeg 9 that names it).
-const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 14 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
+const probeName = (/** @type {string} */ rel, /** @type {string} */ key) => `${key}.${/\.jpe?g$/i.test(rel) ? 6 : macHeic(rel) ? 8 : /\.(?:mov|mp4|m4v|mkv)$/i.test(rel) ? 15 : cameraContainer(rel) ? (/\.m2t$/i.test(rel) ? 11 : 10) : 7}.json`;
 
 /** @type {Promise<Set<string> | null> | undefined} */
 let decoded;
@@ -240,7 +242,7 @@ function probeFileName(root, rel, key) {
  * more than one (a recording with the microphone and the computer's sound apart). The size is the picture as it is
  * shown: a video turned a quarter (a phone's portrait video) has its sides swapped. `codec`, `pixfmt`, `profile` and
  * `level` are its picture's (proxies.mjs tells heavy footage by them, and asks the editor whether its browser decodes
- * it).
+ * it). `hdr`: it is HDR footage, `hlg` or `pq`.
  * @param {string} root @param {string} rel
  */
 export async function probe(root, rel) {
@@ -303,6 +305,7 @@ async function probeSource(root, rel, { abs, key }) {
       ...(video?.codec_name ? { codec: String(video.codec_name), pixfmt: String(video.pix_fmt ?? '') } : {}),
       ...(video?.profile ? { profile: String(video.profile) } : {}),
       ...(video && hasAlpha(video) ? { alpha: true } : {}),
+      ...(hdrKind(video?.color_transfer) ? { hdr: hdrKind(video.color_transfer) } : {}),
       ...(Number(video?.level) > 0 ? { level: Number(video.level) } : {}),
       audio: Boolean(audio),
       ...(sounds > 1 ? { sounds } : {}),
@@ -368,6 +371,25 @@ async function gapOf(root, { abs, key }) {
   return JSON.parse(bytes.toString()).gap ?? null;
 }
 
+/** A path as an ffmpeg filter's option takes it: its own signs passed by the option, then by the chain it is in. */
+const inFilter = (/** @type {string} */ path) => path.replaceAll('\\', '/').replace(/[:']/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+
+/**
+ * What turns a frame of HDR footage into one for the screen, as ffmpeg filters after the one that sizes it ('' for any
+ * other footage): the table the film plays it through. Without it a phone's HDR video had thumbnails flatter and paler
+ * than what it plays, and its color was measured on them. `mark` goes into the name such a picture is kept under. The
+ * table is written beside the pictures: ffmpeg cannot read it out of the app's archive.
+ * @param {string} root @param {string} rel @returns {Promise<{ turned: string, mark: string }>}
+ */
+async function forScreen(root, rel) {
+  const hdr = /** @type {'hlg' | 'pq' | undefined} */ ((await probe(root, rel).catch(() => null))?.hdr);
+  if (!hdr) return { turned: '', mark: '' };
+  const table = displayTable(hdr);
+  const file = join(await roomIn(root, TOOL_DIR, 'cache', 'frames'), table.name);
+  if (!existsSync(file)) await writeAtomic(file, table.body);
+  return { turned: `,scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp,lut3d=file=${inFilter(file)}:interp=tetrahedral`, mark: '.sdr' };
+}
+
 /**
  * A video's or a picture's poster: one frame a second in (or its first), 480 px wide, as JPEG; as PNG when it has an
  * alpha in its pixels (a ProRes 4444, a PNG), so what it leaves clear stays clear. A picture file's is the picture
@@ -384,10 +406,11 @@ export async function poster(/** @type {string} */ root, /** @type {string} */ r
   /* a picture's is kept under a name of its own: one kept before could be empty (below) */
   const camera = process.platform === 'darwin' && !still && facts?.codec === 'hevc';
   const revision = camera ? cameraRevision(root, rel, key) : key;
-  const name = `${revision}${still ? '.p' : nonSquare ? '.display' : ''}.${clear ? 'png' : 'jpg'}`;
+  const { turned, mark } = await forScreen(root, rel);
+  const name = `${revision}${still ? '.p' : nonSquare ? '.display' : ''}${mark}.${clear ? 'png' : 'jpg'}`;
   return cached(root, 'posters', name, async () => {
     if (still) return stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, 480, as);
-    const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', nonSquare ? 'scale=480:2*round(240/dar),setsar=1' : 'scale=480:-2', '-f', 'image2pipe', ...as, '-']);
+    const grab = (/** @type {string[]} */ reading) => tool('ffmpeg', ['-v', 'error', ...reading, '-i', abs, '-frames:v', '1', '-vf', `${nonSquare ? 'scale=480:2*round(240/dar),setsar=1' : 'scale=480:-2'}${turned}`, '-f', 'image2pipe', ...as, '-']);
     const frame = await grab(['-ss', '1']).catch(() => Buffer.alloc(0));
     return frame.length ? frame : grab(['-ss', '0']);
   });
@@ -460,8 +483,9 @@ export async function frame(/** @type {string} */ root, /** @type {string} */ re
   /* a picture is the same at every moment (stillPicture): one kept at each width, under a name of its own, since one
      kept before was sought and empty (a cover's picture the agent was to look at, 2026-11-30) */
   if (clipKind(rel) === 'still') return cached(root, 'frames', `${key}-${w}.p.jpg`, async () => stillPicture(macHeic(rel) ? await heicPicture(root, abs) : abs, rel, w, ['-vcodec', 'mjpeg', '-q:v', '5']));
-  const cut =(/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
-    '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
+  const { turned, mark } = await forScreen(root, rel);
+  const cut = (/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
+    '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2${turned}`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
   ]);
   /* from the file itself, on the graphics chip where that is the faster way (chipDecoding), else by the processor */
   const own = async () => {
@@ -474,7 +498,7 @@ export async function frame(/** @type {string} */ root, /** @type {string} */ re
   // Opposite sides of a frame boundary can round to the same millisecond.
   // A proxy request must also never provide pixels to an original-only caller.
   const variant = lighter ? `.${createHash('sha1').update(lighter).digest('hex').slice(0, 20)}` : '';
-  return cached(root, 'frames', `${key}-${ms}-${w}${variant}.jpg`, async () => {
+  return cached(root, 'frames', `${key}-${ms}-${w}${variant}${mark}.jpg`, async () => {
     if (lighter) {
       const picture = await cut(lighter).catch(() => null);
       // FFmpeg can exit successfully with zero frames at a truncated proxy's tail.
@@ -548,7 +572,7 @@ const keptStrip = async (/** @type {string} */ picture, /** @type {string} */ li
  * Make one strip of `abs` into `picture` and `list`: `keys`, of its key frames alone (no closer than `step` s);
  * else of every frame decoded, at low priority in a line of its own.
  * @param {string} abs @param {string} rel @param {string} picture @param {string} list
- * @param {{ step: number, w: number, h: number, rows: number }} plan @param {boolean} keys
+ * @param {{ step: number, w: number, h: number, rows: number, turned: string }} plan its grid, and what turns HDR footage for the screen (forScreen) @param {boolean} keys
  * @param {string[]} [chip] the input options that decode it on the graphics chip, where that is the faster way
  */
 function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
@@ -557,7 +581,7 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
   making = (async () => {
     const part = `${picture}.${process.pid}.part.jpg`;
     const most = STRIP_COLS * plan.rows;
-    const drawn = `scale=${plan.w}:${plan.h},tile=${STRIP_COLS}x${plan.rows}`;
+    const drawn = `scale=${plan.w}:${plan.h}${plan.turned},tile=${STRIP_COLS}x${plan.rows}`;
     const run = (/** @type {string[]} */ reading, /** @type {string} */ select, slots = SLOTS, low = false) => tool('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-v', 'info', ...reading, '-i', abs, '-an', '-sn', '-dn',
       '-vf', `select='${select}',showinfo,${drawn}`, '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '5', '-update', '1', part], slots, true, low);
     /* the first picture, then each one at least a step (less a tenth: frames are not on the step) after the last */
@@ -691,8 +715,9 @@ export async function keyTimes(abs) {
  */
 export async function strip(root, rel) {
   const { abs, key } = await source(root, rel);
+  const { turned, mark } = await forScreen(root, rel);
   const dir = join(root, TOOL_DIR, 'cache', 'strips');
-  const all = { picture: join(dir, `${key}.2.jpg`), list: join(dir, `${key}.2.json`) };
+  const all = { picture: join(dir, `${key}.2${mark}.jpg`), list: join(dir, `${key}.2${mark}.json`) };
   const whole = await keptStrip(all.picture, all.list);
   if (whole) return { ...whole, part: 'all', closer: false };
   const facts = await probeSource(root, rel, { abs, key });
@@ -701,13 +726,13 @@ export async function strip(root, rel) {
   const most = Math.max(1, Math.min(STRIP_MOST, Math.round(seconds / STRIP_STEP)));
   const even = (/** @type {number} */ n) => Math.max(2, Math.round(n / 2) * 2);
   const k = STRIP_SIDE / Math.max(width, height);
-  const plan = { step: seconds / most, w: even(width * k), h: even(height * k), rows: Math.ceil((most + 1) / STRIP_COLS) };
+  const plan = { step: seconds / most, w: even(width * k), h: even(height * k), rows: Math.ceil((most + 1) / STRIP_COLS), turned };
   const gap = await gapOf(root, { abs, key }).catch(() => null);
   const chip = facts.codec === 'hevc' ? await hardwareDecoding().catch(() => []) : [];
   await roomIn(root, TOOL_DIR, 'cache', 'strips');
   /* its key frames are as close as the pictures wanted: they are all its strip will ever be */
   if (gap != null && gap <= plan.step * 2) return { ...await makeStrip(abs, rel, all.picture, all.list, plan, true, chip), part: 'all', closer: false };
-  const keys = { picture: join(dir, `${key}.2k.jpg`), list: join(dir, `${key}.2k.json`) };
+  const keys = { picture: join(dir, `${key}.2k${mark}.jpg`), list: join(dir, `${key}.2k${mark}.json`) };
   const first = await keptStrip(keys.picture, keys.list) ?? await makeStrip(abs, rel, keys.picture, keys.list, plan, true, chip);
   /* a closer one, of every frame, where decoding the whole file is not too much; made behind, and kept for next time */
   const decoding = seconds * (Number(facts.fps) > 0 ? Number(facts.fps) : 30) * ((width * height) / (1920 * 1080));
@@ -722,7 +747,8 @@ export async function strip(root, rel) {
 /** Where a strip's picture is kept: of its key frames (`keys`), or all it will ever be; null when not made. */
 export async function stripPicture(/** @type {string} */ root, /** @type {string} */ rel, /** @type {'keys' | 'all'} */ part) {
   const { key } = await source(root, rel);
-  const picture = join(root, TOOL_DIR, 'cache', 'strips', `${key}.${part === 'keys' ? '2k' : '2'}.jpg`);
+  const { mark } = await forScreen(root, rel);
+  const picture = join(root, TOOL_DIR, 'cache', 'strips', `${key}.${part === 'keys' ? '2k' : '2'}${mark}.jpg`);
   return existsSync(picture) ? picture : null;
 }
 
@@ -1032,13 +1058,14 @@ export async function playableSound(root, rel) {
  * (the mixer asks for it when its browser did not decode the file as it is).
  * @param {string} root @param {string} rel @param {number} [stream]
  * @param {[number, number]} [reverse] The source interval to cache in reverse order, starting at time zero in the copy.
- * @param {{ copy?: boolean }} [how]
+ * @param {{ copy?: boolean, curve?: import('../../src/media-tools.mjs').CurvedPart }} [how] `curve`: the part a clip plays, laid over
+ * its speed curve (speed-curve.mjs), as long as the clip, from time zero in the copy.
  */
-export async function soundOf(root, rel, stream = 1, reverse, { copy = false } = {}) {
+export async function soundOf(root, rel, stream = 1, reverse, { copy = false, curve = undefined } = {}) {
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
-  if (!reverse && !index && !copy && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES && await playsAsIs(root, rel)) return abs;
-  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}${reverse ? `.reverse-${reverse.join('-')}` : ''}.m4a`);
+  if (!reverse && !curve && !index && !copy && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES && await playsAsIs(root, rel)) return abs;
+  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}${reverse ? `.reverse-${reverse.join('-')}` : ''}${curve ? `.curve-${createHash('sha256').update(JSON.stringify(curve)).digest('hex').slice(0, 20)}` : ''}.m4a`);
   if (existsSync(out)) return out;
   let made = makingSound.get(out);
   if (!made) {
@@ -1046,6 +1073,7 @@ export async function soundOf(root, rel, stream = 1, reverse, { copy = false } =
       const facts = await probe(root, rel);
       if (!facts.audio || index >= (facts.sounds ?? 1)) return null;
       if (reverse && reverse[1] > (facts.duration ?? 0) + 0.002) throw new MediaError('the reversed sound ends past the source', 400);
+      if (curve) return await curvedCopy(root, abs, index + 1, curve, out);
       const info = parseFfprobeJson((await tool('ffprobe', ['-v', 'error', '-select_streams', `a:${index}`, '-show_entries', 'stream=codec_name,channels', '-of', 'json', abs])).toString());
       const stream = info.streams?.[0] ?? {};
       const channels = Number(stream.channels) || 2;
@@ -1069,10 +1097,27 @@ export async function soundOf(root, rel, stream = 1, reverse, { copy = false } =
   return made;
 }
 
+/** A clip's sound laid over its speed curve, as soundOf keeps it. @param {string} root @param {string} abs @param {number} stream @param {import('../../src/media-tools.mjs').CurvedPart} curve @param {string} out */
+async function curvedCopy(root, abs, stream, curve, out) {
+  await roomIn(root, TOOL_DIR, 'cache', 'audio');
+  const wav = `${out}.part.wav`, part = `${out}.part`;
+  try {
+    await curvedSound({ ...curve, file: abs, stream }, wav);
+    await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', wav, '-c:a', 'aac', '-b:a', '192k', '-f', 'mp4', part], SOUND_SLOTS);
+    await rename(part, out);
+    return out;
+  } finally {
+    await rm(wav, { force: true });
+    await rm(part, { force: true });
+  }
+}
+
 /* Short speed changes should not queue behind a whole recording's AAC copy. Keep only the most recent
    cuts in memory across seeks and reloads. A trim or speed dragged in the editor leaves no files behind. */
 /** @type {Slots} */
 const TEMPO_SLOTS = { size: 2, busy: 0, waiting: [], timeout: 4000 };
+/** How much more than a clip a copy at its speed may hold (s, as it plays): sound-engine.mjs chainReach. */
+const TEMPO_ROOM = 5;
 /** @typedef {{ result: Promise<Buffer | null>, controller: AbortController, users: number }} TempoJob */
 /** @type {Map<string, TempoJob>} */
 const preparingTempo = new Map();
@@ -1105,24 +1150,26 @@ function listenForTempo(id, job, signal) {
  * A short clip at the speed of the edit, its pitch intact, as a float WAV ready for the player's audio clock.
  * Leave gain and fades to the player. Use the export's source clock, trim and atempo sequence. In particular,
  * seek by decoded samples in MP3s — a byte seek in a variable-rate recording can land on another word.
+ * `pitch`: how much of that speed its pitch goes with, as a tape's does (1: none of it). 30 seconds at most, and
+ * TEMPO_ROOM as it plays of what is beside the clip in its file, for the processors its sound goes through.
  * @param {string} root @param {string} rel @param {number} stream
- * @param {number} from @param {number} to @param {number} speed @param {AbortSignal} [signal]
+ * @param {number} from @param {number} to @param {number} speed @param {AbortSignal} [signal] @param {number} [pitch]
  */
-export async function tempoSound(root, rel, stream, from, to, speed, signal) {
+export async function tempoSound(root, rel, stream, from, to, speed, signal, pitch = 1) {
   const length = (to - from) / speed;
   const frames = Math.round(length * MIX_RATE);
-  if (!(from >= 0 && frames > 0 && speed >= 0.125 && speed <= 8 && to - from <= 30 + 1e-9 && length <= 30 + 1e-9)) {
+  if (!(from >= 0 && frames > 0 && speed >= 0.125 && speed <= 8 && pitch >= 0.05 && pitch <= 100 && to - from <= 30 + TEMPO_ROOM * speed && length <= 30 + TEMPO_ROOM)) {
     throw new MediaError('invalid sound tempo interval', 400);
   }
   const { abs, key } = await source(root, rel);
   signal?.throwIfAborted();
   const index = soundIndex(stream);
-  if (speed === 1 && !index && /\.wav$/i.test(rel)) {
+  if (speed === 1 && pitch === 1 && !index && /\.wav$/i.test(rel)) {
     const pcm = await pcmWindow(abs, from, frames);
     signal?.throwIfAborted();
     if (pcm) return pcm;
   }
-  const id = JSON.stringify([abs, key, index, from, to, speed]);
+  const id = JSON.stringify([abs, key, index, from, to, speed, pitch]);
   const hit = recentTempo.get(id);
   if (hit) {
     recentTempo.delete(id);
@@ -1140,8 +1187,9 @@ export async function tempoSound(root, rel, stream, from, to, speed, signal) {
     if (from >= facts.duration) throw new MediaError('sound starts past the source', 400);
     const seek = /\.mp3$/i.test(rel) ? 0 : Math.max(0, Math.floor(from) - 1);
     const start = Number((from - seek).toFixed(6)), end = Number((to - seek).toFixed(6));
-    const clip = { from, to, speed, at: 0 };
-    const filter = `atrim=start=${start}:end=${end},${audioDirection(clip, start)}${clipTempo(clip)}` +
+    /* its pitch gone with its speed first, then what is left of the speed (the viewer's) with that pitch kept */
+    const clip = { from, to: from + (to - from) / pitch, speed: speed / pitch, at: 0 };
+    const filter = `atrim=start=${start}:end=${end},${audioDirection({ from, to }, start)}${pitch === 1 ? '' : `,${retuned(pitch)}`}${clipTempo(clip)}` +
       `,aformat=sample_rates=${MIX_RATE}:channel_layouts=mono|stereo,atrim=end_sample=${frames}`;
     const raw = await tool('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-vn', ...(seek ? ['-ss', String(seek)] : []),
       '-i', abs, '-map', `0:a:${index}`, '-af', filter, '-map_metadata', '-1', '-bitexact', '-c:a', 'pcm_f32le', '-f', 'wav', 'pipe:1'], TEMPO_SLOTS, false, false, controller.signal);
@@ -1175,8 +1223,9 @@ export async function tempoSound(root, rel, stream, from, to, speed, signal) {
 /**
  * The loudness of the part of a media file's sound from `from` to `to` (its own seconds; no `to`: to its end), as
  * EBU R128 measures it: `{ lufs, peak }`, the integrated loudness (LUFS) and the true peak (dBTP); `lufs` is null when
- * there is no sound in it. What the timeline's "Normalize loudness" sets a clip's volume by. `stream`: which of the
- * file's sounds, from 1 (film.html's #track=).
+ * there is no sound in it. Measured as a film plays it, on two sides: a mono sound on both at its own level (3 LU
+ * louder than on one), more than two brought down to them. What a clip's volume is set by to bring it to a loudness.
+ * `stream`: which of the file's sounds, from 1 (film.html's #track=).
  * @param {string} root @param {string} rel @param {number} from @param {number} [to] @param {number} [stream]
  * @returns {Promise<{ lufs: number | null, peak: number | null }>}
  */
@@ -1188,11 +1237,13 @@ export async function loudness(root, rel, from = 0, to, stream = 1) {
   // include different audio samples, so keep the full precision there.
   const tick = (/** @type {number} */ s) => Math.round(s * 1000) / 1000 === s ? Math.round(s * 1000) : `${s}s`;
   const span = `${tick(from)}-${to == null ? 'end' : tick(to)}`;
-  const bytes = await cached(root, 'loudness', `${key}${index ? `.a${index}` : ''}-${span}.json`, async () => {
+  const bytes = await cached(root, 'loudness', `${key}${index ? `.a${index}` : ''}-${span}.v2.json`, async () => {
     const facts = await probe(root, rel);
     if (!facts.audio || index >= (facts.sounds ?? 1)) return Buffer.from(JSON.stringify({ lufs: null, peak: null }));
+    await knowAudioChannels([{ file: abs, stream }]);
+    const sides = audioChannels(abs, stream) === 1 ? 'pan=stereo|c0=c0|c1=c0' : 'aformat=channel_layouts=stereo';
     const part = ['-ss', String(from), ...(to == null ? [] : ['-t', String(to - from)])];
-    const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', ...part, '-i', abs, '-map', `0:a:${index}`, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
+    const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', ...part, '-i', abs, '-map', `0:a:${index}`, '-vn', '-af', `${sides},ebur128=peak=true`, '-f', 'null', '-'], SLOTS, true)).toString();
     return Buffer.from(JSON.stringify(loudnessOf(log)));
   });
   return JSON.parse(bytes.toString());

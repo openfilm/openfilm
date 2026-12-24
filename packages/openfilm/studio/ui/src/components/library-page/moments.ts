@@ -1,12 +1,19 @@
+import * as React from 'react';
 import { clearPicked } from '@/lib/library-picked';
-import { seesHere, type Moment } from '@/lib/library-seen';
+import { useLibraryPlace } from '@/lib/library-place';
+import { momentsOf, seesHere, type Moment } from '@/lib/library-seen';
 import type { OwnFile } from '@/lib/library-wall';
 import { cell } from './cell';
 
 const NONE: ReadonlyMap<string, Moment> = new Map();
 /** When in each clip what is looked for is seen, by the clip's place, for as long as it is looked for (Search): such a clip shows that moment, and plays from it. */
 export const momentsCell = cell<ReadonlyMap<string, Moment>>(NONE);
-export const noMoments = (): void => momentsCell.set(NONE);
+/** Said by the page that looks for it, of its own place, until it is left. */
+export function useMoments(found: Parameters<typeof momentsOf>[0]): void {
+  const place = useLibraryPlace();
+  React.useLayoutEffect(() => { momentsCell.set(momentsOf(found), place); }, [found, place]);
+  React.useLayoutEffect(() => () => momentsCell.set(NONE, place), [place]);
+}
 /** A little into it, where what is seen has settled. */
 export const middleOf = ({ at, until }: Moment): number => Math.round(at + Math.min(1500, (until - at) / 2));
 

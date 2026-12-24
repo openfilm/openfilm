@@ -293,10 +293,10 @@ async function renderPass(args, opts, requestSurface) {
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
-  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, /** @type {{ strength: number, crop: boolean } | null | undefined} */ steady = null) => {
+  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, /** @type {ReturnType<typeof import('./film-doc.mjs').treatOf> | undefined} */ treat = null) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
     const range = gradeRange(time);
-    const key = gradeKey(file, luts, !!opts.fine, range, steady ?? null);
+    const key = gradeKey(file, luts, !!opts.fine, range, treat ?? null);
     return key && graded.has(key) ? { key, from: gradeOrigins.get(key) ?? range?.from ?? 0 } : null;
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and
@@ -323,9 +323,9 @@ async function renderPass(args, opts, requestSurface) {
   const launchArgs = [];
   const ungraded = [];
   const startGrades = (grades, root, signal) => gradedCopies(grades, root, {
-    signal, fine: !!opts.fine, origins: gradeOrigins, commit: windowsCommitAvailable(), failed: ({ file, luts, steady }) => {
+    signal, fine: !!opts.fine, origins: gradeOrigins, commit: windowsCommitAvailable(), failed: ({ file, luts, treat }) => {
       ungraded.push(file);
-      const how = [...(luts.length ? [`graded by ${luts.map(shown).join(', ')}`] : []), ...(steady ? ['steadied'] : [])].join(' and ');
+      const how = [...(luts.length ? [`graded by ${luts.map(shown).join(', ')}`] : []), ...(treat?.steady ? ['steadied'] : []), ...(treat && Object.keys(treat).some((k) => k !== 'steady') ? ['with its picture processed'] : [])].join(' and ');
       console.error(`openfilm film render: ${shown(file)}: its copy ${how} could not be made, so it is drawn as it is`);
     },
   });
@@ -441,7 +441,7 @@ async function renderPass(args, opts, requestSurface) {
   const film = isFilm ? entry : opts.root ? main : null;
   filmPath = film ? `/${decodeURI(film)}` : null;
   const source = film === main ? { timeline, renderRanges } : undefined;
-  /* the film's videos graded by LUTs (SPEC.md --of-lut) or steadied (--of-stabilize) get their graded copies, the ones the preview plays (a master
+  /* the film's videos graded by LUTs (SPEC.md --of-lut) or treated (--of-stabilize, --of-denoise…) get their graded copies, the ones the preview plays (a master
      export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
      from when the two are compared */
@@ -666,7 +666,7 @@ async function renderPass(args, opts, requestSurface) {
   // Admit only its checked SDR stream, never substitute the camera master.
   const displaySources = new Set([...plain, ...graded.values()]);
   const readyGrades = !grades.length || (graded.size && !ungraded.length
-    && grades.every(g => !g.steady && g.luts.length && graded.has(gradeKey(g.file, g.luts, false, g.range))));
+    && grades.every(g => !g.treat && g.luts.length && graded.has(gradeKey(g.file, g.luts, false, g.range))));
   let surface = surfaceConfig({ encoder, format, size, rate, enabled: requestSurface
     && !metal && !eventPages && canCompose && !selection && !holdStill && !pool && !software
     && readyGrades && !opts.keepsChange && !opts.fine && !opts.clipView && !opts.draftVideo

@@ -1,0 +1,98 @@
+/**
+ * A clip whose color moves by keyframes (lib/color-keys), as it is at one moment: a clip whose color stands, its own
+ * layer, its finish, how strong its filter and its LUT are each as its keyframes say there. That is what the picture
+ * shows while the color is changed, and what a preset saved of it keeps. And its color's change as one write, whatever
+ * of it moves: its files, its style and its keyframes.
+ *
+ * Pure, as lib/clip-color is.
+ */
+import { chainOf, filterCtf, filterOfUrl, filterUrl, isImportedLut, withChain } from 'openfilm/color';
+import { FINISH_KEYS, withDeclarations, declared, type Motion } from '@openfilm/film/page';
+import { clipFilter, clipLut, layerWrite, lutAt, lutParts, ownPath, wornPath, type ColorClip, type ColorFilter, type ColorText, type ColorWrite } from './clip-color.ts';
+import { colorPropsOf, layerAt, numbersAt, stillColor, type ColorProp } from './color-keys.ts';
+
+export const layerId = (clip: ColorClip): string => ownPath(clip).split('/').pop()!.replace(/\.ctf$/, '');
+
+/** Several writes, each of clips of its own, as one. Null when one of them cannot be made. */
+export function together(writes: readonly (ColorWrite | null)[]): ColorWrite | null {
+  const out: ColorWrite = { styles: [], files: [] };
+  const motions: NonNullable<ColorWrite['motions']> = [];
+  for (const w of writes) {
+    if (!w) return null;
+    out.styles.push(...w.styles);
+    for (const f of w.files) if (!out.files.some((x) => x.path === f.path)) out.files.push(f);
+    motions.push(...w.motions ?? []);
+  }
+  return motions.length ? { ...out, motions } : out;
+}
+
+/** What `w` writes, with the keyframes each clip has after it: `motion` of each it is for, those left as they were not named. */
+export function withMotions(w: ColorWrite, clips: readonly ColorClip[], was: (clip: ColorClip) => Motion, motion: (now: Motion, clip: ColorClip) => Motion): ColorWrite {
+  const motions = clips.flatMap((c) => {
+    const before = was(c), next = motion(w.motions?.find((m) => m.id === c.id)?.motion ?? before, c);
+    return next === before || JSON.stringify(next) === JSON.stringify(before) ? [] : [{ id: c.id, motion: next }];
+  });
+  const { motions: _, ...rest } = w;
+  return motions.length ? { ...rest, motions } : rest;
+}
+
+/**
+ * `clip` as it is at `at` seconds of it, its color standing: its style, and the files that says it by which are not the
+ * project's yet. `filter`: the library's filter by the name its file has (null: it is not there, and stays as its file
+ * has it).
+ */
+export function momentOf(clip: ColorClip, motion: Motion, at: number, text: ColorText, filter: (slug: string) => ColorFilter | null, standard: Readonly<Record<string, string>>): { clip: ColorClip; files: { path: string; text: string }[] } {
+  const moving = colorPropsOf(motion);
+  if (!moving.length) return { clip, files: [] };
+  const files: { path: string; text: string }[] = [];
+  let style = clip.style;
+  const now = (prop: ColorProp) => numbersAt(motion, prop, at)?.[0];
+  if (moving.some((p) => p.startsWith('color-') && p !== 'color-filter' && p !== 'color-lut')) {
+    const layer = layerAt(text(wornPath(clip)) ?? null, motion, at, layerId(clip));
+    if (layer != null) {
+      const w = layerWrite([{ ...clip, style }], text, 'own', () => layer, standard);
+      files.push(...w.files);
+      style = w.styles[0]!.style ?? undefined;
+    }
+  }
+  const worn = clipFilter({ ...clip, style }), strong = now('color-filter');
+  const grade = worn && strong != null ? filter(worn.slug) : null;
+  if (worn && grade) {
+    const amount = Math.round(Math.min(100, Math.max(0, strong!))) / 100, path = filterUrl(grade.id, amount);
+    if (path !== worn.url) {
+      files.push({ path, text: filterCtf(grade.id, grade.title, grade.grade, amount) });
+      style = withChain(style, chainOf(style).map((p) => (filterOfUrl(p) ? path : p))) ?? undefined;
+    }
+  }
+  const lut = clipLut({ ...clip, style }), lutNow = now('color-lut');
+  if (lut && lutNow != null) {
+    const { file, skin } = lutParts(lut), whole = text(file);
+    if (whole != null) {
+      const made = lutAt({ path: file, text: whole }, { strength: Math.round(Math.min(100, Math.max(0, lutNow))), skin });
+      if (made.path !== file) files.push(made);
+      style = withChain(style, chainOf(style).map((p) => (isImportedLut(p) ? made.path : p))) ?? undefined;
+    }
+  }
+  const finish = Object.fromEntries(FINISH_KEYS.flatMap((k) => { const v = now(`of-${k}` as ColorProp); return v == null ? [] : [[`--of-${k}`, String(Math.round(v * 100) / 100)]]; }));
+  const animation = moving.reduce<string | null>((said, prop) => stillColor(said ?? undefined, prop), declared(style ?? '', 'animation') ?? null);
+  style = withDeclarations(style ?? '', { ...finish, animation }) || undefined;
+  return { clip: { ...clip, style }, files };
+}
+
+/** `w` as the picture shows it before it is written: each clip whose color moves as it would be at `at` of it (lib/clip-color draftOf draws a color that stands). */
+export function momentWrite(w: ColorWrite, clips: readonly ColorClip[], was: (clip: ColorClip) => Motion, at: (clip: ColorClip) => number, text: ColorText, filter: (slug: string) => ColorFilter | null, standard: Readonly<Record<string, string>>): ColorWrite {
+  const given = new Map(w.files.map((f) => [f.path, f.text]));
+  const read: ColorText = (path) => given.get(path) ?? text(path);
+  const files = new Map(given), styles = [...w.styles];
+  for (const clip of clips) {
+    const i = styles.findIndex((s) => s.id === clip.id), moved = w.motions?.find((m) => m.id === clip.id)?.motion;
+    if (i < 0 && !moved) continue;
+    const motion = moved ?? was(clip);
+    if (!colorPropsOf(motion).length) continue;
+    const then = momentOf({ id: clip.id, style: (i < 0 ? clip.style : styles[i]!.style) ?? undefined }, motion, at(clip), read, filter, standard);
+    for (const f of then.files) files.set(f.path, f.text);
+    const style = { id: clip.id, style: then.clip.style ?? null };
+    if (i < 0) styles.push(style); else styles[i] = style;
+  }
+  return { styles, files: [...files].map(([path, t]) => ({ path, text: t })) };
+}

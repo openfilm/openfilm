@@ -6,7 +6,7 @@
 import type { Stretch } from '@/lib/clip-stretch';
 import { cell } from './cell';
 
-const taken = cell<ReadonlyMap<string, Stretch>>(new Map());
+const taken = cell<ReadonlyMap<string, Stretch>>(new Map(), true);
 
 export const stretchOf = (path: string): Stretch | null => taken.get().get(path) ?? null;
 /** The same, for what is drawn; `path`: none, of nothing. */

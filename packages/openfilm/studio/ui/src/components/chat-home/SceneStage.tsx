@@ -36,16 +36,24 @@ export function useDrawn(files: readonly HeldFile[]): readonly Drawn[] {
   const [seen, setSeen] = React.useState<Readonly<Record<string, { ratio: number; still: string }>>>({});
   React.useEffect(() => {
     let live = true;
+    const loading = new Set<HTMLVideoElement>();
     for (const held of files) {
       const { url, kind } = held;
       if (!url || url in seen) continue;
       const is = (ratio: number, still = url) => { if (live) setSeen((now) => (url in now ? now : { ...now, [url]: { ratio, still } })); };
       if (kind === 'video') {
         const video = document.createElement('video');
+        /* Another project's video is served on the film origin. Read its frame on this page's canvas. */
+        if (!held.file) video.crossOrigin = 'anonymous';
         video.muted = true;
         video.preload = 'auto';
-        video.onloadeddata = () => { if (video.videoHeight) is(video.videoWidth / video.videoHeight, stillOf(video)); else is(0); video.removeAttribute('src'); };
-        video.onerror = () => is(0);
+        loading.add(video);
+        video.onloadeddata = () => {
+          if (video.videoHeight) is(video.videoWidth / video.videoHeight, stillOf(video)); else is(0);
+          loading.delete(video);
+          video.removeAttribute('src');
+        };
+        video.onerror = () => { loading.delete(video); is(0); };
         video.src = `${url}#t=0.4`;
       } else {
         const read = (src: string, failed: () => void) => {
@@ -59,7 +67,14 @@ export function useDrawn(files: readonly HeldFile[]): readonly Drawn[] {
         if (!held.file || drawsHere(held.name)) read(url, made); else made();
       }
     }
-    return () => { live = false; };
+    return () => {
+      live = false;
+      for (const video of loading) {
+        video.onloadeddata = video.onerror = null;
+        video.removeAttribute('src');
+        video.load();
+      }
+    };
   }, [files]); // eslint-disable-line react-hooks/exhaustive-deps
   return React.useMemo(() => files.flatMap(({ url, kind }) => {
     const it = url ? seen[url] : undefined;

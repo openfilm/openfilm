@@ -41,12 +41,13 @@
  * `npx openfilm` on its own keeps keys plain (0600): a keychain item it made would have to trust `node` or
  * `security`, which any agent of this user can run too, so it would only add prompts.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { chmod, mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { studioHome } from './projects.mjs';
-import { replaceFile } from './atomic.mjs';
+import { removeFile, replaceFile } from './atomic.mjs';
 import { keptServices } from './custom-services.mjs';
+import { signedInAccounts } from './accounts.mjs';
 
 /** @typedef {import('./providers/contract.mjs').Provider} Provider */
 /**
@@ -84,6 +85,32 @@ let sealer = null;
 
 /** Keep keys sealed with `next` from now on (the app's Studio, at its start); null: plain, as `npx openfilm` keeps them. */
 export const sealKeysWith = (/** @type {Sealer | null} */ next) => { sealer = next; };
+
+// A generation key also runs in agent processes. Never derive a read token from it
+// or add a readable token to provider settings. Only the desktop can keep one.
+const accountViews = new WeakMap();
+export const canKeepAccountView = () => !!sealer && process.env.OPENFILM_DISABLE_ACCOUNT_VIEW !== '1';
+const slot = (/** @type {string} */ key, /** @type {string} */ email) =>
+  createHash('sha256').update(JSON.stringify([key, email])).digest('hex');
+
+/** @param {ProviderSettings} settings @param {string} token */
+export function keepAccountView(settings, token) {
+  const key = settings.keys.openfilm, email = settings.accounts.openfilm;
+  if (!sealer || !canKeepAccountView() || !key || !email || !/^ofview_[\w-]{43}$/.test(token)) return;
+  const id = slot(key, email);
+  const sealed = accountViews.get(settings) ?? {};
+  sealed[id] = sealer.seal(token, 'desktop-view\n' + id);
+  accountViews.set(settings, sealed);
+}
+
+/** Only for the private account view request from Electron. @param {ProviderSettings} settings */
+export function openAccountView(settings) {
+  const key = settings.keys.openfilm, email = settings.accounts.openfilm;
+  if (!sealer || !canKeepAccountView() || !key || !email) return null;
+  const id = slot(key, email);
+  const value = accountViews.get(settings)?.[id];
+  return value ? sealer.unseal(value, 'desktop-view\n' + id) : null;
+}
 
 /**
  * The app's sealer: AES-256-GCM with `vault` (32 bytes the system's keychain keeps for the app), each key bound to
@@ -180,7 +207,9 @@ export async function readSettings(file = providersFile(), { strict = false } = 
     }
     const accounts = strings(raw.accounts);
     const pin = Array.isArray(raw.pin) ? raw.pin.filter((verb) => typeof verb === 'string') : [];
-    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true, translateWith: translateWithOf(raw.translateWith), translateOff: raw.translateOff === true });
+    const settings = /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true, translateWith: translateWithOf(raw.translateWith), translateOff: raw.translateOff === true });
+    if (sealer) accountViews.set(settings, strings(plain(raw.sealed).accountViews));
+    return settings;
   } catch (e) {
     /* Non-strict callers can work with defaults. An account read must distinguish a failed read from a missing file. */
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
@@ -220,7 +249,19 @@ function asKept(settings) {
   });
   const sealedOthers = Object.fromEntries(Object.entries(others).map(([id, list]) => [id,
     list.map((a) => ({ email: a.email, key: /** @type {Sealer} */ (sealer).seal(a.key, sealedFor.other(id, a.email)) }))]));
-  return { ...settings, keys, custom, others: {}, sealed: { keys: sealedKeys, custom: sealedCustom, others: sealedOthers } };
+  // Drop a disconnected or replaced account's sealed read token in the same atomic write.
+  const saved = accountViews.get(settings);
+  const views = /** @type {Record<string, string>} */ ({});
+  if (saved) {
+    const active = { key: settings.keys.openfilm, email: settings.accounts.openfilm };
+    for (const { key, email } of [active, ...(others.openfilm ?? [])]) {
+      if (!key || !email) continue;
+      const id = slot(key, email);
+      if (saved[id]) views[id] = saved[id];
+    }
+  }
+  return { ...settings, keys, custom, others: {}, sealed: { keys: sealedKeys, custom: sealedCustom, others: sealedOthers,
+    ...(Object.keys(views).length ? { accountViews: views } : {}) } };
 }
 
 /** Seal the keys the file keeps plain, when Studio has the sealer (the app's Studio, as it starts). */
@@ -251,17 +292,121 @@ export function modelFor(settings, provider, verb) {
 /** @type {Promise<unknown>} one change at a time, each on the file as the last one left it */
 let changing = Promise.resolve();
 
-/** Change the settings with `edit` and write them back. Resolves with what was written. */
-export function changeSettings(/** @type {(s: ProviderSettings) => void} */ edit, file = providersFile()) {
+/** @type {Set<() => void>} */
+const accountListeners = new Set();
+/** @type {Set<(id: string) => void>} */
+const removedListeners = new Set();
+
+/** A switch keeps the old account. Only a removed credential must stop work already using it.
+ * @param {(id: string) => void} listener */
+export function onDesktopAccountRemoved(listener) {
+  removedListeners.add(listener);
+  return () => { removedListeners.delete(listener); };
+}
+
+/** Notify the desktop of each committed switch, including a switch straight back, without passing credentials.
+ * @param {() => void} listener */
+export function onDesktopAccountChanged(listener) {
+  accountListeners.add(listener);
+  return () => { accountListeners.delete(listener); };
+}
+
+/** @param {string} file @param {object} data @param {() => boolean} [current] */
+async function writeSettings(file, data, current) {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+  const staged = await open(tmp, 'wx', 0o600);
+  try {
+    try {
+      await staged.writeFile(`${JSON.stringify(data, null, 2)}\n`);
+    } finally { await staged.close(); }
+    await replaceFile(tmp, file, { beforeRename: () => {
+      if (current && !current()) throw new Error('Sign-in cancelled.');
+    } });
+  } catch (error) {
+    await removeFile(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+// The sealed receipt is written with the logout, outside the set of usable keys.
+// A normal settings save (including an older app) preserves this top-level field.
+const stagedLogout = new WeakMap();
+/** @param {ProviderSettings} settings @param {string} proof */
+export function stageLogout(settings, proof) {
+  if (!canKeepAccountView() || !sealer) return null;
+  const id = randomBytes(16).toString('hex');
+  const sealed = sealer.seal(proof, 'logout-v1\n' + id);
+  stagedLogout.set(settings, { id, sealed });
+  return id;
+}
+
+/** Read only the outbox. Never return its contents to Studio's HTTP clients. */
+export async function logoutReceipts(file = providersFile()) {
+  if (!sealer || !canKeepAccountView()) return [];
+  const data = await readFile(file, 'utf8').then(JSON.parse, e => {
+    if (e.code === 'ENOENT') return {};
+    throw e;
+  });
+  const entries = strings(plain(data).pendingLogouts);
+  return Object.entries(entries).map(([id, value]) => ({
+    id, proof: /^[a-f0-9]{32}$/.test(id) ? sealer?.unseal(value, 'logout-v1\n' + id) : null,
+  }));
+}
+
+/** Serialize acknowledgements with sign-ins. A website-only reminder has no credential.
+ * @param {string | null} id null dismisses only reminders, never an outstanding receipt
+ * @param {string} file */
+export function acknowledgeLogout(id, file, manual = false) {
   const next = changing.catch(() => {}).then(async () => {
-    const settings = await readSettings(file);
+    const data = plain(JSON.parse(await readFile(file, 'utf8')));
+    const pending = plain(data.pendingLogouts);
+    if (id === null) {
+      const reminders = Object.keys(pending).filter(key => pending[key] === 'manual');
+      if (!reminders.length) return;
+      for (const key of reminders) delete pending[key];
+    } else {
+      if (!Object.hasOwn(pending, id)) return;
+      if (manual) pending[id] = 'manual';
+      else delete pending[id];
+    }
+    if (!Object.keys(pending).length) delete data.pendingLogouts;
+    await writeSettings(file, data);
+  });
+  changing = next;
+  return next;
+}
+
+/** Change settings atomically. For a browser login, honour cancellation up to the final replace.
+ * @param {(s: ProviderSettings) => void} edit
+ * @param {string} [file]
+ * @param {() => boolean} [current] */
+export function changeSettings(edit, file = providersFile(), current) {
+  const next = changing.catch(() => {}).then(async () => {
+    // A failed read must never become a write of empty credentials.
+    const settings = await readSettings(file, { strict: true });
+    const before = file === providersFile() && removedListeners.size
+      ? signedInAccounts(settings, 'openfilm').map(a => a.id) : [];
+    const key = settings.keys.openfilm;
+    const email = settings.accounts.openfilm;
+    const off = settings.off.includes('openfilm');
     edit(settings);
     /* what another OpenFilm keeps here, unknown to this one, stays */
-    const kept = plain(await readFile(file, 'utf8').then(JSON.parse, () => null));
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(tmp, `${JSON.stringify({ ...kept, ...asKept(settings) }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    await replaceFile(tmp, file);
+    const kept = plain(await readFile(file, 'utf8').then(JSON.parse, e => {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }));
+    const receipt = stagedLogout.get(settings);
+    if (receipt) kept.pendingLogouts = { ...strings(kept.pendingLogouts), [receipt.id]: receipt.sealed };
+    await writeSettings(file, { ...kept, ...asKept(settings) }, current);
+    if (before.length) {
+      const after = new Set(signedInAccounts(settings, 'openfilm').map(a => a.id));
+      for (const id of before) if (!after.has(id)) for (const notify of removedListeners) notify(id);
+    }
+    if (file === providersFile() && (key !== settings.keys.openfilm || email !== settings.accounts.openfilm ||
+        off !== settings.off.includes('openfilm'))) {
+      for (const notify of accountListeners) notify();
+    }
     return settings;
   });
   changing = next;

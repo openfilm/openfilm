@@ -153,16 +153,17 @@ const PAGES = 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5';
 
 /**
  * What a public web address answers with, asked from this machine: every address it sends on to is looked at before it
- * is asked too. Throws a short reason.
- * @param {string} url @param {{ signal: AbortSignal, accept: string }} how @returns {Promise<{ url: string, type: string, res: Response }>}
+ * is asked too. `page`: the page it is of, said as a browser would, for a site that gives its pictures to nobody else.
+ * Throws a short reason.
+ * @param {string} url @param {{ signal: AbortSignal, accept: string, page?: string }} how @returns {Promise<{ url: string, type: string, res: Response }>}
  */
-async function askPublic(url, { signal, accept }) {
+export async function askPublic(url, { signal, accept, page }) {
   let at = url;
   for (let hop = 0; ; hop += 1) {
     await publicPage(at);
     let res;
     try {
-      res = await fetch(at, { redirect: 'manual', signal, headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; OpenFilm)' } });
+      res = await fetch(at, { redirect: 'manual', signal, headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; OpenFilm)', ...(page ? { referer: page } : {}) } });
     } catch (e) {
       if (signal.aborted) throw e;
       throw new Error(`it could not be reached (${/** @type {Error} */ (e).message}).`);
@@ -182,13 +183,17 @@ async function askPublic(url, { signal, accept }) {
 /**
  * The bytes at a public web address (a page, its styles, a picture of it), up to `most`, and them as text in the
  * character set it says. Throws a short reason.
- * @param {string} url @param {{ signal: AbortSignal, accept?: string, most?: number }} how
+ * @param {string} url @param {{ signal: AbortSignal, accept?: string, most?: number, page?: string }} how
  * @returns {Promise<{ url: string, type: string, bytes: Buffer, text: () => string }>}
  */
-export async function publicFile(url, { signal, accept = PAGES, most = MAX_PAGE }) {
-  const { url: at, type, res } = await askPublic(url, { signal, accept });
+export async function publicFile(url, { signal, accept = PAGES, most = MAX_PAGE, page }) {
+  const { url: at, type, res } = await askPublic(url, { signal, accept, ...(page ? { page } : {}) });
+  return { url: at, type, ...await wholeOf(res, type, most) };
+}
+/** All of an answer, up to `most`: its bytes, and them as text. @param {Response} res @param {string} type */
+export async function wholeOf(res, type, most = MAX_PAGE) {
   const bytes = await bytesOf(res, most);
-  return { url: at, type, bytes, text: () => decode(bytes, type) };
+  return { bytes, text: () => decode(bytes, type) };
 }
 
 /**

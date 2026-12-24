@@ -204,7 +204,7 @@ export function KeyNav({ t, keys, on, at, frame, here: hereGiven, label: labelGi
  * is pointed at, and always once the property moves; ◆ in the accent on a keyframe. The section's head goes from one
  * keyframe to the next.
  */
-export function KeyMark({ t, keys, on, at, frame, onDiamond }: {
+export function KeyMark({ t, keys, on, at, frame, here: hereGiven, onDiamond }: {
   t: T;
   keys: readonly Key[];
   /** The playhead on the clip. */
@@ -212,9 +212,11 @@ export function KeyMark({ t, keys, on, at, frame, onDiamond }: {
   /** The playhead, s of the clip. */
   at: number;
   frame: number;
+  /** ◆: given for a row of several properties (each of them keyed here), else any of `keys` here. */
+  here?: boolean;
   onDiamond: () => void;
 }) {
-  const here = on && keys.some((k) => near(k.t, at, frame));
+  const here = on && (hereGiven ?? keys.some((k) => near(k.t, at, frame)));
   const label = !on ? t('plugin.cut.inspector.keyOutside') : here ? t('plugin.cut.inspector.keyRemove') : t('plugin.cut.inspector.keyAdd');
   return (
     <button type="button" className={styles.key} aria-label={label} title={label} disabled={!on} onClick={onDiamond}

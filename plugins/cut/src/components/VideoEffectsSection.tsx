@@ -1,18 +1,19 @@
 import * as React from 'react';
 import { Ban, BookmarkPlus, Box, Eye, Leaf, Palette, Pencil, Pipette, Smile, SquareDashedMousePointer, UserRound, X } from 'lucide-react';
 import {
-  BEAUTY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_DEFAULTS, VISION_PROPERTIES, writeEffectPreviewMode,
+  BEAUTY_KEYS, BODY_KEYS, hasBeauty, hasVideoEffects, usePreviewPrefs, videoEffects, VISION_DEFAULTS, VISION_PROPERTIES, writeEffectPreviewMode,
   type BeautyKey, type EffectPreviewMode, type VideoEffects,
 } from '@openfilm/film/page';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { PreviewRenderControls } from './PreviewRenderControls';
 import { useT } from 'openfilm/studio/react';
 import { useBeautyPresets, type BeautyPreset } from 'openfilm/studio';
-import type { Look } from '../lib/look';
+import type { Look, LookSet } from '../lib/look';
 import {
-  ColorField, FieldRow, Fold, MIXED, Note, Progress, ResetAction, Section, Segmented, SelectField, SliderField, Tile, Tiles, ToggleRow, fieldStyles,
+  ColorField, FieldRow, Fold, MIXED, Note, Progress, ResetAction, Section, Segmented, SelectField, Tile, Tiles, ToggleRow, fieldStyles,
 } from './inspector-fields';
 import { useSectionShown } from './InspectorWorkspace';
+import { anySet, BodyControls, EffectSlider, effectsOf, NO_BEAUTY, OutlineSection, SHAPE_PARTS, ShapeControls, ToAll, type EffectKey, type EffectsHost } from './inspector-effects';
 
 export type VisionStatus = {
   phase: 'idle' | 'loading' | 'processing' | 'ready' | 'error';
@@ -25,13 +26,14 @@ export type VisionStatus = {
 export type VisionStatusReader = (id: string, retry?: boolean) => Promise<VisionStatus | null | undefined>;
 export type BeautyPortraitCapture = { faceDetected: boolean; thumbnail: string | null };
 export type BeautyPortraitCapturer = (id: string) => Promise<BeautyPortraitCapture | null | undefined>;
-type SliderKey = BeautyKey | 'texture' | 'edge' | 'shrink' | 'despill' | 'keyTolerance' | 'keySoftness';
-const groups: { name: string; keys: BeautyKey[] }[] = [
-  { name: 'skin', keys: ['smooth', 'blemish', 'even', 'highlights', 'light', 'warm', 'rosy', 'detail'] },
-  { name: 'features', keys: ['darkCircles', 'eyeBright', 'teeth'] },
-  { name: 'reshape', keys: ['slim', 'jaw', 'chin', 'eyes', 'nose'] },
-  { name: 'makeup', keys: ['lip', 'blush', 'shadow'] },
-];
+/** The page's groups, what most come for first. The face's shape has its parts, the build its area on the picture. */
+const GROUPS = {
+  skin: ['smooth', 'light', 'blemish', 'even', 'highlights', 'rosy', 'warm', 'detail'],
+  features: ['darkCircles', 'smileLines', 'eyeBright', 'teeth'],
+  reshape: Object.values(SHAPE_PARTS).flat(),
+  makeup: ['lip', 'blush', 'shadow'],
+  body: BODY_KEYS,
+} as const;
 const makeupStrengths = { lip: 0.45, blush: 0.3, shadow: 0.25 };
 const presets: Record<string, Partial<Record<BeautyKey, number>>> = {
   natural: { smooth: 0.28, blemish: .15, highlights: .15, light: 0.1, even: 0.2, darkCircles: 0.25, detail: 0.12 },
@@ -111,16 +113,37 @@ function nextPresetName(base: string, presets: readonly BeautyPreset[]): string 
   }
 }
 
+/** Where several clips' effects stand together: what stops one of them first, then what is still to come. */
+const WORST: readonly VisionStatus['phase'][] = ['error', 'loading', 'processing', 'ready', 'idle'];
+const together = (all: readonly VisionStatus[]): VisionStatus | undefined => all.find((one) => one.phase === 'loading' && one.download && !all.some((other) => other.phase === 'error'))
+  ?? WORST.map((phase) => all.find((one) => one.phase === phase)).find(Boolean);
+/** How many of the clips in hand are asked how far they are. */
+const ASKED = 12;
+/** After how many answers without a face the page says so. */
+const FACELESS = 3;
+
 export function VideoEffectsSection({
   look,
-  clipId,
+  clipIds,
+  still = false,
+  clip,
+  host,
+  toAll,
   readStatus,
   capturePortrait,
   previewControl,
   openTrack,
 }: {
   look: Look;
-  clipId: string;
+  /** The clips in hand: one, several, or the pieces of one shot. */
+  clipIds: readonly string[];
+  /** Stills: nothing is made ready for playing. */
+  still?: boolean;
+  /** The one clip in hand, for a body control's area on the picture. */
+  clip?: { loc: string; id: string; ratio?: number } | null;
+  host?: EffectsHost;
+  /** Writes these on every other picture of the film: how many there were, null when it was refused. */
+  toAll?: (set: LookSet) => Promise<number | null>;
   readStatus?: VisionStatusReader;
   capturePortrait?: BeautyPortraitCapturer;
   previewControl?: PreviewRenderControl;
@@ -130,9 +153,12 @@ export function VideoEffectsSection({
   const t = useT();
   const previewPrefs = usePreviewPrefs();
   const beautyPresets = useBeautyPresets();
-  const value = look.common(videoEffects);
+  /* what all of them share, MIXED where they differ; `settings` is the one clip's (several alike are as one) */
+  const value = look.common(effectsOf);
   const settings: VideoEffects = value === MIXED ? videoEffects(() => undefined) : value;
   const [status, setStatus] = React.useState<VisionStatus>({ phase: 'idle' });
+  /* how many answers in a row found no face: a head turned away for a moment is not worth a word */
+  const [faceless, setFaceless] = React.useState(0);
   const [savingPreset, setSavingPreset] = React.useState(false);
   const [saveNotice, setSaveNotice] = React.useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
@@ -140,8 +166,10 @@ export function VideoEffectsSection({
   const latest = React.useRef({ readStatus, look });
   latest.current = { readStatus, look };
   const comparing = React.useRef(false),
-    enabled = hasVideoEffects({ ...settings, bypass: false });
+    enabled = look.common((read) => hasVideoEffects({ ...effectsOf(read), bypass: false })) !== false;
+  const asked = clipIds.slice(0, ASKED).join('\n');
   React.useEffect(() => {
+    setFaceless(0);
     if (!enabled) {
       setStatus({ phase: 'idle' });
       return;
@@ -152,8 +180,11 @@ export function VideoEffectsSection({
       if (asking) return;
       asking = true;
       try {
-        const next = await latest.current.readStatus?.(clipId);
-        if (!gone && next) setStatus(next);
+        const all = await Promise.all(asked.split('\n').map((id) => latest.current.readStatus?.(id)));
+        const next = together(all.flatMap((one) => (one ? [one] : [])));
+        if (gone || !next) return;
+        setStatus(next);
+        setFaceless((n) => (next.phase === 'ready' && next.faceCount === 0 ? Math.min(FACELESS, n + 1) : 0));
       } catch {
         if (!gone) setStatus({ phase: 'error' });
       } finally {
@@ -166,35 +197,20 @@ export function VideoEffectsSection({
       gone = true;
       window.clearInterval(timer);
     };
-  }, [clipId, enabled]);
+  }, [asked, enabled]);
   React.useEffect(
     () => () => {
       if (comparing.current) latest.current.look.revert();
     },
     [],
   );
-  /* where a double-click puts it back: what a new cutout or a new retouch starts with */
-  const neutralOf = (key: SliderKey) => ((BEAUTY_KEYS as readonly string[]).includes(key) ? 0 : Math.round(Number(VISION_DEFAULTS[key as keyof typeof VISION_DEFAULTS] ?? 0) * 100));
-  const slider = (key: SliderKey) => (
-    <SliderField
-      key={key}
-      label={t(`plugin.cut.videoEffects.${key}`)}
-      value={Math.round(settings[key] * 100)}
-      min={['warm', 'shrink', 'chin'].includes(key) ? -100 : 0}
-      max={100}
-      neutral={neutralOf(key)}
-      unit="%"
-      onPreview={(n) => look.preview(() => ({ [VISION_PROPERTIES[key]]: String(n / 100) }))}
-      onCommit={(n) => look.commit(() => ({ [VISION_PROPERTIES[key]]: String(n / 100) }))}
-      onRevert={() => look.revert()}
-    />
-  );
+  const slider = (name: EffectKey) => <EffectSlider key={name} look={look} name={name} />;
   /* a makeup's shades are under its slider, to start it with one click; any other color once it is on */
-  const beautyControl = (key: BeautyKey) => {
-    if (key !== 'lip' && key !== 'blush' && key !== 'shadow') return slider(key);
+  const makeup = (key: keyof typeof makeupShades) => {
     const label = t(`plugin.cut.videoEffects.${key}Color`);
-    const color = settings[`${key}Color`];
+    const color = look.common((read) => effectsOf(read)[`${key}Color`]);
     const property = `--of-beauty-${key}-color`;
+    const worn = look.common((read) => effectsOf(read)[key] > 0);
     return (
       <React.Fragment key={key}>
         {slider(key)}
@@ -203,7 +219,7 @@ export function VideoEffectsSection({
             <Tile
               key={shade}
               label={t(`plugin.cut.videoEffects.shades.${shade}`)}
-              on={settings[key] > 0 && hex === color.toLowerCase()}
+              on={worn === true && color !== MIXED && hex === color.toLowerCase()}
               /* A shade starts just this effect at its Makeup preset strength. Keep any amount already set. */
               onPick={() => look.commit((read) => ({
                 [property]: hex,
@@ -214,7 +230,7 @@ export function VideoEffectsSection({
             </Tile>
           ))}
         </Tiles>
-        {settings[key] > 0 ? (
+        {worn !== false ? (
           <FieldRow label={label}>
             <ColorField
               opaque
@@ -256,7 +272,7 @@ export function VideoEffectsSection({
     setSavingPreset(true);
     setSaveNotice(null);
     try {
-      const captured = await capturePortrait?.(clipId);
+      const captured = await capturePortrait?.(clipIds[0]!);
       const faceDetected = Boolean(captured?.faceDetected && captured.thumbnail);
       const name = nextPresetName(t('plugin.cut.videoEffects.myPreset'), beautyPresets.presets);
       await beautyPresets.save({
@@ -293,12 +309,18 @@ export function VideoEffectsSection({
   };
   const cutoutShown = useSectionShown('cutout');
   const beautyShown = useSectionShown('beauty');
-  const subject = subjectOf(settings);
-  const retouched = hasBeauty(settings);
-  const pickSubject = (next: Exclude<Subject, 'track'>) => look.commit(() => (next === 'none' ? { [VISION_PROPERTIES.cutout]: null } : {
-    [VISION_PROPERTIES.cutout]: '1',
-    [VISION_PROPERTIES.mode]: String(next === 'object' ? 2 : next === 'key' ? 3 : subject === 'person' ? settings.mode : 1),
-  }));
+  const subject = look.common((read) => subjectOf(effectsOf(read)));
+  /* cut out, all of them: what any cutout has to set */
+  const cut = look.common((read) => effectsOf(read).cutout) === true;
+  const retouched = anySet(look, BEAUTY_KEYS), built = anySet(look, BODY_KEYS);
+  const pickSubject = (next: Exclude<Subject, 'track'>) => look.commit((read) => {
+    if (next === 'none') return { [VISION_PROPERTIES.cutout]: null };
+    const own = videoEffects(read);
+    return {
+      [VISION_PROPERTIES.cutout]: '1',
+      [VISION_PROPERTIES.mode]: String(next === 'object' ? 2 : next === 'key' ? 3 : subjectOf(own) === 'person' ? own.mode : 1),
+    };
+  });
   /* nothing of the clip changes before the subject has been followed to its end */
   const track = () => openTrack?.(settings.track, (id) => look.commit(() => ({
     [VISION_PROPERTIES.cutout]: '1', [VISION_PROPERTIES.mode]: '5', '--of-cutout-track': id,
@@ -314,7 +336,7 @@ export function VideoEffectsSection({
             type="button"
             onClick={() => {
               setStatus({ phase: 'loading' });
-              void readStatus?.(clipId, true).catch(() => setStatus({ phase: 'error' }));
+              void Promise.all(clipIds.map((id) => readStatus?.(id, true))).catch(() => setStatus({ phase: 'error' }));
             }}
             className={fieldStyles.button}
           >
@@ -363,6 +385,15 @@ export function VideoEffectsSection({
     ...(openTrack || subject === 'track' ? [{ id: 'track' as const, icon: <SquareDashedMousePointer size={18} strokeWidth={1.4} /> }] : []),
     { id: 'key', icon: <Pipette size={18} strokeWidth={1.4} /> },
   ];
+  const fold = (name: keyof typeof GROUPS, children: React.ReactNode) => {
+    const changed = GROUPS[name].filter((key) => anySet(look, [key])).length;
+    return (
+      <Fold id={`beauty-${name}`} label={t(`plugin.cut.videoEffects.group_${name}`)} start={name === 'skin'}
+        {...(changed ? { note: t('plugin.cut.videoEffects.changed').replace('{n}', String(changed)) } : {})}>
+        {children}
+      </Fold>
+    );
+  };
   return (
     <>
       <Section id="cutout" title={t('plugin.cut.videoEffects.cutout')} bare>
@@ -373,40 +404,45 @@ export function VideoEffectsSection({
           ))}
         </Tiles>
       </Section>
-      {subject !== 'none' ? (
-        <Section id="cutout-edge" title={t('plugin.cut.videoEffects.mode')} bare>
-          {subject === 'person' ? (
-            <FieldRow label={t('plugin.cut.videoEffects.fineness')}>
-              <Segmented
-                label={t('plugin.cut.videoEffects.fineness')}
-                value={String(settings.mode)}
-                options={PERSON_MODES.map((mode) => ({ value: String(mode), label: t(`plugin.cut.videoEffects.fineness${mode}`), ...(mode === 0 ? { hint: t('plugin.cut.videoEffects.modeHint0') } : {}) }))}
-                onChange={(mode) => look.commit(() => ({ [VISION_PROPERTIES.mode]: mode }))}
-              />
-            </FieldRow>
-          ) : null}
-          {subject === 'track' && openTrack ? (
-            <button type="button" data-open-track="" onClick={track} title={t('plugin.cut.videoEffects.modeHint5')} className={fieldStyles.button}>
-              <Pencil size={13} />
-              {t('plugin.cut.tracking.edit')}
-            </button>
-          ) : null}
-          {subject === 'key' ? (
-            <>
-              <FieldRow label={t('plugin.cut.videoEffects.keyColor')}>
-                <ColorField opaque label={t('plugin.cut.videoEffects.keyColor')} value={settings.keyColor}
-                  onPreview={(value) => look.preview(() => ({ '--of-cutout-color': value }))}
-                  onCommit={(value) => look.commit(() => ({ '--of-cutout-color': value }))} />
+      {cut ? (
+        <>
+          <Section id="cutout-edge" title={t('plugin.cut.videoEffects.mode')} bare>
+            {subject === 'person' ? (
+              <FieldRow label={t('plugin.cut.videoEffects.fineness')}>
+                <Segmented
+                  label={t('plugin.cut.videoEffects.fineness')}
+                  value={look.common((read) => String(effectsOf(read).mode))}
+                  options={PERSON_MODES.map((mode) => ({ value: String(mode), label: t(`plugin.cut.videoEffects.fineness${mode}`), ...(mode === 0 ? { hint: t('plugin.cut.videoEffects.modeHint0') } : {}) }))}
+                  onChange={(mode) => look.commit(() => ({ [VISION_PROPERTIES.mode]: mode }))}
+                />
               </FieldRow>
-              {slider('keyTolerance')}
-              {slider('keySoftness')}
-            </>
-          ) : null}
-          {slider('edge')}
-          {slider('shrink')}
-          {slider('despill')}
-          {cutoutShown ? progress : null}
-        </Section>
+            ) : null}
+            {subject === 'track' && openTrack ? (
+              <button type="button" data-open-track="" onClick={track} title={t('plugin.cut.videoEffects.modeHint5')} className={fieldStyles.button}>
+                <Pencil size={13} />
+                {t('plugin.cut.tracking.edit')}
+              </button>
+            ) : null}
+            {subject === 'key' ? (
+              <>
+                <FieldRow label={t('plugin.cut.videoEffects.keyColor')}>
+                  <ColorField opaque label={t('plugin.cut.videoEffects.keyColor')} value={look.common((read) => effectsOf(read).keyColor)}
+                    onPreview={(value) => look.preview(() => ({ '--of-cutout-color': value }))}
+                    onCommit={(value) => look.commit(() => ({ '--of-cutout-color': value }))} />
+                </FieldRow>
+                {slider('keyTolerance')}
+                {slider('keySoftness')}
+              </>
+            ) : null}
+            {slider('edge')}
+            {slider('shrink')}
+            {slider('despill')}
+            {cutoutShown ? progress : null}
+          </Section>
+          <OutlineSection look={look} />
+          {/* what was pointed at in this clip is in no other */}
+          {toAll && subject !== 'track' ? <ToAll page="cutout" look={look} toAll={toAll} /> : null}
+        </>
       ) : null}
       <Section id="beauty" title={t('plugin.cut.videoEffects.beauty')} bare>
         <Tiles label={t('plugin.cut.videoEffects.beautyPresets')} data-beauty-presets="">
@@ -414,7 +450,7 @@ export function VideoEffectsSection({
           {(Object.keys(presets) as (keyof typeof PRESET_FACE)[]).map((key) => {
             const Face = PRESET_FACE[key];
             return (
-              <Tile key={key} label={t(`plugin.cut.videoEffects.preset_${key}`)} on={presetOn(settings, presets[key]!)} onPick={() => applyBeauty(presets[key]!)} data-beauty-preset={key}>
+              <Tile key={key} label={t(`plugin.cut.videoEffects.preset_${key}`)} on={look.common((read) => presetOn(effectsOf(read), presets[key]!)) === true} onPick={() => applyBeauty(presets[key]!)} data-beauty-preset={key}>
                 <Face size={19} strokeWidth={1.4} />
               </Tile>
             );
@@ -424,7 +460,7 @@ export function VideoEffectsSection({
               key={preset.id}
               name={preset.name}
               title={preset.name}
-              on={beautyPresetMatches(settings, preset.vars)}
+              on={look.common((read) => beautyPresetMatches(effectsOf(read), preset.vars)) === true}
               onPick={() => applyBeautyPreset(preset.vars)}
               data-beauty-preset={preset.id}
               label={renamingId === preset.id ? (
@@ -463,7 +499,7 @@ export function VideoEffectsSection({
             </Tile>
           ))}
         </Tiles>
-        {retouched ? (
+        {value !== MIXED && retouched ? (
           <button
             type="button"
             data-beauty-save-preset=""
@@ -480,31 +516,31 @@ export function VideoEffectsSection({
       <Section
         id="beauty-adjust"
         title={t('plugin.cut.videoEffects.beautyAdjust')}
-        aside={<ResetAction label={t('plugin.cut.videoEffects.reset')} show={retouched} onClick={() => applyBeauty({}, true)} />}
+        aside={<ResetAction label={t('plugin.cut.videoEffects.reset')} show={retouched || built} onClick={() => look.commit(() => NO_BEAUTY)} />}
       >
-        {groups.map((group) => {
-          const changed = group.keys.filter((key) => Math.abs(settings[key]) > 0).length;
-          return (
-            <Fold key={group.name} label={t(`plugin.cut.videoEffects.group_${group.name}`)} {...(changed ? { note: t('plugin.cut.videoEffects.changed').replace('{n}', String(changed)) } : {})}>
-              {group.keys.map(beautyControl)}
-            </Fold>
-          );
-        })}
+        {retouched && faceless >= FACELESS && clipIds.length === 1 ? <Note role="status" data-no-face="">{t('plugin.cut.videoEffects.noFace')}</Note> : null}
+        {fold('skin', GROUPS.skin.map(slider))}
+        {fold('features', GROUPS.features.map(slider))}
+        {fold('reshape', <ShapeControls look={look} />)}
+        {fold('makeup', GROUPS.makeup.map(makeup))}
+        {fold('body', <BodyControls look={look} {...(clip ? { clip } : {})} {...(host ? { host } : {})} />)}
         {retouched ? (
-          <Fold label={t('plugin.cut.videoEffects.handling')}>
+          <Fold id="beauty-handling" label={t('plugin.cut.videoEffects.handling')}>
             <FieldRow label={t('plugin.cut.videoEffects.quality')}>
-              <Segmented label={t('plugin.cut.videoEffects.quality')} value={String(settings.quality)}
+              <Segmented label={t('plugin.cut.videoEffects.quality')} value={look.common((read) => String(effectsOf(read).quality))}
                 options={[0, 1].map((quality) => ({ value: String(quality), label: t(`plugin.cut.videoEffects.quality${quality}`), ...(quality ? { hint: t('plugin.cut.videoEffects.qualityHint') } : {}) }))}
                 onChange={(quality) => look.commit(() => ({ [VISION_PROPERTIES.quality]: quality }))} />
             </FieldRow>
             {slider('texture')}
-            <ToggleRow label={t('plugin.cut.videoEffects.protectGlasses')} on={settings.protectGlasses >= .5}
+            <ToggleRow label={t('plugin.cut.videoEffects.protectGlasses')} on={look.common((read) => effectsOf(read).protectGlasses >= .5) !== false}
               onChange={(on) => look.commit(() => ({ [VISION_PROPERTIES.protectGlasses]: on ? '1' : '0' }))} />
           </Fold>
         ) : null}
-        {retouched && beautyShown ? progress : null}
+        {(retouched || built) && beautyShown ? progress : null}
       </Section>
-      {enabled ? (
+      {toAll && (retouched || built) ? <ToAll page="beauty" look={look} toAll={toAll} /> : null}
+      {/* made ready to play: a still is ready once it is drawn, and several clips are made one by one */}
+      {enabled && !still && clipIds.length === 1 ? (
         <Section id="effects-preview" title={t('plugin.cut.videoEffects.status')}>
           {/* what the picture shows of it now (`data-vision-profile`): full, or lighter while it plays */}
           <div className={fieldStyles.group} {...(status.preview ? { 'data-vision-profile': status.preview } : {})}>
@@ -513,7 +549,7 @@ export function VideoEffectsSection({
                 options={(['auto', 'smooth', 'quality'] as const).map((value) => ({ value, label: t(`plugin.cut.videoEffects.policy_${value}`) }))}
                 onCommit={(value) => writeEffectPreviewMode(value as EffectPreviewMode)} />
             </FieldRow>
-            {previewControl ? <PreviewRenderControls control={previewControl} clipId={clipId} /> : null}
+            {previewControl ? <PreviewRenderControls control={previewControl} clipId={clipIds[0]} /> : null}
           </div>
         </Section>
       ) : null}

@@ -1,5 +1,5 @@
 /**
- * A free photo or clip taken: downloaded into one's own library (a star, a film begun in Chat) or straight into a film.
+ * A free photo or clip taken: downloaded into one's own library (a star, a film begun with it) or straight into a film.
  * What is on its way is known by its key, so its tile says so wherever it is seen; one that is in the library already
  * is not downloaded again.
  */
@@ -13,11 +13,11 @@ import type { ThingOf } from './things';
 import { fillIn } from './words';
 
 /** Those being downloaded, by their `uid`. */
-export const comingCell = cell<ReadonlySet<string>>(new Set());
+export const comingCell = cell<ReadonlySet<string>>(new Set(), true);
 const coming = (uid: string, on: boolean) => { const next = new Set(comingCell.get()); if (on) next.add(uid); else next.delete(uid); comingCell.set(next); };
 
 /* got a moment ago, before the wall has read its files again; by their pages at the sites */
-const freshCell = cell<ReadonlyMap<string, string>>(new Map());
+const freshCell = cell<ReadonlyMap<string, string>>(new Map(), true);
 const freshen = (page: string, path: string | null) => { const next = new Map(freshCell.get()); if (path) next.set(page, path); else next.delete(page); freshCell.set(next); };
 /** Where it is in one's library; '' when it is not. */
 export const stockPath = (one: Stock): string => gotPath(one.page) || freshCell.get().get(one.page) || '';

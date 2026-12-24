@@ -5,8 +5,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import { buildMentionMenu } from '../chat/src/components/prompt-editor/mention-menu.ts';
 
 /* the pure half of the module, without what the page gives it (its words, React) */
-const source = readFileSync(new URL('../chat/src/lib/role-mentions.ts', import.meta.url), 'utf8').replace(/^import (?!type).*$/gm, '').replace(/\/\*\* The group for the menu[\s\S]*$/, '');
-const { roleItems, roleReference } = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`);
+const references = new URL('../../../packages/openfilm/studio/ui/src/lib/library-references.ts', import.meta.url).href;
+const { roleReference } = await import(references);
+const source = readFileSync(new URL('../chat/src/lib/role-mentions.ts', import.meta.url), 'utf8').replace('openfilm/studio-ui/lib/library-references.ts', references)
+  .replace(/^import (?!type|.*library-references).*$/gm, '').replace(/\/\*\* The group for the menu[\s\S]*$/, '');
+const { roleItems } = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`);
 
 const mia = { id: 'role-1', name: '小满', kind: 'person', about: '棕色长发，\n爱穿浅色开衫', voice: { name: '邻家女孩' }, pictures: [{ url: '/api/library/roles/role-1/files/face-1.jpg' }, { url: '/other' }] };
 const cafe = { id: 'role-2', name: '街角咖啡馆', kind: 'place', pictures: [] };

@@ -7,6 +7,7 @@
  * not the page's.
  */
 import * as React from 'react';
+import type { HostConversationList } from './host.ts';
 import { frameQueue } from './frame-queue.ts';
 import { PROJECT_SIDEBAR_WIDTH } from './hover-open.ts';
 
@@ -72,9 +73,12 @@ export function kept<T>(key: string, parse: (raw: string | null) => T, write: (v
 
 const openStore = kept(OPEN_KEY, parseOpen, (list) => JSON.stringify(list));
 const widthStore = kept(WIDTH_KEY, parseWidth, (width) => String(width));
-const collapsedSectionsStore = kept(COLLAPSED_SECTIONS_KEY,
-  (raw) => (raw ?? '').split(',').filter((name): name is SidebarSection => name === 'pinned' || name === 'projects'),
-  (list) => list.join(','));
+const collapsedSectionsStore = kept(COLLAPSED_SECTIONS_KEY, (raw): SidebarSection[] => {
+  const names = new Set((raw ?? '').split(','));
+  /* Preserve a folded project list from builds that called it "Recent". */
+  if (names.has('recent')) names.add('projects');
+  return (['pinned', 'projects'] as const).filter(name => names.has(name));
+}, list => list.join(','));
 
 export function useCollapsedSidebarSections(): [readonly SidebarSection[], (section: SidebarSection, collapsed: boolean) => void] {
   const collapsed = React.useSyncExternalStore(collapsedSectionsStore.subscribe, collapsedSectionsStore.get);
@@ -84,6 +88,18 @@ export function useCollapsedSidebarSections(): [readonly SidebarSection[], (sect
     collapsedSectionsStore.set(hide ? [...current, section] : current.filter(name => name !== section));
   }, []);
   return [collapsed, set];
+}
+
+/** A project resumes its conversation. An open tab may hold an unsent draft absent from the list.
+ * The host puts pinned conversations first, so use the date when the last conversation is gone. */
+export function recentSession({ current, sessions }: HostConversationList, open: boolean): string | null {
+  const last = sessions.find(session => session.id === current);
+  if (current && (last ? !last.archived : open)) return current;
+  let latest: (typeof sessions)[number] | undefined;
+  for (const session of sessions) {
+    if (!session.archived && (!latest || (session.updatedAt ?? '') > (latest.updatedAt ?? ''))) latest = session;
+  }
+  return latest?.id ?? null;
 }
 
 /**
@@ -123,6 +139,13 @@ export function inOrder<T>(items: readonly T[], key: (item: T) => string, order:
   const at = new Map(order.map((id, index) => [id, index]));
   const placed = items.filter(item => at.has(key(item))).sort((a, b) => at.get(key(a))! - at.get(key(b))!);
   return [...items.filter(item => !at.has(key(item))), ...placed];
+}
+
+/** Both modes share a fixed project list. New projects go above the saved order. Even when two
+ * creation times tie or are missing, the API's last-opened order cannot move a row. */
+export function sidebarProjects<T extends { id: string; createdAt?: number }>(rows: readonly T[], order?: readonly string[]): T[] {
+  const newest = [...rows].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
+  return inOrder(newest, row => row.id, order);
 }
 
 /**

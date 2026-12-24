@@ -252,6 +252,7 @@ export const FILM_MODEL_MAKERS: readonly FilmModelMaker[] = [
     ["MiMo-7B",         '2025-04-30'],
   ] },
   { maker: "Tencent", models: [
+    ["Hy4.1 Flash",    '2026-12-24'],
     ["Hy4 Flash",      '2026-11-16'],
     ["Hy4",            '2026-11-04'],
     ["Hy3",            '2026-07-06'],

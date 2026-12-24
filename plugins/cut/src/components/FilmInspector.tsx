@@ -15,9 +15,9 @@
  * banner.
  */
 import * as React from 'react';
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Ban, ChevronRight, CircleAlert, Diamond, GalleryHorizontal, Link2, MoveHorizontal, Plus, RotateCcw, RotateCw, Scissors, Speech, Unlink2, Waypoints, X } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Ban, ChevronRight, CopyCheck, CircleAlert, Diamond, GalleryHorizontal, Link2, MoveHorizontal, Plus, RotateCcw, Scissors, Speech, Unlink2, Waypoints, X } from 'lucide-react';
 
-import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@openfilm/film/page';
+import { clipSlowed, compactScale, cropOf, curveSlid, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, flipCss, formatTimecode, isSvgTextTag, localMsOf, parseFilmDocLoc, partEndMs, scalePair, shadowOf, sourceLocBare, sourceMsAt, speedText, timecodeFps, useTimecodeFps, withDeclarations, withShadow, type ClipLook, type Flip, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@openfilm/film/page';
 import { isFilterLayer, isLibraryClip, isTextClip, packToAdd, TransitionOnPicture } from '@openfilm/film/page';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { inLibrary, nameOf, setAdded, type LibraryItem } from 'openfilm/studio';
@@ -35,9 +35,12 @@ import {
   Chips, FieldRow, Fold, ICON, IconGroup, MIXED, Note, NumField, ResetAction, RotateGlyph, Section, SectionAction, Segmented, SliderField, Tile, Tiles, ToggleRow,
   fieldStyles, useTimeUnit, type FieldApply, type Mixed,
 } from './inspector-fields';
-import { SPEED_STOPS, canChangeSpeed, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedPosition } from '../lib/clip-speed';
-import { GroupKeyNav, PropKeyMark, transformModel, withoutProps, type StaticTransform, type TransformKeys } from './KeyframesSection';
+import { SpeedCurve, type SpeedCurveProps } from './SpeedCurve';
+import { shownPoints, writtenCurve, type SpeedPoint } from '../lib/speed-curve';
+import { SPEED_STOPS, canChangeSpeed, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedForLength, speedLasting, speedPosition } from '../lib/clip-speed';
+import { GroupKeyNav, PropKeyMark, transformModel, withoutProps, type StaticTransform, type TransformCommit, type TransformKeys } from './KeyframesSection';
 import { VolumeKeysSection, type PlayheadHost } from './VolumeKeysField';
+import { ClipSoundSections, PitchWithSpeed, type ClipSoundHost } from './ClipSoundSections';
 import type { VolumeKeys } from '../lib/clip-volume';
 import { staticTransform, transformEdits } from '../lib/clip-transform';
 import {
@@ -45,23 +48,30 @@ import {
   TypographySection, camelOf,
   isNeutral, kebabOf, rawDeclarations,
 } from './inspector-look';
+import { footageOf, type FollowReader } from './inspector-follow';
+import type { ClipKeys, ClipsKeys } from '../lib/clip-keys';
 import { makeLook, type Look, type LookRead, type LookSet } from '../lib/look';
 import type { MaskSession } from '../lib/stage-mask';
-import { stretchOf, wholeShot, type WholeShot } from '../lib/whole-shot';
-import type { MaskShape } from '../lib/clip-mask';
+import { pieceMotion, stretchOf, wholeMotion, wholeShot, wholeVolumeKeys, type WholeShot } from '../lib/whole-shot';
+import { volumeKeysWithin, type MaskShape, type VolumePoint } from '@openfilm/film/page';
 import type { FadeMs } from '../lib/clip-fade';
 import { AddProperty, offersProperties, PictureInput, PropertiesSection, type PropsHost } from './PropertiesSection';
 import { TextInspector } from './TextInspector';
 import type { ColorHost } from '../lib/color-files';
+import type { planSpeeds } from '../lib/clip-retime';
 import { ClipColorSection } from './inspector-color';
 import { FilterLayerSection } from './FilterLayerSection';
+import { BackdropSection, TurnButtons } from './PictureSections';
+import { flipIn, seenShadow } from '../lib/flip-look';
+import { flippedInPlace } from '../lib/stage-crop';
 import { propOf, withProp, withoutProp, type ComponentProp } from '../lib/component-props';
 import { layerTarget } from '../lib/stage-layers';
 import type { StagePictureActions } from './stage-menu';
 import { InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './InspectorWorkspace';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { VideoEffectsSection, type BeautyPortraitCapturer, type VisionStatusReader } from './VideoEffectsSection';
-import { StabilizeSection, type SteadyStatusReader } from './StabilizeSection';
+import type { EffectsHost } from './inspector-effects';
+import { PictureQualitySection, SmoothSlowRow, useProcessed, type ProcessedReader } from './PictureQualitySection';
 
 /** A change of a layer's words (kept as its `text` override). `expect` is what it said before: painted back on refusal. */
 export type StageTextEdit = {
@@ -101,6 +111,13 @@ export interface ManySpeed {
   spanAt: (speed: number) => number;
   /** Writes it; what comes back says why not (null: written). */
   onCommit: (speed: number) => Promise<string | null>;
+  /** What writing it does, along points when given, to go with other edits in one step. */
+  plan: (speed: number, points?: readonly SpeedPoint[]) => ReturnType<typeof planSpeeds>;
+  /**
+   * The videos and sounds among them, their speed along points: those they share (null: each its own), and writing them
+   * to each along its own time, or (`whole`) along the one shot they are pieces of. None where all are pages.
+   */
+  curve?: { points: SpeedPoint[] | null; on: boolean; onCommit: (points: SpeedPoint[] | null, whole?: boolean) => Promise<string | null> };
 }
 
 /** Several layers' overrides written at once (one write, one undo step). */
@@ -183,6 +200,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   replaceEntries,
   onChangeVoice,
   onReselect,
+  onPlayClip,
   templateSection,
   motionSection,
   clipLookOf,
@@ -207,6 +225,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   exportMotionBlur,
   fades,
   volumeKeys,
+  sound,
   playhead,
   motion,
   transition,
@@ -214,17 +233,23 @@ export const FilmInspector = React.memo(function FilmInspector({
   pictures,
   layerProps,
   onTrack,
+  onFollow,
   visionStatus,
   visionPortrait,
+  effectsHost,
   visionPreview,
-  steadyStatus,
+  processedStatus,
 }: {
   onTrack?: TrackOpener;
+  /** Follows something through a file's pictures (filmApi.follow). */
+  onFollow?: FollowReader;
   visionStatus?: VisionStatusReader;
   visionPortrait?: BeautyPortraitCapturer;
+  /** A body control's area on the picture, and the film's other pictures (inspector-effects). */
+  effectsHost?: EffectsHost;
   visionPreview?: PreviewRenderControl;
-  /** Where a video clip's steadied copy stands (StabilizeSection). */
-  steadyStatus?: SteadyStatusReader;
+  /** Where a video clip's processed copy stands (PictureQualitySection). */
+  processedStatus?: ProcessedReader;
   element: StageElement | null;
   /** The clips selected on the timeline. A layer picked on the picture wins: one selection at a time. */
   clips?: readonly TimelineBlock[];
@@ -282,10 +307,12 @@ export const FilmInspector = React.memo(function FilmInspector({
   onChangeVoice?: (block: TimelineBlock) => void;
   /** Another part of its file for the clip, in place (lib/clip-reselect): the Timing section's Reselect part opens ReselectDialog. */
   onReselect?: (block: TimelineBlock) => void;
+  /** Plays a clip from its start (its new speed curve, looked at). */
+  onPlayClip?: (clipId: string) => void;
   /** The template of the library the picked clips all belong to, shown first (TemplateSection); null when they are not one template's. */
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
   /** A clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection); null when it takes none. */
-  motionSection?: (pieces: readonly TimelineBlock[]) => React.ReactNode;
+  motionSection?: (pieces: readonly TimelineBlock[], each?: boolean) => React.ReactNode;
   /** A clip's own CSS and `class` in film.html and how it looks now (see clip-look): its look sections read them. */
   clipLookOf?: (clipLoc: string) => { css: string; look: ClipLook | null; cls?: string } | null;
   /** Shows a clip in CSS not kept yet while a look value is dragged (null: its own again). */
@@ -326,6 +353,8 @@ export const FilmInspector = React.memo(function FilmInspector({
   fades?: ReadonlyMap<string, FadeMs>;
   /** Each clip's volume over its time (clip id → its points, film.html's): the Volume's keyframes. */
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
+  /** The clips' sound (ClipSoundSections): how each one's is changed, a change heard before it is kept, how loud each is. */
+  sound?: ClipSoundHost | null;
   /** Where the playhead is, and going to a moment: the Volume's keyframes follow it. */
   playhead?: PlayheadHost | null;
   /** A clip's keyframes (plugins/film/lib/clip-motion.mjs) by its id: the diamonds beside its Position & size and its Opacity. */
@@ -391,6 +420,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(replaceEntries ? { replaceEntries } : {})}
             {...(onChangeVoice ? { onChangeVoice } : {})}
             {...(onReselect ? { onReselect } : {})}
+            {...(onPlayClip ? { onPlayClip } : {})}
             {...(templateSection ? { templateSection } : {})}
             {...(motionSection ? { motionSection } : {})}
             {...(clipLookOf ? { clipLookOf } : {})}
@@ -404,17 +434,19 @@ export const FilmInspector = React.memo(function FilmInspector({
             stage={stageSize}
             {...(fades ? { fades } : {})}
             {...(volumeKeys ? { volumeKeys } : {})}
+            {...(sound ? { sound } : {})}
             {...(playhead ? { playhead } : {})}
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
-            onTrack={onTrack} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
+            onTrack={onTrack} {...(onFollow ? { onFollow } : {})} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(processedStatus ? { processedStatus } : {})} {...(effectsHost ? { effectsHost } : {})}
           />
         ) : many && shot ? (
           <ShotPanel
             key={shot.main.id}
             shot={shot}
             blocks={many}
+            geometry={geometry && geometry.kind === 'clip' && many.some((b) => b.loc === geometry.loc) ? geometry : null}
             stage={stageSize}
             onEdit={onEditClips}
             onPreviewClip={onPreviewClip}
@@ -426,25 +458,36 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(clipLookOf ? { clipLookOf } : {})}
             {...(onPreviewLook ? { onPreviewLook } : {})}
             {...(colorHost ? { colorHost } : {})}
+            {...(onStartCrop ? { onStartCrop } : {})}
             {...(onEditMask ? { onEditMask } : {})}
             {...(maskAsk && many.some((b) => b.loc === maskAsk.clipLoc) ? { maskAsk } : {})}
             {...(onMaskAsked ? { onMaskAsked } : {})}
             {...(fades ? { fades } : {})}
+            {...(volumeKeys ? { volumeKeys } : {})}
+            {...(motion ? { motion } : {})}
+            {...(rate ? { fps: rate.fps } : {})}
+            {...(sound ? { sound } : {})}
             {...(playhead ? { playhead } : {})}
             {...(propsHostOf ? { propsHostOf } : {})}
-            onTrack={onTrack} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(steadyStatus ? { steadyStatus } : {})}
+            onTrack={onTrack} {...(onFollow ? { onFollow } : {})} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(processedStatus ? { processedStatus } : {})} {...(effectsHost ? { effectsHost } : {})}
           />
         ) : many ? (
           <MultiClipPanel
             blocks={many}
             {...(manySpeedOf ? { manySpeedOf } : {})}
+            {...(propsHostOf ? { propsHostOf } : {})}
             onEdit={onEditClips}
             stage={stageSize}
             {...(fades ? { fades } : {})}
+            {...(sound ? { sound } : {})}
             {...(clipLookOf ? { clipLookOf } : {})}
             {...(onPreviewLook ? { onPreviewLook } : {})}
             {...(colorHost ? { colorHost } : {})}
             {...(templateSection ? { templateSection } : {})}
+            {...(motionSection ? { motionSection } : {})}
+            {...(motion ? { motion } : {})}
+            {...(processedStatus ? { processedStatus } : {})}
+            {...(visionStatus ? { visionStatus } : {})}
           />
         ) : transition ? (
           <TransitionPanel t={t} pick={transition} />
@@ -920,7 +963,7 @@ function LayerPanel({
               onRevert={revertGeom}
               onCommit={(r) => { void commitOverride({ r: wrapDeg(r) }, PIVOT_CENTER); }}
             />
-            <TurnButton t={t} onTurn={() => { void commitOverride({ r: wrapDeg((geo ? geo.r : override.r ?? 0) + 90) }, PIVOT_CENTER); }} />
+            <TurnButtons t={t} onTurn={() => { void commitOverride({ r: wrapDeg((geo ? geo.r : override.r ?? 0) + 90) }, PIVOT_CENTER); }} />
           </FieldRow>
           <AlignBar t={t} onAlign={geo ? alignTo : undefined} />
         </Section>
@@ -1223,6 +1266,21 @@ function isPicture(b: TimelineBlock): boolean {
   return (b.kind === 'mg' || b.kind === 'video') && b.loc != null && parseFilmDocLoc(b.loc) != null;
 }
 
+/** A video of film.html: a picture of many frames, which a still is not. */
+function isFootage(b: TimelineBlock): boolean {
+  return b.kind === 'video' && isPicture(b) && Boolean(b.clipId && b.src && !filmSrcIsStill(b.src));
+}
+
+/** Whether a clip can play backwards: a video of the film with its own seconds. */
+function canPlayBackwards(b: TimelineBlock): boolean {
+  return b.kind === 'video' && canChangeSpeed(b) && !b.anchor?.still && b.loc != null && parseFilmDocLoc(b.loc) != null;
+}
+
+/** Whether any part of it plays slower than it was shot: where frames in between have a place. */
+function playsSlowed(b: TimelineBlock): boolean {
+  return clipSlowed({ time: [(b.inMs ?? 0) / 1000, partEndMs(b) / 1000], ...(b.speed != null ? { speed: b.speed } : {}), ...(b.curve ? { speedCurve: b.curve } : {}) });
+}
+
 type ClipTarget = { loc: string; css: string; look: ClipLook | null };
 
 /** A clip's CSS property: its own `style`'s, else what the film's CSS gives it (its classes), as the player measured. */
@@ -1260,21 +1318,109 @@ function clipsLook(
   });
 }
 
+/** The opacity's row and head with their keyframe marks, as AppearanceSection takes them. */
+const opacityKeys = (keys: { k: TransformKeys; base: StaticTransform } | null, t: T): Partial<React.ComponentProps<typeof AppearanceSection>> => (keys ? {
+  aside: <GroupKeyNav t={t} keys={keys.k} base={keys.base} props={OPACITY_PROPS} label={t('plugin.cut.inspector.keyAdd')} />,
+  opacityKey: {
+    value: keys.k.model.now('opacity') as number,
+    moving: Boolean(keys.k.motion.opacity?.length),
+    set: (n) => keys.k.commit(keys.k.model.set('opacity', n)),
+    nav: <PropKeyMark t={t} keys={keys.k} prop="opacity" />,
+  },
+} : {});
+
+/** The points of a shot's volume over its time that a piece of it has: those of the part of the file it plays. */
+const pointsWithin = (keys: VolumeKeys, piece: TimelineBlock) => {
+  const start = piece.inMs ?? 0;
+  return volumeKeysWithin(keys.map(([s, level, ease]): VolumePoint => (ease ? [s, level, ease] : [s, level])), [start / 1000, partEndMs({ ...piece, inMs: start }) / 1000]);
+};
+
+/** A clip's look and its keyframes (null: as they are), written as one step. */
+const lookAndMotion = (tg: ClipTarget, set: LookSet, motion: Motion | null): ClipEdit[] => [
+  ...(Object.keys(set).length ? [{ loc: tg.loc, prop: 'style' as const, value: clipCss(tg, set) || null }] : []),
+  ...(motion ? [{ loc: tg.loc, prop: 'motion' as const, value: Object.keys(motion).length ? (motion as unknown as Record<string, unknown>) : null }] : []),
+];
+
+/**
+ * Pictures turned over along `axis`, or back (`to`), each where it is: what its crop leaves of it stays in its place,
+ * and its shadow falls the way it did.
+ */
+function flipEdits(targets: readonly ClipTarget[], placed: readonly (Placed | null)[], axis: 'x' | 'y', to: boolean): ClipEdit[] {
+  return targets.flatMap((tg, i): ClipEdit[] => {
+    const read = clipRead(tg);
+    const was = flipIn(read);
+    if (Boolean(was?.[axis]) === to) return [];
+    const next: Flip = { x: Boolean(was?.x), y: Boolean(was?.y), [axis]: to };
+    const cast = shadowOf(read('filter'));
+    const css = clipCss(tg, {
+      '--of-flip': flipCss(next),
+      ...(cast ? { filter: withShadow(read('filter'), seenShadow(cast, { x: axis === 'x', y: axis === 'y' })) } : {}),
+    });
+    const at = placed[i];
+    const crop = cropOf(read('clip-path'));
+    return [
+      { loc: tg.loc, prop: 'style', value: css || null },
+      ...(at && crop?.some((n) => n > 0) ? [{ loc: tg.loc, prop: 'box', value: compactBox(flippedInPlace(at.value, at.own, crop, was, next), at.own) } as ClipEdit] : []),
+    ];
+  });
+}
+
+/** Whether a clip's box reaches every edge of the stage. */
+const coversStage = (g: StageGeometry) => g.x <= 0.5 && g.y <= 0.5 && g.x + g.w >= g.stage.w - 0.5 && g.y + g.h >= g.stage.h - 0.5;
+
+/** Whether a clip's picture covers every part of the stage, so that nothing behind it is seen: a still that may be see-through does not count. */
+function hidesStage(look: Look, { src = '', size: own }: TimelineBlock, geo: StageGeometry | null): boolean {
+  if (!own || !geo || geo.r || !coversStage(geo) || (filmSrcIsStill(src) && !/\.jpe?g(?:[?#]|$)/i.test(src))) return false;
+  const k = Math.min(geo.w / own.w, geo.h / own.h);
+  const whole = own.w * k >= geo.w - 1 && own.h * k >= geo.h - 1;
+  const none = (v: string | undefined) => !v || v === 'none' || v === '0';
+  return look.common((read) => (whole || /^(cover|fill)$/.test(read('object-fit') ?? ''))
+    && none(read('clip-path')) && none(read('mask-image')) && none(read('--of-cutout')) && !parseFloat(read('border-radius') ?? '0')) === true;
+}
+
+/** What is behind a clip put behind every other video and still of the film. */
+function backdropOnAll(host: ColorHost | undefined, ids: readonly (string | undefined)[]): { others: number; onAll?: (fill: string | null) => Promise<string | null> } {
+  const others = (host?.clips?.() ?? []).filter((c) => !ids.includes(c.id));
+  return host && others.length ? {
+    others: others.length,
+    onAll: (fill) => host.commit({ files: [], styles: others.map((c) => ({ id: c.id, style: withDeclarations(c.style ?? '', { '--of-fill': fill }) || null })) }, 'plugin.cut.history.stepStyle'),
+  } : { others: 0 };
+}
+
+/**
+ * Properties written on every footage and still of the film but the clips in hand (at `own`), as one change: how many
+ * there were, null when it was refused. Undefined where there is no other.
+ */
+function effectsToAll(host: EffectsHost, own: readonly string[], commit: (edits: ClipEdit[]) => Promise<string | null>): ((set: LookSet) => Promise<number | null>) | undefined {
+  const others = host.clips().filter((c) => !own.includes(c.loc));
+  return others.length ? async (set) => {
+    const edits = others.flatMap((c): ClipEdit[] => {
+      const css = clipCss({ ...c, look: null }, set);
+      return css === c.css ? [] : [{ loc: c.loc, prop: 'style', value: css || null }];
+    });
+    return await commit(edits) == null ? others.length : null;
+  } : undefined;
+}
+
 /**
  * One whole clip selected on the timeline. Every field writes back to the clip at `block.loc`; a clip without one
  * can only be looked at.
  */
 function ClipPanel({
-  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, playhead, propsHostOf, motion, fps = 30, onTrack, visionStatus, visionPortrait, visionPreview, steadyStatus, colorHost,
+  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, onPlayClip, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
+  onMaskAsked, fades, volumeKeys, sound, playhead, propsHostOf, motion, fps = 30, onTrack, onFollow, visionStatus, visionPortrait, visionPreview, processedStatus, colorHost, effectsHost,
 }: {
   colorHost?: ColorHost;
+  effectsHost?: EffectsHost;
   volumeKeys?: ReadonlyMap<string, VolumeKeys>;
+  sound?: ClipSoundHost;
   playhead?: PlayheadHost;
   onTrack?: TrackOpener;
+  /** Follows something through a file's pictures (filmApi.follow). */
+  onFollow?: FollowReader;
   visionStatus?: VisionStatusReader;
   visionPortrait?: BeautyPortraitCapturer;
-  steadyStatus?: SteadyStatusReader;
+  processedStatus?: ProcessedReader;
   visionPreview?: PreviewRenderControl;
   fades?: ReadonlyMap<string, FadeMs>;
   motion?: ClipMotionHost;
@@ -1283,10 +1429,11 @@ function ClipPanel({
   replaceEntries?: (pieces: readonly TimelineBlock[]) => ContextMenuEntry[];
   onChangeVoice?: (block: TimelineBlock) => void;
   onReselect?: (block: TimelineBlock) => void;
+  onPlayClip?: (clipId: string) => void;
   /** The template of the library the picked clips all belong to, shown first (TemplateSection); null when they are not one template's. */
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
   /** A clip's animation: how it comes in, goes out, moves while shown (ClipMotionSection); null when it takes none. */
-  motionSection?: (pieces: readonly TimelineBlock[]) => React.ReactNode;
+  motionSection?: (pieces: readonly TimelineBlock[], each?: boolean) => React.ReactNode;
   block: TimelineBlock;
   /** On the main track, where the magnet acts. */
   onMain: boolean;
@@ -1322,6 +1469,7 @@ function ClipPanel({
       /* the picture must not keep a place or a look the film does not have */
       if (loc && edits.some((e) => e.prop === 'box')) onPreviewClip?.(loc, null);
       if (loc && edits.some((e) => e.prop === 'style')) onPreviewLook?.(loc, null);
+      if (edits.some(ofSound)) sound?.preview(null);
       setRefusal(plainClipRefusal(failed));
       return failed;
     });
@@ -1337,6 +1485,10 @@ function ClipPanel({
   /* a filter on a track of its own grades what is under it (FilterLayerSection): no look of its own */
   const target: ClipTarget | null = lookOf && loc && !isFilterLayer(block.src) ? { loc, css: lookOf.css, look: lookOf.look } : null;
   const look = target ? clipsLook([target], commit, onPreviewLook) : null;
+  const footage = isFootage(block);
+  const processed = useProcessed(footage ? look : null, block.clipId ? [block.clipId] : [], processedStatus);
+  /* its sound can be changed: film.html's video or sound */
+  const heard = sound && editable && docLoc && block.clipId && blockHasVolume(block) ? sound : null;
   /* the same host while the same clip is in hand: the section reads the page again when its overrides change */
   const propsHost = React.useMemo(
     () => (block.kind === 'mg' && docLoc && propsHostOf ? propsHostOf(block) : null),
@@ -1367,6 +1519,15 @@ function ClipPanel({
     };
   })();
 
+  /* the same, for its mask and its color to move by */
+  const moves: ClipKeys | null = keys && target ? {
+    motion: keys.k.motion,
+    at: keys.k.model.on ? keys.k.model.at : null,
+    frame: keys.k.frame,
+    commit: (next, set) => void commit(lookAndMotion(target, set, next)),
+    onSeek: keys.k.onSeek,
+  } : null;
+
   /* with the picture's looks; a sound's, with its volume */
   const fading = docLoc && block.clipId ? <FadeRow t={t} blocks={[block]} fades={fades} commit={commit} /> : null;
 
@@ -1390,7 +1551,7 @@ function ClipPanel({
           ) : null}
           {propsHost && isTextClip(block.src) ? (
             /* vh is interpreted against the saved box; a live text preview refits its box on each keystroke. */
-            <TextInspector host={propsHost} boxH={own ? computedGeometry(block, own, stage).h : undefined} commit={(next) => commit([{ loc: loc!, prop: 'overrides', value: (next.length ? next : null) as unknown as Record<string, unknown> | null }])} />
+            <TextInspector texts={[{ host: propsHost, boxH: own ? computedGeometry(block, own, stage).h : undefined }]} commit={([next]) => commit([saidEdit(loc!, next!)])} />
           ) : propsHost && offersProperties(propsHost) ? (
             <PropertiesSection host={propsHost} commit={(next) => commit([{ loc: loc!, prop: 'overrides', value: next as unknown as Record<string, unknown> | null }])} />
           ) : null}
@@ -1406,6 +1567,10 @@ function ClipPanel({
               value={clipTransform(block, own, stage)}
               onCommit={commit}
               keys={keys}
+              {...(look && target && block.kind === 'video' ? {
+                flip: look.common(flipIn),
+                onFlip: (axis: 'x' | 'y', to: boolean) => { void commit(flipEdits([target], [placedOf(block, stage)], axis, to)); },
+              } : {})}
               {...(onPreviewClip ? { onPreview: (patch: Partial<MgTransform> | null) => onPreviewClip(loc!, patch) } : {})}
               {...(onAnimate && block.clipId ? { onAnimate: () => onAnimate(block.clipId!) } : {})}
             />
@@ -1419,7 +1584,6 @@ function ClipPanel({
                   look={look}
                   t={t}
                   fit={block.kind === 'video'}
-                  blurFill={block.kind === 'video'}
                   framing={block.kind === 'video'}
                   box={geo ? { w: geo.w, h: geo.h } : null}
                   own={own}
@@ -1427,22 +1591,18 @@ function ClipPanel({
                   {...(onStartCrop && block.kind === 'video' ? { onStartCrop } : {})}
                 />
               )}
-              <AppearanceSection look={look} t={t} radius={!words} {...(keys ? {
-                aside: <GroupKeyNav t={t} keys={keys.k} base={keys.base} props={OPACITY_PROPS} label={t('plugin.cut.inspector.keyAdd')} />,
-                opacityKey: {
-                  value: keys.k.model.now('opacity') as number,
-                  moving: Boolean(keys.k.motion.opacity?.length),
-                  set: (n: number) => keys.k.commit(keys.k.model.set('opacity', n)),
-                  nav: <PropKeyMark t={t} keys={keys.k} prop="opacity" />,
-                },
-              } : {})}>
+              {block.kind === 'video' ? <BackdropSection look={look} t={t} whole={!geo || coversStage(geo)} hidden={hidesStage(look, block, geo)} {...backdropOnAll(colorHost, [block.clipId])} /> : null}
+              <AppearanceSection look={look} t={t} radius={!words} {...opacityKeys(keys, t)}>
                 {fading}
               </AppearanceSection>
               <EffectsSection look={look} t={t} stroke={!words} shadow={!words} />
-              {/* a video clip's frame steadied (#674): a still has no camera moving */}
-              {block.kind === 'video' && block.clipId && block.src && !filmSrcIsStill(block.src)
-                ? <StabilizeSection look={look} clipId={block.clipId} {...(steadyStatus ? { readStatus: steadyStatus } : {})} /> : null}
-              {block.kind === 'video' && block.clipId ? <VideoEffectsSection look={look} clipId={block.clipId} openTrack={trackIn(block, onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview} /> : null}
+              {/* what is done from frame to frame: a still has one */}
+              {footage ? <PictureQualitySection look={look} status={processed} /> : null}
+              {block.kind === 'video' && block.clipId ? (
+                <VideoEffectsSection look={look} clipIds={[block.clipId]} still={Boolean(block.src && filmSrcIsStill(block.src))} clip={{ loc: target!.loc, id: block.clipId, ...(own ? { ratio: own.w / own.h } : {}) }}
+                  openTrack={trackIn(block, onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview}
+                  {...(effectsHost ? { host: effectsHost, toAll: effectsToAll(effectsHost, [target!.loc], commit) } : {})} />
+              ) : null}
               <MaskSection
                 look={look}
                 t={t}
@@ -1451,24 +1611,27 @@ function ClipPanel({
                 {...(onEditMask ? { onEditMask } : {})}
                 {...(maskAsk ? { ask: maskAsk } : {})}
                 {...(onMaskAsked ? { onAsked: onMaskAsked } : {})}
+                keys={moves}
+                footage={footage ? footageOf(block, [block], look, own, geo, onFollow) : null}
               />
               {/* a video's color is files of the project, graded at its own depth (inspector-color); what it had in
                   CSS before is still shown, to be taken off */}
               {colorHost && block.kind === 'video' && block.clipId ? (
                 <>
                   <FilterSection look={look} t={t} />
-                  <ClipColorSection clips={[{ id: block.clipId, style: lookOf?.css }]} host={colorHost} t={t} />
+                  <ClipColorSection clips={[{ id: block.clipId, style: lookOf?.css }]} look={look} host={colorHost} t={t} keys={moves} />
                   {cssColorTouched(look) ? <AdjustSection look={look} t={t} /> : null}
                 </>
               ) : (
                 <>
                   <FilterSection look={look} t={t} {...(words ? { id: 'tone-filter' as const } : {})} />
-                  <AdjustSection look={look} t={t} {...(words ? { id: 'tone' as const } : {})} />
+                  <AdjustSection look={look} t={t} {...(words ? { id: 'tone' as const } : { finish: true })} />
                 </>
               )}
             </>
           ) : null}
-          {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} {...(onReselect ? { onReselect } : {})} commit={commit} /> : null}
+          {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(footage && look ? { smooth: <SmoothSlowRow look={look} slowed={playsSlowed(block)} status={processed} /> } : {})} {...(speedFloor != null ? { speedFloor } : {})} {...(onReselect ? { onReselect } : {})}
+            {...(playhead ? { playhead } : {})} {...(onPlayClip ? { onPlayClip } : {})} {...(heard ? { sound: heard } : {})} commit={commit} /> : null}
           {blockHasVolume(block) ? (() => {
             const voice = onChangeVoice && canChangeVoice(block) ? (
               <Section id="voice" title={t('plugin.cut.voiceChange.inspector')} bare>
@@ -1479,22 +1642,23 @@ function ClipPanel({
                 </button>
               </Section>
             ) : null;
+            const live = heard ? volumeHeard([block], heard) : {};
             /* its keyframes where its volume can change over its time: film.html's video or sound, the playhead known */
             return (
               <>
                 {playhead && docLoc && block.clipId ? (
                   <VolumeKeysSection t={t} title={t('plugin.cut.inspector.gainDb')} block={block} keys={volumeKeys?.get(block.clipId) ?? null} playhead={playhead} fps={fps}
-                    field={(value, onCommit, nav) => <VolumeField value={value} t={t} onCommit={onCommit} nav={nav} />}
+                    field={(value, onCommit, nav, keyed) => <VolumeField value={value} t={t} onCommit={onCommit} nav={nav} {...(keyed ? {} : live)} />}
                     plain={(apply) => volumeEdits([block], apply)} commit={(edits) => { void commit(edits); }}>
                     {look ? null : fading}
                   </VolumeKeysSection>
                 ) : (
                   <Section id="sound" title={t('plugin.cut.inspector.gainDb')}>
-                    <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
+                    <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} {...live} />
                     {look ? null : fading}
                   </Section>
                 )}
-                {voice}
+                {heard ? <ClipSoundSections t={t} blocks={[block]} host={heard} commit={commit} change={voice} /> : voice}
               </>
             );
           })() : fading && !look ? <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>{fading}</Section> : null}
@@ -1567,7 +1731,7 @@ function SourceSection({ src, pieces, entries, t }: { src: string; pieces: reado
  * `at` is written the way dragging writes it, from the parent window; `end` is `in point + length` in source time
  * when there is an in point, else (a still) the right edge in the parent window.
  */
-function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
+function TimingSection({ t, block, onMain, speedFloor, onReselect, playhead, onPlayClip, sound, smooth, commit }: {
   t: T;
   block: TimelineBlock;
   onMain: boolean;
@@ -1575,6 +1739,13 @@ function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
   speedFloor?: number;
   /** Another part of its file, picked on the whole file (ReselectDialog): the button under the source bar. */
   onReselect?: (block: TimelineBlock) => void;
+  playhead?: PlayheadHost | null;
+  /** Plays the clip from its start, once a curve is put on it. */
+  onPlayClip?: (clipId: string) => void;
+  /** For footage: its frames in between, under its speed (SmoothSlowRow). */
+  smooth?: React.ReactNode;
+  /** The clip has a sound: whether its pitch goes with its speed. */
+  sound?: ClipSoundHost;
   commit: (edits: ClipEdit[]) => Promise<string | null> | void;
 }) {
   const [unit, setUnit] = useTimeUnit();
@@ -1607,7 +1778,7 @@ function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
   const trimTo = (trimFrom ?? 0) + span;
   const sourceTailMs = reverse ? block.room?.headMs : block.room?.tailMs;
   /* The in point is the first source moment played. Drawing the source left to right still uses chronological endpoints. */
-  const slipMax = trimFrom == null ? 0 : sourceTailMs != null
+  const slipMax = trimFrom == null ? 0 : block.curve && block.sourceDurMs != null ? round3(block.sourceDurMs / 1000 - span) : sourceTailMs != null
     ? round3(trimFrom + (sourceTailMs / 1000) * k)
     : round3(Math.max(0, trimTo - 0.01));
   const wholeFile = trimFrom != null && trimFrom <= 0 && slipMax <= 0;
@@ -1616,29 +1787,39 @@ function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
     commit([
       { loc, prop: 'start', value: round3(n), from: round3(trimFrom!) },
       { loc, prop: 'end', value: round3(n + span), from: round3(trimTo) },
-    ].filter((e) => e.value !== e.from));
+      /* its speed bends at the same moments of the clip, on whatever part of the file is there now */
+      ...(block.curve ? [{ loc, prop: 'speedCurve', value: curveSlid(block.curve, (round3(n) - round3(trimFrom!)) * 1000) }] : []),
+    ].filter((e) => !('from' in e) || e.value !== e.from));
   };
   const lengthTo = (n: number) => {
     /* `time=[start,end]` is a window in source time. Keep the endpoint played first fixed and move the other one.
        A still has no window; its `end` is the right edge on the film. */
+    const edge = block.curve ? sourceMsAt(block, n * 1000) / 1000 : reverse ? trimTo - n * k : (trimFrom ?? 0) + n * k;
     commit(trimFrom != null
       ? [{
         loc,
         prop: reverse ? 'start' : 'end',
         value: reverse
-          ? Math.max(0, round3(trimTo - n * k))
-          : Math.min(round3(trimFrom + n * k), block.sourceDurMs != null ? block.sourceDurMs / 1000 : Infinity),
+          ? Math.max(0, round3(edge))
+          : Math.min(round3(edge), block.sourceDurMs != null ? block.sourceDurMs / 1000 : Infinity),
         from: round3(reverse ? trimFrom : trimTo),
       }]
       : [{ loc, prop: 'end', value: round3(block.startMs / 1000 - parentSec + n), from: round3(block.endMs / 1000 - parentSec) }]);
   };
   /* a video, a sound or a page (an MG, a title, a compound clip) */
   const canSpeed = canChangeSpeed(block);
-  const canReverse = block.kind === 'video' && canSpeed && !block.anchor?.still && parseFilmDocLoc(loc) != null;
+  const canReverse = canPlayBackwards(block);
   const changeReverse = async (next: boolean) => {
     setWritingReverse(true);
     try { await commit([{ loc, prop: 'reverse', value: next ? true : null }]); }
     finally { setWritingReverse(false); }
+  };
+  /* a speed that changes over the clip: its points, and their average (how long it lasts), in one edit */
+  const bendTo = async (points: SpeedPoint[] | null, fresh: boolean) => {
+    const next = points ? writtenCurve(points, block) : { curve: null, speed: 1 };
+    const failed = await commit([{ loc, prop: 'speedCurve', value: next.curve }, { loc, prop: 'speed', value: next.speed, from: k }]);
+    if (!failed && points && fresh && block.clipId) onPlayClip?.(block.clipId);
+    return failed ?? null;
   };
   /* its speed first, then when it is on and which part of it plays; a still has only when */
   const paced = trimFrom != null && canSpeed && !isFilterLayer(block.src ?? '');
@@ -1656,10 +1837,15 @@ function TimingSection({ t, block, onMain, speedFloor, onReselect, commit }: {
         lengthMs={block.endMs - block.startMs}
         /* the source range stays; the clip gets shorter or longer on the film (its sound keeps its pitch) */
         onCommit={(next) => commit([{ loc, prop: 'speed', value: next, from: k }])}
+        {...(block.kind !== 'mg' && parseFilmDocLoc(loc) != null ? { curve: {
+          points: shownPoints(block), on: Boolean(block.curve), sourceMs: span * 1000, block, ...(playhead ? { playhead } : {}), onCommit: bendTo,
+        } } : {})}
       >
         {/* why it cannot get slower: the next clip; the magnet would push it along instead */}
         {!magnet && minSpeed > FILM_SPEED_MIN ? <Note data-speed-limit="">{t('plugin.cut.inspector.speedLimit').replace('{n}', String(minSpeed))}</Note> : null}
         {canReverse ? <ToggleRow label={t('plugin.cut.inspector.reverse')} on={reverse} disabled={writingReverse} onChange={(next) => { void changeReverse(next); }} /> : null}
+        {sound ? <PitchWithSpeed t={t} blocks={[block]} host={sound} commit={commit} /> : null}
+        {smooth}
       </SpeedSection>
     ) : null}
     <Section
@@ -1746,19 +1932,31 @@ const SPEED_PLACES = 1000;
  */
 let speedKeyed: { id: string; at: number } | null = null;
 
+/** The clips whose speed is looked at the other way than they have it (one speed, a curve): it stays as each edit draws the panel again. */
+const bentShown = new Map<string, boolean>();
+function useBent(id: string, on: boolean): [boolean, (next: boolean) => void] {
+  const [, draw] = React.useReducer((n: number) => n + 1, 0);
+  return [bentShown.get(id) ?? on, (next) => {
+    bentShown.set(id, next);
+    if (bentShown.size > 100) bentShown.delete(bentShown.keys().next().value!);
+    draw();
+  }];
+}
+
 /** The speeds a click away. */
 const SPEED_CHIPS = [0.5, 1, 1.5, 2, 4, 8] as const;
 
 /**
  * A clip's speed, as editors give it: the usual ones a click away, a slider on a log scale (0.1× to 1× takes as much
- * room as 10× to 100×) with its stops marked, and the number beside it for an exact one. Clicked, it takes the speed there. Dragged, it says the
+ * room as 10× to 100×) with its stops marked, and the number beside it for an exact one; or how long it should last, typed under
+ * them, which works the speed out. Clicked, it takes the speed there. Dragged, it says the
  * speed and how long the clip lasts then, and writes nothing; let go, it is written once (one undo step), and shown
  * until the clip has it. Its knob pressed and let go moves nothing; a double-click puts it back to 1×, as the reset
  * does. Its keys (arrows, Page Up / Down, Home, End) write 400 ms after the last. Never slower than `min` (the clip
  * after it, or after a clip linked to it, without the magnet). For several clips, their speed is MIXED where they
  * differ, and what it says is how long they last together (`lengthAt`).
  */
-function SpeedSection({ t, id, speed, min, lengthMs, lengthAt, note, onCommit, children }: {
+function SpeedSection({ t, id, speed, min, lengthMs, lengthAt, note, curve, onCommit, children }: {
   t: T;
   /**
    * The clip's id in film.html (it stays when the timeline numbers its tracks again): the keyboard comes back to the
@@ -1773,10 +1971,13 @@ function SpeedSection({ t, id, speed, min, lengthMs, lengthAt, note, onCommit, c
   lengthAt?: (speed: number) => number;
   /** Beside its title: how many clips it is for. */
   note?: string;
+  /** For footage: its speed over its time (SpeedCurve). A speed set beside it is one for all of the clip again. */
+  curve?: Omit<SpeedCurveProps, 't' | 'id'>;
   /** Writes it; what comes back says why not (null: it was written). */
   onCommit: (speed: number) => Promise<string | null> | void;
   children?: React.ReactNode;
 }) {
+  const [bent, setBent] = useBent(id, curve?.on ?? false);
   const [slide, setSlide] = React.useState<number | null>(null);
   /* the keys' write, waiting for the last of them */
   const keyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1810,7 +2011,10 @@ function SpeedSection({ t, id, speed, min, lengthMs, lengthAt, note, onCommit, c
   const shown = slide ?? known ?? 1;
   const clip = { startMs: 0, endMs: lengthMs, speed: known ?? 1 };
   const lengthFor = lengthAt ?? ((n: number) => lengthAtSpeed(clip, n));
-  const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
+  /* the speed it lasts `ms` at, a hair faster rather than slower: never past what it was asked to fit */
+  const speedFor = (ms: number) => fitTyped(lengthAt ? speedLasting(lengthAt, ms, min) : speedForLength(clip, ms, true));
+  const [unit] = useTimeUnit();
+  const fps = useTimecodeFps();
   const at = (n: number) => `${speedPosition(n) * 100}%`;
   const one = speedPosition(1);
   const pos = speedPosition(shown);
@@ -1820,16 +2024,16 @@ function SpeedSection({ t, id, speed, min, lengthMs, lengthAt, note, onCommit, c
   return (
     <Section id="speed" title={t('plugin.cut.inspector.speed')} aside={(
       <>
-        {/* how long the clip lasts: now, and at the speed in hand */}
-        <span data-speed-length="" className="tabular-nums text-[var(--text-faint)]">
-          {note ? `${note} · ` : ''}
-          {slide != null && (known == null || Math.abs(slide - known) > 1e-9) ? (
-            <>{secs(lengthMs)} → <span className="text-[var(--text)]">{secs(lengthFor(slide))}</span></>
-          ) : secs(lengthMs)}
-        </span>
-        <ResetAction label={t('plugin.cut.inspector.speedReset')} show={known !== 1 && slide == null} onClick={() => settle(fit(1))} />
+        {note ? <span data-speed-count="" className="text-[var(--text-faint)]">{note}</span> : null}
+        <ResetAction label={t('plugin.cut.inspector.speedReset')} show={(known !== 1 || Boolean(curve?.on)) && slide == null}
+          onClick={() => { if (curve?.on) void curve.onCommit(null, true); else settle(fit(1)); }} />
       </>
     )}>
+      {curve ? (
+        <Segmented label={t('plugin.cut.inspector.speedMode')} value={bent ? 'curve' : 'even'} onChange={(next) => setBent(next === 'curve')}
+          options={[{ value: 'even', label: t('plugin.cut.inspector.speedEven') }, { value: 'curve', label: t('plugin.cut.inspector.speedCurve') }]} />
+      ) : null}
+      {curve && bent ? <SpeedCurve t={t} id={id} {...curve} /> : (<>
       <div data-speed-field="" className={fieldStyles.slide} style={{ '--in-number': '64px' } as React.CSSProperties}>
         <div className={`${fieldStyles.track} ${filled ? '' : fieldStyles.mixed}`}>
           <i className={fieldStyles.rail} />
@@ -1893,6 +2097,23 @@ function SpeedSection({ t, id, speed, min, lengthMs, lengthAt, note, onCommit, c
       </div>
       <Chips label={t('plugin.cut.inspector.speed')} value={filled ? shown : null} min={min}
         items={SPEED_CHIPS.map((n) => ({ value: n, label: speedText(n) }))} onPick={(n) => settle(fit(n))} />
+      {/* how long the clip lasts: now, and at the speed in hand; typed, the speed that takes */}
+      <FieldRow label={t('plugin.cut.inspector.speedLength')} title={t('plugin.cut.inspector.speedLengthTip')}>
+        <NumField
+          label={t('plugin.cut.inspector.speedLength')}
+          prefix={<MoveHorizontal size={13} />}
+          value={round3((slide != null ? lengthFor(slide) : lengthMs) / 1000)}
+          min={round3(lengthFor(FILM_SPEED_MAX) / 1000)}
+          max={round3(lengthFor(min) / 1000)}
+          step={1 / fps}
+          ctx={{ time: true, fps }}
+          {...(unit === 'timecode' ? { format: (s: number) => formatTimecode(s * 1000) } : { unit: 's' })}
+          onPreview={(s) => setSlide(speedFor(s * 1000))}
+          onRevert={() => setSlide(null)}
+          onCommit={(s) => settle(speedFor(s * 1000))}
+        />
+      </FieldRow>
+      </>)}
       {children}
     </Section>
   );
@@ -1927,8 +2148,10 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: 
   const atSec = (block.startMs - (block.anchor?.parentStartMs ?? 0)) / 1000;
   const headRoom = block.anchor?.move ? atSec * k : 0;
   const maxSpan = maxDurSec != null ? maxDurSec * k : Infinity;
-  const low = Math.max(0, reverse ? trimTo - maxSpan : inS - headRoom);
-  const high = Math.min(total, reverse ? trimTo + headRoom : inS + maxSpan);
+  /* with a speed that changes, the moment of the file it shows so far out, at the speed it has there */
+  const bent = block.curve ? { head: sourceMsAt(block, block.anchor?.move ? -atSec * 1000 : 0) / 1000, tail: maxDurSec != null ? sourceMsAt(block, maxDurSec * 1000) / 1000 : reverse ? 0 : total } : null;
+  const low = Math.max(0, bent ? (reverse ? bent.tail : bent.head) : reverse ? trimTo - maxSpan : inS - headRoom);
+  const high = Math.min(total, bent ? (reverse ? bent.head : bent.tail) : reverse ? trimTo + headRoom : inS + maxSpan);
   const place = (mode: 'slip' | 'head' | 'tail', rawDx: number) => {
     /* by whole frames of the film, as the timeline moves an edge */
     const dxSec = Math.round(rawDx / minSpan) * minSpan;
@@ -1963,15 +2186,20 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: 
     /* The lower source bound is the film's head going forward and its tail going backward. */
     const trimHead = (drag.mode === 'head') !== reverse;
     const sourceDelta = drag.mode === 'head' ? next.a - inS : next.b - trimTo;
-    const delta = (sourceDelta / k) * (reverse ? -1000 : 1000);
+    /* the tail moved: the file's second it ends on, so that what follows closes up as with a length typed in */
+    if (block.curve && !trimHead) {
+      onCommit([{ loc: block.loc!, prop: reverse ? 'start' : 'end', value: round3(reverse ? next.a : next.b), from: round3(reverse ? inS : trimTo) }]);
+      return;
+    }
+    const edge = block.startMs + (block.curve ? localMsOf(block, (drag.mode === 'head' ? next.a : next.b) * 1000)
+      : (sourceDelta / k) * (reverse ? -1000 : 1000) + (trimHead ? 0 : block.endMs - block.startMs));
     onCommit(editsForMoves([{
       loc: block.loc!,
       anchor: block.anchor!,
       before: { startMs: block.startMs, endMs: block.endMs },
-      after: trimHead
-        ? { startMs: block.startMs + delta, endMs: block.endMs }
-        : { startMs: block.startMs, endMs: block.endMs + delta },
+      after: trimHead ? { startMs: edge, endMs: block.endMs } : { startMs: block.startMs, endMs: edge },
       speed: k,
+      ...(block.curve ? { curve: block.curve } : {}),
       reverse,
       sourceDurMs: block.sourceDurMs!,
     }]));
@@ -2008,8 +2236,24 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: 
   );
 }
 
+/** An edit of how a clip is heard: refused, the preview goes back to what it has. */
+const ofSound = (edit: ClipEdit) => edit.prop === 'audio' || edit.prop === 'volume';
+
+/** The clips' volume heard as it is dragged, nothing written. */
+const volumeHeard = (blocks: readonly TimelineBlock[], sound: ClipSoundHost) => ({
+  onPreview: (apply: FieldApply) => sound.preview(blocks.map((b) => ({ clip: b.clipId!, volume: dbToVolume(apply(volumeToDb(linearVolumeOf(b)))) }))),
+  onRevert: () => sound.preview(null),
+});
+
 /** Volume: dB (0 = as is) on a slider, as the ear hears it; adjusted by ear, so dragging beats typing. */
-function VolumeField({ value, onCommit, nav, t }: { value: number | Mixed; onCommit: (apply: FieldApply) => void; nav?: React.ReactNode; t: T }) {
+function VolumeField({ value, onCommit, onPreview, onRevert, nav, t }: {
+  value: number | Mixed;
+  onCommit: (apply: FieldApply) => void;
+  onPreview?: (apply: FieldApply) => void;
+  onRevert?: () => void;
+  nav?: React.ReactNode;
+  t: T;
+}) {
   return (
     <>
       <SliderField
@@ -2026,6 +2270,8 @@ function VolumeField({ value, onCommit, nav, t }: { value: number | Mixed; onCom
         unit="dB"
         fieldWidth={72}
         onCommit={(_, apply) => onCommit(apply)}
+        {...(onPreview ? { onPreview: (_: number, apply: FieldApply) => onPreview(apply) } : {})}
+        {...(onRevert ? { onRevert } : {})}
       />
       {value !== MIXED && value <= 0 ? (
         <button type="button" data-volume-restore="" onClick={() => onCommit(() => 0)} className={fieldStyles.button}>
@@ -2126,15 +2372,17 @@ function placedOf(block: TimelineBlock, stage: { w: number; h: number }): Placed
  * step. It comes in on its first piece (which the transition fades in) and goes out on its last.
  */
 function ShotPanel({
-  shot, blocks, stage, onEdit, onPreviewClip, manySpeedOf, pageChangesOf, replaceEntries, templateSection, motionSection, clipLookOf, onPreviewLook,
-  colorHost, onEditMask, maskAsk, onMaskAsked, fades, playhead, propsHostOf, onTrack, visionStatus, visionPortrait, visionPreview, steadyStatus,
+  shot, blocks, geometry, stage, onEdit, onPreviewClip, onStartCrop, manySpeedOf, pageChangesOf, replaceEntries, templateSection, motionSection, clipLookOf, onPreviewLook,
+  colorHost, onEditMask, maskAsk, onMaskAsked, fades, volumeKeys, sound, playhead, propsHostOf, onTrack, onFollow, visionStatus, visionPortrait, visionPreview, processedStatus, effectsHost,
+  motion, fps = 30,
 }: {
   shot: WholeShot<TimelineBlock>;
   blocks: readonly TimelineBlock[];
   stage: { w: number; h: number };
   onEdit?: (edits: ClipEdit[]) => Promise<string | null>;
-} & Pick<React.ComponentProps<typeof ClipPanel>, 'onPreviewClip' | 'pageChangesOf' | 'replaceEntries' | 'templateSection' | 'motionSection' | 'clipLookOf' | 'onPreviewLook'
-  | 'colorHost' | 'onEditMask' | 'maskAsk' | 'onMaskAsked' | 'fades' | 'playhead' | 'propsHostOf' | 'onTrack' | 'visionStatus' | 'visionPortrait' | 'visionPreview' | 'steadyStatus'>
+} & Pick<React.ComponentProps<typeof ClipPanel>, 'geometry' | 'onStartCrop' | 'onPreviewClip' | 'pageChangesOf' | 'replaceEntries' | 'templateSection' | 'motionSection' | 'clipLookOf' | 'onPreviewLook'
+  | 'colorHost' | 'onEditMask' | 'maskAsk' | 'onMaskAsked' | 'fades' | 'volumeKeys' | 'sound' | 'playhead' | 'propsHostOf' | 'onTrack' | 'onFollow' | 'visionStatus' | 'visionPortrait' | 'visionPreview' | 'processedStatus' | 'effectsHost'
+  | 'motion' | 'fps'>
   & Pick<React.ComponentProps<typeof MultiClipPanel>, 'manySpeedOf'>) {
   const t = useT();
   const [refusal, setRefusal] = React.useState<string | null>(null);
@@ -2150,12 +2398,13 @@ function ShotPanel({
         if (e.prop === 'box') onPreviewClip?.(e.loc, null);
         if (e.prop === 'style') onPreviewLook?.(e.loc, null);
       }
+      if (edits.some(ofSound)) sound?.preview(null);
       setRefusal(plainClipRefusal(failed));
       return failed;
     });
   };
-  /* one piece's change, each piece's */
-  const everywhere = (edits: ClipEdit[]) => commit(edits.flatMap((e) => pieces.map((b) => ({ ...e, loc: b.loc! }))));
+  /* one piece's change, each piece's (its keyframes are each piece's own already) */
+  const everywhere = (edits: ClipEdit[]) => commit(edits.flatMap((e) => (e.prop === 'motion' ? [e] : pieces.map((b) => ({ ...e, loc: b.loc! })))));
   const headMs = React.useSyncExternalStore(playhead?.store.subscribe ?? NO_STORE.subscribe, () => (playhead?.store.get() ?? NO_STORE.get()).ms, () => 0);
   /* the piece on the picture now: a mask's handles are drawn on it */
   const seen = pieces.find((b) => headMs >= b.startMs && headMs < b.endMs) ?? main;
@@ -2163,13 +2412,49 @@ function ShotPanel({
   const picture = docs && pieces.every(isPicture);
   const video = main.kind === 'video';
   const own = main.size ?? null;
-  const geo = picture && own ? computedGeometry(main, own, stage) : null;
+  const geo = picture && own ? geometry ?? computedGeometry(main, own, stage) : null;
   const box = geo ? { w: geo.w, h: geo.h } : null;
   const targets = picture && clipLookOf ? pieces.flatMap((b): ClipTarget[] => {
     const found = clipLookOf(b.loc!);
     return found ? [{ loc: b.loc!, css: found.css, look: found.look }] : [];
   }) : [];
   const look = targets.length === pieces.length ? clipsLook(targets, (edits) => { void commit(edits); }, onPreviewLook) : null;
+  /* its keyframes are the one clip's it is: read where the playhead is in the shot, written to each piece for its part */
+  const from = pieces.map((b) => (b.startMs - shot.first.startMs) / 1000);
+  const keys = ((): { k: TransformKeys; base: StaticTransform } | null => {
+    if (!motion || !playhead || !own || !geo || !look) return null;
+    const placed = (i: number) => ({ kind: main.kind, own, box: main.box, stage, css: targets[i]!.css });
+    const { base } = staticTransform(placed(pieces.indexOf(main)), geo.box);
+    const m = wholeMotion(pieces.map((b) => motion.of(b.clipId!)), from);
+    const local = headMs >= shot.first.startMs - 1 && headMs <= shot.last.endMs + 1 ? (headMs - shot.first.startMs) / 1000 : null;
+    const frame = 1 / fps;
+    const edits = (c: TransformCommit) => pieces.flatMap((b, i) => transformEdits(b.loc!, placed(i), pieceMotion(c.motion, from[i]!), c.base, geo.box));
+    return {
+      base,
+      k: {
+        model: transformModel(m, base, local, (shot.last.endMs - shot.first.startMs) / 1000, frame), motion: m, frame, edits,
+        commit: (c) => { if (c) void commit(edits(c)); },
+        onSeek: (s) => playhead.onSeek(shot.first.startMs + s * 1000),
+      },
+    };
+  })();
+  const moves: ClipKeys | null = keys ? {
+    motion: keys.k.motion,
+    at: keys.k.model.on ? keys.k.model.at : null,
+    frame: keys.k.frame,
+    commit: (next, set) => void commit(targets.flatMap((tg, i) => lookAndMotion(tg, set, pieceMotion(next, from[i]!)))),
+    onSeek: keys.k.onSeek,
+  } : null;
+  /* a color that moves is said of the shot too */
+  const color: ColorHost | undefined = colorHost && {
+    ...colorHost,
+    commit: (write, label, along) => colorHost.commit(write.motions ? { ...write, motions: write.motions.map((w) => {
+      const i = pieces.findIndex((b) => b.clipId === w.id);
+      return i < 0 ? w : { ...w, motion: pieceMotion(w.motion, from[i]!) };
+    }) } : write, label, along),
+  };
+  const footage = pieces.every(isFootage);
+  const processed = useProcessed(footage ? look : null, pieces.map((b) => b.clipId!), processedStatus);
   const propsHost = React.useMemo(
     () => (main.kind === 'mg' && docs && propsHostOf ? propsHostOf(main) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the same host while the same shot is in hand
@@ -2189,15 +2474,18 @@ function ShotPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read through readTimelinePrefs by manySpeedOf
     [onEdit, manySpeedOf, blocks, magnet, linkage],
   );
+  const one = React.useMemo(() => stretchOf(shot), [shot]);
+  const refused = (writing: Promise<string | null>) => writing.then((failed) => { if (failed) setRefusal(plainClipRefusal(failed)); return failed; });
   const heard = Boolean(onEdit) && pieces.every((b) => b.loc && blockHasVolume(b));
   const volume = heard && pieces.every((b) => linearVolumeOf(b) === linearVolumeOf(main)) ? linearVolumeOf(main) : MIXED;
+  const changing = heard && docs && sound ? sound : null;
   const fading = docs ? <FadeRow t={t} blocks={pieces} ends={{ first: shot.headApart ? null : shot.first, last: shot.last }} fades={fades} commit={(edits) => { void commit(edits); }} /> : null;
   return (
     <InspectorWorkspace kind={words ? 'text' : clipWhat(main)}>
       {refusal ? <RefusalBanner message={refusal} onDismiss={() => setRefusal(null)} t={t} /> : null}
       {templateSection?.(blocks)}
       {propsHost && words ? (
-        <TextInspector host={propsHost} boxH={geo?.h} commit={saidOfPage} />
+        <TextInspector texts={[{ host: propsHost, boxH: geo?.h }]} commit={([next]) => saidOfPage(next)} />
       ) : propsHost && offersProperties(propsHost) ? (
         <PropertiesSection host={propsHost} commit={saidOfPage} />
       ) : null}
@@ -2212,24 +2500,35 @@ function ShotPanel({
           geometry={geo}
           value={clipTransform(main, own, stage)}
           onCommit={(edits) => { void everywhere(edits); }}
+          keys={keys}
+          {...(look && video ? {
+            flip: look.common(flipIn),
+            onFlip: (axis: 'x' | 'y', to: boolean) => { void commit(flipEdits(targets, pieces.map((b) => placedOf(b, stage)), axis, to)); },
+          } : {})}
           {...(onPreviewClip ? { onPreview: (patch: Partial<MgTransform> | null) => { for (const b of pieces) onPreviewClip(b.loc!, patch); } } : {})}
         />
       ) : null}
       {motionSection?.(pieces)}
       {look ? (
         <>
-          {words ? null : <CropSection look={look} t={t} fit={video} blurFill={video} framing={video} box={box} own={own} />}
-          <AppearanceSection look={look} t={t} radius={!words}>{fading}</AppearanceSection>
+          {words ? null : <CropSection look={look} t={t} fit={video} framing={video} box={box} own={own} {...(onStartCrop && video ? { onStartCrop } : {})} />}
+          {video ? <BackdropSection look={look} t={t} whole={!geo || coversStage(geo)} hidden={hidesStage(look, main, geo)} {...backdropOnAll(colorHost, pieces.map((b) => b.clipId))} /> : null}
+          <AppearanceSection look={look} t={t} radius={!words} {...opacityKeys(keys, t)}>{fading}</AppearanceSection>
           <EffectsSection look={look} t={t} stroke={!words} shadow={!words} />
-          {video && !filmSrcIsStill(main.src!) ? <StabilizeSection look={look} clipId={main.clipId!} {...(steadyStatus ? { readStatus: steadyStatus } : {})} /> : null}
-          {video ? <VideoEffectsSection look={look} clipId={main.clipId!} openTrack={trackIn(stretchOf(shot), onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview} /> : null}
+          {footage ? <PictureQualitySection look={look} status={processed} /> : null}
+          {video ? (
+            <VideoEffectsSection look={look} clipIds={[main.clipId!]} still={filmSrcIsStill(main.src!)} clip={{ loc: seen.loc!, id: seen.clipId!, ...(own ? { ratio: own.w / own.h } : {}) }}
+              openTrack={trackIn(one, onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview}
+              {...(effectsHost ? { host: effectsHost, toAll: effectsToAll(effectsHost, pieces.map((b) => b.loc!), commit) } : {})} />
+          ) : null}
           <MaskSection look={look} t={t} box={box} target={{ kind: 'clip', clipLoc: seen.loc! }}
             {...(onEditMask ? { onEditMask } : {})}
             {...(maskAsk ? { ask: maskAsk } : {})}
-            {...(onMaskAsked ? { onAsked: onMaskAsked } : {})} />
+            {...(onMaskAsked ? { onAsked: onMaskAsked } : {})}
+            keys={moves} footage={footage ? footageOf(one, pieces, look, own, box, onFollow) : null} />
           <FilterSection look={look} t={t} {...(words ? { id: 'tone-filter' as const } : {})} />
-          {colorHost && video ? <ClipColorSection clips={pieces.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} host={colorHost} t={t} /> : null}
-          {!(colorHost && video) || cssColorTouched(look) ? <AdjustSection look={look} t={t} {...(words ? { id: 'tone' as const } : {})} /> : null}
+          {color && video ? <ClipColorSection clips={pieces.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} look={look} host={color} t={t} keys={moves} /> : null}
+          {!(colorHost && video) || cssColorTouched(look) ? <AdjustSection look={look} t={t} {...(words ? { id: 'tone' as const } : { finish: !(colorHost && video) })} /> : null}
         </>
       ) : null}
       {speeds ? (
@@ -2237,24 +2536,37 @@ function ShotPanel({
           key={speeds.id}
           t={t}
           id={speeds.id}
-          speed={speeds.speed}
+          speed={main.curve ? one.speed ?? 1 : speeds.speed}
           min={speeds.ripple ? FILM_SPEED_MIN : Math.max(FILM_SPEED_MIN, speeds.floor)}
           lengthMs={speeds.spanMs}
           lengthAt={speeds.spanAt}
-          onCommit={(next) => speeds.onCommit(next).then((failed) => {
-            if (failed) setRefusal(plainClipRefusal(failed));
-            return failed;
-          })}
+          onCommit={(next) => refused(speeds.onCommit(next))}
+          {...(speeds.curve ? { curve: {
+            points: shownPoints(one), on: Boolean(main.curve), sourceMs: partEndMs(one) - (one.inMs ?? 0), block: one, ...(playhead ? { playhead } : {}),
+            onCommit: (points: SpeedPoint[] | null) => refused(speeds.curve!.onCommit(points, true)),
+          } } : {})}
         >
           {!speeds.ripple && speeds.floor > FILM_SPEED_MIN ? <Note data-speed-limit="">{t('plugin.cut.inspector.speedLimit').replace('{n}', String(speeds.floor))}</Note> : null}
+          {changing ? <PitchWithSpeed t={t} blocks={pieces} host={changing} commit={commit} /> : null}
+          {footage && look ? <SmoothSlowRow look={look} slowed={pieces.some(playsSlowed)} status={processed} /> : null}
         </SpeedSection>
       ) : null}
-      {heard ? (
+      {heard ? ((live) => (playhead && docs && volume !== MIXED ? (
+        /* its points are the shot's: each piece has those of the part of the file it plays */
+        <VolumeKeysSection t={t} title={t('plugin.cut.inspector.gainDb')} block={one} keys={wholeVolumeKeys(pieces, pieces.map((b) => volumeKeys?.get(b.clipId!) ?? null))} playhead={playhead} fps={fps}
+          field={(value, onCommit, nav, keyed) => <VolumeField value={value} t={t} onCommit={onCommit} nav={nav} {...(keyed ? {} : live)} />}
+          plain={(apply) => volumeEdits([one], apply)}
+          commit={(edits) => { void commit(edits.flatMap((e) => pieces.map((b) => ({ ...e, loc: b.loc!, ...(e.prop === 'volumeKeys' && e.value ? { value: pointsWithin(e.value as VolumeKeys, b) } : {}) })))); }}>
+          {look ? null : fading}
+        </VolumeKeysSection>
+      ) : (
         <Section id="sound" title={t('plugin.cut.inspector.gainDb')}>
-          <VolumeField value={volume} t={t} onCommit={(apply) => { void commit(volumeEdits(pieces, apply)); }} />
+          <VolumeField value={volume} t={t} onCommit={(apply) => { void commit(volumeEdits(pieces, apply)); }} {...live} />
           {look ? null : fading}
         </Section>
-      ) : fading && !look ? <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>{fading}</Section> : null}
+      )))(changing ? volumeHeard(pieces, changing) : {}) : null}
+      {changing ? <ClipSoundSections t={t} blocks={pieces} host={changing} commit={commit} /> : null}
+      {!heard && fading && !look ? <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>{fading}</Section> : null}
       {docs && main.src && replaceEntries && !words ? <SourceSection src={main.src} pieces={pieces} entries={replaceEntries} t={t} /> : null}
       {inPage ? (
         <Section id="advanced" title={t('plugin.cut.inspector.advanced')} bare>
@@ -2267,14 +2579,26 @@ function ShotPanel({
   );
 }
 
+/** What a clip's page is given (its overrides), as one edit of it; none: it as it is. */
+const saidEdit = (loc: string, next: readonly unknown[]): ClipEdit => ({ loc, prop: 'overrides', value: next.length ? next as unknown as Record<string, unknown> : null });
+
 /**
  * Several clips: what they share. Their places move together (`+20` moves each by 20, a value typed puts each
- * there), they align to each other and space out evenly; their look and their volume change on all at once.
- * "Mixed" where they differ.
+ * there), they align to each other and space out evenly; their look and their volume change on all at once; lines of
+ * words, their letters too. "Mixed" where they differ.
  */
 function MultiClipPanel({
-  blocks, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
+  blocks, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, sound, templateSection, motionSection, motion, colorHost, processedStatus, visionStatus, propsHostOf,
 }: {
+  /** Their keyframes: a mask changed on all of them is changed along all of its move. */
+  motion?: ClipMotionHost;
+  /** How they come in, go out and move while shown: one motion for all of them (ClipMotionSection); null when one takes none. */
+  motionSection?: (blocks: readonly TimelineBlock[], each: boolean) => React.ReactNode;
+  /** Where the video clips' processed copies stand (PictureQualitySection). */
+  processedStatus?: ProcessedReader;
+  sound?: ClipSoundHost;
+  visionStatus?: VisionStatusReader;
+  propsHostOf?: (block: TimelineBlock) => PropsHost | null;
   /** Their speed, set on all of them at once (FilmInspector manySpeedOf). */
   manySpeedOf?: (blocks: readonly TimelineBlock[]) => ManySpeed | null;
   colorHost?: ColorHost;
@@ -2288,16 +2612,25 @@ function MultiClipPanel({
 }) {
   const t = useT();
   const [refusal, setRefusal] = React.useState<string | null>(null);
-  const commit = (edits: ClipEdit[]) => {
-    if (!onEdit || !edits.length) return;
+  const [turning, setTurning] = React.useState(false);
+  const commit = async (edits: ClipEdit[]): Promise<string | null> => {
+    if (!onEdit || !edits.length) return null;
     setRefusal(null);
-    void onEdit(edits).then((failed) => {
-      if (!failed) return;
-      for (const loc of new Set(edits.filter((e) => e.prop === 'style').map((e) => e.loc))) onPreviewLook?.(loc, null);
-      setRefusal(plainClipRefusal(failed));
-    });
+    const failed = await onEdit(edits);
+    if (!failed) return null;
+    for (const loc of new Set(edits.filter((e) => e.prop === 'style').map((e) => e.loc))) onPreviewLook?.(loc, null);
+    if (edits.some(ofSound)) sound?.preview(null);
+    setRefusal(plainClipRefusal(failed));
+    return failed;
   };
   const placed = blocks.map((b) => placedOf(b, stage));
+  /* all of them lines of words: what they say stays each one's, how they look and move is set on all of them */
+  const words = Boolean(onEdit && propsHostOf) && blocks.every((b) => isTextClip(b.src) && b.clipId && b.loc && parseFilmDocLoc(b.loc) != null);
+  const hosts = React.useMemo(
+    () => (words ? blocks.map((b) => propsHostOf!(b)!) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the same hosts while the same clips are in hand
+    [words, propsHostOf, blocks.map((b) => b.clipId).join(' ')],
+  );
   const allPlaced = onEdit && placed.every(Boolean) ? placed as Placed[] : null;
   const targets: ClipTarget[] = [];
   if (onEdit && clipLookOf && blocks.every(isPicture)) {
@@ -2307,7 +2640,10 @@ function MultiClipPanel({
     }
   }
   const look = targets.length === blocks.length ? clipsLook(targets, commit, onPreviewLook) : null;
+  const footage = blocks.every(isFootage);
+  const processed = useProcessed(footage ? look : null, blocks.map((b) => b.clipId ?? ''), processedStatus);
   const volumeAll = Boolean(onEdit) && blocks.every((b) => b.loc && blockHasVolume(b));
+  const changing = volumeAll && sound && blocks.every((b) => b.clipId && parseFilmDocLoc(b.loc!) != null) ? sound : null;
   const volume = volumeAll && blocks.every((b) => linearVolumeOf(b) === linearVolumeOf(blocks[0]!)) ? linearVolumeOf(blocks[0]!) : MIXED;
   /* the magnet and linkage decide what follows the clips: worked out again when they are switched */
   const { magnet, linkage } = useTimelinePrefs();
@@ -2316,6 +2652,8 @@ function MultiClipPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read through readTimelinePrefs by manySpeedOf
     [onEdit, manySpeedOf, blocks, magnet, linkage],
   );
+
+  const refused = (writing: Promise<string | null>) => writing.then((failed) => { if (failed) setRefusal(plainClipRefusal(failed)); return failed; });
 
   const boxEdits = (each: (p: Placed) => Partial<MgTransform>): ClipEdit[] => (allPlaced ?? []).flatMap((p) => {
     const next = compactBox({ ...p.value, ...each(p) }, p.own);
@@ -2375,13 +2713,22 @@ function MultiClipPanel({
 
   const fading = onEdit && blocks.every((b) => b.clipId && b.loc && parseFilmDocLoc(b.loc) != null) ? <FadeRow t={t} blocks={blocks} fades={fades} commit={commit} /> : null;
 
+  /* their keyframes: what is changed of their masks, or of their colors, together is for all of each one's move */
+  const each: ClipsKeys | null = motion && targets.every((_, i) => blocks[i]!.clipId) ? {
+    motions: blocks.map((b) => motion.of(b.clipId!)),
+    commit: (changes) => void commit(changes.flatMap(({ motion: next, set }, i) => lookAndMotion(targets[i]!, set, JSON.stringify(next) === JSON.stringify(motion.of(blocks[i]!.clipId!)) ? null : next))),
+  } : null;
+
   return (
-    <InspectorWorkspace kind="multiple">
+    <InspectorWorkspace kind={words ? 'text' : 'multiple'}>
       {refusal ? (
         <RefusalBanner message={refusal} onDismiss={() => setRefusal(null)} t={t} />
       ) : null}
       {/* the whole of a template of the library picked: the template first */}
       {templateSection?.(blocks)}
+      {words ? (
+        <TextInspector texts={hosts.map((host, i) => ({ host, boxH: placed[i]?.h }))} commit={(next) => commit(blocks.map((b, i) => saidEdit(b.loc!, next[i]!)))} />
+      ) : null}
       {allPlaced ? (
         <Section id="position" title={t('plugin.cut.inspector.position')}>
           <FieldRow label={t('plugin.cut.inspector.size')} aux={<LockToggle t={t} locked />}>
@@ -2399,7 +2746,11 @@ function MultiClipPanel({
           <FieldRow label={t('plugin.cut.inspector.rotate')}>
             <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={common((p) => p.value.rotate)} unit="°"
               onCommit={(_, apply) => commit(boxEdits((p) => ({ rotate: wrapDeg(apply(p.value.rotate)) })))} />
-            <TurnButton t={t} onTurn={() => commit(boxEdits((p) => ({ rotate: wrapDeg(p.value.rotate + 90) })))} />
+            <TurnButtons t={t} onTurn={() => commit(boxEdits((p) => ({ rotate: wrapDeg(p.value.rotate + 90) })))}
+              {...(look && blocks.every((b) => b.kind === 'video') ? {
+                flip: look.common(flipIn),
+                onFlip: (axis: 'x' | 'y', to: boolean) => commit(flipEdits(targets, allPlaced, axis, to)),
+              } : {})} />
           </FieldRow>
           <AlignBar t={t} onAlign={alignTo} {...(allPlaced.length >= 3 ? { onDistribute: distribute } : {})} />
         </Section>
@@ -2414,40 +2765,58 @@ function MultiClipPanel({
           min={speeds.ripple ? FILM_SPEED_MIN : Math.max(FILM_SPEED_MIN, speeds.floor)}
           lengthMs={speeds.spanMs}
           lengthAt={speeds.spanAt}
-          onCommit={(next) => speeds.onCommit(next).then((failed) => {
-            if (failed) setRefusal(plainClipRefusal(failed));
-            return failed;
-          })}
+          onCommit={(next) => refused(speeds.onCommit(next))}
+          {...(speeds.curve ? { curve: {
+            points: speeds.curve.points, on: speeds.curve.on, sourceMs: speeds.spanAt(1), lengthAt: speeds.spanAt,
+            onCommit: (points: SpeedPoint[] | null) => refused(speeds.curve!.onCommit(points)),
+          } } : {})}
         >
           {speeds.skipped ? <Note data-speed-many="">{t('plugin.cut.inspector.speedManySkipped').replace('{n}', String(speeds.skipped))}</Note> : null}
           {!speeds.ripple && speeds.floor > FILM_SPEED_MIN ? <Note data-speed-limit="">{t('plugin.cut.inspector.speedLimit').replace('{n}', String(speeds.floor))}</Note> : null}
+          {onEdit && blocks.every(canPlayBackwards) ? (
+            <ToggleRow label={t('plugin.cut.inspector.reverse')} on={blocks.every((b) => b.reverse === true)} disabled={turning}
+              onChange={(next) => { setTurning(true); void commit(blocks.filter((b) => (b.reverse === true) !== next).map((b) => ({ loc: b.loc!, prop: 'reverse', value: next ? true : null }))).finally(() => setTurning(false)); }} />
+          ) : null}
+          {changing ? <PitchWithSpeed t={t} blocks={blocks} host={changing} commit={commit} /> : null}
+          {footage && look ? <SmoothSlowRow look={look} slowed={blocks.some(playsSlowed)} status={processed} /> : null}
         </SpeedSection>
       ) : null}
+      {onEdit ? motionSection?.(blocks, true) : null}
       {look ? (
         <>
-          {blocks.every((b) => b.kind === 'video') ? <CropSection look={look} t={t} fit blurFill framing /> : null}
-          <AppearanceSection look={look} t={t} radius>{fading}</AppearanceSection>
-          <EffectsSection look={look} t={t} />
+          {blocks.every((b) => b.kind === 'video') ? (
+            <>
+              <CropSection look={look} t={t} fit framing />
+              <BackdropSection look={look} t={t} whole {...backdropOnAll(colorHost, blocks.map((b) => b.clipId))} />
+            </>
+          ) : null}
+          <AppearanceSection look={look} t={t} radius={!words}>{fading}</AppearanceSection>
+          <EffectsSection look={look} t={t} stroke={!words} shadow={!words} />
+          {footage ? <PictureQualitySection look={look} status={processed} /> : null}
+          {blocks.every((b) => b.kind === 'video' && b.clipId) ? <VideoEffectsSection look={look} clipIds={blocks.map((b) => b.clipId!)} readStatus={visionStatus} /> : null}
+          <MaskSection look={look} t={t} boxes={placed.map((p) => (p ? { w: p.w, h: p.h } : null))} each={each} />
           {colorHost && blocks.every((b) => b.kind === 'video' && b.clipId) ? (
             <>
               <FilterSection look={look} t={t} />
-              <ClipColorSection clips={blocks.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} host={colorHost} t={t} />
+              <ClipColorSection clips={blocks.map((b, i) => ({ id: b.clipId!, style: targets[i]!.css }))} look={look} host={colorHost} t={t} each={each} />
               {cssColorTouched(look) ? <AdjustSection look={look} t={t} /> : null}
             </>
           ) : (
             <>
-              <FilterSection look={look} t={t} />
-              <AdjustSection look={look} t={t} />
+              <FilterSection look={look} t={t} {...(words ? { id: 'tone-filter' as const } : {})} />
+              <AdjustSection look={look} t={t} finish={!blocks.some((b) => isTextClip(b.src))} {...(words ? { id: 'tone' as const } : {})} />
             </>
           )}
         </>
       ) : null}
       {volumeAll ? (
         <Section id="sound" title={t('plugin.cut.inspector.gainDb')}>
-          <VolumeField value={volume} t={t} onCommit={(apply) => commit(volumeEdits(blocks, apply))} />
+          <VolumeField value={volume} t={t} onCommit={(apply) => { void commit(volumeEdits(blocks, apply)); }} {...(changing ? volumeHeard(blocks, changing) : {})} />
           {look ? null : fading}
         </Section>
-      ) : fading && !look ? <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>{fading}</Section> : null}
+      ) : null}
+      {changing ? <ClipSoundSections t={t} blocks={blocks} host={changing} commit={commit} /> : null}
+      {!volumeAll && fading && !look ? <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>{fading}</Section> : null}
     </InspectorWorkspace>
   );
 }
@@ -2503,6 +2872,8 @@ export type TransitionPick = {
   pictures: readonly [string | null, string | null];
   /** Another of the library's in its place, as long as it is; not there for one that cannot be changed so. */
   onPick?: (item: LibraryItem) => Promise<string | null>;
+  /** The same one on every cut of its track; there when it has others. */
+  onAll?: () => Promise<string | null>;
   onDuration: (ms: number) => Promise<string | null>;
   onRemove: () => void;
 };
@@ -2554,6 +2925,11 @@ function TransitionPanel({ t, pick }: { t: T; pick: TransitionPick }) {
             {t('plugin.cut.inspector.transitionRemove')}
           </button>
         )}
+        {pick.onAll ? (
+          <button type="button" data-transition-all="" title={t('plugin.cut.inspector.transitionAllTip')} onClick={() => { void pick.onAll!().then((failed) => setRefusal(failed)); }} className={fieldStyles.button}>
+            <CopyCheck size={14} aria-hidden />{t('plugin.cut.inspector.applyAll')}
+          </button>
+        ) : null}
         {morePack ? (
           <button type="button" data-add-transitions="" onClick={() => setAdded(morePack, true)} className={fieldStyles.button}>
             <Plus size={14} aria-hidden />{t('plugin.cut.inspector.transitionAdd')}
@@ -2577,15 +2953,12 @@ function TransitionPanel({ t, pick }: { t: T; pick: TransitionPick }) {
 const TRANSFORM_PROPS = ['translate', 'scale', 'rotate'] as const;
 const OPACITY_PROPS = ['opacity'] as const;
 
-/** A quarter turn, beside the angle. */
-function TurnButton({ t, onTurn }: { t: T; onTurn: () => void }) {
-  const label = t('plugin.cut.inspector.turn90');
-  return <IconGroup label={label} items={[{ id: 'turn', label, icon: <RotateCw size={ICON} />, onClick: onTurn }]} />;
-}
-
 function ClipPositionSection({
-  t, loc, page, words = false, own, placed, value, geometry, onCommit, onPreview, onAnimate, keys,
+  t, loc, page, words = false, own, placed, value, geometry, onCommit, onPreview, onAnimate, keys, flip, onFlip,
 }: {
+  /** Which ways it is turned over, and turning it (a video, a still). */
+  flip?: Flip | null | Mixed;
+  onFlip?: (axis: 'x' | 'y', to: boolean) => void;
   /** A line of words: its box is as large as they are, so it has a scale and no size of its own. */
   words?: boolean;
   /** Its keyframes: a diamond beside each row (position, size, rotation), the numbers where the picture is at the playhead. */
@@ -2701,7 +3074,7 @@ function ClipPositionSection({
       <FieldRow label={t('plugin.cut.inspector.rotate')} {...mark('rotate')}>
         <NumField label={t('plugin.cut.inspector.rotate')} prefix={<RotateGlyph />} value={angle} unit="°"
           {...(turned != null && k ? { onCommit: turnTo } : bind((rotate) => ({ rotate: wrapDeg(rotate) })))} />
-        <TurnButton t={t} onTurn={() => turnTo(angle + 90)} />
+        <TurnButtons t={t} onTurn={() => turnTo(angle + 90)} flip={flip} {...(onFlip ? { onFlip } : {})} />
       </FieldRow>
       <AlignBar t={t} onAlign={alignTo} />
       {outside ? <Note>{t('plugin.cut.inspector.keyOutside')}</Note> : null}

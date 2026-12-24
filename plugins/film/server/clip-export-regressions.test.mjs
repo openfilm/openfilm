@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -426,4 +426,42 @@ test('a page at a speed is drawn for an editor as the film plays it: all its sec
   assert.deepEqual(pixel(media, 0.8), [0, 255, 0, 255]);
   const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', media]).toString());
   assert.ok(Math.abs(seconds - 1) < 0.05, `${seconds} s`);
+});
+
+test('a clip whose color or finish moves is in an editor\'s project as the film draws it, frame by frame', ffmpeg, async () => {
+  const root = join(scratch, 'moving-numbers'); mkdirSync(root);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x808080:size=160x90:rate=30:duration=3', '-pix_fmt', 'yuv420p', join(root, 'grey.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-i', join(root, 'grey.mp4'), '-frames:v', '1', join(root, 'grey.png')]);
+  const up = (name) => `animation: ${name} 1s linear both`;
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 },
+    keyframes: { brighter: '0% { --color-exposure: 0 } 100% { --color-exposure: 1.5 }', darker: '0% { --of-vignette: 0 } 100% { --of-vignette: 1 }' },
+    tracks: [{ clips: [
+      { id: 'graded', src: 'grey.mp4', time: [1, 2], style: up('brighter') },
+      { id: 'finished', src: 'grey.mp4', at: 1, time: [0, 1], style: up('darker') },
+      { id: 'photo', src: 'grey.png', at: 2, time: [0, 1], style: up('brighter') },
+    ] }] }));
+  for (const format of ['jianying', 'xml']) {
+    const out = await exported(root, { kind: 'nle', format, fps: 30, subtitles: false });
+    const folder = dirname(out);
+    /** The file each clip plays, and the second of it its first frame is. */
+    const played = {};
+    if (format === 'jianying') {
+      const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
+      for (const segment of info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments)) {
+        const material = info.materials.videos.find((m) => m.id === segment.material_id);
+        played[['graded', 'finished', 'photo'][Math.round(segment.target_timerange.start / 1e6)]] = [material.path.replace(JIANYING_DRAFT_PATH, folder), segment.source_timerange.start / 1e6];
+      }
+    } else for (const id of ['graded', 'finished', 'photo']) played[id] = [join(folder, 'media', readdirSync(join(folder, 'media')).find((f) => f.startsWith(id)) ?? `${id}: none`), 0];
+    const grey = ([file, from], at, [x, y]) => {
+      const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'fps=30', '-ss', String(from + at), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+      const w = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width', '-of', 'json', file], { encoding: 'utf8' })).streams[0].width;
+      return raw[y * w + x];
+    };
+    for (const id of ['graded', 'photo']) {
+      const seen = [0, 0.5, 0.9].map((s) => grey(played[id], s, [80, 45]));
+      assert.ok(Math.abs(seen[0] - 128) < 6 && seen[1] > seen[0] + 20 && seen[2] > seen[1] + 20, `${format}, ${id}: ${seen}`);
+    }
+    const corner = [0, 0.5, 0.9].map((s) => grey(played.finished, s, [2, 2]));
+    assert.ok(Math.abs(corner[0] - 128) < 6 && corner[1] < corner[0] - 8 && corner[2] < corner[1] - 8, `${format}, finished: ${corner}`);
+  }
 });

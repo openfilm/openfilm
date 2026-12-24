@@ -13,6 +13,11 @@ test('a page, its styles and code, or a clip\'s own media changes the picture; n
   assert.equal(changesPicture(undefined, used), true);
 });
 
+test('a film\'s first color, its files and the folder they are in, does not draw the film again', () => {
+  assert.equal(changesPicture(['looks', 'looks/in-rec709.ctf', 'looks/shot-one.ctf'], new Set(['shot.mp4'])), false);
+  assert.equal(changesPicture(['looks', 'looks/paper.png'], new Set(['shot.mp4'])), true, 'a page may draw another file there');
+});
+
 test('a cover written as the cover design opens does not draw the film again, unless a clip plays it', () => {
   assert.equal(changesPicture(['covers/landscape/film.html', 'covers/landscape/frame-0.jpg'], new Set(['mg/title.html'])), false);
   /* the folder itself, as the first cover makes it */

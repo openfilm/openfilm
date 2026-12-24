@@ -22,12 +22,10 @@
 .cell:is(:hover, :focus-visible) :is(.shade, .name) { opacity: 1; }
 .length { position: absolute; z-index: 1; right: 8px; bottom: 8px; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); transition: opacity .1s; pointer-events: none; }
 .length svg { display: inline; margin: 0 3px 1px 0; vertical-align: baseline; }
-.studio.cell:is(:hover, :focus-visible, :focus-within) .length { opacity: 0; }
+.cell:is(:hover, :focus-visible, :focus-within) .length { opacity: 0; }
 .starred { position: absolute; z-index: 1; top: 8px; left: 8px; color: #fff; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); pointer-events: none; }
 /* on a tile without a picture white would not be seen in the light theme */
 .cell[data-plain] .starred { color: var(--star); filter: none; }
-.chat .starred { right: 8px; left: auto; }
-.chat[data-heap] .starred { top: 40px; }
 .acts { position: absolute; z-index: 2; right: 8px; bottom: calc(8px + var(--under, 0px)); display: flex; gap: 6px; opacity: 0; transition: opacity .1s; }
 .cell:is(:hover, :focus-visible, :focus-within) .acts { opacity: 1; }
 .act { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--glass); color: #fff; backdrop-filter: blur(12px); }
@@ -47,10 +45,6 @@
 .count { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border-radius: 12px; background: var(--glass); backdrop-filter: blur(12px); color: #fff; font-size: 12px; font-weight: 500; line-height: 1; }
 .count:hover { background: var(--glass-hover); }
 
-/* Chat: ticked */
-.tick { position: absolute; z-index: 2; top: 8px; left: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(20, 20, 22, .36); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .86); color: transparent; opacity: 0; transition: opacity .1s; pointer-events: none; }
-.cell:is(:hover, :focus-visible) .tick { opacity: 1; }
-[data-picked] .tick { background: var(--accent); box-shadow: none; color: var(--on-accent); opacity: 1; }
 
 /* a recording: its sound; something to read: a sheet with its words' shape */
 .sound { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 8% 6%; background: color-mix(in srgb, var(--accent) 9%, var(--cell)); color: color-mix(in srgb, var(--accent) 56%, var(--text)); }
@@ -84,7 +78,7 @@
   .listHead, .listRow { grid-template-columns: 56px minmax(0, 1fr) 56px 72px; }
   :is(.listHead, .listRow) > span:is(:nth-child(4), :nth-child(6)) { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .in > img, .shade, .name, .acts, .length, .tick { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .in > img, .shade, .name, .acts, .length { transition: none; } }
 
 /* where things will be (Waiting); from the free sites (Stock), one being downloaded, more being looked for */
 .waiting { display: flex; flex-wrap: wrap; gap: 8px; height: 640px; overflow: hidden; }
@@ -105,3 +99,23 @@
 .paper > div:first-child { aspect-ratio: 1; }
 .paper .sheet { inset: 0; }
 .paper img { object-fit: contain; }
+
+/* beside a film (page.module.css `.ground`); how high the rows are is worked out (lib/wall-layout rowHeight) */
+[data-film-library] .row { gap: 6px; }
+[data-film-library] .in { border-radius: 6px; }
+[data-film-library] .name { right: 60px; bottom: 5px; left: 8px; }
+[data-film-library] .said.name { right: 8px; }
+[data-film-library] .said.name:has(+ .length) { right: 40px; }
+[data-film-library] .said.name small { display: none; }
+[data-film-library] .length { right: 6px; bottom: 4px; font-size: 11px; }
+[data-film-library] .acts { inset: 0 0 var(--under, 0px); pointer-events: none; }
+[data-film-library] .act { position: absolute; right: 4px; bottom: 4px; width: 24px; height: 24px; pointer-events: auto; }
+[data-film-library] .act[data-act='star'] { top: 4px; right: auto; bottom: auto; left: 4px; }
+[data-film-library] .starred { top: 9px; right: auto; left: 9px; }
+[data-film-library] .count { top: 5px; right: 5px; gap: 3px; height: 20px; padding: 0 6px 0 5px; font-size: 11px; }
+[data-film-library] .place { top: 4px; left: 7px; font-size: 11px; }
+[data-film-library] .papers { grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 12px 8px; padding-top: 2px; }
+[data-film-library] .waiting { gap: 6px; height: 460px; }
+[data-film-library] .waiting span { height: 84px; border-radius: 6px; }
+[data-film-library] .waitingRows { gap: 2px; height: auto; }
+[data-film-library] .waitingRows span { height: 46px; }

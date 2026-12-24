@@ -47,6 +47,8 @@ export interface Scene {
   id: string;
   kind: SceneKind;
   topic: Topic;
+  /** Kept for existing films, no longer offered on Chat's home. */
+  archived?: true;
   /** one place's own, which stands there instead of this card of everyone's */
   instead?: string;
   /** the one thing it cannot go without; none: a press is enough */
@@ -93,7 +95,7 @@ export function within({ from, to }: Days, day: Date): boolean {
   return from <= to ? at >= from && at <= to : at >= from || at <= to;
 }
 /** Whether a card is offered on `day`, and whether that is the time of year it is for. */
-export const offered = ({ days }: Pick<Scene, 'days'>, day: Date): boolean => !days?.only || within(days, day);
+export const offered = ({ archived, days }: Pick<Scene, 'archived' | 'days'>, day: Date): boolean => !archived && (!days?.only || within(days, day));
 export const inSeason = ({ days }: Pick<Scene, 'days'>, day: Date): boolean => Boolean(days && within(days, day));
 
 /* what is for this time of year is wanted by half as many again; what is rising counts by how fast */

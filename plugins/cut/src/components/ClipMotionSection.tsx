@@ -11,6 +11,7 @@ import { inLibrary, nameOf, setAdded, type LibraryItem } from 'openfilm/studio';
 import { cardBody, clipMotions, packToAdd, type Preset, type PresetSlot } from '@openfilm/film/page';
 import { Section, SliderField, Tile, Tiles, fieldStyles } from './inspector-fields';
 import { MotionSwitch, useMotionPart } from './MotionSwitch';
+import { MIXED, type Mixed } from '../lib/mixed';
 
 export interface ClipMotionHost {
   /** the clip's picture for the cards (null: none to show) */
@@ -18,10 +19,12 @@ export interface ClipMotionHost {
   /** it fills its card (a video's, a picture's), else it sits in it (a page's, a sticker's) */
   cover: boolean;
   /** what it has on in each slot */
-  on: Partial<Record<PresetSlot, { name: string; secs: number }>>;
+  on: Partial<Record<PresetSlot, { name: string; secs: number | Mixed }>>;
+  /** several clips in hand: the slots where they have different ones */
+  mixed?: Partial<Record<PresetSlot, boolean>>;
   /** the clip's length, in seconds */
   lengthSecs: number;
-  /** a shot in pieces: how long it has to come in and to go out, each on a piece of its own */
+  /** a shot in pieces: how long it has to come in and to go out, each on a piece of its own; several clips: the longest of them has */
   apart?: { in: number; out: number };
   /** a motion put in a slot, at its time (null: the slot's taken off) */
   put: (slot: PresetSlot, preset: Preset | null) => void;
@@ -45,14 +48,15 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
   const items = clipMotions(every, slot).filter((i) => inLibrary(i, added));
   /* none in the library (its pack taken out): the way to put one back */
   const morePack = every.some((i) => inLibrary(i, added)) ? null : packToAdd(every, (i) => inLibrary(i, added));
-  const now = host.on[slot];
+  const now = host.on[slot], mixed = Boolean(host.mixed?.[slot]);
   const nowItem = now ? items.find((i) => i.motion?.[slot]?.name === now.name) ?? null : null;
   /* In and Out share the clip: each may take what the other leaves; a loop is one round */
-  const other = slot === 'in' ? host.on.out?.secs ?? 0 : slot === 'out' ? host.on.in?.secs ?? 0 : 0;
+  const beside = slot === 'in' ? host.on.out?.secs : slot === 'out' ? host.on.in?.secs : 0;
+  const other = typeof beside === 'number' ? beside : 0;
   const room = slot === 'loop' ? 10 : Math.max(0.1, round1(host.apart ? host.apart[slot] : host.lengthSecs - other));
   const pick = (item: LibraryItem | null) => {
     const preset = item?.motion?.[slot];
-    if (!preset) { if (now) host.put(slot, null); return; }
+    if (!preset) { if (now || mixed) host.put(slot, null); return; }
     host.put(slot, { ...preset, secs: slot === 'loop' ? preset.secs : Math.min(preset.secs, room) });
   };
   const keyframes = items.map((i) => {
@@ -61,22 +65,22 @@ export function ClipMotionSection({ host }: { host: ClipMotionHost }) {
   }).join('\n');
   return (
     <Section id="motion" title={t('plugin.cut.clipMotion.title')} bare>
-      <MotionSwitch part={part} has={(one) => Boolean(host.on[one as PresetSlot])} onChange={setPart} />
+      <MotionSwitch part={part} has={(one) => Boolean(host.on[one as PresetSlot] || host.mixed?.[one as PresetSlot])} onChange={setPart} />
       <SliderField
         label={t('plugin.cut.clipMotion.time')}
-        value={now && nowItem ? round1(now.secs) : undefined}
+        value={now && nowItem ? (now.secs === MIXED ? MIXED : round1(now.secs)) : undefined}
         min={0.1}
-        max={Math.max(room, now ? round1(now.secs) : 0)}
+        max={Math.max(room, now && now.secs !== MIXED ? round1(now.secs) : 0)}
         step={0.1}
         reset={nowItem ? Math.min(nowItem.motion![slot]!.secs, room) : 0.1}
         unit="s"
         disabled={!now || !nowItem}
-        onCommit={(n) => { if (now && nowItem && n !== round1(now.secs)) host.put(slot, { ...nowItem.motion![slot]!, secs: Math.max(0.1, n) }); }}
+        onCommit={(n) => { if (now && nowItem && (now.secs === MIXED || n !== round1(now.secs))) host.put(slot, { ...nowItem.motion![slot]!, secs: Math.max(0.1, n) }); }}
       />
       <style>{keyframes}</style>
       <div className={fieldStyles.gallery}>
         <Tiles label={t('plugin.cut.clipMotion.title')} cols={3} ratio={1.5}>
-          <Tile label={t('plugin.cut.clipMotion.none')} on={!now} onPick={() => pick(null)} data-motion-card=""><Ban size={18} strokeWidth={1.4} /></Tile>
+          <Tile label={t('plugin.cut.clipMotion.none')} on={!now && !mixed} onPick={() => pick(null)} data-motion-card=""><Ban size={18} strokeWidth={1.4} /></Tile>
           {items.map((item) => (
             <Card key={item.id} item={item} preset={item.motion![slot]!} slot={slot} host={host} lit={nowItem?.id === item.id}
               name={nameOf(item.name, lang)} onPick={() => pick(item)} />

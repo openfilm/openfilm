@@ -482,7 +482,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const share = () => { void navigator.clipboard?.writeText(link).then(() => toast.show(t('articles.linkCopied')), () => {}); };
   const toComments = () => document.getElementById(`comments-${entry}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const toAuthor = () => showPluginsLine(`author:${owner}`);
-  const openFilmProject = film && !film.videoOnly ? () => { if (film.url) setGetting(true); else openExample(film.id); } : null;
+  const openFilmProject = film && !film.videoOnly && film.remixable !== false ? () => { if (film.url) setGetting(true); else openExample(film.id); } : null;
   const avatar = (size: number) => <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />;
   const picture = React.useCallback((path: string) => pictures.get(path.toLowerCase()) ?? null, [pictures]);
   const documentLink = React.useCallback((href: string) => {

@@ -10,17 +10,19 @@
  */
 import React from 'react';
 import { ArrowUp, Loader2 } from 'lucide-react';
-import type { HostComposerProps } from 'openfilm/studio-ui/lib/host.ts';
+import type { AddMode, HostComposerProps } from 'openfilm/studio-ui/lib/host.ts';
 import { useT } from '@/i18n';
 import { conversationAgent } from '@/lib/conversation-agent';
 import { useRoleMentions } from '@/lib/role-mentions';
+import { useLibraryMentions } from '@/lib/library-mentions';
+import { refFromPill, refPill } from '../studio-refs';
 import { useSkillNames } from '@/lib/skill-names';
 import { currentAgent, useLocalAgents } from '@/state/local-agent-store';
 import { app } from '../app-bridge';
 import { AddMenu } from './ComposerTools';
 import { Tooltip } from '@/components/Tooltip';
 import { ModelPopover } from './ModelPopover';
-import { activatedSkillIds, PromptEditor, stripPromptReferenceTokens, type PromptEditorHandle, type PromptEditorState } from './prompt-editor';
+import { activatedSkillIds, type PromptReference, PromptEditor, stripPromptReferenceTokens, type PromptEditorHandle, type PromptEditorState } from './prompt-editor';
 
 /* a line of what is written, in px */
 const LINE = 26;
@@ -41,13 +43,20 @@ function useGrowing(card: React.RefObject<HTMLElement | null>) {
   });
 }
 
-export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, busy, wordless = false, slim = false, tools, onFiles, onFolder, onSend, control, children }: HostComposerProps) {
+export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, busy, wordless = false, slim = false, tools, assets, onAssets, onFiles, onFolder, onSend, control, children }: HostComposerProps) {
   const t = useT();
   const editor = React.useRef<PromptEditorHandle>(null);
   const agents = useLocalAgents();
   React.useEffect(() => { agents.hydrate(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { nameable, words, pills, menu } = useSkillNames('', conversationAgent(undefined, agents.roster, currentAgent(agents)), draft.skills);
   const roles = useRoleMentions({ write: (said) => editor.current?.insertText(said) });
+  const [resources, setResources] = React.useState<PromptReference[]>(() => (draft.refs ?? []).map(ref => refPill(undefined, ref)));
+  const references = React.useMemo(() => [...pills, ...resources], [pills, resources]);
+  const librarySearch = useLibraryMentions(menu, refs => {
+    const added = refs.map(ref => refPill(undefined, ref));
+    setResources(kept => [...kept, ...added.filter(row => !kept.some(other => other.id === row.id))]);
+    return added;
+  }, file => { onAssets([file]); return null; }, true);
   React.useImperativeHandle(control, () => ({
     focus: () => editor.current?.focus(),
     say: (text) => { editor.current?.setText(text); editor.current?.focus(); },
@@ -59,6 +68,7 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
     const now = latest.current;
     now.onDraft({
       text,
+      refs: references.flatMap(pill => refFromPill(pill) ?? []),
       words: stripPromptReferenceTokens(text).replace(/\s+/g, ' ').trim(),
       skills: activatedSkillIds(references).map((name) => ({
         name, description: now.nameable.find((skill) => skill.name === name)?.description ?? '', title: now.words(name).title,
@@ -76,10 +86,10 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
   }, [draft.text, slim, full]);
   const line = slim && !full;
   useGrowing(card);
-  const typed = (char: '/') => { editor.current?.focus(); editor.current?.insertText(char); };
-  const pickFolder = async () => {
+  const search = () => { editor.current?.focus(); editor.current?.insertText('@'); };
+  const pickFolder = async (mode: AddMode) => {
     const path = await app.pickFolder?.({ title: t('project.addFolder') });
-    if (path) onFolder(path);
+    if (path) onFolder(path, mode);
   };
   return (
     /* the chat's styles, without the ground it stands on: the page's own shows round the card */
@@ -99,21 +109,23 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
             <PromptEditor
               ref={editor}
               defaultValue={draft.text}
-              references={pills}
+              references={references}
               onChange={changed}
               onSubmit={() => { if (ready) onSend(); }}
               onPasteFiles={onFiles}
               removeLabel={t('library.removeReference')}
               placeholder={placeholder}
               ariaLabel={label}
+              multilinePlaceholder={!line}
               minHeight={line ? LINE : LINE * 2}
               maxHeight={LINE * 9}
               contentClassName="text-[16px] leading-[26px] text-[var(--text)]"
-              mentions={{ providers: [...roles.groups, menu], label: t('mention.menu'), onMention: roles.load }}
+              mentions={{ providers: [...roles.groups, ...librarySearch.providers], onMention: () => { librarySearch.load(); return roles.load(); }, label: t('mention.menu') }}
             />
           </div>
           <div className={`flex min-w-0 flex-wrap items-center gap-1 ${line ? 'h-[62px] pl-3' : 'min-h-[60px] py-3 pl-3'}`} style={{ gridArea: 'add' }}>
-            <AddMenu placement="auto" onFiles={onFiles} {...(app.pickFolder ? { onFolder: () => void pickFolder() } : {})} onSkill={() => typed('/')} />
+            <AddMenu placement="auto" onFiles={onFiles} {...(app.pickFolder ? { onFolder: pickFolder } : {})} onReference={search} />
+            {assets}
             {tools}
           </div>
           <div className={`flex items-center gap-2 pr-[11px] ${line ? '' : 'self-end pb-[11px]'}`} style={{ gridArea: 'send' }}>

@@ -45,8 +45,8 @@ export declare function graphicsStuck(drawing?: string[]): Promise<boolean>;
 /** `sized`: the page sets its own width and height (without, it is laid out at its clip's size or the stage's). */
 export interface FilmMeta { duration: number | null; width: number; height: number; sized: boolean; sounds: FilmSound[] }
 /** One sound of the film as the built-in timeline plays it: `src` a path on the film's origin, placed at film second `at`, its source seconds [from, to). */
-/** `stream`: which of its file's sounds, from 1 (film.html's #track=); the first without one. */
-export interface FilmSound { clip: string; role?: 'music' | 'voice' | 'sfx' | 'footage'; chain?: import('openfilm/kernel/sound-engine').Step[]; src: string; audioOnly?: boolean; stream?: number; at: number; from: number; to?: number; volume: number; speed: number; reverse?: boolean; fade?: [number, number]; levels?: [number, number][] }
+/** `stream`: which of its file's sounds, from 1 (film.html's #track=); the first without one. `chain`: what it goes through before its volume and fades. */
+export interface FilmSound { clip: string; role?: 'music' | 'voice' | 'sfx' | 'footage'; src: string; audioOnly?: boolean; stream?: number; at: number; from: number; to?: number; volume: number; speed: number; curve?: [number, number][]; reverse?: boolean; preservesPitch?: false; fade?: [number, number]; levels?: [number, number][]; chain?: import('./clip-audio.mjs').AudioStep[]; joined?: readonly [number, number] }
 /** Opaque measurements tied to a frozen film's private server, entry and pixel ratio. */
 declare const measured: unique symbol;
 export interface MeasuredPages { readonly [measured]: true }
@@ -73,8 +73,8 @@ export declare class FilmPage {
   close(): Promise<void>;
 }
 /** Serves one request for the files of `root` at `path`; false when the path leaves the folder. */
-/** A video graded by LUT files (SPEC.md `--of-lut`) and steadied (`--of-stabilize`): its graded copy's key once made, `making` while it is (how far along, `progress`), null: played as it is. */
-export type Grade = (file: string, luts: string[], time: [number, number] | null, steady?: { strength: number; crop: boolean } | null) => { key: string, from?: number } | { making: true, progress?: number } | null | Promise<{ key: string, from?: number } | { making: true, progress?: number } | null>;
+/** A video graded by LUT files (SPEC.md `--of-lut`) and treated (film-doc treatOf: `--of-stabilize`, `--of-denoise`…): its graded copy's key once made, `making` while it is (how far along, `progress`), null: played as it is. */
+export type Grade = (file: string, luts: string[], time: [number, number] | null, treat?: import('./film-doc.mjs').Treat | null) => { key: string, from?: number } | { making: true, progress?: number } | null | Promise<{ key: string, from?: number } | { making: true, progress?: number } | null>;
 export declare function folderFiles(root: string, opts?: { inject?: string; timelineInject?: string; staleRevisionPage?: string; headers?: Record<string, string>; prepare?: PrepareMedia; swap?: (file: string, query?: URLSearchParams) => string | null; grade?: Grade; noFilm?: string; everyPicture?: import('openfilm/kernel/folder-server').FolderServing['everyPicture'] }): (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, path: string, query?: URLSearchParams) => boolean;
 /** A video's or sound's length (s), picture size (0 for a sound) and whether it has a sound, as ffprobe reads them; null when it cannot tell. */
 export declare function mediaFacts(file: string): Promise<{ duration: number; w: number; h: number; audio?: boolean } | null>;

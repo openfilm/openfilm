@@ -26,12 +26,15 @@ export interface OwnFile extends WorkspaceResource {
   used?: readonly string[];
   /** what the person wrote of it, and the words said in it: found by them */
   note?: string;
-  /** whose it is, for one got from a free collection (studio/server/asset-library noteSource) */
+  /** whose it is, for one got from a free collection or a page of the web (studio/server/asset-library noteSource) */
   from?: FileSource;
   /** a model made it */
   made?: true;
 }
-export interface FileSource { credit: string; license?: string; page?: string; by?: string }
+/** `file`: its own address, on a page with many; `video`: it is the cover of the video at `page`, which lasts so long (ms; 0: not known). */
+export interface FileSource { credit: string; license?: string; page?: string; by?: string; file?: string; video?: number; shot?: true }
+/** What one got from the web is known by: a picture by its own address, a video and what a free collection has by its page. */
+const gotBy = ({ from }: OwnFile): string => (from?.shot ? '' : (from?.video === undefined && from?.file) || from?.page || '');
 
 export interface Wall {
   files: readonly OwnFile[];
@@ -44,7 +47,7 @@ export interface Wall {
   /** the folders and files kept elsewhere, by their `saved/` path */
   links: Readonly<Record<string, MediaLink>>;
   byPath: ReadonlyMap<string, OwnFile>;
-  /** those got from a free collection, by their page there: what is had already is not downloaded again */
+  /** those got from the web, by where each is there (`gotBy`): what is had already is not downloaded again */
   got: ReadonlyMap<string, string>;
   /** photos nearly the same, as far as it is known */
   heaps: readonly Heap[];
@@ -118,7 +121,7 @@ async function read(revision: number, wait = false): Promise<void> {
     const beside = new Set([...words.values()].flat());
     const files = all.filter((file) => !inOwnPacks(file.path) && !isKeptAside(file.path) && !beside.has(file.path));
     const dirs = (answer.dirs ?? []).filter((path) => !inOwnPacks(path) && !isKeptAside(path)).map((path) => path.slice(SAVED.length + 1));
-    tell({ files, dirs, packed: all.filter((file) => inOwnPacks(file.path)), liked: all.filter((file) => isLiked(file.path) && !beside.has(file.path)).sort((a, b) => b.mtimeMs - a.mtimeMs), links: answer.links ?? {}, byPath: new Map(all.map((file) => [file.path, file])), got: new Map(all.flatMap((file) => (file.from?.page ? [[file.from.page, file.path] as const] : []))), heaps: answer.heaps ?? [], words, ready: true, away: '', error: false, busy: Boolean(answer.busy) });
+    tell({ files, dirs, packed: all.filter((file) => inOwnPacks(file.path)), liked: all.filter((file) => isLiked(file.path) && !beside.has(file.path)).sort((a, b) => b.mtimeMs - a.mtimeMs), links: answer.links ?? {}, byPath: new Map(all.map((file) => [file.path, file])), got: new Map(all.flatMap((file) => (gotBy(file) ? [[gotBy(file), file.path] as const] : []))), heaps: answer.heaps ?? [], words, ready: true, away: '', error: false, busy: Boolean(answer.busy) });
     readAnew('files', began);
     /* there again: so is all else that is kept in it */
     if (failed) refreshSaved();
@@ -149,7 +152,7 @@ export function markUsed(paths: readonly string[], project: string, on: boolean)
   tell({ ...whole, files: whole.files.map(now), packed: whole.packed.map(now), byPath });
 }
 
-/** Where one got from a site before is in one's library, by its page there; '' for one that is not. */
+/** Where one got from the web before is in one's library, by where it is there; '' for one that is not. */
 export const gotPath = (page: string): string => wall.got.get(page) ?? '';
 export const useGotPath = (page: string): string => React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => (page ? gotPath(page) : ''), () => '');
 

@@ -1,10 +1,12 @@
 /**
- * The Community: everything that can be added to OpenFilm and shared, in a large window of its own (components/
- * LargeDialog, as Settings is), laid out as an app store is. Its side: the search; Mine (the person's plugins and
- * skills, managed as Settings lists things); Featured, where it opens (the shelves a maintainer picked, then some of
- * each kind); the Community's plugins, skills, things for the library and examples (whole projects), each a store page
- * of its own; and at its foot Publish and Add (import a folder or a link, or another catalog to read). A thing added goes back to where it is used (the top right, the conversation, the
- * agent, the library drawer). Opened from the chat's Community button, the OpenFilm menu and links (lib/plugins-window).
+ * The Community, in the desktop window a page right of its sidebar (components/CommunityFrame), else a large window of its
+ * own (components/LargeDialog, as Settings is): what people made and those who made it. Where it opens, Featured (films,
+ * posts and creators, some of each); then each of these whole, and the model leaderboard; what one bookmarked; Publish.
+ *
+ * The stores are drawn here too, of skills, plugins and things for the library: what is got there is worked with, so they
+ * are come to from the Library and stand under it (lib/plugins-window isStore). A thing added goes back to where it is
+ * used (the top right, the conversation, the agent, the library drawer). Opened from the sidebar, the OpenFilm menu and
+ * links (lib/plugins-window).
  */
 import { PICKS_SUB, articleTitle, useArticle } from '@/lib/community-tutorials';
 import { useCurrentAccount } from '@/lib/community-profiles';
@@ -13,15 +15,13 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, Bookmark, Clapperboard, Import, LibraryBig, MessagesSquare, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
-import { PageLoadFailure } from './PageLoadFailure';
-import { lazyPage } from '@/lib/lazy-page';
-import { CategoryIcon } from './library/icons';
+import { PluginsPane, QuickSearch } from './library/LazyPluginsPane';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { useSidePageHost } from '@/lib/side-page';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, EXAMPLE_PAGE, openPlugins, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
+import { closePlugins, EXAMPLE_PAGE, isStore, openPlugins, placeOfStore, PLUGIN_CATEGORIES, showPluginsLine, showPluginsPage, usePluginsWindow, type PluginsLine } from '@/lib/plugins-window';
 import { CATEGORIES } from '@/lib/plugin-profile';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
@@ -29,12 +29,6 @@ import { CommunityFrame, StoreTools, usePublishItems, type CommunityMenuItem } f
 import { homeKinds, type HomeMain, type HomeMore } from '@/lib/community-featured';
 import { useCommunityIndexEra, watchCommunity } from '@/lib/community-live';
 import { seenFeatured, sourcesApi } from '@/lib/project-sources';
-
-/* Keep the window's command and history listeners live, even before the first visit to the Community. */
-const PluginsPane = lazyPage(() => import('./library/PluginsPane').then((m) => m.PluginsPane),
-  (_, retry) => <PageLoadFailure retry={retry} />);
-const QuickSearch = lazyPage(() => import('./library/PluginsPane').then((m) => m.QuickSearch),
-  (_, retry) => <PageLoadFailure retry={retry} />);
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -79,7 +73,12 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
   const storePlace = line === 'assets' || line.startsWith('kind:') ? 'assets' : line;
   const [storeQuery, setStoreQuery] = React.useState('');
   React.useEffect(() => { setStoreQuery(''); }, [storePlace]);
-  React.useEffect(() => { if (open) { setQuery(asked ?? ''); setCommitted(asked ?? ''); setMenuOpen(false); } }, [open, asked]);
+  /* opened with words to look for: a store looks for them itself, the Community everywhere in it */
+  React.useEffect(() => {
+    if (!open) return;
+    const words = asked ?? '', store = isStore(line);
+    setQuery(store ? '' : words); setCommitted(store ? '' : words); if (store) setStoreQuery(words); setMenuOpen(false);
+  }, [open, asked]); // eslint-disable-line react-hooks/exhaustive-deps
   /* where it is, for the sidebar pages' one history (lib/side-history: Back and Forward in the window's corner); taken back to
      a place by it */
   React.useEffect(() => { if (open && host) sideHistory.here({ page: 'community', line, item: page, sub: sub ?? null }); }, [open, host, line, page, sub]);
@@ -136,7 +135,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
 
   /* in the desktop sidebar's page: the Community's own frame (components/CommunityFrame): the way in a bar at the top;
      the places as chips with the Community's search and Publish at their right, in the order the first page shows its shelves (as published in
-     Admin; else the films, the skills, the assets, the plugins, the posts, the makers, the model leaderboard). What the person bookmarked or liked is no place here: it is on their own profile (个人主页 › 收藏 / 点赞),
+     Admin; else the films, the posts, the makers, the model leaderboard). What the person bookmarked or liked is no place here: it is on their own profile (个人主页 › 收藏 / 点赞),
      as other social sites keep it */
   if (host) {
     /* a post being written is in the Posts (their chip lit, their crumb over it) */
@@ -161,6 +160,10 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
         : sub?.startsWith('guide') ? [{ label: t('studio.guide'), onPick: () => showPluginsLine('studio', 'guide') }] : []),
       ...(line === 'publish' && sub ? [{ label: workTitle ?? t('desktopNavigation.libDetails'), onPick: () => showPluginsLine('publish', sub) }] : []),
     ] : [];
+    /* a store is the Library's: the way starts there, at the place where what it has is used */
+    const store = own === null && isStore(line);
+    const toLibrary = () => { closePlugins(); sideHistory.open({ page: 'library', place: placeOfStore(line, sub), at: '' }); };
+    const root = own ?? t(store ? 'desktopNavigation.library' : 'assetDrawer.pluginsWindow');
     const where = line.startsWith('author:') ? `@${line.slice('author:'.length)}` : names[shown];
     const kindLabel = (kind: string) => (kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`));
     /* a sort of a store's things (素材's kind; 插件's editors or connectors; 技能's job, or all of them): its crumb under the store */
@@ -177,9 +180,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     /* each kind of the first page, the chip of its place */
     const places: Record<HomeMain | HomeMore, ReturnType<typeof chip>> = {
       films: chip('examples', <Clapperboard {...mark} />), posts: chip('tutorials', <MessagesSquare {...mark} />),
-      plugins: chip('plugins', <Blocks {...mark} />), skills: chip('skills', <KindIcon kind="skills" size={mark.size} />),
-      /* 素材 opens its page, its kinds the tabs over it, as 插件 and 技能 (River: no menu under it) */
-      assets: chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />), creators: chip('creators', <Users {...mark} />), benchmark: chip('benchmark', <Trophy {...mark} />),
+      creators: chip('creators', <Users {...mark} />), benchmark: chip('benchmark', <Trophy {...mark} />),
     };
     const order = homeKinds(homeOrder);
     /* the Community's search and Publish: at the right of the first page's places, and over what a search found */
@@ -188,11 +189,11 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
       publish: { label: t('communityHome.publishShort'), items: publishItems },
     };
     return createPortal(
-      <LargeDialog embedded label={t('assetDrawer.pluginsWindow')} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
+      <LargeDialog embedded label={root} closeLabel={t('assetDrawer.closePlugins')} onClose={closePlugins}
         onEscape={() => { if (menuOpen) { setMenuOpen(false); return true; } if (page) { showPluginsPage(null); return true; } if (committed) { leaveSearch(); return true; } return false; }}>
-        <CommunityFrame home={own ?? t('assetDrawer.pluginsWindow')} bare={own !== null || line === 'write'}
+        <CommunityFrame home={root} bare={own !== null || line === 'write'}
           /* one's own page: back to it from a work opened in it (a film, a pack, a skill), which stays in it */
-          onHome={() => { leaveSearch(); if (own !== null) { if (line === 'me') showPluginsPage(null); else showPluginsLine('me'); } else showPluginsLine('featured'); }}
+          onHome={() => { leaveSearch(); if (own !== null) { if (line === 'me') showPluginsPage(null); else showPluginsLine('me'); } else if (store) toLibrary(); else showPluginsLine('featured'); }}
           crumbs={own !== null ? [...studioWay, ...(page ? [{ label: pageTitle ?? t('desktopNavigation.libDetails') }] : [])]
             : committed && !page ? [{ label: t('communityHome.searchCrumb') }]
             : [
@@ -231,16 +232,19 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
           <LargeDialogGroup>
             {place('mine', <Bookmark {...ICON} />, t('communityHome.saved'))}
           </LargeDialogGroup>
-          {/* the Community: what it puts forward, then its plugins, its skills, its things for the library (a kind each on that page) */}
+          {/* the Community: what it puts forward, then each of its kinds */}
           <LargeDialogGroup title={t('assetDrawer.pluginsWindow')}>
             {place('featured', <Sparkles {...ICON} />, t('assetDrawer.place_featured'))}
             {place('examples', <Clapperboard {...ICON} />, t('communityHome.films'))}
-            {place('skills', <KindIcon kind="skills" />, t('assetDrawer.tab_skills'))}
-            {place('assets', <LibraryBig {...ICON} />, t('assetDrawer.tab_assets'), line === 'assets' || line.startsWith('kind:'))}
-            {place('plugins', <Blocks {...ICON} />, t('assetDrawer.tab_plugins'))}
             {place('tutorials', <MessagesSquare {...ICON} />, t('communityHome.tutorials'))}
             {place('creators', <Users {...ICON} />, t('communityHome.creators'))}
             {place('benchmark', <Trophy {...ICON} />, t('communityHome.benchmark'))}
+          </LargeDialogGroup>
+          {/* the stores, of what is used in the Library */}
+          <LargeDialogGroup title={t('desktopNavigation.library')}>
+            {place('skills', <KindIcon kind="skills" />, t('assetDrawer.tab_skills'))}
+            {place('plugins', <Blocks {...ICON} />, t('assetDrawer.tab_plugins'))}
+            {place('assets', <LibraryBig {...ICON} />, t('assetDrawer.tab_assets'), line === 'assets' || line.startsWith('kind:'))}
           </LargeDialogGroup>
           {/* sharing what one made; adding what is elsewhere */}
           <div className="mt-auto flex flex-col gap-0.5 border-t border-[var(--border)] pt-3">

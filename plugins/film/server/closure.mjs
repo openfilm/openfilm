@@ -234,9 +234,11 @@ function htmlRefs(/** @type {string} */ text, resourcesOnly = false) {
 /**
  * The files of the film `view` holds: path → size. A project backup also follows the other timelines it includes,
  * resolved from the same project root even if the first timeline never plays them as clips.
- * @param {View} view @param {string | Iterable<string>} [timelines] @returns {Promise<Map<string, number>>}
+ * @param {View} view @param {string | Iterable<string>} [timelines]
+ * @param {{ includeSiblings?: boolean }} [options] Backups keep nearby code too. Community edits use actual page loads.
+ * @returns {Promise<Map<string, number>>}
  */
-export async function filmClosure(view, timelines = []) {
+export async function filmClosure(view, timelines = [], { includeSiblings = true } = {}) {
   /** @type {Map<string, number>} */
   const held = new Map();
   /** @type {Map<string, Promise<number | null>>} */
@@ -412,7 +414,7 @@ export async function filmClosure(view, timelines = []) {
     const pageDir = posix.dirname(page) === '.' ? '' : posix.dirname(page);
     if (ext === 'html' || ext === 'htm' || ext === 'svg') {
       if (path === FILM_FILE || path.endsWith('/' + FILM_FILE)) await clipsOf(text, path, here);
-      if (path !== FILM_FILE && ext !== 'svg') await besidePage(path);
+      if (includeSiblings && path !== FILM_FILE && ext !== 'svg') await besidePage(path);
       const found = htmlRefs(text);
       const map = { ...imports, ...found.imports };
       for (const r of found.refs) await ref(r, [here], ext === 'svg' ? page : path, map);

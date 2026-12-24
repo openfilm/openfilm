@@ -1,14 +1,17 @@
 /**
- * The person's own picture behind Chat's home (lib/home-page `own`): kept in this browser's database, made no larger
- * than a screen, with how light it is (what is written on it goes by that). One at a time; another takes its place.
+ * The person's own pictures behind Chat's home (lib/home-page `own`): kept in this browser's database, each made no
+ * larger than a screen, with how light it is (what is written on it goes by that). As many as a dozen, one shown at a
+ * time, or another every day.
  */
 import * as React from 'react';
+import type { HomeLook } from './home-page.ts';
 
-const DATABASE = 'openfilm-chat-home', STORE = 'pictures', KEY = 'wall';
+const DATABASE = 'openfilm-chat-home', STORE = 'pictures';
 /* the longer side, in px: a large screen's */
 const LARGEST = 2880;
+export const MOST_PHOTOS = 12;
 
-export interface HomePhoto { url: string; /** from 0 (black) to 1 (white) */ tone: number }
+export interface HomePhoto { id: string; url: string; /** from 0 (black) to 1 (white) */ tone: number }
 interface Kept { picture: Blob; tone: number }
 
 function store<T>(mode: IDBTransactionMode, ask: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -39,25 +42,43 @@ async function made(picture: Blob): Promise<Kept> {
   return { picture: await large.convertToBlob({ type: 'image/webp', quality: 0.88 }), tone: light / (data.length / 4) / 255 };
 }
 
-let shown: HomePhoto | null | undefined;
+let shown: readonly HomePhoto[] | undefined;
 const listeners = new Set<() => void>();
-const show = (next: HomePhoto | null) => {
-  if (shown) URL.revokeObjectURL(shown.url);
-  shown = next;
-  for (const listener of listeners) listener();
-};
+const show = (next: readonly HomePhoto[]) => { shown = next; for (const listener of listeners) listener(); };
 let reading: Promise<void> | null = null;
-const read = () => { reading ??= store<Kept | undefined>('readonly', (pictures) => pictures.get(KEY)).then((had) => { if (shown === undefined) show(had ? { url: URL.createObjectURL(had.picture), tone: had.tone } : null); }, () => show(null)); };
+/* by the names they are kept under, which begin with when that was */
+const read = () => {
+  reading ??= Promise.all([store<IDBValidKey[]>('readonly', (pictures) => pictures.getAllKeys()), store<Kept[]>('readonly', (pictures) => pictures.getAll())])
+    .then(([ids, had]) => { if (shown === undefined) show(had.flatMap(({ picture, tone }, i) => (picture instanceof Blob ? [{ id: String(ids[i]), url: URL.createObjectURL(picture), tone }] : []))); }, () => { if (shown === undefined) show([]); });
+  return reading;
+};
 
-/** Keep `picture` as the one behind the home. Throws when it cannot be read or kept. */
-export async function keepPhoto(picture: Blob): Promise<void> {
-  const next = await made(picture);
-  await store('readwrite', (pictures) => pictures.put(next, KEY));
-  show({ url: URL.createObjectURL(next.picture), tone: next.tone });
+/** Keep `picture` among them, and what it is known by. Throws when it cannot be read or kept. */
+export async function keepPhoto(picture: Blob): Promise<string> {
+  await read();
+  const next = await made(picture), id = `${Date.now().toString(36)}-${(shown?.length ?? 0).toString(36)}`;
+  await store('readwrite', (pictures) => pictures.put(next, id));
+  show([...(shown ?? []), { id, url: URL.createObjectURL(next.picture), tone: next.tone }]);
+  return id;
 }
 
-/** The one kept; null: none; undefined while it is read. */
-export function useHomePhoto(): HomePhoto | null | undefined {
-  React.useEffect(read, []);
+/** Let one go. */
+export async function dropPhoto(id: string): Promise<void> {
+  await store('readwrite', (pictures) => pictures.delete(id));
+  const gone = shown?.find((photo) => photo.id === id);
+  show((shown ?? []).filter((photo) => photo !== gone));
+  if (gone) URL.revokeObjectURL(gone.url);
+}
+
+/** Those kept; undefined while they are read. */
+export function useHomePhotos(): readonly HomePhoto[] | undefined {
+  React.useEffect(() => { void read(); }, []);
   return React.useSyncExternalStore((on) => { listeners.add(on); return () => listeners.delete(on); }, () => shown);
+}
+
+/** The one behind the home on `day`: as picked, or each in turn; null: there is none. */
+export function photoOn(photos: readonly HomePhoto[] | undefined, { photo, daily }: Pick<HomeLook, 'photo' | 'daily'>, day: Date): HomePhoto | null | undefined {
+  if (!photos?.length) return photos && null;
+  if (daily) return photos[Math.floor((day.getTime() - day.getTimezoneOffset() * 60_000) / 86_400_000) % photos.length];
+  return photos.find(({ id }) => id === photo) ?? photos[0];
 }

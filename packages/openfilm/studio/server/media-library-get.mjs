@@ -13,6 +13,10 @@
  * name, with how it looks and the voice it speaks with. One taken (`--take role:<id>`) puts its pictures in the project
  * and says how it is kept the same in every shot. And their brands (brands.mjs): one taken (`--take brand:<id>`) puts
  * its logo, opening, ending, corner mark and name strap in the project, and says all that a film of it keeps to.
+ *
+ * What the person points at in the Library that is ready-made (a filter, a transition, a title, a template…) is named to
+ * the agent by its place there: `--take library:<id>` brings it into the project and says how the film uses it, whatever
+ * its kind.
  */
 import { basename } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
@@ -21,6 +25,7 @@ import { keptRoles, voiceFlags } from '../../src/roles.mjs';
 import { projectRecordFile, readRecord } from './media-index.mjs';
 import { fileIn, placeOf, searchLibrary, takeByFingerprint } from './media-library.mjs';
 import { wordsByFingerprint } from './media-made.mjs';
+import { fromPlugins } from './plugin-hooks.mjs';
 import { listProjects } from './projects.mjs';
 
 export const MY_MEDIA = 'my-media';
@@ -32,7 +37,8 @@ export const myMediaVerb = () => ({
     + 'Words find a file by its name, its folders, or the prompt a generated one was made with; without words, the newest. '
     + 'Each match says its id, what it is, where it is and which projects use it. --take <id> brings it into the project and says its path. '
     + 'Also the characters, things and places they keep to come back the same in every film (--kind role), by their names, each with its look and its voice: --take role:<id> brings its pictures and says how to use them. '
-    + 'And their brands (--kind brand): --take brand:<id> brings one\'s logo, opening, ending, corner mark and name strap, and says its colors, letters, captions, voice and music.',
+    + 'And their brands (--kind brand): --take brand:<id> brings one\'s logo, opening, ending, corner mark and name strap, and says its colors, letters, captions, voice and music. '
+    + 'A ready-made thing they point at in OpenFilm\'s Library (a filter, an effect, a transition, a title, a look for the captions, a template) is named to you with its id: --take library:<id> brings it and says how the film uses it.',
   options: {
     prompt: { value: 'text' }, kind: { value: 'kind', choices: ['video', 'image', 'audio', 'role', 'brand'] },
     limit: { value: 'n', min: 1, max: 50, default: 12, alias: 'n' }, take: { value: 'id' },
@@ -75,6 +81,39 @@ async function takeBrand(id, folder) {
   ] };
 }
 
+/** What has no page or sound of its own: a style of words, or how they move, is worn by the library's line of words; a fade and a move are what the shots do themselves. */
+const LINE_OF_WORDS = 'text/text';
+const WORN = new Set(['textstyle', 'textmotion']);
+const NO_FILE = new Set(['fade', 'motion']);
+/**
+ * Something ready-made of OpenFilm's library, brought into the project at `folder`, and how a film uses it, which the
+ * plugin that plays films says (plugin-hooks.mjs `using`).
+ * @param {string} asked its place in the library, or its name in the Community @param {string} folder
+ */
+async function takeReady(asked, folder) {
+  const { BUILT_IN, catalogNow, fetchItem, libraryIndex, resolveLibraryId } = await import('./library.mjs');
+  const { takeSaved } = await import('./saved.mjs');
+  await catalogNow();
+  const id = resolveLibraryId(asked);
+  const { items } = /** @type {{ items: { id: string, cat: string, kind: string, name: Record<string, string>, durationMs?: number, music?: string }[] }} */ (libraryIndex());
+  const item = items.find((it) => it.id === id);
+  if (!item) return { code: 1, lines: [`openfilm media get ${MY_MEDIA}: OpenFilm's library has no ${asked} now. Ask the person for another, or make it yourself.`] };
+  const from = WORN.has(item.kind) ? LINE_OF_WORDS : NO_FILE.has(item.kind) ? null : item.id;
+  if (from && !(await fetchItem(from).catch(() => false))) return { code: 1, lines: [`openfilm media get ${MY_MEDIA}: ${item.name.en} could not be fetched (the library comes over the network the first time a thing of it is used). Try again online.`] };
+  const taken = from ? await takeSaved(folder, `${BUILT_IN}/${from}`) : null;
+  /* a template plays with its music; one that is not to be had leaves the film without */
+  const song = item.music ? items.find((it) => it.id === item.music) : undefined;
+  const landed = song && (await fetchItem(song.id).catch(() => false)) ? await takeSaved(folder, `${BUILT_IN}/${song.id}`).catch(() => null) : null;
+  const tune = landed && 'path' in landed ? { path: landed.path, ...(song?.durationMs ? { duration: song.durationMs / 1000 } : {}) } : null;
+  const head = `${JSON.stringify(item.name.en)}, from OpenFilm's library${taken ? ', is in the project' : ''}.`;
+  for (const { value: using } of await fromPlugins('using')) {
+    const said = typeof using === 'function' ? await using(folder, taken, { music: item.cat === 'music', item, tune }) : null;
+    if (Array.isArray(said) && said.length) return { code: 0, lines: [head, ...said.map(String)] };
+  }
+  if (!taken) return { code: 1, lines: [`openfilm media get ${MY_MEDIA}: nothing on here says how a film uses ${item.name.en}.`] };
+  return { code: 0, lines: [head, 'path' in taken ? taken.path : 'clip' in taken ? taken.clip.src : taken.clips.map((c) => c.clip.src).join('\n')] };
+}
+
 const size = (/** @type {number} */ bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 
 /**
@@ -98,6 +137,7 @@ export async function myMediaGet(flags, folder) {
     if (!folder) return wrong('run it in the project\'s folder: the file is brought into that project');
     if (take.startsWith('role:')) return takeRole(take.slice('role:'.length), folder);
     if (take.startsWith('brand:')) return takeBrand(take.slice('brand:'.length), folder);
+    if (take.startsWith('library:')) return takeReady(take.slice('library:'.length), folder);
     const fp = /^[0-9a-f]{32}$/.test(take) ? `f1-${take}` : take;
     const path = await takeByFingerprint(fp, folder).catch(() => null);
     if (!path) return { code: 1, lines: [`openfilm media get ${MY_MEDIA}: no file ${take} in the person's media library now. Search again: it may have been removed, or be on a disk that is not connected.`] };

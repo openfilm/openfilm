@@ -33,6 +33,8 @@ const page = (words: string) => { const has = tagged(words); return (item: Parte
 const pointing = tagged('handdrawn ui explainer hud arrow mark check geometric');
 const drawnOn = (item: Parted) => pointing(item) && !(item.tags ?? []).includes('heart');
 
+/** The part of what no part has. */
+export const OTHERS = 'other';
 export const OTHER: Names = ['Other', '其他', 'その他', '기타', 'Otros'];
 
 export const PARTS: Readonly<Record<PartedKind, readonly Part[]>> = {
@@ -175,7 +177,7 @@ export function shelved<T>(kind: PartedKind, things: readonly T[], itemOf: (thin
   }
   return [
     ...PARTS[kind].flatMap((one) => { const list = shelves.get(one.id)!; return list.length ? [{ id: one.id, name: nameIn(one.name, lang), things: list }] : []; }),
-    ...(others.length ? [{ id: 'other', name: nameIn(OTHER, lang), things: others }] : []),
+    ...(others.length ? [{ id: OTHERS, name: nameIn(OTHER, lang), things: others }] : []),
   ];
 }
 /**

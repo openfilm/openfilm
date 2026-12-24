@@ -386,13 +386,12 @@ export function useGets(): (work: Work, look: WorkLook) => number | null {
   };
 }
 
-/* a work's plays, likes and comments as its page in the Community counts them (a pack shared as its things: its pack's) */
+/* a work's likes and comments as its page in the Community counts them (a pack shared as its things: its pack's) */
 function useCounted(work: Work, look: WorkLook) {
   const social = useSocial();
   const entry = (look.entry ?? work.entry)?.toLowerCase();
   const c = entry ? social.counts[entry] : undefined;
-  const plays = work.kind === 'film' && work.state === 'listed' ? c?.views ?? null : null;
-  return { ...work, likes: c?.likes ?? work.likes, comments: c?.comments ?? work.comments, plays };
+  return { ...work, likes: c?.likes ?? work.likes, comments: c?.comments ?? work.comments };
 }
 
 /** One work in the table: its tick, its picture and name, how it stands, its versions, when, how many got it, likes and comments; what to do in its own column. */
@@ -402,7 +401,6 @@ function WorkRow({ work: given, look, when, chosen, onChoose, onOpen, onDelete, 
 }) {
   const gets = useGets()(given, look);
   const t = useT();
-  const language = useLanguage();
   const work = useCounted(given, look);
   const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
   const stop = useStopped(work, again);
@@ -434,7 +432,6 @@ function WorkRow({ work: given, look, when, chosen, onChoose, onOpen, onDelete, 
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-medium text-[var(--text)]">{look.title}</span>
             <span className={`block truncate text-[12.5px] ${work.state === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>
-              {work.plays != null ? <span data-work-plays="">{t('film.viewCount').replace('{n}', work.plays.toLocaleString(language))} · </span> : null}
               {work.state === 'changes' && work.note ? reviewNote(work.note, t).summary : look.meta ?? t(`works.kind_${kindOf(work)}`)}
             </span>
           </span>
@@ -658,7 +655,6 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
         {tab === 'overview' ? (
           <div className={studio.board}>
             <Metrics label={t('works.tab_overview')} items={[
-              ...(work.kind === 'film' && listed ? [{ key: 'plays', label: t('works.plays'), value: counted.plays }] : []),
               { key: 'likes', label: t('works.likes'), value: listed ? counted.likes : null },
               { key: 'comments', label: t('works.comments'), value: listed ? counted.comments : null, ...(listed && entry ? { go: () => setTab('comments') } : {}) },
               { key: 'gets', label: t('works.gets'), value: listed && gets != null ? gets : null },

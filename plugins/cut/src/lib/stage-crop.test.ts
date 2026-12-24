@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aspectRatio, cropOfRect, cropPreviewCss, croppedCss, cropRect, draggedCrop, fitAspect, frameAabb, pannedCrop, positionCss,
+  aspectRatio, cropOfRect, cropPreviewCss, croppedCss, cropRect, draggedCrop, fitAspect, flippedInPlace, frameAabb, pannedCrop, positionCss,
   positionOf, roundOf, transformOfVisible, visibleFrame,
 } from './stage-crop.ts';
 
@@ -85,6 +85,26 @@ test('the part of a clip that shows: the crop\'s rect, turned about the box\'s c
   close(round.x, 0);
   close(round.y, 0);
   close(round.scaleX, 2);
+});
+
+test('turned over, what a crop leaves of a picture stays where it was, turned or not', () => {
+  const own = { w: 100, h: 50 };
+  const crop = [10, 40, 0, 5] as [number, number, number, number], across = [10, 5, 0, 40] as [number, number, number, number];
+  for (const rotate of [0, 30]) {
+    const t = { x: 20, y: 10, scaleX: 2, scaleY: 2, rotate };
+    const over = flippedInPlace(t, own, crop, null, { x: true, y: false });
+    const was = visibleFrame(t, own, crop), now = visibleFrame(over, own, across);
+    close(now.cx, was.cx); close(now.cy, was.cy); close(now.w, was.w); close(now.h, was.h);
+    const back = flippedInPlace(over, own, crop, { x: true, y: false }, null);
+    close(back.x, t.x); close(back.y, t.y); close(back.scaleX, 2);
+  }
+});
+
+test('crop mode on a picture turned over: what is seen is written as the clip\'s own', () => {
+  const css = 'object-fit: cover; --of-flip: x', flip = { x: true, y: false };
+  assert.equal(cropPreviewCss(css, [50, 50], [20, 50], flip), 'object-fit: cover; --of-flip: x; clip-path: none; object-position: 80% 50%');
+  assert.equal(croppedCss(css, { crop: [0, 0, 0, 0], position: [50, 50] }, { crop: [0, 30, 0, 10], position: [20, 50] }, 0, flip),
+    'object-fit: cover; --of-flip: x; clip-path: inset(0% 10% 0% 30%); object-position: 80% 50%');
 });
 
 test('what crop mode shows, and what Done writes over the clip\'s own CSS', () => {

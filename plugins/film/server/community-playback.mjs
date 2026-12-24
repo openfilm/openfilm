@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What a shared film is played from in the Community, made from its render on the computer sharing it
- * (here, so it costs the Community nothing): the render cut for streaming (HLS: `master.m3u8` names the
+ * Compatibility for services without server encoding. Only a confirmed share can start a local cut.
+ * The render is cut for streaming (HLS: `master.m3u8` names the
  * sizes it comes in, each size its own playlist, an init piece and 4-second pieces in fMP4, their key frames every 2
  * seconds in every size, so a player moves between sizes at any piece), a few seconds with no sound for its card
  * (`preview.mp4`), and its frames in one picture for the bar's pointer (`frames.jpg`, every `step` seconds). A size is
@@ -77,9 +77,11 @@ function run(program, args, { onLine, cwd } = {}) {
   });
 }
 
-/** What a render is: its picture's size and frame rate, its length, whether it has sound. @param {string} file */
-export async function probe(file) {
-  const out = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]);
+/** What a render is: its picture's size and frame rate, its length, whether it has sound.
+ * @param {string} file @param {boolean} [shared] */
+export async function probe(file, shared = false) {
+  const inputs = shared ? ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm'] : [];
+  const out = await run('ffprobe', ['-v', 'error', ...inputs, '-print_format', 'json', '-show_streams', '-show_format', file]);
   const info = /** @type {{ streams?: Array<Record<string, any>>, format?: { duration?: string } }} */ (parseFfprobeJson(String(out)));
   const video = info.streams?.find((s) => s.codec_type === 'video');
   if (!video) throw new Error('The render has no picture.');

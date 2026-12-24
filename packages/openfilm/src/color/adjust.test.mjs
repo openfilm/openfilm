@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseColorTransform, parseCtf } from './ctf.mjs';
 import { compile } from './ops.mjs';
 import { cdlXml, elementsOf, primaryXml, setOp, newCtf } from './edit.mjs';
-import { ADJUST_KEYS, ADJUST_RANGE, HSL_COLORS, adjustOf, curvesOf, hslOf, withHsl, filterAt, filterCtf, filterOfUrl, filterUrl, hueCurvesOf, isEmptyLayer, isNeutral, PLAIN_CURVE, wheelAt, wheelColor, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels } from './adjust.mjs';
+import { ADJUST_KEYS, ADJUST_RANGE, HSL_COLORS, adjustOf, curvesOf, hslOf, withHsl, filterAt, filterCtf, filterOfUrl, filterUrl, hueCurvesOf, isEmptyLayer, isNeutral, PLAIN_CURVE, wheelAt, wheelColor, wheelsOf, withAdjust, withCurves, withHueCurves, withWheels, PRIMARY_ZONES, primaryWheelsOf, withPrimaryWheels, measuredOf, withMeasured, withoutMeasured, BALANCE_OP, MATCH_OP } from './adjust.mjs';
 
 const T = new URL('./transforms/', import.meta.url);
 const chain = (/** @type {string} */ layer) => compile([
@@ -178,10 +178,67 @@ test('wheels, curves and hue curves read back as written, move the picture their
   t = withCurves(t, { master: [[0, 0], [0.42, 0.36], [1, 1]] });
   assert.deepEqual(curvesOf(t).master, [[0, 0], [0.42, 0.36], [1, 1]]);
   assert.deepEqual(curvesOf(t).red, PLAIN_CURVE.red);
+  assert.deepEqual(curvesOf(withCurves(null, { red: [[0, 0], [0.5, 0.5], [0.7, 0.8], [1, 1]] })).red, [[0, 0], [0.5, 0.5], [0.7, 0.8], [1, 1]], 'a point on the line stays');
   assert.ok(shown(t, [0.45, 0.45, 0.45])[1] < shown(withCurves(t, { master: PLAIN_CURVE.master }), [0.45, 0.45, 0.45])[1] - 0.01, 'the master curve pulled down darkens the middle');
   t = withHueCurves(t, { hueSat: [[0, 1], [0.6, 1], [0.76, 1.4], [0.9, 1]] });
   assert.equal(hueCurvesOf(t).hueSat[2][1], 1.4);
   /* each taken back to plain: nothing left in the layer */
   t = withHueCurves(withCurves(withWheels(t, { shadows: { r: 1, g: 1, b: 1, m: 1 }, highlights: { r: 1, g: 1, b: 1, m: 1 } }), { master: PLAIN_CURVE.master }), { hueSat: PLAIN_CURVE.hueSat });
   assert.ok(isEmptyLayer(t), t);
+});
+
+test('the primary wheels: read back, each on its own end of the picture, a color no brighter, gone when plain', () => {
+  const plain = { r: 1, g: 1, b: 1, m: 1 };
+  const grey = (/** @type {number} */ v) => [v, v, v];
+  const moved = (/** @type {string} */ t, /** @type {number} */ v) => shown(t, grey(v))[1] - v;
+  /* each turned up by itself: lift the dark most, gamma the middle, gain the bright */
+  const up = Object.fromEntries(PRIMARY_ZONES.map((z) => [z, withPrimaryWheels(null, { [z]: { ...plain, m: 1.5 } })]));
+  for (const z of PRIMARY_ZONES) {
+    assert.deepEqual(primaryWheelsOf(up[z])[z], { ...plain, m: 1.5 }, z);
+    assert.deepEqual(elementsOf(up[z]).map((e) => e.name), ['primary-wheels']);
+    assert.ok(moved(up[z], 0.45) > 0.01, `${z} brightens`);
+  }
+  const at = (/** @type {number} */ v) => PRIMARY_ZONES.map((z) => moved(up[z], v));
+  const dark = at(0.1), bright = at(0.9);
+  assert.ok(dark[0] > dark[2] + 0.01, `the dark most by lift: ${dark}`);
+  assert.ok(bright[2] > bright[0] + 0.01, `the bright most by gain: ${bright}`);
+  const middle = at(0.45);
+  assert.ok(middle[1] > moved(up.gamma, 0.03) && middle[1] > moved(up.gamma, 0.97), 'the middle most by gamma');
+  /* a color pushed: grey tinted that way, about as bright as it was */
+  const warm = wheelAt(plain, 0, 0.5);
+  for (const z of PRIMARY_ZONES) {
+    const o = shown(withPrimaryWheels(null, { [z]: warm }), grey(0.45));
+    assert.ok(o[0] > o[1] + 0.005 && o[0] > o[2] + 0.005, `${z} toward red: ${o}`);
+  }
+  /* beside the log wheels, before them, each kept when the other changes; the extremes are files the engine takes */
+  let t = withPrimaryWheels(withWheels(null, { shadows: wheelAt(plain, 0.6, 0.4) }), { gain: warm });
+  assert.deepEqual(elementsOf(t).map((e) => e.name), ['primary-wheels', 'adjust-tone']);
+  t = withWheels(t, { shadows: { ...wheelsOf(t).shadows, m: 1.2 } });
+  assert.ok(PRIMARY_ZONES.every((z) => ['r', 'g', 'b', 'm'].every((c) => Math.abs(primaryWheelsOf(t)[z][/** @type {'r'} */ (c)] - (z === 'gain' ? warm : plain)[/** @type {'r'} */ (c)]) < 1e-3)));
+  for (const v of [-3, 5]) {
+    const all = { r: v, g: v, b: v, m: v };
+    assert.doesNotThrow(() => shown(withPrimaryWheels(null, { lift: all, gamma: all, gain: all }), grey(0.5)));
+  }
+  assert.ok(isEmptyLayer(withPrimaryWheels(up.lift, { lift: plain })));
+});
+
+test('what is measured of a picture: worn at a strength with the whole of it kept, before everything set by hand', () => {
+  const whole = { slope: [1.2, 1, 0.9], offset: [-0.02, 0, 0.04], saturation: 1.3 };
+  let t = withAdjust(null, { exposure: 0.4 });
+  t = withMeasured(t, MATCH_OP, { whole, strength: 100, like: 'Beach & <sky> "2"' });
+  t = withMeasured(t, BALANCE_OP, { whole, strength: 50 });
+  assert.deepEqual(elementsOf(t).map((e) => e.name), ['balance', 'match', 'adjust'], 'balance, then the match, then the person’s');
+  assert.deepEqual(measuredOf(t, BALANCE_OP), { whole, strength: 50 });
+  assert.deepEqual(measuredOf(t, MATCH_OP), { whole, strength: 100, like: 'Beach & <sky> "2"' });
+  /* the file does what the strength says */
+  const half = shown(withMeasured(null, BALANCE_OP, { whole: { slope: [1, 1, 1], offset: [0, 0, 0.1], saturation: 1 }, strength: 50 }), [0.45, 0.45, 0.45]);
+  const all = shown(withMeasured(null, BALANCE_OP, { whole: { slope: [1, 1, 1], offset: [0, 0, 0.1], saturation: 1 }, strength: 100 }), [0.45, 0.45, 0.45]);
+  assert.ok(half[2] > half[0] + 0.02 && all[2] > half[2] + 0.02, `${half} ${all}`);
+  assert.deepEqual(shown(withMeasured(null, BALANCE_OP, { whole, strength: 0 }), [0.45, 0.4, 0.3]).map((v) => Math.round(v * 1000)), shown(newCtf('x'), [0.45, 0.4, 0.3]).map((v) => Math.round(v * 1000)));
+  /* an agent's balance, written without a strength, is worn whole; for another picture, all of them come off */
+  const agent = setOp(newCtf('x'), 'balance', cdlXml('balance', { offset: [0.01, 0, -0.01] }));
+  assert.equal(measuredOf(agent, BALANCE_OP)?.strength, 100);
+  assert.deepEqual(elementsOf(withoutMeasured(t)).map((e) => e.name), ['adjust']);
+  assert.equal(measuredOf(null, BALANCE_OP), null);
+  assert.equal(elementsOf(withMeasured(t, MATCH_OP, null)).length, 2);
 });

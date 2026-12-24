@@ -192,6 +192,7 @@
 .second:hover { background: var(--bg-hover); color: var(--text); }
 .form footer > small { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 18px; margin-top: 12px; color: var(--text-muted); font-size: 12.5px; line-height: 18px; text-align: center; text-wrap: balance; }
 .form footer > small > svg { flex: none; }
+.form footer > small > .example { margin: 0; }
 
 /* a film of the Community */
 .maker { display: inline-flex; align-items: center; gap: 8px; margin-top: 9px; color: var(--text-muted); font-size: 13.5px; line-height: 24px; font-weight: 500; }
@@ -224,3 +225,34 @@
   .shade, .dialog, .form, .letGo, .letGo > svg, .ground > img, :is(.paste, .line)[data-asked], .wrong, .failed { animation: none; }
   .film, .drop > i, .beside, .make { transition: none; }
 }
+
+/* ── what one thing is (ThingDialog) ── */
+.film:has(> .alone) { overflow: visible; background: none; box-shadow: none; }
+/* its icon's colours, and nothing of its shape */
+.stage:has(.alone) > .ground > img { inset: -60%; width: 220%; height: 220%; filter: blur(130px) saturate(1.3) brightness(.62); }
+.alone { position: absolute; inset: 0; display: grid; place-items: center; --icon-corner: 40%; }
+.alone > * { filter: drop-shadow(0 26px 44px rgb(0 0 0 / .42)); }
+.hear { position: absolute; z-index: 2; left: 50%; bottom: 18px; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: rgb(255 255 255 / .92); color: #16181d; translate: -50% 0; box-shadow: 0 10px 28px rgb(0 0 0 / .34); transition: transform .16s ease; }
+.hear:hover { transform: scale(1.06); }
+.form header > .icon { display: inline-grid; margin: 2px 0 6px; --icon-corner: 40%; }
+.form header > .whole { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; overflow: hidden; margin-top: 10px; overflow-wrap: anywhere; }
+.sayings { display: flex; flex-direction: column; align-items: flex-start; margin-top: 22px; }
+.sayings > h3 { margin: 0 0 6px; font-size: 13.5px; line-height: 20px; font-weight: 600; }
+.sayings > button { display: flex; gap: 10px; max-width: calc(100% + 11px); margin-left: -11px; padding: 8px 12px 8px 11px; border-radius: 13px; color: var(--text); font-size: 14px; line-height: 21px; text-align: left; transition: background .12s ease; }
+.sayings > button > svg { flex: none; margin-top: 3px; color: var(--text-muted); }
+.sayings > button:hover { background: var(--bg-field); }
+.points { display: grid; gap: 14px; margin: 22px 0 0; }
+.points dt { font-size: 13.5px; line-height: 20px; font-weight: 600; }
+.points dd { margin: 1px 0 0; color: var(--text-muted); font-size: 13.5px; line-height: 20px; text-wrap: pretty; }
+.form footer.both { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 10px; }
+.both > :is(.make, .second) { height: 50px; margin: 0; border-radius: 17px; font-size: 15px; font-weight: 600; }
+.both > .second { gap: 7px; background: var(--bg-field); color: var(--text); }
+.both > .second:hover { background: var(--bg-pressed); }
+.both > .second[aria-pressed='true'] > svg { color: var(--accent); }
+:is(.hear, .sayings > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* one of ours is put on the home from its dialog as well */
+.form header > .stands { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding-right: 30px; }
+.stands > button { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 13px 0 10px; border-radius: 15px; background: var(--bg-field); color: var(--text); font-size: 12.5px; font-weight: 500; transition: background .12s ease; }
+.stands > button:hover { background: var(--bg-pressed); }
+.stands > button[aria-pressed='true'] > svg { color: var(--accent); }
+.stands > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

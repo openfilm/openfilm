@@ -1655,9 +1655,16 @@ export class AgentSession {
     this.guidance = harness || this.spec.systemPrompt ? null : guidance;
 
     const script = harness ? onDisk(fileURLToPath(new URL('./pi-agent.mjs', import.meta.url))) : native ? null : adapterScript(this.spec.adapter);
+    // The user can sign out during asynchronous setup. Never spawn with a retired key.
+    harness?.disconnected?.throwIfAborted();
     this.child = native
       ? spawn(native.cmd, native.args, { ...native.options, ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
       : spawn(node.command, asNode(/** @type {string} */ (script)), { ...OWN_GROUP, cwd: this.opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe', ...(harness ? ['pipe'] : [])], windowsHide: true });
+    if (harness?.disconnected) {
+      const stop = () => this.close({ now: true });
+      harness.disconnected.addEventListener('abort', stop, { once: true });
+      this.child.once('exit', () => harness.disconnected.removeEventListener('abort', stop));
+    }
     if (harness) this.child.stdio[KEYS_FD]?.end(JSON.stringify(harness.env ?? {}));
     this.child.stderr.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-16_000); });
     LIVE.add(this);

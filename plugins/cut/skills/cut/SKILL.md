@@ -23,4 +23,6 @@ Cut shows a clip's keyframes on it, beside its Position & size and its Opacity, 
     style="…; animation: logo--scale 2s linear both"
 
 - Write a move the person will adjust by hand so (a watermark drifting, a title sliding in); an animation of another name plays as written and is not shown as keyframes.
+- A mask set in the inspector moves the same way, one animation for each of its numbers (`mask-x`, `mask-y`, `mask-w`, `mask-h`, `mask-rotate`, `mask-feather`, `mask-radius`; a stop sets `--mask-x: 20`; what each is of: the film's SPEC.md, `--mask-x`). Its shape stays in the clip's `mask-image`.
+- A color set in the inspector moves the same way, one animation for each part of it: `color-exposure`, `color-saturation` and its other sliders, `color-red-hue`…, `color-gain` and its other wheels, `color-curve`…, `color-filter`, `color-lut`, and the finish, `of-vignette`, `of-grain`, `of-sharpen`, `of-clarity` (a stop sets `--color-exposure: 1`, `--of-vignette: 0.4`; what each is: the film's SPEC.md, `--color-exposure`). What does not move stays in the clip's color files.
 - The easings Cut names: none written (linear), `cubic-bezier(0.42, 0, 0.58, 1)` (smooth), `cubic-bezier(0.42, 0, 1, 1)`, `cubic-bezier(0, 0, 0.58, 1)`, `steps(1, end)` (hold).

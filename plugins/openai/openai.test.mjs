@@ -86,6 +86,15 @@ test('pictures given (--ref) make a new one at the edits endpoint; a mask redraw
   await assert.rejects(openai.run('image', { prompt: 'x', ref: Array.from({ length: 17 }, () => 'assets/image/room.png') }, ctx(files)), /at most 16/);
 });
 
+test('a picture given is sent as what its bytes are, whatever its name says', async () => {
+  reply = () => [200, { data: [{ b64_json: png(1024, 1024).toString('base64') }] }];
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'latin1');
+  const files = { 'assets/image/pasted': jpeg, 'assets/image/shot.png': webp, 'assets/image/room.jfif': png(1024, 1024) };
+  await openai.run('image', { out: 'made', prompt: 'x', ratio: '1:1', ref: Object.keys(files) }, ctx(files));
+  assert.deepEqual((await form(seen.at(-1))).getAll('image[]').map((f) => f.type), ['image/jpeg', 'image/webp', 'image/png']);
+});
+
 test('markup: a transparent PNG drawn on, the size of the first picture, says what of it to change', async () => {
   reply = () => [200, { data: [{ b64_json: png(1024, 1024).toString('base64') }] }];
   const files = { 'assets/image/room.png': png(1024, 1024), 'assets/image/circled.png': png(1024, 1024) };

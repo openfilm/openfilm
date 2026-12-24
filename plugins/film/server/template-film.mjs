@@ -54,7 +54,7 @@ export function shapeOf(pictures, asked) {
 export function filled(place, picture, { turn, turns, silent }) {
   const length = time(place.clip);
   /* what it says of its page's layers is the page's; its fades are the place's, and stay */
-  const { overrides, time: _time, src: _src, speed: _speed, volume: _volume, ...look } = place.clip;
+  const { overrides, time: _time, src: _src, speed: _speed, speedCurve: _curve, volume: _volume, ...look } = place.clip;
   const fades = (Array.isArray(overrides) ? overrides : []).filter((o) => o && typeof o === 'object' && !('at' in o));
   const base = { ...look, src: picture.path, ...(fades.length ? { overrides: fades } : {}) };
   if (picture.still) return [{ ...place, clip: { ...base, time: [0, length] } }];
@@ -84,11 +84,11 @@ export function filled(place, picture, { turn, turns, silent }) {
 /**
  * The film a template makes of the person's pictures, as ops.mjs has a film.
  * @param {{ clips: readonly GroupClip[], keyframes?: Record<string, string> | undefined }} template @param {readonly Picture[]} pictures
- * @param {{ path: string, duration?: number | undefined } | null} [music] @param {string | null} [shape] the one asked for
+ * @param {{ path: string, duration?: number | undefined } | null} [music] @param {string | { w: number, h: number } | null} [shape] the one asked for, or the picture it goes in
  * @returns {import('./ops.mjs').FilmValue}
  */
 export function templateFilm({ clips, keyframes }, pictures, music = null, shape = null) {
-  const stage = shapeOf(pictures, shape);
+  const stage = shape && typeof shape === 'object' ? shape : shapeOf(pictures, shape);
   const laid = placedGroup(clips, stage);
   const places = laid.filter((c) => isPlace(c.clip.src)).sort((a, b) => a.at - b.at || a.track - b.track);
   const into = new Map(pictures.length ? places.map((place, i) => [place, i]) : []);

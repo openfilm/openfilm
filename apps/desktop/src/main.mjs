@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, sharedTexture, shell } from 'electron';
+import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, sharedTexture, shell, webFrameMain } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -46,6 +46,7 @@ import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords }
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
+import { accountProtocol, accountScheme, createAccountView } from './account-view.mjs';
 import { createDoubaoSignIn } from './doubao-sign-in.mjs';
 import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
@@ -70,6 +71,9 @@ import { createBrowser } from './browser.mjs';
 import { browserUpdates } from './browser-updates.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
 import { driverOf } from './browser-drive.mjs';
+import { createExtensionDoor } from './extension-door.mjs';
+import { EXTENSION_IDS, EXTENSION_PORTS } from './extension-known.mjs';
+import { EXTENSION_WORDS } from './i18n/extension.mjs';
 import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
 import { windowRect } from './page-zoom.mjs';
 
@@ -270,8 +274,18 @@ const IDLE_PAGE_MS = 30 * 60_000;
 const KEEP_PAGES = 3;
 /** How long the tabs of projects gone are gathered before they close together (several pages told at once). */
 const GONE_TOGETHER_MS = 150;
+protocol.registerSchemesAsPrivileged([{ scheme: accountScheme, privileges: {
+  standard: true, secure: true, supportFetchAPI: true, corsEnabled: true,
+} }]);
 /** @type {Awaited<ReturnType<typeof startWindowStudio>> | null} */
 let studio = null;
+let accountPages;
+let openfilmAgent;
+let screenLocked = false;
+let suspended = false;
+function warmAccount() {
+  if (studio && !quitting && !screenLocked && !suspended) void accountPages?.warm();
+}
 let state = readWindowState(DATA);
 /**
  * The editors in windows of their own (workbench-windows.mjs): a project's workbench shown alone in a window beside the
@@ -508,6 +522,7 @@ function makeView(tabId) {
   // A newly attached view must not cover the current page with its initial blank frame.
   v.setVisible(false);
   views.set(tabId, v);
+  accountPages?.attach(v.webContents, webFrameMain);
   win.contentView.addChildView(v);
   const { width, height } = contentDimensions();
   v.setBounds({ x: 0, y: 0, width, height });
@@ -982,8 +997,8 @@ async function studioApi(path, method = 'GET', body = undefined, signal = undefi
   const res = await fetch(`${studio.origin}${path}`, {
     method,
     signal,
-    headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json' } : {}) },
+    ...(body ? { body: body instanceof Uint8Array ? body : JSON.stringify(body) } : {}),
   });
   if (!res.ok) {
     const said = await res.json().catch(() => null);
@@ -1250,13 +1265,21 @@ async function runStudio(env, ffmpegSetup) {
   const next = await startWindowStudio({
     secrets, ffmpegSetup, repositoryProxy: downloadProxy,
     onAsk: answerStudio,
+    onAccountRemoved: id => openfilmAgent?.dropCredential(id),
+    onAccountChanged: () => {
+      accountPages?.reset();
+      // Allow a newly committed browser sign-in to leave its pending state.
+      setTimeout(warmAccount, 150).unref();
+    },
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
     onRelease: (folder) => localAgents?.release(folder),
     home: env.OPENFILM_HOME,
     port: IDENTITY.studioPort,
     /* Studio serves the window's page as its editor (shell/: its editor with the chat beside it) */
     /* its diagnostic file takes the app's own logs too (Studio's diagnostics.mjs) */
-    env: { ...env, OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS },
+    env: { ...env, OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS,
+      ...(process.platform === 'linux' && !['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(safeStorage.getSelectedStorageBackend())
+        ? { OPENFILM_DISABLE_ACCOUNT_VIEW: '1' } : {}) },
     log,
     onOpen: (url) => {
       /* Studio would open a browser for an address of its own: the window already shows Studio */
@@ -1281,6 +1304,7 @@ async function runStudio(env, ffmpegSetup) {
   if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
+  warmAccount();
   launched('Studio started');
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
@@ -1426,7 +1450,7 @@ async function start() {
   /* what the pages drew into may be gone: each window's page checked for a picture once it is in front
      (page-presentation createPictureChecks), back from the Dock, the computer awake or unlocked, a screen added or
      taken away (a Mac with two graphics chips may change chip) */
-  win.on('focus', () => { if (win) pictureChecks.focused(win); });
+  win.on('focus', () => { if (win) pictureChecks.focused(win); warmAccount(); });
   win.on('restore', () => { if (win) pictureChecks.suspect([win], 'window restored'); });
   powerMonitor.on('resume', () => checkEveryPicture('computer awake'));
   powerMonitor.on('unlock-screen', () => checkEveryPicture('screen unlocked'));
@@ -1454,6 +1478,12 @@ async function start() {
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
   const browserFeed = browserUpdates((projectId) => browser.state(projectId, true));
+  /* something of the web shown over a tab's page: the Library with it in sight, or a film begun like it. The window comes to the front */
+  const overStudio = (id, channel, what) => {
+    if (win && !win.isDestroyed() && !win.isFocused()) focusWindow();
+    const page = views.get(id ?? '')?.webContents;
+    if (page && !page.isDestroyed()) page.send(channel, what);
+  };
   browser = createBrowser({
     window: () => win,
     dataDir: DATA,
@@ -1469,6 +1499,14 @@ async function start() {
       page.focus();
       page.send('desktop:browser:focus-address');
     },
+    /* what is kept of a page goes into the Library over Studio's service; every page of the app then reads it again */
+    library: {
+      ask: (path, { method, body, bytes } = {}) => studioApi(path, method ?? (body ? 'POST' : 'GET'), bytes ?? body),
+      changed: () => broadcast('desktop:library:changed'),
+      /* the Library is a page of the main window: asked for from an editor's own, that one comes to the front */
+      open: (projectId, paths) => { newTab(projectId); overStudio(tabs?.byProject(projectId)?.id, 'desktop:library:show', paths); },
+      follow: (projectId, address) => { newTab(projectId); overStudio(tabs?.byProject(projectId)?.id, 'desktop:library:follow', address); },
+    },
     log,
   });
 
@@ -1479,6 +1517,13 @@ async function start() {
     });
     app.once('will-quit', closePreview);
   }
+  let lastAccountHint = -Infinity;
+  ipcMain.on('desktop:account-menu', event => {
+    if (!fromPage(event) || activeView()?.webContents !== event.sender || !mainPageInFront(tabOf(event.sender))) return;
+    if (performance.now() - lastAccountHint < 5000) return;
+    lastAccountHint = performance.now();
+    warmAccount();
+  });
   ipcMain.on('desktop:theme', (event, next) => { if (fromPage(event)) setTheme(next); });
   /* the page was zoomed (View → Zoom In / Out): the window's buttons stay in its top bar, which grows or shrinks
      with it, as a code editor's do (titlebar.mjs); Zoom Out stops where the bar still holds them. Its zoom is read
@@ -1853,6 +1898,14 @@ async function start() {
     const projectId = pageOf(event.sender)?.projectId;
     if (projectId && browser) browserFeed.watch(projectId, event.sender, mode);
   });
+  /* a video of the web played through once for an agent, and how far it is (browser.mjs watch) */
+  const watchedAs = (event, name) => `${event.sender.id} ${String(name).slice(0, 80)}`;
+  ipcMain.handle('desktop:web:watch', (event, address, name) => (fromPage(event) && browser && typeof address === 'string' ? browser.watch(address.slice(0, 4000), (now) => { if (!event.sender.isDestroyed()) event.sender.send('desktop:web:watching', { ...now, name }); }, watchedAs(event, name)) : { failed: 'away' }));
+  ipcMain.on('desktop:web:watch-away', (event, name) => { if (fromPage(event)) browser?.watchAway(watchedAs(event, name)); });
+  /* a page of the web as it draws itself, and a picture of one, for the Library (browser.mjs look, picture) */
+  ipcMain.handle('desktop:web:look', (event, address) => (fromPage(event) && browser && typeof address === 'string' ? browser.look(address.slice(0, 4000)) : null));
+  ipcMain.on('desktop:web:look-away', (event) => { if (fromPage(event)) browser?.lookAway(); });
+  ipcMain.handle('desktop:web:picture', (event, address, page) => (fromPage(event) && browser && typeof address === 'string' ? browser.picture(address.slice(0, 4000), String(page ?? '').slice(0, 4000)) : null));
   browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
@@ -1864,6 +1917,7 @@ async function start() {
   browserHandle('desktop:browser:reload', (projectId, opts) => { browser.reload(projectId, tabId(opts)); return { ok: true }; });
   browserHandle('desktop:browser:stop', (projectId, opts) => { browser.stop(projectId, tabId(opts)); return { ok: true }; });
   browserHandle('desktop:browser:focus', (projectId) => { browser.focus(projectId); return { ok: true }; });
+  browserHandle('desktop:browser:keep', (projectId, opts) => { browser.keep(projectId, tabId(opts)); return { ok: true }; });
   /* bookmarks: the person's, every project's new tab shows them (browser.mjs) */
   browserHandle('desktop:browser:bookmark', (projectId, opts) => { browser.bookmark(projectId, tabId(opts), opts.on !== false); return { ok: true }; });
   browserHandle('desktop:browser:unbookmark', (_projectId, opts) => { if (typeof opts.url === 'string') browser.unbookmark(opts.url.slice(0, 2000)); return { ok: true }; });
@@ -2029,6 +2083,34 @@ async function start() {
     void connectors.states().then((states) => broadcast('desktop:connectors', states));
     return added;
   } });
+  /* the extension in the person's own browser (../extension): what is kept of a page there goes into the Library too */
+  const extension = createExtensionDoor({
+    file: join(DATA, 'extension.json'), ports: EXTENSION_PORTS, ids: EXTENSION_IDS, name: PRODUCT_NAME, scheme: SCHEME || null,
+    ask: (path, { method, body, bytes }) => studioApi(path, method, bytes ?? body),
+    letIn: async (name) => {
+      if (!win || win.isDestroyed()) return false;
+      focusWindow();
+      const words = EXTENSION_WORDS[appLanguage(state.language, app.getPreferredSystemLanguages())] ?? EXTENSION_WORDS.en;
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question', title: PRODUCT_NAME, message: words.ask.replaceAll('{browser}', () => name), detail: words.detail.replaceAll('{browser}', () => name),
+        buttons: [words.allow, words.deny], defaultId: 0, cancelId: 1, noLink: true,
+      });
+      return response === 0;
+    },
+    changed: () => broadcast('desktop:library:changed'),
+    /* the Library is a page of what is in front */
+    open: (paths) => overStudio(tabs?.activeId(), 'desktop:library:show', paths),
+    follow: (address) => overStudio(tabs?.activeId(), 'desktop:library:follow', address),
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+    dark: () => nativeTheme.shouldUseDarkColors,
+    onJoined: () => broadcast('desktop:extension'),
+    log: (line) => log(`${line}\n`),
+  });
+  ipcMain.handle('desktop:extension:list', (event) => (fromPage(event) ? extension.joined() : []));
+  ipcMain.handle('desktop:extension:part', (event, opts) => { if (fromPage(event)) extension.part(String(opts?.id ?? '')); });
+  /* a test's app is not the one a person's browser is to find */
+  if (FLAVOR !== 'bench') void extension.start();
+  app.on('will-quit', () => { extension.close(); });
   /* the composer's Skills button */
   registerSkillsIpc(ipcMain, {
     trusted: fromPage,
@@ -2043,9 +2125,26 @@ async function start() {
     log,
   });
   /* Settings → Agents (in Studio's page) and the chat's agent menu: one roster, both told of every change */
-  const openfilmAgent = createOpenFilmAgent({
+  const accountView = createAccountView({
+    readAccount: () => screenLocked || suspended || quitting ? null : studio.readAccount({ overview: true }),
+    openExternal: url => shell.openExternal(url),
+  });
+  accountPages = accountProtocol(accountView, () => studio?.origin,
+    contents => activeView()?.webContents === contents && mainPageInFront(tabOf(contents)));
+  protocol.handle(accountScheme, accountPages.handle);
+  powerMonitor.on('lock-screen', () => { screenLocked = true; accountPages.reset('sleep'); });
+  powerMonitor.on('suspend', () => { suspended = true; accountPages.reset('sleep'); });
+  function resumeAccount() {
+    if (screenLocked || suspended || quitting) return;
+    warmAccount();
+    accountPages.resume();
+  }
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; resumeAccount(); });
+  powerMonitor.on('resume', () => { suspended = false; resumeAccount(); });
+  app.on('will-quit', accountPages.reset);
+  openfilmAgent = createOpenFilmAgent({
     dataDir: DATA,
-    readAccount: (options) => studio.readAccount(options),
+    readAccount: (options) => studio.readAccount({ fresh: options?.fresh }).then(accountView.observe),
     /* `add`: the account in use stays signed in beside the new one (Switch account in Settings → Agents) */
     signIn: (options) => studioApi('/api/providers/openfilm/sign-in', 'POST', options?.add ? { add: true } : undefined),
     cancelSignIn: () => studioApi('/api/providers/openfilm/sign-in/cancel', 'POST'),
@@ -2171,7 +2270,7 @@ async function start() {
     /* given in the page's px, taken in the window's (page-zoom.mjs) */
     const box = windowRect({ x: Number(rect.x), y: Number(rect.y), width: Number(rect.width), height: Number(rect.height) }, event.sender.getZoomFactor());
     if (!Object.values(box).every((n) => Number.isFinite(n)) || box.width < 2 || box.height < 2 || box.width > 8000 || box.height > 8000) return null;
-    const image = await event.sender.capturePage(box).catch(() => null);
+    const image = await accountPages?.capture(event.sender, box);
     if (!image || image.isEmpty()) return null;
     return (how?.lossless === true ? image.toPNG() : image.toJPEG(88)).toString('base64');
   });

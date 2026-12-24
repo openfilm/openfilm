@@ -5,6 +5,7 @@
  */
 import * as React from 'react';
 import { isPicked } from '@/lib/library-picked';
+import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { inBox, rowHeight, wallRows, type WallLine as Line } from '@/lib/wall-layout';
 import { BodyContext } from './body';
 import { useLaidOut } from './boxed';
@@ -28,16 +29,17 @@ export interface WallPart<T extends Thing> {
   onLess?: (() => void) | undefined;
 }
 
-/** A part's name with the room over and under it: the first of the page stands nearer its top. */
-const HEAD = 66;
-const HEAD_FIRST = 42;
-const GAP = 8;
+/** `head`: a part's name with the room over and under it, the `first` of the page nearer its top; `apart`: the room over a part without a name, `top` over the first; `gap`: between two pictures (wall.module.css). */
+const MEASURES = {
+  page: { head: 66, first: 42, apart: 32, top: 8, gap: 8 },
+  film: { head: 48, first: 32, apart: 18, top: 0, gap: 6 },
+} as const satisfies Record<Place, unknown>;
 /** How far outside the window rows are drawn already: a turn of the wheel never meets an empty one. */
 const AHEAD = 900;
 
 /** How many of these stand in the first so many rows of a wall this wide. */
-export function inRows<T extends Thing>(things: readonly T[], shape: (thing: T) => number, rows: number, width: number): number {
-  return wallRows(things.map(shape), width, rowHeight(width), GAP)[rows - 1]?.to ?? things.length;
+export function inRows<T extends Thing>(things: readonly T[], shape: (thing: T) => number, rows: number, width: number, place: Place = 'page'): number {
+  return wallRows(things.map(shape), width, rowHeight(width, 1, place === 'film'), MEASURES[place].gap)[rows - 1]?.to ?? things.length;
 }
 
 /** How wide the wall is, as it changes. */
@@ -67,20 +69,22 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
   open?: boolean;
 }) {
   const body = React.useContext(BodyContext);
+  const place = useLibraryPlace();
+  const { head: HEAD, first: FIRST, apart, top: clear, gap } = MEASURES[place];
   const holder = React.useRef<HTMLDivElement | null>(null);
   const [measure, width] = useWidth();
   const { lines, height } = React.useMemo(() => {
     const lines: Line[] = [];
     /* with no name over it, clear of the row of chips */
-    let top = parts[0]?.name ? 0 : 8;
+    let top = parts[0]?.name ? 0 : clear;
     if (width) parts.forEach((part, index) => {
-      if (part.name) { const head = lines.length ? HEAD : HEAD_FIRST; lines.push({ top, height: head, part: index, row: null }); top += head; } else if (lines.length) top += 32;
-      const all = wallRows(part.things.map(shape), width, rowHeight(width, size), GAP);
-      for (const row of part.rows ? all.slice(0, part.rows) : open && index === parts.length - 1 && all.length > 1 ? all.slice(0, -1) : all) { lines.push({ top, height: row.height + under, part: index, row }); top += row.height + under + GAP; }
-      if (part.things.length) top -= GAP;
+      if (part.name) { const head = lines.length ? HEAD : FIRST; lines.push({ top, height: head, part: index, row: null }); top += head; } else if (lines.length) top += apart;
+      const all = wallRows(part.things.map(shape), width, rowHeight(width, size, place === 'film'), gap);
+      for (const row of part.rows ? all.slice(0, part.rows) : open && index === parts.length - 1 && all.length > 1 ? all.slice(0, -1) : all) { lines.push({ top, height: row.height + under, part: index, row }); top += row.height + under + gap; }
+      if (part.things.length) top -= gap;
     });
     return { lines, height: top };
-  }, [parts, shape, width, size, under, open]);
+  }, [parts, shape, width, size, under, open, place, HEAD, FIRST, apart, clear, gap]);
 
   /* the lines near the window: the first and the last of them */
   const [seen, setSeen] = React.useState<readonly [number, number]>([0, 0]);
@@ -148,16 +152,16 @@ export function Wall<T extends Thing>({ parts, shape, size = 1, under = 0, draw,
   /* what a box drawn over it touches, drawn now or not */
   useLaidOut(React.useCallback((box) => {
     const el = holder.current?.getBoundingClientRect();
-    return el ? inBox(lines, { left: box.left - el.left, top: box.top - el.top, right: box.right - el.left, bottom: box.bottom - el.top }, GAP).map(({ part, at }) => parts[part]!.things[at]!.key) : [];
-  }, [lines, parts]));
+    return el ? inBox(lines, { left: box.left - el.left, top: box.top - el.top, right: box.right - el.left, bottom: box.bottom - el.top }, gap).map(({ part, at }) => parts[part]!.things[at]!.key) : [];
+  }, [lines, parts, gap]));
 
-  const place = React.useCallback((node: HTMLDivElement | null) => { holder.current = node; measure(node); }, [measure]);
+  const hold = React.useCallback((node: HTMLDivElement | null) => { holder.current = node; measure(node); }, [measure]);
   const drawn = lines.slice(seen[0], seen[1] + 1);
   return (
-    <div ref={place} className={css.wall} style={{ height }} data-library-wall="" data-laid-out="">
+    <div ref={hold} className={css.wall} style={{ height }} data-library-wall="" data-laid-out="">
       {drawn.map((line) => {
         const part = parts[line.part]!;
-        if (!line.row) return <div key={`${part.id}:name`} style={{ position: 'absolute', left: 0, right: 0, top: line.top + line.height - HEAD_FIRST, height: HEAD_FIRST }}><Section name={part.name} note={part.note} all={part.all} onAll={part.onAll} more={part.more} onMore={part.onMore} onLess={part.onLess} /></div>;
+        if (!line.row) return <div key={`${part.id}:name`} style={{ position: 'absolute', left: 0, right: 0, top: line.top + line.height - FIRST, height: FIRST }}><Section name={part.name} note={part.note} all={part.all} onAll={part.onAll} more={part.more} onMore={part.onMore} onLess={part.onLess} /></div>;
         const { from, to, widths } = line.row;
         return (
           <div key={`${part.id}:${part.things[from]?.key}`} className={css.row} style={{ top: line.top, height: line.height, ...(under ? { '--under': `${under}px` } : {}) } as React.CSSProperties}>

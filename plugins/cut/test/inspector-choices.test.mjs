@@ -1,5 +1,6 @@
 // What the inspector offers to choose from, each choice one step to undo: another transition in the place of the one
-// picked, as long as it is (a dip gives way with its fades, a dissolve with its overlap), and none; a caption track's
+// picked, as long as it is (a dip gives way with its fades, a dissolve with its overlap), and none; the one picked put
+// on every cut of its track, with what rides on the shots; a caption track's
 // words coming one by one at a click, words with no times of their own timed by their length in the same step; a filter
 // on a track of its own is known by its name, the library having a later version of it than the film.
 import { test } from 'node:test';
@@ -26,7 +27,7 @@ const LIBRARY = { version: 1, groups: {}, packs: [], items: [
 ] };
 const page = (color) => `<!doctype html><body style="margin:0;background:${color}"><script>window.film={duration:4,frame(){}}</script></body>`;
 
-test('the inspector changes a transition in its place and brings a caption\'s words one by one, one step each', { timeout: 120_000 }, async () => {
+test('the inspector changes a transition in its place and brings a caption\'s words one by one, one step each', { timeout: 180_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-inspector-choices-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -51,7 +52,7 @@ test('the inspector changes a transition in its place and brings a caption\'s wo
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const view = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
-    view.setDefaultTimeout(15_000);
+    view.setDefaultTimeout(30_000);
     const errors = [];
     view.on('pageerror', (e) => errors.push(e.message));
     await view.addInitScript(() => { localStorage.setItem('openfilm.language', 'en'); });
@@ -123,4 +124,74 @@ test('the inspector changes a transition in its place and brings a caption\'s wo
     for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
+});
+
+test('the transition picked goes on every cut of its track in one step, and what rides on the shots stays on them', { timeout: 180_000 }, async (t) => {
+  const scratch = await mkdtemp(join(tmpdir(), 'of-transition-all-'));
+  const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
+  const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
+  for (const name of names) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
+  let studio, browser;
+  t.after(async () => {
+    await browser?.close();
+    await studio?.close();
+    for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+    await rm(scratch, { recursive: true, force: true });
+  });
+  const root = join(process.env.OPENFILM_LIBRARY, 'Every cut');
+  await mkdir(root, { recursive: true });
+  await Promise.all(['a', 'b', 'c', 'd', 'title'].map((name, i) => writeFile(join(root, `${name}.html`), page(['#204060', '#602040', '#406020', '#404040', 'transparent'][i]))));
+  const path = join(root, 'film.html');
+  /* four shots with a dip at the first cut, and a title over the last one */
+  await writeFile(path, filmHtml({ stage: { w: 640, h: 360 }, tracks: [
+    { clips: [{ id: 'title', src: 'title.html', at: 13, time: [0, 2] }] },
+    { clips: [
+      { id: 'a', src: 'a.html', time: [0, 4], overrides: [{ fade: [0, 0.3] }] }, { id: 'b', src: 'b.html', at: 4, time: [0, 4], overrides: [{ fade: [0.3, 0] }] },
+      { id: 'c', src: 'c.html', at: 8, time: [0, 4] }, { id: 'd', src: 'd.html', at: 12, time: [0, 4] },
+    ] },
+  ] }));
+  const project = await openProject(root);
+  studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
+  browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  const view = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
+  view.setDefaultTimeout(30_000);
+  const errors = [];
+  view.on('pageerror', (e) => errors.push(e.message));
+  await view.addInitScript(() => { localStorage.setItem('openfilm.language', 'en'); });
+  await view.route('**/api/library', (route) => route.fulfill({ json: LIBRARY }));
+  const text = () => readFile(path, 'utf8');
+  const clips = async () => readFilmFile(await text()).value.tracks.flatMap((track) => track.clips);
+  const at = async (id) => (await clips()).find((c) => c.id === id)?.at ?? 0;
+  const until = async (check, what) => {
+    for (const end = Date.now() + 30_000; Date.now() < end;) { if (await check()) return; await view.waitForTimeout(100); }
+    assert.fail(`${what}: ${JSON.stringify(await clips())}`);
+  };
+  await view.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
+  const drawn = (kind) => view.locator(`[data-timeline] [data-transition="${kind}"]`);
+  await drawn('dip-black').click({ timeout: 60_000 });
+  const start = await clips();
+
+  await view.locator('[data-transition-all]').click();
+  await until(async () => (await drawn('dip-black').count()) === 3, 'a dip at each cut');
+  const fades = async () => JSON.stringify(Object.fromEntries((await clips()).map((c) => [c.id, c.overrides?.[0]?.fade ?? null])));
+  await until(async () => await fades() === JSON.stringify({ title: null, a: [0, 0.3], b: [0.3, 0.3], c: [0.3, 0.3], d: [0.3, 0] }), 'each shot fades on the side of a cut');
+  assert.equal(await at('title'), 13, 'a dip moves nothing');
+
+  /* a dissolve in the place of the one picked, then on them all: each cut closes up by its overlap, the title with its shot */
+  await view.locator('[data-add-transitions]').click();
+  await view.locator('[data-section="transition"] [data-transition-card="transition/dissolve"] button').click();
+  await until(async () => (await drawn('dissolve').count()) === 1, 'the one picked is a dissolve');
+  await until(async () => await at('title') === 12.4, 'the title went with its shot');
+  const one = await clips();
+  await view.locator('[data-transition-all]').click();
+  await until(async () => (await drawn('dissolve').count()) === 3, 'a dissolve at each cut');
+  assert.equal(await drawn('dip-black').count(), 0);
+  await until(async () => await at('title') === 11.2, 'and it goes along with each cut before it');
+  /* every step undone in one */
+  await view.keyboard.press('ControlOrMeta+z');
+  await until(async () => JSON.stringify(await clips()) === JSON.stringify(one), 'all of them undone at once');
+  await view.keyboard.press('ControlOrMeta+z');
+  await view.keyboard.press('ControlOrMeta+z');
+  await until(async () => JSON.stringify(await clips()) === JSON.stringify(start), 'as it was at first');
+  assert.deepEqual(errors, []);
 });

@@ -32,7 +32,12 @@ import { withLinksNow } from './library-links.mjs';
 import { bringIntoLibrary, dropEmptyFolder, elsewhere, importLibraryFile, keepFrame, moveLibraryFile, moveLibraryFiles, shownAt, trashLibraryFile } from './library-files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, sceneCuts, soundsOfVideoFiles, strip, stripPicture, soundAhead, waveform } from './derived.mjs';
-import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
+import { followed } from './follow.mjs';
+import {
+  HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, nameVersion, recoverVersions, restoreFiles, restoreLost, saveVersion,
+  status as historyStatus, versionChanges,
+} from './history.mjs';
+import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -55,9 +60,12 @@ import { myCollections, removeCollection, saveCollection } from './community-col
 import { FeedError, readFeed } from './community-feed.mjs';
 import { startCommunityLive } from './community-live.mjs';
 import { indexCurrent, indexIs } from './community-index.mjs';
+import { desktopEvents } from './community-events.mjs';
+import { signInState } from './sign-in.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { deleteBeautyPreset, readBeautyPresets, renameBeautyPreset, saveBeautyPreset } from './beauty-presets.mjs';
+import { MAX_COLOR_PRESET_BODY, colorPresetFile, deleteColorPreset, readColorPresets, renameColorPreset, saveColorPreset } from './color-presets.mjs';
 import { ensurePlayback, previewPlaying, proxyScan, readyProxy } from './proxies.mjs';
 import { stopVisionDownloads } from '../../src/vision-assets.mjs';
 import { npmOpenfilm, olderThanThis } from '../client.mjs';
@@ -67,7 +75,7 @@ import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, projectCoverReader, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
-import { BUILT_IN, catalogNow, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
+import { BUILT_IN, catalogNow, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, listAsSaid, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
 import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
@@ -87,8 +95,11 @@ import { aboutFile, librarySays } from './library-words.mjs';
 import { libraryColours } from './library-colours.mjs';
 import { seenLike, seenThings, seenWords } from './library-seen.mjs';
 import { brandsRoute } from './brands.mjs';
+import { tryOut } from './tried.mjs';
 import { rolesRoute } from './roles.mjs';
 import { stockRoute } from './stock.mjs';
+import { webRoute } from './web-finds.mjs';
+import { sweepWatched, watchedRoute } from './watched.mjs';
 import { addCredits } from './credits.mjs';
 import { defaultPlace, ensureShelf, readColors, readHidden, readShelf, readSmart, shelfMoved, shelfRemoved, writeColors, writeShelf, writeSmart } from './library-places.mjs';
 import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
@@ -110,6 +121,7 @@ import { fetchHostedFile, fetchHostedProject, hostedAddress, parseHosted } from 
 import { communityPictures, tutorialCover, tutorialPictureKey } from './community-pictures.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { autoUpdateSkills, communitySources, entrySharers, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, replaceSkill, rollbackSkill, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
+import { createLogoutRetries } from './logout-retries.mjs';
 import { freshProviders, listProviders, providersRoute, servicesReady } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
@@ -204,6 +216,12 @@ export function personsSay(parts, method) {
   return false;
 }
 
+/** A project's history is tidied this long after a version was saved in it, or it was opened (history-tidy.mjs). */
+const TIDY_AFTER_MS = 5 * 60_000;
+/** How long Studio waits, closing, for a tidy under way: one cut short harms nothing, and is done the next day. */
+const TIDY_CLOSE_MS = 3_000;
+/** What went wrong with a history action, as the pages word it ('': no word of its own). @param {Error} e */
+const errorCode = (e) => (e instanceof HistoryError && e.code) || '';
 /* how long after the Community's index changed Studio reads it again behind (see readDiscoverSoon): a page shown, else none */
 const SHOWN_SPREAD_MS = 2000;
 const HIDDEN_SPREAD_MS = 30_000;
@@ -236,6 +254,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     sealKeysWith(sealer);
     await sealPlainKeys().catch((e) => console.warn(`service keys: not sealed yet (${e instanceof Error ? e.message : String(e)})`));
   }
+  const logoutRetries = sealer ? createLogoutRetries() : undefined;
   /* the files the plugins on follow on their own in a watched project (plugin-hooks.mjs `watch`: the film library's
      film.html), read again when a plugin is turned on or off */
   let follows = /** @type {import('./watch.mjs').Follow[]} */ ([]);
@@ -294,6 +313,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
      disk short of room given it back (storage.mjs checkRoom), rather than at the next clean hours later */
   const watchRoom = indexMedia ? setInterval(() => {
     void checkRoom({ working: watchers.roots().length > 0, busy }).catch(() => {});
+    /* a video of the web played for an agent goes when its day is over (watched.mjs) */
+    void sweepWatched().catch(() => {});
   }, 10 * 60_000) : null;
   watchRoom?.unref();
   /* the routes OpenFilm's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */
@@ -302,7 +323,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     emit: (root, event) => { watchers.emit(root, event); onPluginEvent?.(event); }, exampleFolder: exampleFolderHere,
     projectCoverChanged: (projectId) => toPages({ type: 'project-cover', projectId }),
     translator: (root) => subtitleTranslator(root, { askAgent }), transcriber: subtitleTranscriber,
-    folderOf: (project) => pages.folderUrl(project), open: openFile,
+    folderOf: (project) => pages.folderUrl(project), preview: (root, check) => pages.preview(root, check), open: openFile,
   });
   /** the same for the plugins whose code the plugin host runs (program-studio.mjs), what may spend only for one that says it may */
   /** @type {import('./program-studio.mjs').Helpers} */
@@ -327,13 +348,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   let updating = /** @type {{ status: 'updating' | 'failed', version: string, error?: string } | null} */ (null);
   /** whether an app's agent is working in the project at `path` now */
   const agentIn = (/** @type {string} */ path) => working().some((folder) => resolve(folder) === resolve(path));
+  const events = desktopEvents({ busy: () => Boolean(making || updating?.status === 'updating' || working().length || signInState().provider) });
   /* the person's edits kept over an agent's writes, the texts a merge read and wrote kept aside in the history */
-  /** The project at `root`'s history changed: its pages hear of it. `moved`: the folder's files changed with it. */
+  /** The project at `root`'s history changed: its pages hear of it. `moved`: the folder's files were put back as a version
+      had them, the plugins' state too (a canvas's boards, history.mjs workbenchState), so every workbench reads what it
+      shows again (its `restored`), its undo starting there. */
   const historyChanged = (/** @type {string} */ root, { moved = false } = {}) => watchers.emit(root, { type: 'history', ...(moved ? { moved: true } : {}) });
-  /* the whole folder put back as a version had it (discard, checkout): a version holds the plugins' state too (a
-     canvas's boards, history.mjs workbenchState), so every workbench reads what it shows again (its `restored`), its
-     undo starting there */
-  const folderMoved = (/** @type {string} */ root) => { historyChanged(root, { moved: true }); };
   /* An editor follows the jobs it asked for until its files, film or preferences change. Bound the scans kept
      for windows that leave without asking again. A stale token simply starts a fresh scan. */
   /** @type {Map<string, { root: string, height: number, on: boolean, next: ReturnType<typeof proxyScan> }>} */
@@ -343,8 +363,25 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     on: () => autoVersionsOn,
     working: agentIn,
     roots: watchers.roots,
-    save: async (root, kind) => { if (await saveVersion(root, { kind })) historyChanged(root); },
+    save: async (root, kind) => { if (await saveVersion(root, { kind })) { historyChanged(root); tidySoon(root); } },
+    /* why it could not (a full disk, a folder it may not write): its pages say so, once, until one is saved again */
+    failed: (root, error) => watchers.emit(root, { type: 'history-auto', ok: !error, ...(error ? { error: error.message, code: errorCode(error) } : {}) }),
   });
+  /* a project's history tidied (history-tidy.mjs, once a day at most) a while after a version was saved in it or it was
+     opened, and not while an agent is at work in it */
+  /** @type {Map<string, NodeJS.Timeout>} */
+  const tidies = new Map();
+  let tidying = Promise.resolve();
+  const tidySoon = (/** @type {string} */ root) => {
+    if (closing || tidies.has(root)) return;
+    const timer = setTimeout(() => {
+      tidies.delete(root);
+      if (agentIn(root)) return tidySoon(root);
+      tidying = tidying.then(() => tidyHistory(root, { stop: () => Boolean(closing) })).then(() => {}, (e) => console.warn(`history of ${root}: ${e instanceof Error ? e.message : String(e)}`));
+    }, TIDY_AFTER_MS);
+    timer.unref?.();
+    tidies.set(root, timer);
+  };
   if (autoVersionsOn) autoVersions.start();
   /** how many editor pages have connected since Studio started: whether one opened an address `/open` gave out */
   let pagesConnected = 0;
@@ -356,7 +393,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** where each project's exports report their progress: the pages watching it */
   const exportRoots = new Map();
   /** films fetched from GitHub into the library (fetch-repo.mjs), each opened as a project when it lands */
-  const fetches = createFetches({ library: libraryRoot, open: (folder) => openProject(folder) });
+  const fetches = createFetches({ library: libraryRoot, preview: (root, check) => pages.preview(root, check), open: (folder) => openProject(folder) });
   /** the Community's pictures as this Studio keeps them (community-pictures.mjs), stopped when it closes */
   const pictures = communityPictures();
 
@@ -428,6 +465,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       indexIs(typeof tag === 'string' ? tag : null);
       /* changed (or, connecting, not the one read last): read again, the lists with it */
       if (event === 'index' || !indexCurrent()) {
+        events.invalidate(typeof tag === 'string' ? tag : null);
         forgetIndex();
         readDiscoverSoon();
         toPages({ type: 'community', change: 'index' });
@@ -761,7 +799,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, {});
     }
     /* ── own keys and who makes each kind of media (Settings → Services): never a key back; see providers/index.mjs ── */
-    if (parts[0] === 'providers') return providersRoute(req, res, parts.slice(1), { openBrowser });
+    if (parts[0] === 'providers') return providersRoute(req, res, parts.slice(1), { openBrowser, logoutRetries });
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
     /* the models that run on this computer (Settings → Services → Local services; local-models.mjs) */
     if (parts[0] === 'local-models') return localModelsRoute(req, res, parts.slice(1));
@@ -847,6 +885,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (parts[1] === 'delete' && req.method === 'POST') { await binDelete(ids); return json(res, 200, {}); }
       if (parts[1] === 'empty' && req.method === 'POST') { await binDelete(); return json(res, 200, {}); }
     }
+    /* a video one wants a film like, taken apart (watched.mjs) */
+    if (parts[0] === 'watched') return watchedRoute(req, res, parts.slice(1), url, sendMedia);
     if (parts[0] === 'saved') {
       const sub = parts.slice(1).join('/');
       const lib = await savedLibrary();
@@ -893,6 +933,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, { ids, paths: await starredPaths(ids) });
       }
       if (sub === 'usage' && req.method === 'GET') return json(res, 200, await assetUsage(at));
+      /* what is behind a link, and keeping it (web-finds.mjs) */
+      if (sub.startsWith('web/')) return webRoute(req, res, sub.slice(4), url, { lib, landed: nowIn });
       /* the person's own packs (own-packs.mjs): every one, one made or renamed */
       if (sub === 'packs' && req.method === 'GET') return json(res, 200, await ownPacks());
       if (sub === 'packs' && req.method === 'POST') return json(res, 200, await editOwnPack(await readJson(req)));
@@ -1078,7 +1120,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the packs and things in the person's library, OpenFilm's among them (its starter packs put in as they are known): { ids } */
       if (parts[1] === 'added' && parts.length === 2) {
         if (req.method === 'GET') { await catalogNow(); return json(res, 200, { ids: libraryAdded() }); }
-        if (req.method === 'PUT') { await refreshCommunity(); return json(res, 200, { ids: setLibraryAdded((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) }); }
+        if (req.method === 'PUT') { const said = await readJson(req) ?? {}; await refreshCommunity(); return json(res, 200, { ids: setLibraryAdded(listAsSaid(libraryAdded(), said)) }); }
       }
       /* a pack of the Community's media kept as a folder of the person's own, and it is added: { path } */
       if (parts[1] === 'packs' && parts[2] === 'save' && parts.length === 3 && req.method === 'POST') {
@@ -1102,7 +1144,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (parts[1] === 'brands') return brandsRoute(req, res, parts.slice(2), { made: (root) => watchers.emit(root, { type: 'files', made: true }), send: (path) => sendMedia(req, res, path, { keep: true }) });
       if (parts[1] === 'favorites' && parts.length === 2) {
         if (req.method === 'GET') return json(res, 200, { ids: libraryFavorites() });
-        if (req.method === 'PUT') return json(res, 200, { ids: setLibraryFavorites((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) });
+        if (req.method === 'PUT') { const said = await readJson(req) ?? {}; return json(res, 200, { ids: setLibraryFavorites(listAsSaid(libraryFavorites(), said)) }); }
       }
     }
     /* Studio's own preferences, the same for every project (prefs.mjs) */
@@ -1136,6 +1178,17 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, renameBeautyPreset(parts[1], name));
       }
       if (parts.length === 2 && req.method === 'DELETE') return json(res, 200, deleteBeautyPreset(parts[1]));
+    }
+    /* a person's own color presets, shared across every project (color-presets.mjs); a file one wears is read when it is put on */
+    if (parts[0] === 'color-presets') {
+      if (parts.length === 1 && req.method === 'GET') return json(res, 200, { presets: readColorPresets() });
+      if (parts.length === 1 && req.method === 'POST') return json(res, 200, saveColorPreset(await readJson(req, MAX_COLOR_PRESET_BODY)));
+      if (parts.length === 3 && parts[1] === 'files' && req.method === 'GET') return json(res, 200, { text: colorPresetFile(parts[2]) });
+      if (parts.length === 2 && req.method === 'PATCH') {
+        const { name } = /** @type {{ name?: unknown }} */ (await readJson(req) ?? {});
+        return json(res, 200, renameColorPreset(parts[1], name));
+      }
+      if (parts.length === 2 && req.method === 'DELETE') return json(res, 200, deleteColorPreset(parts[1]));
     }
     /* where new projects go (src/locations.mjs): the folder, its default, and its disk's free space; a POST opens it
        in the system's file manager */
@@ -1321,6 +1374,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     }
     /* the Community's news that is now (examples.mjs listNews): the projects window's card */
     if (parts[0] === 'news' && parts.length === 1 && req.method === 'GET') return json(res, 200, { news: await listNews() });
+    if (parts[0] === 'news' && parts[1] === 'events') {
+      res.setHeader('cache-control', 'no-store');
+      if (parts.length === 2 && req.method === 'GET') return json(res, 200, { events: await events.list() });
+      if (parts.length === 3 && req.method === 'GET') return json(res, 200, { active: await events.active(parts[2]) });
+      if (parts.length === 3 && req.method === 'POST') return json(res, 200, { claimed: events.claim(parts[2]) });
+      if (parts.length === 4 && parts[3] === 'image' && req.method === 'GET') {
+        const bytes = await events.picture(parts[2]).catch(() => null);
+        if (!bytes) return json(res, 404, {});
+        res.writeHead(200, { 'content-type': pictureType(bytes), 'x-content-type-options': 'nosniff', 'content-length': bytes.length });
+        return res.end(bytes);
+      }
+    }
     /* the shelves the Community opens on and the makers it puts forward (examples.mjs listFeatured): its first page */
     if (parts[0] === 'community' && parts[1] === 'refresh' && parts.length === 2 && req.method === 'GET') return json(res, 200, await refreshIndex());
     if (parts[0] === 'community' && parts[1] === 'featured' && parts.length === 2 && req.method === 'GET') return json(res, 200, { featured: await listFeatured() });
@@ -1994,7 +2059,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* a film from GitHub (fetch-repo.mjs): POST { url } `projects/fetch` starts it → { job }; GET `projects/fetch/:id`
        says how it goes (`project` once it is opened); DELETE stops it */
     if (parts[1] === 'fetch') {
-      if (parts.length === 2 && req.method === 'POST') return json(res, 200, { job: fetches.start(/** @type {{ url?: string }} */ (await readJson(req)).url) });
+      if (parts.length === 2 && req.method === 'POST') {
+        const { url, videoOnly } = /** @type {{ url?: string, videoOnly?: boolean }} */ (await readJson(req));
+        return json(res, 200, { job: fetches.start(url, videoOnly === true) });
+      }
       if (parts.length === 3 && req.method === 'GET') return json(res, 200, { job: fetches.get(parts[2]) });
       if (parts.length === 3 && req.method === 'DELETE') { fetches.cancel(parts[2]); return json(res, 200, {}); }
     }
@@ -2115,6 +2183,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* an editor page shows it: the person opened it, so it is the one `openfilm open` alone comes back to */
     if (rest === 'opened' && req.method === 'POST') {
       mediaIndex.soon(project.path);
+      tidySoon(project.path);
       return json(res, 200, { project: await markOpened(project.id) });
     }
     /* the fonts its pages declare with @font-face, and with `page` (a project path) the families that page can draw with
@@ -2136,13 +2205,24 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { family, path });
     }
     /* ── version history (history.mjs) ──
-         GET    history[?limit=n]                → { status, versions, more }: the version checked out and the changes
-                                                   against it, and the versions, newest first, with their parents
-         GET    history/versions/:commit         → { files }: what that version changed
+         GET    history[?limit=n]                → { status, versions, more, autoFailed? }: the version checked out and the
+                                                   changes against it, and the versions, newest first, with their parents;
+                                                   why none is saved on its own at the moment, when that is so (a code)
+         GET    history/versions/:commit         → { files, summary }: what that version changed
+         GET    history/size                     → { bytes, deleted, keepDays, until }: the room the versions take, what the
+                                                   deleted ones hold of it, and until when each can be recovered
          GET    history/versions/:commit/preview → { folder, doc, missing }: a read-only copy on the projects' origin
-         POST   history/save      { message? }   commit the changes as a version
-         POST   history/discard                  the folder as the version checked out holds it
-         POST   history/checkout  { commit, discard? }   check out a version (no version is made)
+         POST   history/save      { message? }   commit the changes as a version → { commit, unkept? }: the large files on
+                                                   another disk it knows but holds no copy of
+         POST   history/name      { commit, name }   a version's name, given or changed ('': none)
+         POST   history/delete    { commits } | recover { commits }   versions out of the list, or back in it
+         POST   history/empty                    the deleted ones gone for good → { versions, bytes }
+         POST   history/discard   { discard? }   the folder as the version checked out holds it, what it held kept as a
+                                                   version first → { missing, failed, kept, before }
+         POST   history/checkout  { commit, discard? }   the folder as a version holds it, the same way; `discard`: also
+                                                   when what it holds cannot be kept as a version (it goes to the trash)
+         POST   history/files     { commit, paths, exact? }   those files alone, as that version has them (one it deleted:
+                                                   as before it); `exact`: one it does not have goes
          POST   history/lost      { commit }     a file a plugin needs lost: only what may be put back alone, as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/turns                    an agent's turns kept (history-turns.mjs) → { turns: [{ turn, at, undone }] }
@@ -2164,9 +2244,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (!history.length && req.method === 'GET') {
         const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 1000);
         const [state, { versions, more, deletedCount }] = await Promise.all([historyStatus(project.path, { onProgress: onProgress('load') }), log(project.path, { limit, deleted: url.searchParams.get('deleted') === '1', includeDeletedCount: true })]);
-        return json(res, 200, { status: state, versions, more, deletedCount });
+        const failing = autoVersions.failing(project.path);
+        return json(res, 200, { status: state, versions, more, deletedCount, ...(failing ? { autoFailed: errorCode(failing) } : {}) });
       }
-      if (history[0] === 'versions' && history.length === 2 && req.method === 'GET') return json(res, 200, { files: await versionFilesChanged(project.path, history[1]) });
+      if (history[0] === 'versions' && history.length === 2 && req.method === 'GET') return json(res, 200, await versionChanges(project.path, history[1]));
+      if (history[0] === 'size' && history.length === 1 && req.method === 'GET') return json(res, 200, await historySize(project.path));
       if (history[0] === 'versions' && history.length === 3 && history[2] === 'preview' && req.method === 'GET') {
         const snapshot = await historyPreviews.get(project.path, history[1]);
         /* what the plugins show of it (plugin-hooks.mjs history `preview`: the film's doc) */
@@ -2181,9 +2263,23 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const { message } = /** @type {{ message?: string }} */ (await readJson(req));
         /* what the plugins have of the folder not settled yet is settled first (plugin-hooks.mjs `settle`), so the version has it */
         for (const hooks of await historyHooks()) await hooks.settle?.(project.path);
-        const sha = await saveVersion(project.path, { message: String(message ?? ''), onProgress: onProgress('save') });
+        /** @type {string[]} */
+        const unkept = [];
+        const sha = await saveVersion(project.path, { message: String(message ?? ''), unkept: (path) => unkept.push(path), onProgress: onProgress('save') });
         historyChanged(project.path);
-        return json(res, 200, { commit: sha });
+        tidySoon(project.path);
+        return json(res, 200, { commit: sha, ...(unkept.length ? { unkept } : {}) });
+      }
+      if (history[0] === 'name' && history.length === 1 && req.method === 'POST') {
+        const { commit: target, name } = /** @type {{ commit?: string, name?: unknown }} */ (await readJson(req));
+        const done = await nameVersion(project.path, String(target ?? ''), name);
+        historyChanged(project.path);
+        return json(res, 200, done);
+      }
+      if (history[0] === 'empty' && history.length === 1 && req.method === 'POST') {
+        const done = await emptyDeleted(project.path);
+        historyChanged(project.path);
+        return json(res, 200, done);
       }
       if ((history[0] === 'delete' || history[0] === 'recover') && history.length === 1 && req.method === 'POST') {
         const { commits } = /** @type {{ commits?: unknown }} */ (await readJson(req));
@@ -2192,28 +2288,38 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         historyChanged(project.path);
         return json(res, 200, done);
       }
+      /* the folder's files put back as a version had them. A write of an agent's not merged with the person's edits yet is
+         merged first (plugin-hooks.mjs `settle`), so what is kept of the folder before has them; what the plugins kept of
+         those files is let go (`replaced`) as the first of them is touched, so an action that is refused leaves it, and
+         the pages are told that files moved only when some did.
+         → `missing`: media that version names that is nowhere any more; `failed`: files that could not be written or
+         taken away (open in another program); `kept`: those the trash would not take, left where they are; `before`: the
+         version that holds what was there */
+      const putBack = async (/** @type {string[] | null} */ paths, /** @type {(replacing: () => void) => Promise<object>} */ run) => {
+        const told = await historyHooks();
+        for (const hooks of told) await Promise.resolve(hooks.settle?.(project.path)).catch(() => {});
+        let moved = false;
+        try {
+          const done = await run(() => { moved = true; for (const hooks of told) hooks.replaced?.(project.path, paths); });
+          return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
+        } finally { historyChanged(project.path, { moved }); }
+      };
       if (history[0] === 'discard' && req.method === 'POST') {
-        /* the folder goes back as a version had it: what the plugins kept of it before is let go (`replaced`) */
-        for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
-        const done = await discardChanges(project.path, { onProgress: onProgress('discard') });
-        folderMoved(project.path);
-        return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
+        const { discard } = /** @type {{ discard?: boolean }} */ (await readJson(req).catch(() => ({})) ?? {});
+        return putBack(null, (replacing) => discardChanges(project.path, { discard: discard === true, replacing, onProgress: onProgress('discard') }));
       }
       if (history[0] === 'checkout' && req.method === 'POST') {
         const { commit: target, discard } = /** @type {{ commit?: string, discard?: boolean }} */ (await readJson(req));
-        for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
-        const done = await checkoutVersion(project.path, String(target ?? ''), { discard: discard === true, onProgress: onProgress('checkout') });
-        folderMoved(project.path);
-        /* `missing`: media of that version history no longer has (left as it is in the folder); `kept`: files the
-           trash would not take (left where they are, the version checked out around them) */
-        return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
+        return putBack(null, (replacing) => checkoutVersion(project.path, String(target ?? ''), { discard: discard === true, replacing, onProgress: onProgress('checkout') }));
+      }
+      if (history[0] === 'files' && history.length === 1 && req.method === 'POST') {
+        const { commit: target, paths, exact } = /** @type {{ commit?: string, paths?: unknown, exact?: boolean }} */ (await readJson(req));
+        const wanted = Array.isArray(paths) ? paths.filter((path) => typeof path === 'string') : [];
+        return putBack(wanted, (replacing) => restoreFiles(project.path, String(target ?? ''), wanted, { exact: exact === true, replacing, onProgress: onProgress('restore') }));
       }
       if (history[0] === 'lost' && history.length === 1 && req.method === 'POST') {
         const { commit: target } = /** @type {{ commit?: string }} */ (await readJson(req));
-        for (const hooks of await historyHooks()) hooks.replaced?.(project.path, null);
-        const done = await restoreLost(project.path, String(target ?? ''), { onProgress: onProgress('restore') });
-        historyChanged(project.path, { moved: true });
-        return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
+        return putBack(null, (replacing) => restoreLost(project.path, String(target ?? ''), { replacing, onProgress: onProgress('restore') }));
       }
       /* an agent's turns (history-turns.mjs): kept by the app as each settles, listed (its chat offers Undo on those), undone */
       if (history[0] === 'turns' && history.length === 1 && req.method === 'GET') return json(res, 200, { turns: await turnsKept(project.path) });
@@ -2243,8 +2349,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, { ok: true });
       }
       if (history[0] === 'turns' && history.length === 3 && history[2] === 'undo' && req.method === 'POST') {
-        /* files about to be put back: the plugins that keep something of them let it go (plugin-hooks.mjs `replaced`) */
+        /* an agent's write merged with the person's edits first, as above; files about to be put back: the plugins that keep
+           something of them let it go (plugin-hooks.mjs `replaced`) */
         const told = await historyHooks();
+        for (const hooks of told) await Promise.resolve(hooks.settle?.(project.path)).catch(() => {});
         const done = await undoTurn(project.path, history[1], { replacing: (paths) => { for (const hooks of told) hooks.replaced?.(project.path, paths); } });
         /* plugins' state put back (a canvas's boards) is outside the folder's watch: the workbenches that show it read it again */
         if (done.state.length) watchers.emit(project.path, { type: 'restored', paths: done.state });
@@ -2252,9 +2360,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       if (history[0] === 'copy' && req.method === 'POST') {
         const { commit: target, name } = /** @type {{ commit?: string, name?: string }} */ (await readJson(req));
-        const copy = await createProject(String(name ?? '').trim() || `${project.name} copy`);
-        const { missing } = await copyVersion(project.path, String(target ?? ''), copy.path, { onProgress: onProgress('copy') });
-        return json(res, 200, { project: copy, missing });
+        const left = { missing: /** @type {string[]} */ ([]), failed: /** @type {{ path: string }[]} */ ([]) };
+        const copy = await createProject(String(name ?? '').trim() || `${project.name} copy`, async (folder) => {
+          Object.assign(left, await copyVersion(project.path, String(target ?? ''), folder, { onProgress: onProgress('copy') }));
+        });
+        return json(res, 200, { project: copy, ...left });
       }
       throw new HttpError(404, 'no such history action');
     }
@@ -2452,6 +2562,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       });
       return json(res, 200, { paths });
     }
+    /* a thing of Saved shown in the film before it goes in: what taking it would give, its files in the project's cache
+       (tried.mjs); one the project has already is that one */
+    if (rest === 'saved/try' && req.method === 'POST') {
+      const { path: from } = /** @type {{ path?: unknown }} */ (await readJson(req) ?? {});
+      return json(res, 200, await savedCall(async () => await existingLibraryAsset(project.path, from) ?? await tryOut(project.path, from)));
+    }
     if (rest === 'saved/take' && req.method === 'POST') {
       const { path: from } = /** @type {{ path?: unknown }} */ (await readJson(req) ?? {});
       const taken = await savedCall(async () => await existingLibraryAsset(project.path, from) ?? await takeSaved(project.path, from));
@@ -2474,9 +2590,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { path });
     }
     if (rest === 'library/add' && req.method === 'POST') {
-      const { path: source, mode } = await readJson(req) ?? {};
-      const binding = await savedCall(() => addLibraryAsset(project.path, source, mode));
-      if ('path' in binding.taken) await addCredits(project.path, await sourceLine(source, binding.taken.path));
+      const { path: source, mode, as } = await readJson(req) ?? {};
+      const binding = await savedCall(() => addLibraryAsset(project.path, source, mode, as));
+      if ('path' in binding.taken) {
+        await addCredits(project.path, await sourceLine(source, binding.taken.path));
+        await carryMade(project.path, binding.taken.path);
+      }
       return json(res, 200, binding);
     }
     /* the film's description, its README.md at the top (any case): what Publish's Details shows and writes (through
@@ -2522,6 +2641,28 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const to = Number(url.searchParams.get('to'));
         return json(res, 200, await sceneCuts(project.path, at, from, to));
       }
+      /* where something in it goes (follow.mjs), as it is found: a line of JSON for some places ({ places }), then how
+         it ended ({ end, back }) or why not ({ error }); stopped when the person goes (the request closed) */
+      if (what === 'follow') {
+        const n = (/** @type {string} */ name, /** @type {number} */ or = NaN) => { const v = url.searchParams.get(name); return v == null || v === '' ? or : Number(v); };
+        const stop = new AbortController();
+        res.on('close', () => { if (!res.writableFinished) stop.abort(); });
+        const line = (/** @type {object} */ value) => {
+          if (res.writableEnded || res.destroyed) return;
+          if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+          res.write(`${JSON.stringify(value)}\n`);
+        };
+        try {
+          const copy = url.searchParams.get('copy');
+          line(await followed(project.path, at, { at: n('at'), from: n('from', 0), to: n('to'), ...(copy ? { copy: { key: copy, from: n('since', 0) } } : {}),
+            region: { x: n('x'), y: n('y'), w: n('w'), h: n('h'), turn: n('turn', 0), round: url.searchParams.get('round') === '1' } }, (places) => line({ places }), stop.signal));
+        } catch (e) {
+          if (stop.signal.aborted) return;
+          if (!res.headersSent) throw e;
+          line({ error: e instanceof Error ? e.message : String(e) });
+        }
+        return res.end();
+      }
       /* `track`: which of its sounds (film.html's #track=), the first without one */
       const track = Number(url.searchParams.get('track') ?? 1);
       const stream = Number.isInteger(track) && track > 1 ? track : 1;
@@ -2556,7 +2697,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         : what === 'frame' ? await frame(project.path, at, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')),
           clipKind(at) === 'video' ? [readyProxy(project.path, at, readPrefs().proxies.height)].find((copy) => copy?.endsWith('.mp4')) ?? null : null)
         : null;
-      if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, wave, scene-cuts or loudness');
+      if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, wave, scene-cuts, follow or loudness');
       /* a media file's frame: the address names the file's version (the page adds its mtime), so the browser keeps it */
       res.writeHead(200, { 'content-type': pictureType(jpeg), 'cache-control': 'private, max-age=86400', 'content-length': jpeg.length });
       return res.end(jpeg);
@@ -2650,7 +2791,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         || e instanceof FetchError || e instanceof BrowseError ? e.status : 500;
       if (status === 500) console.error(e);
       if (res.headersSent) return res.end();
-      json(res, status, { error: errorText(e), ...(e instanceof HttpError ? e.extra : {}),
+      json(res, status, { error: errorText(e), ...(e instanceof HttpError || e instanceof HistoryError ? e.extra : {}),
         ...((e instanceof ProjectError || e instanceof FetchError || e instanceof BrowseError) && e.code ? { code: e.code } : {}),
         ...(e instanceof HistoryError && e.code ? { code: e.code } : {}) });
     });
@@ -2851,6 +2992,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
 
   /** @type {Promise<void> | null} */
   let closing = null;
+  void logoutRetries?.retry();
   const studio = {
     origin,
     pagesOrigin: pages.origin,
@@ -2860,6 +3002,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     close() { return closing ??= shutDown(); },
   };
   async function shutDown() {
+    logoutRetries?.close();
     /* a share cut off now is begun again when Studio next starts, not let go as one that failed */
     holdShares();
     if (resuming) clearTimeout(resuming);
@@ -2878,7 +3021,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the Community's pictures stop at once, and a request still answered begins none (awaited below) */
     const picturesStopped = pictures.close();
     fetches.stopAll();
-    autoVersions.stop();
+    /* what was still awaited is saved now: the last minutes before a person quits are the ones they would miss */
+    const lastVersions = autoVersions.close();
+    for (const timer of tidies.values()) clearTimeout(timer);
+    tidies.clear();
     if (sweepMedia) clearTimeout(sweepMedia);
     if (sweepCopies) clearTimeout(sweepCopies);
     sweepCopies = null;
@@ -2893,6 +3039,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     for (const socket of streamSockets) socket.destroy();
     await new Promise((done) => editor.close(() => done(undefined)));
     await plugins;
+    await lastVersions;
+    await Promise.race([tidying, new Promise((done) => { setTimeout(done, TIDY_CLOSE_MS).unref(); })]);
     await historyPreviews.close();
     /* a picture being drawn ends (ffmpeg killed) and its file is gone: on Windows a file a program reads cannot be removed */
     await picturesStopped;

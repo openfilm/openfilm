@@ -10,8 +10,16 @@
  *                                                                  stays; Shift: a corner keeps the proportions)
  *   the round knob above it (along the line for linear / mirror)   turns it (Shift: 15° steps)
  *   the knob below it, pulled outward                              feathers it
+ *
+ * A shape drawn by hand has its points besides, its corner squares a little off it:
+ *
+ *   a point                                                        moves it (Shift: level or upright)
+ *   a round end of a point's bar                                   bends the line there (Alt: that side alone)
+ *   anywhere on the line                                           puts a point there
  */
-import { MASK_FIELDS, clampMask, type Mask, type MaskBox } from './clip-mask.ts';
+import {
+  MASK_FIELDS, clampMask, onSide, pathOfPoints, pathPoints, pathReach, placedPoints, sideOf, type Mask, type MaskBox, type PathPoint,
+} from '@openfilm/film/page';
 import { pivotCenter, resizedFrame, type FramePivot, type StageFrame } from './stage-gesture.ts';
 
 /** What the inspector hands the stage while "Edit on picture" is on: the mask of the thing in hand and how to write it. */
@@ -25,6 +33,8 @@ export interface MaskSession {
   commit(mask: Mask): void;
   /** Takes a preview back off. */
   cancel(): void;
+  /** Set while a shape is to be drawn (StageMaskDraw): `mask` is then what it has besides its line. */
+  draw?: { done(mask: Mask): void; cancel(): void };
 }
 
 type P = { x: number; y: number };
@@ -32,6 +42,8 @@ type P = { x: number; y: number };
 /** How far the knobs sit off the shape (px). */
 export const KNOB_GAP = 16;
 const TURN_ARM = 48;
+/** How far off a shape drawn by hand its corner squares are (px): its points are on it. */
+const PEN_GAP = 12;
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
 /** Along the shape's own x and y (turned with it). */
@@ -115,11 +127,89 @@ export function maskHandles(m: Mask, box: MaskBox): {
   const ids: [MaskHandleId, number, number][] = [
     ['nw', -1, -1], ['n', 0, -1], ['ne', 1, -1], ['e', 1, 0], ['se', 1, 1], ['s', 0, 1], ['sw', -1, 1], ['w', -1, 0],
   ];
+  const pen = m.shape === 'pen', gap = pen ? PEN_GAP : 0;
   return {
-    resize: ids.map(([id, hx, hy]) => ({ id, at: off((hx * f.w) / 2, (hy * f.h) / 2) })),
-    turn: fields.rotate ? off(0, -(f.h / 2 + KNOB_GAP + 6)) : null,
-    feather: fields.feather ? { at: off(0, f.h / 2 + KNOB_GAP + fpx / 2), out: uy } : null,
+    resize: ids.filter(([, hx, hy]) => !pen || (hx && hy)).map(([id, hx, hy]) => ({ id, at: off(hx * (f.w / 2 + gap), hy * (f.h / 2 + gap)) })),
+    turn: fields.rotate ? off(0, -(f.h / 2 + gap + KNOB_GAP + 6)) : null,
+    feather: fields.feather ? { at: off(0, f.h / 2 + gap + KNOB_GAP + fpx / 2), out: uy } : null,
   };
+}
+
+/* ───────────── a shape drawn by hand: its points ───────────── */
+
+/** Its points in the shape's own px, from its middle and unturned: what the overlay's group is turned and placed by. */
+export function penPoints(m: Mask, box: MaskBox): PathPoint[] {
+  const f = maskFrame(m, box);
+  return placedPoints(pathPoints(m.path ?? '') ?? [], f.w / 2, f.h / 2);
+}
+/** The mask with its line through `points` (as penPoints has them), its place and its size as they are. */
+export function withPenPoints(m: Mask, box: MaskBox, points: readonly PathPoint[]): Mask {
+  const f = maskFrame(m, box);
+  return { ...m, path: pathOfPoints(placedPoints(points, 2 / f.w, 2 / f.h)) };
+}
+
+/** The mask as wide and high as its line reaches, and in the middle of it: drawn the same. */
+export function fittedPen(m: Mask, box: MaskBox): Mask {
+  const points = pathPoints(m.path ?? '');
+  if (!points) return m;
+  const at = pathReach(points), f = maskFrame(m, box);
+  const hw = Math.max((at.x1 - at.x0) / 2, 0.001), hh = Math.max((at.y1 - at.y0) / 2, 0.001);
+  const cx = (at.x0 + at.x1) / 2, cy = (at.y0 + at.y1) / 2;
+  if (Math.abs(hw - 1) < 5e-4 && Math.abs(hh - 1) < 5e-4 && Math.abs(cx) < 5e-4 && Math.abs(cy) < 5e-4) return m;
+  const { ux, uy } = axesOf(f.r), a = (cx * f.w) / 2, b = (cy * f.h) / 2;
+  return clampMask({
+    ...m,
+    x: round2(((f.cx + ux.x * a + uy.x * b) / box.w) * 100), y: round2(((f.cy + ux.y * a + uy.y * b) / box.h) * 100),
+    w: round2(m.w * hw), h: round2(m.h * hh),
+    path: pathOfPoints(placedPoints(points, 1 / hw, 1 / hh, -cx / hw, -cy / hh)),
+  }, box);
+}
+
+/** A mask whose line is drawn through `points`, in shares of the box (0 to 1), with the feather and the side `from` has. */
+export const drawnPen = (points: readonly PathPoint[], box: MaskBox, from?: Mask | null): Mask => fittedPen({
+  shape: 'pen', x: 50, y: 50, w: 100, h: 100, rotate: 0, radius: 0, feather: from?.feather ?? 0, invert: from?.invert ?? false,
+  path: pathOfPoints(placedPoints(points, 2, 2, -1, -1)),
+}, box);
+
+/** The place on the line nearest to `p` (the shape's own px): which side, how far along it, where and how far off. */
+export function nearestOnLine(points: readonly PathPoint[], p: P): { side: number; t: number; at: P; off: number } {
+  let best = { side: 0, t: 0, at: { x: 0, y: 0 }, off: Infinity };
+  points.forEach((_, side) => {
+    const c = sideOf(points, side);
+    const look = (t: number) => { const at = onSide(c, t), off = Math.hypot(at.x - p.x, at.y - p.y); if (off < best.off) best = { side, t, at, off }; };
+    for (let i = 0; i <= 24; i += 1) look(i / 24);
+    if (best.side === side) for (let by = 1 / 48; by > 1e-3; by /= 2) { const { t } = best; look(Math.max(0, t - by)); look(Math.min(1, t + by)); }
+  });
+  return best;
+}
+
+const mix = (a: P, b: P, t: number): P => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+
+/** The line with one more point on it, `t` along its `side`: it runs as it did. The new one is `side + 1`. */
+export function withPointOn(points: readonly PathPoint[], side: number, t: number): PathPoint[] {
+  const [p0, p1, p2, p3] = sideOf(points, side);
+  const next = points.map((p) => ({ ...p })), a = next[side]!, b = next[(side + 1) % next.length]!;
+  const straight = !a.ox && !a.oy && !b.ix && !b.iy;
+  const ab = mix(p0, p1, t), bc = mix(p1, p2, t), cd = mix(p2, p3, t), l = mix(ab, bc, t), r = mix(bc, cd, t);
+  const at = straight ? mix(p0, p3, t) : mix(l, r, t);
+  if (!straight) { a.ox = ab.x - p0.x; a.oy = ab.y - p0.y; b.ix = cd.x - p3.x; b.iy = cd.y - p3.y; }
+  next.splice(side + 1, 0, { ...at, ...(straight ? { ix: 0, iy: 0, ox: 0, oy: 0 } : { ix: l.x - at.x, iy: l.y - at.y, ox: r.x - at.x, oy: r.y - at.y }) });
+  return next;
+}
+
+/** The line without its `i`th point; null when it would be no shape. */
+export const withoutPoint = (points: readonly PathPoint[], i: number): PathPoint[] | null => (points.length > 3 ? points.filter((_, k) => k !== i) : null);
+
+/** A corner made round (the line runs through it the way its neighbours lie), a round one a corner. */
+export function roundedPoint(points: readonly PathPoint[], i: number): PathPoint[] {
+  const next = points.map((p) => ({ ...p })), p = next[i]!;
+  if (p.ix || p.iy || p.ox || p.oy) { p.ix = 0; p.iy = 0; p.ox = 0; p.oy = 0; return next; }
+  const before = points[(i + points.length - 1) % points.length]!, after = points[(i + 1) % points.length]!;
+  const along = { x: after.x - before.x, y: after.y - before.y }, length = Math.hypot(along.x, along.y) || 1;
+  const way = { x: along.x / length, y: along.y / length };
+  const back = Math.hypot(p.x - before.x, p.y - before.y) / 3, on = Math.hypot(after.x - p.x, after.y - p.y) / 3;
+  p.ix = -way.x * back; p.iy = -way.y * back; p.ox = way.x * on; p.oy = way.y * on;
+  return next;
 }
 
 /** What a press on the mask is doing. */
@@ -127,7 +217,10 @@ export type MaskDrag =
   | { kind: 'move' }
   | { kind: 'resize'; handle: FramePivot }
   | { kind: 'turn' }
-  | { kind: 'feather' };
+  | { kind: 'feather' }
+  /** The `i`th point of a shape drawn by hand, or one end of its bar. */
+  | { kind: 'point'; i: number }
+  | { kind: 'way'; i: number; side: 'in' | 'out' };
 
 const PIVOT_OF: Record<MaskHandleId, FramePivot> = {
   nw: { hx: -1, hy: -1 }, n: { hx: 0, hy: -1 }, ne: { hx: 1, hy: -1 }, e: { hx: 1, hy: 0 },
@@ -159,6 +252,24 @@ export function draggedMask(m0: Mask, drag: MaskDrag, box: MaskBox, from: P, to:
     /* the feather spreads both ways across its edge, the knob sits at its outer half: it follows the hand */
     const px = Math.max(0, featherPx(m0, box) + 2 * (d.x * out.x + d.y * out.y));
     next = { ...m0, feather: round2((px / short(box)) * 100) };
+  } else if (drag.kind === 'point' || drag.kind === 'way') {
+    const points = penPoints(m0, box), p = points[drag.i];
+    if (!p) return m0;
+    const { ux, uy } = axesOf(f.r);
+    let by = { x: d.x * ux.x + d.y * ux.y, y: d.x * uy.x + d.y * uy.y };
+    if (drag.kind === 'point') {
+      if (mods.shift) by = Math.abs(by.x) >= Math.abs(by.y) ? { x: by.x, y: 0 } : { x: 0, y: by.y };
+      p.x += by.x; p.y += by.y;
+    } else {
+      const [x, y, ox, oy] = drag.side === 'in' ? (['ix', 'iy', 'ox', 'oy'] as const) : (['ox', 'oy', 'ix', 'iy'] as const);
+      /* its two ends in one line through it, it stays round: the other end turns with this one, as long as it was */
+      const other = Math.hypot(p[ox], p[oy]), was = Math.hypot(p[x], p[y]);
+      const round = other > 0 && was > 0 && Math.abs(p[x] * p[oy] - p[y] * p[ox]) < 0.02 * other * was && p[x] * p[ox] + p[y] * p[oy] < 0;
+      p[x] += by.x; p[y] += by.y;
+      const now = Math.hypot(p[x], p[y]);
+      if (round && !mods.alt && now > 0) { p[ox] = (-p[x] / now) * other; p[oy] = (-p[y] / now) * other; }
+    }
+    next = withPenPoints(m0, box, points);
   } else if (m0.shape === 'mirror') {
     const r = resizedFrame({ ...f, h: Math.max(f.h, 0.01) }, { hx: 0, hy: drag.handle.hy }, d, { proportional: false, fromCenter: !mods.alt });
     const band = r.h;

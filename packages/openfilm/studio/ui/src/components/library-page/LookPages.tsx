@@ -7,6 +7,7 @@ import * as React from 'react';
 import { Captions, Type, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import type { LibraryItem } from '@/lib/library';
+import { looksFitting } from '@/lib/library-fit';
 import { CAPTIONS } from '@/lib/library-kinds';
 import { shelved, type PartedKind } from '@/lib/library-parts';
 import { revealInProject } from '@/lib/library-reveal';
@@ -15,12 +16,14 @@ import { openInAssets } from '../library/LibraryKind';
 import { useDesk, useTarget } from './desk';
 import { Frame, Section } from './Frame';
 import { useItems, useListAway } from './items';
+import { KeptTiles, useKeptFiles } from './kept';
+import { useKeptLooks } from './kept-look';
 import { Stickers, Tiles } from './looks';
 import { OwnOf, useOwnFiles, useStarredOf } from './Own';
 import page from './page.module.css';
 import { cellShape, FileCell } from './FileCell';
-import { partCell, partChips, showPart, useParted } from './parted';
-import type { Grid } from './room';
+import { partCell, partChips, showPart, useParted, useWithPack } from './parted';
+import { columnsOf, roomCell, rowOf, type Grid } from './room';
 import { SeenOnButton } from './SeenOnButton';
 import { useFilmPicture } from './seen-on';
 import { slotsOf } from './shelves';
@@ -55,7 +58,7 @@ function useLooks(kind: Exclude<PartedKind, 'music' | 'sound'>, grid: Grid, draw
   const all = useItems()?.[kind];
   const part = partCell.use()[kind] ?? '';
   const starred = useStarredOf(all ?? NONE, idOf);
-  const shelves = React.useMemo(() => shelved(kind, all ?? NONE, (thing: Item) => thing.item, lang), [kind, all, lang]);
+  const shelves = useWithPack(part, all ?? NONE, React.useMemo(() => shelved(kind, all ?? NONE, (thing: Item) => thing.item, lang), [kind, all, lang]));
   const parted = useParted<Item>({ of: kind, all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid, draw, onPart: (id) => showPart(kind, id) });
   return {
     all, part, starred, parted,
@@ -63,15 +66,36 @@ function useLooks(kind: Exclude<PartedKind, 'music' | 'sound'>, grid: Grid, draw
   };
 }
 
+/** The filters that go with the film in hand (its name says what it is about), before all the others. */
+function useSuiting(kind: PartedKind, part: string, all: readonly Item[]): { film: string; things: readonly Item[] } {
+  const { tools, place } = useDesk();
+  const { target } = useTarget();
+  const room = roomCell.use();
+  const film = kind === 'filter' && !part && (tools || place === 'film') ? target?.name ?? '' : '';
+  const most = rowOf(columnsOf('tiles', room, place), place);
+  return React.useMemo(() => ({ film, things: film ? looksFitting(all, (thing) => thing.item.tags, film, most) : NONE }), [film, all, most]);
+}
+
 function TilesPage({ kind, wide, tools, small, top, also }: { /** over all of it */ top?: React.ReactNode; /** one more part, a page of its own */ also?: { id: string; label: string; onGo: () => void }; kind: 'text' | 'effect' | 'transition' | 'filter' | 'template'; wide?: boolean; tools?: ((part: string) => React.ReactNode) | undefined; small?: ((item: LibraryItem) => string | undefined) | undefined }) {
-  const { chat } = useDesk();
+  const t = useT();
+  const { tools: roomy } = useDesk();
   const words = wordsCell.use().text.trim();
   const draw = (things: readonly Item[]) => <Tiles things={things} {...(wide ? { wide } : {})} small={small} {...(kind === 'text' && words ? { words } : {})} />;
   const { all, part, starred, parted, frame } = useLooks(kind, wide ? 'wide' : 'tiles', draw);
+  const suiting = useSuiting(kind, part, all ?? NONE);
+  const looks = useKeptLooks();
+  const files = useKeptFiles(kind);
+  const mine = React.useMemo(() => [...(kind === 'text' ? looks : NONE), ...files, ...starred], [kind, looks, files, starred]);
+  const kept = mine.length > starred.length;
   return (
-    <Frame {...frame} {...(also ? { chips: [...frame.chips, also], onChip: (id: string) => (id === also.id ? also.onGo() : frame.onChip(id)) } : {})} order={part === 'mine' ? starred : parted.order} tools={chat || part === 'mine' ? undefined : tools?.(part)}>
+    <Frame {...frame} {...(also ? { chips: [...frame.chips, also], onChip: (id: string) => (id === also.id ? also.onGo() : frame.onChip(id)) } : {})} order={part === 'mine' ? mine : suiting.things.length ? [...suiting.things, ...parted.order] : parted.order} tools={!roomy || part === 'mine' ? undefined : tools?.(part)}>
       {top}
-      {!all ? <Waiting /> : part === 'mine' ? <OwnOf starred={starred} starredDrawn={draw(starred)} /> : parted.body}
+      {!all ? <Waiting /> : part === 'mine' ? <OwnOf starred={starred} starredDrawn={draw(starred)}
+        {...(kept ? { kept: <>{kind === 'text' && looks.length ? draw(looks) : null}{files.length ? <KeptTiles things={files} wide={Boolean(wide)} /> : null}</> } : {})}
+        how={kind === 'text' || kind === 'template' ? t('libraryPage.keptHow') : undefined} /> : <>
+        {suiting.things.length ? <><Section name={fillIn(t('libraryPage.suits'), { film: suiting.film })} />{draw(suiting.things)}</> : null}
+        {parted.body}
+      </>}
     </Frame>
   );
 }
@@ -110,7 +134,7 @@ export function StickerPage() {
 function CaptionPage() {
   const t = useT();
   const lang = useLanguage();
-  const { chat, projectId, go } = useDesk();
+  const { projectId, go, beside, place } = useDesk();
   const items = useItems();
   const all = items?.caption ?? NONE;
   const titles = React.useMemo(() => shelved('text', items?.text ?? NONE, (thing: Item) => thing.item, lang), [items, lang]);
@@ -120,10 +144,12 @@ function CaptionPage() {
   const words = wordsCell.use().caption.trim() || t('libraryPage.captionSample');
   const ground = useCaptionGround(film?.url);
   const starred = useStarredOf(all, idOf);
-  const things = React.useMemo(() => [...starred, ...all.filter((thing) => !starred.includes(thing))], [all, starred]);
+  const kept = useKeptLooks(true);
+  const things = React.useMemo(() => [...kept, ...starred, ...all.filter((thing) => !starred.includes(thing))], [all, kept, starred]);
   /* its captions are made in its editor, where they can be put right as they are read */
   const begin = (from: 'speech' | 'file') => {
     if (!target) return;
+    if (beside) { beside.caption?.(from); return; }
     if (target.id === projectId) { openInAssets('captions', from); return; }
     revealInProject(target.id, { category: 'captions', group: from });
     openProject(target.id);
@@ -131,15 +157,17 @@ function CaptionPage() {
   return (
     <Frame at="caption" title={t('libraryKinds.text')} order={things} chips={[...partChips(t('libraryPage.everything'), t('libraryPage.mine'), titles), { id: CAPTIONS, label: t('libraryKinds.caption') }]} chip={CAPTIONS}
       onChip={(id) => { if (id !== CAPTIONS) { showPart('text', id); go({ kind: 'text', at: '' }); } }}
-      say={film && !chat ? fillIn(t('libraryPage.captionSay'), { film: film.name }) : t('libraryKinds.textSay')}>
-      {target && !chat ? (
+      say={film ? fillIn(t('libraryPage.captionSay'), { film: film.name }) : t('libraryKinds.textSay')}>
+      {/* beside the film: whoever can make them there */}
+      {target && (!beside || beside.caption) ? (
         <section className={page.offer} data-library-captions="">
           <span><b>{fillIn(t('libraryPage.captionOffer'), { film: target.name })}</b><small>{t('libraryPage.captionOfferNote')}</small></span>
           <button type="button" className={`${page.button} ${page.quietButton}`} onClick={() => begin('file')}>{t('libraryPage.captionFile')}</button>
           <button type="button" className={`${page.button} ${page.full}`} onClick={() => begin('speech')}>{t('libraryPage.captionBegin')}</button>
         </section>
       ) : null}
-      {chat ? null : <Section name={t('libraryPage.captionLooks')} tools={<WordsField of="caption" placeholder={t('libraryPage.tryCaption')} />} />}
+      {/* beside the film the looks are read on it with its own words */}
+      {place === 'film' ? <Section name={t('libraryPage.captionLooks')} /> : <Section name={t('libraryPage.captionLooks')} tools={<WordsField of="caption" placeholder={t('libraryPage.tryCaption')} />} />}
       {away && !things.length ? <ListAway /> : <Tiles things={things} wide words={words} on={ground} />}
     </Frame>
   );

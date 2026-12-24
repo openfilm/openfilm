@@ -29,6 +29,8 @@ import { taken, walkRoom } from '../../src/folder-room.mjs';
 import { libraryRoot, savedRoot, setSharedPref, sharedHome, sharedPref, studioHomeDir } from '../../src/locations.mjs';
 import { sweepSeek } from '../../src/seekable.mjs';
 import { mySkillsDir } from '../../src/skills.mjs';
+import { clonedMedia } from './history-records.mjs';
+import { KEEP_DAYS, tidyHistory } from './history-tidy.mjs';
 import { TOOL_DIR, listProjects } from './projects.mjs';
 import { sweepProxies } from './proxies.mjs';
 import { binDelete, binList } from './recycle-bin.mjs';
@@ -61,7 +63,10 @@ async function cacheHomes() {
 /** What a project takes on disk. @param {string} root @returns {Promise<Usage>} */
 export async function projectUsage(root) {
   const usage = { total: 0, media: 0, cache: 0, clearable: 0, history: 0, talk: 0 };
-  const count = (/** @type {string[]} */ below, /** @type {number} */ bytes) => {
+  /* a version's footage that is the project's own, cloned: the disk counts it whole, and it takes no room */
+  const cloned = await clonedMedia(root);
+  const count = (/** @type {string[]} */ below, /** @type {number} */ bytes, /** @type {string} */ name) => {
+    if (cloned.has(name) && below[1] === 'history' && below[2] === 'media') return;
     usage.total += bytes;
     if (below[0] === 'assets') usage.media += bytes;
     if (below[0] !== TOOL_DIR) return;
@@ -192,8 +197,8 @@ const APP_PARTS = /** @type {const} */ ([
   ['drafts', ['drafts']],
   ['logs', ['logs']],
 ]);
-/** The cache's folders made again when next needed (an example fetched again, a picture drawn again). */
-const APP_CLEARABLE = ['examples', 'looks', 'community-pictures'];
+/** The cache's folders made again when next needed (an example fetched again, a picture drawn again, a video taken apart again). */
+const APP_CLEARABLE = ['examples', 'looks', 'community-pictures', 'watched'];
 
 /**
  * The app area's parts, the biggest first: each its key, bytes, the folders it is (`paths`), what it holds (`items`:
@@ -252,16 +257,18 @@ export async function clearAppCache() {
 
 /*
  * Cleaning by itself, so what can be made again or was thrown away does not grow for good (Settings → Storage, on
- * unless the person turns it off: the shared prefs' `autoClean`). Never the work, the versions, the conversations, the
- * library or anything downloaded to use:
+ * unless the person turns it off: the shared prefs' `autoClean`). Never the work, a version not deleted, the
+ * conversations, the library or anything downloaded to use:
  *   - in every listed project's cache, what can be made again (CLEARABLE) and was not written for AUTO.cacheDays
  *     (the preview's renders of stretches of a film, one for every version of it, frames, waveforms…); what a render
  *     reads back is left in a project an export or an agent is at work in;
  *   - the projects in OpenFilm's recycle bin deleted more than AUTO.binDays ago, as a system's trash does;
+ *   - the versions deleted more than AUTO.versionDays ago, and those made on their own before that but the last of each day
+ *     (history-tidy.mjs, which tidies the rest of a history too: that goes on with this turned off);
  *   - the examples and pictures OpenFilm keeps to show again quickly, not fetched for AUTO.appCacheDays.
  * Run with the copies' sweep (sweepProjectCopies), a few times a day; what it freed last is kept to say.
  */
-export const AUTO = { cacheDays: 14, binDays: 30, appCacheDays: 30 };
+export const AUTO = { cacheDays: 14, binDays: 30, appCacheDays: 30, versionDays: KEEP_DAYS };
 const DAY = 864e5;
 
 export const autoCleanOn = () => sharedPref('autoClean') !== false;
@@ -314,6 +321,9 @@ export async function autoClean({ now = Date.now(), force = false, busy = () => 
   }
   for (const home of new Set([studioHomeDir(), sharedHome()])) {
     for (const name of APP_CLEARABLE) freed += await removeOlder(join(home, 'cache', name), now - AUTO.appCacheDays * DAY);
+  }
+  for (const { path } of (await listProjects()).filter((p) => !p.missing)) {
+    if (!(await busy(path))) freed += await tidyHistory(path, { now }).catch(() => 0) ?? 0;
   }
   /* and within its budget, each disk keeping its room (below) */
   freed += await keepWithin({ now, busy });

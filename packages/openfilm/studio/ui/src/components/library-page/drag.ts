@@ -6,28 +6,46 @@
  * What follows the pointer is small and hangs below it: the row it is over stays in sight.
  */
 import type * as React from 'react';
-import { libraryDragItem } from '@/lib/library';
+import { currentLanguage } from '@/i18n';
+import { libraryDragItem, sampleWords, TEXT_COMPONENT } from '@/lib/library';
 import { carryLocalMedia } from '@/lib/local-media';
-import { dragPicture, setResourceDragData } from '@/lib/resource-drag';
+import { dragPicture, dragSaid, setResourceDragData, type ResourceDragItem } from '@/lib/resource-drag';
 import { cell } from './cell';
 import type { Desk } from './desk';
-import { bareName, isHeard, type Thing } from './things';
+import { bareName, isHeard, type Thing, type ThingOf } from './things';
+import { wordsCell } from './tried';
 
-export const heldCell = cell<{ things: readonly Thing[]; desk: Desk } | null>(null);
+export const heldCell = cell<{ things: readonly Thing[]; desk: Desk } | null>(null, true);
 /** Said of what no film takes as it is (a voice, someone, a free photo not here yet): the left column takes it. */
 const THING_TYPE = 'application/x-openfilm-thing';
 
+/** A file a timeline takes behind another: not a document, nor what was kept as clips of its own. */
+const runs = (thing: Thing): thing is ThingOf<'file'> => thing.kind === 'file' && thing.file.kind !== 'other' && !thing.file.bundle;
+
+/** `things` go in the order they were picked in, whichever of them is held. */
 export function dragThings(event: React.DragEvent<HTMLElement>, things: readonly Thing[], desk: Desk): void {
-  const [first] = things;
   const element = (event.target as Element).closest<HTMLElement>('[data-thing]');
+  /* a drag's data is read by its first: of several, one that can lead them */
+  const first = things.find(runs) ?? things[0];
   if (!first || !element) return;
-  const item = first.kind === 'item' ? libraryDragItem(first.item, first.name) : null;
-  if (first.kind === 'file') setResourceDragData(event.dataTransfer, { ...first.file, saved: first.file.path });
+  const held = things.find((thing) => thing.key === element.dataset.thing) ?? first;
+  const carried = first.kind === 'item' ? libraryDragItem(first.item, first.name) : null;
+  /* words say in the film what their tile says here: what was typed over them, else its own */
+  const typed = wordsCell.get().text.trim();
+  const made = first.kind === 'item' && first.item.kind === 'page' && first.item.id !== TEXT_COMPONENT;
+  const item = carried && first.kind === 'item' && first.item.cat === 'text' ? { ...carried, words: typed || (made ? '' : sampleWords(currentLanguage())) } : carried;
+  if (first.kind === 'file') {
+    const files = [first, ...(runs(first) ? things.filter((thing): thing is ThingOf<'file'> => thing.kind === 'file' && thing !== first) : [])]
+      .map(({ file }): ResourceDragItem => ({ ...file, saved: file.path }));
+    setResourceDragData(event.dataTransfer, files[0]!, files);
+  }
   else if (item) setResourceDragData(event.dataTransfer, item);
   else event.dataTransfer.setData(THING_TYPE, first.key);
   const own = things.flatMap((thing) => (thing.kind === 'file' ? [thing.file.path] : []));
   if (own.length) carryLocalMedia(event.dataTransfer, own);
-  dragPicture({ currentTarget: element, dataTransfer: event.dataTransfer, clientX: event.clientX, clientY: event.clientY }, small(element, first, things.length));
+  const said = desk.beside?.said;
+  if (said) dragSaid(event.dataTransfer, () => said(things));
+  dragPicture({ currentTarget: element, dataTransfer: event.dataTransfer, clientX: event.clientX, clientY: event.clientY }, small(element, held, things.length));
   event.dataTransfer.effectAllowed = 'copyMove';
   heldCell.set({ things, desk });
   const end = () => { heldCell.set(null); window.removeEventListener('dragend', end, true); window.removeEventListener('drop', end); };

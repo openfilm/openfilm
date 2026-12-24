@@ -570,8 +570,8 @@ test('detaching the sound of footage keeps the mix and role but not the video la
 test('detaching a repaired reversed video keeps the repair on the matching stream only', () => {
   const m = model({ role: 'video', clips: [['v', 0, 2]] });
   const audioRepair = { source: 'video.mp4', stream: 1, src: 'assets/repairs/clean.wav' };
-  const video = { id: 'v', src: audioRepair.source, time: [1, 5], speed: 2, reverse: true,
-    overrides: [{ audioRepair, fade: [0.25, 0.5] }] };
+  const video = { id: 'v', src: audioRepair.source, time: [1, 5], speed: 2, reverse: true, speedCurve: [[1, 1], [5, 3]],
+    overrides: [{ audioRepair, fade: [0.25, 0.5], audio: { denoise: .4, preservesPitch: false }, voiceClean: .35 }] };
   const inserts = planDetachAudio(m, [video], () => [2]).filter(o => o.op === 'insert');
   assert.equal(inserts.length, 2);
   for (const { clip } of inserts) {
@@ -579,10 +579,11 @@ test('detaching a repaired reversed video keeps the repair on the matching strea
     assert.deepEqual(clip?.time, video.time);
     assert.equal(clip?.speed, 2);
     assert.equal(clip?.reverse, true);
+    assert.deepEqual(clip?.speedCurve, video.speedCurve);
   }
   assert.deepEqual(inserts[0].clip?.overrides, video.overrides);
   assert.equal(inserts[1].clip?.stream, 2);
-  assert.equal(inserts[1].clip?.overrides, undefined);
+  assert.deepEqual(inserts[1].clip?.overrides, [{ audio: { preservesPitch: false } }]);
 });
 
 test('a detached sound goes on a sound track with room, else on a new one under the sound tracks', () => {

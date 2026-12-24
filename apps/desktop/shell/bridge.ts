@@ -17,7 +17,7 @@ import { typedAddress } from '../src/browser-policy.mjs';
 import { macInset, windowsInset } from '../src/titlebar.mjs';
 import { windowRect } from '../src/page-zoom.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWatching, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -70,6 +70,12 @@ interface Native {
   onStudioBrowser(listener: Listener<unknown>): Stop;
   /* the browser (src/browser.mjs): an agent drives a tab of this page's project (src/browser-door.mjs) */
   browser?: { open(text: string): Promise<string | null>; onShow?(listener: Listener<{ projectId: string }>): Stop };
+  /* pages of the web looked at out of sight (src/browser.mjs) */
+  library?: NonNullable<StudioHost['library']>;
+  /* the person's own browsers let in (src/extension-door.mjs) */
+  extension?: NonNullable<StudioHost['extension']>;
+  web?: { look(address: string): ReturnType<NonNullable<StudioHost['web']>['look']>; lookAway(): void; picture(address: string, page: string): Promise<{ type: string; bytes: Uint8Array<ArrayBuffer> } | null>;
+    watch?(address: string, name: string): ReturnType<NonNullable<NonNullable<StudioHost['web']>['watch']>>; watchAway?(name: string): void; onWatching?(listener: (now: HostWatching & { name: string }) => void): () => void };
   /* the editors in windows of their own (src/workbench-windows.mjs): this page's own (null: the main window's page) */
   window?: { projectId: string; workbench: string } | null;
   windows?: {
@@ -600,13 +606,32 @@ export const host: StudioHost = {
     /* an agent drives a tab of the project's browser: its Browser workbench shown, so the person sees what it does */
     native.browser?.onShow?.((shown) => { if (typeof shown?.projectId === 'string') command?.({ type: 'show-workbench', projectId: shown.projectId, workbench: 'browser' }); });
   },
-  settings: { onOpen: (listener) => native.onOpenSettings(listener) },
+  settings: { accountView: !ownWindow, onOpen: (listener) => native.onOpenSettings(listener) },
   ...(native.browser ? { browser: {
     address: (text: string) => {
       const address = typedAddress(text, { search: () => '' });
       return address && /^https?:\/\//i.test(address) ? address : null;
     },
     open: (url: string) => native.browser!.open(url),
+  } } : {}),
+  ...(native.library ? { library: native.library } : {}),
+  ...(native.extension ? { extension: native.extension } : {}),
+  ...(native.web ? { web: {
+    async look(address: string, signal?: AbortSignal) {
+      if (signal?.aborted) return null;
+      signal?.addEventListener('abort', native.web!.lookAway, { once: true });
+      try { return await native.web!.look(address); } finally { signal?.removeEventListener('abort', native.web!.lookAway); }
+    },
+    async picture(address: string, page: string) {
+      const got = await native.web!.picture(address, page);
+      return got && new Blob([got.bytes], { type: got.type });
+    },
+    ...(native.web.watch ? { async watch(address: string, told: (now: HostWatching) => void, signal?: AbortSignal) {
+      if (signal?.aborted) return { failed: 'left' as const };
+      const name = crypto.randomUUID(), away = () => native.web!.watchAway?.(name), quiet = native.web!.onWatching?.((now) => { if (now.name === name) told(now); });
+      signal?.addEventListener('abort', away, { once: true });
+      try { return await native.web!.watch!(address, name); } finally { quiet?.(); signal?.removeEventListener('abort', away); }
+    } } : {}),
   } } : {}),
   /* read live: Studio may read the panel before or after the kept layout arrives */
   panel: {

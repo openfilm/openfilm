@@ -8,6 +8,7 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
+import { EFFORT_NAMES } from './effort-levels.mjs';
 
 /** The person's own key's API, as Pi names it. */
 export const PI_APIS = Object.freeze({ chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages' });
@@ -185,13 +186,11 @@ export function modelOption(/** @type {Array<{ id: string, name: string }>} */ m
   return { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current, options: models.map((m) => ({ value: m.id, name: m.name })) };
 }
 
-const EFFORT_NAMES = { auto: 'Auto', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
-
 /** The reasoning effort as a config option (ACP), for a model offering more than one; null otherwise. */
 export function effortOption(/** @type {string[]} */ levels, /** @type {string} */ current) {
   if (levels.length < 2) return null;
   return { id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: current,
-    options: levels.map((l) => ({ value: l, name: EFFORT_NAMES[/** @type {keyof typeof EFFORT_NAMES} */ (l)] ?? l })) };
+    options: levels.map((l) => ({ value: l, name: EFFORT_NAMES[l] ?? l })) };
 }
 
 /**

@@ -4,66 +4,67 @@
 /* scrolled without a bar, which would push all of it aside when something picked makes the page longer than the window */
 .body { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; scroll-timeline: --page block; position: relative; container: chat-home / inline-size; }
 .body::-webkit-scrollbar { display: none; }
-/* --unit: one unit of the season's drawings (SeasonScene.module.css) */
 /* words part where each language parts them: Korean at its spaces, Japanese between phrases */
 .home:lang(ko) { word-break: keep-all; } .home:lang(ja) { word-break: auto-phrase; }
-/* --col: how wide everything on it is; the row at the foot is at the foot, however high the window. --give: how far it
-   goes to the left while the card it is changed on is open, so that the card (352 px and what is round it) covers none of it */
-.home { --page-x: clamp(28px, 3.6cqw, 88px); --col: min(100cqw - 2 * var(--page-x), clamp(680px, 50cqw, 900px)); --unit: .9px; --give: 0px; position: relative; display: flex; flex-direction: column; min-height: 100%; padding-bottom: 36px; overflow: clip; }
-[data-changing] .home { --side: calc((100cqw - var(--col)) / 2); --give: clamp(0px, 412px - var(--side), var(--side) - 32px); }
+/* --col: how wide everything on it is; the row at the foot is at the foot, however high the window. None of it moves for
+   what comes over it: the card it is changed on, the panel of all the tools */
+.home { --page-x: clamp(28px, 3.6cqw, 88px); --col: min(100cqw - 2 * var(--page-x), clamp(680px, 50cqw, 900px) * var(--wide, 1)); position: relative; display: flex; flex-direction: column; min-height: 100%; padding-bottom: 36px; overflow: clip; }
 
 /* ── the place to say it ── */
 .hero { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
-/* what stands over it is as high whatever it is, so that the place to write stays where it is */
-.over { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: clamp(172px, 30vh, 348px); padding: 56px 32px 34px; }
+/* what stands over it is as high whatever it is, so that the place to write stays where it is, or as much further down as
+   that was put (--place) */
+.over { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: calc(clamp(172px, 30vh, 348px) + var(--place, 0vh)); padding: 56px 32px 34px; }
 /* with something in it the place to write grows upward, into the room over it: --rest is how high all of this is with
    nothing in it (ChatHome) */
 .hero[data-filled] { min-height: var(--rest, 0); }
-.hero[data-filled][style*='--rest'] .over { min-height: 0; padding-top: 24px; }
+.hero[data-filled][style*='--rest'] .over { min-height: 0; padding-top: 16px; padding-bottom: 26px; }
 .over > h1 { margin: 0; text-align: center; }
-.over > h1 > span { display: block; color: var(--on); font-size: clamp(32px, 2.6cqw, 42px); line-height: 1.3; font-weight: 600; letter-spacing: -.015em; text-shadow: var(--lift); text-wrap: balance; animation: come .4s cubic-bezier(.2, 0, 0, 1) both; }
+.over > h1 > span { display: block; max-width: min(100cqw - 64px, var(--col) + 120px); color: var(--on); font-family: var(--said, inherit); font-size: calc(clamp(32px, 2.6cqw, 42px) * var(--title, 1)); line-height: 1.3; font-weight: var(--said-weight); letter-spacing: -.015em; text-shadow: var(--lift); text-wrap: balance; animation: come .4s cubic-bezier(.2, 0, 0, 1) both; }
 /* a full-width mark at its end is half empty: the words are in the middle, not they and that */
 .over > h1 > span:is(:lang(zh), :lang(ja)) { margin-right: -.42em; }
 @keyframes come { from { opacity: 0; transform: translateY(8px); } }
-/* in season, its greeting large, and room under the two for what stands on the composer */
-.home[data-season] .over { min-height: 0; padding-top: clamp(84px, 13.5vh, 208px); }
-.home[data-season] .over:has(> h1) { padding-bottom: 90px; }
-.home[data-season] .hero[data-filled][style*='--rest'] .over { padding-top: 14px; }
-.home[data-season] .over > h1 { color: #16382c; }
-:global([data-theme='dark']) .home[data-season] .over > h1 { color: inherit; }
-.over > h1 > b { --size: 54px; display: block; font-size: var(--size); line-height: 1.22; font-weight: 700; letter-spacing: .015em; white-space: nowrap; }
-/* the Japanese greetings are long: clear of the tree's star */
-.over > h1 > b:lang(ja) { font-size: calc(var(--size) * .84); line-height: 1.45; }
-.over > h1 > b + span { margin: 5px 0 0; font-size: 21px; line-height: 28px; font-weight: 600; letter-spacing: -.005em; opacity: .86; animation: none; }
+/* Leave room for the lights above and keep long greetings between the two skylines. */
+.home[data-season] .over { min-height: 0; padding: max(64px, clamp(80px, 11.5vh, 156px) + var(--place, 0vh)) 32px 44px; }
+.home[data-season] .hero[data-filled][style*='--rest'] .over { padding-top: 14px; padding-bottom: 28px; }
+.home[data-season] .over > h1 > span { margin-right: 0; margin-top: 6px; font-size: 18px; line-height: 26px; font-weight: 500; letter-spacing: .01em; color: #254966; }
+.home[data-season] .over > h1 > span:lang(zh) { letter-spacing: .16em; padding-left: .16em; font-weight: 600; }
+.home[data-season] .over > h1 > span:lang(ja) { font-size: clamp(16px, 3cqw - 2px, 18px); font-weight: 600; }
+:global([data-theme='dark']) .home[data-season] .over > h1 > span { color: #f4f6f9; }
+@container chat-home (max-width: 610px) {
+  .home[data-season] .over:has(> h1:not(:lang(zh))) { padding-bottom: min(16cqw, 88px); }
+}
 
-/* the app's composer (apps/desktop chat HomeComposer): a line with round ends, or a card once there is more to it. Over a
-   picture it takes that picture's colours; on a plain page it is a plain surface */
-.say { position: relative; width: var(--col); }
-:is(.over, .say) { translate: calc(-1 * var(--give)) 0; transition: translate .32s cubic-bezier(.2, 0, 0, 1); }
-.say [data-home-composer] { --chat-composer-bg: var(--bg-raised); border-radius: 28px; box-shadow: 0 1px 2px rgb(20 26 40 / .05), 0 14px 34px -14px rgb(20 26 40 / .2); transition: border-radius .26s ease, border-color .16s ease; }
-.say [data-home-composer][data-slim] { border-radius: 32px; }
-.say [data-home-composer]:focus-within { --border: var(--border-strong); }
-.home[data-season] .say [data-home-composer] { border-radius: 22px; }
-/* over light and colour it takes theirs */
-[data-ink] .say:not([data-theme]) [data-home-composer] { --chat-composer-bg: rgb(255 255 255 / .8); --border: rgb(255 255 255 / .62); --text-muted: rgb(28 30 36 / .74); --text-faint: rgb(28 30 36 / .6); backdrop-filter: blur(40px) saturate(1.7); }
-[data-ink] .say:not([data-theme]) [data-home-composer]:focus-within { --chat-composer-bg: rgb(255 255 255 / .9); }
-/* by night it is lighter than what it stands on (Home.module.css --pane) */
-:global([data-theme='dark']) .home:not([data-season]) .say:not([data-theme]) [data-home-composer] { --chat-composer-bg: var(--pane); --border: var(--pane-line); --text: #fff; --text-muted: rgb(255 255 255 / .8); --text-faint: rgb(255 255 255 / .62); --bg-field: rgb(255 255 255 / .12); --bg-hover: rgb(255 255 255 / .11); box-shadow: 0 18px 44px -18px rgb(0 0 0 / .55); }
-:global([data-theme='dark']) .home:not([data-season]) .say:not([data-theme]) [data-home-composer]:focus-within { --chat-composer-bg: color-mix(in srgb, var(--pane), #fff 3%); --border: rgb(255 255 255 / .28); }
-:global([data-theme='dark']) [data-ink] .home .say:not([data-theme]) [data-home-composer] { --text-faint: rgb(255 255 255 / .74); --text-muted: rgb(255 255 255 / .86); --bg-field: rgb(255 255 255 / .16); --bg-hover: rgb(255 255 255 / .14); }
-/* and is white paper on a picture, by night as well, and by night on a pale colour (lib/home-page groundOf) */
-.say[data-theme] [data-home-composer] { --chat-composer-bg: rgb(255 255 255 / .95); --border: transparent; --text-faint: #6c7078; border-color: transparent; box-shadow: 0 2px 6px rgb(0 0 0 / .1), 0 22px 48px -16px rgb(0 0 0 / .46); backdrop-filter: blur(30px) saturate(1.6); }
-.say[data-theme] [data-home-composer]:focus-within { --chat-composer-bg: #fff; }
-[data-ink='dark'] .say[data-theme] [data-home-composer] { box-shadow: 0 1px 3px rgb(20 26 40 / .07), 0 18px 40px -18px rgb(20 26 40 / .26); }
+/* the app's composer (apps/desktop chat HomeComposer): a line with round ends, or a card once there is more to it. What it
+   is made of, and all that stands on the page beside it, is Home.module.css's (--sheet) */
+/* a layer of its own: the drawer comes out from under the place to write (Tray), and is still over this, to be pressed */
+.say { position: relative; z-index: 0; width: var(--col); }
+.say [data-home-composer] { --chat-composer-bg: var(--sheet); --border: var(--sheet-line); border-radius: var(--corner, 28px); box-shadow: var(--sheet-shade); transition: border-radius .26s ease, border-color .16s ease; backdrop-filter: var(--sheet-glass); }
+.say [data-home-composer][data-slim] { border-radius: calc(var(--corner, 28px) + 4px); }
+.home[data-season] .say [data-home-composer] { border-radius: max(4px, calc(var(--corner, 28px) - 6px)); }
+.say [data-home-composer]:focus-within { --border: color-mix(in srgb, var(--sheet-line) 40%, var(--border-strong)); }
+.body[data-over] .say [data-home-composer], [data-carrying='say'] .say [data-home-composer] { outline: 2.5px solid var(--accent); outline-offset: 3px; }
 .say :is([data-composer-add], [data-home-assets]) { width: 36px; height: 36px; margin: 0; border-radius: 50%; }
 .say :is([data-composer-add], [data-home-assets]) > svg { width: 20px; height: 20px; stroke-width: 1.7; }
-.body[data-over] .say [data-home-composer], [data-carrying='say'] .say [data-home-composer] { outline: 2.5px solid var(--accent); outline-offset: 3px; }
 
-/* files held: their small pictures, in the composer and in a card's dialog (Dialog.module.css sizes those) */
-.thumbs { display: flex; flex-wrap: wrap; gap: 10px; padding: 18px 18px 0; }
-/* what is picked for it, over those (Using) */
-.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 14px 0; }
-.chips + .thumbs { padding: 12px 14px 0; }
+/* the files one brings, on a line over the words: a picture is a square, what has none is its name beside its mark, all as
+   high as each other; of many, the rest wait behind their number */
+.line { display: flex; flex-wrap: wrap; gap: 8px; max-height: 216px; overflow: hidden auto; padding: 14px 14px 2px; scrollbar-width: thin; }
+.line > .thumb { width: 56px; height: 56px; border-radius: 14px; }
+.line > .thumb > button { right: 3px; top: 3px; opacity: 0; }
+.line > :is(.thumb, .named):is(:hover, :focus-within) > button { opacity: 1; }
+.named { position: relative; display: flex; align-items: center; gap: 11px; height: 56px; max-width: 224px; padding: 0 16px 0 9px; border-radius: 14px; background: var(--bg-field); color: var(--text); }
+.named > i { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-muted); }
+.named > span { min-width: 0; }
+.named :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.named b { font-size: 13px; line-height: 19px; font-weight: 500; }
+.named small { color: var(--text-muted); font-size: 11.5px; line-height: 16px; }
+.named > button { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: rgb(0 0 0 / .56); color: #fff; opacity: 0; transition: opacity .12s ease, background .12s ease; }
+.named > button:hover { background: rgb(0 0 0 / .8); }
+.rest { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: var(--bg-field); color: var(--text-muted); font-size: 14px; font-weight: 500; transition: background .12s ease, color .12s ease; }
+.rest:hover { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+.rest:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 1px; }
+/* one alone, here and in a card's dialog (Dialog.module.css sizes those) */
 .thumb { position: relative; flex: none; width: 72px; height: 72px; overflow: hidden; border-radius: 16px; background: var(--bg-field); }
 .thumb > :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; }
 .thumbKind { position: absolute; left: 6px; bottom: 6px; color: #fff; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .6)); }
@@ -88,22 +89,11 @@
 
 .failed { margin: 0; padding: 5px 16px; border-radius: 17px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--border), 0 8px 20px -10px rgb(0 0 0 / .3); color: var(--err); font-size: 13px; line-height: 20px; }
 
-/* a narrow window, or the sidebar docked in a small one: the season's drawings smaller with the words between them */
-@container chat-home (max-width: 900px) {
-  .home { --unit: .74px; }
-  .home[data-season] .over:has(> h1) { padding-bottom: 68px; }
-  .over > h1 > b { --size: 44px; }
-  .over > h1 > b + span { font-size: 18px; line-height: 25px; }
-}
 @container chat-home (max-width: 700px) {
-  .home { --unit: .58px; }
-  .home[data-season] .over:has(> h1) { padding-bottom: 100px; }
   .over > h1 > span { font-size: 27px; }
-  .over > h1 > b { --size: 36px; }
-  .over > h1 > b + span { font-size: 16px; line-height: 23px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .thumb[data-drawing], .over > h1 > span { animation: none; }
-  :is(.over, .say), .say [data-home-composer] { transition: none; }
+  .say [data-home-composer] { transition: none; }
 }

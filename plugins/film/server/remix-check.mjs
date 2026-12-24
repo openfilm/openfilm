@@ -36,8 +36,9 @@ import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
 /** Where what a film was seen to load is kept in its project. */
 export const LOADS_FILE = `${TOOL_DIR}/cache/film-loads.json`;
-/** Learnt again once what is looked for changes (2: clips' files out of the folder; 3: its pages' too). */
-const KEPT = 3;
+/** Learnt again once what is looked for changes (2: clips' files out of the folder; 3: its pages' too; 4: a page drawn at
+ * fewer moments than asked is asked again, not kept). */
+const KEPT = 4;
 
 /** @typedef {{ host: string, name?: string, version?: string }} WebLibrary */
 /**
@@ -149,47 +150,77 @@ export async function repairFilmSource(root, from, to) {
 export function checkFilm(root, base) {
   const running = atWork.get(root);
   if (running) return running;
-  const work = (async () => {
-    const kept = await readKept(root);
-    if (kept) return kept;
-    const text = await readFile(join(root, FILM_FILE), 'utf8').catch(() => null);
-    if (text == null) return NOTHING;
-    const read = readFilmFile(text);
-    if (!read.value) return { ...NOTHING, failed: [{ page: FILM_FILE, error: read.problems[0] ?? 'film.html cannot be read.' }] };
-    /** @type {FilmLoads['missing']} */
-    const missing = [];
-    /** @type {Map<string, { rel: string, size: { w: number, h: number } | null, spans: [number, number | null][] }>} */
-    const pages = new Map();
-    const there = (/** @type {string} */ rel) => Boolean(inProject(root, rel)) && existsSync(join(root, rel));
-    const sources = new Set();
-    const locate = (/** @type {unknown} */ src) => {
-      const source = typeof src === 'string' ? localSource(src) : null;
-      if (!source) return null;
-      if (!source.outside && there(source.file)) { sources.add(source.file); return source.file; }
-      missing.push({ page: FILM_FILE, ...source });
-      return null;
-    };
-    for (const track of /** @type {{ captions?: { src?: unknown }, clips?: Record<string, any>[] }[]} */ (read.value.tracks ?? [])) {
-      locate(track.captions?.src);
-      for (const clip of track.clips ?? []) {
-        const rel = locate(clip?.src);
-        if (!rel) continue;
-        if (kindOf(clip) !== 'page') continue;
-        const size = clip.size?.w > 0 && clip.size?.h > 0 ? { w: Number(clip.size.w), h: Number(clip.size.h) } : null;
-        const key = `${rel}\0${size ? `${size.w}x${size.h}` : ''}`;
-        const page = pages.get(key) ?? { rel, size, spans: [] };
-        const time = Array.isArray(clip.time) ? clip.time : [];
-        page.spans.push([Number(time[0]) || 0, typeof time[1] === 'number' ? time[1] : null]);
-        pages.set(key, page);
-      }
+  const work = inspectPages(root, base);
+  atWork.set(root, work);
+  work.then((loads) => { ended.set(root, loads); }, () => { ended.delete(root); }).finally(() => atWork.delete(root));
+  return work;
+}
+
+/** Check a fresh download on the isolated preview origin, without trusting or leaving any cache.
+ * @param {string} root @param {string} base @param {AbortSignal} signal
+ * @param {string} [omitted] A player render present in staging but left out by the importer. */
+export async function verifyRemix(root, base, signal, omitted) {
+  const loads = await inspectPages(root, base, signal);
+  if (process.env.OPENFILM_INSPECTOR === '1' && (loads.failed.length || loads.partial.length)) {
+    // No user paths, addresses or script text in service logs.
+    const reason = loads.failed[0]?.error ?? '';
+    console.warn('Film page check', loads.partial.length ? 'partial' : /timeout|within|took over/i.test(reason) ? 'timeout'
+      : /closed|crash|target .*gone/i.test(reason) ? 'browser' : /decode|media|codec|video/i.test(reason) ? 'media' : 'page');
+  }
+  return remixProblem(loads)?.item ?? (omitted && loads.files.includes(omitted) ? omitted : null);
+}
+
+/** @param {string} root @param {string} base @param {AbortSignal} [signal] @returns {Promise<FilmLoads>} */
+export async function inspectPages(root, base, signal) {
+  const kept = signal ? null : await readKept(root);
+  if (kept) return kept;
+  const text = await readFile(join(root, FILM_FILE), 'utf8').catch(() => null);
+  if (text == null) return NOTHING;
+  const read = readFilmFile(text);
+  if (!read.value) return { ...NOTHING, failed: [{ page: FILM_FILE, error: read.problems[0] ?? 'film.html cannot be read.' }] };
+  /** @type {FilmLoads['missing']} */
+  const missing = [];
+  /** @type {Map<string, { rel: string, size: { w: number, h: number } | null, spans: [number, number | null][] }>} */
+  const pages = new Map();
+  const there = (/** @type {string} */ rel) => Boolean(inProject(root, rel)) && existsSync(join(root, rel));
+  const sources = new Set();
+  const locate = (/** @type {unknown} */ src) => {
+    const source = typeof src === 'string' ? localSource(src) : null;
+    if (!source) return null;
+    if (!source.outside && there(source.file)) { sources.add(source.file); return source.file; }
+    missing.push({ page: FILM_FILE, ...source });
+    return null;
+  };
+  for (const track of /** @type {{ captions?: { src?: unknown }, clips?: Record<string, any>[] }[]} */ (read.value.tracks ?? [])) {
+    locate(track.captions?.src);
+    for (const clip of track.clips ?? []) {
+      const rel = locate(clip?.src);
+      if (!rel) continue;
+      if (kindOf(clip) !== 'page') continue;
+      const size = clip.size?.w > 0 && clip.size?.h > 0 ? { w: Number(clip.size.w), h: Number(clip.size.h) } : null;
+      const key = `${rel}\0${size ? `${size.w}x${size.h}` : ''}`;
+      const page = pages.get(key) ?? { rel, size, spans: [] };
+      const time = Array.isArray(clip.time) ? clip.time : [];
+      page.spans.push([Number(time[0]) || 0, typeof time[1] === 'number' ? time[1] : null]);
+      pages.set(key, page);
     }
-    /** @type {Set<string>} */ const files = new Set();
-    /** @type {Set<string>} */ const external = new Set();
-    /** @type {FilmLoads['failed']} */ const failed = [];
-    /** @type {string[]} */ const partial = [];
-    await Promise.all([...pages.values()].map(async ({ rel, size, spans }) => {
+  }
+  /** @type {Set<string>} */ const files = new Set();
+  /** @type {Set<string>} */ const external = new Set();
+  /** @type {FilmLoads['failed']} */ const failed = [];
+  /** @type {string[]} */ const partial = [];
+  const pending = [...pages.values()];
+  const parallel = process.env.OPENFILM_INSPECTOR === '1' ? 1 : 3;
+  await Promise.all(Array.from({ length: Math.min(pending.length, parallel) }, async () => {
+    for (let page = pending.shift(); page && !signal?.aborted; page = pending.shift()) {
+      const { rel, size, spans } = page;
       try {
-        const seen = await pageLoads(root, base, rel, spans, size);
+        // A compound clip's first seek can build a graded copy. Retry the whole page once
+        // after a timed-out seek. Missing assets and script errors are still hard failures.
+        const seen = await pageLoads(root, base, rel, spans, size).catch((error) => {
+          if (signal?.aborted || error?.missing?.length || !/frame\([^)]+\) did not finish within/.test(error?.message ?? '')) throw error;
+          return pageLoads(root, base, rel, spans, size);
+        });
         for (const f of seen.loaded) files.add(f);
         for (const f of seen.missing) missing.push({ page: rel, file: f });
         for (const f of seen.outside) missing.push({ page: rel, file: f, outside: true });
@@ -201,22 +232,20 @@ export function checkFilm(root, base) {
         if (lacks.length) for (const f of lacks) missing.push({ page: rel, file: f });
         else failed.push({ page: rel, error: String(/** @type {Error} */ (e)?.message ?? e) });
       }
-    }));
-    const unique = [...new Map(missing.map((m) => [`${m.page}\0${m.file}`, m])).values()];
-    /** @type {FilmLoads} */
-    const loads = { files: [...files].filter((f) => there(f)).sort(), missing: unique, failed, network: networkOf(external), partial: partial.sort() };
-    /* kept with what it was learnt from: film.html, its pages, what they loaded, and what they missed (put there, it is
-       learnt again). A page that failed for another reason (the network, a page too slow) is not kept: asked again */
-    if (!failed.length && existsSync(root)) {
-      const deps = [FILM_FILE, ...sources, ...loads.files, ...unique.filter(m => !m.outside && inProject(root, m.file)).map(m => m.file)];
-      await mkdir(dirname(join(root, LOADS_FILE)), { recursive: true }).catch(() => {});
-      await writeAtomic(join(root, LOADS_FILE), JSON.stringify({ version: KEPT, stamp: await stampOf(root, deps), deps: [...new Set(deps)].sort(), loads })).catch(() => {});
     }
-    return loads;
-  })();
-  atWork.set(root, work);
-  work.then((loads) => { ended.set(root, loads); }, () => {}).finally(() => atWork.delete(root));
-  return work;
+  }));
+  signal?.throwIfAborted();
+  const unique = [...new Map(missing.map((m) => [`${m.page}\0${m.file}`, m])).values()];
+  /** @type {FilmLoads} */
+  const loads = { files: [...files].filter((f) => there(f)).sort(), missing: unique, failed, network: networkOf(external), partial: partial.sort() };
+  /* kept with what it was learnt from: film.html, its pages, what they loaded, and what they missed (put there, it is
+     learnt again). A page that failed for another reason (the network, a page too slow) is not kept: asked again */
+  if (!signal && !failed.length && !partial.length && existsSync(root)) {
+    const deps = [FILM_FILE, ...sources, ...loads.files, ...unique.filter((m) => !m.outside && inProject(root, m.file)).map((m) => m.file)];
+    await mkdir(dirname(join(root, LOADS_FILE)), { recursive: true }).catch(() => {});
+    await writeAtomic(join(root, LOADS_FILE), JSON.stringify({ version: KEPT, stamp: await stampOf(root, deps), deps: [...new Set(deps)].sort(), loads })).catch(() => {});
+  }
+  return loads;
 }
 
 /**
@@ -224,10 +253,16 @@ export function checkFilm(root, base) {
  * page it names; null when nothing stands in the way. @param {FilmLoads} loads
  */
 export function remixProblem(loads) {
+  const local = loads.network.find(({ host }) => /^(?:localhost|.*\.localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\])$/.test(host));
+  if (local) return { code: 'remix-outside', item: local.host, message: 'This film depends on a local server.' };
   const lack = loads.missing[0], who = lack?.page === FILM_FILE ? 'The film' : lack?.page;
   if (lack?.outside) return { code: 'remix-outside', item: lack.file, detail: lack.page, message: `${who} asks for ${lack.file}, which is out of the film's folder. Copy it into the folder and use the copy, or take it out of the film, then share it.` };
   if (lack) return { code: 'remix-missing', item: lack.file, detail: lack.page, message: `${who} asks for ${lack.file}, which is not in the project. Put it back, or take it out of the film, then share it.` };
   const fail = loads.failed[0];
   if (fail) return { code: 'remix-page', item: fail.page, detail: fail.error, message: `${fail.page} could not be opened as the film plays it: ${fail.error}` };
+  if (loads.partial?.length) {
+    const page = loads.partial[0];
+    return { code: 'remix-page', item: page, detail: 'Timeout', message: `${page} took too long to check. Try again.` };
+  }
   return null;
 }

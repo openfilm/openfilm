@@ -10,13 +10,14 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, normalize, resolve, sep } from 'node:path';
-import { DEFAULT_STAGE, FILM_FILE, readFilmFile } from './film-doc.mjs';
+import { DEFAULT_STAGE, FILM_FILE, readFilmFile, treatAsked } from './film-doc.mjs';
 import { readableFile, readableMedia, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
 import { macHeic } from 'openfilm/kernel/media-kind';
 import { TYPES, folderServer } from 'openfilm/kernel/folder-server';
 import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
+import { shownLighter } from 'openfilm/kernel/seekable';
 import { serveVision } from 'openfilm/kernel/vision-assets';
 
 export { closeBrowsers, drawingOf, drawsTiles, firstWay, graphicsStuck, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, WINDOWS_WAYS } from 'openfilm/browser';
@@ -74,6 +75,8 @@ const FILM_DOC = readFileSync(fileURLToPath(new URL('./film-doc.mjs', import.met
 /* what kind of media a file is (the kernel's): film-doc imports it from beside it, so a page is served the kernel's own
    file there (Node reads it through ./media-kind.mjs, which re-exports it) */
 const MEDIA_KIND = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/media-kind')), 'utf8');
+/* the clock of a clip whose speed changes: the kernel's, served as media-kind is */
+const SPEED_CURVE = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/speed-curve')), 'utf8');
 /* a page clip's overrides, applied: the timeline imports it from here, and so do Studio's thumbnails of a page clip */
 const OVERRIDES = readFileSync(fileURLToPath(new URL('./overrides.mjs', import.meta.url)), 'utf8');
 /* the timeline's reading of caption tracks' WebVTT (SPEC §1 Captions): the kernel's, served as media-kind is */
@@ -83,10 +86,11 @@ const WEBVTT = readFileSync(fileURLToPath(import.meta.resolve('openfilm/kernel/w
 /* the library's text component (the openfilm package's library/text/text): its fonts and motions are a caption's too
    (the kernel's captions.mjs) */
 const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfilm/package.json'));
-/* the film's own modules a page loads beside the timeline: its video effects with their workers, and live grading
+/* the film's own modules a page loads beside the timeline: how a clip's sound is changed (film-doc.mjs imports it), its
+   video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['scrub-window.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
-  'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs']);
+const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+  'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs']);
 let captionText = null;
 /** The text component's @font-face and @keyframes rules; its fonts are served beside them (`__film/fonts/…`, as the rules say). */
 function captionTextCss() {
@@ -119,7 +123,7 @@ const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(b
 const HOLD_MEDIA = `(()=>{const o=new MutationObserver((list)=>{for(const m of list)for(const n of m.addedNodes)if((n.localName==='video'||n.localName==='audio')&&n.parentNode?.localName==='section')n.preload='none'});o.observe(document,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>o.disconnect(),{once:true})})();`;
 
 
-/** @typedef {(file: string, luts: string[], time: [number, number] | null, steady?: { strength: number, crop: boolean } | null) => { key: string, from?: number } | { making: true, progress?: number } | null | Promise<{ key: string, from?: number } | { making: true, progress?: number } | null>} Grade */
+/** @typedef {(file: string, luts: string[], time: [number, number] | null, treat?: ReturnType<typeof treatAsked>) => { key: string, from?: number } | { making: true, progress?: number } | null | Promise<{ key: string, from?: number } | { making: true, progress?: number } | null>} Grade */
 
 /** The revision of a film.html not there: an empty text's (plugins/film/server/film.mjs revOf). */
 const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
@@ -138,8 +142,8 @@ const PAGE_INJECT = `<script>${HOST_FLAG}</script>`;
  * as its request says (a render's copy of some parts of a video goes to the film that plays them alone).
  * `missed(file)` is told of a file in the folder asked for and not there, or refused (a link out of the folder): a
  * render keys its chunks on those too, as the page would draw otherwise once the file is there.
- * `grade(file, luts, time, steady)` says a video graded by LUT files (SPEC.md `--of-lut`) and steadied as `steady`
- * says (`--of-stabilize`; null: not), of which a clip plays `time` ([in, out] source seconds, or null): the key of its
+ * `grade(file, luts, time, treat)` says a video graded by LUT files (SPEC.md `--of-lut`) and treated as `treat` says
+ * (film-doc.mjs treatOf: `--of-stabilize`, `--of-denoise`…; null: not), of which a clip plays `time` ([in, out] source seconds, or null): the key of its
  * graded copy (seekable.mjs gradeKey) and the source second it starts at (`from`) once it is made, `making` while it is
  * (and how far along, `progress`), null when it is played as it is. Without it, every video is.
  * `noFilm`: what the folder's film.html is served as while it is not there (a project with no film yet: an empty film,
@@ -246,6 +250,10 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
     }
     if (path.endsWith('/__film/film-doc.mjs')) {
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(FILM_DOC);
+      return true;
+    }
+    if (path.endsWith('/__film/speed-curve.mjs')) {
+      res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(SPEED_CURVE);
       return true;
     }
     if (path.endsWith('/__film/media-kind.mjs')) {
@@ -367,20 +375,18 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       /* a video clip graded by LUTs (SPEC.md --of-lut): where to play it from, its graded copy (`src`, from the film's
          folder, as `of` is, and `from`, the source second its picture starts at), or null (as it is), `making` while
          its copy is made (`progress`, how far along, once told); `?of=` the video, `&lut=` each LUT, in order, all from
-         the film's folder, `&t=in,out` the part of it the clip plays, `&steady=` how strongly it is steadied (1–100),
-         `&steady-crop=none` not enlarged */
+         the film's folder, `&t=in,out` the part of it the clip plays, and what else is done to its picture (treatAsk) */
       const base = path.slice(0, -'/__film/graded'.length);
       const of = query?.get('of') ?? '';
       const file = fileInRoot(root, `${base}/${of}`);
       const luts = (query?.getAll('lut') ?? []).map((lut) => fileInRoot(root, `${base}/${lut}`));
       const time = (query?.get('t') ?? '').split(',').map(Number);
-      const strength = Math.round(Number(query?.get('steady') ?? 0));
-      const steady = strength >= 1 && strength <= 100 ? { strength, crop: query?.get('steady-crop') !== 'none' } : null;
+      const treat = treatAsked(query);
       const answer = (/** @type {{ key: string, from?: number } | { making: true, progress?: number } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify(said && 'key' in said ? { src: `${of}?of-grade=${said.key}`, from: said.from ?? 0 }
           : { src: null, making: Boolean(said?.making), ...(said && 'progress' in said && Number.isFinite(said.progress) ? { progress: said.progress } : {}) }));
-      if (!grade || !file || (!luts.length && !steady) || luts.some((lut) => !lut)) answer(null);
-      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, steady)).then(answer, () => answer(null));
+      if (!grade || !file || (!luts.length && !treat) || luts.some((lut) => !lut)) answer(null);
+      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, treat)).then(answer, () => answer(null));
       return true;
     }
     return files(req, res, path, query);
@@ -414,11 +420,12 @@ function fileInRoot(root, address, parallel = false) {
   } catch { return null; }
 }
 
-/** @typedef {{ seconds: number | null, firstPicture?: number, packetTick?: number, windowsNtsc?: boolean }} FrameClock */
+/** @typedef {{ seconds: number | null, firstPicture?: number, packetTick?: number, windowsNtsc?: boolean, lighter?: boolean }} FrameClock */
 /** @type {Map<string, Promise<FrameClock | null>>} */
 const frameClocks = new Map();
 
-/** Average frame duration and the first available Mac picture, relative to container start.
+/** Average frame duration and the first available Mac picture, relative to container start; `lighter`: this browser
+ * shows its middle tones lighter than its numbers say (seekable.mjs shownLighter).
  * @param {string} file @returns {Promise<FrameClock | null>} */
 function frameClock(file) {
   let key;
@@ -432,7 +439,7 @@ function frameClock(file) {
   const clock = new Promise((done) => {
     // Camera transport and program streams can carry displayed B-frames earlier than their first key packet.
     const transport = process.platform === 'darwin' && /\.(?:mts|m2ts|m2t|mpg|mpeg|mod)$/i.test(file);
-    const entries = 'stream=codec_name,avg_frame_rate,r_frame_rate,start_time,time_base:format=start_time,format_name';
+    const entries = 'stream=codec_name,avg_frame_rate,r_frame_rate,start_time,time_base,height,color_transfer,pix_fmt,view_ids_available:stream_tags=alpha_mode:format=start_time,format_name';
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...(transport ? ['-read_intervals', '%+#64'] : []),
       '-show_entries', transport ? entries + ':frame=best_effort_timestamp_time' : entries, '-of', 'json', file],
       { timeout: 20_000, windowsHide: true }, (error, stdout) => {
@@ -450,7 +457,7 @@ function frameClock(file) {
           const windowsNtsc = process.platform === 'win32' && footageClock({ ...stream,
             container: info.format?.format_name, containerStart: info.format?.start_time });
           done({ seconds: rate ? 1 / rate : null, ...(firstPicture > 0 ? { firstPicture } : {}),
-            ...(grid ? { packetTick } : {}), ...(windowsNtsc ? { windowsNtsc: true } : {}) });
+            ...(grid ? { packetTick } : {}), ...(windowsNtsc ? { windowsNtsc: true } : {}), ...(shownLighter(stream) ? { lighter: true } : {}) });
         } catch { done(null); }
       });
   });

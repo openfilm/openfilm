@@ -12,7 +12,7 @@ const MAX_FRAMES = 120_000;
 const MAX_CUBE = 24 * 1024 ** 2;
 const MAX_KEYS = 4096;
 
-/** @typedef {{ w:number, h:number, fps:number, alpha:boolean, scaled?:boolean, previewRatio?:number, steady?:string,
+/** @typedef {{ w:number, h:number, fps:number, alpha:boolean, scaled?:boolean, previewRatio?:number, treated?:string,
  * aperture?:boolean, parts?:[number,number][], cameraOrigin?:number, before?:number, matrix?:string,
  * hdr?:'hlg'|'pq'|null, range?:{from:number,to:number}, luts?:{name:string,oneD:boolean}[] }} Need
  * @typedef {NonNullable<Awaited<ReturnType<typeof nativeGradePlan>>>} Plan */
@@ -279,7 +279,7 @@ export async function gradeWindow(file, original, wanted, signal) {
 /** @param {string} file @param {Need} need @param {string} folder @param {AbortSignal} [signal] */
 export async function nativeGradePlan(file, need, folder, signal) {
   signal?.throwIfAborted();
-  if (need.alpha || need.aperture || need.steady || need.parts || need.cameraOrigin != null || need.before != null
+  if (need.alpha || need.aperture || need.treated || need.parts || need.cameraOrigin != null || need.before != null
     || !need.luts?.length || need.luts.length > 4 || need.luts.some(l => l.oneD || !/^[a-zA-Z0-9_-]+\.cube$/.test(l.name))) return null;
   try {
     const firstFrame = frameBoundary((need.range?.from ?? 0) * need.fps);

@@ -8,15 +8,18 @@
  */
 import * as React from 'react';
 import { Loader2, SquareDashed, X } from 'lucide-react';
-import { Preview, type FilmInfo, type PreviewHandle } from '@openfilm/film/page';
+import { Preview, Tried, type FilmHandHere, type FilmInfo, type PreviewHandle } from '@openfilm/film/page';
 import { REGION_MIN_PX } from '@openfilm/film/page';
 import type { StageBox } from 'openfilm/studio';
 import { useClock, type Mark, type MarkState } from './Scrubber';
 import type { Clock } from './screening-model';
 
-export function Stage({ stage, folder, preview, time, onInfo, marks, clock, playing, hint, idle, unread, nothing, making, onFit, onToggle, onDragStart, onBox, onRemove, removeLabel, stateOf, onHoverMark }: {
+export function Stage({ stage, folder, preview, time, onInfo, tried, marks, clock, playing, hint, idle, unread, nothing, making, onFit, onToggle, onDragStart, onBox, onRemove, removeLabel, stateOf, onHoverMark }: {
   stage: { w: number; h: number }; folder: string; preview: React.RefObject<PreviewHandle | null>; time: () => number;
-  onInfo: (info: FilmInfo) => void; marks: readonly Mark[]; clock: Clock; playing: boolean;
+  onInfo: (info: FilmInfo) => void;
+  /** what of the Library is tried on the picture, said and moved over it */
+  tried: FilmHandHere;
+  marks: readonly Mark[]; clock: Clock; playing: boolean;
   /** said over the picture while the pointer is on it, stopped: how to circle a part */
   hint: string | null;
   /** nothing to play yet: the picture out of use */
@@ -54,7 +57,7 @@ export function Stage({ stage, folder, preview, time, onInfo, marks, clock, play
       <div className={`relative overflow-hidden rounded-[8px] [clip-path:inset(0_round_8px)] ${unread ?? nothing ? 'bg-[var(--bg-raised)]' : 'bg-black'}`} style={{ width: box.w, height: box.h }}>
         {/* `fill`: its place is the film's shape in whole pixels, and the film covers it to the edge */}
         <div className={`contents ${unread ?? nothing ? 'invisible' : ''}`}><Preview ref={preview} folder={folder} stage={stage} fill time={time} onInfo={onInfo} /></div>
-        <div data-capture-hide="" className={`absolute inset-0 ${idle ? 'pointer-events-none' : drag || !playing ? 'cursor-crosshair' : 'cursor-default'}`}
+        <div data-capture-hide="" data-film-picture="" className={`absolute inset-0 ${idle ? 'pointer-events-none' : drag || !playing ? 'cursor-crosshair' : 'cursor-default'}`}
           onPointerEnter={() => setInside(true)} onPointerLeave={() => setInside(false)}
           onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); const p = at(e); setDrag({ x1: p.x, y1: p.y, x2: p.x, y2: p.y }); }}
           onPointerMove={(e) => {
@@ -76,6 +79,7 @@ export function Stage({ stage, folder, preview, time, onInfo, marks, clock, play
             style={{ left: Math.min(drag.x1, drag.x2), top: Math.min(drag.y1, drag.y2), width: Math.abs(drag.x2 - drag.x1), height: Math.abs(drag.y2 - drag.y1) }} /> : null}
           <Boxes marks={marks} clock={clock} k={k} onRemove={onRemove} removeLabel={removeLabel} stateOf={stateOf} onHover={onHoverMark} />
         </div>
+        <Tried here={tried} preview={preview} stage={stage} />
         {unread ?? nothing ? (
           <div className="pointer-events-none absolute -inset-px grid place-items-center bg-[var(--bg-raised)] p-8 text-center text-[13px] text-[var(--text-muted)]">
             {making && !unread ? <span aria-hidden className="absolute inset-0 animate-pulse motion-reduce:animate-none" style={{ animationDuration: '3.6s', background: 'radial-gradient(70% 90% at 50% 42%, color-mix(in srgb, var(--brand-wind-mid) 26%, transparent), transparent)' }} /> : null}
@@ -84,7 +88,7 @@ export function Stage({ stage, folder, preview, time, onInfo, marks, clock, play
         ) : null}
       </div>
       <div data-capture-hide="" className="pointer-events-none absolute inset-x-0 top-4 z-10 flex flex-col items-center gap-2 px-4">
-        {hint && inside && !drag && !playing && !idle && !unread ? (
+        {hint && inside && !drag && !playing && !idle && !unread && !tried.hand.tried ? (
           <span className="flex h-8 items-center gap-1.5 rounded-full bg-black/65 px-3.5 text-[12px] font-medium text-white shadow-[0_8px_24px_rgb(0_0_0/.35)] backdrop-blur-xl">
             <SquareDashed size={13} className="text-[var(--accent)]" />{hint}
           </span>

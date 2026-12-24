@@ -3,7 +3,8 @@
  *
  * Things of the Library: on a project they go into that film, on 收藏 they are starred, on 文件 they are among one's own
  * files (free ones are kept there), on 音乐, 音效 and 贴纸 among one's own of these, and photos on 角色 make somebody new.
- * Files of the computer go the same ways, brought in as they land.
+ * Files of the computer go the same ways, brought in as they land, and so does what is dragged out of a browser: a
+ * picture is kept with where it is from, a link is looked behind (web-in.ts).
  *
  * A row that takes what is over it is lit, any other is not. Held over what is folded for a moment, it unfolds.
  *
@@ -12,12 +13,14 @@
 import * as React from 'react';
 import { lookup, useT } from '@/i18n';
 import { dropped } from '@/lib/held-files';
-import { isKind, setLibraryOpen, showLibrarySpot, useLibraryOpen, type LibraryGroup, type LibraryKind } from '@/lib/library-kinds';
+import { isKind, REFS, setLibraryOpen, showLibrarySpot, useLibraryOpen, type LibraryGroup, type LibraryKind } from '@/lib/library-kinds';
 import { isLiked } from '@/lib/library-kept';
+import { bringToFront } from '@/lib/library-place';
 import { folded, libraryRows, setLibraryRows } from '@/lib/library-rows';
 import { filmNow, readFilms } from '@/lib/library-put';
 import { sayError } from '@/lib/library-undo';
-import { isMediaFileDrop } from '@/lib/media-drop';
+import { realPathOf } from '@/lib/library-wall';
+import { isMediaFileDrop, isWebDrop } from '@/lib/media-drop';
 import { inOwnPacks } from '@/lib/own-packs';
 import { starId } from './desk';
 import { heldCell } from './drag';
@@ -28,12 +31,14 @@ import { newRole } from './new-role';
 import { moveFiles, putBack } from './own-files';
 import { keepAll, stockPath } from './stock-take';
 import type { ThingOf } from './things';
+import { fromBrowser, landWeb, type FromBrowser } from './web-in';
 
 /** How long something is held over what is folded before it unfolds (ms). */
 const HOLD = 350;
 /** What is done as it is let go of here; `move`: it goes from where it was. */
 interface Way { move?: boolean; run: () => unknown }
-interface Files { types: readonly string[]; read: () => { files: File[]; folders: File[] } }
+/** What is held from outside; `web`: out of a browser, which of a picture and a link is only known once it is let go of. */
+interface Files { types: readonly string[]; web: boolean; read: () => { files: File[]; folders: File[]; web: FromBrowser | null } }
 
 export function LeftDrops({ within, onShow }: { within: React.RefObject<HTMLElement | null>; onShow: () => void }) {
   const t = useT();
@@ -94,8 +99,9 @@ export function LeftDrops({ within, onShow }: { within: React.RefObject<HTMLElem
 
 const filesOf = (event: DragEvent): Files | null => {
   const data = event.dataTransfer;
-  if (!data || heldCell.get() || !isMediaFileDrop(data)) return null;
-  return { types: [...data.items].filter((item) => item.kind === 'file').map((item) => item.type), read: () => { const { files, folders } = dropped(data); return { files, folders: folders.map((folder) => folder.file) }; } };
+  const web = Boolean(data && isWebDrop(data));
+  if (!data || heldCell.get() || (!web && !isMediaFileDrop(data))) return null;
+  return { web, types: [...data.items].filter((item) => item.kind === 'file').map((item) => item.type), read: () => { const { files, folders } = dropped(data); return { files, folders: folders.map((folder) => folder.file), web: fromBrowser(data) }; } };
 };
 /** What is lit for a row: the whole of it, the button at its end too. */
 const litOf = (row: HTMLElement): HTMLElement => (row.dataset.navigationProjectGroup !== undefined ? row.firstElementChild as HTMLElement : row.parentElement!);
@@ -132,20 +138,23 @@ function wayOfThings(row: HTMLElement, { things, desk }: NonNullable<ReturnType<
   return come.length ? { move: true, run: async () => moveFiles(come, await packOf(kind), t(`libraryPage.mine_${kind}`)) } : null;
 }
 
-function wayOfFiles(row: HTMLElement, { types, read }: Files, { landing, onShow }: Now): Way | null {
+function wayOfFiles(row: HTMLElement, { types, web: page, read }: Files, { landing, onShow }: Now): Way | null {
   const kind = kindOfRow(row);
   if (!kind) return null;
-  const pictures = types.some((type) => type.startsWith('image/'));
+  const pictures = page || types.some((type) => type.startsWith('image/'));
   if ((kind === 'role' || kind === 'brand') && !pictures) return null;
-  if (!['files', 'fav', 'role', 'brand'].includes(kind) && !types.some((type) => fits(kind, type))) return null;
+  if (!['files', 'fav', 'role', 'brand'].includes(kind) && !(page && kind === 'sticker') && !types.some((type) => fits(kind, type))) return null;
   return {
     run: async () => {
-      const { files, folders } = read();
-      /* where they land is where one looks next */
-      showLibrarySpot({ kind, at: '' });
+      const { files, folders, web } = read();
+      /* where they land is where one looks next: on its page, also from beside a film */
+      bringToFront('page');
+      showLibrarySpot({ kind, at: kind === 'files' && web && 'picture' in web ? REFS : '' });
       onShow();
-      if (kind === 'role') newRole('person', { files: files.filter((file) => file.type.startsWith('image/')) });
-      else if (kind === 'brand') newBrand(files.find((file) => file.type.startsWith('image/')));
+      const made = kind === 'role' ? (own: string) => newRole('person', { own: [own] }) : kind === 'brand' ? (own: string) => void realPathOf(own).then((path) => newBrand({ own: { file: own, path } })) : undefined;
+      if (web) await landWeb(kind, web, { landing, made });
+      else if (kind === 'role') newRole('person', { files: files.filter((file) => file.type.startsWith('image/')) });
+      else if (kind === 'brand') newBrand({ logo: files.find((file) => file.type.startsWith('image/')) });
       else await landFiles(kind, files, folders, landing);
     },
   };

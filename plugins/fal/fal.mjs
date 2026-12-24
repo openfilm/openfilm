@@ -459,7 +459,13 @@ async function queued(model, input, ctx, every) {
       }
       await sleep(every, ctx.signal);
     }
-    return /** @type {any} */ (await (await call(NAME, responseUrl, { headers: auth }, ctx)).json());
+    /* done, but its result is a refusal (the input or the output not allowed, an option the model did not take): that is
+       how it ended, and asking again never changes it */
+    const answer = await call(NAME, responseUrl, { headers: auth }, ctx).catch((e) => {
+      if (e?.status !== 400 && e?.status !== 422) throw e;
+      throw Object.assign(new Error(`${NAME} could not make it: ${e.message}`), { rejected: true, status: e.status });
+    });
+    return /** @type {any} */ (await answer.json());
   } finally {
     ctx.signal.removeEventListener('abort', cancel);
   }

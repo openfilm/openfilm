@@ -4,7 +4,7 @@
  * and say their kind. Films of the Community stand as cards too, for whoever wants one like them.
  */
 import * as React from 'react';
-import { Clapperboard, Snowflake, TrendingUp } from 'lucide-react';
+import { Clapperboard, Sparkles, TrendingUp } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { usePublicMaker } from '@/lib/community-profiles';
 import { wordIn } from '@/lib/community-words';
@@ -62,7 +62,7 @@ export function SceneCard({ scene, look, frame = 'mixed', place, why, kind = fal
       <span className={styles.frame} data-frame="">
         {/* one that is of every look shows them all until one is picked */}
         <Shown scene={scene} look={look ?? (scene.spread ? undefined : scene.look && first[scene.look])} picks={first} own={mine} playing={pointed} />
-        {why && why !== 'always' ? <span className={styles.why} data-why={why}>{why === 'season' ? <Snowflake strokeWidth={2.2} aria-hidden /> : <TrendingUp strokeWidth={2.4} aria-hidden />}{t(`chatHome.why_${why}`)}</span> : null}
+        {why && why !== 'always' ? <span className={styles.why} data-why={why}>{why === 'season' ? <Sparkles strokeWidth={2.2} aria-hidden /> : <TrendingUp strokeWidth={2.4} aria-hidden />}{t(`chatHome.why_${why}`)}</span> : null}
         {item?.slots ? <span className={styles.holds}>{t('chatHome.holds').replace('{n}', String(item.slots))}{item.durationMs ? <><i />{t('chatHome.seconds').replace('{n}', String(Math.round(item.durationMs / 1000)))}</> : null}</span> : null}
       </span>
       <span className={styles.words}>

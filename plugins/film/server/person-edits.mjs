@@ -801,13 +801,13 @@ function asNow(s, key) {
 function words(/** @type {string} */ key) {
   const [kind, id, name, more] = key.split('\0');
   const at = (/** @type {string} */ n) => (n ? `overrides at ${JSON.parse(n)[0]}` : 'fade');
-  /* the clip's own entry (no `at`): its fades and its volume over time */
-  const own = (/** @type {string} */ prop) => (prop === 'volume' ? 'volume over time' : prop === 'fade' ? 'fades' : prop);
+  /* the clip's own entry (no `at`): its fades, its volume over time and how its sound is changed */
+  const own = (/** @type {string} */ prop) => (prop === 'volume' ? 'volume over time' : prop === 'fade' ? 'fades' : prop === 'audio' ? 'sound (its audio)' : prop);
   switch (kind) {
     case 'clip': return `clip ${id}`;
     case 'field': return `clip ${id} ${name}`;
     case 'box': case 'attrs': return `clip ${id} ${kind}.${name}`;
-    case 'entry': return name ? `clip ${id} ${at(name)}` : `clip ${id} fades and volume over time`;
+    case 'entry': return name ? `clip ${id} ${at(name)}` : `clip ${id} fades, volume over time and audio`;
     case 'prop': return name ? `clip ${id} ${at(name)} ${more}` : `clip ${id} ${own(more)}`;
     case 'style': return `clip ${id} ${at(name)} style.${more}`;
     case 'track': return `clip ${id} track`;

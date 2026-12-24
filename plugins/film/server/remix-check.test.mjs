@@ -7,7 +7,7 @@ import { startStudio } from 'openfilm/server';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { filmParts } from './community-film.mjs';
 import { loadMoments, outOfFolder } from './pageframes.mjs';
-import { LOADS_FILE, localSource, remixProblem } from './remix-check.mjs';
+import { LOADS_FILE, localSource, remixProblem, verifyRemix } from './remix-check.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -28,6 +28,8 @@ test('a page is drawn to learn what it loads at its first moment, every 2 s thro
 test('what stops a film being shared, as one who makes it their own would meet it: a file it asks for that is not there, else a page that does not open', () => {
   const none = { files: [], missing: [], failed: [], network: [], partial: [] };
   assert.equal(remixProblem(none), null);
+  assert.equal(remixProblem({ ...none, network: [{ host: 'localhost' }] }).code, 'remix-outside');
+  assert.equal(remixProblem({ ...none, partial: ['scene.html'] }).code, 'remix-page');
   /* what it reaches out of its folder: shared, the folder alone goes */
   assert.deepEqual(remixProblem({ ...none, missing: [{ page: 'film.html', file: '../../assets/a.wav', outside: true }, { page: 'scene.html', file: 'art/gone.png' }] }), {
     code: 'remix-outside', item: '../../assets/a.wav', detail: 'film.html',
@@ -110,7 +112,7 @@ const scene = (names) => `<!doctype html><body style="margin:0;background:#123">
 </script></body>`;
 
 test('a picture a page names as it plays goes with the film\'s edit, and what it loads from other sites is said by name', async () => {
-  const project = await projectOf('Built', { 'scene.html': scene(['a', 'b']), 'art/a.png': PNG, 'art/b.png': PNG, 'art/unused.png': PNG });
+  const project = await projectOf('Built', { 'scene.html': scene(['a', 'b']), 'art/a.png': PNG, 'art/b.png': PNG, 'art/unused.png': PNG, 'draft.html': '<p>unrelated</p>', 'experiments.js': '// unused' });
   /* read statically, the pictures are the rest of its media */
   assert.ok(!(await filmParts(project.path)).parts.edit.some((f) => f.name.startsWith('art/')));
   const read = await checked(project);
@@ -120,6 +122,7 @@ test('a picture a page names as it plays goes with the film\'s edit, and what it
   const edit = (await filmParts(project.path)).parts.edit.map((f) => f.name);
   assert.ok(edit.includes('art/a.png') && edit.includes('art/b.png'), edit.join(', '));
   assert.ok(!edit.includes('art/unused.png'));
+  assert.ok(!edit.includes('draft.html') && !edit.includes('experiments.js'));
   assert.ok(!edit.includes(LOADS_FILE));
 });
 
@@ -156,6 +159,18 @@ test('a timeline opened as a project, whose page draws a picture of the project 
   assert.equal(project.path, part);
   const read = await checked(project);
   assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', '../../art/a.png', 'scene.html']);
+});
+
+test('a received edit is drawn again even if its cached loads looked complete', async () => {
+  const project = await projectOf('Downloaded', { 'scene.html': scene(['first', 'last']), 'art/first.png': PNG });
+  const { folder } = await (await api(`/api/projects/${encodeURIComponent(project.id)}`)).json();
+  const path = join(project.path, LOADS_FILE);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ version: 4, stamp: 'e3b0c44298fc1c149afbf4c8', deps: [], loads: {} }));
+  const signal = new AbortController().signal;
+  assert.equal(await verifyRemix(project.path, folder, signal), 'art/last.png');
+  writeFileSync(join(project.path, 'art/last.png'), PNG);
+  assert.equal(await verifyRemix(project.path, folder, signal), null);
 });
 
 test('Publish can repair even the only clip, without opening an outside path or changing clip timing (#816)', async () => {

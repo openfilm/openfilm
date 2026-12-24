@@ -31,6 +31,7 @@ import { addCredits } from './credits.mjs';
 import { bringIn, byPath, cleanName, importFile, inProject, inside, kindOf, listingEntries, readable } from './files.mjs';
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
+import { ensureConfiguredSaved } from './saved-location.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
 const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
@@ -71,7 +72,7 @@ const BUNDLE = 'saved.json';
 export async function libraryRoot() {
   const root = savedRoot();
   if (!process.env.OPENFILM_SAVED && chosenFolder('savedFolder')) {
-    if (!(await stat(root).catch(() => null))?.isDirectory()) throw new HttpError(409, `The asset library is unavailable at ${root}. Reconnect its disk and try again.`);
+    if (!await ensureConfiguredSaved(root)) throw new HttpError(409, `The asset library is unavailable at ${root}. Reconnect its disk and try again.`);
   } else {
     await mkdir(root, { recursive: true });
   }
@@ -95,9 +96,9 @@ export const libraryPath = (/** @type {string} */ rel) => (rel ? `${LIBRARY}/${r
 /**
  * Read one directory. Recursive reads are reserved for an explicit search; directory links are never traversed
  * merely because they appear in a listing. Known link kinds avoid stat/realpath calls into unopened NAS folders.
- * @param {{ at?: string; recursive?: boolean; known?: { folders: string[]; files: { path: string; kind: string; size: number; mtime: number; added: number; saved?: object }[]; links: Record<string, { to: string; missing?: true }> } | null }} [options]
+ * @param {{ at?: string; recursive?: boolean; skipFolder?: string; known?: { folders: string[]; files: { path: string; kind: string; size: number; mtime: number; added: number; saved?: object }[]; links: Record<string, { to: string; missing?: true }> } | null }} [options]
  */
-export async function listLibrary({ at = '', recursive = false, known = null } = {}) {
+export async function listLibrary({ at = '', recursive = false, skipFolder, known = null } = {}) {
   const root = await libraryRoot();
   const rel = libraryRel(at);
   /** @type {{ path: string, kind: string, size: number, mtime: number, added: number, saved?: object }[]} */ const files = [];
@@ -135,7 +136,7 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
         const bundle = external ? null : await readBundle(abs);
         if (bundle) { files.push(bundleEntry(path, bundle)); return; }
         folders.push(key);
-        if (recursive) await walk(path);
+        if (recursive && path !== skipFolder) await walk(path);
         return;
       }
       if (!entry.isFile()) return;
@@ -406,13 +407,15 @@ export async function copyIn(from, files, to, fresh = false) {
  * OpenFilm's own library, library.mjs): a file imported into its assets/ (as one from the computer is), or a bundle's
  * files copied to `saved/<its place>/` there (a file there already is kept as it is, but OpenFilm's line of words) and
  * the clip, a group's clips or the page, with their files' places there. OpenFilm's things go to `saved/openfilm/<its place, one name>/`.
+ * `film`: the project whose film it is for, when `root` is not it (tried.mjs: tried on the film, nothing credited).
+ * `as`: what a file of the person's that is heard is for in the film (SOUND_PLACES): a film tells its music by where it is.
  * @param {string} root @param {unknown} path
- * @param {{ mode?: 'copy' | 'link' }} [options]
+ * @param {{ mode?: 'copy' | 'link' | 'auto', film?: string, as?: 'music' | 'sfx' | undefined }} [options]
  * @returns {Promise<{ clip: Record<string, unknown> & { src: string }, keyframes?: Record<string, string> } | { clips: { track: number, at: number, clip: Record<string, unknown> & { src: string } }[], keyframes?: Record<string, string> } | { path: string }>}
  */
 export async function takeSaved(root, path, options = {}) {
   const taken = await takeOnce(root, path, options);
-  await creditTaken(root, path);
+  if (!options.film) await creditTaken(root, path);
   return taken;
 }
 
@@ -429,7 +432,10 @@ async function creditTaken(root, path) {
   await addCredits(root, [{ of: `${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel})`, says: `${item.credit}${item.license ? ` — ${item.license}` : ''}` }]);
 }
 
-/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' }} options */
+/** Where a project keeps a sound that is said to be music, or an effect (film-doc.mjs soundRole reads it so). */
+const SOUND_PLACES = { music: 'assets/audio/music', sfx: 'assets/audio/sfx' };
+
+/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' | 'auto', film?: string, as?: 'music' | 'sfx' | undefined }} options */
 async function takeOnce(root, path, options) {
   const builtIn = typeof path === 'string' && path.startsWith(`${BUILT_IN}/`);
   const lib = builtIn ? builtInRoot() : await libraryRoot();
@@ -443,19 +449,20 @@ async function takeOnce(root, path, options) {
   const at = filter ? inside(lib, FILTER_LAYER) : (builtIn ? await fetchLibrary(rel) : null) ?? readable(lib, rel);
   const info = await stat(at).catch(() => null);
   if (!info) throw new SavedError('That is not in Saved any more.', 404);
+  const place = (options.as && !builtIn && SOUND_PLACES[options.as]) || 'assets';
   if (info.isFile() && !builtIn && options.mode) {
-    const [landed] = await bringIn(root, 'assets', [at], options.mode);
+    const [landed] = await bringIn(root, place, [at], options.mode);
     if (!landed) throw new SavedError('That is not in Saved any more.', 404);
     return { path: landed };
   }
   /* a file the person linked into Saved (kept on another disk, often big) comes in as media from this computer does:
      taking no room where the disk allows, big media from another disk linked where it is */
   if (info.isFile() && !builtIn && !realpathSync.native(at).startsWith(`${realpathSync.native(lib)}${sep}`)) {
-    const [landed] = await bringIn(root, 'assets', [at], 'auto');
+    const [landed] = await bringIn(root, place, [at], 'auto');
     if (!landed) throw new SavedError('That is not in Saved any more.', 404);
     return { path: landed };
   }
-  if (info.isFile()) return { path: (await importFile(root, `assets/${basename(rel)}`, createReadStream(at))).path };
+  if (info.isFile()) return { path: (await importFile(root, `${place}/${basename(rel)}`, createReadStream(at))).path };
   const item = await readBundle(at);
   if (!item) throw new SavedError('That is a folder: open it and pick what is in it.', 400);
   /* its place in the project: the library's, made a name a page's address takes as it is */
@@ -475,6 +482,6 @@ async function takeOnce(root, path, options) {
      `taken`), under names free there */
   const keyframes = item.keyframes && typeof item.keyframes === 'object' ? { keyframes: item.keyframes } : {};
   /* `whole`: clips saved to go in as one (a preset), which the plugin that plays them puts in so */
-  if (item.kind === 'group') return takenByPlugins(root, { clips: item.clips.map((/** @type {any} */ c) => ({ track: c.track, at: c.at, clip: { ...c.clip, src: `${base}/${c.clip.src}` } })), ...keyframes, ...(item.whole === true ? { whole: true } : {}) });
-  return takenByPlugins(root, { clip: { ...item.clip, src: `${base}/${item.clip.src}` }, ...keyframes });
+  if (item.kind === 'group') return takenByPlugins(options.film ?? root, { clips: item.clips.map((/** @type {any} */ c) => ({ track: c.track, at: c.at, clip: { ...c.clip, src: `${base}/${c.clip.src}` } })), ...keyframes, ...(item.whole === true ? { whole: true } : {}) });
+  return takenByPlugins(options.film ?? root, { clip: { ...item.clip, src: `${base}/${item.clip.src}` }, ...keyframes });
 }

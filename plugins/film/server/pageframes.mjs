@@ -31,7 +31,9 @@ import { writeProjectFacts } from 'openfilm/kernel/server/project-facts';
  * then for their frames, and one closed in between is opened again for them (the slow part). Four on a machine of
  * 8 GB, up to eight where there is memory for them; all are closed with the browser, a minute after the last picture.
  */
-const KEEP_PAGES = Math.max(4, Math.min(8, Math.floor(totalmem() / 2 ** 31)));
+// A headless checker draws pages serially within one job's CPU and memory limits.
+const isolated = process.env.OPENFILM_INSPECTOR === '1';
+const KEEP_PAGES = isolated ? 1 : Math.max(4, Math.min(8, Math.floor(totalmem() / 2 ** 31)));
 /** Where a poster is looked for, as shares of the page's length. */
 const POSTER_AT = [0.5, 0.4, 0.62, 0.3];
 /** `ms` for a film's first frame with something in it (a project's card, filmFirstFrame): see FIRST_AT. */
@@ -49,10 +51,10 @@ const POSTER_W = 480;
 const IDLE_MS = 60_000;
 /* a thumbnail's frame that goes this long without getting further is given up (the queue of frames must not wait on
    one page for ever; JOB_MS ends one that keeps getting further) */
-const FRAME_MS = 15_000;
+const FRAME_MS = isolated ? 35_000 : 15_000;
 /* a whole job (the page opened, its frames drawn) that takes longer closes the browser: whatever it waits on, the
    queue goes on (the editor's requests wait on these pictures, and a browser has few connections to Studio) */
-const JOB_MS = 45_000;
+const JOB_MS = isolated ? 110_000 : 45_000;
 const FAILED_KEPT_MS = 30_000;
 /** @type {Map<string, { error: unknown, at: number }>} frames that could not be drawn, by project and cache key */
 const failures = new Map();
@@ -385,7 +387,9 @@ export async function closePageFrames() {
  */
 function started() {
   if (browser) return browser;
-  const starting = launch().then((b) => {
+  // With no GPU, use Skia on the CPU for 2D instead of sending every stroke to SwiftShader.
+  // WebGL stays enabled so the checker executes the WebGL code paths as well.
+  const starting = launch(isolated ? { args: ['--disable-accelerated-2d-canvas', '--disable-gpu-rasterization'] } : {}).then((b) => {
     b.on('disconnected', () => {
       if (browser !== starting) return;
       browser = null;
@@ -640,7 +644,7 @@ const LOADS_STEP = 2;
 /** The most moments one page is drawn at for that, spread over all it plays. */
 const LOADS_MOST = 40;
 /** How long one page is drawn for that: what it loaded by then is what is said (JOB_MS ends a job that takes longer). */
-const LOADS_MS = 30_000;
+const LOADS_MS = isolated ? 85_000 : 30_000;
 
 /**
  * The moments (s, the page's own) a page is drawn at to learn what it loads: through each span it plays (from, to; to
@@ -905,7 +909,7 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
   /* on black, as the film shows a page with nothing below it (white, the browser's default, hid a white title) */
   const since = Date.now();
   const opening = (async () => {
-    const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: 15_000, readyMs: FRAME_MS });
+    const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: FRAME_MS, readyMs: FRAME_MS });
     // A card has no use for the decoders of neighbouring shots.
     if ((pictureOnly || process.platform === 'win32') && url.endsWith(`/${FILM_PAGE}`)) {
       await page.page.evaluate(() => {

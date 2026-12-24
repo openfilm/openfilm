@@ -71,7 +71,8 @@ test('Studio popups use the same themed controls on Windows and Mac browser prof
         Object.defineProperty(navigator, 'platform', { get: () => platform });
         localStorage.setItem('openfilm.language', 'en');
         localStorage.setItem('openfilm.theme', theme);
-        window.openfilmHost = { version: 1, refer: () => {}, panel: { label: 'Chat', open: true, width: 480, assets: { open: true, bottom: 0 }, setOpen: () => {}, setAssetsOpen: () => {}, onChange: () => {} } };
+        /* the drawer beside the work, as a browser has it (in the app's chat column it is the Library itself: film-library.test.mjs) */
+        localStorage.setItem('openfilm.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 }));
       }, { platform, theme });
       await page.route('**/api/library', route => route.fulfill({ json: { version: 1, groups: {}, items: [] } }));
       await page.route('**/api/library/voices', route => route.fulfill({ json: { version: 1, providers: [{ id: 'elevenlabs', name: 'ElevenLabs', models: [] }], voices: languages.map(language => ({ provider: 'elevenlabs', id: language, name: `Voice ${language}`, gender: 'f', language, tags: [], sample: null })) } }));

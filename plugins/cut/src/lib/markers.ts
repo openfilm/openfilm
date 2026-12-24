@@ -6,7 +6,7 @@
  * A film marker is a film second. A clip marker is a second of its clip's file, so it stays on the same moment of the
  * footage when the clip is moved or trimmed; it is shown only while that moment is in the clip.
  */
-import { snapToFrame, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
+import { localMsOf, snapToFrame, sourceMsAt, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 
 export const MARKER_COLORS = ['blue', 'green', 'yellow', 'orange', 'red', 'purple'] as const;
 export type MarkerColor = (typeof MARKER_COLORS)[number];
@@ -68,12 +68,11 @@ export function markerId(list: readonly Marker[]): string {
 }
 
 /** A clip as a marker on it needs it: where it is on the film and which part of its file it plays. */
-type ClipPlace = Pick<TimelineBlock, 'clipId' | 'startMs' | 'endMs' | 'inMs' | 'speed' | 'reverse'>;
+type ClipPlace = Pick<TimelineBlock, 'clipId' | 'startMs' | 'endMs' | 'inMs' | 'speed' | 'curve' | 'reverse'>;
 
 /** Where a clip marker is on the film (ms), or null while that moment of the file is not in the clip. */
 export function clipMarkerMs(m: Marker, clip: ClipPlace): number | null {
-  const offset = (m.t * 1000 - (clip.inMs ?? 0)) / (clip.speed ?? 1);
-  const ms = clip.reverse ? clip.endMs - offset : clip.startMs + offset;
+  const ms = clip.startMs + localMsOf(clip, m.t * 1000);
   return ms >= clip.startMs - 0.5 && ms <= clip.endMs + 0.5 ? ms : null;
 }
 
@@ -101,7 +100,7 @@ export function placeMarkers(list: readonly Marker[], tracks: readonly TimelineT
 export function addMarker(list: readonly Marker[], atMs: number, clip?: ClipPlace | null, color: MarkerColor = 'blue'): { list: Marker[]; added: Marker } {
   const ms = snapToFrame(Math.max(0, atMs));
   const t = clip?.clipId
-    ? Math.round((clip.inMs ?? 0) + (clip.reverse ? clip.endMs - ms : ms - clip.startMs) * (clip.speed ?? 1)) / 1000
+    ? Math.round(sourceMsAt(clip, ms - clip.startMs)) / 1000
     : Math.round(ms) / 1000;
   const same = list.find((m) => (m.clip ?? null) === (clip?.clipId ?? null) && Math.abs(m.t - t) < 0.0005);
   if (same) return { list: [...list], added: same };

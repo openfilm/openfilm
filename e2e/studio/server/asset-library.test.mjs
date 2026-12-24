@@ -128,14 +128,88 @@ test('changing projects storage moves the library even when projects stay, and a
     assert.equal((await call(`projects/${project.id}`)).project.path, project.path);
     await call('saved/folders', 'POST', { path: 'saved/New folder' });
     assert.ok((await lstat(join(target, 'New folder'))).isDirectory());
-    await rename(target, `${target}-offline`);
+    await rename(projects, `${projects}-offline`);
     await call('saved/files', 'GET', undefined, 409);
-    await assert.rejects(lstat(target), { code: 'ENOENT' });
-    await rename(`${target}-offline`, target);
+    await assert.rejects(lstat(projects), { code: 'ENOENT' });
+    await rename(`${projects}-offline`, projects);
 
     const restored = await call('locations/projects', 'PUT', { path: null, move: false });
     assert.equal(restored.locations.saved.path, saved);
     assert.ok((await lstat(join(saved, 'New folder'))).isDirectory());
+  }, { followProjects: true }));
+
+test('concurrent library reads recreate a missing managed Saved directory inside an online projects folder', async () =>
+  fixture(async ({ call, scratch }) => {
+    const projects = join(scratch, 'My films');
+    const path = join(projects, 'Saved');
+    const offline = join(scratch, 'Offline');
+    await call('locations/projects', 'PUT', { path: projects, move: false });
+    await rename(path, offline);
+    const [listing] = await Promise.all([call('saved/files'), call('saved/places'), call('saved/files')]);
+    assert.deepEqual(listing.files, []);
+    assert.ok((await lstat(path)).isDirectory());
+    assert.equal((await call('locations')).saved.path, path);
+    await call('saved/folders', 'POST', { path: 'saved/Clips' });
+    assert.ok((await lstat(join(path, 'Clips'))).isDirectory());
+    assert.ok((await readFile(join(offline, 'logo.svg'), 'utf8')).includes('teal'));
+  }, { followProjects: true }));
+
+test('a permission failure is not treated as a missing Saved folder', async (t) =>
+  fixture(async ({ call, scratch }) => {
+    const projects = join(scratch, 'Films');
+    const path = join(projects, 'Saved');
+    await call('locations/projects', 'PUT', { path: projects, move: false });
+    await rename(path, join(scratch, 'Offline'));
+    const original = fsPromises.lstat;
+    const denied = t.mock.method(fsPromises, 'lstat', async (at, ...options) => {
+      if (at === path) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      return original(at, ...options);
+    });
+    syncBuiltinESMExports();
+    try { await call('saved/files', 'GET', undefined, 409); }
+    finally { denied.mock.restore(); syncBuiltinESMExports(); }
+    await assert.rejects(lstat(path), { code: 'ENOENT' });
+  }, { followProjects: true }));
+
+test('library reads leave offline storage, protected paths, files, broken links and manually chosen libraries alone', async () =>
+  fixture(async ({ call, scratch }) => {
+    const drive = join(scratch, 'Drive');
+    const projects = join(drive, 'Projects');
+    const path = join(drive, 'Saved');
+    const offline = join(scratch, 'Offline');
+    const refused = () => call('saved/files', 'GET', undefined, 409);
+    await call('locations/projects', 'PUT', { path: projects, move: false });
+    await rename(path, offline);
+    await rename(projects, `${projects}-offline`);
+    await refused();
+    await rename(drive, `${drive}-offline`);
+    await refused();
+    await assert.rejects(lstat(drive), { code: 'ENOENT' });
+    await rename(`${drive}-offline`, drive);
+    await rename(`${projects}-offline`, projects);
+
+    const installed = process.env.OPENFILM_INSTALL_DIR;
+    try {
+      process.env.OPENFILM_INSTALL_DIR = drive;
+      await refused();
+    } finally {
+      if (installed === undefined) delete process.env.OPENFILM_INSTALL_DIR;
+      else process.env.OPENFILM_INSTALL_DIR = installed;
+    }
+    await writeFile(path, 'keep me', { flag: 'wx' });
+    await refused();
+    assert.equal(await readFile(path, 'utf8'), 'keep me');
+    await rm(path);
+    await fsPromises.symlink(join(scratch, 'Missing'), path, 'junction');
+    await refused();
+    assert.ok((await lstat(path)).isSymbolicLink());
+    await rm(path);
+
+    await rename(offline, path);
+    await call('locations/saved', 'PUT', { path });
+    await rename(path, offline);
+    await refused();
+    await assert.rejects(lstat(path), { code: 'ENOENT' });
   }, { followProjects: true }));
 
 test('Saved stays beside a projects folder named Projects when the projects location changes, and one left inside by 0.5.1 moves back beside it (#538)', async () =>
@@ -279,6 +353,21 @@ test('disconnected folders keep last-seen media, reconnect under the same identi
     assert.ok(!(await call('saved/files')).files.some((file) => file.path === path));
   }));
 
+test('a sound added as the film\'s music, or as an effect, lies where the film knows it for one; asked for as the other, it is taken again', async () =>
+  fixture(async ({ call }) => {
+    const { project } = await call('projects', 'POST', { name: 'Sounds' });
+    await writeFile(join(process.env.OPENFILM_SAVED, 'rain.mp3'), 'rain');
+    const add = async (as) => (await call(`projects/${project.id}/library/add`, 'POST', { path: 'saved/rain.mp3', mode: 'copy', ...(as ? { as } : {}) })).taken.path;
+    const music = await add('music');
+    assert.match(music, /^assets\/audio\/music\/rain[^/]*\.mp3$/);
+    assert.equal(await add('music'), music, 'there already');
+    assert.equal(await add(), music, 'as whatever it was taken for before');
+    const effect = await add('sfx');
+    assert.match(effect, /^assets\/audio\/sfx\/rain[^/]*\.mp3$/);
+    assert.equal(await readFile(join(project.path, effect), 'utf8'), 'rain');
+    assert.equal(await add('anything'), effect, 'a kind there is not says nothing');
+  }));
+
 test('adding an asset is idempotent, leaves the timeline unchanged, and the editor reuses the chosen copy', async () =>
   fixture(async ({ call }) => {
     const { project } = await call('projects', 'POST', { name: 'Library test' });
@@ -403,6 +492,7 @@ test('unopened connections do no directory or media work; only the requested lev
       for (let n = 0; n < 3; n++) {
         const root = await call('saved/files');
         assert.ok(root.folders.includes('saved/Unopened NAS'));
+        assert.equal(root.navStats.folders['Unopened NAS'].count, 0);
         assert.equal(root.files.some(file => file.path.startsWith('saved/Unopened NAS/')), false);
         await call('saved/catalog');
         await call('saved/files?view=computer');
@@ -411,9 +501,11 @@ test('unopened connections do no directory or media work; only the requested lev
       assert.deepEqual(stats, [], 'unopened source entries are not probed or statted');
       const firstLevel = await call('saved/files?at=saved%2FUnopened%20NAS');
       assert.deepEqual(firstLevel.files, []);
+      assert.deepEqual(firstLevel.navStats.folders['Unopened NAS'], { count: 0, hasChildren: true });
       assert.ok(firstLevel.folders.includes('saved/Unopened NAS/Day 1'));
       assert.deepEqual(reads, [alias], 'opening one level does not enumerate a child directory');
       const secondLevel = await call('saved/files?at=saved%2FUnopened%20NAS%2FDay%201');
+      assert.deepEqual(secondLevel.navStats.folders['Unopened NAS'], { count: 1, hasChildren: true });
       assert.ok(secondLevel.files.some(file => file.path.endsWith('/frame.svg')));
       assert.equal(secondLevel.files.some(file => file.path.endsWith('/hidden.mp4')), false);
       assert.deepEqual(reads, [alias, join(alias, 'Day 1')]);
@@ -468,6 +560,99 @@ test('the library page: tags, stars and notes; collections; by tag, collection, 
     await call('saved/meta', 'PATCH', { paths: ['../escape'] }, 400);
   });
 });
+
+test('file navigation counts indexed descendants, loose files and untagged files independently of the view', async () =>
+  fixture(async ({ call, saved }) => {
+    await mkdir(join(saved, 'Shots', 'Day 1'), { recursive: true });
+    await mkdir(join(saved, 'constructor', 'Empty'), { recursive: true });
+    await writeFile(join(saved, 'Shots', 'frame.jpg'), 'frame');
+    await writeFile(join(saved, 'Shots', 'Day 1', 'scene.mp4'), 'scene');
+    const all = await call('saved/files?view=files');
+    assert.deepEqual(all.navStats, {
+      total: 3, unfiled: 1, untagged: 3,
+      folders: {
+        Shots: { count: 2, hasChildren: true },
+        'Shots/Day 1': { count: 1, hasChildren: false },
+        constructor: { count: 0, hasChildren: true },
+        'constructor/Empty': { count: 0, hasChildren: false },
+      },
+    });
+    await call('saved/meta', 'PATCH', { paths: ['saved/Shots/frame.jpg'], tags: { add: ['Blue', 'Sky'] } });
+    const expected = { ...all.navStats, untagged: 2 };
+    for (const path of ['saved/files?view=tag:Blue', 'saved/files?at=saved%2FShots']) {
+      const filtered = await call(path);
+      assert.equal(filtered.files.length, 1);
+      assert.deepEqual(filtered.navStats, expected);
+    }
+    const stored = JSON.parse(await readFile(join(saved, '.openfilm-library.json'), 'utf8'));
+    assert.ok(!('navStats' in stored.snapshot));
+  }));
+
+test('pack contents keep their metadata but stay out of Files counts, tags and duplicate groups', async () =>
+  fixture(async ({ call, saved }) => {
+    const pack = await call('saved/packs', 'POST', { op: 'create', name: 'Brand', kind: 'media' });
+    const logo = await readFile(join(saved, 'logo.svg'));
+    const packed = `${pack.path}/Icons/logo.svg`;
+    await mkdir(join(saved, 'OpenFilm Packs', pack.id, 'Icons'));
+    await writeFile(join(saved, 'OpenFilm Packs', pack.id, 'Icons', 'logo.svg'), logo);
+    await call('saved/files?at=saved&view=all');
+    await call('saved/meta', 'PATCH', { paths: ['saved/logo.svg', packed], tags: { add: ['Blue'] } });
+    await call('saved/meta', 'PATCH', { paths: [packed], tags: { add: ['Pack only'] } });
+    await call('saved/collections', 'POST', { op: 'create', name: 'Picks', paths: ['saved/logo.svg', packed] });
+    await call('saved/collections', 'POST', { op: 'create', name: 'Legacy pack', paths: [packed], pack: true });
+
+    const shelf = await call('saved/shelf');
+    assert.deepEqual(shelf.total, { files: 1, bytes: logo.length });
+    assert.deepEqual(shelf.tags, [{ name: 'Blue', count: 1 }]);
+    assert.equal(shelf.collections[0].count, 1);
+    assert.equal(shelf.collections[1].first, packed);
+    assert.equal(shelf.collections[1].count, 1);
+    for (const collection of shelf.collections) {
+      const listing = await call(`saved/files?at=saved&view=collection:${collection.id}`);
+      assert.deepEqual(listing.files.map(f => f.path), [collection.pack ? packed : 'saved/logo.svg']);
+    }
+    const files = await call('saved/files?at=saved&view=files');
+    assert.deepEqual(files.files.map(file => file.path), ['saved/logo.svg']);
+    assert.deepEqual(files.navStats, { total: 1, unfiled: 1, untagged: 0, folders: {} });
+    assert.ok(!files.folders.includes('saved/OpenFilm Packs'));
+    assert.ok(!files.catalog.items[packed]);
+    const tagged = await call('saved/files?at=saved&view=tag:Blue');
+    assert.deepEqual(tagged.files.map(f => f.path), ['saved/logo.svg']);
+    const copies = await call('saved/files?at=saved&view=duplicates');
+    assert.deepEqual(copies.files, []);
+    assert.deepEqual(copies.dupes, {});
+
+    // A similarly named user folder is still part of Files.
+    await mkdir(join(saved, 'OpenFilm Packs backup'));
+    await writeFile(join(saved, 'OpenFilm Packs backup', 'logo.svg'), logo);
+    const duplicates = await call('saved/files?at=saved&view=duplicates');
+    assert.deepEqual(Object.keys(duplicates.dupes).sort(), ['saved/OpenFilm Packs backup/logo.svg', 'saved/logo.svg']);
+    assert.deepEqual((await call('saved/shelf')).total, { files: 2, bytes: logo.length * 2 });
+    const listing = await call(`saved/files?at=${encodeURIComponent(pack.path)}&view=all`);
+    assert.equal(listing.navStats, undefined);
+    assert.deepEqual(listing.files.map(f => f.path), [packed]);
+    assert.deepEqual(listing.catalog.items[packed].tags, ['Blue', 'Pack only']);
+    assert.equal((await call('saved/packs')).packs[0].cover, packed);
+  }));
+
+test('duplicate files with matching ends are grouped only when the entire contents match', async () =>
+  fixture(async ({ call, saved }) => {
+    const shots = join(saved, 'Takes');
+    await mkdir(shots);
+    // All files have the same length and the same first and last 64 KiB. Only a byte deep in the file changes.
+    const bytes = Buffer.alloc(2 * 1024 * 1024 + 1, 7);
+    for (const [name, value] of [['a', 1], ['a-copy', 1], ['b', 2], ['b-copy', 2], ['unique', 3]]) {
+      bytes[1024 * 1024] = value;
+      await writeFile(join(shots, `${name}.mp4`), bytes);
+    }
+    const { files, dupes } = await call('saved/files?at=saved&view=duplicates');
+    const paths = ['a', 'a-copy', 'b', 'b-copy'].map((name) => `saved/Takes/${name}.mp4`);
+    assert.deepEqual(files.map((file) => file.path).sort(), [...paths].sort());
+    assert.equal(dupes[paths[0]], dupes[paths[1]]);
+    assert.equal(dupes[paths[2]], dupes[paths[3]]);
+    assert.notEqual(dupes[paths[0]], dupes[paths[2]]);
+    assert.equal(dupes['saved/Takes/unique.mp4'], undefined);
+  }));
 
 test('a sound in Saved that no browser plays as it is (Apple Lossless, as Voice Memos keeps a lossless recording) reaches a preview as a WAV, made once', async () =>
   fixture(async ({ saved, studio }) => {

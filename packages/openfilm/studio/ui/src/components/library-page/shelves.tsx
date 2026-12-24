@@ -6,6 +6,7 @@
 import * as React from 'react';
 import { useT } from '@/i18n';
 import type { LibraryItem } from '@/lib/library';
+import { useLibraryPlace } from '@/lib/library-place';
 import { Songs, Sounds, VoiceBox } from './audio';
 import { useDesk } from './desk';
 import { kindOf, type ItemKind } from './items';
@@ -27,7 +28,8 @@ const GRID: Readonly<Record<Ready, Grid>> = { music: 'songs', sound: 'sounds', v
 /** How many of a kind make a row of the page, as wide as it is now (two short ones, three of a single column). */
 export function useAcross(): (kind: Ready) => number {
   const room = roomCell.use();
-  return React.useCallback((kind: Ready) => rowOf(columnsOf(GRID[kind], room)), [room]);
+  const place = useLibraryPlace();
+  return React.useCallback((kind: Ready) => rowOf(columnsOf(GRID[kind], room, place), place), [room, place]);
 }
 
 /** How many of one's own photos and clips a template has room for. */

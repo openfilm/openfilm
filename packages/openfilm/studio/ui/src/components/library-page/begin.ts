@@ -8,8 +8,6 @@ import { sayError } from '@/lib/library-undo';
 import { realPathOf } from '@/lib/library-wall';
 import { openProject } from '@/lib/navigate';
 import { savedSources } from '@/lib/saved';
-import { beginFilm } from '@/lib/scene-begin';
-import { sideHistory } from '@/lib/side-history';
 import type { Stock } from '@/lib/library-stock';
 import type { Desk } from './desk';
 import { hush } from './listen';
@@ -58,16 +56,6 @@ export async function beginWith(desk: Desk, things: readonly Thing[]): Promise<v
   }
   try {
     const media = files.filter((file) => file.kind !== 'file');
-    if (desk.chat) {
-      const rest = words.filter((_, i) => items.filter((thing) => thing !== template)[i] !== music);
-      await beginFilm({
-        name: template.name, files: media, template: { item: template.item, title: template.name, ...(music?.item.cid ? { music: music.item.cid.replace(/^music\//, '') } : {}) },
-        text: [fillIn(lookup(media.length ? 'libraryPage.sayTemplate' : 'libraryPage.sayTemplateEmpty'), { name: template.name }), ...rest].join(' '),
-      });
-      clearPicked();
-      sideHistory.leave();
-      return;
-    }
     const { project } = await api.beginProject(template.name, { files: media.map((file) => file.path), begin: { template: template.item.cid!, ...(music?.item.cid ? { music: music.item.cid } : {}) } });
     clearPicked();
     void readFilms();

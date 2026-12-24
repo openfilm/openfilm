@@ -62,6 +62,17 @@ test('agent submenus stay inside the viewport as options and window dimensions c
     await settle();
     const modelRect = await modelMenu.boundingBox();
     assert.ok(modelRect.x >= 7 && modelRect.x + modelRect.width <= 333, 'long model labels also stay within a narrow window');
+    const longModel = 'A model with a much longer display name';
+    const fits = (label) => label.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
+    const choice = modelMenu.getByText(longModel, { exact: true });
+    assert.ok(await fits(choice), 'the whole name wraps in the submenu');
+    await choice.click();
+    const picker = page.locator('[data-model-picker]');
+    const title = picker.getByText(longModel, { exact: true });
+    await title.waitFor();
+    assert.ok(await fits(title), 'the chosen name is visible in the composer');
+    await picker.evaluate((el) => { el.style.width = '188px'; el.style.display = 'flex'; });
+    assert.ok(await fits(title) && await fits(picker), 'long names wrap instead of overflowing a narrow composer');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

@@ -218,6 +218,20 @@ test('a film with a caption track of its own gets no second one of what is said,
   } finally { close(); }
 });
 
+test('a line of words read aloud gets no captions of the same words; something else said, all of it does', async () => {
+  const words = (/** @type {string} */ text) => [{ clips: [{ id: 'title', src: 'saved/openfilm/text-text/text.html', time: [0, 4], overrides: [{ at: '.t', text }] }] }, { clips: [{ id: 'vo', src: 'assets/vo.mp3' }] }];
+  const files = { 'assets/vo.mp3': 'x', 'assets/vo.vtt': 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello there,\n\n00:00:01.000 --> 00:00:02.000\nworld!\n', 'saved/openfilm/text-text/text.html': '<span class="t"></span>' };
+  const sync = async (/** @type {string} */ root) => {
+    const { base, close } = await serve(root);
+    try { return await fetch(`${base}/caption-tracks/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Captions' }) }).then((r) => r.json()); } finally { close(); }
+  };
+  const read = project(words('Hello there\nWorld'), files);
+  assert.match(readFileSync(join(read, 'film.html'), 'utf8'), /Hello there/);
+  assert.deepEqual(await sync(read), {});
+  assert.equal(existsSync(join(read, 'captions')), false);
+  assert.deepEqual(await sync(project(words('Hello'), files)), { made: 'captions/Captions.vtt' });
+});
+
 test('opening a track from a stored subtitle look keeps the legacy display, both languages and overlapping lines, and keeps a hand edit', async () => {
   const { subtitleLayout, SUBTITLE_LAYOUT_NOTE, writeVtt } = await import('../lib/captions.mjs');
   const { filmSubtitleAt, filmSubtitleFrameHtml } = await import('./film-subtitle.mjs');

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filledTemplate, fillFor, filmLength, filmTemplate, isSlotSrc, markedClips, placeFrame, retimedTemplate, schemeColor, templateFolderOf, templateMark, templateMarks, templateOf, templateOfFolder, templateSlots, TEMPLATE_ATTR, withPlaceFrame } from './template-instance.ts';
+import { filmLength } from '@openfilm/film/page';
+import { filledTemplate, fillFor, filmTemplate, isSlotSrc, markedClips, placeFrame, retimedTemplate, schemeColor, templateFolderOf, templateMark, templateMarks, templateOf, templateOfFolder, templateSlots, TEMPLATE_ATTR, withPlaceFrame } from './template-instance.ts';
 
 const mark = (m: string, extra: Record<string, string> = {}) => ({ [TEMPLATE_ATTR]: m, ...extra });
 const tracks = [

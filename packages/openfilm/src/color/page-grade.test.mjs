@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseColorTransform, parseCtf } from './ctf.mjs';
 import { compile } from './ops.mjs';
 import { filterCtf, withAdjust, withCurves, withHueCurves, withWheels } from './adjust.mjs';
-import { filterMarkup, pageStages, stagesFunction, TABLE } from './page-grade.mjs';
+import { filterMarkup, pageStages, pictureCube, stagesFunction, TABLE } from './page-grade.mjs';
 
 const T = new URL('./transforms/', import.meta.url);
 const IN = { name: 'looks/in-rec709.ctf', text: readFileSync(new URL('in-rec709.ctf', T), 'utf8') };
@@ -104,4 +104,23 @@ test('the filter is SVG the browser draws: tables, mixes, and a split that grade
   const split = filterMarkup(got.stages, 'of-grade-a', { split: 0.25 });
   assert.match(split, /x="0\.25" y="0" width="0\.75" height="1"/);
   assert.match(split, /<feMerge><feMergeNode in="SourceGraphic"\/><feMergeNode in="s2"\/><\/feMerge><\/filter>$/);
+});
+
+test('a still\'s whole grade baked into a cube: what the steps draw, and what they leave out too', () => {
+  const at = (/** @type {ReturnType<typeof pictureCube>} */ cube, /** @type {number[]} */ [r, g, b]) => {
+    const n = cube.size - 1, i = ((Math.round(b * n) * cube.size + Math.round(g * n)) * cube.size + Math.round(r * n)) * 3;
+    return [...cube.data.slice(i, i + 3)];
+  };
+  const layer = GRADES['every slider'], want = layerOnPicture(layer);
+  const plain = pictureCube([IN, { name: 'looks/shot-a.ctf', text: layer }, OUT], 9);
+  assert.equal(plain.data.length, 9 ** 3 * 3);
+  for (const color of [[0, 0, 0], [0.25, 0.5, 0.75], [1, 0.5, 0], [1, 1, 1]]) {
+    at(plain, color).forEach((v, c) => assert.ok(Math.abs(v - want(color)[c]) < 0.002, `${color}: ${at(plain, color)} for ${want(color)}`));
+  }
+  /* red pulled out of the picture by a hue curve: a mix no step draws */
+  const hues = withHueCurves(null, { hueSat: [[0, 0], [0.33, 1], [0.66, 1]] });
+  const files = [IN, { name: 'looks/shot-a.ctf', text: hues }, OUT];
+  assert.ok(pageStages(files) === null || pageStages(files)?.skipped.length, 'the steps leave it out');
+  const [r, g, b] = at(pictureCube(files, 9), [0.75, 0.25, 0.25]);
+  assert.ok(Math.max(r, g, b) - Math.min(r, g, b) < 0.4, `less red than it was: ${[r, g, b]}`);
 });

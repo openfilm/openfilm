@@ -9,6 +9,7 @@
  * numbered there as the chat numbers it, shown always: a number goes to its place, its × takes it out. */
 import * as React from 'react';
 import { Plus, X } from 'lucide-react';
+import type { HandWhere } from 'openfilm/studio';
 import type { FilmRef as StudioRef } from '@openfilm/film/page';
 import { fitted, tickStep, tileStep, timeLabel, timeOf, zoomed, type Clock, type View } from './screening-model';
 
@@ -48,6 +49,10 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   /** the address of the film's picture at `t` s, `w` px wide, for a picture standing for `step` s; undefined: none */
   frameAt: (t: number, w: number, step: number) => string | undefined;
   marks: readonly Mark[];
+  /** where what is tried from the Library would go, or where it has just gone (`went`) */
+  place: { where: HandWhere; went: boolean } | null;
+  /** something carried over from the Library can be let go of on the strip: held at that second (null: no longer), and let go of there */
+  carry: { over: (t: number | null) => void; put: () => void } | null;
   /**
    * `lane`: said in the empty marks row (null: nothing); `laneHints`, `barHints`: how each is used, said under the time
    * while the pointer is on it
@@ -59,7 +64,7 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   stateOf: (ref: StudioRef) => MarkState; onHoverMark: (ref: StudioRef | null) => void;
   /** the part of the film the bar shows now */
   onView: (view: View) => void;
-}>(function Scrubber({ duration, clock, aspect, frameAt, marks, words, onSeek, onMoment, onRange, onGo, onRemove, stateOf, onHoverMark, onView }, handle) {
+}>(function Scrubber({ duration, clock, aspect, frameAt, marks, place, carry, words, onSeek, onMoment, onRange, onGo, onRemove, stateOf, onHoverMark, onView }, handle) {
   const wrap = React.useRef<HTMLDivElement>(null);
   const strip = React.useRef<HTMLDivElement>(null);
   const width = useWidth(strip);
@@ -253,9 +258,15 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
         ))}
       </div>
       {/* the film */}
+      <div className="relative mt-[4px]">
       <div ref={strip} role="slider" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-label="film"
-        className="relative mt-[4px] cursor-pointer touch-none select-none overflow-hidden rounded-[6px] bg-[var(--bg-pressed)] dark:bg-black/40"
+        className="relative cursor-pointer touch-none select-none overflow-hidden rounded-[6px] bg-[var(--bg-pressed)] dark:bg-black/40"
         style={{ height: STRIP_H }}
+        {...(carry ? {
+          onDragOver: (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; carry.over(timeAt(e.clientX)); },
+          onDragLeave: () => carry.over(null),
+          onDrop: (e: React.DragEvent) => { e.preventDefault(); carry.put(); },
+        } : {})}
         onPointerDown={stripDown} onPointerMove={stripMove} onPointerUp={stripUp} onPointerCancel={stripUp} onPointerLeave={() => setHover(null)}>
         <div className="pointer-events-none absolute inset-0">
           {tiles.map(({ at, srcs }) => (
@@ -276,6 +287,8 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
           {duration > FRAME ? <Playhead clock={clock} at={(t) => (seen(t) ? left(t) : null)} /> : null}
         </div>
       </div>
+      {place && duration > FRAME ? <Place {...place} seen={seen} left={left} across={across} from={v.from} /> : null}
+      </div>
       {/* over the bar: the time under the pointer (or the stretch being picked), and how that row is used until it has been */}
       {hover && duration ? (
         <div className="pointer-events-none absolute bottom-full z-40 mb-1.5 flex -translate-x-1/2 flex-col items-center"
@@ -291,6 +304,25 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
     </div>
   );
 });
+
+/**
+ * Where what is tried would go, over the strip and a little out of it: a stretch, or a line where two shots meet; lit once
+ * as it goes in.
+ */
+function Place({ where, went, seen, left, across, from }: {
+  where: HandWhere; went: boolean; seen: (a: number, b?: number) => boolean; left: (t: number) => string; across: (a: number, b: number) => string; from: number;
+}) {
+  if (where.on === 'none') return null;
+  const a = where.from / 1000, b = where.to / 1000;
+  const lit = `pointer-events-none absolute -inset-y-[3px] ${went ? 'animate-pulse motion-reduce:animate-none' : ''}`;
+  if (where.on === 'joint') {
+    const at = (a + b) / 2;
+    return seen(at) ? <span data-film-place="joint" className={`${lit} w-[3px] -translate-x-1/2 rounded-full bg-[var(--accent)] shadow-[0_0_0_1px_rgb(0_0_0/.35)]`} style={{ left: left(at) }} /> : null;
+  }
+  if (!seen(a, b)) return null;
+  return <span data-film-place={where.on} className={`${lit} rounded-[8px] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] shadow-[inset_0_0_0_2px_var(--accent)]`}
+    style={{ left: left(Math.max(a, from)), width: `max(6px, ${across(a, b)})` }} />;
+}
 
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = React.useState(0);

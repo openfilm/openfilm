@@ -66,8 +66,10 @@ const signed = (v: number, d = 2) => { const r = Math.round(v * 10 ** d) / 10 **
  * One wheel, `size` px across. `readout` is what its line reads (by default the brightness as -1…1); `detail` what is
  * under its name (by default its red, green and blue against as they were).
  */
-export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], readout, detail, onPreview, onCommit, onReset }: {
+export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], readout, detail, nav, disabled = false, onPreview, onCommit, onReset }: {
   wheel: Wheel; label: string; size?: number;
+  /** Its keyframe mark, beside its name; `disabled`: it cannot be changed just now. */
+  nav?: React.ReactNode; disabled?: boolean;
   /** The least and the most its line goes to (a tone zone's own: src/color/adjust ZONE_LIMIT). */
   limit?: readonly [number, number]; readout?: (w: Wheel) => string; detail?: (w: Wheel) => React.ReactNode;
   onPreview: (w: Wheel) => void; onCommit: (w: Wheel) => void; onReset?: () => void;
@@ -133,15 +135,18 @@ export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], rea
   const [pr, pg, pb] = hueColor(hue);
   const tone = (v: number) => Math.round(255 * (0.45 + 0.55 * (1 - far + far * v)));
   return (
-    <div className="group/wheel relative flex min-w-0 flex-col items-center gap-2" style={{ width: SIZE }}>
+    <div className={`group/wheel relative flex min-w-0 flex-col items-center gap-2 ${disabled ? 'pointer-events-none opacity-45' : ''}`} style={{ width: SIZE }} data-wheel="">
       <div className="flex w-full items-baseline justify-between text-[11.5px]">
         <span className="text-[var(--text-muted)]">{label}</span>
+        <span className="flex items-center gap-1 self-center">
+        {nav}
         {onReset ? (
-          <button type="button" aria-label={label} onClick={onReset}
-            className={`rounded p-0.5 text-[var(--text-faint)] transition hover:text-[var(--text)] ${changed ? 'opacity-0 group-hover/wheel:opacity-100' : 'pointer-events-none opacity-0'}`}>
+          <button type="button" aria-label={label} disabled={!changed} onClick={onReset}
+            className={`rounded p-0.5 text-[var(--text-faint)] opacity-0 transition hover:text-[var(--text)] ${changed ? 'focus-visible:opacity-100 group-hover/wheel:opacity-100' : 'pointer-events-none'}`}>
             <RotateCcw size={11} />
           </button>
         ) : null}
+        </span>
       </div>
       <div className="relative cursor-crosshair touch-none select-none rounded-full shadow-[0_1px_0_rgba(255,255,255,0.04),0_6px_18px_rgba(0,0,0,0.35)]"
         style={{ width: SIZE, height: SIZE, backgroundImage: `url(${face})`, backgroundSize: 'cover' }}

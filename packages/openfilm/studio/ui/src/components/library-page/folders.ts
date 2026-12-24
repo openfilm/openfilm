@@ -76,6 +76,10 @@ export function coversOf(dirs: ReadonlySet<string>, files: readonly OwnFile[]): 
 /** What a folder whose files can not be reached is said to be: its disk is away, or it is not where it was. */
 export const awayWord = ({ link }: { link?: MediaLink | undefined }): string | null => (!link?.missing ? null : comesAndGoes(link.to) ? 'libraryKinds.away' : 'libraryKinds.lost');
 
+/** What a folder of the library is called where something goes into it: the one things land in by what is found in it. */
+export const folderName = (path: string, { top, inbox }: Pick<Folders, 'top' | 'inbox'>, t: (key: string) => string): string =>
+  (path === LIKED ? t('libraryKinds.ref') : path === inbox || path === SAVED ? t('libraryKinds.loose') : top.find((one) => one.path === path)?.name ?? path.split('/').at(-1)!);
+
 /** How many of the folders a menu names; the rest are looked for by name. */
 const NAMED = 12;
 /** Where these files can be put, as entries of a menu: the folders that stand first, any other by its name, what is only to look at, a new one. One that can not be reached says so and takes nothing. */

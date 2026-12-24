@@ -68,6 +68,7 @@ export async function call(service, url, init, ctx, how = {}) {
   const send = sender(ctx);
   let res;
   let retriedThrottle = false;
+  let connects = 0;
   for (let wait = steadily.first; ; wait = Math.min(steadily.most, wait * 2)) {
     try {
       /* a short call can be given its own limit (`networkTimeoutMs`), so a silent connection is retried instead of awaited */
@@ -89,7 +90,13 @@ export async function call(service, url, init, ctx, how = {}) {
       /* the answer not taken: let its connection go before asking again */
       await res.body?.cancel();
     } catch (e) {
-      if (init.method === 'POST' && !new Headers(init.headers).has('idempotency-key')) throw Object.assign(new Error(`${service} connection ended before its outcome was confirmed.`), { mediaUncertain: true });
+      const once = init.method === 'POST' && !new Headers(init.headers).has('idempotency-key');
+      /* no connection was made, so nothing was sent and nothing can have been billed: asked again, then a plain failure */
+      if (once && !ctx.signal.aborted && neverConnected(e)) {
+        if (connects++ < CONNECT_RETRIES) { await sleep(wait, ctx.signal); continue; }
+        throw new Error(`${service} could not be reached (${whyOf(e)}).`);
+      }
+      if (once) throw Object.assign(new Error(`${service} connection ended before its outcome was confirmed (${whyOf(e)}).`), { mediaUncertain: true });
       if (ctx.signal.aborted) throw e;
       /* never reached: whether it was taken is not known (`unreached`) */
       if (Date.now() + wait > until) throw Object.assign(new Error(`${service} could not be reached (${/** @type {Error} */ (e).message}).`), { unreached: true });
@@ -102,6 +109,22 @@ export async function call(service, url, init, ctx, how = {}) {
   if (init.method === 'POST' && res.status >= 500 && !new Headers(init.headers).has('idempotency-key')) Object.assign(error, { mediaUncertain: true });
   throw error;
 }
+
+/** How often a request that must be sent once only is begun again while no connection to its service could be made. */
+const CONNECT_RETRIES = 2;
+/** What `fetch` says when it never connected: the name not found, the connection refused, or not made in time. */
+const NEVER_CONNECTED = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+
+/** Whether a request failed before a connection was made (each of the addresses tried, when there were several). @param {any} e @returns {boolean} */
+function neverConnected(e) {
+  const cause = e?.cause;
+  if (!cause) return false;
+  if (Array.isArray(cause.errors) && cause.errors.length) return cause.errors.every((/** @type {any} */ x) => x?.syscall === 'connect' || NEVER_CONNECTED.has(x?.code));
+  return NEVER_CONNECTED.has(cause.code) || cause.syscall === 'connect';
+}
+
+/** A failed request's reason in a word: its cause's code, else what it said. @param {any} e */
+const whyOf = (e) => String(e?.cause?.code ?? e?.code ?? e?.message ?? e).slice(0, 120);
 
 /** Wait once for an explicit transient rejection. */
 async function throttleDelay(/** @type {Response} */ response) {
@@ -139,7 +162,8 @@ const PAID_PLAN = /paid_plan_required|subscription_required|feature_not_availabl
 
 /**
  * Whether a service's error says its account has no balance left for this, as each says it: 402 Payment Required
- * (but a plan that does not include it); Tavily's 432 and 433; OpenAI's `insufficient_quota` (a 429); ElevenLabs'
+ * (but a plan that does not include it); Tavily's 432 and 433; OpenAI's `insufficient_quota` (a 429) and
+ * `credit_balance_exhausted`; ElevenLabs'
  * `quota_exceeded` (a 401); fal's "Exhausted balance" (a 403, the account locked until it is topped up); Gemini's
  * depleted prepayment credits (a 429). A plain rate limit is not one.
  * @param {number} status @param {string} text the error's body
@@ -149,7 +173,7 @@ export function outOfBalance(status, text) {
   if (status === 402) return true;
   /* Tavily's plan and pay-as-you-go limits */
   if (status === 432 || status === 433) return true;
-  return /insufficient_quota|quota_exceeded|insufficient_credits|insufficient[ _]balance|exhausted balance|credit balance is too low|credits are depleted/i.test(text);
+  return /insufficient_quota|credit_balance_exhausted|quota_exceeded|insufficient_credits|insufficient[ _]balance|exhausted balance|credit balance is too low|credits are depleted/i.test(text);
 }
 
 /**

@@ -5,7 +5,7 @@
  * what is kept with it from then on (stock-take, studio/server/stock.mjs).
  */
 import * as React from 'react';
-import { Check, Image, LoaderCircle, Maximize2, Star, Video } from 'lucide-react';
+import { Image, LoaderCircle, Star, Video } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { connectService } from '@/studio';
 import { useIsPicked } from '@/lib/library-picked';
@@ -15,6 +15,7 @@ import { useLibraryWall } from '@/lib/library-wall';
 import { shapeOf } from '@/lib/wall-layout';
 import type { Chosen } from '@/lib/stock-chosen';
 import { cell } from './cell';
+import { CellActs } from './cell-acts';
 import { queryCell, useDesk, useStarred } from './desk';
 import { BodyContext } from './body';
 import { Blank, Frame } from './Frame';
@@ -189,7 +190,6 @@ function Tint({ colours }: { colours: string }) {
 const StockCell = React.memo(function StockCell({ thing, width }: { thing: Tile; width: number }) {
   const t = useT();
   const lang = useLanguage();
-  const { chat } = useDesk();
   const { stock } = thing;
   const sites = useStockSites();
   const picked = useIsPicked(thing.key);
@@ -199,9 +199,8 @@ const StockCell = React.memo(function StockCell({ thing, width }: { thing: Tile;
   const [gone, setGone] = React.useState(false);
   const [here, setHere] = React.useState(false);
   const rests = useWait(over && Boolean(stock.preview), 250);
-  const starWords = t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star');
   return (
-    <div className={`${css.cell} ${chat ? css.chat : css.studio}`} style={{ width }} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={thing.name}
+    <div className={css.cell} style={{ width }} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={thing.name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <div className={css.in}>
         {stock.tint && !gone ? <Tint colours={stock.tint} /> : null}
@@ -212,12 +211,8 @@ const StockCell = React.memo(function StockCell({ thing, width }: { thing: Tile;
         {stock.kind === 'video' ? <span className={css.length}>{stock.durationMs ? clock(stock.durationMs) : <Video size={14} strokeWidth={1.8} />}</span> : null}
         {coming ? <span className={css.coming} role="status" aria-label={t('libraryPage.stockComing')}><LoaderCircle size={20} strokeWidth={1.8} /></span> : null}
       </div>
-      {chat ? <span className={css.tick}><Check size={14} strokeWidth={2.6} /></span> : null}
-      {starred && !(chat && picked) ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
-      <span className={css.acts}>
-        <button type="button" className={css.act} data-act="star" data-starred={starred || undefined} aria-label={starWords} title={starWords} tabIndex={-1}><Star size={14} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.8} /></button>
-        <button type="button" className={css.act} data-act="enlarge" aria-label={t('libraryPage.enlarge')} title={t('libraryPage.enlarge')} tabIndex={-1}><Maximize2 size={13} strokeWidth={1.9} /></button>
-      </span>
+      {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+      <CellActs thing={thing} starred={starred} css={css} />
     </div>
   );
 });

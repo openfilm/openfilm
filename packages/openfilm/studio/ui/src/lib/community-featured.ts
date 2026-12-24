@@ -35,22 +35,19 @@ export function homeFirst<T>(fallback: readonly T[], key: (item: T) => string, i
 }
 
 /**
- * The Community's kinds by what matters most to someone opening it (River, 2026-12-22): the four that make up its
- * first page, each a shelf, then the three that are only named at its foot. The places over the shelves, Publish and
- * what a search finds follow the same order.
+ * The Community is where people show what they made and meet one another (River, 2026-12-24: a social place, with what is
+ * social in it and nothing else): its first page has a shelf of films, of posts and of the people who make them, and only
+ * names the model leaderboard, at its foot. The places over the shelves, Publish and what a search finds follow the same
+ * order. What one works with is not here: its stores belong to the Library (lib/plugins-window isStore).
  */
-export const HOME_MAIN = ['films', 'skills', 'assets', 'plugins'] as const;
-export const HOME_MORE = ['posts', 'creators', 'benchmark'] as const;
+export const HOME_MAIN = ['films', 'posts', 'creators'] as const;
+export const HOME_MORE = ['benchmark'] as const;
 export type HomeMain = typeof HOME_MAIN[number];
 export type HomeMore = typeof HOME_MORE[number];
 
-/* the order published while every kind had a shelf, the posts second: it was never chosen for this page */
-const BEFORE = 'hero films posts plugins skills assets creators benchmark';
-
-/** The first page's kinds as published in Admin, the four always before the three; none published, as above. */
+/** The first page's kinds as published in Admin, those with a shelf always before those only named; what is not of this page counts for nothing. */
 export function homeKinds(order: readonly string[] = []): { main: HomeMain[]; more: HomeMore[] } {
-  const chosen = order.join(' ') === BEFORE ? [] : order;
-  return { main: inOrder(HOME_MAIN, chosen), more: inOrder(HOME_MORE, chosen) };
+  return { main: inOrder(HOME_MAIN, order), more: inOrder(HOME_MORE, order) };
 }
 
 /** Those of `kinds` an order names, as it has them, then the rest as they are. */
@@ -58,17 +55,11 @@ function inOrder<K extends string>(kinds: readonly K[], order: readonly string[]
   return [...new Set([...order.flatMap((id) => kinds.find((kind) => kind === id) ?? []), ...kinds])];
 }
 
-/** The banner's turns: the two kinds with something to do at once, a film to remix and a skill to install. */
-const HERO_SECTIONS = ['films', 'skills'] as const;
-type HeroSection = typeof HERO_SECTIONS[number];
-export type HeroSlide<T> = { section: HeroSection; lead: T; preview: T[] };
+export type HeroSlide<T> = { lead: T; preview: T[] };
 
-/** One turn per populated kind. Previews are peers of its lead, never extra turns. */
-export function homeHero<T>(rows: Record<HeroSection, readonly T[]>): HeroSlide<T>[] {
-  return HERO_SECTIONS.flatMap(section => {
-    const [lead, ...preview] = rows[section];
-    return lead ? [{ section, lead, preview: preview.slice(0, 4) }] : [];
-  });
+/** The banner's turns: each of the films put forward has one, with those that come after it beside it. */
+export function homeHero<T>(films: readonly T[]): HeroSlide<T>[] {
+  return films.map((lead, at) => ({ lead, preview: [...films.slice(at + 1), ...films.slice(0, at)].slice(0, 4) }));
 }
 
 /** What OpenFilm has read of each kind: the catalog's plugins and skills, the examples, the library's packs and things. */

@@ -94,7 +94,7 @@ test(
         }),
       );
       const project = await openProject(root);
-      studio = await startStudio({ port: 0, openBrowser: () => {} });
+      studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
       browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
       const page = await browser.newPage({
         viewport: { width: 1440, height: 1000 },
@@ -163,7 +163,8 @@ test(
       await pageOf('Retouch');
       await pick('data-beauty-preset="natural"');
       await until(async () => (await style()).includes('--of-beauty-smooth: 0.28'), 'face retouching is saved');
-      for (const name of ['Skin', 'Eyes and teeth', 'Reshape', 'Makeup', 'Method'])
+      /* Skin is open to begin with */
+      for (const name of ['Face details', 'Reshape', 'Makeup', 'Method'])
         await page.locator('[data-section="beauty-adjust"] button[aria-expanded="false"]').filter({ hasText: name }).first().click();
       assert.equal(await page.getByRole('slider', { name: 'Blemishes', exact: true }).count(), 1);
       assert.equal(await page.getByRole('slider', { name: 'Reduce shine', exact: true }).count(), 1);

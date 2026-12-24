@@ -1,9 +1,15 @@
 // @ts-check
 /**
- * A template's clips (a group of the library) laid out for a picture. One module, so the edit putting a template in a
- * film (the page, src/lib/library-clips.ts) and a film begun from one (the server, server/template-film.mjs) lay it
- * out alike.
+ * A template's clips (a group of the library) laid out for a picture, and what else of the library has a place on it.
+ * One module, so the edit putting a template in a film (the page, src/lib/library-clips.ts) and a film begun from one
+ * (the server, server/template-film.mjs) lay it out alike.
  */
+
+/**
+ * The box of a thing made to go low on the picture (a name, a place) in a film with captions: over where they are read.
+ * @param {{ x: number, y: number, w: number, h: number }} box @param {{ h: number }} stage
+ */
+export const overCaptions = (box, stage) => ({ ...box, y: Math.max(0, Math.min(box.y, Math.round(stage.h * 0.83) - box.h)) });
 
 /** Where a template's clip goes on any picture (its `data-place`): its middle, and its height of the picture's. */
 export const PLACE_ATTR = 'data-place';

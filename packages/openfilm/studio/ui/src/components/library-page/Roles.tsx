@@ -4,7 +4,7 @@
  * voice it speaks with, the films it is in, and a film to make with it. What is written there is kept as it is written.
  */
 import * as React from 'react';
-import { AtSign, Check, ChevronDown, ImagePlus, Mic, MoreHorizontal, Pause, Play, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { AtSign, ChevronDown, ImagePlus, Mic, MoreHorizontal, Pause, Play, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useIsPicked } from '@/lib/library-picked';
 import { PICTURES_MOST, readRoles, ROLE_KINDS, roleActions, useRoleFilms, useRoles, type Role, type RoleKind } from '@/lib/library-roles';
@@ -18,8 +18,9 @@ import { ContextMenu } from '../ContextMenu';
 import { AssetViewer, type Viewed } from '../viewer/AssetViewer';
 import { cell } from './cell';
 import { useDesk, useTarget } from './desk';
-import { IntoFilm, Make, Put } from './Dock';
+import { Make, Put } from './Dock';
 import { Frame, Section, type Chip } from './Frame';
+import { ImgOr } from './ImgOr';
 import { KeptText } from './KeptText';
 import { hear, stopHearing, usePlaying } from './listen';
 import { morePhotosOf, newRole } from './new-role';
@@ -77,16 +78,13 @@ function Add({ kind, such }: { kind: RoleKind; such?: boolean }) {
 
 /** Someone, a thing or a place, by its first picture and its name. */
 export const RoleTile = React.memo(function RoleTile({ thing }: { thing: RoleOne }) {
-  const t = useT();
-  const { chat } = useDesk();
   const picked = useIsPicked(thing.key);
   const { role } = thing;
   const [cover] = role.pictures;
   return (
     <div className={css.role} data-kind={role.kind} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-label={role.name}>
-      {cover ? <img src={small(cover.url)} alt="" loading="lazy" decoding="async" draggable={false} /> : null}
+      {cover ? <ImgOr src={small(cover.url)} loading="lazy" decoding="async" /> : null}
       <b>{role.name}</b>
-      {chat ? <button type="button" className={css.tick} data-act="tick" aria-pressed={picked} aria-label={fillIn(t('libraryPage.pickOne'), { name: role.name })}><Check size={14} strokeWidth={2.6} /></button> : null}
     </div>
   );
 });
@@ -95,7 +93,7 @@ export const RoleTiles = ({ things }: { things: readonly RoleOne[] }) => <>{ROLE
 /* ── one on its own ── */
 
 /** How many more views of each are being drawn, whichever page one is on meanwhile. */
-const drawingCell = cell<Readonly<Record<string, number>>>({});
+const drawingCell = cell<Readonly<Record<string, number>>>({}, true);
 const MORE = 3;
 async function drawViews(role: Role, t: (key: string) => string): Promise<void> {
   if (drawingCell.get()[role.id] !== undefined) return;
@@ -195,7 +193,7 @@ function Pictures({ role }: { role: Role }) {
 type Change = (next: Parameters<typeof roleActions.change>[1]) => Promise<unknown>;
 function Card({ role, change }: { role: Role; change: Change }) {
   const t = useT();
-  const { chat } = useDesk();
+  const { place } = useDesk();
   const things = React.useMemo(() => [roleThing(role)], [role]);
   const person = role.kind === 'person';
   return (
@@ -205,9 +203,12 @@ function Card({ role, change }: { role: Role; change: Change }) {
       <Films role={role} />
       <p className={css.care}><AtSign size={14} strokeWidth={1.8} />{fillIn(t(person ? 'libraryPage.roleAt_person' : 'libraryPage.roleAt'), { name: role.name })}</p>
       {role.real ? <p className={css.care}><ShieldCheck size={14} strokeWidth={1.8} />{t('libraryPage.roleReal')}</p> : null}
-      <div className={css.doit}>
-        {chat ? <><Make things={things} /><IntoFilm things={things} /></> : <><Put things={things} /><Make things={things} quiet /></>}
-      </div>
+      {/* beside a film what one does with them is in the bar at its foot */}
+      {place === 'film' ? null : (
+        <div className={css.doit}>
+          <Put things={things} /><Make things={things} quiet />
+        </div>
+      )}
     </div>
   );
 }

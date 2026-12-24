@@ -18,14 +18,14 @@ const BESIDE = 308;
 const LEAST = 440;
 
 export function useColumn(): { belongs: boolean; open: boolean; /** one's folders stand over the wall in its place */ tiles: boolean; /** fold it away, or have it again */ turn: () => void } {
-  const { chat } = useDesk();
+  const { tools } = useDesk();
   const { kind } = useLibrarySpot();
   const wall = useLibraryWall();
   const { items: gone } = useBinned();
   const { open, width } = useFolderColumn();
   const { open: info } = useInfo();
-  const tight = wideCell.use() < width + BESIDE + LEAST && info && !chat;
-  const belongs = !chat && kind === 'files' && !wall.away && (!wall.ready || wall.files.length + wall.liked.length + wall.dirs.length + gone.length > 1);
+  const tight = wideCell.use() < width + BESIDE + LEAST && info && tools;
+  const belongs = tools && kind === 'files' && !wall.away && (!wall.ready || wall.files.length + wall.liked.length + wall.dirs.length + gone.length > 1);
   const shown = belongs && open && !tight;
   const turn = React.useCallback(() => {
     if (!shown && tight) turnInfo(false);

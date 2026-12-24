@@ -81,7 +81,8 @@ export const sampleUrl = (v: LibraryVoice): string | null => ('previewUrl' in v 
 
 /** A generated file can be auditioned before an explicit timeline insertion. */
 export interface VoiceSpeech { src: string; url: string; add: () => Promise<string | null> }
-export type SpeakVoice = (voice: LibraryVoice, access: VoiceAccess, text: string) => Promise<VoiceSpeech | string | null>;
+/** Words made into sound; `atMs`: where on the film it goes (none: the playhead, as it is then). */
+export type SpeakVoice = (voice: LibraryVoice, access: VoiceAccess, text: string, atMs?: number) => Promise<VoiceSpeech | string | null>;
 
 /** A language tag's first part, the one the drawer sorts by: `en-US` → `en`. */
 export const languageOf = (v: LibraryVoice): string | null => v.language?.split(/[-_]/)[0]?.toLowerCase() || null;

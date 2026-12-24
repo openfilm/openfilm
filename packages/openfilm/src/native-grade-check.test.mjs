@@ -125,7 +125,7 @@ test('CFR admission verifies packet PTS, trims, IDR entry, orientation and HDR t
     assert.equal(p.firstFrame, 24);
     assert.equal(p.decodeFromFrame, type === 19 || type === 20 ? 24 : 0);
   }
-  for (const change of [{ alpha:true }, { hdr:'pq' }, { hdr:null }, { steady:'x' },
+  for (const change of [{ alpha:true }, { hdr:'pq' }, { hdr:null }, { treated:true },
     { aperture:true }, { range:{from:.01,to:2} }, { fps:30 }, { h:179 }]) assert.equal(await plan(change), null);
   const original = data.streams[0];
   const display = { side_data_type: 'Display Matrix', rotation:90,

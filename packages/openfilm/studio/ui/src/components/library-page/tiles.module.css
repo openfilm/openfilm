@@ -2,9 +2,12 @@
    the pointer comes. Songs in rows, sounds and voices in small boxes, stickers as they are. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 16px; }
 .wide { grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 24px 16px; }
+.tiles + .tiles { margin-top: 24px; }
 .tile { min-width: 0; outline: none; cursor: default; }
 .picture { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--cell); }
 .picture > :is(img, video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picture[data-line] { background: #000; }
+.picture[data-line] > img { object-fit: contain; }
 .tile[data-picked] .picture { overflow: visible; box-shadow: var(--ring); }
 .tile[data-picked] .picture > :is(img, video, canvas) { border-radius: 8px; }
 .tile:focus-visible .picture { box-shadow: var(--ring-key); }
@@ -26,10 +29,6 @@
 .act[data-starred] { color: var(--star); }
 .starred { position: absolute; z-index: 1; top: 8px; left: 8px; color: #fff; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); pointer-events: none; }
 .tile[data-plain] .starred { color: var(--star); filter: none; }
-[data-library-chat] .picture > .starred { right: 8px; left: auto; }
-.tick { position: absolute; z-index: 2; top: 8px; left: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(20, 20, 22, .36); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .86); color: transparent; opacity: 0; transition: opacity .1s; pointer-events: none; }
-:is(.tile, .sticker):hover .tick { opacity: 1; }
-[data-picked] .tick { background: var(--accent); box-shadow: none; color: var(--on-accent); opacity: 1; }
 
 /* a filter: the picture as it was at the left of the pointer, with it at the right */
 .was { clip-path: inset(0 calc(100% - var(--x, 0%)) 0 0); }
@@ -48,7 +47,6 @@
 .sticker:hover { background: var(--bg-hover); }
 .sticker[data-picked] { background: var(--bg-pressed); box-shadow: inset 0 0 0 2px var(--accent); }
 .sticker:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
-.sticker .tick { top: 6px; left: 6px; width: 20px; height: 20px; }
 .sticker .starred { top: 6px; right: 6px; left: auto; color: var(--star); filter: none; }
 
 /* songs, two or three to a line */
@@ -83,10 +81,6 @@
 :is(.row, .box) .act[data-starred] { color: var(--star); }
 :is(.row, .box) .starred { position: static; flex: none; color: var(--star); filter: none; }
 :is(.row, .box):is(:hover, :focus-visible, :focus-within) .starred { display: none; }
-:is(.row, .box) .tick { position: static; flex: none; display: none; width: 20px; height: 20px; background: none; }
-:is(.row, .box)[data-picked] .tick { display: grid; background: var(--accent); }
-/* what comes under the pointer stands beside the tick, not on it */
-[data-library-chat] :is(.row, .box)[data-picked] .acts { right: 40px; }
 .tight .row { height: 32px; }
 .tight .cover { width: 24px; height: 24px; border-radius: 4px; }
 .tight .words { display: flex; align-items: baseline; gap: 12px; }
@@ -110,4 +104,38 @@
 .addVoice b { color: var(--text); }
 
 @container library-page (max-width: 760px) { .row .wave { display: none; } }
-@media (prefers-reduced-motion: reduce) { .bars i { animation: none; } .acts, .tick, :is(.cover, .orb) > svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bars i { animation: none; } .acts, :is(.cover, .orb) > svg { transition: none; } }
+
+/* beside a film (page.module.css `.ground`): three pictures to a line, and what is heard one under another, no box round it */
+[data-film-library] .tiles { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
+[data-film-library] .wide { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px 8px; }
+[data-film-library] .tiles + .tiles { margin-top: 12px; }
+[data-film-library] .tile p { margin-top: 4px; font-size: 12px; line-height: 18px; }
+[data-film-library] .tile small { line-height: 16px; }
+[data-film-library] :is(.picture, .title, .sample), [data-film-library] .tile[data-picked] .picture > :is(img, video, canvas) { border-radius: 6px; }
+[data-film-library] .length { right: 6px; bottom: 4px; font-size: 11px; }
+[data-film-library] .act { width: 24px; height: 24px; }
+[data-film-library] .picture .acts { inset: 0; pointer-events: none; }
+[data-film-library] .picture .act { position: absolute; right: 4px; bottom: 4px; pointer-events: auto; }
+[data-film-library] .picture .act[data-act='star'] { top: 4px; right: auto; bottom: auto; left: 4px; }
+[data-film-library] .picture > .starred { top: 9px; right: auto; left: 9px; }
+[data-film-library] .stickers { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+[data-film-library] .sticker .starred { top: 3px; right: 3px; }
+[data-film-library] :is(.rows, .boxes) { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 2px 16px; margin: 0 -6px; }
+[data-film-library] :is(.row, .box) { gap: 10px; height: 48px; padding: 0 8px 0 6px; }
+[data-film-library] .box:not(:hover, [data-picked]) { background: none; }
+[data-film-library] .box:hover:not([data-picked]) { background: var(--row-hover); }
+[data-film-library] :is(.row .cover, .orb) { width: 36px; height: 36px; }
+[data-film-library] .box .cover { width: 28px; height: 28px; margin: 0 4px; }
+[data-film-library] .row .wave { display: block; flex-basis: 56px; height: 20px; }
+/* its name before its shape, where there is no room for both */
+@container film-library (max-width: 390px) { [data-film-library] .row .wave { display: none; } }
+[data-film-library] .box .wave { height: 12px; }
+[data-film-library] .when { min-width: 32px; }
+[data-film-library] .addVoice { margin: 0 6px; }
+[data-film-library] .addVoice > svg { margin: 0 3px; }
+/* what one does with a song, a sound: beside its shape, in the place of its length */
+[data-film-library] :is(.row, .box) .acts, [data-film-library] :is(.row, .box)[data-picked] .acts { right: 2px; }
+[data-film-library] .tight .row { height: 32px; }
+[data-film-library] .tight .row .cover { width: 24px; height: 24px; }
+[data-film-library] .tight .row .wave { display: none; }

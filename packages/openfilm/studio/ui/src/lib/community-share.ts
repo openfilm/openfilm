@@ -66,6 +66,8 @@ export type { WebLibrary } from './web-libraries';
 type Held = { files: number; bytes: number };
 /** A project as a film to share: what each part holds (null: nothing), what a shared film may be, and what stands in the way. */
 export interface FilmShareable {
+  /** Files whose local references will be rewritten in the private publication copy. */
+  repairs?: number;
   title: string; duration?: number;
   /** each part that holds something, in its order; one that always goes (the film itself) says so */
   parts: ({ id: FilmPart; always?: boolean } & Held)[];
@@ -122,6 +124,7 @@ export type FilmWordsRequest = Omit<FilmRequest, 'parts' | 'makeRender' | 'video
  * person. `kind` and `title`: what is shared; `began`, `ended`: when (ms).
  */
 export interface ShareJob {
+  reconnecting?: boolean;
   state: 'preparing' | 'uploading' | 'handing' | 'done' | 'failed' | 'cancelled'; sent: number; total: number; submission?: Submission; error?: string; code?: string; item?: string; detail?: string;
   kind?: ShareKind; title?: string; doing?: 'rendering' | 'checking' | 'shrinking' | 'reading' | 'encoding' | 'asking'; rendering?: number; shrinking?: number; read?: number; files?: number; encoding?: number; began?: number; ended?: number;
 }

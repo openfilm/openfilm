@@ -25,13 +25,14 @@ async function metBefore(/** @type {string} */ at, /** @type {Set<string>} */ se
 }
 
 /**
- * The bytes under `dir`, links not followed, given to `count` with each file's folders below it (`below` first).
+ * The bytes under `dir`, links not followed, given to `count` with each file's folders below it (`below` first) and its
+ * name.
  *
  * A file of several names (hard links) takes its room once, where it is met first: a conversation keeps links to all of
  * a project's media for each of its last turns, to undo them (cache/turn-files), and 100 MB of footage read as 800 MB
  * more. `seen`: the files met, shared by walks that are to count a file once between them. `skip`: an entry of `dir`
  * itself left out.
- * @param {string} dir @param {(below: string[], bytes: number) => void} count
+ * @param {string} dir @param {(below: string[], bytes: number, name: string) => void} count
  * @param {{ below?: string[], seen?: Set<string>, skip?: string }} [o]
  */
 export async function walkRoom(dir, count, { below = [], seen = new Set(), skip } = {}) {
@@ -44,7 +45,7 @@ export async function walkRoom(dir, count, { below = [], seen = new Set(), skip 
     try {
       const info = await lstat(at);
       if (info.nlink > 1 && await metBefore(at, seen)) continue;
-      count(below, taken(info));
+      count(below, taken(info), entry.name);
     } catch { /* gone meanwhile */ }
   }
 }

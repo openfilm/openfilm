@@ -33,12 +33,13 @@ export function useStarredOf<T extends Thing>(things: readonly T[], idOf: (thing
   }, [things, favorites, idOf]);
 }
 
-/** `files`: one's own, as files (`own`) or not at all; `starred`: what one starred, drawn as the kind is. */
-export function OwnOf({ kind, own, ownDrawn, starred, starredDrawn }: { kind?: FileKind; own?: readonly Thing[]; ownDrawn?: React.ReactNode; starred: readonly Thing[]; starredDrawn: React.ReactNode }) {
+/** `files`: one's own, as files (`own`) or not at all; `starred`: what one starred, drawn as the kind is; `kept`: what one made in a film and kept (kept.tsx), `how`: said when there is none of it. */
+export function OwnOf({ kind, own, ownDrawn, starred, starredDrawn, kept, how }: { kind?: FileKind; own?: readonly Thing[]; ownDrawn?: React.ReactNode; starred: readonly Thing[]; starredDrawn: React.ReactNode; kept?: React.ReactNode; how?: string | undefined }) {
   const t = useT();
   const packs = useOwnPacks();
   const some = Boolean(own?.length);
   return <>
+    {kept ? <><Section name={t('libraryPage.keptOnes')} />{kept}</> : null}
     {some ? <><Section name={t(`libraryPage.mine_${kind}`)} />{ownDrawn}</> : null}
     {starred.length ? <><Section name={t('libraryPage.starredOnes')} />{starredDrawn}</> : null}
     {kind ? (
@@ -46,6 +47,7 @@ export function OwnOf({ kind, own, ownDrawn, starred, starredDrawn }: { kind?: F
         <p>{t(`libraryPage.bring_${kind}`)}</p>
         <button type="button" className={`${page.button} ${page.soft}`} onClick={() => void ownPackFor(kind, packs, t(`libraryPage.mine_${kind}`)).then((path) => chooseFiles(false, path))}><Plus size={14} strokeWidth={1.9} />{t(`libraryPage.bringThem_${kind}`)}</button>
       </div>
-    ) : !starred.length ? <Blank title={t('libraryPage.noneStarred')}>{t('libraryPage.noneStarredNote')}</Blank> : null}
+    ) : kept ? null : starred.length ? how ? <div className={page.own}><p>{how}</p></div> : null
+      : <Blank title={t('libraryPage.noneStarred')}>{t('libraryPage.noneStarredNote')}{how ? <><br />{how}</> : null}</Blank>}
   </>;
 }

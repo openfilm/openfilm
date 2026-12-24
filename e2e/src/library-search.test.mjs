@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { builtInRoot, refreshCommunity, resolveLibraryId } from '../../packages/openfilm/studio/server/library.mjs';
 import { LIBRARY_VERBS, findInLibrary, languageOf, libraryGet, libraryVerbs, searchLibrary } from '../../packages/openfilm/src/library-search.mjs';
 import { embedder, manifest } from '../../packages/openfilm/src/library-semantic.mjs';
+import { myMediaGet } from '../../packages/openfilm/studio/server/media-library-get.mjs';
 
 /* OpenFilm's service searching the library by meaning, as `POST /v1/library/search` does (the model and the things'
    vectors): here, when this checkout's library has the model (published with the library, not in git); else no
@@ -141,8 +142,10 @@ test('--take copies a thing into the project, by its name in the Community, and 
   try {
     const page = await libraryGet('sticker', { take: 'sticker/heart' });
     assert.equal(page.code, 0, page.lines.join('\n'));
-    const src = /<iframe src="(saved\/openfilm\/[^"#]+\/heart\.html)#t=0,3"/.exec(page.lines.join('\n'))?.[1];
-    assert.ok(src && existsSync(join(root, src)), page.lines.join('\n'));
+    const told = page.lines.join('\n');
+    const src = /<iframe src="(saved\/openfilm\/[^"#]+\/heart\.html)#t=0,HOW LONG IT STAYS" at="WHEN"/.exec(told)?.[1];
+    assert.ok(src && existsSync(join(root, src)), told);
+    assert.match(told, / size="346x346" style="left: 787px; top: 367px; width: 346px; height: 346px" data-openfilm-loop=""/, 'in the middle, as large as one put in by hand, going round');
     assert.equal((await libraryGet('sticker', { take: `openfilm/${place('sticker/heart')}` })).code, 0, 'by its place too');
     const sound = (await libraryGet('sfx-search', { take: 'sound/whoosh' })).lines.join('\n');
     const file = /<audio src="(assets\/[^"]+\.m4a)"><\/audio>/.exec(sound)?.[1];
@@ -159,4 +162,32 @@ test('--take copies a thing into the project, by its name in the Community, and 
   } finally {
     process.chdir(before);
   }
+});
+
+test('what the person points at in the Library is taken by its place there, whatever its kind, and said how a film uses it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-point-'));
+  writeFileSync(join(root, 'film.html'), '<!doctype html><html><body></body></html>');
+  const taken = async (/** @type {string} */ cid) => {
+    const { code, lines } = await myMediaGet({ take: `library:${place(cid)}` }, root);
+    assert.equal(code, 0, lines.join('\n'));
+    return lines.join('\n');
+  };
+  const there = (/** @type {string} */ told, /** @type {RegExp} */ src) => assert.ok(existsSync(join(root, src.exec(told)?.[1] ?? 'nothing')), told);
+  const filter = await taken('filter/warm-film');
+  assert.match(filter, /^"Warm film", from OpenFilm's library, is in the project\.\nA filter is one page over the whole film/);
+  assert.match(filter, /style="backdrop-filter: url\(/);
+  there(filter, /src="(saved\/openfilm\/[^"#]+\/layer\.html)#/);
+  there(await taken('effect/snow'), /src="(saved\/openfilm\/[^"#]+\/snow\.html)#/);
+  there(await taken('transition/glitch'), /src="(saved\/openfilm\/[^"#]+\/glitch\.html)#t=0,0\.8" at="THE CUT/);
+  there(await taken('music/calm-piano'), /<audio src="(assets\/[^"]+\.mp3)">/);
+  /* a style of words is worn by the library's line of them */
+  const neon = await taken('text/style-neon');
+  there(neon, /src="(saved\/openfilm\/text-text\/text\.html)#/);
+  assert.match(neon, /overrides='\[\{"at":":root","style":\{"--color":"#0ff"\}\},\{"at":"\.t","text":"THE WORDS"\}\]'/);
+  /* what the shots do themselves: nothing lands */
+  assert.match(await taken('transition/dissolve'), /^"Cross dissolve", from OpenFilm's library\.\nBoth shots are seen for 0\.5 s/);
+  assert.match(await taken('transition/move-push-left'), /animation: motion-cut-in-push-left 0\.6s/);
+  const gone = await myMediaGet({ take: 'library:community/v1/filter/nope' }, root);
+  assert.deepEqual([gone.code, gone.lines.length], [1, 1]);
+  assert.match(gone.lines[0], /OpenFilm's library has no community\/v1\/filter\/nope now/);
 });

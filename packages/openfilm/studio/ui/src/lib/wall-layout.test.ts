@@ -52,6 +52,8 @@ test('a shape is kept within reason; not known, it is a film\'s', () => {
   assert.equal(rowHeight(500), 120);
   assert.equal(rowHeight(3000), 224);
   assert.equal(rowHeight(1160, 1.5), 290);
+  assert.equal(rowHeight(350, 1, true), 88);
+  assert.equal(rowHeight(200, 1, true), 64);
 });
 
 test('a box touches what it goes over, on every line of the wall, and not the room between', () => {

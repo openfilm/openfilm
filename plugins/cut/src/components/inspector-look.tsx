@@ -9,25 +9,27 @@
  */
 import * as React from 'react';
 import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight, Ban, ChevronDown, Circle, Crop as CropIcon, Heart, Minus, Plus, RotateCcw, Scan, Square,
+  AlignCenter, AlignJustify, AlignLeft, AlignRight, Ban, ChevronDown, Circle, Crop as CropIcon, Heart, Minus, PenTool, Plus, RotateCcw, Scan, Square,
   Star, Strikethrough, Underline,
 } from 'lucide-react';
 
 import { useLanguage, useLibraryIndex, type useT } from 'openfilm/studio/react';
 import {
   ADJUST_KEYS, adjustOf, backdropBlurCss, backdropBlurOf, BLEND_MODES, cropCss, cropForRatio, cropOf, cropRatio,
-  declarations, FADE_DEFAULT, filterNamed, filterParts, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
+  declarations, FADE_DEFAULT, filterNamed, filterParts, FINISH_KEYS, finishOf, framingCss, framingOf, gradeFilter, gradeOf, INNER_SHADOW_DEFAULT,
   withBoxShadow, innerShadowOf, outerShadowOf, ownedDeclaration, PLACED_STROKE_DEFAULT, placedStrokeCss, placedStrokeOf, pxOf,
   radiusCorners, SHADOW_DEFAULT, shadowOf, strokeOf, textColorCss, textColorOf, withAdjust, withGrade, withShadow,
   type AdjustKey, type Crop, type Fade, type FadeSide, type InnerShadow, type PlacedStroke, type Shadow,
   type StrokePosition, type StrokeStyle,
-} from '@openfilm/film/page';
-import {
   MASK_FIELDS, MASK_SHAPES, MASK_STROKE_POSITIONS, fadeIn, maskCss, maskDefault, maskOf, maskOwned, maskStrokeOf, withFade,
-  type Mask, type MaskBox, type MaskShape, type MaskStroke, type MaskStrokePosition,
-} from '../lib/clip-mask';
-import type { MaskSession } from '../lib/stage-mask';
+  type Flip, type Mask, type MaskBox, type MaskShape, type MaskStroke, type MaskStrokePosition, type Motion,
+} from '@openfilm/film/page';
+import { flipIn, seenCorners, seenCrop, seenFade, seenFraming, seenMask, seenShadow } from '../lib/flip-look';
+import { fittedPen, type MaskSession } from '../lib/stage-mask';
+import type { ClipKeys, ClipsKeys } from '../lib/clip-keys';
 import { previewSettled, type Look, type LookEdit, type LookRead, type LookSet } from '../lib/look';
+import { apart as maskApart, keptKeys, keyedHere, keysOf, maskAll, maskAt, maskMark, maskMoves, maskSet, seenKeys, stillMask, type MaskChange, type MaskNumber, type MaskPart } from '../lib/mask-keys';
+import { KeyMark, KeyNav } from './KeyframesSection';
 import { nameOf } from 'openfilm/studio';
 import { knownAvailable, stylesOf } from '../lib/font-menu';
 import {
@@ -40,7 +42,9 @@ import {
   ColorField, EdgeGlyph, FIELD, FieldRow, FontSizeGlyph, ICON, IconGroup, LetterSpacingGlyph, LineHeightGlyph, MIXED, MetricField, Note, NumField, ResetAction, RotateGlyph,
   Fold, Section, SectionAction, Segmented, SelectField, Settings, Shapes, SliderField, Switches, Tile, Tiles, ToggleRow, fieldStyles, type FieldApply,
 } from './inspector-fields';
+import { MaskFollowSection, type Footage } from './inspector-follow';
 import { useSectionShown } from './InspectorWorkspace';
+import { FinishFields } from './PictureSections';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { Popover } from 'openfilm/studio/ui';
 
@@ -88,14 +92,12 @@ const RATIOS: { id: string; w: number; h: number; ratio?: number }[] = [
  * the crop is not shown over it.
  */
 export function CropSection({
-  look, t, fit, blurFill = false, framing, box, own, onStartCrop,
+  look, t, fit, framing, box, own, onStartCrop,
 }: {
   look: Look;
   t: T;
   /** Whether the picture can be fitted or framed in its box (a video, a still, an image): a page always shows whole. */
   fit: boolean;
-  /** Whether its bars can be filled with it blurred (`--of-fill: blur`): a clip's video or still, which the film draws so. */
-  blurFill?: boolean;
   framing: boolean;
   /** The box on the stage (unturned): what a crop to a shape is worked out on. Unknown: no shapes. */
   box?: { w: number; h: number } | null;
@@ -103,24 +105,26 @@ export function CropSection({
   own?: { w: number; h: number } | null;
   onStartCrop?: () => void;
 }) {
-  const crop = look.common((read) => cropOf(read('clip-path')));
+  /* each edge, and where the picture sits, as they are seen: on a picture turned over, the other side's */
+  const cropNow = (read: LookRead) => { const c = cropOf(read('clip-path')); return c && seenCrop(c, flipIn(read)); };
+  const framingNow = (read: LookRead) => { const f = framingOf(read('object-position')); return f && seenFraming(f, flipIn(read)); };
+  const crop = look.common(cropNow);
   const fitValue = look.common((read) => {
     const v = read('object-fit') ?? 'contain';
-    if (blurFill && read('--of-fill')?.trim() === 'blur' && v === 'contain') return 'blur';
     return v === 'cover' || v === 'fill' ? v : 'contain';
   });
-  const frame = look.common((read) => framingOf(read('object-position')));
+  const frame = look.common(framingNow);
   const cropUnreadable = look.common((read) => cropOf(read('clip-path')) == null);
   const touched = look.common((read) => (cropOf(read('clip-path')) ?? [1]).some((v) => v > 0) || !isNeutral('object-position', read('object-position'))
-    || (read('object-fit') ?? 'contain') !== 'contain' || Boolean(read('--of-fill')));
+    || (read('object-fit') ?? 'contain') !== 'contain');
 
   const cropEdit = (side: number, apply: FieldApply): LookEdit => (read): LookSet => {
-    const now = cropOf(read('clip-path'));
+    const now = cropNow(read);
     if (!now) return {};
     const next = [...now] as Crop;
     /* the opposite edge stays: the two never meet */
     next[side] = Math.max(0, Math.min(99 - now[(side + 2) % 4]!, round(apply(now[side]!), 2)));
-    return { 'clip-path': cropCss(next, pxOf(read('border-radius')) ?? 0) };
+    return { 'clip-path': cropCss(seenCrop(next, flipIn(read)), pxOf(read('border-radius')) ?? 0) };
   };
   const cropped = crop === MIXED || Boolean(crop && crop.some((v) => v > 0));
   /* a crop of one's own asked for, nothing cut away yet: its numbers show */
@@ -168,7 +172,7 @@ export function CropSection({
         <>
           <ResetAction
             show={touched === true || touched === MIXED}
-            onClick={() => { setFree(false); look.commit(() => ({ 'object-fit': null, 'object-position': null, 'clip-path': null, '--of-fill': null })); }}
+            onClick={() => { setFree(false); look.commit(() => ({ 'object-fit': null, 'object-position': null, 'clip-path': null })); }}
           />
           {onStartCrop ? (
             <button type="button" onClick={onStartCrop} className={fieldStyles.link}>
@@ -218,12 +222,10 @@ export function CropSection({
               { value: 'contain', label: t('plugin.cut.inspector.fitContain') },
               { value: 'cover', label: t('plugin.cut.inspector.fitCover') },
               { value: 'fill', label: t('plugin.cut.inspector.fitFill') },
-              /* the whole picture, its bars filled with it blurred (#674; video-fill.mjs) */
-              ...(blurFill ? [{ value: 'blur', label: t('plugin.cut.inspector.fitBlur') }] : []),
             ]}
             /* said outright: "none of mine" on a picture in a page brings back the page's own, which for an <img> is
                stretched (CSS's fill) */
-            onChange={(v) => look.commit(() => (v === 'blur' ? { 'object-fit': 'contain', '--of-fill': 'blur' } : { 'object-fit': v, '--of-fill': null }))}
+            onChange={(v) => look.commit(() => ({ 'object-fit': v }))}
           />
         </FieldRow>
       ) : null}
@@ -232,10 +234,10 @@ export function CropSection({
         <FieldRow label={t('plugin.cut.inspector.framingName')} title={t('plugin.cut.inspector.framing')}>
           {([0, 1] as const).map((axis) => {
             const edit = (apply: FieldApply): LookEdit => (read) => {
-              const now = framingOf(read('object-position')) ?? [50, 50];
+              const now = framingNow(read) ?? [50, 50];
               const next: [number, number] = [...now];
               next[axis] = round(apply(now[axis]), 2);
-              return { 'object-position': framingCss(next) };
+              return { 'object-position': framingCss(seenFraming(next, flipIn(read))) };
             };
             return (
               <NumField
@@ -260,6 +262,17 @@ export function CropSection({
 
 /* ───────────────────────────── mask ───────────────────────────── */
 
+/** A thing's mask as it is seen (its picture may be turned over), and what is written for it to be seen as `next`. */
+const maskNow = (read: LookRead, box: MaskBox | null) => {
+  const mask = maskOf(read('mask-image'), read('mask-composite'), box);
+  return mask && seenMask(mask, flipIn(read));
+};
+const maskWritten = (read: LookRead, next: Mask | null, box: MaskBox | null, ...stroke: [MaskStroke | null] | []): LookSet => (
+  maskCss(read, next && seenMask(next, flipIn(read)), box, ...stroke) ?? {});
+
+/** The box of the `i`th thing in hand, null where it is not known. */
+type BoxAt = (i: number) => MaskBox | null;
+
 /** The shape buttons' glyphs: a line, a band, then lucide's. */
 export function MaskGlyph({ shape }: { shape: MaskShape | 'none' }) {
   if (shape === 'linear' || shape === 'mirror') {
@@ -272,7 +285,7 @@ export function MaskGlyph({ shape }: { shape: MaskShape | 'none' }) {
       </svg>
     );
   }
-  const Icon = { none: Ban, ellipse: Circle, rect: Square, star: Star, heart: Heart }[shape];
+  const Icon = { none: Ban, ellipse: Circle, rect: Square, star: Star, heart: Heart, pen: PenTool }[shape];
   return <Icon size={ICON} strokeWidth={1.6} />;
 }
 
@@ -283,40 +296,105 @@ export function MaskGlyph({ shape }: { shape: MaskShape | 'none' }) {
  * the raw CSS (Advanced) has it.
  *
  * While these controls are on screen the mask's outline and handles are on the picture (`onEditMask`, see
- * lib/stage-mask): the stage previews a drag and writes once, at the release.
+ * lib/stage-mask): the stage previews a drag and writes once, at the release. A shape of one's own (the pen) is drawn
+ * there: the picture shows whole until its line is closed, and nothing is written before.
+ *
+ * With `keys` (one clip) each row has its keyframe mark and the head all of them: the numbers are the mask's where the
+ * playhead is, and one that moves is changed by a keyframe there.
  */
 export function MaskSection({
-  look, t, box, target, onEditMask, ask, onAsked,
+  look, t, box, boxes, target, onEditMask, ask, onAsked, keys, each, footage,
 }: {
   look: Look;
   t: T;
   /** The box on the stage (unturned): its proportions place a line's stops. Unknown: as if square. */
   box?: MaskBox | null;
+  /** Several clips: each one's box. */
+  boxes?: readonly (MaskBox | null)[];
   /** Whose mask, for the stage's handles. */
   target?: MaskSession['target'] | null;
   onEditMask?: (session: MaskSession | null) => void;
   /** A shape picked on the picture (its clip menu's Mask): put on, with its handles, once. */
   ask?: { shape: MaskShape | 'none'; n: number } | null;
   onAsked?: () => void;
+  keys?: ClipKeys | null;
+  each?: ClipsKeys | null;
+  /** A video's: its mask can go with what is under it. */
+  footage?: Footage | null;
 }) {
-  const mbox = box && box.w > 0 && box.h > 0 ? box : null;
-  const mask = look.common((read) => maskOf(read('mask-image'), read('mask-composite'), mbox));
-  const now = mask === MIXED ? null : mask;
+  const usable = (b: MaskBox | null | undefined) => (b && b.w > 0 && b.h > 0 ? b : null);
+  const mbox = usable(box);
+  const boxAt: BoxAt = (i) => (boxes ? usable(boxes[i]) : mbox);
+  /* one shape on all of them, though its numbers differ (a circle is less wide of a wider picture): its rows show, each
+     number by itself */
+  const shape = look.common((read, i) => { const m = maskNow(read, boxAt(i)); return m === null ? null : m?.shape ?? 'none'; });
+  const of = <V,>(part: (m: Mask) => V) => look.common((read, i) => { const m = maskNow(read, boxAt(i)); return m ? part(m) : undefined; });
+  const one = shape === MIXED || shape === null || shape === 'none' ? null : shape;
+  const custom = shape === null;
+  const own = one ? of((m) => m) : null;
+  /* as written, before it is turned over with its picture: what keyframes are of */
+  const written = keys && one ? look.common((read) => maskOf(read('mask-image'), read('mask-composite'), mbox)) : null;
+  const flip = look.common((read) => flipIn(read));
+  const at = keys?.at ?? 0;
+  /* its keyframes, once it has any: where the playhead is they say the numbers, and take what is changed */
+  const moved = keys && written && written !== MIXED && flip !== MIXED && maskMoves(written.shape, keys.motion) ? { keys, written, flip } : null;
+  const now = moved ? seenMask(maskAt(moved.written, moved.keys.motion, at), moved.flip) : own;
   const editing = useSectionShown('mask');
   const canEdit = Boolean(onEditMask && target);
+  /* a shape is being drawn on the picture of this thing */
+  const targetKey = target ? JSON.stringify(target) : null;
+  const [drawing, setDrawing] = React.useState<string | null>(null);
+  const draws = canEdit && drawing != null && drawing === targetKey;
 
   /* the shape's stroke (a filter) is drawn again with it */
-  const write = (next: Mask | null): LookEdit => (read) => maskCss(read, next, mbox) ?? {};
-  const edit = (fn: (m: Mask) => Mask): LookEdit => (read) => {
-    const m = maskOf(read('mask-image'), read('mask-composite'), mbox);
-    return m ? write(fn(m))(read) : {};
+  const write = (next: Mask | null): LookEdit => (read, i) => maskWritten(read, next, boxAt(i));
+  const edit = (fn: (m: Mask) => Mask): LookEdit => (read, i) => {
+    const m = maskNow(read, boxAt(i));
+    return m ? write(fn(m))(read, i) : {};
   };
-  const pick = (shape: string) => {
-    if (shape === 'none') { look.commit(write(null)); return; }
-    look.commit((read) => {
-      const m = maskOf(read('mask-image'), read('mask-composite'), mbox);
-      return m === null ? {} : write(maskDefault(shape as MaskShape, mbox, m))(read);
+  /* one that moves is shown still, as it is changed, at the moment it is changed at */
+  const show = (fn: (m: Mask) => Mask) => look.preview(moved
+    ? (read) => ({ ...maskWritten(read, fn(now as Mask), mbox), animation: stillMask(read('animation')) })
+    : edit(fn));
+  /** A mask of its own numbers with its clip's keyframes, written together. */
+  const put = (next: MaskChange, k: ClipKeys) => {
+    const [set] = look.take((read) => maskCss(read, next.mask, mbox) ?? {});
+    k.commit(next.motion, set ?? {});
+  };
+  /** An edit of several, the keyframes of those that move with it. */
+  const together = (next: LookEdit, motionOf: (m: Mask, motion: Motion, flip: Flip | null) => Motion) => {
+    if (!each?.motions.some((m) => Object.keys(maskApart(m).mask).length)) { look.commit(next); return; }
+    const motions = [...each.motions];
+    const sets = look.take((read, i) => {
+      const m = maskOf(read('mask-image'), read('mask-composite'), boxAt(i));
+      if (m) motions[i] = motionOf(m, each.motions[i]!, flipIn(read));
+      return next(read, i);
     });
+    each.commit(sets.map((set, i) => ({ set, motion: motions[i]! })));
+  };
+  const save = (fn: (m: Mask) => Mask, near = false) => {
+    if (!moved) { together(edit(fn), (m, motion, turned) => maskAll(m, motion, fn, turned)); return; }
+    const next = maskSet(moved.written, moved.keys.motion, moved.keys.at == null ? null : at, now as Mask, fn(now as Mask), moved.keys.frame, { flip: moved.flip, near });
+    if (next) put(next, moved.keys); else look.revert();
+  };
+  /** Keyframes changed as they are seen (what was followed under it), its own numbers left as they are. */
+  const followed = (change: (motion: Motion) => Motion) => {
+    if (keys && written && written !== MIXED && flip !== MIXED) put({ mask: written, motion: seenKeys(change(seenKeys(keys.motion, flip)), flip) }, keys);
+  };
+  /** A shape put on, or one of its own (`drawn`) that was drawn on the picture. */
+  const pick = (shape: string, drawn?: Mask) => {
+    if (drawing) { setDrawing(null); if (!drawn) look.revert(); }
+    if (shape === 'pen' && !drawn) { if (canEdit && !custom) { setDrawing(targetKey); look.preview(write(null)); } return; }
+    const to = shape === 'none' ? null : shape as MaskShape;
+    const next: LookEdit = (read, i) => {
+      if (!to) return write(null)(read, i);
+      const m = maskNow(read, boxAt(i));
+      return m === null ? {} : write(drawn ?? maskDefault(to, boxAt(i), m))(read, i);
+    };
+    /* keyframes another shape has no use for go with the one there was */
+    if (!moved) { together(next, (m, motion) => keptKeys(motion, m.shape, to)); return; }
+    const [set] = look.take(next);
+    moved.keys.commit(keptKeys(moved.keys.motion, moved.written.shape, to), set ?? {});
   };
 
   React.useEffect(() => {
@@ -326,56 +404,70 @@ export function MaskSection({
   }, [ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the stage's handles: the mask as written, written back through this look (one change at the release) */
-  const lookRef = React.useRef(look);
-  lookRef.current = look;
-  const boxRef = React.useRef(mbox);
-  boxRef.current = mbox;
-  const maskKey = editing && canEdit && now ? JSON.stringify(now) : null;
-  const targetKey = target ? JSON.stringify(target) : null;
+  /* a line whose points were moved is fitted to them again, as wide and high as it reaches (not one that moves: its
+     keyframes are of the size it has) */
+  const fit = (m: Mask) => (moved || !mbox || m.shape !== 'pen' ? m : fittedPen(m, mbox));
+  const hands = { show, save, followed, revert: () => look.revert(), fit, drawn: (m: Mask) => pick('pen', m), giveUp: () => { setDrawing(null); look.revert(); } };
+  const handsRef = React.useRef(hands);
+  handsRef.current = hands;
+  const maskKey = !editing || !canEdit ? null : draws ? 'draw' : now && now !== MIXED ? JSON.stringify(now) : null;
+  const nowRef = React.useRef(now);
+  nowRef.current = now;
   React.useEffect(() => {
     if (!onEditMask) return;
     if (!maskKey || !targetKey) { onEditMask(null); return; }
-    const put = (m: Mask): LookEdit => (read) => maskCss(read, m, boxRef.current) ?? {};
+    const was = nowRef.current && nowRef.current !== MIXED ? nowRef.current : maskDefault('ellipse');
     onEditMask({
       target: JSON.parse(targetKey) as MaskSession['target'],
-      mask: JSON.parse(maskKey) as Mask,
-      preview: (m) => lookRef.current.preview(put(m)),
-      commit: (m) => lookRef.current.commit(put(m)),
-      cancel: () => lookRef.current.revert(),
+      mask: maskKey === 'draw' ? was : JSON.parse(maskKey) as Mask,
+      preview: (m) => handsRef.current.show(() => m),
+      commit: (m) => handsRef.current.save(() => handsRef.current.fit(m), true),
+      cancel: () => handsRef.current.revert(),
+      ...(maskKey === 'draw' ? { draw: { done: (m: Mask) => handsRef.current.drawn(m), cancel: () => handsRef.current.giveUp() } } : {}),
     });
   }, [maskKey, targetKey, onEditMask]);
   React.useEffect(() => () => onEditMask?.(null), [onEditMask]);
 
+  const valueOf = (key: MaskNumber) => (moved ? round((now as Mask)[key], 2) : of((m) => m[key]));
   const num = (key: 'x' | 'y' | 'w' | 'h' | 'rotate' | 'radius', label: string, prefix: React.ReactNode, unit: string, range: { min?: number; max?: number } = {}) => {
-    const change = (apply: FieldApply) => edit((m) => ({ ...m, [key]: round(apply(m[key]), 2) }));
+    const change = (apply: FieldApply) => (m: Mask) => ({ ...m, [key]: round(apply(m[key]), 2) });
     return (
       <NumField
         label={label}
         prefix={prefix}
-        value={mask === MIXED ? MIXED : now?.[key]}
+        value={valueOf(key)}
         unit={unit}
         {...range}
-        onPreview={(_, apply) => look.preview(change(apply))}
-        onCommit={(_, apply) => look.commit(change(apply))}
+        onPreview={(_, apply) => show(change(apply))}
+        onCommit={(_, apply) => save(change(apply))}
         onRevert={() => look.revert()}
       />
     );
   };
-  const fields = now ? MASK_FIELDS[now.shape] : null;
-  const shapeValue = mask === MIXED || mask === null ? null : mask?.shape ?? 'none';
+  /* a row's keyframe mark, and the head's for all of them */
+  const press = (part: MaskPart | null) => { if (keys && written && written !== MIXED && keys.at != null) put(maskMark(written, keys.motion, part, at, keys.frame), keys); };
+  const mark = (part: MaskPart) => (keys && one ? {
+    nav: <KeyMark t={t} keys={keysOf(one, keys.motion, part)} on={keys.at != null} at={at} frame={keys.frame} onDiamond={() => press(part)} />,
+    'data-key-row': `mask-${part}`,
+  } : {});
+  const fields = one ? MASK_FIELDS[one] : null;
+  const inverted = of((m) => m.invert);
   const slide = (key: 'feather' | 'radius', label: string, max: number, fieldMax: number) => {
-    const change = (apply: FieldApply) => edit((m) => ({ ...m, [key]: Math.max(0, Math.min(fieldMax, round(apply(m[key])))) }));
+    const change = (apply: FieldApply) => (m: Mask) => ({ ...m, [key]: Math.max(0, Math.min(fieldMax, round(apply(m[key])))) });
+    const { nav } = mark(key);
     return (
       <SliderField
         label={label}
-        value={mask === MIXED ? MIXED : now?.[key]}
+        row={`mask-${key}`}
+        {...(nav ? { nav } : {})}
+        value={valueOf(key)}
         min={0}
         max={max}
         fieldMax={fieldMax}
         neutral={0}
         unit="%"
-        onPreview={(_, apply) => look.preview(change(apply))}
-        onCommit={(_, apply) => look.commit(change(apply))}
+        onPreview={(_, apply) => show(change(apply))}
+        onCommit={(_, apply) => save(change(apply))}
         onRevert={() => look.revert()}
       />
     );
@@ -384,44 +476,64 @@ export function MaskSection({
   return (
     <>
       <Section id="mask" title={t('plugin.cut.inspector.mask')} bare>
-        {mask === null ? <Note>{t('plugin.cut.inspector.maskCustom')}</Note> : null}
+        {shape === null ? <Note>{t('plugin.cut.inspector.maskCustom')}</Note> : null}
         <Tiles label={t('plugin.cut.inspector.maskShape')}>
-          {(['none', ...MASK_SHAPES] as const).map((s) => (
-            <Tile key={s} label={t(`plugin.cut.inspector.maskShapes.${s}`)} on={shapeValue === s} onPick={() => pick(s)} data-mask-shape={s}>
+          {/* one's own shape is drawn on the picture of the one thing in hand */}
+          {(['none', ...MASK_SHAPES] as const).filter((s) => s !== 'pen' || canEdit || shape === 'pen').map((s) => (
+            <Tile key={s} label={t(`plugin.cut.inspector.maskShapes.${s}`)} on={draws ? s === 'pen' : shape === s}
+              onPick={() => { if (s !== 'pen' || (shape !== 'pen' && !draws)) pick(s); }} data-mask-shape={s}>
               <MaskFace shape={s} />
             </Tile>
           ))}
         </Tiles>
+        {draws ? (
+          <Note>
+            {t('plugin.cut.inspector.maskDrawing')}
+            <button type="button" className="ml-1.5 font-medium text-[var(--accent)]" onClick={() => hands.giveUp()}>{t('plugin.cut.inspector.maskDrawCancel')}</button>
+          </Note>
+        ) : null}
       </Section>
-      {now && fields ? (
-        <Section id="mask-shape" title={t('plugin.cut.inspector.maskShape')} bare>
-          <FieldRow label={t('plugin.cut.inspector.place')}>
+      {fields && one && !draws ? (
+        <Section id="mask-shape" title={t(`plugin.cut.inspector.maskShapes.${one}`)}
+          {...(keys ? {
+            aside: <KeyNav t={t} keys={keysOf(one, keys.motion, null)} on={keys.at != null} at={at} frame={keys.frame} here={keyedHere(one, keys.motion, null, keys.at, keys.frame)}
+              label={t('plugin.cut.inspector.maskKeyAll')} onDiamond={() => press(null)} onSeek={keys.onSeek} />,
+          } : {})}>
+          {one === 'pen' && canEdit ? (
+            <FieldRow label={t('plugin.cut.inspector.maskLine')}>
+              <button type="button" data-mask-redraw="" onClick={() => pick('pen')} className={fieldStyles.button}><span>{t('plugin.cut.inspector.maskRedraw')}</span></button>
+            </FieldRow>
+          ) : null}
+          <FieldRow label={t('plugin.cut.inspector.place')} {...mark('place')}>
             {num('x', t('plugin.cut.inspector.maskX'), 'X', '%', { min: -500, max: 600 })}
             {num('y', t('plugin.cut.inspector.maskY'), 'Y', '%', { min: -500, max: 600 })}
           </FieldRow>
           {fields.size === 'box' ? (
-            <FieldRow label={t('plugin.cut.inspector.size')}>
+            <FieldRow label={t('plugin.cut.inspector.size')} {...mark('size')}>
               {num('w', t('plugin.cut.inspector.maskW'), 'W', '%', { min: 0.5, max: 1000 })}
               {num('h', t('plugin.cut.inspector.maskH'), 'H', '%', { min: 0.5, max: 1000 })}
             </FieldRow>
           ) : null}
           {fields.size === 'band' ? (
-            <FieldRow label={t('plugin.cut.inspector.maskBand')}>
+            <FieldRow label={t('plugin.cut.inspector.maskBand')} {...mark('size')}>
               {num('h', t('plugin.cut.inspector.maskBand'), <LineHeightGlyph />, '%', { min: 0.5, max: 1000 })}
               <span />
             </FieldRow>
           ) : null}
           {fields.rotate ? (
-            <FieldRow label={t('plugin.cut.inspector.rotate')}>
+            <FieldRow label={t('plugin.cut.inspector.rotate')} {...mark('rotate')}>
               {num('rotate', t('plugin.cut.inspector.rotate'), <RotateGlyph />, '°')}
               <span />
             </FieldRow>
           ) : null}
           {fields.radius ? slide('radius', t('plugin.cut.inspector.radius'), 100, 500) : null}
           {fields.feather ? slide('feather', t('plugin.cut.inspector.maskFeather'), 50, 100) : null}
-          <ToggleRow label={t('plugin.cut.inspector.maskInvert')} on={now.invert} onChange={() => look.commit(edit((m) => ({ ...m, invert: !m.invert })))} />
-          <MaskStrokeFields look={look} t={t} box={mbox} />
+          <ToggleRow label={t('plugin.cut.inspector.maskInvert')} on={inverted === true} onChange={(on) => save((m) => ({ ...m, invert: on }))} />
+          <MaskStrokeFields look={look} t={t} boxAt={boxAt} />
         </Section>
+      ) : null}
+      {footage && keys && one && mbox && now && now !== MIXED && written && written !== MIXED && flip !== MIXED && !draws ? (
+        <MaskFollowSection footage={footage} mask={now} box={mbox} keys={keys} onCommit={(change) => handsRef.current.followed(change)} />
       ) : null}
     </>
   );
@@ -444,6 +556,15 @@ function MaskFace({ shape }: { shape: MaskShape | 'none' }) {
     );
   }
   if (shape === 'rect') return <span style={{ width: '56%', height: '58%', borderRadius: 3, background: 'currentColor', opacity: 0.8 }} />;
+  if (shape === 'pen') {
+    const [d, points] = ['M9 23C5 14 12 5 22 7C31 9 38 3 41 12C44 21 34 31 24 29C17 28 12 30 9 23Z', [[9, 23], [22, 7], [41, 12], [24, 29]]] as const;
+    return (
+      <svg width="50" height="36" viewBox="0 0 50 36" aria-hidden>
+        <path d={d} {...solid} opacity="0.8" />
+        {points.map(([x, y]) => <rect key={x} x={x - 2} y={y - 2} width="4" height="4" rx="1" fill="currentColor" stroke="var(--surface-2, #fff)" strokeWidth="1" />)}
+      </svg>
+    );
+  }
   const Icon = { ellipse: Circle, star: Star, heart: Heart }[shape];
   return <Icon size={28} {...solid} opacity={0.8} />;
 }
@@ -455,31 +576,31 @@ const MASK_STROKE_PX = 4;
  * The mask's stroke (lib/clip-mask maskCss): along the shape's edge, inside, across or outside it, in a color. Its
  * width is in px on the stage, kept as % of the box's shorter side (as the feather), so it scales with the box.
  */
-function MaskStrokeFields({ look, t, box }: { look: Look; t: T; box: MaskBox | null }) {
-  const short = box ? Math.min(box.w, box.h) : 100;
-  const stroke = look.common((read) => maskStrokeOf(read('filter')));
+function MaskStrokeFields({ look, t, boxAt }: { look: Look; t: T; boxAt: BoxAt }) {
+  const shortAt = (i: number) => { const box = boxAt(i); return box ? Math.min(box.w, box.h) : 100; };
+  const drawn = look.common((read) => { const s = maskStrokeOf(read('filter')); return s === null ? null : Boolean(s); });
   /* a filter written by hand takes no stroke from here */
   const readable = look.common((read) => filterParts(read('filter')) != null) !== false;
-  const edit = (part: (now: MaskStroke) => Partial<MaskStroke>): LookEdit => (read) => {
-    const m = maskOf(read('mask-image'), read('mask-composite'), box);
+  const edit = (part: (now: MaskStroke, i: number) => Partial<MaskStroke>): LookEdit => (read, i) => {
+    const m = maskNow(read, boxAt(i));
     if (!m) return {};
-    const now = maskStrokeOf(read('filter')) ?? { width: (MASK_STROKE_PX / short) * 100, color: '#ffffff', position: 'center' as const };
-    return maskCss(read, m, box, { ...now, ...part(now) }) ?? {};
+    const now = maskStrokeOf(read('filter')) ?? { width: (MASK_STROKE_PX / shortAt(i)) * 100, color: '#ffffff', position: 'center' as const };
+    return maskWritten(read, m, boxAt(i), { ...now, ...part(now, i) });
   };
-  const remove: LookEdit = (read) => {
-    const m = maskOf(read('mask-image'), read('mask-composite'), box);
-    return m ? maskCss(read, m, box, null) ?? {} : {};
+  const remove: LookEdit = (read, i) => {
+    const m = maskNow(read, boxAt(i));
+    return m ? maskWritten(read, m, boxAt(i), null) : {};
   };
-  const pxOfWidth = (w: number) => round((w / 100) * short, 1);
-  const width = (apply: FieldApply): LookEdit => edit((now) => ({ width: (Math.max(0, apply(pxOfWidth(now.width))) / short) * 100 }));
-  if (stroke === null || (!stroke && !readable)) return null;
+  const pxOfWidth = (w: number, i: number) => round((w / 100) * shortAt(i), 1);
+  const width = (apply: FieldApply): LookEdit => edit((now, i) => ({ width: (Math.max(0, apply(pxOfWidth(now.width, i))) / shortAt(i)) * 100 }));
+  if (drawn === null || (!drawn && !readable)) return null;
   return (
     <ToggleRow
       label={t('plugin.cut.inspector.maskStroke')}
-      on={Boolean(stroke)}
+      on={drawn === true}
       onChange={(on) => look.commit(on ? edit(() => ({})) : remove)}
     >
-      {stroke && stroke !== MIXED ? (
+      {drawn === true ? (
         <>
           <FieldRow label={t('plugin.cut.inspector.color')}>
             <ColorField
@@ -491,7 +612,7 @@ function MaskStrokeFields({ look, t, box }: { look: Look; t: T; box: MaskBox | n
           </FieldRow>
           <SliderField
             label={t('plugin.cut.inspector.strokeWidth')}
-            value={look.common((read) => { const w = maskStrokeOf(read('filter'))?.width; return w == null ? undefined : pxOfWidth(w); })}
+            value={look.common((read, i) => { const w = maskStrokeOf(read('filter'))?.width; return w == null ? undefined : pxOfWidth(w, i); })}
             unit="px"
             min={0}
             max={40}
@@ -527,7 +648,8 @@ type Corner = (typeof CORNERS)[number];
  */
 function RadiusField({ look, t }: { look: Look; t: T }) {
   /* the shorthand, as written or as the page draws it */
-  const cornerOf = (read: LookRead, c: Corner) => radiusCorners(read('border-radius'))[CORNERS.indexOf(c)]!;
+  const cornersNow = (read: LookRead) => seenCorners(radiusCorners(read('border-radius')), flipIn(read));
+  const cornerOf = (read: LookRead, c: Corner) => cornersNow(read)[CORNERS.indexOf(c)]!;
   const corners = look.common((read) => CORNERS.map((c) => cornerOf(read, c)).join(' '));
   const uneven = corners !== MIXED && new Set(corners.split(' ')).size > 1;
   const [each, setEach] = React.useState(uneven);
@@ -540,9 +662,9 @@ function RadiusField({ look, t }: { look: Look; t: T }) {
     return { 'border-radius': r > 0 ? `${r}px` : null, ...(crop ? { 'clip-path': cropCss(crop, r) } : {}) };
   };
   const cornerEdit = (corner: Corner, apply: FieldApply): LookEdit => (read) => {
-    const now = CORNERS.map((c) => cornerOf(read, c));
+    const now = cornersNow(read);
     now[CORNERS.indexOf(corner)] = Math.max(0, round(apply(now[CORNERS.indexOf(corner)]!)));
-    return { 'border-radius': now.every((v) => v === 0) ? null : now.map((v) => `${v}px`).join(' ') };
+    return { 'border-radius': now.every((v) => v === 0) ? null : seenCorners(now, flipIn(read)).map((v) => `${v}px`).join(' ') };
   };
   const bind = (edit: (apply: FieldApply) => LookEdit) => ({
     onPreview: (_: number, apply: FieldApply) => look.preview(edit(apply)),
@@ -598,7 +720,7 @@ function usePreviewed(look: Look) {
   };
   /** Show an edit, what it changes remembered first. */
   const preview = (edit: LookEdit) => {
-    const keys = look.common((read) => Object.keys(edit(read)).sort());
+    const keys = look.common((read, i) => Object.keys(edit(read, i)).sort());
     remember(keys === MIXED ? [] : keys);
     look.preview(edit);
   };
@@ -809,9 +931,16 @@ const COLOR_KEYS = ADJUST_KEYS.filter((k) => k !== 'blur');
 /** Whether the picture's CSS changes its color (a video's color is graded by files instead: this is what it had before). */
 export const cssColorTouched = (look: Look): boolean => look.common((read) => COLOR_KEYS.some((k) => adjustOf(read('filter'))[k] !== 0)) !== false;
 
-export function AdjustSection({ look, t, id = 'adjust' }: { look: Look; t: T; /** Words have theirs with their picture (`tone`). */ id?: 'adjust' | 'tone' }) {
+export function AdjustSection({ look, t, id = 'adjust', finish = false }: {
+  look: Look;
+  t: T;
+  /** Words have theirs with their picture (`tone`). */
+  id?: 'adjust' | 'tone';
+  /** With the picture's finish (FinishFields): a whole clip's, not a layer's inside a page. */
+  finish?: boolean;
+}) {
   const readable = look.common((read) => filterParts(read('filter')) != null);
-  const touched = look.common((read) => COLOR_KEYS.some((k) => adjustOf(read('filter'))[k] !== 0));
+  const touched = look.common((read) => COLOR_KEYS.some((k) => adjustOf(read('filter'))[k] !== 0) || (finish && FINISH_KEYS.some((k) => finishOf(`--of-${k}`, read(`--of-${k}`)) !== 0)));
   const edit = (key: AdjustKey, apply: FieldApply): LookEdit => (read) => {
     const now = adjustOf(read('filter'))[key];
     const r = ADJUST_RANGE[key];
@@ -832,7 +961,10 @@ export function AdjustSection({ look, t, id = 'adjust' }: { look: Look; t: T; /*
       aside={(
         <ResetAction
           show={touched !== false}
-          onClick={() => look.commit((read) => ({ filter: COLOR_KEYS.reduce<string | null>((f, k) => withAdjust(f ?? undefined, k, 0), read('filter') ?? null) }))}
+          onClick={() => look.commit((read) => ({
+            filter: COLOR_KEYS.reduce<string | null>((f, k) => withAdjust(f ?? undefined, k, 0), read('filter') ?? null),
+            ...(finish ? Object.fromEntries(FINISH_KEYS.map((k) => [`--of-${k}`, null])) : {}),
+          }))}
         />
       )}
     >
@@ -857,6 +989,7 @@ export function AdjustSection({ look, t, id = 'adjust' }: { look: Look; t: T; /*
           />
         );
       })}
+      {finish ? <FinishFields look={look} t={t} keys={FINISH_KEYS} /> : null}
     </Section>
   );
 }
@@ -930,17 +1063,21 @@ export function EffectsSection({ look, t, inner = false, stroke = true, shadow: 
   /* what a page's own box casts behind it is a box-shadow: changed there, where nothing else casts one */
   const outerShadow = look.common((read) => outerShadowOf(read('box-shadow')));
   const boxed = shadow === undefined && outerShadow !== undefined;
-  const castOf = (read: LookRead): Shadow | null | undefined => (boxed ? outerShadowOf(read('box-shadow')) : shadowOf(read('filter')));
+  const castOf = (read: LookRead): Shadow | null | undefined => {
+    if (boxed) return outerShadowOf(read('box-shadow'));
+    const cast = shadowOf(read('filter'));
+    return cast && seenShadow(cast, flipIn(read));
+  };
   /* off: a page's own is hidden, a clip has none to hide */
   const boxShadow = (read: LookRead, side: 'inner' | 'outer', next: InnerShadow | null): LookSet => ({ 'box-shadow': withBoxShadow(read('box-shadow'), side, next) ?? (inner ? 'none' : null) });
   const castWith = (read: LookRead, next: Shadow | null): LookSet => (boxed
     ? boxShadow(read, 'outer', next ? { spread: outerShadowOf(read('box-shadow'))?.spread ?? 0, ...next } : null)
-    : { filter: withShadow(read('filter'), next) });
+    : { filter: withShadow(read('filter'), next && seenShadow(next, flipIn(read))) });
   const blur = look.common((read) => { const b = adjustOf(read('filter')).blur; return b ? b : undefined; });
   const backdrop = look.common((read) => backdropBlurOf(read('backdrop-filter')));
   /* faded edges share mask-image with the Mask section's shape (clip-mask): read and written beside it */
-  const fadeRead = (read: LookRead) => fadeIn(read('mask-image'), read('mask-composite'));
-  const fadeWrite = (read: LookRead, next: Fade | null): LookSet => withFade(read('mask-image'), read('mask-composite'), next) ?? {};
+  const fadeRead = (read: LookRead) => { const now = fadeIn(read('mask-image'), read('mask-composite')); return now && seenFade(now, flipIn(read)); };
+  const fadeWrite = (read: LookRead, next: Fade | null): LookSet => withFade(read('mask-image'), read('mask-composite'), next && seenFade(next, flipIn(read))) ?? {};
   const fade = look.common(fadeRead);
   const filterReadable = look.common((read) => filterParts(read('filter')) != null) !== false;
   const has = (v: unknown) => v !== undefined;

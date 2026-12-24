@@ -35,3 +35,17 @@ test('no keychain, or one that will not open them: none, and what was kept is ne
   writeFileSync(join(dataDir, SECRETS_FILE), seal('{"key":"short","vault":"x"}'));
   assert.equal(studioSecrets({ dataDir, available: true, seal, unseal }), null);
 });
+
+test('Studio never accepts a plaintext vault, even through a tolerant unsealer', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-secrets-'));
+  const file = join(dataDir, SECRETS_FILE);
+  const fallback = text => Buffer.from('raw:' + text);
+  assert.equal(studioSecrets({ dataDir, available: true, seal: fallback, unseal }), null);
+  assert.throws(() => statSync(file), { code: 'ENOENT' });
+  for (const tag of ['raw:', 'xyz:']) {
+    const bytes = tag + JSON.stringify({ key: 'a'.repeat(48), vault: 'b'.repeat(64) });
+    writeFileSync(file, bytes);
+    assert.equal(studioSecrets({ dataDir, available: true, seal, unseal: data => data.subarray(4).toString() }), null);
+    assert.equal(readFileSync(file, 'utf8'), bytes);
+  }
+});

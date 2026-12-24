@@ -18,6 +18,7 @@ import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNot
 import { openExample, openPlugins, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
 import { useCommunityService } from '@/lib/community-service';
 import { BrandLogo } from './BrandLogo';
+import { eventDestination } from '../../../../src/community-event.mjs';
 import styles from './Notifications.module.css';
 
 type Tab = 'all' | 'activity' | 'updates';
@@ -62,7 +63,8 @@ function openWhat(n: Notice) {
   if (n.kind === 'news') {
     const link = n.news.link;
     if (!link) return;
-    if (link.startsWith('openfilm://community/')) showPluginsLine(link.slice('openfilm://community/'.length) as PluginsLine);
+    if (n.news.popup && (!eventDestination(link) || !n.news.until || n.news.until < new Date().toISOString().slice(0, 10))) return;
+    if (link.startsWith('openfilm://community/')) openPlugins({ line: link.slice('openfilm://community/'.length) as PluginsLine });
     else if (/^https:\/\//.test(link)) window.open(link, '_blank', 'noopener');
     return;
   }
@@ -147,8 +149,8 @@ export function NotificationsButton() {
           <button type="button" className={styles.news} data-notification="news" data-unread={row.read ? undefined : ''} onClick={() => pick(row)}>
             <span className={styles.newsHead}><b>{wordsOf(n.news.title)}</b>{unreadDot}</span>
             {wordsOf(n.news.text) ? <span className={styles.newsText}>{wordsOf(n.news.text)}</span> : null}
-            {n.news.image ? <img className={styles.newsImage} src={n.news.image} alt="" referrerPolicy="no-referrer" /> : null}
-            <span className={styles.when}>{new Date(n.news.from).toLocaleDateString(language, { month: 'short', day: 'numeric' })}</span>
+            {!n.news.popup && n.news.image ? <img className={styles.newsImage} src={n.news.image} alt="" referrerPolicy="no-referrer" /> : null}
+            <span className={styles.when}>{new Date(n.news.from).toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
           </button>
         </li>
       );

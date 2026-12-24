@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { limiterHistory } from 'openfilm/kernel/sound-engine';
-import { Player, anchorTime, bufferTime, decodePlan, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, playbackParts, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
+import { Player, anchorTime, asMade, bufferTime, decodePlan, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, playbackParts, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
 import { clipLevels, levelAt, mediaPlays, type VolumeEase, type VolumePoint } from '../../lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
@@ -300,6 +300,26 @@ test('each of a file\'s sounds is fetched and kept apart (film.html\'s #track=);
   assert.notEqual(soundKey({ src: '/assets/rec.mp4', stream: 2 }), soundKey({ src: '/assets/rec.mp4', stream: 3 }));
 });
 
+test('a sound whose speed changes is played from the server’s copy of it, as long as its clip, from its start', () => {
+  const s = { src: '/assets/rec.mp4', stream: 2, at: 3, from: 2, to: 6, volume: 0.5, speed: 1.6, clip: 'a', curve: [[2, 1], [4, 5], [6, 1]] as [number, number][] };
+  const made = asMade(s);
+  assert.deepEqual([made.at, made.from, made.to, made.speed, made.volume, made.clip, made.curve, made.reverse], [3, 0, 2.5, 1, 0.5, 'a', undefined, undefined]);
+  assert.equal(made.bent, '2.000,6.000,1.6;2 1, 4 5, 6 1');
+  assert.equal(asMade({ ...s, reverse: true }).bent, '2.000,6.000,1.6,r;2 1, 4 5, 6 1');
+  /* its pitch gone with its speed is another copy; what goes on beside the clip is not in it */
+  const tape = asMade({ ...s, preservesPitch: false, reverse: true });
+  assert.deepEqual([tape.bent, tape.preservesPitch], ['2.000,6.000,1.6,r,p;2 1, 4 5, 6 1', undefined]);
+  /* two curves of one recording are two sounds, and neither is the recording */
+  assert.notEqual(soundKey(made), soundKey(asMade({ ...s, curve: [[2, 1], [6, 4]] })));
+  assert.notEqual(soundKey(made), soundKey(s));
+  /* at the film's own speed it is decoded; at another it streams, its pitch kept */
+  assert.equal(decodePlan(made, 1)?.key, soundKey(made));
+  assert.equal(decodePlan(made, 2), null);
+  assert.equal(fileTime(made, 4), 1);
+  const plain = { src: '/a.wav', at: 0, from: 0, to: 2, volume: 1, speed: 2 };
+  assert.equal(asMade(plain), plain);
+});
+
 test('a sound\'s clock that stands still while the page\'s goes on has stopped (the film then plays on silent)', () => {
   assert.equal(soundClockMoves(0.25, 250), true, 'with the page');
   assert.equal(soundClockMoves(0.2, 250), true, 'a device handing out its time in blocks');
@@ -512,7 +532,8 @@ test('listening to a draft keeps the clock, sources, source-time curves and the 
   const player = new Player();
   const events: [string, number, number?][][] = [];
   const ctx = {
-    currentTime: 5,
+    currentTime: 3,
+    createBufferSource: () => ({ connect: (node: AudioNode) => node, start() {}, stop() {} }),
     createGain() {
       const log: (typeof events)[number] = [];
       events.push(log);
@@ -527,7 +548,7 @@ test('listening to a draft keeps the clock, sources, source-time curves and the 
       };
     },
   };
-  const source = { connect: (node: AudioNode) => node } as AudioNode;
+  const buffer = {} as AudioBuffer;
   const face = { clip: 'face', src: 'talk.mp4', at: 1, volume: 1, reverse: true as const, speed: 2, from: 10, to: 18 };
   const bed = { clip: 'bed', src: 'music.wav', at: 8, volume: 0.8, speed: 1, from: 1, to: 11 };
   const original = structuredClone([face, bed]);
@@ -535,9 +556,9 @@ test('listening to a draft keeps the clock, sources, source-time curves and the 
   player['ctx'] = ctx as unknown as AudioContext;
   player['heardLine'] = heard;
   player.playing = true;
-  const at = (t: number) => t + 2;
-  player['connectSound'](source, null, face, 2, 4, at);
-  player['connectSound'](source, null, bed, 8, 10, at);
+  player['schedule'](buffer, face, heard);
+  player['schedule'](buffer, bed, heard);
+  ctx.currentTime = 5;
   const volumeKeys: VolumePoint[] = [[10, 0.1, 'ease-in'], [14, 0.3], [18, 0.2]];
   player.previewAudio(new Map([
     ['face', { volume: 1.4, volumeKeys }], ['bed', { volume: 0.25 }],
@@ -549,7 +570,7 @@ test('listening to a draft keeps the clock, sources, source-time curves and the 
   assert.equal(events[0]![3]![2], 5.02);
   assert.deepEqual(events[1]!.slice(-2), [['clear', 5], ['set', 0.25, 10]], 'a future clip keeps its start');
   /* A sound that finishes decoding while the draft is on starts at the draft level. */
-  player['connectSound'](source, null, bed, 8, 10, at);
+  player['schedule'](buffer, bed, heard);
   assert.deepEqual(events[2], [['set', 0.25, 10]]);
   player.previewAudio(null);
   assert.deepEqual(events[0]!.slice(-2), [['set', 1, 5], ['ramp', 1, 5.02]]);
@@ -557,5 +578,5 @@ test('listening to a draft keeps the clock, sources, source-time curves and the 
   assert.equal(player['heardLine'], heard);
   assert.deepEqual([face, bed], original);
   player['stopNodes']();
-  assert.equal(player['scheduled'].size, 0);
+  assert.equal(player['live'].length, 0);
 });

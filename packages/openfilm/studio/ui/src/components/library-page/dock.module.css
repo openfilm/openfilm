@@ -1,5 +1,5 @@
 /* The bar at the foot: what is picked at its left, the few things that can be done with it in the middle, and at its
-   right end always the same: into the film. In Chat it holds everything that was ticked. */
+   right end always the same: into the film. */
 .place { position: absolute; z-index: 24; grid-area: 3 / 2 / 4 / 3; right: 0; bottom: 20px; left: 0; display: flex; justify-content: center; pointer-events: none; }
 .dock { display: flex; align-items: center; gap: 4px; max-width: min(880px, calc(100% - 48px)); height: 64px; padding: 0 12px; border-radius: 16px; background: color-mix(in srgb, var(--menu-bg) 90%, transparent); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 16px 40px rgba(0, 0, 0, .36); pointer-events: auto; animation: dock .2s cubic-bezier(.2, 0, 0, 1); }
 @keyframes dock { from { opacity: 0; transform: translateY(16px); } }
@@ -18,6 +18,8 @@
 .pictureLarge[data-clear] > img { padding: 12%; object-fit: contain; }
 :is(.picture, .pictureLarge) > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .picture[data-square] { width: 40px; }
+:is(.picture, .pictureLarge)[data-line] { background: #000; }
+:is(.picture, .pictureLarge)[data-line] > img { object-fit: contain; }
 .picture[data-clear] { background: none; }
 .picture[data-clear] > img { object-fit: contain; }
 :is(.picture, .pictureLarge) > svg { position: absolute; inset: 0; margin: auto; }
@@ -61,14 +63,6 @@
 .heap { position: relative; display: flex; flex: none; height: 40px; }
 .heap > * { width: 40px; margin-right: -26px; box-shadow: 0 0 0 2px var(--menu-bg); }
 .heap > :last-child { margin-right: 4px; }
-/* Chat's: each a picture, a press lets it go */
-.bag { display: flex; align-items: center; gap: 4px; }
-.bag > button { position: relative; flex: none; overflow: hidden; width: 40px; height: 40px; border-radius: 6px; }
-.bag > button > .picture { width: 40px; }
-.bag > button > svg { position: absolute; inset: 0; margin: auto; color: #fff; opacity: 0; }
-.bag > button:is(:hover, :focus-visible) > svg { opacity: 1; }
-.bag > button:is(:hover, :focus-visible) > .picture { filter: brightness(.4); }
-.bag > small { padding: 0 4px; color: var(--text-muted); }
 
 /* what goes when there is no room, the least first */
 .dock[data-tight~='1'] .strip > small { display: none; }

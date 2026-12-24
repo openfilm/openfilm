@@ -12,12 +12,12 @@ import { outerProject, projectAround } from 'openfilm/kernel/project-folder';
 import { Bus, RATE, clipChain } from 'openfilm/kernel/sound-engine';
 import { renderSound } from 'openfilm/kernel/sound-render';
 import {
-  outDir, shown, fmt, hash, kill, renameWithRetry, ffmpeg, write, checkSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
+  outDir, shown, fmt, hash, kill, renameWithRetry, ffmpeg, write, checkSound, curvedSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
 } from 'openfilm/kernel/media-tools';
 
 /* the kernel's media tools (media-tools.mjs), as the film's code imports them from here */
 export {
-  outDir, shown, fmt, hash, kill, renameWithRetry, ffmpeg, write, checkSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
+  outDir, shown, fmt, hash, kill, renameWithRetry, ffmpeg, write, checkSound, curvedSound, audioClips, soundSources, soundIndex, audioChannels, knowAudioChannels, hasAudio, fadeFilter, mix, COMMAND_ROOM, audioDirection, mixGraph, filterScriptOption,
 };
 
 /**
@@ -156,8 +156,8 @@ export async function open(target, opts = {}) {
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file)
       ?? (source && !query?.has('of-grade') ? matrix?.readyPreviewMatrix(source, loc.root) : null) ?? null,
     missed: opts.missed,
-    grade: opts.grade ?? ((file, luts, time, steady) => {
-      const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range, steady ?? null);
+    grade: opts.grade ?? ((file, luts, time, treat) => {
+      const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range, treat ?? null);
       return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
     }),
   });

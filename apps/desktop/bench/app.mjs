@@ -115,6 +115,8 @@ export async function inStudio(context, origin) {
     try {
       if (localStorage.getItem('openfilm.mode') === 'studio') return;
       localStorage.setItem('openfilm.mode', 'studio');
+      /* nobody new: the app shows no one round */
+      localStorage.setItem('openfilm.first-time', '{}');
       /* Chat's sidebar is docked from the start, Studio's is not */
       localStorage.removeItem('openfilm.project-sidebar.docked');
     } catch { /* a frame with no storage of its own (a film's page) */ }

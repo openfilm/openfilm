@@ -1,8 +1,35 @@
 import React from 'react';
 import { DESKTOP_TITLEBAR_HEIGHT } from './workspaces.ts';
 import type { Reference, ReferenceSelection } from './references.ts';
+import type { HeldFile } from './held-files.ts';
 
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection } from './references.ts';
+
+/** A page of the web as it stood once it had drawn itself: what src/page-finds.mjs reads there (`PageSeen`) and finds in it. */
+export interface HostWebPage {
+  url: string; base?: string; title: string; meta: Record<string, string>; data: string[];
+  pictures: { at: string; set?: string; w?: number; h?: number; box?: number; name?: string; link?: string }[];
+  videos: { at?: string; poster?: string; length?: number; box?: number }[];
+}
+
+/**
+ * A video taken apart (studio/server/watched.mjs): its shots in ms, a picture of each of the first `stills`
+ * (`/api/watched/<id>/<n>.jpg`), its colours; `file`, where it is on this computer; one of the web until when, and
+ * whether only its beginning was to be had.
+ */
+export interface HostWatched {
+  id: string; title: string; page?: string; site?: string; by?: string;
+  length: number; w: number; h: number; sound: boolean; shots: { at: number; for: number }[]; stills: number; colors: string[]; file: string; until?: number; part?: boolean;
+}
+/**
+ * How far the playing of one is: what its page says of it, that something else is shown before it, how much of it was
+ * seen (ms) with a small picture of now and then, that it is being taken apart.
+ */
+export type HostWatching =
+  | { do: 'seen'; page: { url: string; title: string; site?: string; by?: string; cover?: string; length?: number } }
+  | { do: 'before' | 'learning' } | { do: 'watching'; at: number; length: number; still?: string };
+/** Why nothing came of it: no video there, one copy protected, one with no end, one its site did not play on, a page that did not come, given up. */
+export type HostWatchWhy = 'none' | 'locked' | 'endless' | 'stopped' | 'away' | 'left';
 
 /**
  * What Studio answers the app's chat about references (StudioHost `serve`): the reference each link names, as the
@@ -119,6 +146,7 @@ export interface FirstMessage { text: string; skills?: NamedSkill[]; refs?: Refe
 
 /** What is written in the app's composer (`composer`): as a conversation is sent it, and its words alone. */
 export interface HostDraft { text: string; words: string; skills: NamedSkill[]; refs?: Reference[] | undefined }
+export type AddMode = 'copy' | 'link';
 export interface HostComposerProps {
   /** what it says as it is first drawn, and each time that changes */
   draft: HostDraft;
@@ -135,8 +163,11 @@ export interface HostComposerProps {
   slim?: boolean;
   /** beside the add button: what is to choose for what it is written for */
   tools?: React.ReactNode;
-  onFiles: (files: File[]) => void;
-  onFolder: (path: string) => void;
+  /** A picker for existing media beside the add button, before there is a project. */
+  assets?: React.ReactNode;
+  onFiles: (files: File[], mode?: AddMode) => void;
+  onFolder: (path: string, mode?: AddMode) => void;
+  onAssets: (files: readonly HeldFile[]) => void;
   onSend: () => void;
   /** put the caret in it; say words in place of what it says */
   control?: React.Ref<{ focus: () => void; say: (words: string) => void }>;
@@ -168,10 +199,28 @@ export interface StudioHost {
     /** another tab's chat changed a project's conversations (its list read again) */
     onChanged?: (listener: (projectId: string) => void) => () => void;
   };
-  /** The native Settings menu asks the current page to open General, including the launcher. */
-  settings?: { onOpen: (listener: () => void) => () => void };
+  /** The native Settings menu asks the current page to open Settings, including the launcher. */
+  settings?: { accountView?: boolean; onOpen: (listener: () => void) => () => void };
   /** Recognize a web address and open it in the current project's built-in browser. */
   browser?: { address: (text: string) => string | null; open: (url: string) => Promise<string | null> };
+  /**
+   * What is kept of a page in the app's browser goes into the Library past Studio's own pages: there is more in it
+   * (`onChanged`), and the person asks to see these files of it (`onShow`), or to make a film like the video of a page
+   * (`onFollow`).
+   */
+  library?: { onChanged: (listener: () => void) => () => void; onShow: (listener: (paths: string[]) => void) => () => void; onFollow?: (listener: (address: string) => void) => () => void };
+  /** The person's own browsers they let in, whose extension keeps what they see there in the Library: `part` cuts one off. */
+  extension?: { list: () => Promise<{ id: string; name: string; since: number }[]>; part: (id: string) => Promise<void>; onChange: (listener: () => void) => () => void };
+  /**
+   * A page of the web looked at out of sight, as who is signed in there in the app's browser sees it: `look`, what it
+   * shows once it has drawn itself and was gone through to its foot (null: it could not be opened); `picture`, one of
+   * its pictures, which its site may give to its own visitors only; `watch`, its video played through once, unseen and
+   * unheard, and taken apart, for a film like it.
+   */
+  web?: {
+    look: (address: string, signal?: AbortSignal) => Promise<HostWebPage | null>; picture: (address: string, page: string) => Promise<Blob | null>;
+    watch?: (address: string, told: (now: HostWatching) => void, signal?: AbortSignal) => Promise<HostWatched | { failed: HostWatchWhy }>;
+  };
   /** the app's name, for the person */
   name?: string;
   /** A successful rename, here or in another page: the chat keeps its identity but uses the new name and folder. */
@@ -226,6 +275,11 @@ export interface StudioHost {
    * buttons and its menus are those of a project's conversation.
    */
   composer?: React.ComponentType<HostComposerProps>;
+  /**
+   * The app shows someone new round as it first opens (lib/first-time), with the agent its chat works with read and
+   * chosen there. Without this nothing of the kind is shown.
+   */
+  firstTime?: { agent: () => HostAgentId; pick: (id: HostAgentId) => void };
   /**
    * The desktop composer's model picker and the options to use for the next canvas writing request; and `menu`, the
    * chat's agents and their models read for a menu Studio draws (Settings › Services › Translation): `read` for a

@@ -9,7 +9,6 @@ import { Mic, MoreHorizontal, Music, Pause, Pencil, Play, Plus, Trash2 } from 'l
 import { BRAND_LASTS, brandInks, contrast, familyOf, wayOf } from '../../../../../src/brand-pages.mjs';
 import { useLanguage, useT } from '@/i18n';
 import { fontBy, fontName, useInstalledFonts } from '@/lib/installed-fonts';
-import { libraryUrl } from '@/lib/library';
 import { brandActions, useBrands, type Brand, type BrandPart, type Letters } from '@/lib/library-brands';
 import { say, sayError } from '@/lib/library-undo';
 import { voiceLook } from '@/lib/library-voices';
@@ -25,6 +24,7 @@ import { FirstBrand, PICTURES } from './BrandNew';
 import { FontPick, MusicPick, useBrandSong, weightWords } from './BrandPick';
 import css from './brands.module.css';
 import { BrandFilm, BrandStage } from './BrandStage';
+import { Cover } from './Cover';
 import { useDesk } from './desk';
 import { PutInto } from './Dock';
 import { stillOf } from './FileCell';
@@ -34,7 +34,6 @@ import { photosOf } from './own-photos';
 import page from './page.module.css';
 import roles from './roles.module.css';
 import { useSeenOn } from './seen-on';
-import { tellAgent } from './tell-agent';
 import { useRoleVoice, VoicePick } from './VoicePick';
 import { bareName, type Thing } from './things';
 import { fillIn } from './words';
@@ -42,6 +41,8 @@ import { fillIn } from './words';
 const NONE: readonly Thing[] = [];
 /* the one looked at last, for as long as the window is open */
 let last = '';
+/** The brand shown at a place among them: the one it names, else the one looked at last. */
+export const brandAt = (list: readonly Brand[], at: string): Brand | undefined => list.find(({ id }) => id === at) ?? list.find(({ id }) => id === last) ?? list[0];
 
 export function BrandsPage({ at }: { at: string }) {
   const t = useT();
@@ -51,7 +52,7 @@ export function BrandsPage({ at }: { at: string }) {
   const say = t('libraryKinds.brandSay');
   if (!brands) return <Frame at="brand:" title={title} say={say} order={NONE}>{null}</Frame>;
   const { list, worn } = brands;
-  const brand = list.find(({ id }) => id === at) ?? list.find(({ id }) => id === last) ?? list[0];
+  const brand = brandAt(list, at);
   if (!brand) return <Frame at="brand:" title={title} say={say} order={NONE}><FirstBrand /></Frame>;
   last = brand.id;
   return (
@@ -69,9 +70,9 @@ function Tools({ brand, worn }: { brand: Brand; worn: boolean }) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   return <>
-    <span className={page.auto}><span>{t('libraryPage.brandAuto')}</span><SettingsSwitch label={t('libraryPage.brandAuto')} checked={worn} onChange={(on) => void brandActions.wear(on ? brand.id : null).catch(() => sayError(t('libraryPage.failed')))} /></span>
-    {desk.chat ? <button type="button" className={`${page.button} ${page.soft} ${page.small}`} data-library-brand-use="" onClick={() => tellAgent(desk, fillIn(t('libraryPage.say_brand'), { name: brand.name }), true)}>{t('libraryPage.brandUse')}</button>
-      : <PutInto quiet words={(film) => (film ? fillIn(t('libraryPage.putIn'), { film }) : t('libraryPage.putNew'))} onPut={(film) => putBrand(desk, brand, film)} onNew={() => putBrandInNew(desk, brand)} />}
+    {/* beside a film what one does with it is in the bar at its foot */}
+    {desk.place === 'film' ? null : <span className={page.auto}><span>{t('libraryPage.brandAuto')}</span><SettingsSwitch label={t('libraryPage.brandAuto')} checked={worn} onChange={(on) => void brandActions.wear(on ? brand.id : null).catch(() => sayError(t('libraryPage.failed')))} /></span>}
+    {desk.place === 'film' ? null : <PutInto quiet words={(film) => (film ? fillIn(t('libraryPage.putIn'), { film }) : t('libraryPage.putNew'))} onPut={(film) => putBrand(desk, brand, film)} onNew={() => putBrandInNew(desk, brand)} />}
     <button ref={trigger} type="button" className={page.icon} aria-label={t('libraryKinds.more')} title={t('libraryKinds.more')} aria-haspopup="menu" aria-expanded={Boolean(at)} data-library-brand-more=""
       onClick={() => { const box = trigger.current!.getBoundingClientRect(); setAt(at ? null : { x: box.right, y: box.bottom + 6 }); }}><MoreHorizontal size={16} strokeWidth={1.8} /></button>
     {at ? <ContextMenu x={at.x} y={at.y} align="end" trigger={trigger} onClose={() => setAt(null)} items={[
@@ -205,7 +206,7 @@ function Sound({ brand, onOpen }: { brand: Brand; onOpen: (open: Open) => void }
         </div>
         <div className={roles.voice}>
           <button type="button" title={brand.music ? t('libraryPage.brandMusicOther') : undefined} data-library-brand-music="" onClick={() => go('music')}>
-            <span className={css.cover}>{song?.kind === 'item' && song.item.cover ? <img src={libraryUrl(song.item.cover)} alt="" draggable={false} /> : <Music size={16} strokeWidth={1.7} />}</span>
+            <span className={css.cover}>{song?.kind === 'item' ? <Cover item={song.item} /> : <Music size={16} strokeWidth={1.7} />}</span>
             {brand.music ? <span><b>{song?.kind === 'item' ? song.name : bareName(brand.music.name)}</b><small>{t('libraryPage.brandMusic')}</small></span> : <span>{t('libraryPage.brandMusicAdd')}</span>}
           </button>
           {song ? <Listen on={plays} thing={song} /> : null}
@@ -215,15 +216,11 @@ function Sound({ brand, onOpen }: { brand: Brand; onOpen: (open: Open) => void }
   );
 }
 
-/** Files dropped on the page: on the logo another logo, on the opening or the ending one's own; a picture elsewhere is a new brand's logo. */
-export function dropOnBrands(files: readonly File[], at: string, target: Element, brands: readonly Brand[], onNew: (logo: File) => void): void {
-  const [file] = files;
-  if (!file) return;
+/** A file of this computer dropped on the page: on the logo another logo, on the opening or the ending one's own; a picture elsewhere is a new brand's logo. */
+export function dropOnBrands({ path, video }: { path: string; video: boolean }, at: string, target: Element, brands: readonly Brand[], onNew: () => void): void {
   const brand = brands.find(({ id }) => id === at) ?? brands.find(({ id }) => id === last) ?? brands[0];
   const tile = target.closest<HTMLElement>('[data-brand-tile]')?.dataset.brandTile;
-  const path = studioHost?.folders?.pathOf(file) ?? '';
-  const video = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name);
   if (brand && tile === 'mark' && !video) void giveBrand(brand, 'mark', path);
   else if (brand && video && (tile === 'opening' || tile === 'ending')) void giveBrand(brand, tile, path);
-  else if (!video) onNew(file);
+  else if (!video) onNew();
 }

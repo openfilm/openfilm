@@ -12,7 +12,7 @@
  */
 import * as React from 'react';
 import { mapClipSources, srcInto, srcOutOf, type Clip, type ClipboardTracks, type Op, type TimelineClipboardItem } from '@openfilm/film/page';
-import type { KeptCue } from './caption-blocks';
+import type { KeptCue } from '@openfilm/film/page';
 
 export type CopiedClips = {
   /** the project (timeline) the clips were copied in */

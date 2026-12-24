@@ -1,5 +1,5 @@
 /**
- * 技能: what the agent does when it is asked, each shown by what comes out of it. They are the cards of Chat's home, so
+ * 技能: what the agent does when it is asked, each shown by what comes out of it. They are the cards of the home (components/chat-home), so
  * a skill is known by the same picture and words wherever it stands; a press picks one, and its window (SkillDialog)
  * takes what it needs. 我的 has the ones starred and the person's own, each with a page where it is looked at.
  */
@@ -13,6 +13,7 @@ import { isPlugin } from '@/lib/project-plugins';
 import { seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { SkillTile as SkillMark } from '../SkillTile';
 import { useSkillWords } from '../PluginWords';
+import { PluginsPane } from '../library/LazyPluginsPane';
 import { queryCell, useDesk } from './desk';
 import { Frame, Section } from './Frame';
 import { useStarredOf } from './Own';
@@ -22,8 +23,6 @@ import { teach } from './skill-dialog';
 import { SkillTile } from './SkillTile';
 import css from './tiles.module.css';
 import { skillThing, type ThingOf } from './things';
-
-const PluginsPane = React.lazy(() => import('../library/PluginsPane').then((m) => ({ default: m.PluginsPane })));
 
 type Skill = ThingOf<'skill'>;
 const idOf = (thing: Skill): string => `skill:${thing.skill.id}`;
@@ -97,10 +96,10 @@ function OwnSkills({ skills }: { skills: readonly SkillEntry[] }) {
 const openedCell: { current: string | null } = { current: null };
 /** What each page of what is installed is called, and what it is for. */
 const SORTS = {
-  editors: { name: 'libraryKinds.plugin', say: 'libraryPage.pluginSay' }, connectors: { name: 'libraryKinds.connector', say: 'libraryPage.connectorSay' }, skills: { name: 'libraryPage.ownSkills', say: '' },
+  editors: { name: 'libraryKinds.plugin', say: 'libraryPage.pluginSay' }, skills: { name: 'libraryPage.ownSkills', say: '' },
 } as const;
 const NONE: readonly Skill[] = [];
-/** 插件, 连接器, and one's own skills: what is installed, opened, turned on and off, taken away. The search narrows it. */
+/** 插件, and one's own skills: what is installed, opened, turned on and off, taken away. The search narrows it. */
 export function ToolsPage({ sort }: { sort: keyof typeof SORTS }) {
   const t = useT();
   const { go, projectId } = useDesk();

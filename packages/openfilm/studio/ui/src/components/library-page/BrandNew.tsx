@@ -11,7 +11,7 @@ import { say, sayError } from '@/lib/library-undo';
 import { useFileDialog } from '../chat-home/HeldFiles';
 import css from './brands.module.css';
 import { useDesk } from './desk';
-import { newBrandCell } from './new-brand';
+import { newBrandCell, type BrandOf } from './new-brand';
 import page from './page.module.css';
 import roles from './roles.module.css';
 import { fillIn } from './words';
@@ -40,10 +40,10 @@ function useKeep() {
 }
 
 /** The address of its site, and the two other ways to begin. */
-function Begin({ onDone, onMark, focused }: { onDone?: () => void; onMark: (logo?: File) => void; focused?: boolean }) {
+function Begin({ onDone, onMark, focused, site: given = '' }: { onDone?: () => void; onMark: (logo?: File) => void; focused?: boolean; site?: string | undefined }) {
   const t = useT();
   const keep = useKeep();
-  const [typed, setTyped] = React.useState('');
+  const [typed, setTyped] = React.useState(given);
   const [busy, setBusy] = React.useState(false);
   const [wrong, setWrong] = React.useState('');
   const picker = useFileDialog(([logo]) => { if (logo) onMark(logo); });
@@ -54,6 +54,8 @@ function Begin({ onDone, onMark, focused }: { onDone?: () => void; onMark: (logo
     setWrong('');
     try { await keep({ site }); onDone?.(); } catch (error) { setWrong(brandTrouble(error, t)); setBusy(false); }
   };
+  /* the address was given with it: it is read at once */
+  React.useEffect(() => { if (given) void go(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <form className={css.begin} data-library-brand-begin="" onSubmit={(event) => { event.preventDefault(); void go(); }}>
       <label className={css.site}>
@@ -87,28 +89,28 @@ export function FirstBrand() {
 
 export function BrandNew() {
   const asked = newBrandCell.use();
-  return asked ? <Opened key={asked.logo ? `${asked.logo.name}:${asked.logo.size}` : 'begin'} {...asked} /> : null;
+  return asked ? <Opened key={asked.logo ? `${asked.logo.name}:${asked.logo.size}` : asked.own?.file ?? asked.site ?? 'begin'} {...asked} /> : null;
 }
 
-function Opened({ logo, named }: { logo?: File; named?: boolean }) {
+function Opened({ logo, own, site, named }: BrandOf & { named?: boolean }) {
   const t = useT();
   const close = () => newBrandCell.set(null);
-  const [step, setStep] = React.useState<{ logo?: File } | null>(logo || named ? { ...(logo ? { logo } : {}) } : null);
+  const [step, setStep] = React.useState<Pick<BrandOf, 'logo' | 'own'> | null>(logo || own || named ? { logo, ...(own ? { own } : {}) } : null);
   return (
     <Window label={t('libraryPage.brandNew')} width={400} onClose={close} data-library-brand-new="">
       <h2>{t('libraryPage.brandNew')}</h2>
-      {step ? <Named {...step} onClose={close} /> : <Begin focused onDone={close} onMark={(file) => setStep(file ? { logo: file } : {})} />}
+      {step ? <Named {...step} onClose={close} /> : <Begin focused site={site} onDone={close} onMark={(file) => setStep(file ? { logo: file } : {})} />}
     </Window>
   );
 }
 
 /** What it is called, with the logo it is begun with. */
-function Named({ logo, onClose }: { logo?: File; onClose: () => void }) {
+function Named({ logo, own, onClose }: Pick<BrandOf, 'logo' | 'own'> & { onClose: () => void }) {
   const t = useT();
   const keep = useKeep();
   const [name, setName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
-  const [shown, setShown] = React.useState('');
+  const [shown, setShown] = React.useState(own ? `/api/saved/file?path=${encodeURIComponent(own.file)}` : '');
   React.useEffect(() => {
     if (!logo) return undefined;
     const url = URL.createObjectURL(logo);
@@ -117,7 +119,7 @@ function Named({ logo, onClose }: { logo?: File; onClose: () => void }) {
   }, [logo]);
   const go = async () => {
     if (!name.trim() || busy) return;
-    const path = logo ? studioHost?.folders?.pathOf(logo) : undefined;
+    const path = own?.path ?? (logo ? studioHost?.folders?.pathOf(logo) : undefined);
     setBusy(true);
     try { await keep({ name: name.trim(), ...(path ? { path } : {}) }); onClose(); } catch (error) { setBusy(false); sayError(brandTrouble(error, t)); }
   };

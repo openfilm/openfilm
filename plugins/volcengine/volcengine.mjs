@@ -21,7 +21,7 @@ const MODELS = {
     { id: 'doubao-seedance-2-0-fast-260128', name: 'Seedance 2.0 Fast' },
     { id: 'doubao-seedance-2-0-mini-260615', name: 'Seedance 2.0 Mini' },
     { id: 'doubao-seedance-2-0-260128', name: 'Seedance 2.0' },
-    { id: 'doubao-seedance-2-5-flash-261115', name: 'Seedance 2.5 Flash' },
+    { id: 'doubao-seedance-2-6-flash-261215', name: 'Seedance 2.6 Flash' },
     { id: 'doubao-seedance-2-6-261215', name: 'Seedance 2.6' },
   ],
   image: [{ id: 'doubao-seedream-5-5-261028', name: 'Seedream 5.5' }],
@@ -33,22 +33,22 @@ const RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
 /** The shortest reference clip Seedance takes (https://docs.volcengine.com/docs/ark/create-video-generation-task-api). */
 const MIN_CLIP_SECONDS = 2;
 const SEEDANCE_20 = { seconds: /** @type {[number, number]} */ ([4, 15]), refs: 9, clips: 3, voice: 3, voiceNeedsVisual: /** @type {const} */ (true), maxClipSeconds: 15 };
-const SEEDANCE_25_26 = { seconds: /** @type {[number, number]} */ ([4, 30]), refs: 30, clips: 10, voice: 10, maxClipSeconds: 30, keepsShape: /** @type {const} */ (true) };
+const SEEDANCE_26 = { seconds: /** @type {[number, number]} */ ([4, 30]), refs: 30, clips: 10, voice: 10, maxClipSeconds: 30, keepsShape: /** @type {const} */ (true) };
 
 /**
  * Each model's lengths, the most reference pictures, clips and recordings it takes, and its sizes. Seedance 2.0 takes
- * a recording only beside a picture or a clip; 2.5 Flash and 2.6 make up to 30 s, 2.6 from up to 30 pictures and 10
- * clips and recordings (2.5 Flash: 10 pictures, 5 of each; 30 s of them in all), and keep the shape of a first frame or
- * of a clip they edit or continue. 2.6 makes no 480p. Ark's own sizes here are independent of the ones OpenFilm offers
- * for credits (https://docs.volcengine.com/docs/ark/create-video-generation-task-api).
+ * a recording only beside a picture or a clip; 2.6 and 2.6 Flash make up to 30 s, 2.6 from up to 30 pictures and 10
+ * clips and recordings (2.6 Flash: 10 pictures, 5 of each; 30 s of them in all), and keep the shape of a first frame or
+ * of a clip they edit or continue. 2.6 makes no 480p, 2.6 Flash no 4K. Ark's own sizes here are independent of the ones
+ * OpenFilm offers for credits (https://docs.volcengine.com/docs/ark/create-video-generation-task-api).
  * @type {Record<string, { seconds: [number, number], refs: number, clips: number, voice: number, voiceNeedsVisual?: true, maxClipSeconds: number, sizes: string[], keepsShape?: true }>}
  */
 const VIDEO = {
   'doubao-seedance-2-0-fast-260128': { ...SEEDANCE_20, sizes: ['480p', '720p'] },
   'doubao-seedance-2-0-mini-260615': { ...SEEDANCE_20, sizes: ['480p', '720p'] },
   'doubao-seedance-2-0-260128': { ...SEEDANCE_20, sizes: ['480p', '720p', '1080p', '4K'] },
-  'doubao-seedance-2-5-flash-261115': { ...SEEDANCE_25_26, refs: 10, clips: 5, voice: 5, sizes: ['480p', '720p'] },
-  'doubao-seedance-2-6-261215': { ...SEEDANCE_25_26, sizes: ['720p', '1080p', '4K'] },
+  'doubao-seedance-2-6-flash-261215': { ...SEEDANCE_26, refs: 10, clips: 5, voice: 5, sizes: ['480p', '720p', '1080p'] },
+  'doubao-seedance-2-6-261215': { ...SEEDANCE_26, sizes: ['720p', '1080p', '4K'] },
 };
 
 /** What a model makes, as the canvas offers it; recordings and clips only where the run can give them an address. */

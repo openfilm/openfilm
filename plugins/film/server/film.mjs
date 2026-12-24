@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
 import { filmMerged, filmToMerge, filmWritten, keepAside, mergeFilmWrite, replaceIfStill } from './person-edits.mjs';
+import { pagesOf } from './transition-pages.mjs';
 
 export { EditError };
 
@@ -274,6 +275,7 @@ function changedSinceSeen(seen, now, ops) {
 export async function editProjectFilm(root, base, ops, { undo = false, by } = {}) {
   /** @type {{ text: string, value: FilmValue } | null} the film the edit was made on, when the file is another now */
   let shown = null;
+  await pagesOf(root, ops);
   const done = await changeProjectFilm(root, (start, current) => {
     /* a film.html that does not read is the agent's to fix: Studio never writes over it */
     if (!current.value && (current.text.trim() || (base != null && base !== current.rev))) {

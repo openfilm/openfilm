@@ -190,6 +190,15 @@ const ownWindow = (() => {
   } catch { return null; }
 })();
 
+// A trusted click on the existing account menu gives Settings a head start.
+// No callable method or response is exposed to the page.
+if (!ownWindow) globalThis.addEventListener?.('click', event => {
+  if (event.isTrusted && event.target instanceof Element &&
+      event.target.closest('button[data-account-trigger][aria-expanded="false"]')) {
+    ipcRenderer.send('desktop:account-menu');
+  }
+}, true);
+
 if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNative', {
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
@@ -396,10 +405,31 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     /* the page a tab shows bookmarked, or no longer (`on` false); a bookmark taken out by its address */
     bookmark: (id, on = true) => ipcRenderer.invoke('desktop:browser:bookmark', { id, on: on !== false }),
     unbookmark: (url) => ipcRenderer.invoke('desktop:browser:unbookmark', { url: String(url) }),
+    /* what of the page a tab shows there is to keep in the Library, asked over the page itself; asked again, put away */
+    keep: (id) => ipcRenderer.invoke('desktop:browser:keep', { id }),
     /* the person takes a tab an agent drives over (`held` false: hands it back) */
     takeOver: (id, held = true) => ipcRenderer.invoke('desktop:browser:take-over', { id, held: held !== false }),
     /* an agent drives a tab of this page's project: the Browser workbench is to be shown ({ projectId }) */
     onShow: on('desktop:browser:show'),
+  },
+  /* something kept of a page in the app's browser: the Library has more in it; these files of it are to be shown */
+  library: { onChanged: on('desktop:library:changed'), onShow: on('desktop:library:show'), onFollow: on('desktop:library:follow') },
+  /* the person's own browsers whose extension keeps things in the Library (extension-door.mjs) */
+  extension: {
+    list: () => ipcRenderer.invoke('desktop:extension:list'),
+    part: (id) => ipcRenderer.invoke('desktop:extension:part', { id: String(id) }),
+    onChange: on('desktop:extension'),
+  },
+  /* a page of the web as it draws itself, looked at out of sight (one at a time: `lookAway` gives it up), and a picture
+     of one as its site gives it to who is signed in there (browser.mjs) */
+  web: {
+    look: (address) => ipcRenderer.invoke('desktop:web:look', String(address)),
+    lookAway: () => ipcRenderer.send('desktop:web:look-away'),
+    picture: (address, page) => ipcRenderer.invoke('desktop:web:picture', String(address), String(page ?? '')),
+    /* its video played through once for an agent, by a name of the page's own; `onWatching` hears how far each is */
+    watch: (address, name) => ipcRenderer.invoke('desktop:web:watch', String(address), String(name)),
+    watchAway: (name) => ipcRenderer.send('desktop:web:watch-away', String(name)),
+    onWatching: on('desktop:web:watching'),
   },
   /* the chat's column as the person left it, kept for the next launch */
   saveLayout: (layout) => ipcRenderer.send('desktop:layout', { chatOpen: layout?.chatOpen === true, chatWidth: Number(layout?.chatWidth) }),

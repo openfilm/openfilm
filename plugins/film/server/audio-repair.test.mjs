@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { audioRepairOf, clipAudio, filmHtml, isAudioRepair, readFilmFile } from '../lib/film-doc.mjs';
+import { audioRepairOf, clipAudio, clipMix, filmHtml, isAudioRepair, readFilmFile } from '../lib/film-doc.mjs';
 import { filmClosure, folderView, timelineFiles } from './closure.mjs';
 import { compoundOf, dissolvedOf } from './compound.mjs';
 import { applyOps } from './ops.mjs';
@@ -36,12 +36,12 @@ test('a repair survives splits, trim extension and mix edits and can be cleared 
     assert.equal(clip.src, source);
     assert.equal(clip.speed, 2);
     assert.equal(clip.volume, .7);
-    assert.equal(clipAudio(clip).role, 'music');
+    assert.equal(clipMix(clip).role, 'music');
     assert.deepEqual(audioRepairOf(clip), repair);
     assert.ok(clip.overrides[0].volume.length);
   }
-  assert.equal(clipAudio(left).chain[0].amount, .25);
-  assert.equal(clipAudio(right).chain, undefined);
+  assert.equal(clipMix(left).chain[0].amount, .25);
+  assert.equal(clipMix(right).chain, undefined);
   const { audioRepair, ...rest } = left.overrides[0];
   applyOps(saved, [edit('audioRepair', null)]);
   assert.deepEqual(left.overrides, [rest]);
@@ -114,4 +114,18 @@ test('dissolving a trimmed reversed clip preserves the matching part of the repa
   const clip = applyOps(outer, dissolvedOf(outer, 'group', group.film, 'parts/group')).tracks[0].clips[0];
   assert.deepEqual(clip.time, [2.5, 4.5]);
   assert.deepEqual(audioRepairOf(clip), audioRepair);
+});
+
+test('inspector audio edits and Sound repairs survive each other and the saved file', () => {
+  const audio = { denoise: .35, preservesPitch: false };
+  const doc = applyOps(repaired(), [edit('audio', audio), edit('voiceClean', .5), edit('volumeKeys', [[1, .8], [5, 1]])]);
+  const saved = read(filmHtml(doc));
+  const clip = saved.tracks[0].clips[0];
+  assert.deepEqual(clipAudio(clip), audio);
+  assert.deepEqual(clipMix(clip), { role: 'music', chain: [{ name: 'voice-clean', amount: .5 }] });
+  assert.deepEqual(audioRepairOf(clip), repair);
+  applyOps(saved, [edit('audio', null)]);
+  assert.equal(clipAudio(clip), null);
+  assert.deepEqual(audioRepairOf(clip), repair);
+  assert.equal(clipMix(clip).chain[0].amount, .5);
 });

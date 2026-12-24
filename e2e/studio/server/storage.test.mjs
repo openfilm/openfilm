@@ -1,11 +1,16 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { deleteVersions, log, recoverVersions, saveVersion } from '../../../packages/openfilm/studio/server/history.mjs';
+import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
+import { tidyHistory } from '../../../packages/openfilm/studio/server/history-tidy.mjs';
 import { createProject } from '../../../packages/openfilm/studio/server/projects.mjs';
 import { AUTO, CACHE_BUDGET_GB, appParts, autoClean, cacheBudget, checkRoom, clearAppCache, clearProjectCache, keepWithin, projectUsage, roomFor, roomShort, storage, storageHint, sweepProjectCopies } from '../../../packages/openfilm/studio/server/storage.mjs';
 import { savedRoot } from '../../../packages/openfilm/src/locations.mjs';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 
 const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_SAVED'];
 let before;
@@ -224,6 +229,60 @@ test('cleaning by itself: old renders of the preview, old recycle bin projects a
   assert.equal(existsSync(join(root, 'assets/a.mp4')), true);
   assert.equal(existsSync(bin), false);
   assert.equal(existsSync(join(home, 'cache/examples/one')), false);
+});
+
+/** A film that uses these files: a version holds the footage its film uses. */
+const uses = (...files) => filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: files.map((src, i) => ({ id: `c${i}`, src, time: [0, 1], at: i })) }] });
+
+test('cleaning by itself lets the versions deleted long enough ago go, with the media only they had; off, they stay', async () => {
+  const { path: root } = await createProject('Versions kept');
+  writeFileSync(join(root, 'film.html'), uses('assets/old.mp4'));
+  put(root, 'assets/old.mp4', 30_000);
+  const first = await saveVersion(root, { message: 'with it' });
+  rmSync(join(root, 'assets', 'old.mp4'));
+  writeFileSync(join(root, 'film.html'), uses());
+  await saveVersion(root, { message: 'without it' });
+  await deleteVersions(root, [first]);
+  const media = () => readdirSync(join(root, '.openfilm', 'history', 'media'));
+  const later = Date.now() + (AUTO.versionDays + 1) * 864e5;
+  assert.equal(media().length, 1);
+  /* the rule's days are counted from when it came to the project: now */
+  await tidyHistory(root, { force: true });
+  const prefs = join(process.env.OPENFILM_HOME, 'prefs.json');
+  mkdirSync(process.env.OPENFILM_HOME, { recursive: true });
+  writeFileSync(prefs, JSON.stringify({ autoClean: false }));
+  assert.equal(await autoClean({ now: later }), 0);
+  assert.equal(media().length, 1);
+  writeFileSync(prefs, '{}');
+  /* not in a project an agent is at work in */
+  await autoClean({ now: later, busy: () => true });
+  assert.equal(media().length, 1);
+  assert.ok(await autoClean({ now: later }) >= 30_000);
+  assert.deepEqual(media(), []);
+  await assert.rejects(recoverVersions(root, [first]), { code: 'none' });
+  assert.deepEqual((await log(root)).versions.map((v) => v.name), ['without it']);
+});
+
+test('footage a version shares with the project takes no room twice: a clone, or the same file under a second name', async () => {
+  const own = { ...disk };
+  try {
+    for (const how of ['clone', 'link']) {
+      const { path: root } = await createProject(`Shared, ${how}`);
+      writeFileSync(join(root, 'film.html'), uses('assets/take.mp4'));
+      put(root, 'assets/take.mp4', 5_000_000);
+      /* one written this very moment is known for sure only later */
+      aged(root, 'assets/take.mp4', 1);
+      const no = async () => { throw new Error('ENOTSUP'); };
+      Object.assign(disk, how === 'clone' ? { clone: (from, to) => copyFile(from, to), clones: async () => true } : { clone: no, clones: async () => false, big: 1_000_000 });
+      await saveVersion(root, { message: 'One' });
+      const usage = await projectUsage(root);
+      assert.ok(usage.media >= 5_000_000 && usage.history < 1_000_000 && usage.total < 7_000_000, `${how}: ${JSON.stringify(usage)}`);
+      /* its own footage gone, the version's takes the room */
+      rmSync(join(root, 'assets', 'take.mp4'));
+      const after = await projectUsage(root);
+      assert.ok(after.media < 1_000_000 && after.history >= 5_000_000, `${how}: ${JSON.stringify(after)}`);
+    }
+  } finally { Object.assign(disk, own); }
 });
 
 /** Dated `days` ago (a fraction: hours). */

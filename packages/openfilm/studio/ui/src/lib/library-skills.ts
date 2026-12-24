@@ -1,5 +1,5 @@
 /**
- * 技能: what the agent does when it is asked in a sentence. They are the cards of Chat's home (lib/scene-cards), the same
+ * 技能: what the agent does when it is asked in a sentence. They are the cards of the home (lib/scene-cards), the same
  * ones, drawn the same and begun the same way, less the templates, which are a kind of their own here; one that is its
  * looks (`spread`) is one for each look, as it is there.
  */

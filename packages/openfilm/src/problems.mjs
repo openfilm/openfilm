@@ -38,7 +38,7 @@ export function redact(text, home = homedir()) {
   if (home && home.length > 1) out = out.split(home).join('~');
   return out
     .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, '$1 (hidden)')
-    .replace(/\b(sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[-_]?[A-Za-z0-9_-]{12,}/g, '(key hidden)')
+    .replace(/\b(ofview_|ofread_|ofk_|sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[-_]?[A-Za-z0-9_-]{12,}/g, '(key hidden)')
     .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret|password|authorization)["']?\s*[:=]\s*["']?)[^\s"'&,}]{6,}/gi, '$1(hidden)')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '(email)');
 }

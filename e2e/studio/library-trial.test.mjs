@@ -28,13 +28,11 @@ async function withLibrary(category, run, prepare = async (_page) => {}) {
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required'] });
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: 'en-US' });
     await prepare(page);
-    /* the library's drawer is the app's: over its panel */
+    /* the drawer beside the work, as a browser has it (in the app's chat column it is the Library itself: film-library.test.mjs) */
     await page.addInitScript(() => {
-      window.openfilmHost = {
-        version: 1,
-        refer: (ref) => { window.lastReference = ref; },
-        panel: { label: 'Chat', open: true, width: 480, assets: { open: true, bottom: 0 }, setOpen: () => {}, setAssetsOpen: () => {}, onChange: () => {} },
-      };
+      /* what is said to the AI is heard; there is no column of the app's beside the work */
+      window.openfilmHost = { version: 1, refer: (ref) => { window.lastReference = ref; } };
+      localStorage.setItem('openfilm.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 480, libraryHeight: 280, chatWidth: 420 }));
     });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.locator('[data-viewer-picture] iframe').first().waitFor({ state: 'visible' });
@@ -150,7 +148,7 @@ test('an effect tried in the library stays on the picture until it is let go', {
 }));
 
 test('clicking beside an imported source closes its viewer preview', { timeout: 60_000 }, async () => {
-  await withLibrary('Media', async ({ page }) => {
+  await withLibrary('Project', async ({ page }) => {
     await page.locator('[data-media-path="page.html"]').click();
     const source = page.locator('[data-viewer-pane] [data-asset-preview-control]');
     await source.waitFor({ state: 'visible' });

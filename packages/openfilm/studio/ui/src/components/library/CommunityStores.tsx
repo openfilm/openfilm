@@ -154,7 +154,7 @@ function MakerSpot({ maker, pill, say, onMaker }: { maker: MakerShown; pill: str
 }
 
 /** A maker's small page: their background, picture, name, words (none written: none), counts, follow; three works. */
-function MakerCard({ maker, say, onMaker }: { maker: MakerShown; say: (text: string) => void; onMaker: (name: string) => void }) {
+export function MakerCard({ maker, say, onMaker }: { maker: MakerShown; say: (text: string) => void; onMaker: (name: string) => void }) {
   const t = useT();
   const profile = usePublicMaker(maker.name);
   const handle = profile?.name ?? maker.name;

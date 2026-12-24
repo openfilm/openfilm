@@ -445,7 +445,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   ) : (
     <>
       <p>{t('film.noVideo')}</p>
-      {!film.videoOnly ? <button type="button" onClick={remix}><CopyPlus size={14} aria-hidden />{t('film.remix')}</button> : null}
+      {!film.videoOnly && film.remixable !== false ? <button type="button" onClick={remix}><CopyPlus size={14} aria-hidden />{t('film.remix')}</button> : null}
     </>
   );
   const avatar = (size: number) => <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />;
@@ -455,11 +455,9 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
       <Heart size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />{counts?.likes ? compactCount(counts.likes, language) : null}
     </button>
   );
-  /* its first line: how many times it was played, when it was published, how many made it their own; then what it
-     is, how long, what is spoken, its licence */
-  const played = counts?.views;
+  /* its first line: when it was published, how many made it their own; then what it is, how long, what is spoken, its
+     licence (how often it was played is counted and never shown) */
   const headline = [
-    played != null ? t('film.viewCount').replace('{n}', compactCount(played, language)) : null,
     publicationDay(film.at, language),
     !film.videoOnly && counts?.remixes ? t('film.remixes').replace('{n}', counts.remixes.toLocaleString(language)) : null,
   ].filter(Boolean);
@@ -473,7 +471,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
           {poster ? <img className={styles.barPicture} src={poster} alt="" /> : null}
           <span className={styles.barWords}><b>{title}</b><span>{shownName}</span></span>
           <span className={styles.barActs}>
-            {!film.videoOnly ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
+            {!film.videoOnly && film.remixable !== false ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} tabIndex={barShown ? 0 : -1}><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
             {entry ? likeButton(true) : null}
           </span>
         </div>
@@ -510,7 +508,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             ) : null}
             {owner ? <FollowButton name={owner} say={toast.show} /> : null}
             <div ref={actions} className={styles.acts} data-film-actions="">
-              {!film.videoOnly ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
+              {!film.videoOnly && film.remixable !== false ? <button type="button" className={`${styles.pill} ${styles.primary}`} onClick={remix} title={t('film.remixHow')} data-film-start=""><CopyPlus size={16} aria-hidden />{t('film.remix')}</button> : null}
               {canAsk ? (
                 <button type="button" className={styles.pill} onClick={(e) => openMenu('ask', e)} aria-haspopup="menu" aria-expanded={menu?.kind === 'ask'} data-film-ask="">
                   <MessageSquareText size={16} aria-hidden />{t('film.askAi')}<ChevronDown size={14} aria-hidden />

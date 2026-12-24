@@ -25,6 +25,9 @@ import { studioHost } from './lib/host';
 import { go, KEEP_MAX, keepPages, keptPages } from './lib/navigate';
 import { pageFront } from './lib/page-front';
 import { WhatsNew } from './components/WhatsNew';
+import { First } from './components/first/First';
+import { FollowDialog } from './components/library-page/follow';
+import { useKeptOfPages } from './components/library-page/reveal';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
 import { useLibraries } from './lib/plugins';
@@ -41,6 +44,7 @@ export function App() {
   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
   const [path, setPath] = useState(location.pathname);
 
+  useKeptOfPages();
   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
   useEffect(() => afterPaintIdle(() => sourcesApi.preload()), []);
   /* the libraries on (what plugins build on: the film's): each one's page module activated as the page opens, so what
@@ -127,7 +131,7 @@ export function App() {
           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
         </div>
       );
-  return <>{page}<ConnectionNotice /><WhatsNew /></>;
+  return <>{page}<ConnectionNotice /><WhatsNew /><FollowDialog /><First projectId={id} /></>;
 }
 
 /**

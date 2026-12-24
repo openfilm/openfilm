@@ -15,7 +15,7 @@ import { languageSaid } from '@/lib/scene-picks';
 import { joined, sayScene } from '@/lib/scene-say';
 import { asksOf, linkIn, pageIn, picksOf, sentence, type Blank, type FileBlank, type FileCalled, type Picked } from '@/lib/scenes';
 import type { Language } from '@/i18n';
-import { isKeptThing, isTemplate, isWorkbench, type Thing } from './things';
+import { SKILL_OF, isKeptThing, isTemplate, isWorkbench, type Thing } from './things';
 
 type T = (path: string) => string;
 const isFile = (ask: Blank): ask is FileBlank => ask in TAKES;
@@ -48,11 +48,8 @@ export function missingOf(things: readonly Thing[], files: readonly HeldFile[], 
   return needs.includes('line') || !enough ? t('chatHome.needLine') : null;
 }
 
-/** What stands in the place to write while it is empty: what is asked for by the one that needs words, else by the last. */
-export function placeholderOf(things: readonly Thing[], language: Language, t: T): string {
-  const asks = (thing: Thing) => thing.kind === 'scene' && (thing.scene.needs === 'video' || thing.scene.needs === 'page' || thing.scene.needs === 'line');
-  const thing = things.find(asks) ?? (things.length === 1 ? things[0] : undefined);
-  if (!thing) return t('homePage.note');
+/** What stands in the place to write while it is empty: what there is to say to the one in front. */
+export function placeholderOf(thing: Thing, language: Language, t: T): string {
   if (thing.kind === 'skill') return t('homePage.sayTo').replace('{name}', thing.name);
   if (thing.kind === 'plugin') {
     const first = (thing.plugin.examples?.[language] ?? thing.plugin.examples?.en)?.[0], said = typeof first === 'string' ? first : first?.say;
@@ -133,6 +130,13 @@ export async function got(skill: SkillEntry | undefined): Promise<SkillEntry | u
   forgetSeenSkills();
   window.dispatchEvent(new Event(SKILLS_CHANGED));
   return (await sourcesApi.skills(null)).find(({ uid }) => uid === skill.uid) ?? skill;
+}
+/** The skill one of ours works by, for a message that names it, with that message; the message alone where there is none, or it cannot be got. */
+export async function withSkill(scene: string, title: string, text: string): Promise<{ text: string; skills?: NamedSkill[] }> {
+  const uid = SKILL_OF[scene];
+  if (!uid) return { text };
+  const skill = await sourcesApi.skills(null).then((all) => got(all.find((one) => one.uid === uid))).catch(() => undefined);
+  return skill ? { text: named([asNamed(skill, title)], text), skills: [asNamed(skill, title)] } : { text };
 }
 /** What it works by, got: one of ours goes without its skill where that cannot be got; a skill picked is what was asked for. */
 export async function skillFor(thing: Thing): Promise<SkillEntry | undefined> {

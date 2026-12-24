@@ -1,7 +1,8 @@
 /**
  * 参考: the videos and pictures one saved to look at and learn from. They are a wall like one's own footage, the last
  * saved first, and none of them goes into a film. One pressed is its own page: the clip, why it was kept, how it is cut
- * (a bar for each shot, as long as the shot), the colours it is made of, and a film to make like it.
+ * (a bar for each shot, as long as the shot), the colours it is made of, and a film to make like it. A video on the web
+ * is kept by its cover, with where it is: pressed, it plays there.
  */
 import * as React from 'react';
 import { Eye, FolderInput, FolderOpen, MoreHorizontal, Play, Sparkles, Star, StarOff, Trash2 } from 'lucide-react';
@@ -9,12 +10,11 @@ import { lookup, useT } from '@/i18n';
 import { LIKED } from '@/lib/library-kept';
 import { refPlace, REFS } from '@/lib/library-kinds';
 import { libraryMeta } from '@/lib/library-meta';
+import { useLibraryPlace } from '@/lib/library-place';
 import { whenOf } from '@/lib/library-shoots';
-import { skillsOn } from '@/lib/library-skills';
 import { say, sayError } from '@/lib/library-undo';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { SAVED, savedActions, savedSources } from '@/lib/saved';
-import { siteOf } from '@/lib/scenes';
 import { useVideoPlayback } from '@/lib/video-playback';
 import { shapeOf } from '@/lib/wall-layout';
 import { renamedPath } from '@/lib/workspace-resources';
@@ -22,7 +22,9 @@ import { ContextMenu } from '../ContextMenu';
 import { isTypingTarget } from '../typing-target';
 import { Away } from './Away';
 import { held } from './begin';
+import { followFile, videoAt } from './follow';
 import { largeCell, useDesk, useStarred } from './desk';
+import { useFileChips } from './file-chips';
 import { cellShape, FileCell, stillOf } from './FileCell';
 import { Blank, Frame, type Chip } from './Frame';
 import { useHere } from './here';
@@ -33,14 +35,16 @@ import { chooseFiles, moveFiles, nameIn, trashFiles } from './own-files';
 import page from './page.module.css';
 import { partCell, showPart } from './parted';
 import css from './roles.module.css';
-import { openSkill } from './skill-dialog';
+import { siteName } from './site-name';
 import { tellAgent } from './tell-agent';
 import { bareName, fileThing, likedThing, opens, type Thing, type ThingOf } from './things';
 import { Wall } from './Wall';
+import { openLink } from './web';
 import { clock, fillIn, seconds } from './words';
 
 type Liked = ThingOf<'liked'>;
 const NONE: readonly Thing[] = [];
+const kindOf = (file: OwnFile) => (videoAt(file) ? 'video' : file.kind);
 
 export function LikedPage({ at }: { at: string }) {
   const desk = useDesk();
@@ -69,17 +73,21 @@ function All() {
   const desk = useDesk();
   const wall = useLibraryWall();
   const part = partCell.use().ref ?? '';
-  const kinds = React.useMemo(() => new Set(wall.liked.map((file) => file.kind)), [wall.liked]);
+  const kinds = React.useMemo(() => new Set(wall.liked.map(kindOf)), [wall.liked]);
   const chips: Chip[] = kinds.has('video') && kinds.has('image') ? [{ id: '', label: t('libraryPage.everything') }, { id: 'video', label: t('libraryPage.kind_video') }, { id: 'image', label: t('libraryPage.pictures') }] : [];
-  const shown = chips.some((chip) => chip.id === part) ? part : '';
-  const files = React.useMemo(() => wall.liked.filter((file) => !shown || file.kind === shown), [wall.liked, shown]);
+  /* beside a film the places of one's files are named here, and not its two kinds */
+  const small = useLibraryPlace() === 'film';
+  const places = useFileChips(REFS);
+  const shown = !small && chips.some((chip) => chip.id === part) ? part : '';
+  const files = React.useMemo(() => wall.liked.filter((file) => !shown || kindOf(file) === shown), [wall.liked, shown]);
   const things = React.useMemo(() => files.map(likedThing), [files]);
   useHere(files.length ? { all: wall.liked, shown: files, kind: shown === 'video' || shown === 'image' ? shown : '', onKind: (kind) => showPart('ref', kind) } : null);
   return (
-    <Frame at={`ref:${shown}`} title={t('libraryKinds.ref')} say={t('libraryPage.refSay')} back={{ label: t('libraryKinds.files'), onBack: () => desk.go({ kind: 'files', at: '' }) }} order={things} chips={chips} chip={shown} onChip={(id) => showPart('ref', id)} tools={things.length && !desk.chat ? <InfoButton /> : undefined}>
+    <Frame at={`ref:${shown}`} title={t('libraryKinds.ref')} say={t('libraryPage.refSay')} back={small ? undefined : { label: t('libraryKinds.files'), onBack: () => desk.go({ kind: 'files', at: '' }) }} order={things}
+      {...(small ? { chips: places.chips, chip: REFS, onChip: places.onChip } : { chips, chip: shown, onChip: (id: string) => showPart('ref', id) })} tools={things.length && desk.tools ? <InfoButton /> : undefined}>
       {wall.away ? <Away at={wall.away} />
         : !wall.ready ? (wall.error ? <Blank title={t('libraryPage.readFailed')}>{t('libraryPage.triesAgain')}</Blank> : null)
-        : !things.length ? <Blank title={t('libraryPage.refNone')} actions={<button type="button" className={`${page.button} ${page.outlined}`} onClick={() => void chooseFiles(false, LIKED)}>{t('libraryPage.fromComputer')}</button>}>{t('libraryPage.refNoneNote')}</Blank>
+        : !things.length ? <Blank title={t('libraryPage.refNone')} actions={<><button type="button" className={`${page.button} ${page.full}`} onClick={() => openLink()}>{t('libraryPage.web_add')}</button><button type="button" className={`${page.button} ${page.outlined}`} onClick={() => void chooseFiles(false, LIKED)}>{t('libraryPage.fromComputer')}</button></>}>{t('libraryPage.refNoneNote')}</Blank>
         : <LikedWall things={things} />}
     </Frame>
   );
@@ -110,11 +118,6 @@ function useLook(file: OwnFile): Look | null {
   return look;
 }
 
-/* the sites whose names are the app's words, and those that are the same in every language */
-const SAID = new Set(['douyin', 'rednote', 'bilibili', 'wechat', 'youtube', 'instagram']);
-const SAME: Readonly<Record<string, string>> = { tiktok: 'TikTok', x: 'X' };
-const siteName = (address: string, t: (key: string) => string): string => { const site = siteOf(address); return SAID.has(site) ? t(`appMenu.social.${site}`) : SAME[site] ?? site; };
-
 function One({ thing, onName }: { thing: Liked; onName: (name: string) => void }) {
   const t = useT();
   const desk = useDesk();
@@ -124,20 +127,21 @@ function One({ thing, onName }: { thing: Liked; onName: (name: string) => void }
   const [now, setNow] = React.useState(-1);
   const why = React.useCallback((note: string) => libraryMeta.edit([file.path], { note }).catch(() => sayError(t('libraryPage.failed'))), [file.path, t]);
   const saved = fillIn(t('libraryPage.savedOn'), { when: whenOf(file.mtimeMs, file.mtimeMs, desk.lang, Date.now(), true) });
-  const video = file.kind === 'video';
+  const clip = file.kind === 'video';
+  const from = file.from?.page ?? look?.from;
   return (
     <Frame at={`ref:${file.mtimeMs}:${file.size}`} title={thing.name} onTitle={onName} back={{ label: t('libraryPage.back'), onBack: desk.back }} more={<More thing={thing} />} order={NONE}>
       <div className={css.lookAt} data-library-liked={file.path}>
-        {video ? <Clip thing={thing} player={player} shots={look?.shots} onNow={setNow} /> : <Still thing={thing} />}
+        {clip ? <Clip thing={thing} player={player} shots={look?.shots} onNow={setNow} /> : videoAt(file) ? <There thing={thing} /> : <Still thing={thing} />}
         <div className={css.card}>
-          <p className={css.saved}>{[look?.from ? siteName(look.from, t) : '', saved].filter(Boolean).join(' · ')}</p>
+          <p className={css.saved}>{[from ? siteName(from, t, file.from?.by) : '', file.from?.credit, saved].filter(Boolean).join(' · ')}</p>
           <KeptText label={t('libraryPage.why')} value={file.note ?? ''} placeholder={t('libraryPage.whyHint')} onKeep={why} data={{ 'data-library-why': '' }} />
-          {video ? <Rhythm look={look} now={now} onShot={(ms) => { const el = player.current; if (!el) return; el.currentTime = ms / 1000; void el.play().catch(() => {}); }} /> : null}
+          {clip ? <Rhythm look={look} now={now} onShot={(ms) => { const el = player.current; if (!el) return; el.currentTime = ms / 1000; void el.play().catch(() => {}); }} /> : null}
           <Colours look={look} />
           <p className={css.care}><Eye size={14} strokeWidth={1.8} />{t('libraryPage.refCare')}</p>
           <div className={css.doit}>
             <Follow thing={thing} />
-            {look?.from ? <a className={`${page.button} ${page.outlined}`} style={{ height: 36 }} href={look.from} target="_blank" rel="noopener noreferrer" data-library-original="">{t(video ? 'libraryPage.seeVideo' : 'libraryPage.seePicture')}</a> : null}
+            {from ? <a className={`${page.button} ${page.outlined}`} style={{ height: 36 }} href={from} target="_blank" rel="noopener noreferrer" data-library-original="">{t(kindOf(file) === 'video' ? 'libraryPage.seeVideo' : 'libraryPage.seePicture')}</a> : null}
           </div>
         </div>
       </div>
@@ -170,6 +174,12 @@ const boxOf = (file: OwnFile, usual: number) => { const shape = file.w && file.h
 function Still({ thing }: { thing: Liked }) {
   const t = useT();
   return <button type="button" className={css.seen} data-still="" style={boxOf(thing.file, 4 / 3)} aria-label={t('libraryPage.enlarge')} onClick={() => largeCell.set({ list: [thing], at: 0 })}><img src={stillOf(thing.file, 1280)} alt="" draggable={false} /></button>;
+}
+
+/** A video that is on the web, by its cover: a press plays it there. */
+function There({ thing: { file } }: { thing: Liked }) {
+  const t = useT();
+  return <a className={css.seen} style={boxOf(file, 16 / 9)} href={videoAt(file)} target="_blank" rel="noopener noreferrer" aria-label={t('libraryPage.seeVideo')}><img src={stillOf(file, 1280)} alt="" draggable={false} /><span className={css.play}><Play size={24} fill="currentColor" strokeWidth={0} /></span></a>;
 }
 
 /** The clip: a press plays it and stops it, its foot goes to any moment, the arrows to the shot before and after. */
@@ -273,10 +283,8 @@ export function Follow({ thing }: { thing: Liked }) {
   const desk = useDesk();
   const { file } = thing;
   const go = async () => {
-    const own = fileThing(file);
-    const card = file.kind === 'video' ? skillsOn(new Date(), desk.lang, t).find(({ scene }) => scene.id === 'follow-video') : undefined;
-    if (card) { await openSkill(card, [own]); return; }
-    tellAgent(desk, fillIn(t(file.note ? 'libraryPage.sayLikeWhy' : 'libraryPage.sayLike'), { why: file.note ?? '' }), true, await held([own]));
+    if (kindOf(file) === 'video') { await followFile(file); return; }
+    tellAgent(desk, fillIn(t(file.note ? 'libraryPage.sayLikeWhy' : 'libraryPage.sayLike'), { why: file.note ?? '' }), true, await held([fileThing(file)]));
   };
   return <button type="button" className={`${page.button} ${page.full}`} style={{ height: 36 }} data-library-follow="" onClick={() => void go()}><Sparkles size={14} />{t('libraryPage.follow')}</button>;
 }

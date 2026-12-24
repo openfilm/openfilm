@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import {
-  CaptionError, SUBTITLE_STYLE_FILE, captionRoutes, captionText, filmCaptions, readSubtitleStyle, spokenLines,
+  CaptionError, SUBTITLE_STYLE_FILE, captionRoutes, captionText, clipCues, filmCaptions, readSubtitleStyle, spokenLines,
   subtitlesForExport, transcriptOutlasts, translateFilmSubtitles, writeSubtitleStyle,
 } from './captions.mjs';
 import { FILM_SUBTITLE_DEFAULT, filmSubtitleFrameHtml, filmSubtitleShown, filmSubtitleSrt, filmSubtitleVtt } from './film-subtitle.mjs';
@@ -13,7 +13,7 @@ import { HttpError, json } from 'openfilm/kernel/server/http';
 import { readTranscript, vttOf } from 'openfilm/kernel/server/transcripts';
 import { subtitlesVtt } from './caption-tracks.mjs';
 import { cuePlain, readVtt } from '../lib/captions.mjs';
-import { filmHtml } from '../lib/film-doc.mjs';
+import { clipSpan, filmHtml, filmSecondOf } from '../lib/film-doc.mjs';
 
 /* "One two three. Four five six.", said in 2.5 s of a 3 s file */
 const TEXT = 'One two three. Four five six.';
@@ -544,4 +544,20 @@ test('a transcript that runs past the end of its file is listed to be made again
   const shorter = await filmCaptions(root, { duration: async () => 1.2 });
   assert.deepEqual(shorter.untranscribed, ['assets/vo.mp3']);
   assert.ok(shorter.cues.length > 0, 'still shown until it is made again');
+});
+
+test('the subtitles of a clip whose speed changes are where its words are heard', () => {
+  const clip = { src: 'a.mp4', at: 4, time: [0, 3], speed: 1.5, speedCurve: [[0, 1], [1.2, 1], [1.8, 4], [3, 4]] };
+  const span = clipSpan(clip, 3);
+  const cues = clipCues(spokenLines(TEXT, WORDS, 3000), { fromMs: 0, startMs: 4000, durMs: span.length * 1000, speed: span.speed, clock: span.clock });
+  assert.ok(cues.length >= 1);
+  const heard = cues.flatMap((c) => c.words ?? []);
+  for (const w of heard) {
+    const said = WORDS.find((x) => x.token.replace(/\W/g, '') === w.text.replace(/\W/g, ''));
+    assert.ok(said, w.text);
+    assert.ok(Math.abs(w.startMs - (4000 + filmSecondOf(span, said.startSec) * 1000)) <= 2, `${w.text}: ${w.startMs}`);
+  }
+  assert.ok(heard.length >= 5);
+  const last = cues.at(-1);
+  assert.ok(last.startMs + last.durMs <= 4000 + span.length * 1000 + 2);
 });

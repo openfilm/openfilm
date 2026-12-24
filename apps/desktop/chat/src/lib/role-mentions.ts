@@ -8,30 +8,12 @@
  * the menu opens.
  */
 import React from 'react';
+import { roleReference, type KeptRole } from 'openfilm/studio-ui/lib/library-references.ts';
 import type { Reference } from 'openfilm/studio-ui/lib/references.ts';
 import { lookup } from 'openfilm/studio-ui/i18n/index.ts';
 import { useUiLocale } from '@/i18n';
 import type { MentionItem, MentionProvider } from '@/components/prompt-editor';
 import type { PromptReference } from '@/components/prompt-editor/prompt-text';
-
-/** One as Studio lists it (studio/server/roles.mjs). */
-export interface KeptRole { id: string; name: string; kind: 'person' | 'object' | 'place'; about?: string; voice?: { name: string }; pictures: readonly { url: string }[] }
-
-/** What the message points at: who it is, and for the agent how to have the same one in the film. */
-export function roleReference(role: KeptRole, kind: string): Reference {
-  const [cover] = role.pictures;
-  const what = role.kind === 'person' ? 'a person' : role.kind === 'place' ? 'a place' : 'a thing';
-  return {
-    id: `library:role:${role.id}`, owner: 'library', kind: 'role', label: role.name, detail: kind, shows: false,
-    ...(cover ? { image: { src: cover.url } } : {}),
-    facts: [
-      `${JSON.stringify(role.name)}, ${what} the person keeps to be the same in every film (role:${role.id}).`,
-      role.about ? `Looks: ${role.about.replace(/\s+/g, ' ').slice(0, 600)}.` : '',
-      role.voice ? `Speaks with ${JSON.stringify(role.voice.name)}.` : '',
-      `\`openfilm media get my-media --take role:${role.id}\` puts the pictures in the project and says how a shot is made with them.`,
-    ].filter(Boolean).join(' '),
-  };
-}
 
 /** The menu's rows. `take`: a project's composer, which makes a pill of what is pointed at; `write`: one without a project. */
 export function roleItems(roles: readonly KeptRole[], kindName: (kind: KeptRole['kind']) => string, to: { take: (refs: Reference[]) => PromptReference[] } | { write: (words: string) => void }): MentionItem[] {

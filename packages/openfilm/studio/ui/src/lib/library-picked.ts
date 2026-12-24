@@ -1,12 +1,13 @@
 /**
- * What is picked in the Library. One press picks, everywhere: in Studio the next one takes its place, with ⌘ one more
- * and with ⇧ all from the last one to it; in Chat every press ticks one more, and what is ticked stays as one goes from
- * music to stickers to one's photos, since a film is made of all of them.
+ * What is picked in the Library. One press picks, everywhere: the next one takes its place, with ⌘ one more and with ⇧ all
+ * from the last one to it.
  *
- * Kept outside React, one for the page: a tile asks only whether it is picked (`useIsPicked`), so a press draws again
- * the one or two tiles it changes and nothing else on a wall of thousands.
+ * Kept outside React, one for the page and one for the Library beside a film (lib/library-place): a tile asks only
+ * whether it is picked (`useIsPicked`), so a press draws again the one or two tiles it changes and nothing else on a
+ * wall of thousands.
  */
 import * as React from 'react';
+import { placeInFront, useLibraryPlace, type Place } from './library-place.ts';
 
 export interface Pickable {
   key: string;
@@ -38,27 +39,38 @@ export function together<T extends Pickable>(things: readonly T[]): T[] {
   return things.filter((thing) => !thing.single || last.get(thing.single) === thing.key);
 }
 
-/* ── the page's ── */
+/* ── the page's, and that of the Library beside a film ── */
 
-let picked: Picked<Pickable> = NOTHING;
-let keys: ReadonlySet<string> = new Set();
+interface Kept {
+  picked: Picked<Pickable>;
+  keys: ReadonlySet<string>;
+  /** what was picked when a box began to be drawn over things: what tells of it goes by that until it is let go of */
+  told: Picked<Pickable> | null;
+}
+const none = (): Kept => ({ picked: NOTHING, keys: new Set(), told: null });
+const at: Record<Place, Kept> = { page: none(), film: none() };
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
-export function setPicked<T extends Pickable>(next: Picked<T>): void {
-  if (next.list === picked.list && next.anchor === picked.anchor) return;
-  picked = next;
-  keys = new Set(next.list.map((thing) => thing.key));
+export function setPicked<T extends Pickable>(next: Picked<T>, place = placeInFront()): void {
+  const here = at[place];
+  if (next.list === here.picked.list && next.anchor === here.picked.anchor) return;
+  here.picked = next;
+  here.keys = new Set(next.list.map((thing) => thing.key));
   for (const fn of listeners) fn();
 }
-export const pickedNow = <T extends Pickable>(): Picked<T> => picked as Picked<T>;
-export const isPicked = (key: string): boolean => keys.has(key);
-export const clearPicked = (): void => { if (picked.list.length) setPicked(NOTHING); };
+export const pickedNow = <T extends Pickable>(place = placeInFront()): Picked<T> => at[place].picked as Picked<T>;
+export const isPicked = (key: string): boolean => at[placeInFront()].keys.has(key);
+export const clearPicked = (): void => letGoAll(placeInFront());
+/** The same, of the one named: what goes from the screen is not always the one in front any longer. */
+export const letGoAll = (place: Place): void => { if (at[place].picked.list.length) setPicked(NOTHING, place); };
 export const letGo = (gone: ReadonlySet<string>): void => {
+  const { picked } = at[placeInFront()];
   if (picked.list.some((thing) => gone.has(thing.key))) setPicked({ ...picked, list: picked.list.filter((thing) => !gone.has(thing.key)) });
 };
 /** Things picked, as they are now (a file renamed, a star given): the same ones, told anew. */
-export function renewPicked<T extends Pickable>(renew: (thing: T) => T | null): void {
+export function renewPicked<T extends Pickable>(renew: (thing: T) => T | null, place = placeInFront()): void {
+  const { picked } = at[place];
   let changed = false;
   let { anchor } = picked;
   const list = (picked.list as readonly T[]).flatMap((thing) => {
@@ -67,17 +79,25 @@ export function renewPicked<T extends Pickable>(renew: (thing: T) => T | null): 
     if (next && thing.key === anchor) anchor = next.key;
     return next ? [next] : [];
   });
-  if (changed) setPicked({ anchor, list });
+  if (changed) setPicked({ anchor, list }, place);
 }
 
-/* what was picked when a box began to be drawn over things: what tells of it goes by that until it is let go of */
-let told: Picked<Pickable> | null = null;
 export function holdPicked(on: boolean): void {
-  told = on ? picked : null;
+  const here = at[placeInFront()];
+  here.told = on ? here.picked : null;
   for (const fn of listeners) fn();
 }
 /** What is picked, for what tells of it: it holds still while a box goes over one thing after another. */
-export const usePicked = <T extends Pickable>(): Picked<T> => React.useSyncExternalStore(subscribe, () => told ?? picked, () => picked) as Picked<T>;
-export const useIsPicked = (key: string): boolean => React.useSyncExternalStore(subscribe, () => keys.has(key), () => false);
+export function usePicked<T extends Pickable>(): Picked<T> {
+  const here = at[useLibraryPlace()];
+  return React.useSyncExternalStore(subscribe, () => here.told ?? here.picked, () => here.picked) as Picked<T>;
+}
+export function useIsPicked(key: string): boolean {
+  const here = at[useLibraryPlace()];
+  return React.useSyncExternalStore(subscribe, () => here.keys.has(key), () => false);
+}
 /** Whether anything is picked at all (the bar at the foot is there). */
-export const useAnyPicked = (): boolean => React.useSyncExternalStore(subscribe, () => (told ?? picked).list.length > 0, () => false);
+export function useAnyPicked(): boolean {
+  const here = at[useLibraryPlace()];
+  return React.useSyncExternalStore(subscribe, () => (here.told ?? here.picked).list.length > 0, () => false);
+}

@@ -1,6 +1,6 @@
 /** What ＋ offers on each kind's page: the ways to bring something of that kind in, the one most people mean first. */
 import * as React from 'react';
-import { FilePlus2, FolderDown, FolderPlus, Globe, Mic, Shapes, SquarePen } from 'lucide-react';
+import { FilePlus2, FolderDown, FolderPlus, Globe, Link2, Mic, Plug, Shapes, SquarePen } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { folderOf, FREE, refOf, type LibrarySpot } from '@/lib/library-kinds';
@@ -15,12 +15,14 @@ import { siteName, useStockSites } from '@/lib/library-stock';
 import { connectService } from '@/studio';
 import { CloneVoiceDialog } from '../library/CloneVoiceDialog';
 import type { ContextMenuEntry } from '../ContextMenu';
+import { addressCell } from './Connectors';
 import { useDesk } from './desk';
 import { awayWord, useFolders } from './folders';
 import { chooseFiles, newFolderFor } from './own-files';
 import { newRole } from './new-role';
 import { newBrand } from './new-brand';
 import { teach } from './skill-dialog';
+import { openLink } from './web';
 import { fillIn } from './words';
 
 /** Where files land: the folder in front of one, unless it can not be reached now; among what is there to learn from, there; else where things land when nobody says where. */
@@ -57,7 +59,8 @@ export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[];
   const [cloning, setCloning] = React.useState(false);
   const community: ContextMenuEntry[] = [{ id: 'line-more', separator: true }, { id: 'community', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'assets' }) }];
   const items = ((): ContextMenuEntry[] => {
-    if (kind === 'files' && refOf(at) !== null) return [{ id: 'ref', icon: <FilePlus2 size={14} />, label: t('libraryPage.addLiked'), onSelect: () => void chooseFiles(false, LIKED) }];
+    const link: ContextMenuEntry = { id: 'link', icon: <Link2 size={14} />, label: t('libraryPage.web_add'), onSelect: () => openLink() };
+    if (kind === 'files' && refOf(at) !== null) return [link, { id: 'ref', icon: <FilePlus2 size={14} />, label: t('libraryPage.addLiked'), onSelect: () => void chooseFiles(false, LIKED) }];
     if (kind === 'files' && at === FREE) return [
       ...(sites ?? []).filter((site) => !site.ready && site.keysUrl).map((site) => ({ id: site.id, icon: <Globe size={14} />, label: fillIn(t('libraryPage.stockAdd'), { site: siteName(site, lang) }), note: t('libraryPage.stockAddNote'), onSelect: () => connectService(site.id) })),
       { id: 'more-sites', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins' }) },
@@ -65,6 +68,7 @@ export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[];
     if (kind === 'files' || kind === 'fav') return [
       { id: 'folder', icon: <FolderDown size={14} />, label: t('libraryPage.addFolder'), note: t('libraryPage.addFolderNote'), onSelect: () => void chooseFiles(true, landing) },
       ...(studioHost?.folders?.pickFiles ? [{ id: 'files', icon: <FilePlus2 size={14} />, label: t('libraryPage.addFiles'), onSelect: () => void chooseFiles(false, landing) }] : []),
+      link,
       { id: 'line', separator: true as const },
       { id: 'new', icon: <FolderPlus size={14} />, label: t('libraryPage.newFolder'), onSelect: () => newFolderFor([], within, (path) => unfoldTo(relOf(path))) },
       ...(kind === 'files' ? [{ id: 'free', icon: <Globe size={14} />, label: t('libraryPage.onWeb'), onSelect: () => desk.go({ kind: 'files', at: FREE }) }] : []),
@@ -73,6 +77,10 @@ export function useAdds({ kind, at }: LibrarySpot): { items: ContextMenuEntry[];
     if (kind === 'brand') return [{ id: 'brand', icon: <SquarePen size={14} />, label: t('libraryPage.newBrand'), onSelect: () => newBrand() }];
     if (kind === 'voice') return [{ id: 'clone', icon: <Mic size={14} />, label: t('libraryPage.recordVoice'), onSelect: () => setCloning(true) }];
     if (kind === 'skill') return [{ id: 'teach', icon: <SquarePen size={14} />, label: t('libraryPage.teach'), note: t('libraryPage.teachNote'), onSelect: () => teach(desk) }, { id: 'line-skill', separator: true as const }, { id: 'skills', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'skills' }) }];
+    if (kind === 'connector' && studioHost?.connectors?.add) return [
+      { id: 'address', icon: <Plug size={14} />, label: t('libraryPage.conAdd'), onSelect: () => addressCell.set(true) },
+      { id: 'line-con', separator: true as const }, { id: 'plugins', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins', sub: 'connectors' }) },
+    ];
     if (kind === 'plugin' || kind === 'connector') return [{ id: 'plugins', icon: <Shapes size={14} />, label: t('libraryPage.fromCommunity'), onSelect: () => openPlugins({ line: 'plugins' }) }];
     const words = AS_FILES[kind];
     if (!words) return community.slice(1);

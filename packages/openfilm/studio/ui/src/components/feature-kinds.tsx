@@ -6,7 +6,7 @@
  * one more entry. See internal/community.md.
  */
 import { Blocks, BookOpenText, Clapperboard, FileText, type LucideIcon, Shapes } from 'lucide-react';
-import type { LibraryCategory } from '@/lib/library';
+import type { LibraryCategory } from '../lib/library';
 import { CategoryIcon } from './library/icons';
 
 export type CodeKind = 'plugins' | 'skills';

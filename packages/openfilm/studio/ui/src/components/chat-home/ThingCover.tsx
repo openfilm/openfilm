@@ -4,7 +4,7 @@
  */
 import * as React from 'react';
 import { tintOf } from './SceneIcon';
-import { coverOf, filmOf, type Thing } from './things';
+import { ThingIcon, coverOf, filmOf, type Thing } from './things';
 import { wireOf } from './wires';
 import styles from './Home.module.css';
 
@@ -28,6 +28,9 @@ export function ThingCover({ thing, playing = false }: { thing: Thing; playing?:
   const wire = thing.kind === 'scene' ? wireOf(thing.scene.id) : null;
   return wire ? <svg className={styles.wire} viewBox={wire.box} style={{ '--tint': tintOf(thing.kind === 'scene' ? thing.scene.id : '') } as React.CSSProperties} aria-hidden dangerouslySetInnerHTML={{ __html: wire.lines }} /> : null;
 }
+
+/** One with no picture stands on a ground of its own colours: its icon, and behind it the same again, large and out of focus. */
+export const Stand = ({ thing, size }: { thing: Thing; size: number }) => <span className={styles.stand}><span aria-hidden><ThingIcon thing={thing} size={size} /></span><ThingIcon thing={thing} size={size} /></span>;
 
 /** Whether what is under the pointer, or has the focus, plays: a moment after it comes there, and for nobody who asked for less motion. */
 export function usePlaying(): { playing: boolean; on: { onPointerEnter: () => void; onPointerLeave: () => void; onFocus: () => void; onBlur: () => void } } {

@@ -17,8 +17,8 @@ function parse(raw: string | null): FileView {
 }
 const store = kept('openfilm.library.files-view', parse, (view) => JSON.stringify(view));
 export const useFileView = (): FileView => React.useSyncExternalStore(store.subscribe, store.get, () => FIRST);
-/** Chat's wall is as it comes: there is nothing there to change it by. */
-export const useView = (chat: boolean): FileView => { const own = useFileView(); return chat ? FIRST : own; };
+/** `tools`: whether there is what changes it (Studio's page); without, the wall is as it comes. */
+export const useView = (tools: boolean): FileView => { const own = useFileView(); return tools ? own : FIRST; };
 export const setFileView = (change: Partial<FileView>): void => store.set({ ...store.get(), ...change });
 /** The wall's pictures made larger or smaller by so much. */
 export const zoomFiles = (by: number): void => setFileView({ size: clampSize(store.get().size * by) });

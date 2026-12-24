@@ -217,7 +217,7 @@ async function folderSize(dir) {
  * How a fetch is going: `phase` ('lookup': asking the host about the repository, 'download', 'checkout': writing the
  * files, 'copy': putting them in the library); `bytes` downloaded so far, of `total` when that is known (GitHub's API
  * says it; git does not), and the `percent` done: of the bytes, or git's own when only it knows.
- * @typedef {{ phase: 'lookup' | 'download' | 'checkout' | 'copy', percent: number | null, bytes: number, total: number | null }} FetchProgress
+ * @typedef {{ phase: 'lookup' | 'download' | 'checkout' | 'verify' | 'copy', percent: number | null, bytes: number, total: number | null }} FetchProgress
  */
 
 /**
@@ -398,19 +398,19 @@ function freeName(/** @type {string} */ root, /** @type {string} */ name) {
 /**
  * The fetches running in Studio, each a job the editor asks after (`get`) until it is done or failed. A finished job
  * is kept a while, then forgotten. `open` makes the fetched folder a project.
- * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, maxBytes?: number, timeoutMs?: number }} options
+ * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
  */
-export function createFetches({ library, open, maxBytes, timeoutMs }) {
+export function createFetches({ library, open, preview, maxBytes, timeoutMs }) {
   /**
    * @typedef {{ id: string, url: string, label: string, state: 'running' | 'done' | 'failed', phase: FetchProgress['phase'],
-   *   percent: number | null, bytes: number, total: number | null, error?: string, code?: string, project?: { id: string } }} FetchJob
+   *   percent: number | null, bytes: number, total: number | null, error?: string, code?: string, videoOnly?: boolean, project?: { id: string } }} FetchJob
    */
   /** @type {Map<string, { job: FetchJob, control: AbortController }>} */
   const jobs = new Map();
   const KEEP_MS = 10 * 60 * 1000;
   return {
     /** Start fetching `url` (refused at once when it is not an address Studio fetches). */
-    start(/** @type {unknown} */ url) {
+    start(/** @type {unknown} */ url, videoOnly = false) {
       /* a film shared in the Community from OpenFilm is in no repository: OpenFilm's service has its files (fetch-hosted.mjs) */
       const hosted = parseHosted(url);
       const source = hosted ? null : parseRepoUrl(url);
@@ -418,10 +418,10 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
       const control = new AbortController();
       const label = hosted ? `${hosted.owner} / ${hosted.name}` : source ? [source.web.replace(/^https:\/\/[^/]+\//, ''), ...(source.tree ?? []).slice(1)].join(' / ') : '';
       /** @type {FetchJob} */
-      const job = { id, url: String(url).trim(), label, state: 'running', phase: 'lookup', percent: null, bytes: 0, total: null };
+      const job = { id, url: String(url).trim(), label, ...(hosted && videoOnly ? { videoOnly } : {}), state: 'running', phase: 'lookup', percent: null, bytes: 0, total: null };
       jobs.set(id, { job, control });
       const fetched = hosted
-        ? fetchHostedProject(hosted, { library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
+        ? fetchHostedProject(hosted, { preview, videoOnly, library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
         : fetchProject(/** @type {RepoSource} */ (source), {
           library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
           onProgress: (p) => Object.assign(job, p),
@@ -429,7 +429,7 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
       void fetched
         .then(open)
         .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
-        .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? e.code : 'failed' }))
+        .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? (hosted && ['network', 'access'].includes(e.code) ? `community-${e.code}` : e.code) : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };
     },

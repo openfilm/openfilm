@@ -3,15 +3,16 @@
  * picture beside it as it was, an effect or a transition moving under the pointer, a title in one's own words.
  */
 import * as React from 'react';
-import { Check, Maximize2, Star } from 'lucide-react';
-import { useLanguage, useT } from '@/i18n';
+import { Star } from 'lucide-react';
+import { useLanguage } from '@/i18n';
 import { libraryUrl, nameOf, posterUrl, previewUrl, templatePreviewUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import { useIsPicked } from '@/lib/library-picked';
 import { useMediaImage } from '@/lib/media-queue';
 import { PLAIN } from '@/lib/plain-picture';
 import { usePart } from '@/studio/parts';
 import { useNearViewport } from '../MediaPreview';
-import { useDesk, useStarred } from './desk';
+import { CellActs } from './cell-acts';
+import { useStarred } from './desk';
 import { drawnOf, lookAt } from './drawn';
 import { LiveTitle } from './live-title';
 import { useSeenOn } from './seen-on';
@@ -28,14 +29,11 @@ export const Tile = React.memo(function Tile({ thing, small, words, on }: {
   /** the picture a caption is read on */
   on?: string | undefined;
 }) {
-  const t = useT();
-  const { chat } = useDesk();
   const picked = useIsPicked(thing.key);
   const starred = useStarred(thing);
   const [ref, near] = useNearViewport<HTMLDivElement>(700);
   const [over, setOver] = React.useState(false);
   const { item } = thing;
-  const starWords = t(starred ? 'assetDrawer.unstar' : 'assetDrawer.star');
   return (
     <div ref={ref} className={css.tile} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={thing.name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}
@@ -43,12 +41,8 @@ export const Tile = React.memo(function Tile({ thing, small, words, on }: {
       <div className={css.picture}>
         {near ? <Drawn item={item} over={over} words={words} on={on} /> : null}
         {item.cat === 'template' && item.durationMs ? <span className={css.length}>{clock(item.durationMs)}</span> : null}
-        {chat ? <span className={css.tick}><Check size={14} strokeWidth={2.6} /></span> : null}
-        {starred && !(chat && picked) ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
-        <span className={css.acts}>
-          <button type="button" className={css.act} data-act="star" data-starred={starred || undefined} aria-label={starWords} title={starWords} tabIndex={-1}><Star size={14} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.8} /></button>
-          <button type="button" className={css.act} data-act="enlarge" aria-label={t('libraryPage.enlarge')} title={t('libraryPage.enlarge')} tabIndex={-1}><Maximize2 size={13} strokeWidth={1.9} /></button>
-        </span>
+        {starred ? <span className={css.starred}><Star size={14} fill="currentColor" strokeWidth={0} /></span> : null}
+        <CellActs thing={thing} starred={starred} css={css} />
       </div>
       <p title={thing.name}>{thing.name}</p>
       {small ? <small>{small}</small> : null}
@@ -88,7 +82,6 @@ function Moving({ item, over }: { item: LibraryItem; over: boolean }) {
 
 /** A sticker as it is, on nothing; one whose picture has a ground stands on that, close up. Under the pointer it moves. */
 export const Sticker = React.memo(function Sticker({ thing }: { thing: ThingOf<'item'> }) {
-  const { chat } = useDesk();
   const picked = useIsPicked(thing.key);
   const starred = useStarred(thing);
   const [ref, near] = useNearViewport<HTMLDivElement>(700);
@@ -105,7 +98,6 @@ export const Sticker = React.memo(function Sticker({ thing }: { thing: ThingOf<'
       {poster ? <img src={poster} alt="" draggable={false} {...(grounded ? { style: drawn ? undefined : { opacity: 0 }, onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => { lookAt(event.currentTarget, poster); look(); } } : {})} /> : null}
       {moves && grounded ? <video src={previewUrl(item)} autoPlay muted loop playsInline onError={() => setFailed(true)} /> : null}
       {starred ? <span className={css.starred}><Star size={12} fill="currentColor" strokeWidth={0} /></span> : null}
-      {chat ? <span className={css.tick}><Check size={12} strokeWidth={2.8} /></span> : null}
     </div>
   );
 });

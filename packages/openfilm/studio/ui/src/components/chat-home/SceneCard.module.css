@@ -14,7 +14,7 @@
 .why, .holds { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 5px; height: 24px; border-radius: 8px; font-size: 11.5px; line-height: 24px; font-weight: 620; white-space: nowrap; }
 .why { left: 10px; top: 10px; padding: 0 9px 0 7px; background: rgb(255 255 255 / .93); color: #1c1d1f; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
 .why > svg { width: 13px; height: 13px; color: #e2572b; }
-.why[data-why='season'] > svg { color: #c9363f; }
+.why[data-why='season'] > svg { color: #bd6b0e; }
 .holds { right: 9px; bottom: 9px; gap: 6px; padding: 0 8px; background: rgb(12 13 15 / .66); color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; backdrop-filter: blur(10px); }
 .holds > i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; }
 

@@ -1,11 +1,12 @@
 /**
- * The card on which one chooses how one's home looks (HomeLooks): it floats at the page's corner, under the brush, and
- * the home behind it is as it comes out with every change. Nothing has to be saved: a press anywhere else, or Escape,
- * puts the card away. What stands on the home is not its business: that is added on a panel of its own (AddPanel).
+ * The card on which one chooses how one's home looks (HomeLooks): it floats over the page's corner, under the brush, and
+ * moves nothing on the page, which is as it comes out with every change. Nothing has to be saved: a press anywhere else,
+ * or Escape, puts the card away. What stands on the home is not its business: that is on a panel of its own (ToolsPanel).
  */
 import * as React from 'react';
+import { X } from 'lucide-react';
 import { useT } from '@/i18n';
-import styles from './Home.module.css';
+import styles from './Looks.module.css';
 
 /* what opens over the page from it and is pressed while it is open, and leaves it so */
 const APART = '.of-menu, [role="dialog"], [role="status"]';
@@ -43,7 +44,7 @@ export function HomeCard({ open, trigger, onClose, children }: {
   }, [open, trigger]);
   return (
     <div ref={card} role="region" aria-label={t('homePage.edit')} tabIndex={-1} className={styles.card} inert={!open} data-leaving={!open || undefined} data-home-look="">
-      <header><h2>{t('homePage.edit')}</h2><button type="button" onClick={onClose} data-home-done="">{t('homePage.done')}</button></header>
+      <header><h2>{t('homePage.edit')}</h2><button type="button" aria-label={t('chatHome.close')} onClick={onClose} data-home-done=""><X size={15} strokeWidth={2.4} aria-hidden /></button></header>
       {children}
     </div>
   );

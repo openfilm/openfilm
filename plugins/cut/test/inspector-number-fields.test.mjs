@@ -111,7 +111,8 @@ test('makeup shades start at a visible strength, undo together and keep the cust
     await page.route('**/__film/vision/**', route => route.abort());
     await page.locator('[data-inspector-pages]').getByRole('tab', { name: 'Retouch', exact: true }).click();
     const beauty = page.locator('[data-section="beauty-adjust"]');
-    for (const name of ['Skin', 'Makeup']) await beauty.locator('button[aria-expanded="false"]').filter({ hasText: name }).first().click();
+    /* Skin is open to begin with */
+    await beauty.locator('button[aria-expanded="false"]').filter({ hasText: 'Makeup' }).first().click();
     const amount = name => beauty.getByRole('slider', { name, exact: true });
     const colors = name => beauty.getByRole('group', { name, exact: true });
     assert.ok(await beauty.getByText('Reduce shine', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth));

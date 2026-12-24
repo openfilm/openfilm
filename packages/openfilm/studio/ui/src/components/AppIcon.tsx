@@ -18,8 +18,8 @@ export type AppKind = 'plugin' | 'skill';
 const DEFAULTS: Record<AppKind, string> = { plugin: pluginIcon, skill: skillIcon };
 
 /** The rounded square every icon is drawn in: a continuous (squircle) corner, where the browser draws one. How far it goes
- *  round (--icon-corner) is said by a page that shows icons large, else it is this. */
-const shape = (size: number): React.CSSProperties => ({ borderRadius: `var(--icon-corner, ${Math.round(size * 0.3)}px)`, cornerShape: 'squircle' } as React.CSSProperties);
+ *  round (--icon-corner), and by which curve (--icon-shape), is said by a page that shows icons large, else it is this. */
+const shape = (size: number): React.CSSProperties => ({ borderRadius: `var(--icon-corner, ${Math.round(size * 0.3)}px)`, cornerShape: 'var(--icon-shape, squircle)' } as React.CSSProperties);
 
 export function AppIcon({ src, kind, size = 40, mark: Mark, instead, photo, className = '' }: {
   /** its picture (none: the default for its kind) */

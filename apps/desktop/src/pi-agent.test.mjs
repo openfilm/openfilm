@@ -124,6 +124,24 @@ test('OpenFilm runs Pi on the shared account, switches cloud models and sends Op
   } finally { session.close(); svc.close(); }
 });
 
+test('removing an OpenFilm credential stops Pi and prevents a pending launch with the same key', { timeout: 30_000 }, async () => {
+  const controller = new AbortController();
+  const offer = agentOffer({ data: [{ id: 'test' }] }, 'http://127.0.0.1:9');
+  const opts = { agent: 'openfilm', cwd: mkdtempSync(join(tmpdir(), 'of-account-revoked-')),
+    harness: { home: mkdtempSync(join(tmpdir(), 'of-account-pi-')), ...offer, env: { OPENFILM_ACCOUNT_KEY: 'fixture' },
+      disconnected: controller.signal } };
+  const live = new AgentSession(opts);
+  const late = new AgentSession(opts);
+  try {
+    await live.start();
+    controller.abort();
+    await live.ended();
+    assert.ok(live.exited);
+    await assert.rejects(late.start());
+    assert.ok(!late.child);
+  } finally { live.close(); late.close(); }
+});
+
 test('a paused Pi turn resumes with the selected model and retries disconnects without replaying tools', { timeout: 30_000 }, async () => {
   let firstStarted;
   const began = new Promise((resolve) => { firstStarted = resolve; });

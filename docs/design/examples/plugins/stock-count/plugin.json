@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "stock-count",
+  "version": "0.1.0",
+  "description": "Count items one at a time and review discrepancies in stock-count.json.",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "title": { "en": "Stock count", "zh-CN": "库存盘点" },
+      "summary": { "en": "Count stock and check differences.", "zh-CN": "逐件盘点，在清单中核对差异。" },
+      "web": true,
+      "workbench": "stock-count",
+      "permissions": {
+        "files": {
+          "patterns": ["stock-count.json"],
+          "why": { "en": "Save counts in this project.", "zh-CN": "将盘点结果保存到当前项目。" }
+        }
+      }
+    }
+  }
+}

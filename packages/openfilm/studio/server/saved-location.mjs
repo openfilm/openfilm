@@ -2,8 +2,29 @@
 import { constants, lstatSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { chosenFolder, libraryDefault, libraryRoot, requireOutsideInstallation, savedBeside, savedRoot, savedTarget, setSharedPrefs, usableFolder } from '../../src/locations.mjs';
+import { chosenFolder, libraryDefault, libraryRoot, requireOutsideInstallation, savedBeside, savedOwn, savedRoot, savedTarget, setSharedPrefs, usableFolder } from '../../src/locations.mjs';
 import { HttpError } from './http.mjs';
+
+/** Only recreate the managed Saved directory itself, never its parents or a missing link target. */
+export async function ensureConfiguredSaved(/** @type {string} */ path) {
+  let entry;
+  try { entry = await lstat(path); }
+  catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') return false;
+  }
+  if (entry) return entry.isDirectory() || (entry.isSymbolicLink() && (await stat(path).catch(() => null))?.isDirectory() === true);
+  if (process.env.OPENFILM_SAVED || path !== chosenFolder('savedFolder') || savedOwn() || path !== savedBeside()) return false;
+  try {
+    if (!(await stat(libraryRoot())).isDirectory()) return false;
+    requireOutsideInstallation(path);
+    await mkdir(path);
+    return true;
+  } catch (error) {
+    // Another reader may have created it first. A file or link in its place is still unavailable.
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') return false;
+    return (await lstat(path).catch(() => null))?.isDirectory() === true;
+  }
+}
 
 const within = (/** @type {string} */ root, /** @type {string} */ path) => {
   const back = relative(root, path);

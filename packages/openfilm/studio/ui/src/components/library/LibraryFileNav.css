@@ -1,0 +1,84 @@
+/* Only the tree scrolls. Group headings stay plain, and only branches disclose children. */
+.file-sidebar .library-nav {
+  --indent: 20px;
+  --row-active: color-mix(in srgb, var(--lf-text) 10%, transparent);
+  --row-icon: color-mix(in srgb, var(--lf-text) 76%, transparent);
+  flex: 1; display: flex; flex-direction: column; min-height: 0;
+  font-size: 13px; font-weight: 400; line-height: 18px;
+}
+.file-tree-scroll {
+  flex: 1; min-height: 0; padding: 10px 8px 18px; overflow: hidden auto;
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent;
+}
+.file-tree-scroll:hover { scrollbar-color: var(--file-border) transparent; }
+.library-nav-group + .library-nav-group { margin-top: 13px; }
+.library-nav-group h3 {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 29px; margin: 0 0 2px; padding-inline: var(--indent) 4px;
+  font-size: 12px; font-weight: 400; color: var(--lf-muted);
+}
+.library-nav-item {
+  display: flex; width: 100%; min-width: 0; height: 30px; align-items: center;
+  padding-inline: var(--indent) 11px; gap: 9px; text-align: start; border-radius: 5px;
+  color: color-mix(in srgb, var(--lf-text) 92%, transparent); font-weight: 400;
+}
+.library-nav-item > svg, .library-nav-add > svg {
+  flex: none; width: 16px; height: 16px; color: var(--row-icon); stroke-width: 1.65;
+}
+.library-nav-item > span {
+  flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.library-nav .library-nav-item small {
+  color: var(--lf-muted); font-variant-numeric: tabular-nums; font-size: 12px;
+}
+.library-nav-item:hover, .library-nav-add:hover { background: var(--file-quiet); }
+.library-nav-item[aria-current=page], .library-nav-naming { background: var(--row-active); color: var(--lf-text); }
+.library-nav-item[aria-current=page] > svg { color: var(--lf-text); }
+.library-nav-item:focus-visible, .library-nav-add:focus-visible { outline: 1px solid var(--lf-accent); outline-offset: -1px; }
+.library-nav-off { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn, #f5a524); }
+.file-branch { display: flex; align-items: center; position: relative; }
+.file-twist {
+  flex: none; position: relative; z-index: 1; width: var(--indent); height: 28px;
+  margin-inline-end: calc(-1 * var(--indent)); display: grid; place-items: center; color: var(--lf-muted);
+}
+.file-twist svg { fill: currentColor; stroke-width: 1; }
+.file-twist[aria-expanded=true] svg { transform: rotate(90deg); }
+.file-twist:hover { color: var(--lf-text); }
+.file-twist:hover + .library-nav-item:not([aria-current]) { background: var(--file-quiet); }
+.library-nav-naming { gap: 7px; padding-right: 6px; }
+.library-nav-naming input {
+  flex: 1; min-width: 0; padding: 1px 2px; height: 22px;
+  border: 0; border-radius: 3px; background: var(--lf-canvas); color: var(--lf-text);
+  font: inherit; outline: none; box-shadow: 0 0 0 1px var(--file-border);
+}
+.library-nav-naming input::placeholder { color: var(--lf-muted); }
+.library-nav-group h3 .library-nav-add { opacity: 0; }
+.library-nav-group h3:is(:hover,:focus-within) .library-nav-add { opacity: 1; }
+@media (hover:none) { .library-nav-group h3 .library-nav-add { opacity: 1; } }
+
+.file-tree-tools {
+  display: flex; align-items: center; gap: 3px;
+  padding: 8px 9px calc(10px + var(--drawer-under, 0px)) 12px;
+}
+.library-nav-add {
+  position: relative; display: grid; place-items: center; width: 26px; height: 26px;
+  color: var(--lf-muted); border-radius: 5px;
+}
+.library-nav-add:hover > svg { color: var(--lf-text); }
+.library-nav-add .file-add-mark {
+  position: absolute; width: 10px; height: 10px; right: 2px; bottom: 3px;
+  stroke-width: 2.5; border-radius: 50%; background: var(--lf-rail);
+}
+.file-tree-filter {
+  display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; margin-right: 4px;
+  height: 28px; border-radius: 5px; padding-inline: 8px; color: var(--lf-muted);
+  background: var(--lf-canvas); box-shadow: inset 0 0 0 1px var(--file-border);
+}
+.file-tree-filter:focus-within { box-shadow: inset 0 0 0 1px var(--lf-accent); }
+.file-tree-filter svg { flex: none; stroke-width: 1.6; }
+.file-tree-filter input { flex: 1; min-width: 0; font-size: 12px; color: var(--lf-text); background: none; outline: none; }
+.file-tree-filter input::placeholder { color: var(--lf-muted); }
+.file-tree-filter button { display: grid; place-items: center; margin-right: -4px; width: 16px; height: 24px; }
+.library-nav-item[data-folder-match] { height: auto; padding-block: 5px; }
+.library-nav-item[data-folder-match] small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.library-nav-group > p { padding: 6px var(--indent); color: var(--lf-muted); font-size: 12px; }

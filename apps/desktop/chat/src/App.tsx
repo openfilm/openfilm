@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, ChevronLeft, CornerDownLeft, Loader2, Play, Square, X } from 'lucide-react';
+import { ArrowDown, CornerDownLeft, FolderOpen, Loader2, Play, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { translate, useT } from '@/i18n';
 import { ChatBoundary } from '@/components/ChatBoundary';
@@ -19,11 +19,12 @@ import { chatReferencesText, toChatQuoteItems, withChatReferences, type ChatQuot
 import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
-import { HomeChat } from '@/components/HomeChat';
 import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
 import { ModelPopover } from '@/components/ModelPopover';
 import { AddMenu, ComposerAction } from '@/components/ComposerTools';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
+import { useAppMode } from 'openfilm/studio-ui/lib/app-mode.ts';
+import { setChatStart, useChatStart } from 'openfilm/studio-ui/lib/side-page.ts';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardButton } from '@/components/ComposerCard';
 import { SpendAskCard } from '@/components/SpendAskCard';
@@ -31,7 +32,7 @@ import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
 import { StickToBottomContext, useLiveTurnHold, useStickToBottom } from '@/components/useStickToBottom';
-import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
+import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferencePackage, splitPromptReferenceText, stripPromptReferenceTokens, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
 import { filesFromTransfer, transferHasFiles } from '@/lib/composer-attachments';
 import { PROMPT_PICTURES_MAX, attachedPictures, attachmentBlocker, formatFileSize, turnAttachments, useDesktopAttachments, type DesktopAttachment } from '@/lib/desktop-attachments';
 import { attachmentPill, attachmentsInText, attachmentWords, canResumeAttachments, foldersToRestore, isAttachmentPill, projectFilePath, sentPill } from '@/lib/attachment-pills';
@@ -89,20 +90,25 @@ import { conversationAgent, conversationAgentOverrides, conversationPrefs, conve
 import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
 import { agentMark } from '@/components/AgentIcons';
 import type { TranscriptItem } from '@/lib/agent-transcript';
-import type { HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
+import type { AddMode, HostConversationEdit } from 'openfilm/studio-ui/lib/host.ts';
 import { app, type FfmpegState, type FirstMessage, type Project, type Reference, type ReferenceSelection } from './app-bridge';
+import { handToChat } from 'openfilm/studio-ui/lib/chat-hand.ts';
 import { plainReference } from 'openfilm/studio-ui/lib/references.ts';
+import { sideHistory } from 'openfilm/studio-ui/lib/side-history.ts';
 import { referenceOf } from 'openfilm/studio-ui/lib/own-references.ts';
-import { LOCAL_MEDIA_DRAG, localMediaOf } from 'openfilm/studio-ui/lib/resource-drag.ts';
+import { LOCAL_MEDIA_DRAG, localMediaOf, SAID_DRAG, saidOf } from 'openfilm/studio-ui/lib/resource-drag.ts';
 import { Divider } from './components/Divider';
 import { draftRefs, linkOfRef, localReferencesText, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
 import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
 import { useRoleMentions } from './lib/role-mentions';
+import { useLibraryMentions } from './lib/library-mentions';
 import { namedSkill, useSkillNames } from './lib/skill-names';
 import { useComposerDrafts, useDraftBook } from './lib/use-composer-drafts';
 import type { DraftBook } from './lib/composer-drafts';
+import { askOf } from './lib/tag-asks';
+import { useWatchedLinks } from './lib/use-watched-links';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
@@ -200,8 +206,8 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
       <div className="flex min-h-0 flex-1 flex-col">
         {project && chat.state === 'ready'
           ? <ProjectChat key={`${project.id}:${project.path}`} project={project} banners={banners} selection={selection && selection.projectId === project.id ? selection : null} assetsOpen={assetsOpen} assetsOverlay={assetsOverlay} />
-          /* no project open (the window's home): a conversation begun here makes a folder of its own (HomeChat) */
-          : !project && !/^\/projects\//.test(location.pathname) ? <HomeChat banners={banners} />
+          /* no project open: one writes on Studio's page where a film is begun, over all of this */
+          : !project && !/^\/projects\//.test(location.pathname) ? <HomeWords />
           : (
             <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)]">
               {/* the project's record could not be read: said, with a way to read it again, and no composer, as a
@@ -219,6 +225,17 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
       </div>
     </div>
   );
+}
+
+/** With no project open, what Studio writes for the person (a skill tried, words of the Community's) goes to the page where
+    a film is begun (openfilm/studio-ui/components/chat-home), for them to finish and send. */
+function HomeWords() {
+  React.useEffect(() => {
+    const write = (words: string) => { handToChat({ files: [], words }); sideHistory.open({ page: 'home' }); };
+    const stops = [app.onAsk?.((request) => write(request.text)), app.onUseSkill?.((skill) => write([`/${skill.name}`, skill.say].filter(Boolean).join(' ')))];
+    return () => { for (const stop of stops) stop?.(); };
+  }, []);
+  return null;
 }
 
 type PaneProps = { project: Project; banners: React.ReactNode; selection: ReferenceSelection | null; assetsOpen: boolean; assetsOverlay: boolean };
@@ -467,17 +484,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   /* the composer and what stands on it (a question, a permission): its height is all this view keeps while the assets
      are open, the drawer above meeting it */
   const composerBlockRef = React.useRef<HTMLDivElement>(null);
-  /* the way back to the chat, over the middle of the drawer only: beside it the drawer runs on down to the composer */
-  const backRowRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const block = composerBlockRef.current;
     if (!block) return undefined;
     const tell = () => {
       const height = Math.ceil(block.getBoundingClientRect().height);
-      const back = Math.floor(backRowRef.current?.getBoundingClientRect().height ?? 0);
-      /* the way back stands on the drawer itself, nothing shading it: the panel's color begins under it */
-      block.style.setProperty('--back-row', `${back}px`);
-      app.setComposerHeight(height, height - back);
+      app.setComposerHeight(height, height);
     };
     tell();
     const seen = new ResizeObserver(tell);
@@ -500,21 +512,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   /* the notices on the composer closed here (NoticeCard): each stays closed for what it said */
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
   const close = (key: string) => setClosed((set) => new Set(set).add(key));
-  const composerFiles = useDesktopAttachments(project.path, book.attachments);
+  const composerFiles = useDesktopAttachments(project, book.attachments);
   // Library paths resolve asynchronously. A drop belongs to the draft that received it.
   const pendingDrops = React.useRef(new Set<symbol>());
   /* a file of the message being written, opened to look at */
   const [openedFile, setOpenedFile] = React.useState<AttachmentPreviewItem | null>(null);
-  /* a folder of this computer, as a pill (the agent is given its path; nothing is copied) */
-  const attachFolder = async () => {
+  const attachFolder = async (mode: AddMode) => {
     const conversation = shownSession.current;
     const path = await app.pickFolder?.({ title: t('project.addFolder') });
     if (!path || shownSession.current !== conversation || !composerRef.current) return;
-    const added = composerFiles.addPaths([path], { error: t('project.referenceFailed') });
+    const added = composerFiles.addPaths([path], { error: t('project.referenceFailed') }, mode);
     composerRef.current.insertReferences(added.map(attachmentPill));
   };
-  /* Skills and references open as typing `/` and `@` does, where the caret is */
-  const typeTrigger = (char: '/' | '@') => { composerRef.current?.focus(); composerRef.current?.insertText(char); };
+  const search = () => { composerRef.current?.focus(); composerRef.current?.insertText('@'); };
   const [dropping, setDropping] = React.useState(false);
   /** files of the project pointed at with @ (their pills turn back into their paths when sent) */
   const [fileRefs, setFileRefs] = React.useState<PromptReference[]>(initial?.files ?? []);
@@ -539,8 +549,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     [studioRefs, fileRefs, skillRefs, composerFiles.files],
   );
   /** files brought in (dropped, pasted, picked with +): pills where they were let go, or at the caret */
-  const attachFiles = (files: File[], point?: { x: number; y: number }) => {
-    const added = composerFiles.add(files);
+  const attachFiles = (files: File[], point?: { x: number; y: number }, mode?: AddMode) => {
+    const added = composerFiles.add(files, mode);
     if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill), point);
   };
   const attachmentOf = React.useCallback(
@@ -552,9 +562,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     return state === 'pending' || state === 'failed' ? state : null;
   }, [attachmentOf]);
   const opensPill = React.useCallback((pill: PromptReference) => isAttachmentPill(pill.id), []);
+  /* a video named by its link is watched for the agent while one writes (lib/watched-links) */
+  const videoLinks = useWatchedLinks(followUpRefs.map((pill) => studioRefs.get(pill.id)), (link, tag) => setStudioRefs((map) => (map.has(link) ? new Map(map).set(link, tag) : map)));
+  const pillState = React.useCallback((pill: PromptReference) => attachmentState(pill) ?? videoLinks.state(pill.id), [attachmentState, videoLinks.state]);
   /** what the card takes from a drag: files from the disk, Studio's things */
   const showsDropCaret = React.useCallback(
-    (data: DataTransfer) => transferHasStudioRefs(data) || data.types.includes(LOCAL_MEDIA_DRAG) || transferHasFiles(data),
+    (data: DataTransfer) => transferHasStudioRefs(data) || data.types.includes(LOCAL_MEDIA_DRAG) || data.types.includes(SAID_DRAG) || transferHasFiles(data),
     [],
   );
 
@@ -619,6 +632,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   }, [reloadSkills, skillListing, t]);
   /* the people, things and places kept for every film, by name */
   const roleMentions = useRoleMentions({ take: takeStudioRefs });
+  const librarySearch = useLibraryMentions(skillMenu, takeStudioRefs, file => composerFiles.addPaths([file.path]).map(attachmentPill));
   const mentionProviders = React.useMemo<MentionProvider[]>(() => {
     const picked = selection?.refs ?? [];
     const range = selection ? selectionRange(selection) : null;
@@ -680,7 +694,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       }] : []),
       {
         id: 'asset',
-        groupLabel: t('mention.groupAssets'),
+        groupLabel: t('mention.groupAssets'), emptyLimit: 5,
         items: mentionFiles.map((file) => {
           const name = file.path.split('/').pop() ?? file.path;
           const pill: PromptReference = { id: fileReferenceId(file.path), kind: 'file', label: file.kind === 'mg' ? name.replace(/\.html?$/i, '') : name, detail: formatFileSize(file.size) };
@@ -692,7 +706,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       },
       {
         id: 'folders',
-        groupLabel: t('mention.groupFolders'),
+        groupLabel: t('mention.groupFolders'), emptyLimit: 3,
         items: mentionFolders.map((path) => ({
           id: `folder:${path}`, kind: 'file' as const, icon: 'folder' as const,
           label: path.split('/').pop() || path,
@@ -702,10 +716,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         })),
       },
       ...roleMentions.groups,
-      /* the skills: after the files, which people reach for most and which stop at 20 */
-      skillMenu,
+      ...librarySearch.providers,
     ];
-  }, [selection, mentionFiles, mentionFolders, skillMenu, roleMentions.groups, t, takeStudioRefs, parts]);
+  }, [selection, mentionFiles, mentionFolders, roleMentions.groups, librarySearch.providers, t, takeStudioRefs, parts]);
   const onComposerChange = React.useCallback((state: PromptEditorState) => {
     latestDraft.current = state.text;
     setFollowUp(state.text);
@@ -772,9 +785,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
   /* Studio's things pasted into the composer, or dropped on its words: pills there */
   const onTransferReferences = React.useCallback((data: DataTransfer) => {
-    const refs = studioRefsFromTransfer(data);
-    return refs.length ? takeStudioRefs(refs) : null;
-  }, [takeStudioRefs]);
+    const refs = studioRefsFromTransfer(data), taken = refs.length ? refs : videoLinks.pasted(data);
+    return taken.length ? takeStudioRefs(taken) : null;
+  }, [takeStudioRefs, videoLinks.pasted]);
 
   /* ⌘L in the composer points at what Studio's ⌘L would (Studio leaves the keys pressed in the chat alone) */
   const onComposerKey = (event: React.KeyboardEvent) => {
@@ -827,7 +840,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const part = path ? partsNow.current?.tabs.find((tab) => tab.file === path) : null;
     if (part) { app.showPart?.(part.id); return; }
     const ref = refFromPill(pill);
-    if (ref) app.showInStudio(ref);
+    /* a video of the web named by its link: its page */
+    if (ref?.owner === 'library' && ref.link?.startsWith('https:')) window.open(ref.link, '_blank', 'noopener,noreferrer');
+    else if (ref) app.showInStudio(ref);
   }, [attachmentOf]);
   const sentPills = React.useMemo(
     () => ({ onReveal: revealPill, revealLabel: t('library.revealReference'), describe: describePill }),
@@ -998,7 +1013,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       localAgent,
       ...(origin ? { origin } : {}),
     } as Turn;
-    if (shown) setTurns((list) => mergeAssetLists([started], list));
+    if (shown) {
+      setChatStart(null);
+      setTurns((list) => mergeAssetLists([started], list));
+    }
     /* the conversation is named by the words: a reference reads as its name there, not as "[1: name](where)" */
     const title = (instruction || message?.chatQuotes?.[0]?.quotedText || '').replace(/\[\d+: ([^\]]*)\](?:\([^()]*\))?/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
     /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
@@ -1292,7 +1310,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         const file = attachedById.get(pill.id);
         return file ? sentPill(attachmentPill(file)) : pill;
       })) : null,
-      refs: used.filter(Boolean),
+      refs: videoLinks.sent(used.filter(Boolean)),
       skills: activatedSkillIds(followUpRefs),
       files: attached.map(({ file: _file, previewUrl: _preview, ...kept }) => kept),
       ...(meant.length ? { parts: meant } : {}),
@@ -1442,6 +1460,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   };
   newConversation.current = onNewSession;
   const onSelectSession = (id: string) => {
+    setChatStart(null);
     if (id === shownSession.current) composerRef.current?.focus();
     else switchSession(id);
   };
@@ -1484,6 +1503,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     [sessions, sessionId],
   );
 
+  const chatMode = useAppMode().mode === 'chat';
   const titleSlot = React.useSyncExternalStore(app.onConversationTitleSlot, app.conversationTitleSlot);
   /* where this column is (its side, the assets in it or beside it): set from its … menu */
   const placement = React.useSyncExternalStore(app.onPlacement ?? noPlacementChange, () => app.placement?.());
@@ -1525,7 +1545,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (firstPlaced.current?.id !== sessionId && !followUpFilled) {
       const { text, refs = [], paths = [], skills = [] } = firstMessage.message;
       const pills = [...takeStudioRefs(refs), ...composerFiles.addPaths(paths).map(attachmentPill)];
-      const placed = [text, ...pills.map((pill) => promptReferenceToken(pill.id))].join(' ');
+      /* A voice picked with @ on the home page is already in the sentence, at the chosen caret. */
+      const placed = [text, ...pills.map((pill) => promptReferenceToken(pill.id)).filter((token) => !text.includes(token))].join(' ');
       firstPlaced.current = { id: sessionId, text: placed };
       composerRef.current?.setText(placed, [...skills.map(skillPill), ...pills]);
       return;
@@ -1577,21 +1598,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setDropping(true);
   };
   // A library item belongs to a different root. Take it like a local file before
-  // the editor can interpret its relative name as a file in this project.
+  // the editor can interpret its relative name as a file in this project. One from
+  // the Library beside the film says itself what it is known by here.
   const onLocalMediaDrop = (event: React.DragEvent<HTMLElement>) => {
-    if (!event.dataTransfer.types.includes(LOCAL_MEDIA_DRAG) || !event.currentTarget.contains(event.target as Node)) return;
+    const { types } = event.dataTransfer;
+    if (!(types.includes(LOCAL_MEDIA_DRAG) || types.includes(SAID_DRAG)) || !event.currentTarget.contains(event.target as Node)) return;
     setDropping(false);
     event.preventDefault();
     event.stopPropagation();
+    const said = saidOf(event.dataTransfer);
     const pathsOf = localMediaOf(event.dataTransfer);
-    if (!pathsOf) { setFollowUpError(t('project.referenceFailed')); return; }
+    if (!said && !pathsOf) { setFollowUpError(t('project.referenceFailed')); return; }
     const drop = Symbol();
     pendingDrops.current.add(drop);
     const point = (event.target as Element).closest?.('[data-prompt-shell]') ? { x: event.clientX, y: event.clientY } : undefined;
-    void pathsOf().then(paths => {
-      if (!composerRef.current || !pendingDrops.current.has(drop)) return;
-      if (!paths.length) { setFollowUpError(t('project.referenceFailed')); return; }
-      composerRef.current.insertReferences(composerFiles.addPaths(paths).map(attachmentPill), point);
+    void (said ? said() : pathsOf!()).then(taken => {
+      if (!taken || !composerRef.current || !pendingDrops.current.has(drop)) return;
+      if (!taken.length) { setFollowUpError(t('project.referenceFailed')); return; }
+      composerRef.current.insertReferences(said ? takeStudioRefs(taken as Reference[]) : composerFiles.addPaths(taken as string[]).map(attachmentPill), point);
     }).catch(() => {
       if (pendingDrops.current.has(drop)) setFollowUpError(t('project.referenceFailed'));
     }).finally(() => {
@@ -1618,11 +1642,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     } else attachFiles(filesFromTransfer(data), point);
   };
 
+  /* only a tag so far: what is still to be said of it, after it (chat.css) */
+  const ask = dropping ? null : askOf(stripPromptReferenceTokens(followUp), followUpRefs.length, studioRefs.get(followUpRefs.at(-1)?.id ?? ''));
+  // Keep the same editor mounted as the first message moves the composer to the foot of the conversation.
+  const startingChat = useChatStart(project.id);
+  const studioStart = startingChat && blank && !chatMode && !assetsOverlay;
+  const modelMenu = (
+    <ModelPopover
+      placement={studioStart ? 'auto' : 'top'}
+      align={studioStart ? 'end' : 'start'}
+      agent={agent}
+      prefs={agentPrefs}
+      onPick={(id) => keepOnSession(() => ({ agent: id }))}
+      onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
+    />
+  );
   const editComposerCard = (
     <div className="flex flex-col gap-1">
       <div
         onKeyDownCapture={onComposerKey}
         data-prompt-shell=""
+        {...(ask ? { 'data-asks': ask, style: { '--asks': JSON.stringify(t(`project.${ask}`)) } as React.CSSProperties } : {})}
         className={`rounded-[14px] border bg-[var(--chat-composer-bg)] transition-colors duration-150 ${
           dropping ? 'border-[var(--accent)]' : 'border-[var(--border)] focus-within:border-[var(--border-strong)]'
         }`}
@@ -1636,10 +1676,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           onSend={submitWithQuotes}
           onFocusComposer={() => composerRef.current?.focus()}
         />
-        <div className="flex items-end gap-1.5 px-2 py-2.5">
-          {/* A reference goes in the message. Project storage belongs to the media pane. */}
-          <AddMenu onReference={() => typeTrigger('@')} onFiles={(files) => attachFiles(files)} {...(app.pickFolder ? { onFolder: () => void attachFolder() } : {})} onSkill={() => typeTrigger('/')} />
-          <div className="min-w-0 flex-1">
+        <div className={studioStart ? 'flex flex-wrap items-end justify-between gap-2 px-3 py-3' : 'flex items-end gap-1.5 px-2 py-2.5'}>
+          <AddMenu placement={studioStart ? 'auto' : 'top'} onReference={search} onFiles={(files, mode) => attachFiles(files, undefined, mode)} {...(app.pickFolder ? { onFolder: attachFolder } : {})} />
+          <div className={studioStart ? 'order-first min-w-0 basis-full px-0.5' : 'min-w-0 flex-1'}>
             <PromptEditor
               ref={composerRef}
               key={sessionId}
@@ -1653,14 +1692,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               revealLabel={t('library.revealReference')}
               removeLabel={t('library.removeReference')}
               placeholder={t(dropping ? 'project.dropReference' : blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
-              minHeight={22}
+              minHeight={studioStart ? 44 : 22}
               maxHeight={158}
               contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
               onPasteFiles={(files) => attachFiles(files)}
-              pillState={attachmentState}
+              pillState={pillState}
               pillOpens={opensPill}
               showsDropCaret={showsDropCaret}
-              mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: async () => { await Promise.all([loadMentionFiles(), roleMentions.load()]); } }}
+              mentions={{ providers: mentionProviders, label: t('mention.menu'), onMention: async () => { librarySearch.load(); await Promise.all([loadMentionFiles(), roleMentions.load()]); } }}
             />
           </div>
           <ComposerAction label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'} data-composer-action=""
@@ -1671,37 +1710,42 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         </div>
       </div>
       <div className="flex items-center gap-0.5 px-0.5">
-        <ModelPopover
-          placement="top"
-          align="start"
-          agent={agent}
-          prefs={agentPrefs}
-          onPick={(id) => keepOnSession(() => ({ agent: id }))}
-          onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
-        />
-        <div className="min-w-0 flex-1" />
-        {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
-            what was added (skills and connectors from Add, at the start of the line) */}
-        {/* Assets: what this film is made with, at hand beside the chat (its media, and OpenFilm's templates, text, music
-            and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
-        <Tooltip label={t('project.assets')}>
-          <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool" aria-label={t('project.assets')}>
-            <AssetsIcon />
-          </button>
-        </Tooltip>
+        {studioStart && (
+          <span data-start-project="" title={project.path} className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 text-[12.5px] text-[var(--text-muted)]">
+            <FolderOpen size={15} className="shrink-0" aria-hidden /><span className="truncate">{project.name}</span>
+          </span>
+        )}
+        {modelMenu}
+        {!studioStart && <>
+          <div className="min-w-0 flex-1" />
+          {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
+              what was added (skills and connectors from Add, at the start of the line) */}
+          {/* the Library beside this film: what is picked there is tried on it at once, put in, or taken into what is
+              written here; the sidebar's row opens the whole of it, where everything the person keeps is looked after */}
+          <Tooltip label={t(assetsOpen ? 'project.assetsClose' : 'project.assetsNote')}>
+            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="openfilm-composer-tool openfilm-library-tool">
+              <AssetsIcon /><span>{t('project.assets')}</span>
+            </button>
+          </Tooltip>
+        </>}
       </div>
     </div>
   );
 
   /* Esc stops the turn while it runs (the send button's other half): only one pressed in the chat, not held, and not
-     just after one in Studio (lib/esc-stop.ts) */
+     just after one in Studio (lib/esc-stop.ts). With the Library open it goes back to the conversation first, and the
+     turn goes on */
   const escStops = React.useRef(escStopper());
   React.useEffect(() => {
-    if ((!active && !resumeWaiting) || !asset) return undefined;
-    const onKey = (event: KeyboardEvent) => { if (escStops.current(event, inChat(event.target))) stopTurn(asset.id); };
+    const running = active || resumeWaiting ? asset : null;
+    if (!running && !assetsOpen) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (assetsOpen && event.key === 'Escape' && !event.defaultPrevented && inChat(event.target)) { event.preventDefault(); app.setAssetsOpen(false); }
+      if (escStops.current(event, inChat(event.target)) && running) stopTurn(running.id);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, asset, resumeWaiting, stopTurn]);
+  }, [active, asset, assetsOpen, resumeWaiting, stopTurn]);
 
   return (
     <ChatProjectContext.Provider value={projectKey}>
@@ -1710,12 +1754,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           <StickToBottomContext.Provider value={thread}>
             {/* with the assets open only the composer shows, at the bottom, floating over Studio's drawer: the drawer
                 runs on under it, fading out behind it so the words under the composer stay clear */}
-            <aside data-chat-drop="" onDragOver={onChatDragOver} onDropCapture={onLocalMediaDrop} onDrop={onChatDrop}
+            <aside data-chat-drop="" data-studio-start={studioStart || undefined} onDragOver={onChatDragOver} onDropCapture={onLocalMediaDrop} onDrop={onChatDrop}
               onDragLeave={(event) => {
                 if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDropping(false);
               }}
               className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
-              <div className={`relative min-h-0 min-w-0 flex-1 flex-col ${assetsOverlay ? 'hidden' : 'flex'}`}>
+              <div className={`relative min-h-0 min-w-0 ${studioStart ? 'mt-auto' : 'flex-1'} flex-col ${assetsOverlay ? 'hidden' : 'flex'}`}>
                 {titleSlot && createPortal(<ConversationTitle key={sessionId} sessionId={sessionId}
                   title={shownSessionItem?.title.trim() || ''}
                   pinned={Boolean(shownSessionItem?.pinned)} running={running.has(sessionId)}
@@ -1724,6 +1768,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                   onPin={hasHistory ? onPinSession : undefined} onUnread={hasHistory ? onUnreadSession : undefined}
                   onArchive={hasHistory ? onArchiveSession : undefined} onFork={hasHistory ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}
+                  history={chatMode ? { sessions: shownSessions, running, onSelectSession: id => { showManagedChat(); onSelectSession(id); } } : undefined}
                   editorHidden={editorHidden} onToggleEditor={toggleEditor}
                   placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
@@ -1743,12 +1788,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                     ref={thread.viewportRef}
                     data-conversation-viewport
                     onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 2)}
-                    className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden [overflow-anchor:none] [scrollbar-gutter:stable] px-4${blank ? ' justify-center py-3.5' : ' pt-8 pb-24'}`}
+                    className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden [overflow-anchor:none] px-4 ${studioStart ? 'py-5' : '[scrollbar-gutter:stable] ' + (blank ? 'justify-center py-3.5' : 'pt-8 pb-24')}`}
                   >
                     {/* the conversation keeps to a reading column, however wide the chat is made */}
                     {blank ? (
                       <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
-                        <ProjectStarters />
+                        {studioStart ? <h2 className="text-center text-[28px] font-medium tracking-tight text-[var(--text)]">{t('starter.title')}</h2> : <ProjectStarters />}
                       </div>
                     ) : (
                       <div ref={thread.contentRef} className="mx-auto w-full min-w-0 max-w-[var(--chat-column)] shrink-0">
@@ -1775,7 +1820,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                     )}
                   </div>
                   <div aria-hidden className={`pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-[var(--bg-panel)] to-transparent transition-opacity duration-150 ${scrolled && !blank ? 'opacity-100' : 'opacity-0'}`} />
-                  <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[var(--bg-panel)] to-transparent" />
+                  {!studioStart && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[var(--bg-panel)] to-transparent" />}
                   {!blank && !thread.atBottom && (
                     <Tooltip label={t('project.jumpToLatest')}>
                       <button
@@ -1792,16 +1837,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
               </div>
 
               {/* Measure the whole footer so the drawer keeps its controls clear of the return action and composer. */}
-              <div ref={composerBlockRef} className={`relative flex shrink-0 flex-col px-4 pb-1.5 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[var(--chat-column)] ${assetsOverlay ? 'bg-[linear-gradient(to_bottom,transparent_var(--back-row,0px),var(--bg-panel)_var(--back-row,0px))]' : ''}`}>
-                {assetsOverlay ? (
-                  /* 4 px over the button, 8 under it: the drawer's foot beside it is set to meet its middle (Studio LibraryDrawer footInset) */
-                  <div ref={backRowRef} className="flex justify-center pb-2 pt-1">
-                    <button type="button" className="pointer-events-auto openfilm-chat-pill" style={{ background: 'var(--bg-panel)' }}
-                      onClick={() => { app.setAssetsOpen(false); composerRef.current?.focus(); }}>
-                      <ChevronLeft size={15} aria-hidden />{t('project.backToChat')}
-                    </button>
-                  </div>
-                ) : null}
+              <div ref={composerBlockRef} className={`relative flex shrink-0 flex-col px-4 pb-1.5 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[var(--chat-column)] ${studioStart ? 'mb-auto' : ''} ${assetsOverlay ? 'bg-[linear-gradient(to_bottom,transparent_var(--back-row,0px),var(--bg-panel)_var(--back-row,0px))]' : ''}`}>
                 <div className="flex flex-col gap-2" data-composer-cards="">
                   {/* what is said apart from the conversation, each a notice on the composer (NoticeCard): Studio's
                       own trouble, the asks waiting on the person, then this conversation's */}
@@ -1854,6 +1890,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                   {drafts.failed ? <Notice tone="warn" onClose={drafts.dismiss}>{t('project.draftSaveFailed')}</Notice> : null}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
                   {editComposerCard}
+                  {studioStart && <ProjectStarters compact assetsOpen={assetsOpen} />}
                 </div>
               </div>
             </aside>

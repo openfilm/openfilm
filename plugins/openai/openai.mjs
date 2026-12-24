@@ -109,7 +109,10 @@ const definition = {
         /* a new picture from the ones given: the first redrawn where the mask is transparent, or where it is marked */
         const form = new FormData();
         for (const [k, v] of Object.entries(settings)) form.set(k, String(v));
-        for (const ref of refs) form.append('image[]', new Blob([new Uint8Array(await ctx.read(ref))], { type: mimeOf(ref) }), ref.split('/').pop());
+        for (const ref of refs) {
+          const bytes = await ctx.read(ref);
+          form.append('image[]', new Blob([new Uint8Array(bytes)], { type: pictureType(bytes) ?? mimeOf(ref) }), ref.split('/').pop());
+        }
         if (mask) form.set('mask', new Blob([new Uint8Array(await ctx.read(mask))], { type: 'image/png' }), mask.split('/').pop());
         if (markup) form.set('markup', new Blob([new Uint8Array(await ctx.read(markup))], { type: 'image/png' }), markup.split('/').pop());
         res = await send('/v1/images/edits', { body: form });
@@ -147,5 +150,17 @@ const definition = {
     throw new Error(`${NAME} does not do ${verb}.`);
   },
 };
+
+/**
+ * A picture's media type by its first bytes, as OpenAI takes them: a file's name may have no extension, or another's
+ * (three edits refused as `application/octet-stream`, 2026-12-24). Null for anything else.
+ * @param {Uint8Array} bytes
+ */
+function pictureType(bytes) {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(12, bytes.byteLength));
+  if (b.toString('latin1', 1, 4) === 'PNG' && b[0] === 0x89) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  return b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : null;
+}
 
 export default service(definition);

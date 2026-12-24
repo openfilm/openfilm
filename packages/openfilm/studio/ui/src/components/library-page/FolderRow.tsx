@@ -14,9 +14,10 @@ import { useT } from '@/i18n';
 import { useBinned } from '@/lib/library-binned';
 import { BIN, folderPlace, REFS } from '@/lib/library-kinds';
 import { LIKED } from '@/lib/library-kept';
+import { useLibraryPlace } from '@/lib/library-place';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import type { OwnFile } from '@/lib/library-wall';
-import { isMediaFileDrop } from '@/lib/media-drop';
+import { isMediaFileDrop, isWebDrop } from '@/lib/media-drop';
 import { ContextMenu } from '../ContextMenu';
 import { cell } from './cell';
 import { useDesk } from './desk';
@@ -45,7 +46,7 @@ export function FolderRow({ dir, files, liked }: { dir: string; files: readonly 
   const whole = wholeCell.use();
   const { items } = useBinned();
   const gone = dir ? 0 : items.length;
-  const most = columnsOf('folders', roomCell.use()) * LINES - Number(gone > 0);
+  const most = columnsOf('folders', roomCell.use(), useLibraryPlace()) * LINES - Number(gone > 0);
   const [menu, setMenu] = React.useState<{ x: number; y: number; folder: FolderTile } | null>(null);
   if (!all.length && !gone) return null;
   const fits = all.length <= most;
@@ -96,7 +97,7 @@ function Tile({ folder, asked, onGo, onMenu }: { folder: FolderTile; asked: bool
       onContextMenu={(event) => { if (!onMenu) return; event.preventDefault(); onMenu(event.clientX, event.clientY); }}
       onDragOver={(event) => {
         if (away) return;
-        if (heldCell.get()) { if (!comes().length) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } else if (!isMediaFileDrop(event.dataTransfer)) return;
+        if (heldCell.get()) { if (!comes().length) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } else if (!isMediaFileDrop(event.dataTransfer) && !isWebDrop(event.dataTransfer)) return;
         setOver(true);
       }}
       onDragLeave={() => setOver(false)}

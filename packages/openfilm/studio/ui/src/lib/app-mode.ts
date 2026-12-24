@@ -1,8 +1,10 @@
 /**
  * The app's two modes, switched at the top of the sidebar at any time. Chat: say what film is wanted, watch it, say what
- * to change. Its home starts a film (components/chat-home), and a project shows the film beside the conversation and
- * nothing to edit it with: the workbench of the plugin whose manifest says `chat`. Studio: the editors. The projects,
- * their films and their conversations are the same in both: switching changes what is shown of them, never them.
+ * to change. A project is laid out as in Studio, the conversation beside the work, but the work is one workbench alone,
+ * that of the plugin whose manifest says `chat`, with no tabs, and the conversation tells its steps in fewer words
+ * (the chat's lib/developer). Studio: the editors. The rest of the app is the same in both, the sidebar's places, the
+ * page a film is begun on and the library too (River, 2026-12-24), and so are the projects, their films and their
+ * conversations: switching changes what is shown of them, never them.
  *
  * One for the whole app, kept in browser storage: every tab goes with the one it was switched in. Never switched,
  * someone new starts in Chat, and someone who used the app before stays where they were, in Studio. Only the app has
@@ -25,14 +27,17 @@ export const parseMode = (raw: string | null): AppMode | null => (raw === 'chat'
 /** The mode of one who never switched: Chat for someone new, Studio for someone who used the app before. */
 export const firstMode = (usedBefore: boolean): AppMode => (usedBefore ? 'studio' : 'chat');
 
+/** Whether the app was used on this computer before (true where that can not be told); only at the page's start can it be told. */
+export function usedBefore(): boolean {
+  try { return localStorage.getItem(USED_KEY) !== null; } catch { return true; }
+}
+
 const store = kept<AppMode | null>(MODE_KEY, parseMode, (mode) => mode ?? '');
 /* settled as the page starts, before anything else it keeps says the app was used */
 function settled(): AppMode {
   const now = store.get();
   if (now) return now;
-  let used = true;
-  try { used = localStorage.getItem(USED_KEY) !== null; } catch { /* no storage: as it was before there were two */ }
-  const first = firstMode(used);
+  const first = firstMode(usedBefore());
   if (first === 'chat') dockFirst();
   store.set(first);
   return first;
@@ -47,9 +52,6 @@ export const setAppMode = (mode: AppMode): void => {
   if (mode === 'chat') dockFirst();
   store.set(mode);
 };
-
-/** Whether the window is in Chat just now, for what is said outside a component. */
-export const inChat = (): boolean => hasModes() && settled() === 'chat';
 
 /** The workbench Chat shows of a project in this window, whichever mode it is in; null: there is no Chat here. */
 export function useChatHere(): Plugin | null {

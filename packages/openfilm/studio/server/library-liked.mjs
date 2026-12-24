@@ -7,7 +7,7 @@
  *   GET /api/saved/look?path=saved/…  →  { length?: ms, shots?: ms[] (where each begins, the first at 0), colors: '#rrggbb'[], from?: address }
  */
 import { execFile } from 'node:child_process';
-import { lstat, readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, stat, writeFile } from 'node:fs/promises';
 import { frame, probe } from './derived.mjs';
 import { readable } from './files.mjs';
 import { keepFact, keptFacts, libraryFacts } from './library-facts.mjs';
@@ -102,6 +102,41 @@ export async function carrySources(pairs) {
 export async function carrySource(from, to) {
   const hex = (await said('/usr/bin/xattr', ['-px', WHERE_FROM, from])).replace(/\s+/g, '');
   if (hex) await said('/usr/bin/xattr', ['-wx', WHERE_FROM, hex, to]);
+}
+
+/**
+ * Where one got from the web came from, written down as a browser does: beside the file, where the system and whoever
+ * the file is given to look for it. @param {string} path @param {{ file: string, page: string }} from
+ */
+export async function markSource(path, { file, page }) {
+  const from = [file, page].filter(web);
+  if (process.platform === 'darwin' && from.length) await said('/usr/bin/xattr', ['-wx', WHERE_FROM, whereFromsOf(from).toString('hex'), path]);
+  if (process.platform === 'win32') await writeFile(`${path}:Zone.Identifier`, ['[ZoneTransfer]', 'ZoneId=3', ...(web(page) ? [`ReferrerUrl=${page}`] : []), ...(web(file) ? [`HostUrl=${file}`] : []), ''].join('\r\n')).catch(() => {});
+}
+
+/** A binary property list that is these words in order, as macOS writes one. @param {readonly string[]} words */
+export function whereFromsOf(words) {
+  /** @type {Buffer[]} */
+  const parts = [Buffer.from('bplist00', 'latin1'), Buffer.from([0xa0 | words.length, ...words.map((_, i) => i + 1)])];
+  let at = parts[0].length + parts[1].length;
+  const offsets = [8];
+  for (const word of words) {
+    offsets.push(at);
+    const plain = /^[\x20-\x7e]*$/.test(word);
+    const kind = plain ? 0x50 : 0x60;
+    const size = Buffer.from([kind | 15, 0x11, word.length >> 8, word.length & 255]);
+    const part = Buffer.concat([word.length < 15 ? Buffer.from([kind | word.length]) : size, plain ? Buffer.from(word, 'latin1') : Buffer.from(word, 'utf16le').swap16()]);
+    parts.push(part);
+    at += part.length;
+  }
+  const table = Buffer.alloc(offsets.length * 2);
+  offsets.forEach((offset, i) => table.writeUInt16BE(offset, i * 2));
+  const tail = Buffer.alloc(32);
+  tail[6] = 2;
+  tail[7] = 1;
+  tail.writeBigUInt64BE(BigInt(offsets.length), 8);
+  tail.writeBigUInt64BE(BigInt(at), 24);
+  return Buffer.concat([...parts, table, tail]);
 }
 
 /** The words in a binary property list that is a list of words, in order (all that `kMDItemWhereFroms` is). @param {Buffer} plist @returns {string[]} */

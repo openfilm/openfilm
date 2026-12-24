@@ -21,11 +21,10 @@
 import * as React from 'react';
 import { ChevronDown, ChevronUp, Ellipsis, Eye, EyeOff, LibraryBig, RotateCcw } from 'lucide-react';
 import { useT } from '@/i18n';
-import { useAppMode } from '@/lib/app-mode';
 import { diskOf } from '@/lib/library-away';
 import { useLibraryAway } from '@/lib/library-wall';
 import { LIBRARY_GROUPS, setLibraryOpen, showLibrarySpot, useLibraryOpen, useLibrarySpot, type LibraryKind } from '@/lib/library-kinds';
-import { arranged, asItComes, carried, folded, isAway, libraryRows, orderOf, putAway, setLibraryRows, useLibraryRows, type RowsMode } from '@/lib/library-rows';
+import { arranged, asItComes, carried, folded, libraryRows, orderOf, putAway, setLibraryRows, useLibraryRows } from '@/lib/library-rows';
 import { LeftDrops } from './library-page/LeftDrops';
 import styles from './LibraryNavigation.module.css';
 import { ContextMenu } from './ContextMenu';
@@ -35,17 +34,18 @@ import { KindMark } from './library-page/kind-mark';
 
 const LIST_ID = 'library-navigation-list';
 
-export function LibraryHub({ shown, onShow }: { shown: boolean; onShow: () => void }) {
+/** `lit`: a page that belongs to it is shown, and is none of the places in its list (a store). */
+export function LibraryHub({ shown, lit = false, onShow }: { shown: boolean; lit?: boolean; onShow: () => void }) {
   const t = useT();
   const open = useLibraryOpen().includes('list');
   const hub = React.useRef<HTMLDivElement>(null);
   const name = t('desktopNavigation.library');
   const label = t(open ? 'libraryKinds.fold' : 'libraryKinds.unfold').replace('{name}', name);
   return (
-    <div ref={hub} className={styles.hub} data-lit={(shown && !open) || undefined}>
+    <div ref={hub} className={styles.hub} data-lit={lit || (shown && !open) || undefined}>
       <LeftDrops within={hub} onShow={() => { if (!shown) onShow(); }} />
       <button type="button" className={styles.hubName} data-navigation-page="library" aria-expanded={open} aria-controls={open ? LIST_ID : undefined}
-        aria-current={shown && !open ? 'page' : undefined}
+        aria-current={lit || (shown && !open) ? 'page' : undefined}
         onClick={() => {
           if (shown) { setLibraryOpen('list', !open); return; }
           setLibraryOpen('list', true);
@@ -83,20 +83,19 @@ export function LibraryList({ shown, onShow, column }: { shown: boolean; onShow:
 
 function Kinds({ shown, onShow, bring }: { shown: boolean; onShow: () => void; bring: () => void }) {
   const t = useT();
-  const mode: RowsMode = useAppMode().mode === 'chat' ? 'chat' : 'studio';
   const spot = useLibrarySpot();
   const rows = useLibraryRows();
   const more = useLibraryOpen().includes('more');
   const lost = useLibraryAway();
   const [menu, setMenu] = React.useState<{ x: number; y: number; kind: LibraryKind } | null>(null);
   /* a row pressed is that place, whatever was looked for: also the one that is shown */
-  const go = (kind: LibraryKind) => { queryCell.set(''); showLibrarySpot({ kind, at: '' }); if (!shown) onShow(); };
-  const put = (kind: LibraryKind) => setLibraryRows(putAway(libraryRows(), mode, kind, !isAway(libraryRows(), mode, kind)));
+  const go = (kind: LibraryKind) => { queryCell.set('', 'page'); showLibrarySpot({ kind, at: '' }, 'page'); if (!shown) onShow(); };
+  const put = (kind: LibraryKind) => setLibraryRows(putAway(libraryRows(), kind, !libraryRows().away.includes(kind)));
 
   const lit = shown ? `${spot.kind}/${spot.at}` : '';
   React.useLayoutEffect(() => { if (lit) bring(); }, [lit, bring]);
 
-  const waits = (kind: LibraryKind) => isAway(rows, mode, kind);
+  const waits = (kind: LibraryKind) => rows.away.includes(kind);
   const seen = (kind: LibraryKind) => more || !waits(kind) || (shown && spot.kind === kind);
   const hidden = LIBRARY_GROUPS.flatMap(({ kinds }): readonly LibraryKind[] => kinds).filter(waits).length;
 
@@ -150,7 +149,7 @@ function Kinds({ shown, onShow, bring }: { shown: boolean; onShow: () => void; b
     ) : null}
     {menu ? <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
       { id: 'put', icon: waits(menu.kind) ? <Eye size={14} /> : <EyeOff size={14} />, label: t(waits(menu.kind) ? 'libraryKinds.takeOut' : 'libraryKinds.putAway'), onSelect: () => put(menu.kind) },
-      ...(arranged(rows, mode) ? [{ id: 'line', separator: true as const }, { id: 'as', icon: <RotateCcw size={14} />, label: t('libraryKinds.asItComes'), onSelect: () => setLibraryRows(asItComes(libraryRows(), mode)) }] : []),
+      ...(arranged(rows) ? [{ id: 'line', separator: true as const }, { id: 'as', icon: <RotateCcw size={14} />, label: t('libraryKinds.asItComes'), onSelect: () => setLibraryRows(asItComes(libraryRows())) }] : []),
     ]} /> : null}
   </>;
 }

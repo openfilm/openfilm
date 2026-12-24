@@ -6,14 +6,18 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
+import { keepWords } from '../../packages/openfilm/src/i18n/page-keep.mjs';
+import { pageKeeping } from '../../packages/openfilm/src/page-keep.mjs';
 import { renameWithRetry } from '../../packages/openfilm/src/media-tools.mjs';
 import { catalogListing } from '../../packages/openfilm/studio/server/asset-library.mjs';
 import { throwAway } from '../../packages/openfilm/studio/server/library-bin.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
+import { reading } from '../../packages/openfilm/studio/server/providers/web.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 
 const skip = spawnSync('ffmpeg', ['-version']).status === 0 ? false : 'no ffmpeg';
@@ -76,6 +80,8 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
       const none = { current: null, sessions: [] };
       window.openfilmHost = {
         version: 1, manyConnections: true, ask: () => {}, folders: { pick: async () => null, pathOf: () => '' },
+        library: { onChanged: (listener) => { window.libraryChanged = listener; return () => {}; }, onShow: (listener) => { window.libraryShow = listener; return () => {}; } },
+        extension: { list: async () => window.browsersIn ?? [], part: async (id) => { window.browsersIn = window.browsersIn.filter((one) => one.id !== id); window.browserChanged(); }, onChange: (listener) => { window.browserChanged = listener; return () => {}; } },
         conversations: { get: () => null, subscribe: () => () => {}, list: async () => none, listMany: async (ids) => Object.fromEntries(ids.map((id) => [id, none])), open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {}, edit: async () => true },
         tabs: { list: async () => ({ self: null, tabs: [] }), onChange: () => () => {}, onPick: () => () => {}, report: () => {}, open: (...asked) => { window.opened.push(asked); }, openRequest: () => {}, show: () => {}, close: () => {} },
       };
@@ -88,7 +94,7 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
     const thing = (path) => page.locator(`[data-library-body] [data-thing="f:saved/${path}"]`);
     const dock = page.locator('[data-library-dock]');
     const said = page.locator('[data-library-said]');
-    await run({ page, at, films, row, kind, thing, dock, said, assets: async (film) => (await readdir(join(films[film].root, 'assets')).catch(() => [])).sort() });
+    await run({ page, studio, at, films, row, kind, thing, dock, said, assets: async (film) => (await readdir(join(films[film].root, 'assets')).catch(() => [])).sort() });
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
@@ -97,10 +103,34 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
     await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
+/** A small site, let be read though it is on this computer: a page of four pictures, and one of a video. */
+async function withSite(run) {
+  const scratch = await mkdtemp(join(tmpdir(), 'of-library-site-'));
+  for (let i = 1; i <= 4; i += 1) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=900x600', '-vf', `hue=h=${i * 80}`, '-frames:v', '1', '-update', '1', join(scratch, `${i}.jpg`)]);
+  const html = (title, body, meta = {}) => `<!doctype html><meta charset="utf-8"><title>${title}</title>${Object.entries(meta).map(([name, content]) => `<meta property="${name}" content="${content}">`).join('')}<body>${body}`;
+  const pages = {
+    '/walk': html('A walk in the rain', [1, 2, 3, 4].map((i) => `<img src="/${i}.jpg" width="900" height="600" alt="Street ${i}">`).join('')),
+    '/film': html('x', '', { 'og:type': 'video.other', 'og:site_name': 'Slow days', 'og:title': 'Three days by the sea', 'og:image': '/2.jpg', 'og:video:duration': '205', author: 'Ann' }),
+  };
+  const site = createServer(async (req, res) => {
+    const at = req.url.split('?')[0];
+    const picture = /^\/\d\.jpg$/.test(at) ? await readFile(join(scratch, at)).catch(() => null) : null;
+    if (picture) res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': picture.length }).end(picture);
+    else res.writeHead(pages[at] ? 200 : 404, { 'content-type': 'text/html' }).end(pages[at] ?? '');
+  });
+  await new Promise((done) => site.listen(0, '127.0.0.1', done));
+  const was = reading.publicOnly;
+  reading.publicOnly = false;
+  try { await run(`http://127.0.0.1:${site.address().port}`); } finally {
+    reading.publicOnly = was;
+    site.closeAllConnections();
+    await new Promise((done) => site.close(done));
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
 const MINE = ['files', 'role', 'brand', 'fav'];
 const READY = ['template', 'music', 'sound', 'text', 'sticker', 'effect', 'transition', 'filter'];
 const HELP = ['skill', 'voice', 'plugin', 'connector'];
-const CHAT_KINDS = ['files', 'role', 'fav', 'template', 'music', 'text', 'skill', 'voice'];
 const GROUPS = ['Yours', 'Ready-made', 'Tools'];
 const groups = (page) => page.locator('[data-library-class] > span').allInnerTexts();
 /** The rows of the list, as they stand. */
@@ -116,7 +146,7 @@ async function drag(page, from, to) {
   await page.mouse.up();
 }
 
-test('the Library opens under its row: sixteen kinds in Studio, in three classes; eight and More in Chat; the button at its right only folds', { skip, timeout: 120_000 }, async () => {
+test('the Library opens under its row, the same in Chat and in Studio: sixteen kinds in three classes; the button at its right only folds', { skip, timeout: 120_000 }, async () => {
   await withLibrary({}, async ({ page, row, kind, thing }) => {
     await thing('Kitchen/bread.jpg').waitFor();
     assert.deepEqual(await kindsOf(page), [...MINE, ...READY, ...HELP]);
@@ -136,16 +166,8 @@ test('the Library opens under its row: sixteen kinds in Studio, in three classes
   });
   await withLibrary({ mode: 'chat' }, async ({ page, kind }) => {
     await kind('files').waitFor();
-    assert.deepEqual(await kindsOf(page), CHAT_KINDS);
-    assert.deepEqual(await groups(page), GROUPS);
-    assert.match(await page.locator('[data-library-more]').innerText(), /More\s*8/);
-    /* the others come in their places among the eight, as Studio has them, so nothing is learned twice */
-    await page.locator('[data-library-more]').click();
-    await kind('sticker').waitFor();
     assert.deepEqual(await kindsOf(page), [...MINE, ...READY, ...HELP]);
-    await page.locator('[data-library-less]').click();
-    await kind('sticker').waitFor({ state: 'detached' });
-    assert.deepEqual(await kindsOf(page), CHAT_KINDS);
+    assert.deepEqual(await groups(page), GROUPS);
   });
 });
 
@@ -235,20 +257,20 @@ test('what was a kind of its own is where it belongs: to learn from and free one
     await heading('Text');
     await page.locator('[data-chip=""]').click();
     await page.locator('[data-library-captions]').waitFor({ state: 'detached' });
-    for (const [id, name] of [['plugin', 'Plugins'], ['connector', 'Connectors']]) {
+    for (const [id, name, shows] of [['plugin', 'Plugins', '[data-library-pane="tools"]'], ['connector', 'Connectors', '[data-library-services] [data-library-service]']]) {
       await kind(id).click();
       await heading(name);
-      await page.locator('[data-library-pane="tools"]').waitFor();
+      await page.locator(shows).first().waitFor();
       assert.equal(await back.count(), 0);
     }
   });
 });
 
-test('folded until it is asked for; open, all of it is there and the projects are below it, in one column; All opens and closes', { skip, timeout: 120_000 }, async () => {
+test('folded until it is asked for; open, all of it is there and the projects are below it, in one column', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, kind }) => {
     await page.setViewportSize({ width: 1440, height: 560 });
     const list = page.locator('[data-library-list]');
-    const heading = page.getByRole('button', { name: 'Projects', exact: true });
+    const heading = page.getByRole('heading', { name: 'Projects', exact: true }).getByRole('button');
     const project = page.locator('[data-navigation-project]').first();
     const at = async (what) => (await what.boundingBox())?.y ?? null;
     await project.waitFor();
@@ -270,12 +292,12 @@ test('folded until it is asked for; open, all of it is there and the projects ar
     await project.waitFor({ state: 'detached' });
     await heading.click();
     await project.waitFor();
-    /* All: the page of every project, and pressed again back to the page it was opened over */
+    /* the page of every project, and back to the page it was opened over */
     const all = page.locator('[data-navigation-page="projects"]');
     const shown = (name) => page.locator(`[data-side-page-host="${name}"]`).waitFor();
     await all.click();
     await shown('projects');
-    await all.click();
+    await page.keyboard.press('Meta+[');
     await shown('library');
     assert.equal(await kind('files').getAttribute('aria-current'), 'page');
   });
@@ -384,6 +406,12 @@ const picked = (page) => page.locator('[data-library-body] [data-picked]').evalu
 test('a box drawn over them picks several at once, with ⌘ beside those that were; Esc leaves it as it was; the empty room lets go of them, and has a menu of its own', { skip, timeout: 120_000 }, async () => {
   await withLibrary({}, async ({ page, thing, dock }) => {
     await thing('Harbour/ropes.jpg').waitFor();
+    /* a row is laid out again once the shapes of its pictures are read, a moment after they are listed: it stands still first */
+    await page.waitForFunction((path) => {
+      const { width, height } = document.querySelector(`[data-library-body] [data-thing="f:saved/${path}"]`).getBoundingClientRect(), now = `${width} ${height}`;
+      const seen = window.stoodStill?.now === now ? window.stoodStill : (window.stoodStill = { now, since: performance.now() });
+      return performance.now() - seen.since > 500;
+    }, 'Harbour/ropes.jpg');
     const where = async (path) => { const { x, y, width, height } = await thing(path).boundingBox(); return { top: y, right: x + width, middle: { x: x + width / 2, y: y + height / 2 }, bottom: y + height }; };
     /* begun in the empty room by one of them, over that and on to another; `before`: what is done before it is let go of */
     const over = async (from, to, before = async () => {}) => {
@@ -723,22 +751,6 @@ test('a folder is thrown away with all that is in it, by its menu or by dragging
     await drag(page, folder, row);
     await folder.waitFor({ state: 'detached' });
     await until(page, () => !existsSync(at('saved/Harbour')));
-  });
-  await withLibrary({ mode: 'chat' }, async ({ page, at, thing, dock }) => {
-    const tile = page.locator('[data-library-bin-tile]');
-    await thing('Kitchen/bread.jpg').click();
-    assert.equal(await tile.count(), 0, 'nothing was thrown away yet');
-    await thing('Harbour/boats.jpg').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Move to Recycle Bin' }).click();
-    await tile.filter({ hasText: '1 thrown away' }).click();
-    await gone(page, 'boats').waitFor();
-    assert.equal(await dock.count(), 0, 'what was gathered waits outside');
-    await gone(page, 'boats').click();
-    await dock.locator('[data-library-put-back]').click();
-    await until(page, () => existsSync(at('saved/Harbour/boats.jpg')));
-    await page.locator('[data-library-back]').click();
-    await thing('Kitchen/bread.jpg').waitFor();
-    assert.equal(await thing('Kitchen/bread.jpg').getAttribute('aria-pressed'), 'true', 'and is there again');
   });
 });
 
@@ -1394,19 +1406,151 @@ test('files dropped on the page are kept and picked; one that can not come is sa
   });
 });
 
-test('in Chat a press ticks, and what is ticked is kept from one kind to the next', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ mode: 'chat' }, async ({ page, kind, thing, dock }) => {
-    await thing('Harbour/boats.jpg').click();
-    await thing('Harbour/gulls.jpg').click();
-    await kind('music').click();
-    await page.locator('[data-thing="i:audio/music/song-1.wav"]').click();
-    await page.waitForFunction(() => /2 photos/.test(document.querySelector('[data-library-dock]')?.textContent ?? '') && /1 song/.test(document.querySelector('[data-library-dock]').textContent));
-    assert.doesNotMatch(await dock.innerText(), /\.jpg/);
+test('a link pasted shows the pictures of its page, all of them ticked: what is left ticked is kept with where it is from, taken back, and known again; a video is kept by its cover', { skip, timeout: 120_000 }, async () => {
+  await withSite((web) => withLibrary({}, async ({ page, at, thing, said }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    const paste = (text) => page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    }, text);
+    const box = page.locator('[data-library-link]');
+    const shows = (what) => page.locator(`[data-library-link="${what}"]`).waitFor();
+    const ticked = (on) => box.locator(`[data-web-picture][aria-pressed="${on}"]`);
+    const kept = async () => (await readdir(at('saved', 'OpenFilm Inspiration')).catch(() => [])).filter((name) => name.endsWith('.jpg')).sort();
+    const until = async (many) => { for (let i = 0; i < 200 && (await kept()).length !== many; i += 1) await page.waitForTimeout(50); assert.equal((await kept()).length, many); };
+    /* words are no link */
+    await paste('Buy bread');
+    assert.equal(await box.count(), 0);
+    await paste(`${web}/walk`);
+    await shows('pictures');
+    assert.match(await box.innerText(), /A walk in the rain/);
+    assert.equal(await ticked(true).count(), 4);
+    await box.getByRole('button', { name: 'Street 2' }).click();
+    await box.getByRole('button', { name: 'Save 3' }).click();
+    await box.waitFor({ state: 'detached' });
+    await said.getByText('3 saved to “References”').waitFor();
+    assert.deepEqual(await kept(), ['Street 1.jpg', 'Street 3.jpg', 'Street 4.jpg']);
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await until(0);
+    /* had already, one is not ticked by itself; and the box says where they go, a folder too */
+    await paste(`${web}/walk`);
+    await shows('pictures');
+    await page.waitForFunction(() => document.querySelectorAll('[data-web-picture][aria-pressed="true"]').length === 4);
+    await box.getByRole('button', { name: 'Deselect' }).click();
+    await box.getByRole('button', { name: 'Street 2' }).click();
+    await box.locator('[data-web-into]').click();
+    await page.getByRole('menuitem', { name: 'Harbour' }).click();
+    await box.locator('[data-web-keep]').click();
+    await said.getByText('Saved to “Harbour”').waitFor();
+    assert.ok(existsSync(at('saved', 'Harbour', 'Street 2.jpg')));
+    await paste(`${web}/walk`);
+    await shows('pictures');
+    await page.waitForFunction(() => document.querySelectorAll('[data-web-picture][aria-pressed="true"]').length === 3);
+    assert.match(await ticked(false).innerText(), /Saved already/);
+    await page.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    /* a video: its cover is what is kept, and leads back to it */
+    await paste(`${web}/film`);
+    await shows('video');
+    assert.match(await box.innerText(), /3:25[\s\S]*Three days by the sea[\s\S]*Slow days · Ann/);
+    await page.keyboard.press('Enter');
+    await said.getByRole('button', { name: 'Show me' }).click();
+    const tile = page.locator('[data-library-body] [data-thing*="Three days by the sea.jpg"]');
+    await tile.waitFor();
+    assert.match(await tile.innerText(), /3:25/);
+    await tile.click();
+    await page.locator('[data-library-liked]').waitFor();
+    assert.equal(await page.locator('[data-library-original]').first().getAttribute('href'), `${web}/film`);
+  }));
+});
+
+test('kept from a page in the app’s browser, its pictures are in the Library by themselves; one put elsewhere is shown where it is', { skip, timeout: 120_000 }, async () => {
+  await withSite((web) => withLibrary({ asked: false }, async ({ page, studio, at, row, kind, thing }) => {
+    /* the browser's tab, and what the app does for it (apps/desktop/src/browser-keep.mjs) */
+    const tab = await page.context().browser().newPage({ viewport: { width: 1000, height: 700 } });
+    await tab.addInitScript(() => { const was = Element.prototype.attachShadow; Element.prototype.attachShadow = function attach(how) { return was.call(this, { ...how, mode: 'open' }); }; });
+    await tab.goto(`${web}/walk`);
+    let set = {};
+    const keep = pageKeeping({
+      run: (fn, ...args) => tab.evaluate(`(${fn})(...${JSON.stringify(args)})`).catch(() => null),
+      ask: async (path, { method, body, bytes } = {}) => {
+        const res = await fetch(`${studio.origin}${path}`, { method: method ?? (body ? 'POST' : 'GET'), headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body || bytes ? { body: bytes ?? JSON.stringify(body) } : {}) });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+      },
+      picture: async () => null, shoot: () => tab.screenshot(), cut: async ([{ shot }]) => ({ bytes: shot }),
+      words: () => keepWords('en'), theme: () => 'dark', settings: () => set, set: (next) => { set = { ...set, ...next }; },
+      changed: () => { void page.evaluate(() => window.libraryChanged()); }, open: (paths) => { void page.evaluate((paths) => window.libraryShow(paths), paths); },
+    });
+    const inside = (css) => tab.evaluate((q) => { for (const host of document.querySelectorAll('[data-openfilm]')) { const one = host.shadowRoot.querySelector(q); if (one) { const b = one.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, text: one.textContent }; } } return null; }, css);
+    const until = async (css) => { for (let i = 0; i < 300; i += 1) { const now = await inside(css); if (now) return now; await tab.waitForTimeout(40); } throw new Error(`never came: ${css}`); };
+    const press = async (css) => { const { x, y } = await until(css); await tab.mouse.click(x, y); };
+    /* the Library in front, at what was saved to look at: they come into it with nothing done there */
+    await row.click();
+    await kind('files').waitFor();
+    void keep.ask();
+    assert.match((await until('[data-way="pictures"]')).text, /4/);
+    await tab.keyboard.press('Alt+Digit1');
+    await until('.grid');
+    await tab.keyboard.press('Enter');
+    assert.match((await until('[data-open]')) && (await inside('.said')).text, /4 saved to “References”/);
+    await press('[data-open]');
+    await page.locator('[data-library-body] [data-thing^="r:"]').nth(3).waitFor();
+    /* another page in front, a picture of what is in view kept, put into a folder from there, and shown */
+    await page.locator('[data-navigation-page="community"]').click();
+    await page.locator('[data-side-page-host="community"]').waitFor();
+    void keep.keep('seen');
+    await press('[data-move]');
+    await press('[data-place="saved/Harbour"]');
+    for (let i = 0; i < 200 && !existsSync(at('saved', 'Harbour', 'A walk in the rain.png')); i += 1) await page.waitForTimeout(40);
+    for (let i = 0; i < 100 && !/Harbour/.test((await inside('.said'))?.text ?? ''); i += 1) await page.waitForTimeout(40);
+    await press('[data-open]');
+    await thing('Harbour/A walk in the rain.png').waitFor();
+    await thing('Harbour/boats.jpg').waitFor();
+    await page.locator('[data-library-body] [data-thing="f:saved/Harbour/A walk in the rain.png"][data-picked]').waitFor();
+    assert.deepEqual(await picked(page), ['A walk in the rain.png']);
+    /* the page's pictures are known again: none is ticked by itself */
+    void keep.keep('pictures');
+    await until('.grid');
+    assert.equal(await tab.evaluate(() => [...document.querySelectorAll('[data-openfilm]')].flatMap((host) => [...host.shadowRoot.querySelectorAll('[data-picture][aria-pressed="true"]')]).length), 0);
+    await tab.keyboard.press('Escape');
+    await tab.close();
+  }));
+});
+
+test('dragged out of a browser, a picture lands where it is let go of, with where it is from; a link is looked behind; on Roles it is somebody new', { skip, timeout: 120_000 }, async () => {
+  await withSite((web) => withLibrary({}, async ({ page, at, kind, thing, said }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    /* as a browser hands them over: the picture's address beside the piece of its page, or the link alone */
+    const drop = (where, { picture, link }) => page.locator(where).first().evaluate((el, { picture, link }) => {
+      const data = new DataTransfer();
+      data.setData('text/uri-list', picture ?? link);
+      data.setData('text/plain', picture ?? link);
+      data.setData('text/html', picture ? `<meta charset="utf-8"><img src="${picture}" alt="Rain on glass">` : `<a href="${link}">A walk</a>`);
+      for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    }, { picture, link });
+    const there = async (...path) => { for (let i = 0; i < 200 && !existsSync(at('saved', ...path)); i += 1) await page.waitForTimeout(50); assert.ok(existsSync(at('saved', ...path)), path.join('/')); };
+    await drop('[data-library-body]', { picture: `${web}/1.jpg` });
+    await said.getByText('Saved to “References”').waitFor();
+    await there('OpenFilm Inspiration', 'Rain on glass.jpg');
+    await drop('[data-place="dir:Harbour"]', { picture: `${web}/2.jpg` });
+    await said.getByText('Saved to “Harbour”').waitFor();
+    await there('Harbour', 'Rain on glass.jpg');
+    /* on a row of the sidebar it is of that kind */
+    await drop('[data-library-kind="fav"]', { picture: `${web}/3.jpg` });
+    await page.locator('[data-library-kind="fav"][aria-current="page"]').waitFor();
+    await page.locator('[data-library-body] [data-thing*="Rain on glass"]').waitFor();
+    await drop('[data-library-kind="role"]', { picture: `${web}/4.jpg` });
+    await page.locator('[data-library-role-pick] [aria-pressed="true"] img').waitFor();
+    /* what is said while a window is open stands in the middle under it */
+    const line = await said.boundingBox();
+    assert.ok(Math.abs(line.x + line.width / 2 - 720) < 2 && line.y > 800, JSON.stringify(line));
+    await page.keyboard.press('Escape');
     await kind('files').click();
-    assert.equal(await page.locator('[data-library-body] [data-picked]').count(), 2);
-    await thing('Harbour/gulls.jpg').click();
-    await page.waitForFunction(() => /1 photo\b/.test(document.querySelector('[data-library-dock]')?.textContent ?? ''));
-  });
+    await drop('[data-library-body]', { link: `${web}/walk` });
+    await page.locator('[data-library-link="pictures"]').waitFor();
+  }));
 });
 
 test('the library is not where it was: said, with nothing shown as if it were empty; there again, all of it is, by itself; or it is pointed at', { skip, timeout: 120_000 }, async () => {
@@ -1465,5 +1609,34 @@ test('a Library that can not be reached says so on each of its pages, and is the
     there = true;
     await page.locator('[data-library-body] [data-thing]').filter({ hasText: 'Slow river' }).waitFor();
     assert.equal(await said.count(), 0);
+  });
+});
+
+test('a browser of one\'s own that was let in stands among the connectors in use, and is cut off there', { skip }, async () => {
+  await withLibrary({}, async ({ page, kind }) => {
+    await kind('connector').click();
+    await page.locator('[data-library-services]').first().waitFor();
+    assert.equal(await page.locator('[data-library-browser]').count(), 0, 'nothing of it before there is one');
+    await page.evaluate(() => { window.browsersIn = [{ id: 'a', name: 'Chrome', since: 1 }, { id: 'b', name: 'Edge', since: 2 }]; window.browserChanged(); });
+    const rows = page.locator('[data-library-browser]');
+    await rows.nth(1).waitFor();
+    assert.match(await rows.first().innerText(), /Chrome\s+Saves pictures and videos from web pages here/);
+    await page.getByRole('button', { name: 'Disconnect Chrome' }).click();
+    await rows.nth(1).waitFor({ state: 'detached' });
+    assert.deepEqual(await rows.evaluateAll((all) => all.map((one) => one.dataset.libraryBrowser)), ['Edge']);
+  });
+});
+
+for (const mode of ['chat', 'studio']) test(`${mode}: over the home's picture the projects' heading has a ground of its own while the Library's list goes on under it`, { skip }, async () => {
+  await withLibrary({ mode }, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 480 });
+    await page.locator('[data-library-page]').waitFor();
+    await page.locator('[data-navigation-page="home"]').click();
+    await page.waitForFunction(() => 'homeUnder' in document.documentElement.dataset);
+    await page.waitForFunction(() => {
+      let heading = [...document.querySelectorAll('[data-navigation-column] h2')].find((one) => one.textContent.trim() === 'Projects');
+      while (heading && getComputedStyle(heading).position !== 'sticky') heading = heading.parentElement;
+      return heading && getComputedStyle(heading, '::after').backgroundColor !== 'rgba(0, 0, 0, 0)';
+    });
   });
 });

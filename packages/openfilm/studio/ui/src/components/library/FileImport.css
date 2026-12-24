@@ -1,0 +1,21 @@
+/* File and folder pickers use the same menu rows and checks as file actions. */
+.file-utilities [data-file-options].of-menu {
+  --menu-font: 13px;
+  --menu-font-small: 12px;
+  --menu-icon: 16px;
+  --menu-icon-stroke: 1.7;
+  --menu-row-h: 30px;
+  width: max-content;
+  min-width: min(164px, calc(100% - 2 * var(--page-x)));
+  max-width: calc(100% - 2 * var(--page-x));
+  padding: var(--menu-pad);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.file-utilities [data-library-import-settings][aria-expanded=true] {
+  background: var(--file-quiet);
+  color: var(--text);
+}
+@container filepane (min-width: 430px) {
+  .file-utilities [data-file-options=import] { right: calc(var(--page-x) + 38px); }
+}

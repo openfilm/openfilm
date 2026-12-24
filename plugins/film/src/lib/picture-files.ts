@@ -15,7 +15,7 @@ const NOT_PICTURE = /\.(md|markdown|txt|log|py|sh|bash|zsh|rb|go|rs|java|c|cc|cp
  */
 export function changesPicture(paths: readonly string[] | undefined, used: ReadonlySet<string | undefined>): boolean {
   if (!paths) return true;
-  return paths.some((path) => !COLOR.test(path) && (path.startsWith('assets/') ? used.has(path)
+  return paths.some((path) => !COLOR.test(path) && path !== LOOKS && (path.startsWith('assets/') ? used.has(path)
     : isCoverPath(path) ? coverUsed(path, used) : !NOT_PICTURE.test(path)));
 }
 
@@ -32,6 +32,8 @@ const coverUsed = (path: string, used: ReadonlySet<string | undefined>): boolean
 
 /** color transform files (SPEC.md `--of-lut`): the clips they grade are drawn through them again, the rest as it is */
 const COLOR = /\.(ctf|clf|cube)$/i;
+/** The folder an editor keeps them in, made with a film's first color: what is in it comes with a path of its own. */
+const LOOKS = 'looks';
 
 /** The color files among `paths` that changed (`--of-lut`'s), for the picture to grade again without drawing it all again. */
 export const colorFiles = (paths: readonly string[] | undefined): string[] => (paths ?? []).filter((p) => COLOR.test(p));

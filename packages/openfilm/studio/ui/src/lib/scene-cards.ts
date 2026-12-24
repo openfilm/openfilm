@@ -13,6 +13,7 @@
 import type { Language } from '../i18n/index.ts';
 import type { LibraryItem } from './library.ts';
 import { offered, type Days, type Scene, type Topic } from './scenes.ts';
+import { NEW_YEAR_DAYS } from './season.ts';
 
 export const SCENES: readonly Scene[] = [
   /* ── a video one shot: what is said in it ── */
@@ -230,7 +231,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'santa-at-home', kind: 'effect', topic: 'alive', needs: 'photo', calls: 'room', cost: 'much',
-    want: [38, 0.3], days: { from: 1201, to: 1226, only: true }, shows: ['santa', 'living'],
+    want: [38, 0.3], archived: true, shows: ['santa', 'living'],
     words: {
       'zh-CN': ['圣诞老人来过', '客厅的照片里，圣诞老人正悄悄放下礼物'],
       en: ['Santa was here', 'Santa, caught on camera leaving presents in the living room'],
@@ -332,7 +333,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'year-review', kind: 'film', topic: 'work', needs: 'line', takes: ['file', 'pictures'], look: 'film', picks: ['length'], start: { film: 'color' }, shape: 'wide',
-    want: [48, 0.1], days: { from: 1201, to: 131 }, shows: ['report'],
+    want: [48, 0.1], days: NEW_YEAR_DAYS, shows: ['report'],
     words: {
       'zh-CN': ['年终总结', '一年的数字和大事，一条讲完', '今年做成了什么', '新开两家店，老客回头率涨了三成'],
       en: ['Year in review', 'The numbers and the big moments of the year, in one go', 'What got done this year?', 'Two new shops, a third more regulars'],
@@ -433,7 +434,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'my-year', kind: 'film', topic: 'people', needs: 'pictures', calls: 'year', takes: ['line'], picks: ['mood', 'shape'], shape: 'tall',
-    want: [58, 0.35], days: { from: 1205, to: 115 }, shows: ['year', 'coast', 'ramen', 'street', 'cake', 'hiker', 'latte', 'beach', 'alley', 'picnic', 'train', 'rain', 'forest'],
+    want: [58, 0.35], days: NEW_YEAR_DAYS, shows: ['year', 'coast', 'ramen', 'street', 'cake', 'hiker', 'latte', 'beach', 'alley', 'picnic', 'train', 'rain', 'forest'],
     words: {
       'zh-CN': ['我的这一年', '十二个月的照片，一分钟看完', '写给这一年的话', '搬了家，换了工作，养了一只猫'],
       en: ['My year', 'Twelve months of photos in one minute', 'A line about the year', 'New flat, new job, and a cat'],
@@ -466,7 +467,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'christmas-card', kind: 'film', topic: 'people', takes: ['line', 'pictures'], look: 'card', picks: ['mood', 'shape'], start: { card: 'elegant' }, shape: 'tall',
-    want: [60, 0.15], days: { from: 1120, to: 1226, only: true }, shows: ['christmas', 'toast'],
+    want: [60, 0.15], archived: true, shows: ['christmas', 'toast'],
     words: {
       'zh-CN': ['圣诞贺卡', '雪夜、彩灯和照片，一句祝福慢慢写出来', '祝福的话', '圣诞快乐，外婆'],
       en: ['Christmas card', 'Snow, lights and photos, with a wish written out slowly', 'The wish', 'Merry Christmas, Grandma'],
@@ -477,7 +478,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'santa-letter', kind: 'film', topic: 'people', needs: 'line', picks: ['shape'], shape: 'wide', cost: 'some',
-    want: [40, 0.1], days: { from: 1120, to: 1226, only: true }, shows: ['letter'],
+    want: [40, 0.1], archived: true, shows: ['letter'],
     words: {
       'zh-CN': ['圣诞老人来信', '圣诞老人叫出孩子的名字，念一封专门写来的信', '孩子叫什么，今年做了什么', '乐乐，5 岁，今年学会了自己刷牙'],
       en: ['A letter from Santa', 'Santa says the child’s name and reads a letter written just for them', 'Their name, and what they did this year', 'Leo, 5, learned to ride a bike this year'],
@@ -488,7 +489,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'new-year-wishes', kind: 'film', topic: 'people', takes: ['line', 'pictures'], look: 'card', picks: ['mood', 'shape'], shape: 'tall',
-    want: [54, 0.4], days: { from: 1215, to: 110, only: true }, shows: ['newyear', 'neon'],
+    want: [54, 0.4], days: { ...NEW_YEAR_DAYS, only: true }, shows: ['newyear', 'neon'],
     words: {
       'zh-CN': ['新年祝福', '烟花亮起来，家人的照片和一句新年的话', '祝福的话', '祝爸妈新的一年身体健康'],
       en: ['New Year wishes', 'Fireworks, family photos and a line for the year ahead', 'The wish', 'A healthy new year to Mum and Dad'],
@@ -499,14 +500,14 @@ export const SCENES: readonly Scene[] = [
   },
   {
     id: 'nengajo', kind: 'film', topic: 'people', instead: 'new-year-wishes', takes: ['line', 'pictures'], look: 'card', picks: ['mood', 'shape'], shape: 'tall',
-    want: [58, 0.4], days: { from: 1210, to: 110, only: true }, shows: ['newyear', 'sunrise'],
+    want: [58, 0.4], days: { ...NEW_YEAR_DAYS, only: true }, shows: ['newyear', 'sunrise'],
     words: {
       ja: ['動く年賀状', 'ひつじと初日の出に、家族の写真と今年のひとこと', '年賀のことば', '本年もよろしくお願いします。山田家一同'],
     },
   },
   {
     id: 'reyes-magos', kind: 'film', topic: 'people', needs: 'line', picks: ['shape'], shape: 'wide', cost: 'some',
-    want: [46, 0.1], days: { from: 1215, to: 106, only: true }, shows: ['kings'],
+    want: [46, 0.1], archived: true, shows: ['kings'],
     words: {
       es: ['Carta de los Reyes', 'Melchor, Gaspar y Baltasar leen una carta con el nombre del peque', 'Cómo se llama y qué ha hecho este año', 'Nora, 6 años, ha ayudado mucho a su hermano'],
     },
@@ -588,7 +589,7 @@ const TEMPLATES: Readonly<Record<string, Known>> = {
   'old-days': { topic: 'life', want: [52, 0.1] },
   'weekend-recap': { topic: 'life', want: [44, 0.1], music: 'bright-electro-pop-groove-d9ec8e' },
   'birthday-party': { topic: 'days', want: [70, 0.05], music: 'birthday-celebration-piano-52fa16' },
-  'new-year': { topic: 'days', want: [40, 0.4], days: { from: 1215, to: 222 } },
+  'new-year': { topic: 'days', want: [40, 0.4], days: NEW_YEAR_DAYS },
   birthday: { topic: 'days', want: [62, 0] },
   'love-story': { topic: 'days', want: [66, 0.05] },
   'beat-cut': { topic: 'beat', want: [82, 0.25] },

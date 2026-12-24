@@ -6,6 +6,7 @@ import * as React from 'react';
 import { useT } from '@/i18n';
 import { useLibraryFavorites } from '@/lib/library';
 import { isLiked } from '@/lib/library-kept';
+import { useLibraryPlace } from '@/lib/library-place';
 import { useLibraryVoices } from '@/lib/library-voices';
 import { useLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { usePrivateVoices } from '@/lib/private-voices';
@@ -63,6 +64,7 @@ export function FavsPage() {
   const starred = useStarredThings();
   const open = openCell.use();
   const room = roomCell.use();
+  const at = useLibraryPlace();
   const across = useAcross();
   const stack = useStacks();
   const all = React.useMemo(() => [...paths].reverse().flatMap((path) => wall.byPath.get(path) ?? []), [paths, wall.byPath]);
@@ -73,7 +75,7 @@ export function FavsPage() {
     const seen = (one: OwnFile) => one.kind === 'image' || one.kind === 'video';
     const pictures = stack(files.filter(seen));
     const things = pictures.files.map(fileThing);
-    const first = inRows(things, cellShape, WALL_ROWS, room);
+    const first = inRows(things, cellShape, WALL_ROWS, room, at);
     const list: { id: string; name: string; all: number; things: readonly Thing[]; draw: (open: boolean) => React.ReactNode }[] = [];
     const add = (id: string, name: string, all: readonly Thing[], few: number, draw: (things: readonly Thing[]) => React.ReactNode) => {
       if (!all.length) return;
@@ -81,12 +83,12 @@ export function FavsPage() {
       list.push({ id, name, all: all.length, things: shown, draw: () => draw(shown) });
     };
     if (things.length) list.push({ id: 'files', name: t('libraryPage.photosAndClips'), all: things.length, things: open.has('files') ? things : things.slice(0, first), draw: (whole) => <FilesWall parts={[{ id: 'files', things, ...(whole ? {} : { rows: WALL_ROWS }) }]} of={pictures.of} /> });
-    if (liked.length) { const few = inRows(liked, cellShape, WALL_ROWS, room); list.push({ id: 'ref', name: t('libraryKinds.ref'), all: liked.length, things: open.has('ref') ? liked : liked.slice(0, few), draw: (whole) => <LikedWall things={liked} {...(whole ? {} : { rows: WALL_ROWS })} /> }); }
+    if (liked.length) { const few = inRows(liked, cellShape, WALL_ROWS, room, at); list.push({ id: 'ref', name: t('libraryKinds.ref'), all: liked.length, things: open.has('ref') ? liked : liked.slice(0, few), draw: (whole) => <LikedWall things={liked} {...(whole ? {} : { rows: WALL_ROWS })} /> }); }
     add('heard', t('libraryPage.kind_audio'), files.filter((one) => one.kind === 'audio').map(fileThing), 2 * across('music'), (shown) => <AudioRows things={shown as readonly File[]} />);
     add('read', t('libraryPage.kind_other'), files.filter((one) => !seen(one) && one.kind !== 'audio').map(fileThing), 2 * across('looks'), (shown) => <Papers of="fav" things={shown as readonly File[]} />);
     for (const kind of ['template', 'skill', 'music', 'sound', 'voice', 'looks', 'sticker'] as const) add(kind, t(kind === 'looks' ? 'libraryPage.looks' : `libraryKinds.${kind}`), starred.of(kind), 2 * across(kind), (shown) => <Drawn kind={kind} things={shown} />);
     return list;
-  }, [files, liked, stack, starred, open, room, across, t]);
+  }, [files, liked, stack, starred, open, room, at, across, t]);
   const order = React.useMemo(() => parts.flatMap((part) => part.things), [parts]);
   return (
     <Frame at="fav" title={t('libraryKinds.fav')} say={!order.length ? undefined : wall.away ? fillIn(t('libraryPage.awayNow'), { what: awaySaid(t, wall.away) }) : t('libraryPage.favSay')} order={order}>

@@ -42,6 +42,8 @@ let revision = 0;
 const subscribers = new Set<() => void>();
 const emit = () => { for (const fn of subscribers) fn(); };
 export const isPrivateVoice = (v: LibraryVoice): v is PrivateVoice => 'mine' in v && v.mine === true;
+/** The service one's own voice is at, once they were read. */
+export const privateVoiceService = (v: PrivateVoice): VoiceConnection | undefined => snapshot?.services.find((one) => one.id === v.provider);
 export const privateVoiceAccess = (v: PrivateVoice): VoiceAccess | undefined => v.available && v.status === 'ready' ? { via: v.provider, models: v.models } : undefined;
 
 export function reloadPrivateVoices(): Promise<void> {

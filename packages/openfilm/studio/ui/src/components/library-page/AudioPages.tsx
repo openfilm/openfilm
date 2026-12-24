@@ -16,7 +16,7 @@ import { Blank, Frame, Section } from './Frame';
 import { useItems } from './items';
 import { OwnOf, useOwnFiles, useStarredOf } from './Own';
 import page from './page.module.css';
-import { partCell, partChips, showPart, useParted } from './parted';
+import { partCell, partChips, showPart, useParted, useWithPack } from './parted';
 import { columnsOf, roomCell, rowOf } from './room';
 import type { ThingOf } from './things';
 import { Waiting } from './Waiting';
@@ -35,7 +35,7 @@ const useTight = () => React.useSyncExternalStore(tight.subscribe, tight.get, ()
 export function MusicPage() {
   const t = useT();
   const lang = useLanguage();
-  const { chat } = useDesk();
+  const { place, tools } = useDesk();
   const all = useItems()?.music;
   const alike = alikeCell.use();
   const only = onlyCell.use();
@@ -45,14 +45,15 @@ export function MusicPage() {
   const starred = useStarredOf(all ?? NONE, idOf);
   const narrowed = Boolean(only.pace || only.length);
   const songs = React.useMemo(() => (all ?? NONE).filter(({ item }) => (!only.pace || (bpmOf(item) !== undefined && paceOf(bpmOf(item)!) === only.pace)) && (!only.length || lengthOf(item.durationMs ?? 0) === only.length)), [all, only]);
-  const whole = React.useMemo(() => shelved('music', all ?? NONE, itemOf, lang), [all, lang]);
-  const shelves = React.useMemo(() => (narrowed ? shelved('music', songs, itemOf, lang) : whole), [narrowed, songs, whole, lang]);
+  const parts = React.useMemo(() => shelved('music', all ?? NONE, itemOf, lang), [all, lang]);
+  const whole = useWithPack(part, all ?? NONE, parts);
+  const shelves = useWithPack(part, songs, React.useMemo(() => (narrowed ? shelved('music', songs, itemOf, lang) : parts), [narrowed, songs, parts, lang]));
   const like = React.useMemo(() => { const one = alike ? all?.find((song) => song.item.id === alike) : undefined; return one ? { one, list: alikeOf(one, all!, itemOf) } : null; }, [alike, all]);
-  const draw = (things: readonly Song[]) => <Songs things={things} tight={close && !chat} />;
+  const draw = (things: readonly Song[]) => <Songs things={things} tight={close && tools} />;
   const parted = useParted<Song>({ of: `music:${only.pace ?? ''}:${only.length ?? ''}`, all: songs, shelves, part: part === 'mine' ? '' : part, grid: 'songs', draw, onPart: (id) => showPart('music', id) });
   /* for the film in hand, with why: only on the page as it comes */
   const { target } = useTarget();
-  const fitting = useFitting(!chat && !part && !narrowed && !like ? target : null, all ?? NONE, rowOf(columnsOf('songs', roomCell.use())));
+  const fitting = useFitting((tools || place === 'film') && !part && !narrowed && !like ? target : null, all ?? NONE, rowOf(columnsOf('songs', roomCell.use(), place), place));
   const why = React.useMemo(() => new Map(fitting.map((one) => [one.song.key, one.why])), [fitting]);
   const order = like ? like.list : part === 'mine' ? [...own, ...starred] : [...fitting.map((one) => one.song), ...parted.order];
 
@@ -64,7 +65,7 @@ export function MusicPage() {
   return (
     <Frame at={`music:${part}:${only.pace ?? ''}:${only.length ?? ''}`} title={t('libraryKinds.music')} say={t('libraryKinds.musicSay')} order={order}
       chips={partChips(t('libraryPage.everything'), t('libraryPage.mine'), whole)} chip={part} onChip={(id) => showPart('music', id)}
-      tools={chat || part === 'mine' ? undefined : <SongFilter only={only} close={close} />}>
+      tools={!tools || part === 'mine' ? undefined : <SongFilter only={only} close={close} />}>
       {!all ? <Waiting as="rows" />
         : part === 'mine' ? <OwnOf kind="music" own={own} ownDrawn={<AudioRows things={own} />} starred={starred} starredDrawn={draw(starred)} />
         : all.length && !parted.order.length ? <Blank title={t('libraryPage.noSong')} actions={<button type="button" className={`${page.button} ${page.soft}`} onClick={() => onlyCell.set({})}>{t('libraryPage.showAll')}</button>}>{t('libraryPage.noSongNote')}</Blank>
@@ -106,7 +107,7 @@ export function SoundPage() {
   const part = partCell.use().sound ?? '';
   const own = useOwnFiles('sound');
   const starred = useStarredOf(all ?? NONE, idOf);
-  const shelves = React.useMemo(() => shelved('sound', all ?? NONE, itemOf, lang), [all, lang]);
+  const shelves = useWithPack(part, all ?? NONE, React.useMemo(() => shelved('sound', all ?? NONE, itemOf, lang), [all, lang]));
   const draw = (things: readonly Song[]) => <Sounds things={things} />;
   const parted = useParted<Song>({ of: 'sound', all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid: 'sounds', draw, onPart: (id) => showPart('sound', id) });
   return (

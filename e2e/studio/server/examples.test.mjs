@@ -36,7 +36,7 @@ test('an index\'s examples: the films shared from OpenFilm, each with its addres
   assert.deepEqual(examples, [{
     id: 'mira.rain-night', title: 'Rain night', description: 'Rain on a window.', poster: `${hostedAddress('mira', 'rain-night')}/poster`,
     video: playback.preview, duration: 89, url: hostedAddress('mira', 'rain-night', manifest), category: 'music', segments: [], owner: 'mira', shared: true,
-    contents: { parts: ['edit', 'canvas'], files: 12, bytes: 3456 }, playback,
+    contents: { parts: ['edit', 'canvas'], files: 12, bytes: 3456 }, playback, remixable: false,
   }]);
   assert.deepEqual(readExamples(null), []);
   assert.deepEqual(readExamples({ examples: 'no' }), []);

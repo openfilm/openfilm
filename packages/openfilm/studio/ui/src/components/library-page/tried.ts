@@ -8,7 +8,7 @@ import { cell } from './cell';
 import { useItems } from './items';
 
 /** The words titles and captions are tried in, for as long as the window is open: a title's, a caption's. */
-export const wordsCell = cell<{ text: string; caption: string }>({ text: '', caption: '' });
+export const wordsCell = cell<{ text: string; caption: string }>({ text: '', caption: '' }, true);
 
 /** What captions are read on: the film's picture, else a photo of one's own, else a sample: never a bare ground, on which
  * every look is easy to read. */

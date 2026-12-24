@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyOps, clipAudio, clipFade, clipVolumeKeys, filmHtml, levelAt, readFilmFile, type FilmDoc, type FilmValue } from '@openfilm/film/page';
+import { applyOps, clipMix, clipFade, clipVolumeKeys, filmHtml, levelAt, readFilmFile, type FilmDoc, type FilmValue } from '@openfilm/film/page';
 import type { CutAudioClip } from 'openfilm/workbench/cut';
 import { defaults, inRange, mixOf, rowsOf, sourceOf, type Analysis, type Readings, type Role } from './mix.ts';
 
@@ -109,7 +109,7 @@ test('one application survives film.html, keeps fades and custom attributes and 
   const [voice, bed] = film.tracks.map(t => t.clips[0]);
   assert.equal(voice.volume, 1.995);
   assert.equal(voice.attrs?.['data-name'], 'Guest');
-  assert.deepEqual(clipAudio(voice), { role: 'voice', chain: [{ name: 'voice-clean', amount: 0.35 }] });
+  assert.deepEqual(clipMix(voice), { role: 'voice', chain: [{ name: 'voice-clean', amount: 0.35 }] });
   assert.deepEqual(clipFade(voice), [0.1, 0]);
   assert.equal(bed.volume, 0.4);
   assert.deepEqual(clipFade(bed), [0, 1.5]);
@@ -120,7 +120,7 @@ test('one application survives film.html, keeps fades and custom attributes and 
   const restored = commit(film, mixOf(rows(film), off).edits);
   const [a, b] = restored.tracks.map(t => t.clips[0]);
   assert.equal(a.volume, 0.8);
-  assert.deepEqual(clipAudio(a), { role: 'voice' });
+  assert.deepEqual(clipMix(a), { role: 'voice' });
   assert.deepEqual(clipFade(a), [0.1, 0]);
   assert.equal(clipVolumeKeys(b), null);
   assert.deepEqual(clipFade(b), [0, 1.5]);
@@ -183,6 +183,6 @@ test('a later range correction keeps the original whole-clip gain and cleanup fo
   const reset = commit(next, mixOf(rows(next), off).edits);
   const clip = reset.tracks[0].clips[0];
   assert.equal(clip.volume, talk.volume);
-  assert.deepEqual(clipAudio(clip), { role: 'voice' });
+  assert.deepEqual(clipMix(clip), { role: 'voice' });
   assert.equal(clipVolumeKeys(clip), null);
 });

@@ -5,7 +5,7 @@
  * be chosen, each choice having one of its own; what is chosen is said in the first message of the film's conversation.
  */
 import * as React from 'react';
-import { CircleAlert, Loader2, PenLine, ShieldCheck } from 'lucide-react';
+import { CircleAlert, Loader2, PenLine, Pin, ShieldCheck } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { TAKES, hold, letGo, placed, type Given, type HeldFile } from '@/lib/held-files';
 import { studioHost } from '@/lib/host';
@@ -20,6 +20,8 @@ import { KindMark } from './Kinds';
 import { FilesField, LineField, PasteField, PickField } from './SceneFields';
 import { SceneStage, useDrawn } from './SceneStage';
 import { useBegin } from './use-begin';
+import { withSkill } from './use-thing';
+import { WatchedStage, isGoing, projectOfWatched, referenceOfWatched, useWatching, watching } from './Watched';
 import styles from './Dialog.module.css';
 
 /** A card to open: in one of its looks, or with a link pasted for it already. */
@@ -31,13 +33,15 @@ interface Told {
   held: readonly HeldFile[];
   /** its film is begun, with these files */
   onBegun: (files: readonly HeldFile[]) => void;
+  /** whether it stands on the home, where it can be put there from here */
+  stand?: { on: boolean; toggle: () => void } | undefined;
 }
 
 const TITLE = 'scene-dialog-title';
 const isFile = (ask: Blank): ask is FileBlank => ask in TAKES;
 
 /** What is in the dialog; a new one for another card. `take`: where files dropped on the dialog go. */
-function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, take }: Told & { take: React.RefObject<(files: File[]) => void> }) {
+function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, stand, take }: Told & { take: React.RefObject<(files: File[]) => void> }) {
   const t = useT();
   const language = useLanguage();
   const said = useFilesSaid();
@@ -87,13 +91,18 @@ function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, take 
   /* ── what is shown of them ── */
   const shownFiles = React.useMemo(() => files.filter((ask) => ask !== 'sound' && ask !== 'song' && ask !== 'file' && ask !== 'video').flatMap((ask) => given[ask] ?? []), [given]); // eslint-disable-line react-hooks/exhaustive-deps
   const drawn = useDrawn(shownFiles);
-  /* a film made of what is given is as tall or as wide as most of that is, unless one says otherwise */
+  /* the video to follow is watched as soon as there is one, so that what it is like is seen while the rest is said (lib/watching) */
+  const videoFile = needs === 'video' ? given.video?.[0] : undefined;
+  const it = useWatching(needs !== 'video' ? '' : videoFile ? videoFile.path : linkIn(pasted));
+  /* a film made of what is given is as tall or as wide as most of that is, or as what it follows, unless one says otherwise */
   const follows = needs === 'footage' || needs === 'pictures' ? scene.picks?.find((id) => id === 'shape' || id === 'frame') : undefined;
+  const itsShape = it?.watched && it.watched.w / it.watched.h;
   /* written, its look is as written: none of those to pick from is */
   const written = line.trim(), saidLook = scene.orSaid && written ? scene.look : undefined;
   const picked: Picked = {
     ...pickedFirst(scene, language),
     ...(follows && drawn.length ? { [follows]: drawn.filter(({ ratio }) => ratio < 0.95).length * 2 > drawn.length ? 'tall' : 'wide' } : {}),
+    ...(itsShape && scene.picks?.includes('shape') ? { shape: itsShape < 0.9 ? 'tall' : itsShape > 1.1 ? 'wide' : 'square' } : {}),
     ...chosen,
     ...(saidLook ? { [saidLook]: undefined } : {}),
   };
@@ -105,25 +114,38 @@ function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, take 
     if (ask === 'line') return written;
     if (ask === 'page') return pageIn(pasted);
     const ofIt = said(ofAsk(ask), ask === 'sound');
-    return ofIt || (ask === 'video' ? linkIn(pasted) : '');
+    /* one that was watched is pointed at: the message has it with it */
+    return ofIt || (ask === 'video' ? (it?.watched ? t('watched.this') : linkIn(pasted)) : '');
   };
   const start = () => {
     const left = places ? ofAsk('pictures').length - places : 0;
     const { name, text } = sayScene(scene, { line: written, page: saidFor('page'), video: saidFor('video'), note: note ?? '', files: files.flatMap((ask) => (ask === 'video' ? [] : saidFor(ask) || [])), picked }, language, t);
     const taken = files.flatMap(ofAsk);
-    begin({
-      name,
-      text: [text, ...(left > 0 ? [t('chatHome.addTheRest')] : [])].join(joined(language) ? '' : ' '),
+    const watched = videoFile ? undefined : it?.watched;
+    begin(withSkill(scene.id, title, [text, ...(left > 0 ? [t('chatHome.addTheRest')] : [])].join(joined(language) ? '' : ' ')).then((is) => ({
+      ...is,
+      name: watched ? projectOfWatched(watched, t) : name,
       files: taken,
+      ...(watched ? { refs: [referenceOfWatched(watched, t)] } : {}),
       template: template ? { item: template, title, music: template.music ? undefined : scene.music, shape: picked.frame } : undefined,
-    }, () => onBegun(taken));
+    })), () => onBegun(taken));
+  };
+  /* pressed while it is still being watched, it begins by itself after that, with what is said by then; where nothing
+     came of it, why stands there first */
+  const latest = React.useRef(start);
+  latest.current = start;
+  const here = React.useRef(true);
+  React.useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const startOnceWatched = async (of: string) => {
+    const watched = await watching.settled(of);
+    if (here.current && (watched || watching.get()?.why === 'left')) latest.current();
   };
   const missing = needs && !saidFor(needs) ? needs : null;
   const picks = missing && isFile(missing) && missing !== 'video' ? missing : null;
   const next = () => {
     if (picks) pick(picks);
     else if (missing) setShake((n) => n + 1);
-    else start();
+    else if (it && isGoing(it)) { if (!it.awaited) void startOnceWatched(it.of); } else start();
   };
 
   /* where the caret goes as it opens: the words it cannot go without, else its button */
@@ -136,11 +158,14 @@ function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, take 
 
   return (
     <>
-      <SceneStage scene={scene} picked={picked} onPick={choose} own={drawn} said={line} />
+      {it ? <WatchedStage key={it.of} it={it} src={videoFile?.url ?? undefined} /> : <SceneStage scene={scene} picked={picked} onPick={choose} own={drawn} said={line} />}
       <form className={styles.form} data-busy={busy || undefined} onSubmit={(event) => { event.preventDefault(); if (!busy) next(); }} data-scene-dialog={scene.id}>
         <div className={styles.scroll}>
           <header>
-            <KindMark kind={kind} named />
+            <div className={styles.stands}>
+              <KindMark kind={kind} named />
+              {stand ? <button type="button" aria-pressed={stand.on} onClick={stand.toggle} data-scene-stand=""><Pin size={14} strokeWidth={1.9} fill={stand.on ? 'currentColor' : 'none'} aria-hidden />{t(stand.on ? 'homePage.on' : 'homePage.putOn')}</button> : null}
+            </div>
             <h2 id={TITLE}>{title}</h2>
             <p>{gist || t('chatHome.templateGist')}</p>
           </header>
@@ -162,9 +187,10 @@ function Inside({ card: { scene, look, pasted: link = '' }, held, onBegun, take 
         <footer>
           {failed ? <p role="alert" className={styles.failed}><CircleAlert size={16} strokeWidth={2} aria-hidden />{failed}</p> : null}
           <button ref={button} type="submit" className={styles.make} disabled={busy} data-scene-make="">
-            {busy ? <><Loader2 size={17} strokeWidth={2.2} className="animate-spin" aria-hidden />{t('chatHome.making')}</> : t(picks ? `chatHome.pick_${scene.calls ?? picks}` : `chatHome.go_${kind}`)}
+            {busy || it?.awaited ? <><Loader2 size={17} strokeWidth={2.2} className="animate-spin" aria-hidden />{t(busy ? 'chatHome.making' : 'watched.waits')}</> : t(picks ? `chatHome.pick_${scene.calls ?? picks}` : `chatHome.go_${kind}`)}
           </button>
-          <small><ShieldCheck size={14} strokeWidth={1.8} aria-hidden />{t(`chatHome.cost_${ofTemplate ? 'template' : scene.cost ?? (kind === 'edit' ? 'edit' : 'none')}`)}</small>
+          {it?.awaited ? <small><button type="button" className={styles.example} onClick={watching.skip} data-watched-skip="">{t('watched.skip')}</button></small>
+            : <small><ShieldCheck size={14} strokeWidth={1.8} aria-hidden />{t(`chatHome.cost_${ofTemplate ? 'template' : scene.cost ?? (kind === 'edit' ? 'edit' : 'none')}`)}</small>}
         </footer>
         {dialog.input}
       </form>

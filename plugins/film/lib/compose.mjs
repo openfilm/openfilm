@@ -29,7 +29,7 @@ import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, wr
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { extname, join } from 'node:path';
-import { clipFade, clipSpan, fadeGain, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipFade, clipSpan, fadeGain, FINISH, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { prepareWindowsFilters, rejectWindowsFilter, windowsTurnFilter } from './windows-filters.mjs';
 import { neutralDisplay, nv12Fit, residentDelivery } from './windows-resident.mjs';
 /** @typedef {import('./windows-filters.mjs').WindowsFilterMode} WindowsFilterMode */
@@ -100,11 +100,19 @@ const MOVES = ['opacity', 'animation', 'transform', 'rotate', 'scale', 'translat
 const MOVED = ['offset', 'computedOffset', 'easing', 'composite', 'opacity', 'transform', 'translate', 'scale', 'rotate'];
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
-const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean }} */ { MOVES, MOVED, checkPaint }) => {
+const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean, FINISH: string[] }} */ { MOVES, MOVED, checkPaint, FINISH }) => {
   const E = /** @type {any} */ (window).__filmEditor;
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
   const body = getComputedStyle(document.body);
+  /* the keyframes that move a number of their own (a finish's, an effect's, a color's): what an animation says it moves
+     (getKeyframes) leaves those out */
+  const numbers = new Set();
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; }
+    for (const rule of rules) if (rule instanceof CSSKeyframesRule) { if (/--[\w-]+\s*:/.test(rule.cssText)) numbers.add(rule.name); else numbers.delete(rule.name); }
+  }
   /** @type {any[]} */
   const layers = [];
   E.stage.clips().forEach((/** @type {any} */ c, /** @type {number} */ order) => {
@@ -130,7 +138,9 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
       checkPaint && css.backgroundImage !== 'none' && 'background-image',
       checkPaint && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0 && 'outline',
       !['rgba(0, 0, 0, 0)', 'transparent'].includes(css.backgroundColor) && 'background',
-      c.fade && 'fade', c.anim && 'moving picture',
+      c.fade && 'fade', c.anim && 'moving picture', (c.pictureLut || c.color) && 'grade',
+      /* a finish a rule of the film or its keyframes give it; one of its own is among its style's effects */
+      FINISH.some((name) => Number(css.getPropertyValue(`--of-${name}`))) && 'finish',
       /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/--of-lut\s*:[^;]*;?/g, '')) && 'effect',
     ].filter(Boolean);
     const span = spans.get(c.id);
@@ -141,7 +151,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
     let moves = null;
     if ((c.kind === 'video' || c.kind === 'still') && why.every((w) => MOVES.includes(/** @type {string} */ (w)))) {
       const own = el.getAnimations().filter((a) => !(/** @type {KeyframeEffect} */ (a.effect)?.pseudoElement));
-      if (own.every((a) => a.effect instanceof KeyframeEffect && (!a.timeline || a.timeline === document.timeline)
+      if (own.every((a) => a.effect instanceof KeyframeEffect && (!a.timeline || a.timeline === document.timeline) && !numbers.has(/** @type {CSSAnimation} */ (a).animationName)
         && a.effect.getKeyframes().every((k) => Object.keys(k).every((p) => MOVED.includes(p))))) {
         moves = own.map((a) => {
           const t = /** @type {KeyframeEffect} */ (a.effect).getComputedTiming();
@@ -355,7 +365,7 @@ function probed(file, still, signal) {
 export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer, scale = 1, allowCudaScale = false, residentNVENC = false, nativeHlg = false, onFilters, onFallback }) {
   signal?.throwIfAborted();
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
-  const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin' }).catch(() => null);
+  const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin', FINISH: Object.keys(FINISH) }).catch(() => null);
   if (!doc || !facts) return null;
   if (facts.depth !== 'none' || facts.picture !== 'none') {
     if (duration != null) onFallback?.(0, duration, facts.depth !== 'none' ? 'stage-perspective' : 'stage-background');
@@ -394,6 +404,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     if (cameraCopy) layer.file = cameraCopy;
     if (f.kind === 'still' && layer.file && macHeic(layer.file)) layer.why.push('a native HEIC picture');
     if (f.kind === 'video' && row.reverse) layer.why.push('reverse playback');
+    if (f.kind === 'video' && row.speedCurve) layer.why.push('a speed curve');
     if (layer.filter == null) layer.why.push('a filter that reads other pixels');
     if (!['cover', 'contain', 'fill'].includes(layer.fit)) layer.why.push(`object-fit: ${layer.fit}`);
     if (!layer.position) layer.why.push('object-position');

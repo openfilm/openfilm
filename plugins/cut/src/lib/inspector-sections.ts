@@ -1,9 +1,9 @@
 /**
- * Where each section of the inspector is: its tab, and for a tab with several pages (the picture's, the color's) the
- * page. A tab or a page shows only when what is in hand has a section on it.
+ * Where each section of the inspector is: its tab, and for a tab with several pages (the picture's, the sound's, the
+ * color's) the page. A tab or a page shows only when what is in hand has a section on it.
  */
 export type InspectorTab = 'text' | 'wordart' | 'picture' | 'sound' | 'speed' | 'motion' | 'color' | 'more' | 'transition';
-export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'filter' | 'hsl' | 'curves' | 'wheels';
+export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'voice' | 'scene' | 'filter' | 'hsl' | 'curves' | 'wheels';
 export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition' | 'film';
 export interface InspectorPlace { tab: InspectorTab; page?: InspectorPage }
 
@@ -14,31 +14,46 @@ const WORDS_TABS: readonly InspectorTab[] = ['text', 'wordart', 'motion', 'pictu
 /** The pages of the tabs that have them, in order. */
 const PAGES: Partial<Record<InspectorTab, readonly InspectorPage[]>> = {
   picture: ['basic', 'cutout', 'mask', 'beauty', 'color'],
+  sound: ['basic', 'voice', 'scene'],
   color: ['filter', 'basic', 'hsl', 'curves', 'wheels'],
 };
 
 const PLACES: Readonly<Record<string, InspectorPlace>> = {
   text: { tab: 'text' },
+  'text-looks': { tab: 'text' },
   typography: { tab: 'text' },
   'text-edge': { tab: 'text' },
   'wordart-mine': { tab: 'wordart' },
+  'wordart-basic': { tab: 'wordart' },
   wordart: { tab: 'wordart' },
   motion: { tab: 'motion' },
   cutout: { tab: 'picture', page: 'cutout' },
   'cutout-edge': { tab: 'picture', page: 'cutout' },
+  'cutout-outline': { tab: 'picture', page: 'cutout' },
+  'cutout-all': { tab: 'picture', page: 'cutout' },
   mask: { tab: 'picture', page: 'mask' },
   'mask-shape': { tab: 'picture', page: 'mask' },
+  'mask-follow': { tab: 'picture', page: 'mask' },
   /* the color of words: with their picture, where nobody looks for it first */
   tone: { tab: 'picture', page: 'color' },
   'tone-filter': { tab: 'picture', page: 'color' },
   beauty: { tab: 'picture', page: 'beauty' },
   'beauty-adjust': { tab: 'picture', page: 'beauty' },
-  sound: { tab: 'sound' },
-  voice: { tab: 'sound' },
+  'beauty-all': { tab: 'picture', page: 'beauty' },
+  sound: { tab: 'sound', page: 'basic' },
+  loudness: { tab: 'sound', page: 'basic' },
+  speech: { tab: 'sound', page: 'basic' },
+  equalizer: { tab: 'sound', page: 'basic' },
+  sides: { tab: 'sound', page: 'basic' },
+  voice: { tab: 'sound', page: 'voice' },
+  voices: { tab: 'sound', page: 'voice' },
+  scene: { tab: 'sound', page: 'scene' },
   timing: { tab: 'speed' },
   speed: { tab: 'speed' },
   'source-part': { tab: 'speed' },
+  'color-mine': { tab: 'color', page: 'filter' },
   filter: { tab: 'color', page: 'filter' },
+  'color-measured': { tab: 'color', page: 'basic' },
   adjust: { tab: 'color', page: 'basic' },
   'adjust-light': { tab: 'color', page: 'basic' },
   'adjust-effects': { tab: 'color', page: 'basic' },

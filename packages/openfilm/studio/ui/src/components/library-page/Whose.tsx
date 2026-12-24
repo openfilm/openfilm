@@ -24,7 +24,7 @@ export function Whose({ from }: { from: { credit: string; license?: string | und
   const copy = () => { void navigator.clipboard.writeText(from.credit).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }, () => {}); };
   return <>
     <Line name={t('libraryPage.source')}>{from.page ? <a className={css.link} href={from.page} target="_blank" rel="noreferrer">{from.by ?? new URL(from.page).hostname}<ExternalLink size={12} strokeWidth={1.8} /></a> : null}</Line>
-    <Line name={t('libraryPage.credit')}>{from.credit}<button type="button" className={css.copy} aria-label={t('libraryPage.copyCredit')} title={t('libraryPage.copyCredit')} onClick={copy}>{copied ? <Check size={13} strokeWidth={2.2} /> : <Copy size={13} strokeWidth={1.8} />}</button></Line>
+    <Line name={t('libraryPage.credit')}>{from.credit ? <>{from.credit}<button type="button" className={css.copy} aria-label={t('libraryPage.copyCredit')} title={t('libraryPage.copyCredit')} onClick={copy}>{copied ? <Check size={13} strokeWidth={2.2} /> : <Copy size={13} strokeWidth={1.8} />}</button></> : null}</Line>
     <Line name={t('libraryPage.license')}>{name ? <>
       {/^https?:/.test(license) ? <a className={css.link} href={license} target="_blank" rel="noreferrer">{name}<ExternalLink size={12} strokeWidth={1.8} /></a> : name}
       {known ? <p>{t(known.says)}</p> : null}

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  adjustOf, cropCss, cropForRatio, cropOf, cropRatio, declared, fadeCss, fadeOf, framingCss, framingOf, ownedDeclaration, shadowOf,
+  adjustOf, cropCss, cropForRatio, cropOf, cropRatio, declared, framingCss, framingOf, ownedDeclaration, shadowOf,
   backdropBlurCss, backdropBlurOf, innerShadowOf, outerShadowOf, placedStrokeCss, placedStrokeOf, radiusCorners, strokeCss, strokeOf, textColorCss, textColorOf, withAdjust, withBoxShadow, withDeclarations, withShadow,
 } from './clip-look.ts';
+import { fadeCss, fadeOf } from '../../lib/clip-mask.mjs';
 
 test('a clip\'s own CSS: each control writes its properties, the rest stays as it was', () => {
   const style = 'border-radius: 24px; filter: blur(2px)';
@@ -89,8 +90,11 @@ test('what the controls say is left out of the raw CSS', () => {
   assert.ok(ownedDeclaration('filter', 'brightness(1.1) drop-shadow(0 8px 24px #000)', none));
   assert.ok(!ownedDeclaration('filter', 'sepia(1)', none), 'a function without a control');
   assert.ok(ownedDeclaration('clip-path', 'inset(10%)', none));
-  assert.ok(ownedDeclaration('--of-fill', 'blur', none), 'the fit control\'s Blur fill (#674)');
-  assert.ok(!ownedDeclaration('--of-fill', 'red', none));
+  for (const fill of ['blur', 'blur 80', '#102030']) assert.ok(ownedDeclaration('--of-fill', fill, none), `behind it: ${fill}`);
+  assert.ok(ownedDeclaration('--of-flip', 'x y', none));
+  assert.ok(!ownedDeclaration('--of-flip', 'sideways', none));
+  assert.ok(ownedDeclaration('--of-sharpen', '0.4', none));
+  assert.ok(!ownedDeclaration('--of-sharpen', 'var(--mine)', none));
   assert.ok(!ownedDeclaration('clip-path', 'circle(40%)', none));
   assert.ok(!ownedDeclaration('box-shadow', '0 8px 24px #000', none));
   assert.ok(ownedDeclaration('mask-image', 'linear-gradient(to right, transparent, #000 15%)', none));

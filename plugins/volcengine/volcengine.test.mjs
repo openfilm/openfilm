@@ -191,10 +191,22 @@ test('Seedance 2.6 uses the Ark model ID, keeps frame shape and offers 720p thro
   assert.equal(low.receipt.resolution, '720p');
 });
 
-test('Seedance 2.5 Flash: 480p and 720p, 4 to 30 s, from up to 10 pictures and 5 clips and recordings', () => {
-  assert.deepEqual(videoModelSpec('doubao-seedance-2-5-flash-261115', true), {
-    ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [4, 30], refs: 10, frames: true, sizes: ['480p', '720p'], voice: 5, clip: 5,
+test('Seedance 2.6 Flash, in place of 2.5 Flash: 480p to 1080p, 4 to 30 s, from up to 10 pictures and 5 clips and recordings', async () => {
+  const model = 'doubao-seedance-2-6-flash-261215';
+  assert.deepEqual(videoModelSpec(model, true), {
+    ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [4, 30], refs: 10, frames: true, sizes: ['480p', '720p', '1080p'], voice: 5, clip: 5,
   });
+  assert.equal(videoModelSpec('doubao-seedance-2-5-flash-261115'), undefined);
+  assert.equal(volcengine.models.video.some((m) => m.id === 'doubao-seedance-2-5-flash-261115'), false);
+  reply = task(1);
+  /* 4K asked: its largest, 1080p, and the run says so */
+  for (const [asked, sent] of [['480p', '480p'], ['1080p', '1080p'], ['4K', '1080p']]) {
+    seen.length = 0;
+    const made = await volcengine.run('video', { prompt: 'a river', duration: 30, resolution: asked, out: 'flash' }, ctx({}, model));
+    const body = JSON.parse(seen[0].body);
+    assert.deepEqual([body.model, body.duration, body.resolution, made.receipt.resolution], [model, 30, sent, sent]);
+    assert.equal(/480p, 720p, 1080p: 1080p/.test((made.receipt.notes ?? []).join(' ')), asked === '4K');
+  }
 });
 
 test('a Seedream picture: its size in pixels, opaque or transparent, no mark; 4K asked is 2K; a mask is refused', async () => {

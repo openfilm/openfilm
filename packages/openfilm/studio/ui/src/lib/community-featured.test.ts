@@ -4,17 +4,15 @@ import { assetNamed, featuredFirst, homeFirst, homeHero, homeKinds, makersShown,
 
 const HEX = 'a'.repeat(64);
 
-test('the first page is the four kinds that matter most, then the three named at its foot', () => {
-  const as = { main: ['films', 'skills', 'assets', 'plugins'], more: ['posts', 'creators', 'benchmark'] };
+test('the first page is films, posts and the people who make them, and names the model leaderboard at its foot', () => {
+  const as = { main: ['films', 'posts', 'creators'], more: ['benchmark'] };
   assert.deepEqual(homeKinds(), as);
-  /* published while every kind had a shelf: never chosen for this page */
-  assert.deepEqual(homeKinds(['hero', 'films', 'posts', 'plugins', 'skills', 'assets', 'creators', 'benchmark']), as);
+  /* what one works with was on it once, and an order published then still names it: it is in the Library now */
+  assert.deepEqual(homeKinds(['hero', 'films', 'skills', 'assets', 'plugins', 'posts', 'creators', 'benchmark']), as);
 });
 
-test('an order chosen in Admin is kept within the four and within the three, and drops nothing', () => {
-  assert.deepEqual(homeKinds(['hero', 'benchmark', 'plugins', 'future', 'films', 'plugins']), {
-    main: ['plugins', 'films', 'skills', 'assets'], more: ['benchmark', 'posts', 'creators'],
-  });
+test('an order chosen in Admin is kept, and drops nothing', () => {
+  assert.deepEqual(homeKinds(['hero', 'benchmark', 'creators', 'plugins', 'future', 'films', 'creators']), { main: ['creators', 'films', 'posts'], more: ['benchmark'] });
 });
 
 test('direct home selections take precedence and only existing recommendations fill the remaining places', () => {
@@ -25,25 +23,21 @@ test('direct home selections take precedence and only existing recommendations f
   assert.deepEqual(homeFirst(fallback, key, [], extra), fallback);
 });
 
-test('one banner turn for the films and one for the skills, with previews from that kind only', () => {
-  const rows = { skills: ['skill:mira/cut', 'skill:mira/sound'], films: ['night', 'dawn', 'rain', 'lake', 'sun', 'snow'], plugins: ['skill:mira/editor'] };
-  assert.deepEqual(homeHero(rows), [
-    { section: 'films', lead: 'night', preview: ['dawn', 'rain', 'lake', 'sun'] },
-    { section: 'skills', lead: 'skill:mira/cut', preview: ['skill:mira/sound'] },
+test('each film put forward has a turn on the banner, with those that come after it beside it', () => {
+  assert.deepEqual(homeHero(['night', 'dawn', 'rain']), [
+    { lead: 'night', preview: ['dawn', 'rain'] },
+    { lead: 'dawn', preview: ['rain', 'night'] },
+    { lead: 'rain', preview: ['night', 'dawn'] },
   ]);
+  const many = homeHero(['night', 'dawn', 'rain', 'lake', 'sun', 'snow']);
+  assert.equal(many.length, 6);
+  assert.ok(many.every(({ lead, preview }) => preview.length === 4 && !preview.includes(lead)));
+  assert.deepEqual([homeHero(['night']), homeHero([])], [[{ lead: 'night', preview: [] }], []]);
 });
 
-test('banner preferences select works within a kind without replacing the other', () => {
-  const ids = ['skill:mira/cut', 'example:mira/dawn', 'example:mira/night', 'example:mira/gone'];
-  const row = (...keys: string[]) => homeFirst(keys, id => id, ids);
-  const slides = homeHero({ films: row('example:mira/night', 'example:mira/dawn'), skills: row('skill:mira/sound', 'skill:mira/cut') });
-  assert.deepEqual(slides.map(s => s.lead), ['example:mira/dawn', 'skill:mira/cut']);
-  assert.deepEqual(slides[0]!.preview, ['example:mira/night']);
-});
-
-test('a kind with nothing in it takes no turn', () => {
-  assert.deepEqual(homeHero({ films: [], skills: [] }), []);
-  assert.deepEqual(homeHero({ films: [], skills: ['one', 'two', 'three'] }), [{ section: 'skills', lead: 'one', preview: ['two', 'three'] }]);
+test('the films chosen for the banner have the first turns; what is no film there finds none', () => {
+  const row = homeFirst(['example:mira/night', 'example:mira/dawn'], (id) => id, ['skill:mira/cut', 'example:mira/dawn', 'example:mira/gone']);
+  assert.deepEqual(homeHero(row).map((slide) => slide.lead), ['example:mira/dawn', 'example:mira/night']);
 });
 
 const HERE = {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Bus, CEILING_DB, RATE, clipChain, dbGain, defineProcessor, limiterLatency } from './sound-engine.mjs';
+import { Bus, CEILING_DB, RATE, clipChain, dbGain, defineProcessor, limiterLatency, packChain, rampVoiceClean, unpackChain } from './sound-engine.mjs';
 
 /** A deterministic stereo sound of `seconds`: a tone at `level`, and every second a short bang at `bang` (0: none). */
 function sound(seconds, level, bang = 0) {
@@ -203,4 +203,22 @@ test('voice cleanup carries state across worklet and export blocks, including in
   const [left, right] = cleanVoice(0.75, l);
   cleanVoice(0.75, mono, mono, { block: 4096, inPlace: true });
   assert.ok(same(left, right) && same(left, mono));
+});
+
+
+test('a warmed voice cleanup transfers to the worklet and preserves the other inserts during bypass', () => {
+  const chain = clipChain([{ name: 'voice-clean', amount: 0.65 }, { name: 'channels', take: 'left' }]);
+  const [l, r] = sound(0.1, 0.25);
+  const render = (processor) => {
+    const out = [new Float32Array(l.length), new Float32Array(r.length)];
+    processor.process(l, r, out[0], out[1]);
+    return out;
+  };
+  render(chain);
+  const resumed = unpackChain(structuredClone(packChain(chain)));
+  assert.deepEqual(render(resumed), render(chain));
+  rampVoiceClean(resumed, 0);
+  const [a, b] = render(resumed);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a.subarray(960), l.subarray(960));
 });

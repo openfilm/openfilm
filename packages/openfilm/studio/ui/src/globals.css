@@ -509,6 +509,10 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
     crosshair !important;
 }
 
+/* A clip that has just gone in from the Library: lit for a moment where it lies. */
+.tl-placed { animation: tl-placed 900ms ease-out both; }
+@keyframes tl-placed { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
+
 /* Blocks carry their own cursor inline, so near the playhead and while scrubbing the whole subtree is held. */
 .tl-playhead-hot,
 .tl-playhead-hot *,

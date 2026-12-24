@@ -16,6 +16,7 @@
  * going from one tab to another never moves the list or changes the page.
  */
 import * as React from 'react';
+import { placeInFront, useLibraryPlace, type Place } from './library-place.ts';
 import { kept } from './sidebar-state.ts';
 
 /** `name`: its word, under i18n `libraryKinds`; `<name>Say` is what it is, in a sentence. */
@@ -66,6 +67,8 @@ export const smartOf = (at: string): string | null => (at.startsWith('smart:') ?
 export const CAPTIONS = 'caption';
 /** One's own skills, where each is looked at, turned off or taken away: a page of 技能. */
 export const OWN_SKILLS = 'own';
+/** Whether what is typed is looked for in this place alone: the free sites, the bin, what is installed or connected. */
+export const looksHere = ({ kind, at }: LibrarySpot): boolean => at === FREE || at === BIN || at === OWN_SKILLS || kind === 'plugin' || kind === 'connector';
 
 /** The kinds as the chat's Assets and the library's index name them (lib/library `cat`), those that are kinds here too. */
 const BY_CATEGORY: Readonly<Record<string, LibrarySpot>> = {
@@ -109,11 +112,19 @@ export function parseSpot(raw: string | null): LibrarySpot {
   } catch { return FIRST_SPOT; }
 }
 
-const spotStore = kept('openfilm.library.spot', parseSpot, (spot) => JSON.stringify(spot));
-export const useLibrarySpot = (): LibrarySpot => React.useSyncExternalStore(spotStore.subscribe, spotStore.get, () => FIRST_SPOT);
-export const librarySpot = (): LibrarySpot => spotStore.get();
-export function showLibrarySpot(spot: LibrarySpot): void {
-  if (!sameSpot(spotStore.get(), spot)) spotStore.set(spot);
+/* where one is in it, on its page and beside a film (lib/library-place): the one never moves the other */
+const spots = {
+  page: kept('openfilm.library.spot', parseSpot, (spot) => JSON.stringify(spot)),
+  film: kept('openfilm.library.spot-film', parseSpot, (spot) => JSON.stringify(spot)),
+};
+export function useLibrarySpot(at?: Place): LibrarySpot {
+  const here = useLibraryPlace();
+  const store = spots[at ?? here];
+  return React.useSyncExternalStore(store.subscribe, store.get, () => FIRST_SPOT);
+}
+export const librarySpot = (place = placeInFront()): LibrarySpot => spots[place].get();
+export function showLibrarySpot(spot: LibrarySpot, place = placeInFront()): void {
+  if (!sameSpot(spots[place].get(), spot)) spots[place].set(spot);
 }
 
 /* what is open in the sidebar: the list itself (`list`) and its More (`more`). None at first: the list opens as the

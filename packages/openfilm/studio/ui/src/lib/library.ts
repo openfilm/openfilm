@@ -6,6 +6,7 @@
  */
 import React from 'react';
 import type { Language } from '../i18n';
+import { keptList } from './kept-list.ts';
 import type { ResourceDragItem } from './resource-drag';
 import { onParts, partNow } from '../studio/parts.ts';
 
@@ -118,8 +119,7 @@ export async function savePack(id: string, lang: string): Promise<string> {
   const response = await fetch('/api/library/packs/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pack: id, lang }) });
   const body = await response.json().catch(() => ({})) as { path?: string; error?: string };
   if (!response.ok || !body.path) throw new Error(body.error ?? 'failed');
-  added = [...new Set([...(added ?? []), id])];
-  tellAdded();
+  void added.read();
   return body.path;
 }
 
@@ -183,7 +183,7 @@ onParts(() => {
   for (const fn of listeners) fn();
 });
 
-function readIndex(): Promise<LibraryIndex | null> {
+export function readIndex(): Promise<LibraryIndex | null> {
   if (index && Date.now() - readAt < (index.away ? 4000 : 60_000)) return Promise.resolve(index);
   reading ??= fetch('/api/library', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
@@ -231,6 +231,16 @@ export function libraryItemByFolder(name: string): LibraryItem | null {
   if (!index) return null;
   if (byFolder?.of !== index) byFolder = { of: index, map: new Map(index.items.map((item) => [item.id.replace(/\//g, '-'), item])) };
   return byFolder.map.get(name) ?? null;
+}
+
+/* the library's sounds and music by the name a project keeps each under in its assets/ (its id's last part) */
+let bySound: { of: LibraryIndex; map: Map<string, LibraryItem> } | null = null;
+
+/** The sound or the piece of music a file of a project's assets/ is, by its name there; null: one's own, or the index is not read. */
+export function librarySoundByFile(name: string): LibraryItem | null {
+  if (!index) return null;
+  if (bySound?.of !== index) bySound = { of: index, map: new Map(index.items.flatMap((item) => (item.kind === 'sound' ? [[item.id.slice(item.id.lastIndexOf('/') + 1), item] as const] : []))) };
+  return bySound.map.get(name) ?? null;
 }
 
 /**
@@ -284,13 +294,16 @@ export function defaultTextWords(): string {
   return builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`)?.name.en ?? 'Default text';
 }
 
+/** The words a style of text is shown with, in the app's language: its tile says them, and so does what goes into a film with nothing typed. */
+export const sampleWords = (lang: Language): string => (lang === 'zh-CN' ? '花字' : lang === 'ja' ? '文字' : lang === 'ko' ? '글자' : 'Aa');
+
 /** A file of the library by its place there. */
 /* `v`: the pictures were drawn again in place (2026-10-31): a copy kept from before is not used */
 import { NAMES } from './library-names.ts';
 import { libraryUrl } from './library-url.ts';
 export { libraryUrl };
 /** A page of the library, served as a page (for a try over the viewer's picture). */
-export const pageUrl = (item: LibraryItem): string => `/api/library/pages/${`${item.id}/files/${item.src ?? ''}`.split('/').map(encodeURIComponent).join('/')}`;
+export const pageUrl = (item: Pick<LibraryItem, 'id' | 'src'>): string => `/api/library/pages/${`${item.id}/files/${item.src ?? ''}`.split('/').map(encodeURIComponent).join('/')}`;
 /* a media picture is its own poster */
 export const posterUrl = (item: LibraryItem): string => libraryUrl(item.poster ?? (item.kind === 'file' && item.media === 'image' ? item.id : `${item.id}/poster.jpg`));
 export const previewUrl = (item: LibraryItem): string => libraryUrl(`${item.id}/preview.mp4`);
@@ -315,6 +328,8 @@ export function libraryDragItem(item: LibraryItem, name: string): ResourceDragIt
   if (item.kind === 'textstyle') {
     const text = builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`);
     const drag = text ? libraryDragItem(text, name) : null;
+    /* one of the person's own is in no index: the text goes in with its variables beside it */
+    if (!builtInItem(saved)) return drag && { ...drag, vars: item.vars ?? {} };
     return drag ? { ...drag, ...(item.w && item.h ? { w: item.w, h: item.h } : {}), saved } : null;
   }
   if (item.kind !== 'page' || !item.src) return null;
@@ -329,28 +344,25 @@ export function libraryDragItem(item: LibraryItem, name: string): ResourceDragIt
   };
 }
 
-let favorites: readonly string[] | null = null;
-/* read once for everything on the page that shows a star, however many ask while it is on its way */
-let readingFavorites = false;
-const starred = new Set<() => void>();
-const tellStarred = () => { for (const fn of starred) fn(); };
+/** One of the lists of ids the service keeps for every OpenFilm on this computer. */
+const listAt = (address: string) => {
+  const ids = (r: Response) => (r.ok ? r.json().then((body: { ids?: unknown }) => (Array.isArray(body.ids) ? body.ids as string[] : null)) : null);
+  return keptList({
+    read: async () => ids(await fetch(address, { cache: 'no-store' })),
+    tell: async (these, on) => ids(await fetch(address, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(on ? { on: these } : { off: these }) })),
+  });
+};
+const favorites = listAt('/api/library/favorites');
+const added = listAt('/api/library/added');
+/* another window may have changed them meanwhile */
+if (typeof window !== 'undefined') window.addEventListener('focus', () => { for (const list of [favorites, added]) if (list.now()) void list.read(); });
+const NONE: readonly string[] = [];
 
-/** The things the person starred (their ids), kept for every OpenFilm on this computer; empty until read. */
+/** The things the person starred (their ids); empty until read. */
 export function useLibraryFavorites(): readonly string[] {
-  const seen = React.useSyncExternalStore(
-    (fn) => { starred.add(fn); return () => { starred.delete(fn); }; },
-    () => favorites,
-    () => favorites,
-  );
-  React.useEffect(() => {
-    if (favorites || readingFavorites) return;
-    readingFavorites = true;
-    void fetch('/api/library/favorites', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((body: { ids?: string[] } | null) => {
-      readingFavorites = false;
-      if (body && Array.isArray(body.ids)) { favorites = body.ids; tellStarred(); }
-    });
-  }, []);
-  return seen ?? [];
+  const seen = React.useSyncExternalStore(favorites.subscribe, favorites.now, favorites.now);
+  React.useEffect(favorites.first, []);
+  return seen ?? NONE;
 }
 
 /* ── what of the library is here: a sound, a piece of music, a template's music are fetched before they go in ── */
@@ -474,42 +486,16 @@ export function useLibraryHere(): (id: string, confirmed?: boolean) => HereState
   return (id: string, confirmed = false) => (fetching.has(id) ? 'fetching' : failed.has(id) ? 'failed' : missing.has(id) || (!confirmed && asking.has(id)) ? 'missing' : 'here');
 }
 
-let added: readonly string[] | null = null;
-const addedSeen = new Set<() => void>();
-const tellAdded = () => { for (const fn of addedSeen) fn(); };
-
-/** The community's packs and things the person added to the library (ids), kept for every OpenFilm on this computer. */
+/** The community's packs and things the person added to the library (ids); empty until read. */
 export function useLibraryAdded(): readonly string[] {
-  const seen = React.useSyncExternalStore(
-    (fn) => { addedSeen.add(fn); return () => { addedSeen.delete(fn); }; },
-    () => added,
-    () => added,
-  );
-  React.useEffect(() => {
-    if (added) return;
-    void fetch('/api/library/added', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { ids?: string[] } | null) => {
-      if (body && Array.isArray(body.ids)) { added = body.ids; tellAdded(); }
-    });
-  }, []);
-  return seen ?? [];
+  const seen = React.useSyncExternalStore(added.subscribe, added.now, added.now);
+  React.useEffect(added.first, []);
+  return seen ?? NONE;
 }
 
 /** Add a pack or a thing of the community to the library, or take it out: shown at once, then kept. */
 export function setAdded(id: string, on: boolean): void {
-  const had = added ?? [];
-  if (had.includes(id) === on) return;
-  added = on ? [...had, id] : had.filter((x) => x !== id);
-  tellAdded();
-  void fetch('/api/library/added', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: added }) })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((body: { ids?: string[] } | null) => { if (body && Array.isArray(body.ids)) { added = body.ids; tellAdded(); } });
-}
-
-/** Star a thing, or take its star away: shown at once, then kept. */
-/** The favorites as the server now has them (a file of the person's own starred: lib/saved starSaved). */
-export function takeFavorites(ids: readonly string[]): void {
-  favorites = ids;
-  tellStarred();
+  if ((added.now() ?? NONE).includes(id) !== on) void added.change([id], on).catch(() => {});
 }
 
 /** Who made a thing of the Community, as said: OpenFilm's own account by its name (with its tick where shown). */
@@ -517,23 +503,13 @@ export const makerName = (by: string): string => (by.toLowerCase() === 'openfilm
 /** Whether a thing of the Community was published by OpenFilm itself. */
 export const byOpenFilm = (by: string | undefined): boolean => by?.toLowerCase() === 'openfilm';
 
-export function toggleFavorite(id: string): void {
-  const had = favorites ?? [];
-  favorites = had.includes(id) ? had.filter((x) => x !== id) : [...had, id];
-  tellStarred();
-  void fetch('/api/library/favorites', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: favorites }) })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((body: { ids?: string[] } | null) => { if (body && Array.isArray(body.ids)) { favorites = body.ids; tellStarred(); } });
-}
+/** Star a thing, or take its star away: shown at once, then kept. */
+export function toggleFavorite(id: string): void { starFavorites([id], !(favorites.now() ?? NONE).includes(id)); }
 
 /** Several starred at once, or none of them any longer. */
 export function starFavorites(ids: readonly string[], on: boolean): void {
-  const change = new Set(ids.filter((id) => (favorites ?? []).includes(id) !== on));
-  if (!change.size) return;
-  /* all but one put in as they are; the last tells the server of all of them */
-  const [last, ...rest] = [...change];
-  if (rest.length) favorites = on ? [...(favorites ?? []), ...rest] : (favorites ?? []).filter((id) => !rest.includes(id));
-  toggleFavorite(last!);
+  const change = [...new Set(ids)].filter((id) => (favorites.now() ?? NONE).includes(id) !== on);
+  if (change.length) void favorites.change(change, on).catch(() => {});
 }
 
 /** A number from 0 to 1 that a string always gives (FNV-1a), the `n`th of a string's own. */

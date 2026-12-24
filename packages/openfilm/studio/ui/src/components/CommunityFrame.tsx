@@ -96,9 +96,9 @@ export function CommunityFrame({ home, onHome, crumbs, tools, chips, trailing, b
 
 /**
  * What Publish offers, the same wherever it is (the Community's bar, the creator studio): the five kinds of work, each
- * its mark and its name alone, in the order of the Community's first page (lib/community-featured homeKinds; River,
- * 2026-12-22: films, skills, assets, plugins, then articles; assets with their sorts beside them), then the guide and
- * the creator studio. An article is written on its own page (library/ArticleWritePage), so it is named and marked as
+ * its mark and its name alone: what the Community shows on its first page (a film, an article), then what is worked with
+ * and goes to the Library's stores (skills, assets with their sorts beside them, plugins), then the guide and the
+ * creator studio. An article is written on its own page (library/ArticleWritePage), so it is named and marked as
  * one, not as a post; a film is offered while a plugin makes one of a project.
  */
 export function usePublishItems(studio = true): CommunityMenuItem[] {
@@ -112,13 +112,14 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
   const assetKind = (kind: string) => ({ id: `pack:${kind}`, label: kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`), onPick: () => askPublishKind('pack', kind) });
   return [
     ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), icon: <FILM_ICON {...mark} />, onPick: () => askPublishKind('film') }] : []),
+    { id: 'tutorial', label: t('works.choose_lesson'), icon: <ARTICLE_ICON {...mark} />, onPick: () => askPublishKind('tutorial') },
+    { rule: true } as const,
     { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <SKILL_ICON {...mark} />, onPick: () => askPublishKind('code', 'skill') },
     {
       id: 'pack', label: t('communityHome.creatorKind_assets'), icon: <AssetsIcon size={mark.size} />, onPick: () => askPublishKind('pack'),
       submenu: [...['media', 'sticker'].map(assetKind), { rule: true }, ...['music', 'sound'].map(assetKind)],
     },
     { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <PLUGIN_ICON {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
-    { id: 'tutorial', label: t('works.choose_lesson'), icon: <ARTICLE_ICON {...mark} />, onPick: () => askPublishKind('tutorial') },
     { rule: true } as const,
     { id: 'guide', label: t('studio.guide'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },
     ...(studio ? [{ id: 'studio', label: t('studio.title'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),

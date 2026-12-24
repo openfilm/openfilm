@@ -122,3 +122,26 @@ test('a project asked for with nothing is an empty one', async () => {
   assert.equal(existsSync(join(json.project.path, 'assets')) && readdirSync(join(json.project.path, 'assets')).length > 0, false);
   assert.deepEqual(told(json.project.path), [{ name: 'Empty' }]);
 });
+
+test('a home message can mix uploads and links to files and folders, in the order chosen', async () => {
+  const copy = put('mixed/note.txt', 'copy');
+  const link = put('mixed/keep.txt', 'link');
+  const uploadFolder = join(scratch, 'mixed/documents');
+  const linkFolder = join(scratch, 'mixed/sources');
+  put('mixed/documents/readme.md', 'copy');
+  put('mixed/sources/audio.mp3', 'link');
+  const { status, json } = await post('projects', {
+    name: 'Mixed', files: [copy, link, linkFolder, uploadFolder], fileModes: ['copy', 'link', 'link', 'copy'],
+  });
+  assert.equal(status, 200, JSON.stringify(json));
+  assert.deepEqual(json.files, ['assets/note.txt', 'assets/keep.txt', 'assets/sources', 'assets/documents']);
+  const assets = join(json.project.path, 'assets');
+  writeFileSync(copy, 'changed');
+  writeFileSync(join(uploadFolder, 'readme.md'), 'changed');
+  assert.equal(readFileSync(join(assets, 'note.txt'), 'utf8'), 'copy');
+  assert.equal(readFileSync(join(assets, 'documents/readme.md'), 'utf8'), 'copy');
+  const result = await fetch(`${studio.origin}/api/projects/${json.project.id}/files`, { headers: { 'x-studio-key': studio.key } });
+  const { links } = await result.json();
+  assert.equal(links['assets/keep.txt'].to, link);
+  assert.equal(links['assets/sources'].to, linkFolder);
+});

@@ -3,8 +3,7 @@ import { diskOf } from '@/lib/library-away';
 import type { Language } from '@/i18n';
 import type { LibraryItem } from '@/lib/library';
 import { nameIn, OTHER, partsOf } from '@/lib/library-parts';
-import { bareName, isCountedName, sortOf, type Sort, type Thing } from './things';
-import type { OwnFile } from '@/lib/library-wall';
+import { sortOf, type Sort, type Thing } from './things';
 
 type T = (path: string) => string;
 export const fillIn = (text: string, values: Record<string, string | number>): string => Object.entries(values).reduce((said, [key, value]) => said.replaceAll(`{${key}}`, String(value)), text);
@@ -33,17 +32,6 @@ export function bytes(size: number): string {
   while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit += 1; }
   return `${value >= 100 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
 }
-
-/** What someone who only wants their photo calls it: its name when it was given one, else what it is. */
-export function plainName(file: OwnFile, t: T): string {
-  if (!isCountedName(file.name)) return bareName(file.name);
-  return t(file.kind === 'video' ? 'libraryPage.a_video' : file.kind === 'audio' ? 'libraryPage.an_audio' : 'libraryPage.an_image');
-}
-/** A thing's name where it is picked: as it is on its page. */
-export const nameOfThing = (thing: Thing, chat: boolean, t: T): string => {
-  const file = thing.kind === 'file' ? thing.file : thing.kind === 'gone' && !thing.gone.folder ? thing.gone.file : undefined;
-  return file && chat ? plainName(file, t) : thing.name;
-};
 
 /** `2 张照片、1 首音乐`: how many there are of each, in the order they first come. */
 export function counted(things: readonly Thing[], t: T, lang: Language): string {

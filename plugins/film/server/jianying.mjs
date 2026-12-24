@@ -39,7 +39,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
 import { draftCaptionTracks } from './draft-captions.mjs';
-import { jianyingCaptionStyle } from './jianying-captions.mjs';
+import { casedAs, jianyingCaptionStyle } from './jianying-captions.mjs';
 
 /**
  * @typedef {import('./nle.mjs').NleTimeline} NleTimeline
@@ -492,7 +492,7 @@ export function jianyingDraft(timeline, opts) {
       name: lane ? `${label} (${lane + 1})` : label, type: 'text',
       segments: items.map(({ cue, start: from, end: to, position }) => {
         const id = hex();
-        const text = cue.text.trim();
+        const text = casedAs(cue.text.trim(), cue.draftLook?.css['text-transform']);
         const { glyph, material: style } = jianyingCaptionStyle(cue.draftLook, timeline, opts.fonts, text);
         materials.texts.push({
           id, type: 'subtitle', add_type: 1, recognize_task_id: task, recognize_text: text, language, group_id: group,

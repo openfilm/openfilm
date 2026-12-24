@@ -113,8 +113,8 @@
               }
             },
             {
-              "id": "doubao-seedance-2-5-flash-261115",
-              "name": "Seedance 2.5 Flash",
+              "id": "doubao-seedance-2-6-flash-261215",
+              "name": "Seedance 2.6 Flash",
               "spec": {
                 "ratios": [
                   "21:9",
@@ -132,7 +132,8 @@
                 "frames": true,
                 "sizes": [
                   "480p",
-                  "720p"
+                  "720p",
+                  "1080p"
                 ]
               }
             },

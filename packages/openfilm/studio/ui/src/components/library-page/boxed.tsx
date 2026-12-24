@@ -1,6 +1,5 @@
 /**
- * Several things picked at once by a box drawn over them, begun where there are none (Studio; in Chat they are ticked
- * one by one). With ⌘ or ⇧ they are picked beside what was picked before. Near the top or the foot of the page it goes on
+ * Several things picked at once by a box drawn over them, begun where there are none. With ⌘ or ⇧ they are picked beside what was picked before. Near the top or the foot of the page it goes on
  * scrolling, and Esc puts the box away with what was picked as it was.
  *
  * What the box touches is asked of what lays things out (the wall, the list: of those only what is in sight is on the

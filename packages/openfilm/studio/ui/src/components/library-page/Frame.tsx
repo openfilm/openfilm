@@ -5,6 +5,7 @@
  *
  * The head goes over the whole page, one's folders and what is known of a thing too: these come and go under it, and
  * nothing in it moves (page.module.css `.column`). Where the folders belong, what folds them is at its left, over them.
+ * Beside a film there is room for one line only (SmallHead).
  *
  * What is pressed, dragged or held under the pointer is told apart here, once, by the `data-thing` it is in: a tile is
  * only a picture with a key, and a wall of thousands has one listener.
@@ -12,7 +13,8 @@
 import * as React from 'react';
 import { ChevronLeft, FolderTree, X } from 'lucide-react';
 import { useT } from '@/i18n';
-import { clearPicked, isPicked, pickedNow, useAnyPicked } from '@/lib/library-picked';
+import { clearPicked, isPicked, pickedNow } from '@/lib/library-picked';
+import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { clearResourceDrag } from '@/lib/resource-drag';
 import { Tooltip } from '../Tooltip';
 import { BodyContext } from './body';
@@ -26,9 +28,10 @@ import { putBack } from './own-files';
 import css from './page.module.css';
 import { useArrivals } from './reveal';
 import { roomCell } from './room';
+import { SmallHead } from './SmallHead';
 import { opens, type Thing } from './things';
 
-export interface Chip { id: string; label: string; count?: number | undefined }
+export interface Chip { id: string; label: string; count?: number | undefined; /** what is said with the pointer on it */ note?: string | undefined; /** what it is, for what is let go of over it (use-drops) */ data?: Readonly<Record<string, string>> | undefined }
 export interface Condition { id: string; label: string; onDrop: () => void }
 
 export interface FrameProps {
@@ -65,22 +68,23 @@ const seenAtOf = (target: Element): number | undefined => { const at = target.cl
 
 /* how far down each page was, for as long as the window is open: a folder left and come back to is where it was */
 const scrolled = new Map<string, number>();
+const placed = (place: Place, at: string) => `${place}\0${at}`;
 
 export function Frame({ title, onTitle, naming, say, mark, more, back, conditions, chips, chip = '', onChip, lone, tools, band, order, at, children }: FrameProps) {
   const t = useT();
   const desk = useDesk();
+  const place = useLibraryPlace();
   const body = React.useRef<HTMLDivElement>(null);
-  const some = useAnyPicked();
   React.useLayoutEffect(() => { desk.order.current = order; }, [desk, order]);
-  useArrivals(order);
+  useArrivals(order, body);
   React.useLayoutEffect(() => {
     const el = body.current;
     if (!el) return undefined;
-    el.scrollTop = scrolled.get(at) ?? 0;
-    const keep = () => scrolled.set(at, el.scrollTop);
+    el.scrollTop = scrolled.get(placed(place, at)) ?? 0;
+    const keep = () => scrolled.set(placed(place, at), el.scrollTop);
     el.addEventListener('scroll', keep, { passive: true });
     return () => el.removeEventListener('scroll', keep);
-  }, [at]);
+  }, [at, place]);
   /* how much room the things have: how many stand side by side is worked out from it (room.ts) */
   React.useLayoutEffect(() => {
     const el = body.current;
@@ -103,15 +107,16 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
   const column = useColumn();
   const line = Boolean(parted || tools || column.belongs);
   const foldWords = t(column.open ? 'libraryPage.hideFolders' : 'libraryPage.showFolders');
+  const name = onTitle ? <Named name={title} onName={onTitle} fresh={naming} /> : title;
   return (
     <>
-      <header className={css.head}>
+      {place === 'film' ? <SmallHead title={name} back={back} more={more} conditions={conditions} chips={parted ? chips : undefined} chip={chip} onChip={onChip} tools={tools} /> : <header className={css.head}>
         <div className={css.title}>
           {back ? <Tooltip label={back.label} side="bottom"><button type="button" className={css.back} data-library-back="" aria-label={back.label} onClick={back.onBack}><ChevronLeft size={16} strokeWidth={1.8} /></button></Tooltip> : null}
           {mark}
           <div className={css.titleText}>
             <div>
-              <h1>{onTitle ? <Named name={title} onName={onTitle} fresh={naming} /> : title}</h1>
+              <h1>{name}</h1>
               {more}
               {conditions?.length ? <span className={css.conds}>{conditions.map((one) => (
                 <button key={one.id} type="button" className={css.cond} title={t('libraryPage.dropCondition')} onClick={one.onDrop}>{one.label}<X size={12} strokeWidth={2} /></button>
@@ -133,10 +138,10 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
             {tools ? <div className={css.tools}>{tools}</div> : null}
           </div>
         ) : null}
-      </header>
+      </header>}
       {band}
       <BodyContext.Provider value={body}>
-        <div ref={body} className={`${css.body} ${desk.chat && some ? css.ticking : ''}`} tabIndex={-1} data-library-body=""
+        <div ref={body} className={css.body} tabIndex={-1} data-library-body=""
           onClick={(event) => {
             const target = event.target as Element;
             const thing = thingOf(target);
@@ -147,14 +152,16 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
               else if (act === 'enlarge') desk.enlarge(thing, seenAtOf(target));
               else if (act === 'put') void desk.put([thing]);
               else if (act === 'back' && thing.kind === 'gone') void putBack([thing.gone]);
-              else if (act === 'tick') desk.press(thing, { more: true });
               return;
             }
-            /* a person of one's films, a thing saved to look at: pressed, it opens; with ⌘ or ⇧ it is picked as others are, in Studio */
-            if (thing && opens(thing) && (desk.chat || (!event.metaKey && !event.ctrlKey && !event.shiftKey))) { desk.open(thing); return; }
+            /* a person of one's films, a thing saved to look at: pressed, it opens; with ⌘ or ⇧ it is picked as others are.
+               Beside a film it is picked too, to be said to the AI; pressed twice, it opens */
+            if (thing && place === 'page' && opens(thing) && !event.metaKey && !event.ctrlKey && !event.shiftKey) { desk.open(thing); return; }
+            /* beside a film the second press of two is no press of its own: the thing is being opened */
+            if (thing && place === 'film' && event.detail > 1) return;
             if (thing) { const from = momentOf(target); desk.press(thing, { more: event.metaKey || event.ctrlKey, to: event.shiftKey, ...(from === undefined ? {} : { from }) }); return; }
-            /* pressed beside the things: nothing is picked any longer (in Chat what is ticked is let go of on purpose) */
-            if (!desk.chat && !target.closest('button, a, input, textarea, label, [role="button"], [data-keep-picked]')) clearPicked();
+            /* pressed beside the things: nothing is picked any longer */
+            if (!target.closest('button, a, input, textarea, label, [role="button"], [data-keep-picked]')) clearPicked();
           }}
           onDoubleClick={(event) => {
             const thing = thingOf(event.target);
@@ -178,11 +185,11 @@ export function Frame({ title, onTitle, naming, say, mark, more, back, condition
             const thing = thingOf(event.target);
             if (!thing) return;
             const picked = pickedNow<Thing>().list;
-            dragThings(event, isPicked(thing.key) && picked.length > 1 ? [thing, ...picked.filter((one) => one.key !== thing.key)] : [thing], desk);
+            dragThings(event, isPicked(thing.key) && picked.length > 1 ? picked : [thing], desk);
           }}
           onDragEnd={() => clearResourceDrag()}>
           {children}
-          {desk.chat ? null : <Boxed />}
+          {desk.tools ? <Boxed /> : null}
         </div>
       </BodyContext.Provider>
     </>

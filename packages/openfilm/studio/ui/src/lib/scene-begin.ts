@@ -5,8 +5,7 @@
  *
  * What the agent needs to know beyond the person's words is told with the things the message points at, as with
  * anything pointed at in the chat (lib/references `facts`): each picture, video and song, and the template whose film
- * is there. A folder, or a file that is none of these (a brief), stays where it is and is named by its path, as one
- * brought into a project's composer is.
+ * is there. The + menu can also explicitly import or link a folder or brief. Dropped briefs stay in place.
  */
 import { api } from '@/api';
 import { lookup } from '@/i18n';
@@ -46,11 +45,15 @@ export async function beginFilm({ name, text, skills, files, refs: inline, templ
   const open = studioHost?.conversations?.open;
   if (!open) throw new Error('This window has no conversations.');
   const media = files.filter((f) => f.kind !== 'file');
-  const there = media.filter((f) => f.path);
+  const there = files.filter((f) => f.path && (f.kind !== 'file' || f.mode));
   const from = template?.item.cid ? { template: template.item.cid, ...(template.music ? { music: `music/${template.music}` } : {}), ...(template.shape ? { shape: template.shape } : {}) } : null;
   /* a picture with no path here is sent up once there is a project: the template waits for it */
-  const later = there.length < media.length;
-  const made = await api.beginProject(name, { files: there.map((f) => f.path), ...(from ? { begin: { ...from, ...(later ? { later } : {}) } } : {}) });
+  const later = media.some(f => !f.path) || there.some(f => f.kind === 'file');
+  const made = await api.beginProject(name, {
+    files: there.map((f) => f.path),
+    ...(there.some(f => f.mode) ? { fileModes: there.map(f => f.mode ?? 'auto') } : {}),
+    ...(from ? { begin: { ...from, ...(later ? { later } : {}) } } : {}),
+  });
   const landed = new Map(there.map((f, i) => [f, made.files[i]]));
   for (const f of media) if (!f.path && f.file) landed.set(f, await api.sendFile(made.project.id, `assets/${f.name}`, f.file));
   const said = from && later ? await api.beginWith(made.project.id, { begin: from, files: media.flatMap((f) => landed.get(f) ?? []) }) : made.made;
@@ -59,9 +62,13 @@ export async function beginFilm({ name, text, skills, files, refs: inline, templ
   const pointed = media.filter((f) => !inPlaces.includes(f));
   const refs = [
     ...(inline ?? []),
+    ...there.flatMap(f => {
+      const path = landed.get(f);
+      return f.kind === 'file' && path ? [referenceOf(f.folder ? { kind: 'folder', path } : { kind: 'file', path, fileKind: f.kind })] : [];
+    }),
     ...pointed.flatMap((f) => { const path = landed.get(f); return path ? [referenceOf({ kind: 'file', path, fileKind: f.kind })] : []; }),
     ...(template ? [templateReference(template, said)] : []),
   ];
-  const paths = files.flatMap((f) => (f.kind === 'file' && f.path ? [f.path] : []));
+  const paths = files.flatMap((f) => (f.kind === 'file' && !f.mode && f.path ? [f.path] : []));
   await open(made.project.id, null, { text, refs, ...(skills?.length ? { skills } : {}), ...(paths.length ? { paths } : {}) });
 }

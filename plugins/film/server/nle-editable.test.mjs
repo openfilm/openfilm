@@ -54,6 +54,17 @@ test('a processed video has full-length handles and its untouched original in th
   assert.ok(info.materials.videos.some((m) => m.path.endsWith('shot.mp4') && m.duration === 12_000_000));
 });
 
+test('a slowed video given the frames in between is drawn as it plays, not at its file\'s own speed', () => {
+  const slowed = { end: 7, from: 2, speed: 0.5, styled: true, paced: true };
+  const timeline = plan(slowed, { to: 5, speed: 0.5 });
+  const rendered = timeline.files.find((f) => f.job.kind === 'render');
+  assert.equal(rendered.job.fullSource, undefined);
+  assert.equal(rendered.job.frames, 180);
+  const clip = timeline.video[0].clips[0];
+  assert.deepEqual([clip.start, clip.end, clip.in, clip.out, clip.speed], [30, 210, 0, 180, undefined], 'its frames, one for one');
+  assert.ok(timeline.files.some((f) => f.job.kind === 'copy' && f.durationFrames === 360), 'its original beside it');
+});
+
 test('a reversed video is baked with reversed embedded sound on the sequence clock', () => {
   const timeline = planNleTimeline({ stage: { w: 320, h: 180 }, duration: 4,
     pictures: [{ ...picture, reverse: true, to: 8 }],
@@ -84,4 +95,29 @@ test('a talking head filling the frame stays one clip with its own sound', () =>
   assert.equal(segment.volume, 1);
   /* 剪映 fits it whole first (320 px high), then fills: 180 / 144 */
   assert.equal(segment.clip.scale.x, 1.25);
+});
+
+test('footage whose speed changes is drawn as it plays, its sound with it, in a draft and in a timeline', () => {
+  const curve = [[2, 1], [5, 4], [8, 1]];
+  const p = { curve, to: 8 }, s = { curve };
+  const drawn = (t) => t.files.find((f) => f.job.kind === 'render');
+  const draft = plan(p, s);
+  assert.equal(drawn(draft).job.fullSource, undefined, 'the part it plays, not its whole file at one speed');
+  assert.equal(drawn(draft).durationFrames, 90);
+  const [clip] = draft.video[0].clips;
+  assert.deepEqual([clip.in, clip.out, clip.start, clip.end, clip.speed], [0, 90, 30, 120, undefined]);
+  for (const editable of [true, false]) {
+    const timeline = planNleTimeline({ stage: { w: 320, h: 180 }, duration: 4, pictures: [{ ...picture, ...p }], sounds: [{ ...sound, ...s }] },
+      { title: 'Curve', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/draft/media', editable });
+    assert.ok(drawn(timeline), String(editable));
+    const wav = timeline.files.find((f) => f.job.segment);
+    assert.deepEqual(wav.job.segment, { from: 2, to: 8, curve, speed: 2, seconds: 3 });
+    assert.equal(wav.audio.channels, 2);
+    const [heard] = timeline.audio[0].clips;
+    assert.deepEqual([heard.in, heard.out, heard.speed], [0, 90, undefined]);
+  }
+  /* the sound kept in the drawn picture */
+  const one = planNleTimeline({ stage: { w: 320, h: 180 }, duration: 4, pictures: [{ ...picture, ...p }], sounds: [{ ...sound, ...s }] },
+    { title: 'Curve', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/draft/media', editable: true, embeddedAudio: true });
+  assert.deepEqual(drawn(one).job.audio, { path: '/p/shot.mp4', from: 2, to: 8, speed: 2, curve });
 });

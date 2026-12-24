@@ -1,12 +1,12 @@
 // @ts-check
 /** The library's record, kept with Saved: each file's identity (what a project took from it remembers it by) and the
  * folders seen last. File bytes remain under Saved's existing access rules. */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, readlink, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } from './saved.mjs';
+import { PACKS } from './own-packs.mjs';
 import { kindOf, readable, relink } from './files.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
@@ -15,7 +15,7 @@ import { playedByPlugins } from './plugin-hooks.mjs';
 
 /** What the library knows of a file of it: its identity (what a project took from it remembers it by), and what the
  * person said of it (its tags, its stars, a note).
- * `from`: whose it is, for one got from a free collection (noteSource).
+ * `from`: whose it is, for one got from a free collection or a page of the web (noteSource).
  * @typedef {{ id: string, path: string, tags?: string[], rating?: number, note?: string, from?: Source }} AssetMeta */
 /** A collection of the library: files gathered by hand (their identities), or a smart one (`rule`, applied as the
  * page's filters are, on the page); `pack`: a pack of the person's own (the Library's Assets).
@@ -28,6 +28,7 @@ import { playedByPlugins } from './plugin-hooks.mjs';
 const empty = () => ({ version: 1, items: {}, snapshot: null });
 const beneath = (/** @type {string} */ path, /** @type {string} */ parent) =>
   path === parent || path.startsWith(`${parent}/`);
+const inOwnPack = (/** @type {string} */ path) => beneath(path, `saved/${PACKS}`);
 const catalogFile = async () => join(await libraryRoot(), '.openfilm-library.json');
 /** @type {{ file: string; mtime: number; size: number; catalog: Catalog; json: string } | null} */
 let memo = null;
@@ -122,6 +123,13 @@ export async function registerLibraryFolder(path) {
   await update(async catalog => { const snapshot = catalog.snapshot ?? emptyListing(); if (!snapshot.folders.includes(path)) snapshot.folders.push(path); catalog.snapshot = snapshot; });
 }
 
+/** The library as it is known, its top folder read now and none below it: every folder, the links among them, and what is on record of its files. */
+export async function libraryKnown() {
+  await catalogListing('saved');
+  const { snapshot, items } = await readCatalog();
+  return { folders: snapshot?.folders ?? [], links: snapshot?.links ?? {}, items };
+}
+
 /** The library's links as they were last seen, by their paths. @returns {Promise<Listing['links']>} */
 export const libraryLinks = async () => (await readCatalog()).snapshot?.links ?? {};
 /** Those of them that lead to folders. @returns {Promise<{ path: string, to: string, missing?: true }[]>} */
@@ -145,6 +153,31 @@ export async function forgetLibraryPath(path) {
   await update(async catalog => { if (!catalog.snapshot) return; catalog.snapshot.files = catalog.snapshot.files.filter(file => !beneath(file.path, path)); catalog.snapshot.folders = catalog.snapshot.folders.filter(folder => !beneath(folder, path)); catalog.snapshot.links = Object.fromEntries(Object.entries(catalog.snapshot.links).filter(([link]) => !beneath(link, path))); });
 }
 
+/** Files navigation reflects the entire index even in a filtered view. Never open a linked folder to count it.
+ * @param {Listing} snapshot @param {Catalog['items']} items */
+function navigationStats(snapshot, items) {
+  // Folder names such as "constructor" and "__proto__" must be ordinary keys.
+  /** @type {Record<string, { count: number, hasChildren: boolean }>} */
+  const folders = Object.create(null);
+  const folder = (/** @type {string} */ path) => folders[path.slice('saved/'.length)] ??= { count: 0, hasChildren: false };
+  for (const path of snapshot.folders) {
+    if (inOwnPack(path)) continue;
+    folder(path);
+    const parent = parentOf(path);
+    if (parent !== 'saved') folder(parent).hasChildren = true;
+  }
+  let total = 0, unfiled = 0, untagged = 0;
+  for (const file of snapshot.files) {
+    if (inOwnPack(file.path)) continue;
+    total++;
+    if (!items[file.path]?.tags?.length) untagged++;
+    const parent = parentOf(file.path);
+    if (parent === 'saved') unfiled++;
+    for (let dir = parent; dir.startsWith('saved/'); dir = parentOf(dir)) folder(dir).count++;
+  }
+  return { total, unfiled, untagged, folders };
+}
+
 /* The only serialized work is publishing a scan into the current catalog. No disk walk (especially a
    linked NAS) holds the writer queue. Readers of one scope and depth share the in-flight walk. */
 /** @type {Map<string, {scope: string, run: Promise<{catalog: Catalog, missing: boolean}>}>} */
@@ -165,14 +198,15 @@ export function underAny(path, roots) {
   return false;
 }
 
-/** @param {Catalog} catalog @param {Listing} live @param {string} scope @param {boolean} recursive */
-function publish(catalog, live, scope, recursive) {
+/** `skipped`: a folder the scan did not open; what is known of its contents stays.
+ * @param {Catalog} catalog @param {Listing} live @param {string} scope @param {boolean} recursive @param {string} [skipped] */
+function publish(catalog, live, scope, recursive, skipped) {
   const previous = catalog.snapshot ?? emptyListing();
   const livePaths = new Set([...live.files.map(file => file.path), ...live.folders]);
   /* what was read just now: the folder itself, or everything under it but what is behind a link (never opened for a
      listing). What it no longer has is gone, however deep it was */
   const linked = new Set(live.folders.filter(path => live.links[path]));
-  const read = (/** @type {string} */ path) => recursive ? path !== scope && beneath(path, scope) && !underAny(parentOf(path), linked) : parentOf(path) === scope;
+  const read = (/** @type {string} */ path) => skipped && path !== skipped && beneath(path, skipped) ? false : recursive ? path !== scope && beneath(path, scope) && !underAny(parentOf(path), linked) : parentOf(path) === scope;
   const removed = new Set(live.missing ? [] : [...previous.files.map(file => file.path), ...previous.folders].filter(path => read(path) && !livePaths.has(path)));
   const keep = (/** @type {string} */ path) => !underAny(path, removed);
   const files = new Map(previous.files.filter(file => keep(file.path)).map(file => [file.path, file]));
@@ -195,16 +229,16 @@ function publish(catalog, live, scope, recursive) {
   catalog.snapshot = { ...live, files: [...files.values()], folders: [...dirs], links, at: 'saved', missing: false, made: [] };
 }
 
-/** @param {string} scope @param {boolean} recursive */
-async function scanCatalog(scope, recursive) {
+/** @param {string} scope @param {boolean} recursive @param {string} [skipFolder] by its place in the library */
+async function scanCatalog(scope, recursive, skipFolder) {
   const root = savedRoot();
-  const key = JSON.stringify([root, scope, recursive]);
+  const key = JSON.stringify([root, scope, recursive, skipFolder]);
   const pending = scans.get(key);
   if (pending) return pending.run;
   const run = async () => {
     await queue;
     const known = (await readCatalog()).snapshot;
-    const live = await listLibrary({ at: scope, known, recursive });
+    const live = await listLibrary({ at: scope, known, recursive, skipFolder });
     return update(async catalog => {
       if (root !== savedRoot()) throw new HttpError(409, 'The library location changed. Refresh the Library.');
       // A forgotten or replaced link must never be resurrected by a slow read, even if it has the same name.
@@ -213,7 +247,7 @@ async function scanCatalog(scope, recursive) {
       for (let at = scope; current && at !== 'saved'; at = parentOf(at)) {
         current = known?.links[at]?.to === catalog.snapshot?.links[at]?.to;
       }
-      if (current) publish(catalog, live, scope, recursive);
+      if (current) publish(catalog, live, scope, recursive, skipFolder && `saved/${skipFolder}`);
       return { catalog, missing: current && live.missing };
     });
   };
@@ -233,24 +267,32 @@ export async function catalogListing(at = '', view = '', query = '', { snapshot:
      `collection:<id>` (gathered by hand), `tag:<tag>` */
   const collection = view.startsWith('collection:') ? view.slice('collection:'.length) : null;
   const tagged = view.startsWith('tag:') ? view.slice('tag:'.length) : null;
-  const all = view === 'all' || view === 'unused' || view === 'duplicates' || Boolean(collection) || Boolean(tagged);
+  // A global Files request never needs to index pack contents. Keep the pack directory
+  // in the shared snapshot so opening Files cannot evict data used by other tabs.
+  const globalFiles = view === 'files' || view === 'duplicates' || Boolean(tagged);
+  const all = globalFiles || view === 'all' || view === 'unused' || Boolean(collection);
   const indexed = Boolean(view) && !all;
   const cached = indexed || reuse ? await readCatalog() : null;
   const { catalog, missing: currentMissing } = cached && (indexed || cached.snapshot)
-    ? { catalog: cached, missing: false } : await scanCatalog(scope, Boolean(query.trim()) || all);
+    ? { catalog: cached, missing: false } : await scanCatalog(scope, Boolean(query.trim()) || all, globalFiles ? PACKS : undefined);
   const snapshot = catalog.snapshot ?? emptyListing();
   const folderLinks = new Set(snapshot.folders.filter(path => snapshot.links[path]));
   const sourceRoots = new Set([...folderLinks].filter(path => !underAny(parentOf(path), folderLinks)));
   const inScope = (/** @type {string} */ path) => query.trim() ? beneath(path, scope) : parentOf(path) === scope;
   const named = (/** @type {string} */ path) => !query.trim() || path.split('/').at(-1)?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  const group = collection ? catalog.collections?.find(c => c.id === collection) : null;
+  // Keep the shared catalog intact for pack browsing. Exclude pack members before grouping
+  // duplicates so a file whose only copy is in a pack never appears as a duplicate.
+  const filesOnly = globalFiles || (collection && !group?.pack);
   let files = snapshot.files.filter(file => {
+    if (filesOnly && inOwnPack(file.path)) return false;
     if (view === 'computer' || view === 'recent') return true;
     if (all) return beneath(file.path, scope) && named(file.path);
     return inScope(file.path) && named(file.path);
   });
   if (view === 'computer' || view === 'recent') files = files.sort((a, b) => b.added - a.added || b.mtime - a.mtime).slice(0, 40);
   const idOf = (/** @type {string} */ path) => catalog.items[path]?.id;
-  if (collection) { const ids = new Set(catalog.collections?.find((c) => c.id === collection)?.ids ?? []); files = files.filter((file) => ids.has(idOf(file.path) ?? '')); }
+  if (collection) { const ids = new Set(group?.ids ?? []); files = files.filter((file) => ids.has(idOf(file.path) ?? '')); }
   if (tagged) files = files.filter((file) => catalog.items[file.path]?.tags?.includes(tagged));
   if (view === 'unused') { const used = await usedAssetIds(); files = files.filter((file) => !used.has(idOf(file.path) ?? '')); }
   /** @type {Record<string, string> | undefined} */
@@ -262,10 +304,12 @@ export async function catalogListing(at = '', view = '', query = '', { snapshot:
   const dirs = new Set(snapshot.folders.filter(path => parentOf(path) === 'saved' || parentOf(path) === scope));
   for (const path of sourceRoots) dirs.add(path);
   for (let path = scope; path !== 'saved'; path = parentOf(path)) dirs.add(path);
+  if (filesOnly) for (const dir of dirs) if (inOwnPack(dir)) dirs.delete(dir);
   const visible = new Set(files.map(file => file.path));
-  const links = Object.fromEntries(Object.entries(snapshot.links).filter(([path]) => sourceRoots.has(path) || visible.has(path)));
+  const links = Object.fromEntries(Object.entries(snapshot.links).filter(([path]) => (!filesOnly || !inOwnPack(path)) && (sourceRoots.has(path) || visible.has(path))));
   return {
     ...snapshot, files, folders: [...dirs], made: [...dirs], links, at: scope, missing: currentMissing, ...(dupes ? { dupes } : {}),
+    ...(!inOwnPack(scope) && (!view || filesOnly || view === 'unused') ? { navStats: navigationStats(snapshot, catalog.items) } : {}),
     /* every folder under the place, however deep, the empty ones too */
     ...(all ? { dirs: snapshot.folders.filter(path => path !== scope && beneath(path, scope)) } : {}),
     scanned: indexed ? [] : [scope],
@@ -277,7 +321,7 @@ export async function catalogListing(at = '', view = '', query = '', { snapshot:
 const cleanTag = (/** @type {unknown} */ tag) => String(tag ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
 /** A collection's name as it is kept. */
 const cleanName = (/** @type {unknown} */ name) => String(name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
-const RULE_KEYS = ['kind', 'minRating', 'tags', 'orientation', 'duration', 'starred', 'unused', 'query'];
+const RULE_KEYS = ['kind', 'color', 'minRating', 'tags', 'orientation', 'duration', 'starred', 'unused', 'query'];
 /** A smart collection's rule, kept to what the page filters by. */
 function cleanRule(/** @type {unknown} */ rule) {
   if (!rule || typeof rule !== 'object') return undefined;
@@ -292,20 +336,30 @@ const isLibraryPath = (/** @type {unknown} */ path) => typeof path === 'string' 
  */
 export async function libraryShelf() {
   const catalog = await readCatalog();
-  const files = catalog.snapshot?.files ?? [];
-  const live = new Set(files.map((file) => file.path));
-  const known = Object.values(catalog.items).filter((item) => live.has(item.path));
-  const ids = new Set(known.map((item) => item.id));
-  const pathOf = new Map(known.map((item) => [item.id, item.path]));
+  /** @type {Map<string, string>} */
+  const pathOf = new Map();
+  const total = { files: 0, bytes: 0 };
   const counts = new Map();
-  for (const item of known) for (const tag of item.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  for (const file of catalog.snapshot?.files ?? []) {
+    const item = catalog.items[file.path];
+    if (item) pathOf.set(item.id, file.path);
+    if (inOwnPack(file.path)) continue;
+    total.files++;
+    total.bytes += Number(file.size) || 0;
+    for (const tag of item?.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
   return {
     tags: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
-    collections: (catalog.collections ?? []).map((c) => (c.rule ? { id: c.id, name: c.name, rule: c.rule, createdAt: c.createdAt }
-      : { id: c.id, name: c.name, ids: c.ids.filter((id) => ids.has(id)), count: c.ids.filter((id) => ids.has(id)).length, createdAt: c.createdAt,
-        /* a pack of the person's own, with its first file (its cover) */
-        ...(c.pack ? { pack: true, first: c.ids.map((id) => pathOf.get(id)).find(Boolean) } : {}) })),
-    total: { files: files.length, bytes: files.reduce((n, file) => n + (Number(file.size) || 0), 0) },
+    collections: (catalog.collections ?? []).map((c) => {
+      const base = { id: c.id, name: c.name, createdAt: c.createdAt };
+      if (c.rule) return { ...base, rule: c.rule };
+      const ids = c.ids.filter(id => {
+        const path = pathOf.get(id);
+        return path && (c.pack || !inOwnPack(path));
+      });
+      return { ...base, ids, count: ids.length, ...(c.pack ? { pack: true, first: pathOf.get(ids[0]) } : {}) };
+    }),
+    total,
   };
 }
 
@@ -392,42 +446,65 @@ export async function filmsUsing(items) {
   return Object.fromEntries(Object.entries(items).flatMap(([path, { id }]) => { const used = films.get(id); return used ? [[path, used]] : []; }));
 }
 
-/* the same bytes: files of one size, then the same first and last 64 KB (and size); each file of a group by its key */
+/* A size and two matching samples only identify candidates. Small files already fit in the two samples. */
 const HEAD = 64 * 1024;
-async function fingerprint(/** @type {string} */ file, /** @type {number} */ size) {
+async function fingerprint(/** @type {string} */ file, /** @type {number} */ size, /** @type {boolean} */ full) {
   const handle = await open(file, 'r');
   try {
-    const hash = createHash('sha1').update(String(size));
-    const head = Buffer.alloc(Math.min(HEAD, size));
-    await handle.read(head, 0, head.length, 0);
-    hash.update(head);
-    if (size > HEAD) { const tail = Buffer.alloc(Math.min(HEAD, size - HEAD)); await handle.read(tail, 0, tail.length, size - tail.length); hash.update(tail); }
+    const hash = createHash('sha256').update(String(size));
+    if (full) {
+      const stream = handle.createReadStream({ autoClose: false, highWaterMark: 512 * 1024, end: size - 1 });
+      for await (const chunk of stream) hash.update(chunk);
+      if (stream.bytesRead !== size || (await handle.stat()).size !== size) return null;
+    } else {
+      const head = Buffer.alloc(Math.min(HEAD, size));
+      if ((await handle.read(head, 0, head.length, 0)).bytesRead !== head.length) return null;
+      hash.update(head);
+      if (size > HEAD) {
+        const tail = Buffer.alloc(Math.min(HEAD, size - HEAD));
+        if ((await handle.read(tail, 0, tail.length, size - tail.length)).bytesRead !== tail.length) return null;
+        hash.update(tail);
+      }
+    }
     return hash.digest('hex');
   } finally { await handle.close(); }
 }
 async function duplicatesOf(/** @type {{ path: string, size?: number }[]} */ files) {
   const root = await libraryRoot();
-  /** @type {Map<number, typeof files>} */
+  /** @type {Map<number, string[]>} */
   const bySize = new Map();
   for (const file of files) {
-    const size = Number(file.size) || 0;
-    if (size <= 0) continue;
-    const group = bySize.get(size);
-    if (group) group.push(file); else bySize.set(size, [file]);
+    const size = Number(file.size);
+    if (!(size > 0)) continue;
+    const bucket = bySize.get(size);
+    if (bucket) bucket.push(file.path); else bySize.set(size, [file.path]);
   }
+  /* Keep one file open at a time, including on linked drives. Skip paths that went offline during the scan. */
+  const partition = async (/** @type {string[]} */ paths, /** @type {number} */ size, /** @type {boolean} */ full) => {
+    /** @type {Map<string, string[]>} */
+    const buckets = new Map();
+    for (const path of paths) {
+      const print = await fingerprint(join(root, libraryRel(path)), size, full).catch(() => null);
+      if (!print) continue;
+      const bucket = buckets.get(print);
+      if (bucket) bucket.push(path); else buckets.set(print, [path]);
+    }
+    return buckets;
+  };
   /** @type {Record<string, string>} */
   const groups = {};
   for (const [size, same] of bySize) {
     if (same.length < 2) continue;
-    /** @type {Map<string, string[]>} */
-    const byPrint = new Map();
-    for (const file of same) {
-      const print = await fingerprint(join(root, libraryRel(file.path)), size).catch(() => null);
-      if (!print) continue;
-      const paths = byPrint.get(print);
-      if (paths) paths.push(file.path); else byPrint.set(print, [file.path]);
+    const samples = await partition(same, size, false);
+    for (const [sample, candidates] of samples) {
+      if (candidates.length < 2) continue;
+      if (size <= 2 * HEAD) {
+        for (const path of candidates) groups[path] = sample;
+        continue;
+      }
+      const verified = await partition(candidates, size, true);
+      for (const [print, paths] of verified) if (paths.length > 1) for (const path of paths) groups[path] = print;
     }
-    for (const [print, paths] of byPrint) if (paths.length > 1) for (const path of paths) groups[path] = print;
   }
   return groups;
 }
@@ -454,13 +531,15 @@ export async function starredListing(favorites) {
 
 /**
  * What a file or folder of the person's library is starred by among the favorites: `saved:<its identity>` (a file's
- * made the first time one not yet seen is asked for; a folder's the first time it is starred).
+ * made the first time one not yet seen is asked for; a folder's the first time it is starred). One kept a moment ago
+ * may have its identity and be in no listing yet: its folder is listed, as starred ones are looked for there.
  * @param {unknown} path
  */
 export async function savedStarKey(path) {
   if (typeof path !== 'string' || !path.startsWith('saved/')) throw new HttpError(400, 'A file or folder from the personal library.');
   let catalog = await readCatalog();
-  if (!catalog.items[path] && !catalog.snapshot?.folders.includes(path)) { await catalogListing(parentOf(path)); catalog = await readCatalog(); }
+  const listed = catalog.snapshot?.folders.includes(path) || (catalog.items[path] && catalog.snapshot?.files.some((file) => file.path === path));
+  if (!listed) { await catalogListing(parentOf(path)); catalog = await readCatalog(); }
   if (catalog.snapshot?.folders.includes(path)) return `saved:${catalog.folderIds?.[path] ?? await update(async (next) => ((next.folderIds ??= {})[path] ??= randomUUID()))}`;
   const meta = catalog.items[path];
   if (!meta) throw new HttpError(404, 'Asset not found.');
@@ -604,9 +683,11 @@ export async function existingLibraryAsset(/** @type {string} */ root, /** @type
   return await takenPresent(root, binding.taken) ? binding.taken : null;
 }
 /**
- * Whose a file got from a free collection is, where it is from and under what (stock.mjs): kept with the file wherever
- * it is moved to, shown with it, and written in the CREDITS.md of a project it is put into (`credit`).
- * @typedef {{ credit: string, license?: string, page?: string, by?: string }} Source
+ * Whose a file got from a free collection or a page of the web is, where it is from and under what (stock.mjs,
+ * web-finds.mjs): kept with the file wherever it is moved to, shown with it, and written in the CREDITS.md of a project
+ * it is put into (`credit`). `file`: the address of the file itself, on a page with many; `video`: this is the cover of
+ * the video at `page`, which lasts so long (ms; 0: not known); `shot`: it was taken of that page, as it was seen.
+ * @typedef {{ credit: string, license?: string, page?: string, by?: string, file?: string, video?: number, shot?: true }} Source
  */
 export async function noteSource(/** @type {string} */ path, /** @type {Source} */ from) {
   await update(async (catalog) => { (catalog.items[path] ??= { id: randomUUID(), path }).from = from; });
@@ -616,15 +697,18 @@ export async function sourceLine(path, landed) {
   const from = typeof path === 'string' && landed ? (await readCatalog()).items[path]?.from : undefined;
   return from?.credit && from.license ? [{ of: /** @type {string} */ (landed), says: [`${from.credit}.`, from.page, /^https?:/.test(from.license) ? from.license : ''].filter(Boolean).join(' ') }] : [];
 }
-/** Add files and reusable bundles without inserting any timeline clips. Repeat additions reuse the project binding. */
+/** Add files and reusable bundles without inserting any timeline clips. Repeat additions reuse the project binding; `as`:
+ * a sound said to be the film's music, or an effect, which one taken before as something else is taken again for. */
 export async function addLibraryAsset(
   /** @type {string} */ root,
   /** @type {unknown} */ source,
   /** @type {unknown} */ mode,
+  /** @type {unknown} */ role = undefined,
 ) {
   if (typeof source !== 'string' || !source.startsWith('saved/'))
     throw new HttpError(400, 'A file from the personal library.');
   if (mode !== 'copy' && mode !== 'link') throw new HttpError(400, 'Choose copy or link.');
+  const as = role === 'music' || role === 'sfx' ? role : undefined;
   return editBindings(async () => {
     let catalog = await assetCatalog();
     if (!catalog.items[source]) { await catalogListing(parentOf(source)); catalog = await assetCatalog(); }
@@ -632,8 +716,8 @@ export async function addLibraryAsset(
     if (!meta) throw new HttpError(404, 'Asset not found.');
     const bindings = await bindingsOf(root);
     const existing = bindings.find((binding) => binding.assetId === meta.id);
-    if (existing && await takenPresent(root, existing.taken)) return existing;
-    const taken = await takeSaved(root, source, { mode });
+    if (existing && await takenPresent(root, existing.taken) && (!as || !('path' in existing.taken) || existing.taken.path.startsWith(`assets/audio/${as}/`))) return existing;
+    const taken = await takeSaved(root, source, { mode, as });
     const binding = { assetId: meta.id, source, mode, taken };
     const file = join(root, TOOL_DIR, 'library-assets.json');
     await mkdir(join(root, TOOL_DIR), { recursive: true });

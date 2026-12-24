@@ -4,7 +4,6 @@
  */
 import * as React from 'react';
 import { lookup, useLanguage } from '@/i18n';
-import { inChat } from '@/lib/app-mode';
 import { movesInto, movesNamed, sortedNow, type Called, type Home, type Sorted } from '@/lib/library-sorted';
 import { libraryWall, onLibraryWall, useLibraryWall } from '@/lib/library-wall';
 import { SAVED, useSavedRevision, type MovedMany } from '@/lib/saved';
@@ -12,7 +11,6 @@ import { safeName } from '@/lib/workspace-resources';
 import { cell } from './cell';
 import { useFolders } from './folders';
 import { moveAll, nameIn, saidOfMove } from './own-files';
-import { bareName } from './things';
 import { useLeft } from './tidying';
 import { fillIn } from './words';
 
@@ -47,7 +45,7 @@ async function read(of: string, asked: Readonly<Record<string, string>>, look: b
 }
 
 /* on their way to a folder or another name: not shown here any more, before the library was read again and has them where they are */
-const onTheirWay = cell<ReadonlySet<string>>(new Set());
+const onTheirWay = cell<ReadonlySet<string>>(new Set(), true);
 const setOff = (paths: readonly string[], on: boolean): void => { const now = new Set(onTheirWay.get()); for (const path of paths) if (on) now.add(path); else now.delete(path); onTheirWay.set(now); };
 onLibraryWall(({ byPath }) => { const gone = [...onTheirWay.get()].filter((path) => !byPath.has(path)); if (gone.length) setOff(gone, false); });
 
@@ -79,8 +77,8 @@ export function useSorting(follow = false): Sorting {
 }
 
 /* what the person wrote over: the name of a new folder by the one it had, of a file by where it is */
-export const foldersCalled = cell<ReadonlyMap<string, string>>(new Map());
-export const filesCalled = cell<ReadonlyMap<string, string>>(new Map());
+export const foldersCalled = cell<ReadonlyMap<string, string>>(new Map(), true);
+export const filesCalled = cell<ReadonlyMap<string, string>>(new Map(), true);
 export function writeOver(over: typeof filesCalled, of: string, name: string): void { const now = new Map(over.get()); if (name) now.set(of, name); else now.delete(of); over.set(now); }
 /** Where a home is: a new one, by the name it is given here. */
 export const homeOf = (home: Home): string => home.to ?? `${SAVED}/${safeName(foldersCalled.get().get(home.name) ?? '') || home.name}`;
@@ -105,7 +103,7 @@ export async function callThem(names: readonly Called[]): Promise<void> {
     const went = new Set(moved.map((one) => one.from));
     const n = names.filter(({ path }) => went.has(path)).length;
     if (failed.length) return fillIn(lookup('libraryPage.namedSome'), { n, failed: Math.max(1, names.length - n) });
-    return n > 1 ? fillIn(lookup('libraryPage.named'), { n }) : fillIn(lookup('libraryPage.renamed'), { name: (inChat() ? bareName : (one: string) => one)(nameIn(first.path)) });
+    return n > 1 ? fillIn(lookup('libraryPage.named'), { n }) : fillIn(lookup('libraryPage.renamed'), { name: nameIn(first.path) });
   });
 }
 /** Done, `paths` no longer shown here from the press on; those that could not go are, and all of them once it is undone. */

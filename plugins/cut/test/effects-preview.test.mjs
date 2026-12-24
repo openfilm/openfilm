@@ -27,7 +27,7 @@ test('effects preview separates final quality, cancels work, yields to playback,
     const value = filmHtml({stage:{w:640,h:360},tracks:[{clips:[{id:'v',src:'v.mp4',time:[0,4],style:'--of-cutout:1;--of-cutout-mode:4;--of-beauty-smooth:.25'}]}]});
     await writeFile(join(root,'film.html'),value);
     const project = await openProject(root); await patchProjectSettings(root,{fps:24});
-    studio = await startStudio({port:0,openBrowser:()=>{}}); browser = await launch();
+    studio = await startStudio({port:0,openBrowser:()=>{},editorDir:process.env.OPENFILM_TEST_EDITOR_DIR}); browser = await launch();
     const page = await browser.newPage({viewport:{width:1600,height:1100},locale:'en-US'}), errors=[];
     page.on('pageerror',(e)=>errors.push(e.message));
     await page.addInitScript(()=>{localStorage.setItem('openfilm.language','en');localStorage.setItem('openfilm.workspace.current.v3', JSON.stringify({ version: 3, arrangements: { cut: { mode: 'cut', tree: null, assets: false, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420, blocks: { timeline: { open: true, edge: 'bottom', size: 350 } } } } }));});

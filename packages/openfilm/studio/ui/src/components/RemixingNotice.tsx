@@ -93,11 +93,12 @@ function RemixCard({ remix }: { remix: KeptRemix }) {
     );
   }
 
-  if (job?.state === 'failed') {
+  if (job?.state === 'failed' && !shown) {
     const key = fetchErrorKey(job.code);
     const again = () => {
+      if (job.code === 'remix-video') { setShown(true); return; }
       setGoing(true);
-      void sourcesApi.startFetch(remix.url)
+      void sourcesApi.startFetch(remix.url, job.videoOnly)
         .then((next) => replaceRemix(remix.id, { id: next.id, title: remix.title, url: remix.url }), () => {})
         .finally(() => setGoing(false));
     };
@@ -109,12 +110,12 @@ function RemixCard({ remix }: { remix: KeptRemix }) {
             <span className={styles.mark} data-failed=""><AlertCircle size={14} aria-hidden /></span>
             <span className={styles.text}>
               <strong>{words} · {title}</strong>
-              <small title={job.error}>{key ? t(key) : job.error}</small>
+              <small title={job.error}>{key ? t(key).replace('{file}', () => job.error ?? '') : job.error}</small>
             </span>
           </div>
           <button type="button" className={styles.close} onClick={putAway} aria-label={t('projects.fetch.card.putAway')} title={t('projects.fetch.card.putAway')}><X size={13} aria-hidden /></button>
         </div>
-        <button type="button" className={styles.again} onClick={again} disabled={going} data-remix-again=""><RotateCcw size={13} aria-hidden />{t('projects.fetch.retry')}</button>
+        <button type="button" className={styles.again} onClick={again} disabled={going} data-remix-again=""><RotateCcw size={13} aria-hidden />{t(job.code === 'remix-video' ? 'projects.fetch.card.show' : 'projects.fetch.retry')}</button>
       </section>
     );
   }

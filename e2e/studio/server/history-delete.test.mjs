@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkoutVersion, copyVersion, deleteVersions, log, recoverVersions, saveVersion, status, versionFilesChanged } from '../../../packages/openfilm/studio/server/history.mjs';
+import { checkoutVersion, copyVersion, deleteVersions, log, recoverVersions, restoreFiles, saveVersion, status, versionChanges } from '../../../packages/openfilm/studio/server/history.mjs';
 import { createHistoryPreviews } from '../../../packages/openfilm/studio/server/history-previews.mjs';
 
 const fixture = async () => {
@@ -36,8 +36,8 @@ test('selected versions leave the active list, preserve pagination and parent li
     assert.deepEqual((await log(root, { deleted: true })).versions.map((version) => version.commit).sort(), [second, third].sort());
     assert.equal((await log(root, { deleted: true, limit: 1 })).more, true);
     await refused(checkoutVersion(root, second), 'deleted');
-    await refused(versionFilesChanged(root, third), 'deleted');
-    assert.ok((await versionFilesChanged(root, fourth)).length > 0, 'surviving version details remain readable');
+    await refused(versionChanges(root, third), 'deleted');
+    assert.ok((await versionChanges(root, fourth)).files.length > 0, 'surviving version details remain readable');
     await recoverVersions(root, [second, third]);
     assert.equal((await log(root, { includeDeletedCount: true })).deletedCount, 0);
     assert.deepEqual((await log(root)).versions.map((version) => version.commit), [fourth, third, second, first]);
@@ -87,4 +87,23 @@ test('deleting invalidates prepared previews; recovery rebuilds them without tou
     assert.equal(readFileSync(join(root, '.git/HEAD'), 'utf8'), personalHead);
     assert.deepEqual(execFileSync('git', ['for-each-ref'], { cwd: root, encoding: 'utf8' }), '');
   } finally { await previews.close(); close(); }
+});
+
+test('a file shown as deleted comes back as the version shown before has it, whatever a deleted one between says', async () => {
+  const { root, commits: [first], close } = await fixture();
+  try {
+    const notes = join(root, 'notes.md');
+    writeFileSync(notes, 'as shown');
+    await saveVersion(root, { message: 'With notes' });
+    writeFileSync(notes, 'between');
+    const between = await saveVersion(root, { message: 'Between' });
+    rmSync(notes);
+    writeFileSync(join(root, 'title.html'), 'Fifth');
+    const without = await saveVersion(root, { message: 'Without' });
+    await deleteVersions(root, [between]);
+    assert.deepEqual((await versionChanges(root, without)).files, [{ path: 'notes.md', change: 'deleted' }, { path: 'title.html', change: 'modified' }]);
+    await restoreFiles(root, without, ['notes.md']);
+    assert.equal(readFileSync(notes, 'utf8'), 'as shown');
+    await refused(restoreFiles(root, first, ['notes.md']), 'not-in-version');
+  } finally { close(); }
 });

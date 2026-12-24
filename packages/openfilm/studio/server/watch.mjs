@@ -40,12 +40,14 @@ const WRITING = /(^|[/\\])([^/\\]+\.[0-9a-f-]{8,}\.tmp|\.\d+\.\d+\.importing)$/;
  * is told, such as a provider with no balance left (get.mjs).
  * `history`: the version history changed (history.mjs); `moved`: its action changed the folder's files (a version
  * restored), so what Studio and its plugins keep of the project is read again. `history-progress`: how far an action is, `op` which
- * ('save', 'restore'…).
+ * ('save', 'restore'…). `history-auto`: a version Studio saves on its own could not be saved (`ok` false, why in `error` and
+ * `code`), or one was again since.
  * `project`: the project renamed, as it is now. `restored`: files in Studio's folder put back (an agent's turn
  * undone), which the folder's watch does not see: the workbenches that show them read them again.
  * `plugin`: what one of OpenFilm's own plugins told the pages, from its server code (plugin-servers.mjs).
  * @typedef {{ type: 'followed', file: string | null, rev?: string, missing?: true } | { type: 'files', paths?: string[], reconnected?: number, made?: boolean } | { type: 'history', moved?: boolean } | { type: 'export', job: object }
- *   | { type: 'history-progress', op: string, phase: string, done: number, total: number } | { type: 'project', project: object, parent?: object }
+ *   | { type: 'history-progress', op: string, phase: string, done: number, total: number }
+ *   | { type: 'history-auto', ok: boolean, error?: string, code?: string } | { type: 'project', project: object, parent?: object }
  *   | { type: 'ask', ask: object } | { type: 'asked', id: string } | { type: 'notice', notice: object }
  *   | { type: 'restored', paths: string[] } | { type: 'gone' }
  *   | { type: 'writes', writes: { path: string, turns: string[] }[] }

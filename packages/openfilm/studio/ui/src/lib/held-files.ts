@@ -4,6 +4,7 @@
  *
  * What says where files go is pure, so `node --test` runs it (held-files.test.ts).
  */
+import type { AddMode } from './host.ts';
 import type { Blank, FileBlank } from './scenes.ts';
 
 export type HeldKind = 'image' | 'video' | 'audio' | 'file';
@@ -16,6 +17,8 @@ export interface HeldFile {
   path: string;
   /** a folder, picked as one: pointed at where it is, nothing of it read here */
   folder?: boolean;
+  /** An explicit choice in the + menu. Drops and pastes keep their usual import policy. */
+  mode?: AddMode | undefined;
   /** what the page was given; none for folders and files already in the library */
   file: File | null;
   /** to show a picture or a video by; let go with the file (`letGo`) */

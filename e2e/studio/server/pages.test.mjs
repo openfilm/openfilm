@@ -64,6 +64,40 @@ test('the projects\' origin serves a reversed copy of the selected sound interva
   }
 });
 
+test('the part a clip plays along its speed curve is served as long as the clip, at its own pitch', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'openfilm-curved-sound-'));
+  /* its pitch says its second: 300 Hz at 0, 100 Hz more each second */
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*(300*t+50*t*t))':s=48000:d=5", '-c:a', 'aac', '-b:a', '192k', join(root, 'rising.m4a')]);
+  const project = { id: 'curve', path: root };
+  const pages = await startPages({ port: 0, editorOrigin: () => 'http://127.0.0.1:1', secret: 'test', projects: async () => [project] });
+  try {
+    const at = `${pages.folderUrl(project)}rising.m4a?sound=1&sound-curve=`;
+    for (const wrong of ['1,4', '4,1,1;1 1,4 2', '1,4,1;fast', '1,4,1;2 1,2 3', '1,4,0;1 1,4 2', '1,4,1;1 1,4 2&sound-reverse=1,4']) {
+      assert.equal((await fetch(at + wrong)).status, 400, wrong);
+    }
+    /* 1 to 4 s, slow and then fast: two seconds of it */
+    const response = await fetch(`${at}1,4,1.5;1 0.5,2 0.5,3 4,4 4`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-sound-length'), '2');
+    const file = join(root, 'copy.m4a');
+    writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+    const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 's16le', '-ar', '48000', '-ac', '1', 'pipe:1']);
+    assert.ok(Math.abs(pcm.length / 2 - 96000) <= 2048, `${pcm.length / 2} samples`);
+    const second = (s) => {
+      const rises = [];
+      for (let i = Math.round(s * 48000); i < (s + 0.05) * 48000; i++) if (pcm.readInt16LE((i - 1) * 2) < 0 && pcm.readInt16LE(i * 2) >= 0) rises.push(i);
+      return ((rises.length - 1) * 48000 / (rises.at(-1) - rises[0]) - 300) / 100;
+    };
+    const heard = [0.05, 0.6, 1.2, 1.6, 1.9].map(second);
+    assert.ok(heard.every((s, i) => s >= 0.95 && s <= 4.05 && (i === 0 || s > heard[i - 1])), heard.join(' '));
+    assert.ok(heard[1] - heard[0] < 0.55, `slow at first: ${heard.join(' ')}`);
+    assert.ok(heard[4] - heard[3] > 0.7, `fast at the end: ${heard.join(' ')}`);
+  } finally {
+    await pages.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('short retimed narration is served as pitch-preserved PCM on the export sample clock', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'openfilm-tempo-'));
   const project = { id: 'tempo', path: root };

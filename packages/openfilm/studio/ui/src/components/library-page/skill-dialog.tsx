@@ -1,5 +1,5 @@
 /**
- * A skill about to be used: the window Chat's home opens on the same card, over the Library, with what is picked here
+ * A skill about to be used: the window the home (components/chat-home) opens on the same card, over the Library, with what is picked here
  * in it already. What it makes plays at its left; at its right is the little there is to give it, and one button.
  */
 import * as React from 'react';
@@ -15,15 +15,15 @@ import { hush } from './listen';
 import { tellAgent } from './tell-agent';
 import type { Thing, ThingOf } from './things';
 
-const skillCell = cell<{ skill: LibrarySkill; held: readonly HeldFile[] } | null>(null);
+const skillCell = cell<{ skill: LibrarySkill; held: readonly HeldFile[]; link: string } | null>(null);
 
-/** Open it, with the files among these in hand. */
-export async function openSkill(skill: LibrarySkill, things: readonly Thing[]): Promise<void> {
+/** Open it, with the files among these in hand, or a `link`. */
+export async function openSkill(skill: LibrarySkill, things: readonly Thing[], link = ''): Promise<void> {
   hush();
-  skillCell.set({ skill, held: await held(things.filter((thing): thing is ThingOf<'file'> => thing.kind === 'file')) });
+  skillCell.set({ skill, link, held: await held(things.filter((thing): thing is ThingOf<'file'> => thing.kind === 'file')) });
 }
 /** Have the agent learn something one does often: said for the person, who finishes and sends it. */
-export const teach = (desk: Pick<Desk, 'chat' | 'projectId'>): void => tellAgent(desk, lookup('libraryPage.sayTeach'), true);
+export const teach = (desk: Pick<Desk, 'projectId'>): void => tellAgent(desk, lookup('libraryPage.sayTeach'), true);
 
 export function SkillDialog() {
   const open = skillCell.use();
@@ -37,6 +37,6 @@ export function SkillDialog() {
     const next = at < 0 ? undefined : among[at + by];
     return next ? () => skillCell.set({ ...open, skill: next }) : undefined;
   };
-  return <SceneDialog card={{ scene: skill.scene, look: skill.look }} held={open.held} from={from} onClose={() => skillCell.set(null)} onPrevious={beside(-1)} onNext={beside(1)}
+  return <SceneDialog card={{ scene: skill.scene, look: skill.look, ...(open.link ? { pasted: open.link } : {}) }} held={open.held} from={from} onClose={() => skillCell.set(null)} onPrevious={beside(-1)} onNext={beside(1)}
     onBegun={() => { skillCell.set(null); clearPicked(); }} />;
 }

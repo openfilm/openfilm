@@ -43,7 +43,7 @@ function Inside({ film, onRemix }: { film: FilmExample; onRemix: (film: FilmExam
           {poster && !failed ? <CardPicture src={poster} direct={film.pictureAt} look={film.look} lazy={false} onFailed={() => setFailed(true)} /> : <Clapperboard className={styles.none} strokeWidth={1.4} aria-hidden />}
         </Cover>
       </StagePane>
-      <form className={styles.form} onSubmit={(event) => { event.preventDefault(); onRemix(film); }} data-remake-dialog={film.id}>
+      <form className={styles.form} onSubmit={(event) => { event.preventDefault(); if (film.remixable !== false) onRemix(film); }} data-remake-dialog={film.id}>
         <div className={styles.scroll}>
           <header>
             <KindMark kind="remake" named />
@@ -55,7 +55,7 @@ function Inside({ film, onRemix }: { film: FilmExample; onRemix: (film: FilmExam
           <ol className={styles.steps}>{['take', 'change', 'keep'].map((step, i) => <li key={step}><i>{i + 1}</i>{t(`chatHome.remakeStep_${step}`)}</li>)}</ol>
         </div>
         <footer>
-          <button ref={button} type="submit" className={styles.make} data-scene-make=""><Repeat2 size={18} strokeWidth={2} aria-hidden />{t('chatHome.kind_remake')}</button>
+          {film.remixable !== false ? <button ref={button} type="submit" className={styles.make} data-scene-make=""><Repeat2 size={18} strokeWidth={2} aria-hidden />{t('chatHome.kind_remake')}</button> : null}
           <button type="button" className={styles.second} onClick={() => openExample(film.id)} data-remake-whole="">{t('chatHome.whole')}<ArrowUpRight size={15} strokeWidth={2} aria-hidden /></button>
         </footer>
       </form>

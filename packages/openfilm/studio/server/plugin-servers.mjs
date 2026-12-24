@@ -81,6 +81,7 @@ export const PLUGIN_SERVER = 'server.mjs';
  *   waitForFfmpeg?: (signal: AbortSignal) => Promise<void>,
  *   translator: (root: string) => ReturnType<typeof import('./get.mjs').subtitleTranslator>,
  *   transcriber: typeof import('./get.mjs').subtitleTranscriber,
+ *   preview?: (root: string, check: (url: string) => Promise<void>) => Promise<void>,
  *   folderOf: (project: { id: string, path: string }) => string,
  *   open: (file: string, acknowledge?: boolean) => void | Promise<boolean>,
  *   log: { info: (...said: unknown[]) => void, warn: (...said: unknown[]) => void, error: (...said: unknown[]) => void },
@@ -95,10 +96,10 @@ export const PLUGIN_SERVER = 'server.mjs';
  * @param {{
  *   emit: (root: string, event: import('./watch.mjs').FolderEvent) => void, exampleFolder: (id: string) => Promise<string>,
  *   projectCoverChanged: PluginStudio['projectCoverChanged'], translator: PluginStudio['translator'], transcriber: PluginStudio['transcriber'],
- *   folderOf: PluginStudio['folderOf'], open: PluginStudio['open'], waitForFfmpeg?: PluginStudio['waitForFfmpeg'],
+ *   preview?: PluginStudio['preview'], folderOf: PluginStudio['folderOf'], open: PluginStudio['open'], waitForFfmpeg?: PluginStudio['waitForFfmpeg'],
  * }} o
  */
-export function createPluginServers({ emit, exampleFolder, projectCoverChanged, translator, transcriber, folderOf, open, waitForFfmpeg }) {
+export function createPluginServers({ emit, exampleFolder, projectCoverChanged, translator, transcriber, folderOf, preview, open, waitForFfmpeg }) {
   /** each plugin's routes, once its default export was called (null: it brings no server code) */
   /** @type {Map<string, Promise<PluginRoute[] | null>>} */
   const loaded = new Map();
@@ -117,7 +118,7 @@ export function createPluginServers({ emit, exampleFolder, projectCoverChanged, 
       emit: (root, data) => emit(root, { type: 'plugin', plugin: id, data }),
       exampleFolder, projectCoverChanged,
       prefs: readPrefs,
-      translator, transcriber, folderOf, open, waitForFfmpeg,
+      translator, transcriber, folderOf, preview, open, waitForFfmpeg,
       log: {
         info: (...words) => console.log(...said(words)),
         warn: (...words) => console.warn(...said(words)),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { factsOf, fitOf, fitting } from './library-fit.ts';
+import { factsOf, fitOf, fitting, looksFitting } from './library-fit.ts';
 
 const film = { name: '京都旅行', durationMs: 30_000, shotMs: 1200, talks: true };
 const song = (id: string, more: Partial<{ tags: string[]; durationMs: number; bpm: number; energy: number }>) => ({ id, tags: [], durationMs: 60_000, ...more });
@@ -28,4 +28,12 @@ test('a film is known by its document: its length, its shots, whether someone ta
 });
 test('the length of a film with a clip that plays its whole file is not guessed', () => {
   assert.equal(factsOf('z', { tracks: [{ clips: [{ src: 'assets/a.mp4' }, { src: 'assets/b.jpg#t=0,3' }] }] }).durationMs, 0);
+});
+test('the looks a film goes in are told by what its name says it is about', () => {
+  const looks = [{ id: 'bw', tags: ['bw'] }, { id: 'coast', tags: ['nature'] }, { id: 'sun', tags: ['travel', 'warm-tone'] }, { id: 'sea', tags: ['nature', 'travel'] }, { id: 'tasty', tags: ['cooking'] }];
+  const ids = (name: string, most = 6) => looksFitting(looks, (one) => one.tags, name, most).map((one) => one.id);
+  assert.deepEqual(ids('京都旅行'), ['sea', 'sun', 'coast']);
+  assert.deepEqual(ids('京都旅行', 1), ['sea']);
+  assert.deepEqual(ids('夏天的咖啡店'), ['tasty']);
+  assert.deepEqual(ids('未命名 3'), []);
 });

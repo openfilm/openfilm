@@ -1,14 +1,13 @@
 /**
  * The one bar at the foot of the Library, there while something is picked: what it is at the left, the few things that
- * can be done with it, and at its right end always the same, into the film. In Chat it holds all that was ticked, in
- * the order it was ticked, and its right end makes a film of it.
+ * can be done with it, and at its right end always the same, into the film.
  */
 import * as React from 'react';
 import { AudioLines, ChevronDown, ChevronUp, Film, FolderInput, Images, Info, LayoutGrid, Pause, Play, Plus, Sparkles, Star, Trash2, Undo2, X } from 'lucide-react';
 import type { Project } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { heldAs } from '@/lib/held-files';
-import { clearPicked, letGo, usePicked } from '@/lib/library-picked';
+import { clearPicked, letGoAll, usePicked } from '@/lib/library-picked';
 import { skillsFor } from '@/lib/library-skills';
 import { useStockSites } from '@/lib/library-stock';
 import { posterUrl as projectPoster } from '@/lib/projects-page';
@@ -40,21 +39,20 @@ import { isHeard, type Thing, type ThingOf } from './things';
 import { stockLine } from './Stock';
 import { usedIn } from './used';
 import { voiceWords } from './voice-words';
-import { clock, counted, feelOf, fillIn, listed, nameOfThing, partOf, seconds } from './words';
+import { clock, counted, feelOf, fillIn, listed, partOf, seconds } from './words';
 
 export function Dock() {
-  const { chat } = useDesk();
   const { list } = usePicked<Thing>();
   /* what is heard goes on while it is picked, on any page; let go of, it stops */
   React.useEffect(() => { const now = heardNow(); if (now && !list.some((thing) => thing.key === now)) stopHearing(); }, [list]);
-  React.useEffect(() => () => { clearPicked(); stopHearing(); }, []);
+  React.useEffect(() => () => { letGoAll('page'); stopHearing(); }, []);
   const bar = useBarFit(6);
   const gone = list.filter((thing): thing is ThingOf<'gone'> => thing.kind === 'gone');
   if (!list.length) return null;
   return (
     <div className={css.place} data-keep-picked="">
       <div ref={bar} className={css.dock} role="toolbar" data-library-dock="">
-        {gone.length === list.length ? <Thrown things={gone} /> : chat ? <Bag things={list} /> : list.length > 1 ? <Many things={list} /> : <One thing={list[0]!} />}
+        {gone.length === list.length ? <Thrown things={gone} /> : list.length > 1 ? <Many things={list} /> : <One thing={list[0]!} />}
       </div>
     </div>
   );
@@ -83,7 +81,7 @@ export function Put({ things }: { things: readonly Thing[] }) {
   const t = useT();
   const desk = useDesk();
   const [only] = things;
-  const part = useStretch(!desk.chat && things.length === 1 && only?.kind === 'file' ? only.file.path : null);
+  const part = useStretch(desk.tools && things.length === 1 && only?.kind === 'file' ? only.file.path : null);
   return <PutInto words={(film) => (film ? fillIn(putWords(things, t, part), { film }) : t('libraryPage.putNew'))} onPut={(film) => desk.put(things, film)} onNew={() => putInNew(desk, things)} />;
 }
 /** `words`: what it says, of that film, or with none there is. `quiet`: on a page, where it is not the one main thing. */
@@ -199,23 +197,7 @@ function One({ thing }: { thing: Thing }) {
   );
 }
 
-/** Into one of the films there are: Chat's way, which film is asked each time. */
-export function IntoFilm({ things }: { things: readonly Thing[] }) {
-  const t = useT();
-  const desk = useDesk();
-  const { list } = useTarget();
-  const [menu, setMenu] = React.useState<{ x: number; y: number; top: number } | null>(null);
-  const trigger = React.useRef<HTMLButtonElement>(null);
-  if (!list?.length) return null;
-  return <>
-    <button ref={trigger} type="button" className={`${page.button} ${page.soft}`} style={{ height: 36 }} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-library-into=""
-      onClick={() => { const box = trigger.current!.getBoundingClientRect(); setMenu(menu ? null : { x: box.right, y: box.bottom + 8, top: box.top - 8 }); }}>{t('libraryPage.intoFilm')}<ChevronUp size={14} strokeWidth={1.8} /></button>
-    {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" flipTo={menu.top} trigger={trigger} onClose={() => setMenu(null)}
-      items={list.slice(0, 8).map((film) => ({ id: film.id, label: film.name, icon: <FilmPicture film={film} />, onSelect: () => void desk.put(things, film) }))} /> : null}
-  </>;
-}
-
-/** A film begun with these: a template with the pictures picked beside it, else Chat's own page with all of them in hand. `quiet`: beside the button that puts them in. */
+/** A film begun with these: a template with the pictures picked beside it, else the page where one is begun, with all of them in hand. `quiet`: beside the button that puts them in. */
 export function Make({ things, quiet }: { things: readonly Thing[]; quiet?: boolean }) {
   const t = useT();
   const desk = useDesk();
@@ -292,7 +274,6 @@ function Many({ things }: { things: readonly Thing[] }) {
 function Thrown({ things }: { things: readonly ThingOf<'gone'>[] }) {
   const t = useT();
   const lang = useLanguage();
-  const { chat } = useDesk();
   const { open: told } = useInfo();
   const was = useWas();
   const gone = things.map((thing) => thing.gone);
@@ -301,7 +282,7 @@ function Thrown({ things }: { things: readonly ThingOf<'gone'>[] }) {
     <>
       {told ? null : <div className={css.what}>
         {one ? <Picture thing={one} /> : <span className={css.heap}>{things.slice(0, 4).map((thing) => <Picture key={thing.key} thing={thing} square />)}</span>}
-        {one ? <Words name={nameOfThing(one, chat, t)} small={[fillIn(t('libraryPage.wasIn'), { place: was(one.gone) }), leftWords(one.gone.left, t)].join(' · ')} />
+        {one ? <Words name={one.name} small={[fillIn(t('libraryPage.wasIn'), { place: was(one.gone) }), leftWords(one.gone.left, t)].join(' · ')} />
           : <Words name={fillIn(t('libraryPage.pickedN'), { n: things.length })} small={counted(things, t, lang)} />}
       </div>}
       <div className={css.middle}>
@@ -309,33 +290,6 @@ function Thrown({ things }: { things: readonly ThingOf<'gone'>[] }) {
         <Icon label={t('libraryPage.pickNone')} onClick={clearPicked}><X size={16} strokeWidth={1.8} /></Icon>
       </div>
       <div className={css.end}><button type="button" className={`${page.button} ${page.full}`} style={{ height: 36 }} data-library-put-back="" onClick={() => void putBack(gone)}><Undo2 size={14} strokeWidth={1.9} />{t('libraryPage.putBack')}</button></div>
-    </>
-  );
-}
-
-/** How many of them Chat's bar shows as pictures before it only says how many more. */
-const SHOWN = 7;
-function Bag({ things }: { things: readonly Thing[] }) {
-  const t = useT();
-  const lang = useLanguage();
-  const putable = things.some((thing) => thing.kind !== 'liked' && thing.kind !== 'skill' && !(thing.kind === 'item' && thing.item.cat === 'template'));
-  return (
-    <>
-      <div className={css.what}>
-        <span className={css.bag}>
-          {things.slice(0, SHOWN).map((thing) => {
-            const name = nameOfThing(thing, true, t);
-            return <button key={thing.key} type="button" aria-label={fillIn(t('libraryPage.letGo'), { name })} title={fillIn(t('libraryPage.letGo'), { name })} onClick={() => letGo(new Set([thing.key]))}><Picture thing={thing} square /><X size={14} strokeWidth={2.2} /></button>;
-          })}
-          {things.length > SHOWN ? <small>+{things.length - SHOWN}</small> : null}
-        </span>
-        <Words name={counted(things, t, lang)} />
-      </div>
-      <div className={css.middle}><button type="button" className={`${page.button} ${page.quietButton} ${page.small}`} onClick={clearPicked}>{t('libraryPage.clear')}</button></div>
-      <div className={css.end}>
-        {putable ? <IntoFilm things={things} /> : null}
-        <Make things={things} />
-      </div>
     </>
   );
 }

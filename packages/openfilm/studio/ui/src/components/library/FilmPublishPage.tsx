@@ -419,16 +419,6 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
     void filmShare.same(projectId, chosenKey.split(',')).then((same) => { if (live) setSameVideo(same); }, () => {});
     return () => { live = false; };
   }, [projectId, film, chosenKey, filmShare, playbackOnly]);
-  /* what the Community plays cut from its render as soon as that is made and current, while the rest is written (as a
-     video site begins its upload while the details are filled in): Publish then has nothing to cut */
-  const prepared = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (!render || render.stale || making || sameVideo || !filmShare?.prepare || !projectId) return;
-    const made = `${render.name}@${render.at}`;
-    if (prepared.current === made) return;
-    prepared.current = made;
-    void filmShare.prepare(projectId).catch(() => {});
-  }, [render, making, sameVideo, filmShare, projectId]);
   const duration = film?.duration ?? (keeps ? listing?.duration ?? null : null);
   /* the video the Community plays of a film edited whose video is kept: streamed, else its render's address */
   const listedVideo = keeps ? listing?.playback?.master ?? listing?.video ?? null : null;
@@ -549,7 +539,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
        at as the page opened, while the person writes; publishing need not wait for it, the share does */
     ...(projectId && !playbackOnly && film && !film.problem && film.check ? [film.check.state === 'checking'
       ? { id: 'remix', state: 'busy' as const, text: t('filmPublish.checkRemixChecking') }
-      : { id: 'remix', state: 'ok' as const, text: t('filmPublish.checkRemixOk') }] : []),
+      : { id: 'remix', state: 'ok' as const, text: film.repairs ? t('filmPublish.checkRemixRepair').replace('{n}', String(film.repairs)) : t('filmPublish.checkRemixOk') }] : []),
     ...(!projectId ? [] : [putting !== null ? { id: 'render', state: 'wait' as const, text: t('publish.renderPutting').replace('{n}', String(Math.round(putting * 100))) }
       : needsVideo ? { id: 'render', state: 'problem' as const, text: t(exported ? 'publish.renderUseExport' : 'filmPublish.videoRequired'),
         go: () => form.current?.querySelector('[data-film-mode="video"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }

@@ -1,35 +1,11 @@
 /**
- * What the screening room works out from the film, apart from drawing it: the lines of a caption track, a reference as
- * a link for an agent outside the app, and a time as people read it.
+ * What the screening room works out from the film, apart from drawing it: a reference as a link for an agent outside the
+ * app, and a time as people read it.
  */
 import type { FilmRef as StudioRef } from '@openfilm/film/page';
 
-/** A line of a caption track: its span on the film (s), its words, and its number in the file (from 1). */
-export interface Cue { start: number; end: number; text: string; index: number }
-
-const secondsOf = (stamp: string): number => {
-  const parts = stamp.trim().split(':').map(Number);
-  return parts.reduce((s, p) => s * 60 + p, 0);
-};
-
-/** The lines of a WebVTT file: each cue's times and its words (tags taken out). */
-export function cuesOf(text: string): Cue[] {
-  const out: Cue[] = [];
-  for (const block of text.replace(/\r/g, '').split(/\n\n+/)) {
-    const lines = block.split('\n');
-    const at = lines.findIndex((l) => l.includes('-->'));
-    if (at < 0) continue;
-    const [a, b] = lines[at]!.split('-->');
-    const start = secondsOf(a!), end = secondsOf((b ?? '').trim().split(/\s+/)[0] ?? '');
-    let words = lines.slice(at + 1).join(' ');
-    /* tags taken out until none is left (one could hide inside another) */
-    for (let was = ''; was !== words;) { was = words; words = words.replace(/<[^>]*>/g, ''); }
-    words = words.trim();
-    if (!words || !(end > start)) continue;
-    out.push({ start, end, text: words, index: out.length + 1 });
-  }
-  return out;
-}
+/** A line of a caption track: its span on the film (s) and its words. */
+export interface Cue { start: number; end: number; text: string }
 
 const round = (t: number) => Math.round(t * 100) / 100;
 

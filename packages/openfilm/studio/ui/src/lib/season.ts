@@ -2,11 +2,18 @@
  * The time of year Chat's home is dressed for (components/chat-home): its scene, the words over it and the shelf of
  * what people make then (lib/scene-cards). By this computer's own day. season.test.ts runs it.
  */
-export type Season = 'christmas' | 'new-year';
+import { within } from './scenes.ts';
 
-/** `day`'s season: Christmas from the first of December, the New Year from the day after it until Epiphany. */
+export type Season = 'new-year';
+
+/** The home and its New Year cards share the same local dates, December 1 through January 6. */
+export const NEW_YEAR_DAYS = { from: 1201, to: 106 } as const;
+
 export function seasonOf(day: Date): Season | null {
-  const at = (day.getMonth() + 1) * 100 + day.getDate();
-  if (at >= 1201 && at <= 1226) return 'christmas';
-  return at >= 1227 || at <= 106 ? 'new-year' : null;
+  return within(NEW_YEAR_DAYS, day) ? 'new-year' : null;
+}
+
+/** The year being welcomed stays the same on both sides of midnight on December 31. */
+export function newYearOf(day: Date): number {
+  return day.getFullYear() + (day.getMonth() === 11 ? 1 : 0);
 }

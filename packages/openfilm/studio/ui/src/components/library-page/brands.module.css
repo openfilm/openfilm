@@ -117,3 +117,21 @@
   .tile[data-wide='4'] { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+
+/* beside a film: two to a line, the large ones on a line of their own */
+[data-film-library] .board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; padding-top: 4px; }
+[data-film-library] .tile[data-wide='2'] { grid-column: auto; }
+[data-film-library] .tile:is([data-wide='4'], [data-wide='6']) { grid-column: 1 / -1; }
+[data-film-library] .face { border-radius: 8px; }
+[data-film-library] .tile > p { margin-top: 6px; font-size: 12px; line-height: 18px; }
+[data-film-library] .tile > p > small { font-size: 12px; }
+[data-film-library] .inks { min-height: 72px; }
+[data-film-library] .inks > button { padding: 8px; }
+[data-film-library] .inks > button > span { right: 4px; bottom: 8px; left: 8px; }
+[data-film-library] .letters > button { padding: 12px; }
+[data-film-library] .letters span { height: 40px; }
+[data-film-library] .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* its address, and what fills the rest in under it */
+[data-film-library] .site { height: auto; flex-wrap: wrap; padding: 0 6px 6px 12px; }
+[data-film-library] .site > :is(input, span) { height: 40px; flex-basis: calc(100% - 32px); line-height: 40px; }
+[data-film-library] .site > button { flex: 1; margin-left: -6px; }
