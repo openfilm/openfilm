@@ -2222,6 +2222,7 @@ export const es: Words = {
       waitingHint: 'Termina de iniciar sesión en la ventana que se abrió y vuelve aquí.',
       waitingHintMinimax: 'Termina de iniciar sesión en la ventana que se abrió y vuelve aquí. Una cuenta internacional de MiniMax no puede elegir su sitio ahí: en una terminal, ejecuta mcode login --region global y luego pulsa Volver a empezar.',
       waitingHintCodebuddy: 'Termina de iniciar sesión en la ventana que se abrió y vuelve aquí. Esa ventana es de CodeBuddy y su título es CodeBuddy, no OpenFilm ni una terminal.',
+      waitingHintDoubao: 'Escanea el código QR con la app de Doubao y confirma el inicio de sesión en tu móvil. ¿Ha caducado el código?',
       startAgain: 'Volver a empezar',
       available: "Componente de conexión encontrado. Listo para conectar.",
       helpTitle: "Cuenta y modelos de {name}",

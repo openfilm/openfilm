@@ -226,7 +226,7 @@ export async function probeModel({ format, baseUrl, key, model, fetch: fetchImpl
  *   dataDir: string,
  *   localAgents: (options?: { ids?: string[], statusIds?: string[], fresh?: boolean, onAgent?: (agent: any) => void }) => Promise<Array<{ id: string, cli: { path: string } | null, signedIn: boolean | null, account?: object | null, problem?: string, outdated?: { version: string, tested: string, update: string | null } | null, install: string | null, setupRequired: string | null, app?: string | null, installer?: string | null }>>,
  *   localAgent?: (id: string, options?: { fresh?: boolean }) => Promise<{ id: string, cli: { path: string } | null, signedIn: boolean | null, account?: object | null, problem?: string, install: string | null, setupRequired: string | null, app?: string | null, installer?: string | null }>,
- *   openSignIn: (id: string) => Promise<{ ok: boolean, error?: string, isOpen?: () => Promise<boolean | null> }>,
+ *   openSignIn: (id: string) => Promise<{ ok: boolean, error?: string, isOpen?: () => Promise<boolean | null>, close?: () => void, completion?: () => Promise<{ code: number } | null> }>,
  *   signOut?: (id: string) => Promise<{ ok: boolean, error?: string }>,
  *   openInstaller?: (id: string) => Promise<{ ok: boolean, error?: string, completion?: () => Promise<{code: number | null} | null> }>,
  *   usePaths?: (paths: Record<string, string>) => void,
@@ -386,6 +386,8 @@ export function createRoster(deps) {
     }
     const found = await pending;
     if (!found || !current()) return;
+    // An inconclusive auth probe must not mark an open QR login ready or hide its Cancel action.
+    if (id === 'doubao' && live.waiting[id] && deps.localAgent && found.signedIn == null) return;
     local = deps.localAgent ? [...(local ?? []).filter((a) => a.id !== id), found] : found;
     if (deps.localAgent) revision.set(id, (revision.get(id) ?? 0) + 1);
     else for (const one of found) revision.set(one.id, (revision.get(one.id) ?? 0) + 1);
@@ -443,7 +445,11 @@ export function createRoster(deps) {
     delete live[kind][id];
     changed();
   }
-  const waitForSignIn = (id, isOpen) => waitFor(id, 'waiting', (a) => a?.signedIn !== false, isOpen);
+  // A managed QR window belongs to this attempt. Close it on cancel, restart or timeout,
+  // and wait for a positive status instead of discarding the code on a transient probe failure.
+  const waitForSignIn = (id, opened) => waitFor(id, 'waiting',
+    (a) => opened.close ? a?.signedIn === true : a?.signedIn !== false, opened.isOpen, opened.completion)
+    .finally(() => opened.close?.());
 
   function cancelSignIn(id) {
     if (id === 'openfilm') return deps.openfilm?.cancelSignIn();
@@ -496,7 +502,7 @@ export function createRoster(deps) {
           if (now?.status !== 'sign-in' && now?.status !== 'waiting') return { ok: true };
           const opened = await deps.openSignIn(id);
           if (!opened.ok) { live.errors[id] = opened.error ?? 'Terminal did not open.'; changed(); return { ok: false, error: live.errors[id] }; }
-          void waitForSignIn(id, opened.isOpen);
+          void waitForSignIn(id, opened);
           return { ok: true };
         }
         changed();
@@ -540,7 +546,7 @@ export function createRoster(deps) {
       changed();
       const opened = await deps.openSignIn(id);
       if (!opened.ok) { live.errors[id] = opened.error ?? 'Terminal did not open.'; changed(); return { ok: false, error: live.errors[id] }; }
-      void waitForSignIn(id, opened.isOpen);
+      void waitForSignIn(id, opened);
       return { ok: true };
     },
 

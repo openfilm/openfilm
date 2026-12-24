@@ -2222,6 +2222,7 @@ export const ja: Words = {
       waitingHint: '開いたウィンドウでサインインを完了してから、戻ってきてください。',
       waitingHintMinimax: '開いたウィンドウでサインインを完了してから、戻ってきてください。海外版の MiniMax アカウントは、そのウィンドウでサイトを選べません。ターミナルで mcode login --region global を実行し、「やり直す」を押してください。',
       waitingHintCodebuddy: '開いたウィンドウでサインインを完了してから、戻ってきてください。このウィンドウは CodeBuddy 自身のもので、タイトルは CodeBuddy です（OpenFilm やターミナルではありません）。',
+      waitingHintDoubao: 'スマートフォンの Doubao アプリで QR コードを読み取り、サインインを承認してください。コードの期限が切れましたか？',
       startAgain: 'やり直す',
       available: "接続コンポーネントを検出しました。接続できます。",
       helpTitle: "{name} のアカウントとモデル",

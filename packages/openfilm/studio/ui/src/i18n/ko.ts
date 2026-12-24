@@ -2216,6 +2216,7 @@ export const ko: Words = {
       waitingHint: '열린 창에서 로그인을 완료한 뒤 돌아오세요.',
       waitingHintMinimax: '열린 창에서 로그인을 완료한 뒤 돌아오세요. 해외 MiniMax 계정은 그 창에서 사이트를 고를 수 없습니다. 터미널에서 mcode login --region global 을 실행한 뒤 다시 시작을 누르세요.',
       waitingHintCodebuddy: '열린 창에서 로그인을 완료한 뒤 돌아오세요. 이 창은 CodeBuddy 자체 창이며 제목이 CodeBuddy입니다(OpenFilm이나 터미널이 아닙니다).',
+      waitingHintDoubao: 'Doubao 앱으로 QR 코드를 스캔하고 휴대폰에서 로그인을 승인하세요. 코드가 만료됐나요?',
       startAgain: '다시 시작',
       available: "연결 구성 요소를 찾았습니다. 연결할 수 있습니다.",
       helpTitle: "{name} 계정 및 모델",
