@@ -26,7 +26,7 @@ import { renderSelection, selectionClips, selectionFrame } from './render-ranges
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, checkedParts, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
 import { alike, asShown, captionsAlone, framesIn, layersOf, repeatedPlans, settle, straight, straightPlan, straightRuns, straightStarts } from './direct.mjs';
-import { COMPOSE_INPUTS, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
+import { COMPOSE_INPUTS, amfCamera, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 import { deliveryOutputs, encodeMetal, layerCoverage } from './metal.mjs';
@@ -817,7 +817,12 @@ async function renderPass(args, opts, requestSurface) {
   const composedPlans = new Map();
   /* the film's first composed second a part of its own: it needs the pictures of its first moments alone, and the
      export shows frames coming within seconds of its start, not once ten seconds' pictures are drawn */
-  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (run.a === f0 && run.b - run.a > 2 * second
+  // Starting a second AMF session for a few seconds of the same camera
+  // costs more than encoding the tail. FFmpeg still reports live progress.
+  const shortAMF = !opts.partSeconds && total > 2 * second && total <= 5 * second && size.w * size.h <= 1920 * 1080 &&
+    composing?.runs.length === 1 && composing.runs[0].composed && composing.film.layers.length === 1 &&
+    amfCamera(composing.film.layers[0], encoder);
+  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (!shortAMF && run.a === f0 && run.b - run.a > 2 * second
     ? [{ a: run.a, b: run.a + second }, ...inChunks({ a: run.a + second, b: run.b })] : inChunks(run));
   /** @type {Map<{ a: number, b: number }, import('./direct.mjs').Plan>} the chunks read straight from footage */
   const plans = new Map();
@@ -1123,6 +1128,7 @@ async function renderPass(args, opts, requestSurface) {
     duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
     // Older manifests could miss reads from an original or an external source.
     externalCheckpoint: 1, originalReads: 1,
+    ...(shortAMF ? { amfSingleWindow: 1 } : {}),
     ...(composing?.film.layers.some(l => l.cudaResident) ? { cudaResident: composing.film.layers.filter(l => l.cudaResident).map(l => l.id) } : {}),
     ...(directGrade ? { gradeDelivery: [2, directGrade.key, directGrade.device, directGrade.quality] } : {}),
     ...(main10 ? { main10: [1,hlg,chunks.map(c=>[c.a,c.b])] } : {}),
