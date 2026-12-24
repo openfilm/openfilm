@@ -976,7 +976,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* `view=starred`: the person's own files and folders starred, flat, wherever they are */
         if (req.method === 'GET' && url.searchParams.get('view') === 'starred') return json(res, 200, { ...await starredListing(libraryFavorites()), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
         if (req.method === 'GET') return json(res, 200, { ...await catalogListing(url.searchParams.get('at') ?? '', url.searchParams.get('view') ?? '', url.searchParams.get('q') ?? ''), folder: pages.folderUrl({ id: SAVED_ORIGIN_ID, path: lib }) });
-        if (req.method === 'PUT') { const path = libraryPath(await importLibraryFile(lib, rel(at), req)); await nowIn([path]); return json(res, 200, { path }); }
+        /* `there`: it was in the library already */
+        if (req.method === 'PUT') { let there = false; const path = libraryPath(await importLibraryFile(lib, rel(at), req, () => { there = true; })); await nowIn([path]); return json(res, 200, { path, ...(there ? { there } : {}) }); }
         /* `copied`: it went to another disk, and the original stays where it is (library-files.mjs). Many at once: { moves:
            [[from, to], …] }, answered with those that went and those that did not; `empties`: folders taken away after
            that, if nothing is in them */
@@ -1035,7 +1036,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       /* files or folders of this computer copied in, or (`mode: link`) linked where they are kept: the paths given,
          else the person's pick. { landed }. `each`: one that can not come does not keep the rest out, and is answered
-         for in `failed` by its name */
+         for in `failed` by its name. `there`: those of them that were linked already */
       if (sub === 'files/bring' && req.method === 'POST') {
         const { into, paths, folder, title, mode, each } = /** @type {{ into?: unknown, paths?: unknown, folder?: unknown, title?: unknown, mode?: unknown, each?: unknown }} */ (await readJson(req) ?? {});
         const ask = { title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Choose', at: null };
@@ -1043,9 +1044,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           : await (folder === true ? pickFolder(ask).then((p) => (p ? [p] : [])) : pickFiles(ask)).catch((e) => { throw new HttpError(501, String(e?.message ?? e)); });
         /** @type {[from: string, to: string][]} */ const came = [];
         /** @type {{ name: string, error: string }[]} */ const failed = [];
+        /** @type {string[]} */ const there = [];
         for (const path of picked) {
           try {
-            const [to] = await bringIntoLibrary(lib, rel(into ?? 'saved'), [path], mode === 'link' ? 'link' : mode === 'auto' ? 'auto' : 'copy', { anywhere: true,
+            const [to] = await bringIntoLibrary(lib, rel(into ?? 'saved'), [path], mode === 'link' ? 'link' : mode === 'auto' ? 'auto' : 'copy', { anywhere: true, onThere: (had) => { if (!came.some(([, to]) => to === had)) there.push(libraryPath(had)); },
               makeLink: (source, destination, kind) => symlink(source, destination, process.platform === 'win32' && kind === 'dir' ? 'junction' : kind),
             });
             came.push([path, to]);
@@ -1058,7 +1060,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const landed = came.map(([, to]) => libraryPath(to));
         await registerLibraryLinks(landed);
         await nowIn(landed);
-        return json(res, 200, { landed, ...(failed.length ? { failed } : {}) });
+        return json(res, 200, { landed, ...(there.length ? { there } : {}), ...(failed.length ? { failed } : {}) });
       }
       if (sub === 'reveal' && req.method === 'POST') {
         const { path: shown, original } = /** @type {{ path?: unknown, original?: boolean }} */ (await readJson(req) ?? {});

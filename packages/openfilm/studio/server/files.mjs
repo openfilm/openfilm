@@ -756,16 +756,17 @@ async function atLeast(/** @type {string} */ path, /** @type {number} */ limit) 
  * a second copy of something big. A clone where the disk makes one (the project has its own file, and the disk no
  * less room). Else, on the same disk, a second name for the same file (it takes no room, and stays when the first
  * name is deleted). Else it is on another disk, or a disk that does neither: big media ({@link LEAVE_IN_PLACE}) is
- * linked where it is kept, and `onLinked` hears where it landed; the rest is copied.
+ * linked where it is kept, and `onLinked` hears where it landed; the rest is copied. `onThere` hears of a link that was
+ * there already.
  *
  * Returns where each landed. `anywhere`: into any folder of `root` ('' its top), not only assets/ (the Saved library,
  * saved.mjs, whose folder is all media).
  * @param {string} root @param {string} into @param {string[]} paths @param {'copy' | 'link' | 'auto'} mode
- * @param {{ anywhere?: boolean, platform?: string, makeLink?: typeof symlink, onLinked?: (rel: string) => void,
+ * @param {{ anywhere?: boolean, platform?: string, makeLink?: typeof symlink, onLinked?: (rel: string) => void, onThere?: (rel: string) => void,
  *   big?: number, clone?: (from: string, to: string, folder: boolean) => Promise<void>, sameFile?: typeof link, sourceName?: (source: string) => string }} [o]
  * @returns {Promise<string[]>}
  */
-export async function bringIn(root, into, paths, mode, { anywhere = false, platform = process.platform, makeLink = symlink, onLinked, big = LEAVE_IN_PLACE,
+export async function bringIn(root, into, paths, mode, { anywhere = false, platform = process.platform, makeLink = symlink, onLinked, onThere, big = LEAVE_IN_PLACE,
   clone = cloneTo, sameFile = link, sourceName } = {}) {
   const shared = anywhere ? null : partMedia(root, into);
   if (shared) {
@@ -789,7 +790,7 @@ export async function bringIn(root, into, paths, mode, { anywhere = false, platf
         const at = join(dir, n);
         try { return lstatSync(at).isSymbolicLink() && realpathSync.native(at) === from; } catch { return false; }
       });
-      if (same) return posix(relative(root, join(dir, same)));
+      if (same) { const rel = posix(relative(root, join(dir, same))); onThere?.(rel); return rel; }
       const at = join(dir, freeIn(root, dir, name));
       const rel = posix(relative(root, at));
       try { await makeLink(from, at, info.isDirectory() ? 'dir' : 'file'); }

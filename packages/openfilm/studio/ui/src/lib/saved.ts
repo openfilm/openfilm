@@ -254,13 +254,14 @@ export const savedActions = {
   relink: async (path: string, to: string) => { const res = await send('POST', '/api/saved/relink', { path, to }); if (!res.ok) throw new Error(String((await res.json()).error)); refreshSaved(); },
   /** Files or folders of this computer (their paths) brought in, taking no room where the disk allows (`auto`), or
    linked where they are kept (`link`). Resolves with where each landed. `onFailed`: told of each that can not come,
-   which then does not keep the rest out. */
-  bring: async (paths: string[], into: string, mode: 'auto' | 'link' | 'copy' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> => {
+   which then does not keep the rest out; `onThere`: of each that was there already. */
+  bring: async (paths: string[], into: string, mode: 'auto' | 'link' | 'copy' = 'auto', onFailed?: (one: NotIn) => void, onThere?: (path: string) => void): Promise<string[]> => {
     const r = await send('POST', '/api/saved/files/bring', { paths, into, mode, ...(onFailed ? { each: true } : {}) });
-    const body = await r.json().catch(() => ({})) as { landed?: string[]; failed?: NotIn[]; error?: string };
+    const body = await r.json().catch(() => ({})) as { landed?: string[]; there?: string[]; failed?: NotIn[]; error?: string };
     refreshSaved();
     if (!r.ok) throw new Error(body.error ?? 'failed');
     if (onFailed) body.failed?.forEach(onFailed);
+    if (onThere) for (const path of body.there ?? []) onThere(path);
     return body.landed ?? [];
   },
   folders: async (at: string): Promise<string[]> => { const response = await fetch(`/api/saved/files?at=${enc(at ? `${SAVED}/${at}` : SAVED)}`); if (!response.ok) throw new Error('Could not read this folder.'); const body = await response.json() as FilesListing; return body.folders.map(path => path.slice(SAVED.length + 1)); },
@@ -271,12 +272,12 @@ export const savedActions = {
     if (!r.ok) throw new Error(body.error ?? 'failed');
     return body.landed ?? [];
   },
-  /** Files sent from the page, one at a time, each one's bytes sent reported as it goes. `onFailed`: as in bring. */
-  upload: async (files: File[], into: string, onProgress: ImportProgress, failed: string, onFailed?: (one: NotIn) => void): Promise<string[]> => {
+  /** Files sent from the page, one at a time, each one's bytes sent reported as it goes. `onFailed`, `onThere`: as in bring. */
+  upload: async (files: File[], into: string, onProgress: ImportProgress, failed: string, onFailed?: (one: NotIn) => void, onThere?: (path: string) => void): Promise<string[]> => {
     const landed: string[] = [];
     for (const [i, file] of files.entries()) {
       // eslint-disable-next-line no-await-in-loop
-      const { ok, body } = await new Promise<{ ok: boolean; body: { path?: string; error?: string } }>((done) => {
+      const { ok, body } = await new Promise<{ ok: boolean; body: { path?: string; there?: true; error?: string } }>((done) => {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', `/api/saved/files?path=${enc(`${into}/${file.name}`)}`);
         xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(i, Math.min(0.99, e.loaded / e.total)); };
@@ -286,7 +287,7 @@ export const savedActions = {
       });
       if (!ok && onFailed) { onFailed({ name: file.name, error: String(body.error ?? failed) }); continue; }
       if (!ok) { refreshSaved(); throw new Error(String(body.error ?? failed)); }
-      if (body.path) landed.push(body.path);
+      if (body.path) { if (body.there && !landed.includes(body.path)) onThere?.(body.path); landed.push(body.path); }
       onProgress(i, 1, body.path);
     }
     refreshSaved();
@@ -296,15 +297,15 @@ export const savedActions = {
 
 /**
  * Files dropped or picked into Mine, into `into`: in the app a dropped file's path is known, so it is brought in on
- * this computer (each card giving way to it as it lands); in a browser it is sent through the page. `onFailed`: as in
- * savedActions.bring.
+ * this computer (each card giving way to it as it lands); in a browser it is sent through the page. `onFailed`,
+ * `onThere`: as in savedActions.bring.
  */
-export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: 'auto' | 'copy' | 'link' = 'auto', onFailed?: (one: NotIn) => void): Promise<string[]> {
+export function importIntoSaved(files: File[], into: string, onProgress: ImportProgress, failed: string, mode: 'auto' | 'copy' | 'link' = 'auto', onFailed?: (one: NotIn) => void, onThere?: (path: string) => void): Promise<string[]> {
   const paths = files.map((file) => studioHost?.folders?.pathOf(file) ?? '');
-  if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into, mode, onFailed).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
+  if (paths.length && paths.every(Boolean)) return savedActions.bring(paths, into, mode, onFailed, onThere).then((landed) => { landed.forEach((path, i) => onProgress(i, 1, path)); return landed; });
   // Browser drops without absolute paths cannot be linked. Never silently copy instead.
   if (mode === 'link') return Promise.reject(new Error(failed));
-  return savedActions.upload(files, into, onProgress, failed, onFailed);
+  return savedActions.upload(files, into, onProgress, failed, onFailed, onThere);
 }
 
 /** Media of this computer picked in the system's dialog (a folder by the app's own, where there is one): its paths. */

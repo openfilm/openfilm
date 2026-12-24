@@ -1344,6 +1344,12 @@ test('a folder added from the computer stays where it is and is put in order the
     await thing('Wedding/words.txt').waitFor();
     const folder = (name) => page.locator(`[data-place="dir:${name}"]`);
     await folder('Old card').getByText('Not found').waitFor();
+    /* added again it is the one there: said, with nothing to undo; the files in it stay too */
+    await page.evaluate((path) => { window.openfilmHost.folders.pick = async () => path; }, at('elsewhere', 'Wedding'));
+    await page.locator('[data-library-new-folder]').click();
+    await page.getByRole('menuitem', { name: /Folder from this computer/ }).click();
+    await said.getByText('“Wedding” is here now, and stays where it is').waitFor();
+    assert.equal(await said.getByRole('button', { name: 'Undo' }).count(), 0);
     /* a name is changed there, and a picture goes there and comes back */
     await thing('Wedding/words.txt').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Rename' }).click();
@@ -1379,8 +1385,21 @@ test('files dropped on the page are kept and picked; one that can not come is sa
     await said.getByText('Added 2; 1 could not be added: there is nothing in it').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-picked]').length === 2);
     await said.getByRole('button', { name: 'Undo' }).click();
-    for (let i = 0; i < 100 && (await readdir(at('saved'), { recursive: true })).some((name) => /lines|more/.test(name)); i += 1) await page.waitForTimeout(50);
+    await said.getByText('Undone').waitFor();
     assert.deepEqual((await readdir(at('saved'), { recursive: true })).filter((name) => name.endsWith('.txt')), []);
+    /* one that is there already, dropped again with another: Undo takes back the other only; by itself there is none */
+    const texts = async () => (await readdir(at('saved'), { recursive: true })).filter((name) => name.endsWith('.txt')).map((name) => name.split(/[\\/]/).at(-1)).sort();
+    await drop([['lines.txt', 'Hello']]);
+    await said.getByText('“lines.txt” added').waitFor();
+    await drop([['lines.txt', 'Hello'], ['more.txt', 'Goodbye']]);
+    await said.getByText('2 added').waitFor();
+    assert.deepEqual(await texts(), ['lines.txt', 'more.txt']);
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await said.getByText('Undone').waitFor();
+    assert.deepEqual(await texts(), ['lines.txt']);
+    await drop([['lines.txt', 'Hello']]);
+    await said.getByText('“lines.txt” added').waitFor();
+    assert.equal(await said.getByRole('button', { name: 'Undo' }).count(), 0);
     /* what was copied comes in as what is dropped does, a picture without a name of its own by when it came; a paste into a field is the field's */
     const paste = (where, files) => page.locator(where).evaluate((el, files) => {
       const data = new DataTransfer();
