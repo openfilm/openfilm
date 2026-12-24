@@ -11,6 +11,7 @@ test('page operations accept only the exact member origin and the appropriate pa
   const site = 'https://member.bilibili.com/platform/';
   for (const path of ['upload-manager/article', 'data-up/video', 'data-up/video/dataCenter/video']) {
     assert.equal(canOperate(site + path + '/?page=2', 'report'), true);
+    assert.equal(canOperate(site + path + '/?page=2', 'list'), path === 'upload-manager/article');
     assert.equal(canOperate(site + path, 'upload'), false);
     assert.equal(canOperate(site + path + '/other', 'report'), false);
   }
@@ -23,6 +24,7 @@ test('page operations accept only the exact member origin and the appropriate pa
     'blob:' + uploadUrl, uploadUrl + '?%74ype=edit', uploadUrl + '?bvid=BV1', uploadUrl + '?draftId=1',
     uploadUrl + '#/?draftId=1', uploadUrl + '#%74ype=edit', uploadUrl + '?safe=1#bvid=BV1',
   ]) assert.equal(canOperate(bad, 'upload'), false);
+  assert.equal(canOperate(uploadUrl, 'list'), false);
   assert.equal(canOperate(uploadUrl, 'other'), false);
   assert.equal(canOperate(uploadUrl, 'upload'), true);
   assert.equal(canOperate(site + 'upload/video', 'upload'), true);

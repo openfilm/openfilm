@@ -45,6 +45,20 @@ export function biliPostId(link: string) {
   return /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/(BV[A-Za-z0-9]{10})\/?(?:[?#].*)?$/.exec(link)?.[1];
 }
 
+/** The picker receives a temporary page of titles only. Never use a title as the post ID. */
+export function listedPosts(reply: BilibiliResult | undefined) {
+  if (reply?.status !== 'listed' || !Array.isArray(reply.posts)) return [];
+  const titles = new Map<string, string>();
+  for (const item of reply.posts) {
+    if (typeof item?.bvid !== 'string' || !/^BV[A-Za-z0-9]{10}$/.test(item.bvid) || typeof item.title !== 'string') continue;
+    const title = item.title.trim();
+    if (!title) continue;
+    // Suppress inconsistent duplicates instead of choosing a title for the user.
+    titles.set(item.bvid, titles.has(item.bvid) && titles.get(item.bvid) !== title ? '' : title);
+  }
+  return [...titles].filter(([, title]) => title).map(([bvid, title]) => ({ bvid, title }));
+}
+
 /** Check the returned identity again and reuse the same conflict rules as manual / CSV readings.
  * This timestamp describes what the person saw, not the platform's last refresh. */
 export function studioReading(link: string, reply: Extract<BilibiliResult, { status: 'read' }>, history: Observation[], now: number) {

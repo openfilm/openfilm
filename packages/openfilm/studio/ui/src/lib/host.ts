@@ -109,11 +109,13 @@ export type BilibiliRequest =
   | { op: 'leave'; owner: string }
   | { op: 'login' | 'clear' | 'focus'; owner: string; accountId: string }
   | { op: 'review'; owner: string; accountId: string; draftId: string }
+  | { op: 'list'; owner: string; accountId: string; requestId: string }
   | { op: 'lookup'; owner: string; accountId: string; requestId: string; bvid: string }
   | { op: 'stop'; owner: string; accountId: string; requestId: string }
   | { op: 'prepare' | 'report'; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
 
 export type BilibiliResult =
+  | { status: 'listed'; posts: { bvid: string; title: string }[] }
   | { status: 'read'; observedAt: number; bvid: string; values: Record<string, number> }
   | { status: 'partial' | 'prepared'; fields: Record<string, string> }
   | { status: 'cancelled' | 'busy' | 'changed' | 'unavailable' | 'unverified' | 'closed' | 'opened' | 'cleared' };

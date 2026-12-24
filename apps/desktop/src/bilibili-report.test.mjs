@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { bvidOf, reportPage, reportUrl } from './bilibili-report.mjs';
+import { bvidOf, listPage, reportPage, reportUrl } from './bilibili-report.mjs';
 
 const bvid = 'BV1ab411c7XY';
 const other = 'BV1ab411c7XZ';
@@ -16,6 +16,41 @@ test('require a canonical BV permalink and always open the fixed creator submiss
     'https://www.bilibili.com@evil.test/video/' + bvid, 'https://x@www.bilibili.com/video/' + bvid, link + 'extra',
     link.replace(bvid, bvid.slice(1)), link.replace(bvid, bvid + '2'), null, bvid]) assert.equal(bvidOf(invalid), null);
   for (const invalid of [null, 'BV12', bvid + '/..', bvid + '?share=1']) assert.equal(reportUrl(invalid), null);
+});
+
+test('the work picker reads only visible title links in submissions, never the metrics', async t => {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
+  let markup;
+  await page.route('**/*', route => route.request().isNavigationRequest()
+    ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><meta charset="utf-8">' + markup })
+    : route.abort());
+  const list = async (content, address = url) => {
+    markup = content;
+    await page.goto(address);
+    return page.evaluate(listPage);
+  };
+  const card = '<div class="article-card clearfix v2">' +
+    '<a class="cover-wrp" href="' + link + '">01:20</a>' +
+    '<div class="meta-title"><a class="name ellipsis" href="' + link + '?p=1">My video<span hidden>secret</span></a></div>' +
+    '<div class="meta-footer"><div class="view-stat"><img><span class="icon-text">921</span></div></div></div>';
+  const grid = '<div class="article-list_wrap">' + card + card.replaceAll(bvid, other) + '</div>';
+  const first = { bvid, title: 'My video' };
+  const unknown = { status: 'unverified' };
+  assert.deepEqual(await list(grid), { status: 'listed', posts: [first, { bvid: other, title: 'My video' }] });
+  assert.deepEqual(await list('<article><a href="' + link + '">My \u202E video</a><p>播放 3</p></article>'),
+    { status: 'listed', posts: [first] });
+  assert.deepEqual(await list(grid.replaceAll(bvid, other)), unknown);
+  assert.deepEqual(await list(card.replace(bvid, other)), unknown);
+  assert.deepEqual(await list(card.replace('class="name ellipsis"', 'hidden')), unknown);
+  assert.deepEqual(await list(card.replace('My video', '   ')), unknown);
+  assert.deepEqual(await list(card.replaceAll('www.bilibili.com', 'www.bilibili.com.evil.test')), unknown);
+  assert.deepEqual(await list('<div style="height:2000px"></div>' + card), unknown);
+  assert.deepEqual(await list(card + '<div style="position:fixed;inset:0">challenge</div>'), unknown);
+  assert.deepEqual(await list('<aside>' + card + '</aside>'), unknown);
+  assert.deepEqual(await list(card, 'https://member.bilibili.com/platform/data-up/video'), unknown);
+  assert.deepEqual(await list(card, 'https://member.bilibili.com.evil.test/platform/upload-manager/article'), unknown);
 });
 
 test('the isolated report reader only returns visible, labeled numbers from one identifiable post', async t => {

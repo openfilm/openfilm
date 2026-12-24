@@ -4,10 +4,61 @@ export function bvidOf(link) {
   return /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/(BV[a-zA-Z0-9]{10})\/?(?:[?#].*)?$/.exec(link)?.[1] ?? null;
 }
 
+export const managementUrl = 'https://member.bilibili.com/platform/upload-manager/article';
+
 export function reportUrl(bvid) {
   // This public route opens the creator's own submissions. A per-BV deep link is not documented.
   return typeof bvid === 'string' && /^BV[a-zA-Z0-9]{10}$/.test(bvid)
-    ? 'https://member.bilibili.com/platform/upload-manager/article' : null;
+    ? managementUrl : null;
+}
+
+/** Submitted work picker. Only a visible title link supplies a title. Cover links
+ * corroborate its BV but are never a source of text (they contain durations). */
+export function listPage() {
+  const unknown = { status: 'unverified' };
+  if (location.origin !== 'https://member.bilibili.com' ||
+      !/^\/platform\/upload-manager\/article\/?$/.test(location.pathname)) return unknown;
+  const visible = el => !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
+    el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
+  const covered = el => [...el.getClientRects()].every(rect => {
+    if (!rect.width || !rect.height || rect.top < 0 || rect.bottom > innerHeight) return true;
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    for (let view = window, node = el, px = x, py = y; ; view = view.parent) {
+      if (!node?.contains(view.document.elementFromPoint(px, py))) return true;
+      if (view === view.top) return false;
+      node = view.frameElement;
+      if (!node || !visible(node)) return true;
+      const bounds = node.getBoundingClientRect();
+      px += bounds.left + node.clientLeft;
+      py += bounds.top + node.clientTop;
+    }
+  });
+  const rows = '.article-card,.article-item,.archive-item,.video-item,.video-card,article,tr,[role="row"]';
+  const candidates = new Map();
+  for (const link of document.links) {
+    const bvid = /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/(BV[a-zA-Z0-9]{10})\/?(?:[?#].*)?$/.exec(link.href)?.[1];
+    if (!bvid || !visible(link) || !link.getClientRects().length) continue;
+    const row = link.closest(rows);
+    if (!row || row.closest('nav,aside,[role="dialog"],[contenteditable]')) continue;
+    if (!candidates.has(row)) candidates.set(row, { ids: new Set(), titles: new Set() });
+    const { ids, titles } = candidates.get(row);
+    ids.add(bvid);
+    if (link.matches('.cover-wrp') || covered(link)) continue;
+    if (row.matches('.article-card') && !link.matches('.meta-title a.name')) continue;
+    const title = link.innerText.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (title && title.length <= 240) titles.add(title);
+  }
+  const posts = [];
+  const seen = new Set();
+  for (const { ids, titles } of candidates.values()) {
+    if (ids.size !== 1 || titles.size !== 1) continue;
+    const [bvid] = ids, [title] = titles;
+    if (seen.has(bvid)) return unknown;
+    seen.add(bvid);
+    posts.push({ bvid, title });
+    if (posts.length > 50) return unknown;
+  }
+  return posts.length ? { status: 'listed', posts } : unknown;
 }
 
 /** Serialized into an isolated world on one user action. Read only displayed counts paired with

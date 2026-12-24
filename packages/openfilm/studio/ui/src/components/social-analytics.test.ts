@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDraft, postLink, type Account } from './library/social/model.ts';
-import { biliPostId, checkReadings, latestReadings, matchingBiliExports, replacePlatformReport, metricsFor, readMetrics, reportTime, studioReading, type Observation, type Scope } from './library/social/metrics.ts';
+import { biliPostId, checkReadings, latestReadings, listedPosts, matchingBiliExports, replacePlatformReport, metricsFor, readMetrics, reportTime, studioReading, type Observation, type Scope } from './library/social/metrics.ts';
 import { guessColumn, previewReport, readReport } from './library/social/report.ts';
 
 const now = Date.parse('2026-04-10T16:03:10Z');
@@ -37,6 +37,19 @@ test('lookup accepts only a full post ID or permalink and isolates saved reports
   assert.deepEqual(replacePlatformReport(third, other, id, [preview.record, later]).map(r => r.observations.length),
     [2, 1, 1]);
   assert.equal(studioReading(studioLink, reading, first[0].observations, now).status, 'duplicate');
+});
+
+test('a picker page identifies posts by BV, keeps titles ephemeral and never supplies counts', () => {
+  const a = { title: 'My post', bvid: 'BV1ab411c7XY' };
+  const b = { ...a, bvid: 'BV1ab411c7XZ' };
+  const withCounts = { ...a, values: { views: 42 } };
+  assert.deepEqual(listedPosts(undefined), []);
+  assert.deepEqual(listedPosts(reading), []);
+  assert.deepEqual(listedPosts({ status: 'listed', posts: [
+    withCounts, a, b, { ...a, bvid: studioLink }, { ...a, bvid: 'BVabc' }, { ...a, title: '  ' },
+  ] }), [a, b]);
+  assert.deepEqual(listedPosts({ status: 'listed', posts: [a, { ...a, title: 'Different' }, a, b] }), [b]);
+  assert.equal(studioReading(postLink('bilibili', b.bvid), reading, [], now).status, 'unverified');
 });
 
 test('lookup offers links to matching submitted exports only and leaves local tasks unchanged', () => {

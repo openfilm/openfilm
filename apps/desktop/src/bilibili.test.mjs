@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { registerBilibili } from './bilibili.mjs';
 import { uploadUrl } from './bilibili-page.mjs';
+import { managementUrl } from './bilibili-report.mjs';
 import { socialStore } from './social-store.mjs';
 
 async function fixture(t, submitted = false) {
@@ -28,36 +29,50 @@ async function fixture(t, submitted = false) {
   await save(draft, 0);
   const state = new EventEmitter();
   state.calls = [];
+  state.listCalls = [];
+  state.windows = [];
+  state.posts = [{ title: 'Film', bvid }];
   state.file = source;
   let handle, browser;
-  const page = Object.assign(new EventEmitter(), { getURL: () => state.url, isDestroyed: () => false });
-  state.visit = address => { state.url = address; page.emit('did-navigate'); };
+  state.visit = address => { state.url = browser.url = address; browser.page.emit('did-navigate'); };
   const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
   const event = { sender };
   registerBilibili({
     app, store, ipcMain: { handle(_name, fn) { handle = fn; } },
     media: { allowed: async path => path === source.path ? state.file : null },
-    fromPage: input => input === event, language: () => 'en', windowOf: () => ({ focus() {} }),
-    createBrowser({ onClose }) {
+    fromPage: input => input === event, language: () => 'en', windowOf: () => ({ focus() { state.parentFocused = true; } }),
+    createBrowser({ owner, accountId, onClose }) {
       let open = false;
-      browser = {
+      const page = Object.assign(new EventEmitter(), { getURL: () => view.url, isDestroyed: () => !open });
+      const view = {
+        owner, accountId, page,
         async open(url, options) {
-          state.url = state.redirect || url;
+          if (!open || url !== this.target || options?.force) this.url = state.redirect || url;
+          this.target = url;
+          state.url = this.url;
           state.force = options?.force;
           open = true;
           return page;
         },
-        protect(on) { state.protected = on; },
+        protect(on) { state.protected = this.protected = on; },
         close() { if (open) { open = false; onClose(); } },
         async clear() { this.close(); state.cleared = true; },
-        isOpen: () => open, window: () => null,
+        isOpen: () => open,
+        window: () => open ? { isMinimized: () => false, focus() { state.focused = view; } } : null,
         toolbar({ onAction, action, text }) {
           state.title = action;
           state.text = text;
           if (onAction) state.emit('action', onAction);
         },
       };
-      return browser;
+      state.windows.push(view);
+      return browser = view;
+    },
+    async list({ page }) {
+      state.listCalls.push(page.getURL());
+      state.emit('listing');
+      if (state.listHold) await state.listHold.promise;
+      return { status: 'listed', posts: state.posts };
     },
     async fill({ input, videoPath, beforeVideo, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
@@ -80,7 +95,9 @@ async function fixture(t, submitted = false) {
     const [click] = await ready;
     return { pending, click };
   };
-  return { run, start, state, draft, bvid, sender, page, save, close: () => browser.close(),
+  return { run, start, state, draft, bvid, sender, get page() { return browser.page; }, save, close: () => browser.close(),
+    accounts: (accounts, previous) => store.save({ owner: 'local', key: 'accounts', previous,
+      json: JSON.stringify({ accounts, revision: previous + 1 }) }),
     record: () => store.read('local', draftId), update: () => save({ ...draft, revision: 2 }, 1) };
 }
 
@@ -203,14 +220,165 @@ test('looking up an existing BV never creates or mutates a local film', async t 
   assert.deepEqual(await f.record(), f.draft);
 });
 
-test('a different task cannot navigate a page with a pending handoff', async t => {
+test('the picker lists only titles and IDs after approval and reuses its filtered page for the selected post', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.run('list', { requestId: 'not a UUID' })).status, 'unavailable');
+  assert.equal((await f.run('list', {}, {})).status, 'unavailable');
+  const first = once(f.state, 'action');
+  const listing = f.run('list', { draftId: undefined, revision: undefined, url: 'https://example.com/', bvid: 'fake' });
+  const [start] = await first;
+  assert.equal(f.state.title, 'Read video list');
+  assert.equal(f.state.url, managementUrl);
+  assert.doesNotMatch(f.state.text, /fake/);
+  assert.deepEqual(f.state.listCalls, []);
+  assert.equal((await f.run('lookup', { bvid: f.bvid })).status, 'busy');
+  f.state.posts = [];
+  const retry = once(f.state, 'action');
+  await start();
+  await retry;
+  assert.match(f.state.text, /Scroll/);
+  const second = once(f.state, 'action');
+  const filtered = managementUrl + '?status=published&page=2';
+  f.state.visit(filtered);
+  const [approve] = await second;
+  await start(); // The old action belongs to the previous URL.
+  f.state.posts = [{ title: 'Another film', bvid: 'BV1ab411c7XZ', values: { views: 9 } }, { title: 'Film', bvid: f.bvid }];
+  await approve();
+  assert.deepEqual(await listing, { status: 'listed', posts: [
+    { title: 'Another film', bvid: 'BV1ab411c7XZ' }, { title: 'Film', bvid: f.bvid },
+  ] });
+  assert.deepEqual(f.state.listCalls, [managementUrl, filtered]);
+  assert.deepEqual(f.state.calls, []);
+  assert.ok(f.state.parentFocused);
+  const selection = once(f.state, 'action');
+  const reading = f.run('lookup', { bvid: f.bvid, requestId: randomUUID() });
+  const [read] = await selection;
+  assert.equal(f.state.windows.length, 1);
+  assert.equal(f.state.url, filtered);
+  assert.equal(f.state.title, 'Read metrics');
+  assert.deepEqual(f.state.calls, []);
+  const verify = once(f.state, 'action');
+  await read();
+  const [again] = await verify;
+  await again();
+  assert.equal((await reading).bvid, f.bvid);
+  assert.deepEqual(f.state.calls, [f.bvid, f.bvid]);
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('the picker refuses a dashboard until the user returns to submissions and confirms again', async t => {
+  const f = await fixture(t);
+  f.state.redirect = 'https://member.bilibili.com/platform/data-up/video';
+  const ready = once(f.state, 'action');
+  const pending = f.run('list');
+  const [back] = await ready;
+  assert.equal(f.state.title, 'Go to submissions');
+  delete f.state.redirect;
+  const returned = once(f.state, 'action');
+  await back();
+  const [approve] = await returned;
+  assert.equal(f.state.url, managementUrl);
+  assert.deepEqual(f.state.listCalls, []);
+  assert.equal(f.state.title, 'Read video list');
+  await approve();
+  assert.equal((await pending).status, 'listed');
+  assert.deepEqual(f.state.calls, []);
+});
+
+test('removing the selected account discards an in-flight list without exposing titles', async t => {
+  const f = await fixture(t);
+  const accountId = randomUUID();
+  await f.accounts([{ id: accountId, platform: 'bilibili', label: 'Second' }], 0);
+  assert.equal((await f.run('list', { accountId: randomUUID() })).status, 'changed');
+  const ready = once(f.state, 'action');
+  const pending = f.run('list', { accountId });
+  const [approve] = await ready;
+  assert.match(f.state.text, /Second/);
+  f.state.listHold = Promise.withResolvers();
+  const started = once(f.state, 'listing');
+  const reading = approve();
+  await started;
+  await f.accounts([], 1);
+  f.state.listHold.resolve();
+  await reading;
+  assert.deepEqual(await pending, { status: 'changed' });
+  assert.deepEqual(f.state.listCalls, [managementUrl]);
+  assert.equal(f.state.parentFocused, undefined);
+});
+
+test('changing filters while reading needs a new approval, even on another valid list URL', async t => {
+  const f = await fixture(t);
+  const ready = once(f.state, 'action');
+  const listing = f.run('list');
+  const [approve] = await ready;
+  f.state.listHold = Promise.withResolvers();
+  const started = once(f.state, 'listing');
+  const reading = approve();
+  await started;
+  const filtered = managementUrl + '?page=3';
+  const retry = once(f.state, 'action');
+  f.state.visit(filtered);
+  f.state.listHold.resolve();
+  await reading;
+  assert.equal(f.state.parentFocused, undefined);
+  const [again] = await retry;
+  f.state.posts = [{ title: 'Page three', bvid: 'BV1ab411c7XZ' }];
+  await again();
+  assert.deepEqual(await listing, { status: 'listed', posts: f.state.posts });
+  assert.deepEqual(f.state.listCalls, [managementUrl, filtered]);
+});
+
+test('a picker and a metrics lookup cannot navigate a page with a pending handoff', async t => {
   const f = await fixture(t);
   const { pending, click } = await f.start();
   await click();
   await pending;
-  assert.equal((await f.run('lookup', { bvid: f.bvid, requestId: randomUUID() })).status, 'busy');
-  assert.equal(f.state.url, uploadUrl);
-  assert.equal(f.state.protected, true);
+  const saved = await f.record();
+  const [uploader] = f.state.windows;
+  const first = once(f.state, 'action');
+  const listing = f.run('list');
+  const [approve] = await first;
+  const [, manager] = f.state.windows;
+  assert.equal(manager.owner, uploader.owner);
+  assert.equal(manager.accountId, uploader.accountId);
+  assert.equal(manager.url, managementUrl);
+  assert.equal((await f.run('focus')).status, 'opened');
+  assert.equal(f.state.focused, manager);
+  assert.equal((await f.run('clear')).status, 'busy');
+  await approve();
+  assert.equal((await listing).status, 'listed');
+  const selection = once(f.state, 'action');
+  const reading = f.run('lookup', { bvid: f.bvid, requestId: randomUUID() });
+  const [read] = await selection;
+  await read();
+  assert.equal((await reading).bvid, f.bvid);
+  assert.equal((await f.run('review')).status, 'opened');
+  assert.equal(f.state.focused, uploader);
+  assert.equal(uploader.url, uploadUrl);
+  assert.equal(uploader.protected, true);
+  assert.deepEqual(await f.record(), saved);
+  assert.equal((await f.run('clear')).status, 'cleared');
+  assert.equal(manager.isOpen(), false);
+  assert.equal(uploader.isOpen(), false);
+});
+
+test('cancelling the list stops only that task and leaving closes both windows', async t => {
+  const f = await fixture(t);
+  const { pending, click } = await f.start();
+  await click();
+  await pending;
+  const ready = once(f.state, 'action');
+  const listing = f.run('list');
+  const [approve] = await ready;
+  await f.run('stop', { requestId: randomUUID() });
+  assert.equal((await f.run('list')).status, 'busy');
+  await f.run('stop');
+  assert.equal((await listing).status, 'cancelled');
+  await approve();
+  assert.deepEqual(f.state.listCalls, []);
+  assert.ok(f.state.windows.every(win => win.isOpen()));
+  assert.equal((await f.run('leave')).status, 'closed');
+  assert.ok(f.state.windows.every(win => !win.isOpen()));
   assert.equal(f.state.calls.length, 1);
 });
 

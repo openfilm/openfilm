@@ -2,7 +2,7 @@ import * as React from 'react';
 import { ArrowUpRight, ChartColumn, ChevronLeft, ChevronRight, FileSpreadsheet, History, Plus, Scissors } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { analyticsWords } from '@/i18n/social-analytics';
-import { studioHost, type BilibiliResult } from '@/lib/host';
+import { studioHost, type BilibiliRequest, type BilibiliResult } from '@/lib/host';
 import { useOwner } from './store';
 import { socialWords } from '@/i18n/social';
 import { copyFor, postLink, platformLabel, type Draft, type Platform, type Target } from './model';
@@ -150,6 +150,42 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
   );
 }
 
+type ReadRequest = BilibiliRequest & { op: 'list' | 'lookup' | 'report' };
+
+/** One toolbar confirmation per request. Dropping the request cancels the native task. */
+export function useStudioRead(request?: ReadRequest) {
+  const api = studioHost!.social!;
+  const [result, setResult] = React.useState<{ request: ReadRequest; reply: BilibiliResult }>();
+  const reply = request && request === result?.request ? result.reply : undefined;
+  const show = React.useRef<() => void>(() => {});
+  React.useEffect(() => {
+    if (!request) { setResult(undefined); return; }
+    if (reply) return;
+    const { owner, accountId, requestId } = request;
+    let closed = false, pending = false;
+    const complete = (response: BilibiliResult) => {
+      if (!closed) setResult({ request, reply: response });
+    };
+    const failed = () => complete({ status: 'unavailable' });
+    const timer = setTimeout(async () => {
+      pending = true;
+      try { complete(await api.bilibili(request)); }
+      catch { failed(); }
+      finally { pending = false; }
+    }, 0);
+    show.current = () => void api.bilibili({ op: 'focus', owner, accountId })
+      .then(response => { if (pending && response.status !== 'opened') complete(response); })
+      .catch(() => { if (pending) failed(); });
+    return () => {
+      closed = true;
+      show.current = () => {};
+      clearTimeout(timer);
+      if (pending) void api.bilibili({ op: 'stop', owner, accountId, requestId }).catch(() => {});
+    };
+  }, [api, request, reply]);
+  return { reply, focus: () => show.current() };
+}
+
 interface ReaderProps {
   target: ReadingHistory & Pick<Target, 'link'>;
   draft?: Draft;
@@ -162,36 +198,15 @@ export function StudioReader({ draft, target, saving, onChange, onCancel }: Read
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const owner = useOwner();
-  const api = studioHost!.social!;
   const bvid = biliPostId(target.link);
   const [request] = React.useState(() => {
     const common = { owner, accountId: target.account.id, requestId: crypto.randomUUID() };
     return draft ? { op: 'report' as const, ...common, draftId: draft.id, revision: draft.revision } :
       { op: 'lookup' as const, ...common, bvid: bvid ?? '' };
   });
-  const [reply, setReply] = React.useState<BilibiliResult>();
   const changed = !bvid || owner !== request.owner || target.account.id !== request.accountId ||
     (request.op === 'lookup' ? request.bvid !== bvid : draft?.id !== request.draftId || draft.revision !== request.revision);
-  React.useEffect(() => {
-    if (changed) return;
-    let closed = false, pending = false;
-    // A request belongs to the mounted version, even if the user changes drafts during sign-in.
-    const timer = setTimeout(async () => {
-      pending = true;
-      try {
-        const result = await api.bilibili(request);
-        if (!closed) setReply(result);
-      } catch {
-        if (!closed) setReply({ status: 'unavailable' });
-      } finally { pending = false; }
-    }, 0);
-    return () => {
-      closed = true;
-      clearTimeout(timer);
-      const { owner, accountId, requestId } = request;
-      if (pending) void api.bilibili({ op: 'stop', owner, accountId, requestId }).catch(() => {});
-    };
-  }, [api, request, changed]);
+  const { reply, focus } = useStudioRead(changed ? undefined : request);
   const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now()) : null;
   const record = checked?.status === 'ready' ? checked.record : null;
   const status = changed ? 'changed' : checked?.status ?? reply?.status;
@@ -221,10 +236,7 @@ export function StudioReader({ draft, target, saving, onChange, onCancel }: Read
       ) : changed || reply ? <p role="status">{problem}</p> : (
         <div className={styles.actions}>
           <p role="status">{w.readHint}</p>
-          <button type="button" onClick={() => void api.bilibili({ op: 'focus', owner, accountId: target.account.id })
-            .then(response => {
-              if (response.status !== 'opened') setReply(current => current ?? response);
-            }).catch(() => setReply(current => current ?? { status: 'unavailable' }))}>{w.focus}</button>
+          <button type="button" onClick={focus}>{w.focus}</button>
         </div>
       )}
     </div>

@@ -4,7 +4,7 @@
  */
 import { setTimeout as pause } from 'node:timers/promises';
 import { uploadPage } from './bilibili-upload.mjs';
-import { reportPage } from './bilibili-report.mjs';
+import { listPage, reportPage } from './bilibili-report.mjs';
 
 export const uploadUrl = 'https://member.bilibili.com/platform/upload/video/frame';
 
@@ -18,6 +18,7 @@ function member(address) {
 export function canOperate(address, mode) {
   const url = member(address);
   if (!url) return false;
+  if (mode === 'list') return /^\/platform\/upload-manager\/article\/?$/.test(url.pathname);
   if (mode === 'report') return /^\/platform\/(?:upload-manager\/article|data-up\/video(?:\/dataCenter\/video)?)\/?$/.test(url.pathname);
   if (mode !== 'upload' || !/^\/platform\/upload\/video(?:\/frame)?\/?$/.test(url.pathname)) return false;
   const params = new URLSearchParams(url.searchParams);
@@ -264,6 +265,26 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
   } catch {
     return result(committed ? 'partial' : signal.aborted ? 'cancelled' : 'unavailable');
   }
+}
+
+export async function listPosts({ page, signal }) {
+  const unknown = { status: 'unverified' };
+  try {
+    return await scoped(page, 'list', signal, async discover => {
+      const posts = [];
+      for (const frame of await discover()) {
+        const result = await frame.invoke(listPage);
+        if (result?.status !== 'listed') continue;
+        if (posts.length || !Array.isArray(result.posts) || result.posts.length > 50) return unknown;
+        for (const { bvid, title } of result.posts) {
+          if (typeof bvid !== 'string' || !/^BV[a-zA-Z0-9]{10}$/.test(bvid) ||
+              typeof title !== 'string' || !title.trim() || title.length > 240 || posts.some(p => p.bvid === bvid)) return unknown;
+          posts.push({ bvid, title });
+        }
+      }
+      return posts.length ? { status: 'listed', posts } : unknown;
+    });
+  } catch { return signal.aborted ? { status: 'cancelled' } : unknown; }
 }
 
 export async function readPost({ page, bvid, signal }) {
