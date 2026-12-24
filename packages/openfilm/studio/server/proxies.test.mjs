@@ -40,11 +40,40 @@ test('CUDA rotates reduced NV12 surfaces once and declines ambiguous display tra
     filter: scale + ',transpose_cuda=cclock',
   });
   assert.equal(graph(right).filter, scale + ',transpose_cuda=clock');
+  const phone = { ...stream, sample_aspect_ratio: undefined,
+    side_data_list: [right, { side_data_type: 'Ambient viewing environment' }] };
+  assert.deepEqual(cudaProxyGraph(phone, portrait), graph(right), 'a phone may omit SAR and carry HLG viewing metadata');
+  assert.equal(cudaProxyGraph({ ...phone, sample_aspect_ratio: '2:1' }, portrait), null);
+  assert.equal(cudaProxyGraph({ ...phone, side_data_list: [...phone.side_data_list, { side_data_type: 'Frame Cropping' }] }, portrait), null);
   assert.equal(graph(half, landscape).filter, scale + ',transpose_cuda=clock,transpose_cuda=clock');
   for (const m of [matrix(0, -65536, 0, 0, 65536), { ...right, rotation: 45 }, { ...left, displaymatrix: '' }])
     assert.equal(graph(m), null);
   for (const props of [{ tags: { rotate: 90 } }, { sample_aspect_ratio: '2:1' }, { pix_fmt: 'yuv422p10le' }])
     assert.equal(graph(right, portrait, props), null);
+});
+
+test('CUDA accepts only a single, explicitly HLG-compatible Dolby Vision base layer and validated geometry', () => {
+  const portrait = { w: 720, h: 1280 };
+  const camera = { codec_name: 'hevc', codec_tag_string: 'hvc1', profile: 'Main 10', pix_fmt: 'yuv420p10le',
+    width: 3840, height: 2160, color_range: 'tv', color_primaries: 'bt2020', color_transfer: 'arib-std-b67', color_space: 'bt2020nc' };
+  const dv = { side_data_type: 'DOVI configuration record', dv_profile: 8, dv_bl_signal_compatibility_id: 4,
+    bl_present_flag: 1, el_present_flag: 0, rpu_present_flag: 1 };
+  const matrix = { side_data_type: 'Display Matrix', rotation: -90,
+    displaymatrix: '00: 0 65536 0\n01: -65536 0 0\n02: 141557760 0 1073741824' };
+  const graph = (record, props = {}) => cudaProxyGraph({ ...camera,
+    side_data_list: [record, matrix, { side_data_type: 'Ambient viewing environment' }], ...props }, portrait);
+  assert.deepEqual(graph(dv), {
+    input: ['-hwaccel_output_format', 'cuda', '-noautorotate', '-display_rotation:v:0', '0'],
+    filter: 'scale_cuda=1280:720:format=nv12,transpose_cuda=clock',
+  });
+  for (const invalid of [{ dv_profile: 5 }, { dv_bl_signal_compatibility_id: 1 }, { dv_bl_signal_compatibility_id: undefined },
+    { bl_present_flag: 0 }, { el_present_flag: 1 }, { el_present_flag: undefined }, { rpu_present_flag: 0 }])
+    assert.equal(graph({ ...dv, ...invalid }), null);
+  for (const invalid of [{ codec_name: 'h264' }, { codec_tag_string: 'dvh1' }, { profile: 'Main' }, { pix_fmt: 'yuv420p' },
+    { color_transfer: 'smpte2084' }, { color_space: 'bt709' }, { color_primaries: undefined }, { color_range: 'pc' },
+    { sample_aspect_ratio: '2:1' }, { side_data_list: [dv, dv, matrix] }, { side_data_list: [dv, matrix, matrix] },
+    { side_data_list: [dv, { ...matrix, rotation: 90 }] }, { side_data_list: [dv, matrix, { side_data_type: 'Unknown' }] }])
+    assert.equal(graph(dv, invalid), null);
 });
 
 // Keep children open until the test closes them. On Windows the old ffmpeg
@@ -455,6 +484,30 @@ test('drag proxies go before full optional jobs, after required copies and only 
   runs[2].resolve(); await nextTurn();
 });
 
+test('two CUDA windows can share a session budget, but a whole clip cannot start beside the last window', async () => {
+  const { add, drain, runs, control } = proxyFixture();
+  const whole = add('whole');
+  add('left', { window: true });
+  const right = add('right', { window: true });
+  drain();
+  assert.deepEqual(runs.map(r => r.name), ['left']);
+  runs[0].cuda(true); runs[1].cuda(true);
+  assert.deepEqual(runs.map(r => [r.name, r.extra]), [['left', false], ['right', true]]);
+  runs[0].resolve(); await nextTurn();
+  assert.equal(whole.state, 'waiting');
+  control.mode = 'held'; drain();
+  assert.equal(runs[1].signal.aborted, true, 'a speculative window yields to playback and export');
+  runs[1].reject(new Error('stopped')); await nextTurn();
+  assert.equal(right.state, 'waiting');
+  assert.equal(whole.state, 'waiting');
+  control.mode = 'on'; drain();
+  assert.equal(runs[2].name, 'right');
+  assert.equal(runs[2].extra, false);
+  runs[2].resolve(); await nextTurn();
+  assert.equal(runs[3].name, 'whole');
+  runs[3].resolve(); await nextTurn();
+});
+
 test('only a dedicated drag load can read a playhead window, scoped to the source and resolution',
   { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async t => {
     const root = mkdtempSync(join(tmpdir(), 'of-windows-'));
@@ -475,6 +528,14 @@ test('only a dedicated drag load can read a playhead window, scoped to the sourc
     }
     const copy = dragProxy(root, path, 540, 11, 17);
     assert.ok(copy && existsSync(copy));
+    const { packets, streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
+      'stream=codec_type,width,height,start_time:packet=pts_time', '-of', 'json', copy]));
+    assert.equal(streams.length, 1);
+    assert.equal(streams[0].codec_type, 'video');
+    assert.equal(streams[0].height, 540);
+    assert.equal(Number(streams[0].start_time), 0);
+    const displayed = packets.map(p => Number(p.pts_time)).filter(t => t >= 11 && t < 17).sort((a,b) => a-b);
+    assert.deepEqual(displayed, Array.from({length: 24}, (_, i) => 11 + i / 4), 'the visible window follows the source clock, even at a nonzero trim');
     assert.notEqual(copy, readyProxy(root, path, 540));
     assert.ok(readyProxy(root, path, 540));
     assert.equal(partsProxy(root, path, 540, 12, 15), null);

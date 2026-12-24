@@ -123,6 +123,46 @@ async function preview(run, { reverse = false, style = '', neighbours = [], laye
   }
 }
 
+test('repeated steps let a UHD seek land and coalesce to the latest request, without delaying proxies', options, async () => {
+  const result = await preview(async () => {
+    const { watch, stage } = window.__filmEditor;
+    const clip = stage.clips().find(c => c.id === 'v');
+    const v = clip.el;
+    const time = Object.getOwnPropertyDescriptor(v, 'currentTime');
+    const interrupted = [];
+    let issued;
+    Object.defineProperty(v, 'currentTime', { ...time, set(t) {
+      if (this.seeking) interrupted.push(t);
+      time.set.call(this, t);
+      issued.resolve();
+    } });
+    clip.nw = 3840;
+    clip.nh = 2160;
+    let scale = 1;
+    Object.defineProperty(v, 'videoWidth', { get: () => clip.nw / scale });
+    Object.defineProperty(v, 'videoHeight', { get: () => clip.nh / scale });
+    async function steps() {
+      interrupted.length = 0;
+      window.seeks.length = 0;
+      issued = Promise.withResolvers();
+      const first = watch(0.25);
+      await issued.promise;
+      const done = await Promise.all([first, watch(0.5), watch(0.75)]);
+      return { interrupted: interrupted.length, total: window.seeks.length, last: done.at(-1), picture: window.picture() };
+    }
+    const uhd = await steps();
+    scale = 3;
+    const proxy = await steps();
+    return { uhd, proxy };
+  });
+  assert.equal(result.uhd.interrupted, 0);
+  assert.equal(result.uhd.total, 2);
+  assert.ok(result.proxy.interrupted > 0, JSON.stringify(result));
+  assert.ok(result.uhd.last && result.proxy.last);
+  assert.equal(result.uhd.picture, result.proxy.picture);
+  assert.equal(result.uhd.picture, 750000);
+});
+
 test('dense scrubs show the same pictures as individual seeks and a commit positions the media inside a reused picture', options, async () => {
   const result = await preview(async () => {
     const { watch } = window.__filmEditor;

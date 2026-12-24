@@ -1078,6 +1078,10 @@ function step(c, want) {
 const UNHURRIED_MS = 50;
 /** How long a seek under way may take to arrive before the next moment of a key held down is sought. */
 const ARRIVE_MS = 120;
+// Replacing every outstanding UHD seek on key repeat can starve the
+// decoder indefinitely. Use the loaded video's dimensions so a light
+// proxy of a 4K original still seeks immediately.
+const waitForStep = (v, seeks) => v.seeking && (seeks || v.videoWidth * v.videoHeight >= 3840 * 2160);
 /** What the host of an editor's preview says of seeking the video `href` (folder-server.mjs): where it is slow, or null for nowhere. */
 async function askSeeks(href, signal) {
   if (EXACT_HOST || !window.filmHost?.studioPreview || new URL(href, location.href).origin !== location.origin) return null;
@@ -1460,7 +1464,10 @@ function footagePassed(v, want, win) {
  * must not pass for the next frame's. False once `stale` says that a later one has been asked for.
  */
 async function footageArrives(win, stale) {
-  const frame = footageFrame, under = [...win.document.querySelectorAll('video')].filter((v) => v.seeking && footage.get(v)?.seeks);
+  const frame = footageFrame, under = [...win.document.querySelectorAll('video')].filter((v) => {
+    const f = footage.get(v);
+    return f && waitForStep(v, f.seeks);
+  });
   if (!under.length) return true;
   for (const v of under) footage.get(v).seq = frame;
   await Promise.all(under.map((v) => sought(v, ARRIVE_MS)));
@@ -3606,7 +3613,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     }
     /* a key held down asks on while its last seek is under way: that one arrives first, as a drag's does, or none of
        those that take a while would be seen */
-    if (live && passing && !scrub && c.seeks && c.el.seeking) {
+    if (live && passing && !scrub && waitForStep(c.el, c.seeks)) {
       await sought(c.el, ARRIVE_MS);
       if (turn !== watched) return false;
     }

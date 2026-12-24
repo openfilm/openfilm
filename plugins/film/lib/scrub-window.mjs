@@ -66,10 +66,15 @@ export function scrubWindows(url, sought) {
     }
     const { video, stop } = state;
     try {
-      video.currentTime = time;
+      // The host adds up to 1 ms to currentTime. On a precise proxy clock
+      // that can cross a packet boundary or make a good seek look stale.
+      // Keep just the microsecond used for exact fractional-rate seeks.
+      const nudge = window.filmHost?.seekNudge ?? 0;
+      const target = time + Math.min(nudge, 1e-6);
+      video.currentTime = target - nudge;
       const ok = await sought(video, 500, stop.signal);
       if (!current() || stop.signal.aborted) return false;
-      if (ok && !video.error && video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.001 &&
+      if (ok && !video.error && video.readyState >= 2 && Math.abs(video.currentTime - target) < 1e-4 &&
           video.videoWidth * video.videoHeight < pixels) {
         if (!style) {
           style = document.head.appendChild(document.createElement('style'));
