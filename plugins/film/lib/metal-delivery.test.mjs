@@ -105,7 +105,7 @@ test('the encoder reaps a failed helper and retries the original dual pipe exact
     rmSync(dir, { recursive: true, force: true });
   });
   let mode, cancel, live, retries, progress, calls;
-  let calibrations = 0;
+  let calibrations = 0, openCounts = 0;
   t.mock.method(child, 'spawn', (cmd, args, opts) => {
     const process = new EventEmitter();
     const native = args[0] === '--metal-vt-2';
@@ -180,8 +180,21 @@ test('the encoder reaps a failed helper and retries the original dual pipe exact
       for (const p of info.packets) { p.dts *= 2; p.pts *= 2; p.duration *= 2; }
     }
     const corrupt = mode === 'bad second movie' && args.at(-1).endsWith('rate.mp4');
-    const result = args.includes('-count_packets') ? info.streams[0].nb_frames : JSON.stringify(corrupt ? {} : info);
-    setImmediate(reply, null, result, '');
+    const counting = args.includes('-count_packets');
+    const result = counting ? info.streams[0].nb_frames : JSON.stringify(corrupt ? {} : info);
+    // execFile returns a child immediately. The packet counter must wait
+    // for its close event even if the callback has already delivered data.
+    const probe = Object.assign(new EventEmitter(), { pid: 12345, exitCode: null, signalCode: null });
+    if (counting) openCounts++;
+    setImmediate(() => {
+      probe.exitCode = 0;
+      reply(null, result, '');
+      setImmediate(() => {
+        if (counting) openCounts--;
+        probe.emit('close', 0);
+      });
+    });
+    return probe;
   });
   syncBuiltinESMExports();
   for (mode of ['ok', 'multi', 'header changed', 'reorder delay', 'changed clock', 'old', 'crash', 'short', 'bad second movie', 'stall', 'abort', 'wrong colour']) {
@@ -201,6 +214,7 @@ test('the encoder reaps a failed helper and retries the original dual pipe exact
     assert.equal(retries, ['ok', 'multi', 'abort'].includes(mode) ? 0 : 1, mode);
     assert.equal(calibrations, mode === 'wrong colour' ? 2 : 1, mode);
     assert.equal(live, false);
+    assert.equal(openCounts, 0, mode);
     assert.deepEqual(readdirSync(dir).sort(), ['out.mp4', 'rate.mp4']);
   }
 });
