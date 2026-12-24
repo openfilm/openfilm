@@ -256,8 +256,12 @@ test("history eviction and detach close each retained lease exactly once", async
   assert.ok(frames.every((f) => f.closed));
 });
 
-async function delivery(t, { lastCheck, sparse = false } = {}) {
+async function delivery(t, { lastCheck, sparse = false, run = 0 } = {}) {
   const members = cut(t);
+  for (const { c } of members) {
+    c.span = { from: 0 };
+    c.at = 0;
+  }
   if (sparse) {
     // Packet 11 is a legal seek on its own but exceeds the extra input
     // budget of the burst at packet 10. The first reference skips over it.
@@ -268,8 +272,9 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
     writes = [],
     verified = [];
   const delayed = Promise.withResolvers();
-  let tail;
+  let tail, hint;
   const stage = stagePreview({
+    pointerClock: run ? { current: () => hint } : undefined,
     packetFor,
     textures: {
       canCompose: () => !tail || tail.done || tail.signal.aborted,
@@ -282,7 +287,7 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
           },
         }));
         submitted.push(frames);
-        if (submitted.length !== 2) return [...frames];
+        if (submitted.length !== 2 || !onTarget) return [...frames];
         // The target has moved to the writer. The rest may race an abort.
         tail = {
           signal,
@@ -327,6 +332,7 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
     );
   }
   assert.equal(await seek(pts(1)), true);
+  if (run) hint = { age: 0, step: 1 / 30, time: pts(2) / 1e6, run, steady: true };
   assert.equal(await Promise.race([seek(pts(sparse ? 10 : 2)), turn()]), true);
   const [target, ...refs] = submitted[1];
   assert.ok(
@@ -335,17 +341,36 @@ async function delivery(t, { lastCheck, sparse = false } = {}) {
   assert.equal(writes.at(-1), target);
   assert.equal(target.closes, 1);
   assert.ok(refs.every((f) => !f.closes));
-  assert.equal(stage.active.bank.size, 0);
-  assert.equal(tail.signal.aborted, false);
+  if (tail) {
+    assert.equal(stage.active.bank.size, 0);
+    assert.equal(tail.signal.aborted, false);
+  }
   t.after(async () => {
     stage.detach();
-    tail.finish();
+    tail?.finish();
     await turn();
     for (const f of submitted.flat())
       assert.equal(f.closes, 1, "frame " + f.timestamp);
   });
   return { stage, seek, members, writes, verified, submitted, refs, tail };
 }
+
+test("a short steady run through a turn keeps one GPU fence", async (t) => {
+  const { stage, tail, refs } = await delivery(t, { run: 11 });
+  assert.equal(tail, undefined);
+  assert.equal(stage.stats.sceneEarlyTargets, 0);
+  assert.equal(stage.active.bank.size, refs.length);
+});
+
+test("a steady forward gesture displays its exact picture before the predicted tail", async (t) => {
+  const { stage, tail, refs } = await delivery(t, { run: 12 });
+  assert.equal(stage.active.shown, pts(2));
+  assert.equal(stage.stats.sceneEarlyTargets, 1);
+  tail.finish();
+  await turn();
+  assert.equal(stage.active.bank.size, refs.length);
+  assert.equal(stage.active.shown, pts(2));
+});
 
 test("returning to A rewrites it after B was submitted but its display acknowledgement was cancelled", async (t) => {
   const members = cut(t);

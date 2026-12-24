@@ -47,7 +47,7 @@ export function motionClock(now = wallNow, onReverse) {
   function current() {
     if (stamp == null) return;
     const age = now() - stamp;
-    if (age <= 80) return { time: last, step, period, steady: run >= 3, age };
+    if (age <= 80) return { time: last, step, period, run, steady: run >= 3, age };
   }
   return { sample, reset, current };
 }

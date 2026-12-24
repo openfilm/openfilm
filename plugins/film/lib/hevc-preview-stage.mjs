@@ -1047,9 +1047,16 @@ export function stagePreview({
           trim(s, 16 - s.bank.size - pts.length - 1);
           const tracks = tracksFor(batch, pts);
           if (!tracks) return false;
+          // The target comes before the predictions on a forward sweep.
+          // Wait for sustained movement (about 200 ms at 60 Hz) before
+          // adding an extra GPU fence. A brief steady run during a turn
+          // often reverses again before the rest of the batch arrives.
           const progressive =
             keep.length >= 3 &&
-            (from == null || !hint?.steady || Math.abs(goal - from) > 500000);
+            (from == null ||
+              !hint?.steady ||
+              Math.abs(goal - from) > 500000 ||
+              (goal > from && hint.step > 0 && hint.run >= 12));
           request = submit(tracks, scene, pts, progressive);
           if (!request) return false;
           request.nudge = nudge;

@@ -26,9 +26,11 @@ test("only fresh independent pointer events establish a direction", () => {
     clock.sample(t);
   }
   assert.equal(clock.current().steady, true);
+  assert.equal(clock.current().run, 3);
   assert.equal(clock.current().age, 16);
   clock.sample(0.1);
   assert.equal(clock.current().steady, false);
+  assert.equal(clock.current().run, 1);
   assert.ok(clock.current().step < 0);
   now += 90;
   clock.sample(0.1);
