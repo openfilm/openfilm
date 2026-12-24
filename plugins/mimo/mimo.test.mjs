@@ -87,6 +87,15 @@ test('speech cut at its pauses: each stretch asked for on its own, its words in 
   assert.ok(words[2].end <= 1.21 && words[2].end >= 1.19, `the first stretch's last word ends at the pause (${words[2].end})`);
   assert.ok(words[3].start >= 1.19 && words[3].start <= 1.21, `the second stretch starts at the pause (${words[3].start})`);
   assert.ok(words.at(-1).end <= 2.41, 'words never past the file');
+  /* Korean is written with spaces, so there is one where two stretches meet */
+  seen.length = 0;
+  reply = () => [200, { choices: [{ message: { content: seen.length % 2 ? '안녕하세요' : '여러분 반갑습니다' } }], usage: { seconds: 1 } }];
+  const korean = await mimo.run('asr', { src: 'assets/talk.wav' }, ctx({ 'assets/talk.wav': file }));
+  assert.equal(korean.index[0].text, '안녕하세요 여러분 반갑습니다');
+  seen.length = 0;
+  reply = () => [200, { choices: [{ message: { content: seen.length % 2 ? '안녕하세요' : ', 여러분' } }], usage: { seconds: 1 } }];
+  const comma = await mimo.run('asr', { src: 'assets/talk.wav' }, ctx({ 'assets/talk.wav': file }));
+  assert.equal(comma.index[0].text, '안녕하세요, 여러분');
 });
 
 test('the model chosen in Settings is the one asked for', async () => {
