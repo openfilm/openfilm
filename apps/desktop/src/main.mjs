@@ -2115,7 +2115,7 @@ async function start() {
     dataDir: DATA, env: { ...process.env, PATH: env.PATH },
   });
   registerBilibili({
-    ipcMain, app, nativeImage, store, media, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
+    ipcMain, app, shell, nativeImage, store, media, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
     ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
     language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
   });

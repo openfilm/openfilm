@@ -571,3 +571,17 @@ test('creator: the account home may settle on its known dashboard, and a main-fr
   assert.equal(page.getURL(), address);
   b.close();
 });
+
+test('creator: background preparation leaves Studio focused until the original editor is requested', async () => {
+  const { create } = fixture();
+  const b = create('background');
+  const page = await b.open(upload, { background: true });
+  assert.equal(b.window().focused, undefined);
+  assert.equal(b.address(), upload);
+  b.finishBackground();
+  assert.equal(await b.open(upload), page);
+  assert.equal(b.window().focused, true);
+  assert.deepEqual(page.history, [upload]);
+  b.close();
+  assert.equal(b.address(), null);
+});

@@ -355,6 +355,7 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
 
   return {
     window: () => current?.win ?? null,
+    address: () => current && !current.page.isDestroyed() ? current.page.getURL() : null,
     protect(enabled) {
       if (!current) return;
       current.protected = Boolean(enabled);
@@ -370,7 +371,7 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
       if (!progress) current?.stopReturn();
       current?.refresh();
     },
-    async open(url, { force = false } = {}) {
+    async open(url, { force = false, background = false } = {}) {
       if (!creatorPage(url, platform)) throw new Error('Invalid creator address');
       if (clearing) {
         const version = closed;
@@ -378,7 +379,13 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
         if (version !== closed) throw new Error('Creator window closed');
       }
       const state = current ?? make();
-      focus(state.win);
+      // Keep the multi-account queue visible. Prepared editors stay alive
+      // in this partition and are shown only when their review card is opened.
+      if (!background) focus(state.win);
+      else {
+        if (force && state.win.isVisible?.()) state.win.hide();
+        state.page.setBackgroundThrottling?.(false);
+      }
       const address = new URL(url).href;
       if (!force && state.url === address && !state.failed && !state.page.isCrashed()) {
         if (state.loading) return state.loading.promise;
@@ -388,7 +395,7 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
       // entry point even when our previous requested URL was identical. Never replay a file here.
       state.loading?.reject(new Error('Creator navigation replaced'));
       state.stopReturn();
-      state.canReturn = entries.has(address);
+      state.canReturn = !background && entries.has(address);
       const loading = state.loading = Promise.withResolvers();
       state.url = address;
       state.failed = false;
@@ -411,6 +418,11 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
       }
       if (state !== current || state.page.isDestroyed()) throw new Error('Creator window closed');
       return state.page;
+    },
+    finishBackground() {
+      const state = current;
+      if (!state || state.page.isDestroyed()) return;
+      state.page.setBackgroundThrottling?.(true);
     },
     close,
     isOpen: () => !!current && !current.win.isDestroyed(),

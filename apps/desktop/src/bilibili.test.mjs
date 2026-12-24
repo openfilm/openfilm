@@ -52,6 +52,14 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   const event = { sender };
   const otherStudio = { sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }) };
   registerBilibili({
+    confirm: async ({ rows, signal }) => {
+      state.consent = rows;
+      return !signal.aborted && !!state.accept;
+    },
+    shell: { openExternal: async url => {
+      if (state.denied) throw new Error('Browser unavailable');
+      state.external = url;
+    } },
     app, store, ipcMain: { handle(_name, fn) { handle = fn; } },
     nativeImage: { createFromBuffer: () => ({ isEmpty: () => false, getSize: () => ({ width: 16, height: 16 }) }) },
     media: { allowed: async path => path === source.path ? state.file : path === state.variant?.path ? state.variant : null },
@@ -66,6 +74,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
           this.target = url;
           state.url = this.url;
           state.force = options?.force;
+          state.background = options?.background;
           open = true;
           return page;
         },
@@ -73,6 +82,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
         close() { if (open) { open = false; onClose(); } },
         async clear() { this.close(); state.cleared = true; },
         isOpen: () => open,
+        address: () => open ? view.url : null,
         window: () => open ? { isMinimized: () => false, focus() { state.focused = view; } } : null,
         toolbar({ onAction, action, text }) {
           state.title = action;
@@ -132,6 +142,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   return { run, start, state, draft, bvid, sender, otherStudio, get page() { return browser.page; }, save, close: () => browser.close(),
     accounts: (accounts, previous) => store.save({ owner: 'local', key: 'accounts', previous,
       json: JSON.stringify({ accounts, revision: previous + 1 }) }),
+    add: row => store.save({ owner: 'local', key: row.id, previous: 0, json: JSON.stringify(row) }),
     record: () => store.read('local', draftId), update: () => save({ ...draft, revision: 2 }, 1) };
 }
 
@@ -1061,7 +1072,13 @@ test('additional creator sites use their own management route and separate appro
   for (const [platform, site] of Object.entries(profiles)) {
     const f = await fixture(t, false, platform);
     const postId = ids[platform];
-    if (platform === 'youtube') assert.equal((await f.run('login')).status, 'unavailable');
+    if (platform === 'youtube') {
+      for (const op of ['login', 'prepare', 'lookup', 'list', 'report', 'review']) {
+        assert.equal((await f.run(op, { postId })).status, 'unavailable');
+      }
+      assert.equal(f.state.windows.length, 0);
+      continue;
+    }
     assert.equal((await f.run('lookup', { postId: [postId] })).status, 'unavailable');
     assert.equal((await f.run('lookup', { cardKey: randomUUID() })).status, 'unavailable');
     assert.equal((await f.run('publish')).status, 'unavailable');
@@ -1106,4 +1123,120 @@ test('an assisted TikTok upload stays on its own site and cannot be replayed thr
   assert.equal(f.state.calls[0].videoPath, f.draft.source.path);
   assert.equal((await f.record()).targets[0].status, 'checking');
   assert.equal((await f.run('prepare', { revision: 3 })).status, 'changed');
+});
+
+const routeFor = platform => ({ accountId: platform, platform });
+async function consent(f, platforms = ['bilibili'], revision = 1) {
+  f.state.accept = true;
+  const reply = await f.run('approveBatch', { revision, targets: platforms.map(routeFor) });
+  assert.equal(reply.status, 'approved');
+  return reply.batchId;
+}
+
+test('only one native confirmation authorizes the exact frozen uploads, never a reread or replay', async t => {
+  const f = await fixture(t);
+  const args = { targets: [routeFor('bilibili')] };
+  assert.equal((await f.run('approveBatch', args)).status, 'cancelled');
+  assert.equal(f.state.calls.length, 0);
+  assert.equal(f.state.windows.length, 0);
+  const batchId = await consent(f);
+  assert.equal(f.state.consent[0].title, 'Ride');
+  assert.equal(f.state.consent[0].file, 'film.mp4');
+  assert.equal((await f.run('lookup', { batchId, bvid: f.bvid })).status, 'unavailable');
+  assert.equal((await f.run('prepare', { batchId }, f.otherStudio)).status, 'unavailable');
+  const result = await f.run('prepare', { batchId, path: '/different.mp4' });
+  assert.equal(result.status, 'partial');
+  assert.equal(f.state.calls.length, 1);
+  assert.equal(f.state.calls[0].videoPath, f.draft.source.path);
+  assert.equal(f.state.title, undefined);
+  assert.equal(f.state.background, true);
+  assert.equal((await f.record()).targets[0].handoff.status, 'partial');
+  assert.notEqual((await f.run('prepare', { batchId, revision: 3 })).status, 'prepared');
+  assert.equal(f.state.calls.length, 1);
+});
+
+test('batch skips login, does not upload on a later redirect, and lets the next approved site proceed', async t => {
+  const f = await fixture(t);
+  const second = { ...f.draft.targets[0], account: { platform: 'douyin', id: 'douyin', label: '' } };
+  await f.save({ ...f.draft, revision: 2, targets: [f.draft.targets[0], second] }, 1);
+  const batchId = await consent(f, ['bilibili', 'douyin'], 2);
+  f.state.redirect = 'https://passport.bilibili.com/login';
+  const entry = { revision: 2, batchId };
+  assert.equal((await f.run('prepare', entry)).status, 'unverified');
+  assert.equal(f.state.calls.length, 0);
+  assert.equal((await f.record()).revision, 2);
+  delete f.state.redirect;
+  assert.equal((await f.run('prepare', entry)).status, 'unavailable');
+  assert.equal((await f.run('prepare', { ...entry, ...douyinAccount, requestId: randomUUID() })).status, 'partial');
+  assert.equal(f.state.calls.length, 1);
+  assert.equal((await f.record()).targets[0].status, 'draft');
+  assert.equal((await f.record()).targets[1].handoff.status, 'partial');
+});
+
+test('single-use batch consent for YouTube opens only the fixed external URL and never dispatches a file', async t => {
+  const f = await fixture(t, false, 'youtube');
+  const batchId = await consent(f, ['youtube']);
+  const requestId = randomUUID();
+  const reply = await f.run('prepare', { batchId, requestId, url: 'https://example.org' });
+  assert.equal(reply.status, 'manual');
+  assert.equal(f.state.external, profiles.youtube.uploadUrl);
+  assert.equal(f.state.calls.length, 0);
+  assert.equal(f.state.url, undefined);
+  const draft = await f.record();
+  assert.equal(draft.revision, 2);
+  assert.equal(draft.targets[0].assisted, false);
+  assert.equal(draft.targets[0].handoff.id, requestId);
+  assert.equal(draft.targets[0].handoff.status, 'checking');
+  assert.equal(draft.targets[0].overrides.title, 'Ride');
+  assert.equal(draft.targets[0].overrides.body, 'Description');
+});
+
+test('when system Studio cannot open, YouTube stays editable and the approval cannot be replayed', async t => {
+  const f = await fixture(t, false, 'youtube');
+  const batchId = await consent(f, ['youtube']);
+  f.state.denied = true;
+  assert.equal((await f.run('prepare', { batchId })).status, 'unavailable');
+  assert.deepEqual(await f.record(), f.draft);
+  f.state.denied = false;
+  assert.equal((await f.run('prepare', { batchId })).status, 'unavailable');
+  assert.equal(f.state.external, undefined);
+});
+
+test('endBatch during reservation or a post-attachment challenge never authorizes another transfer', async t => {
+  for (const revoke of [true, false]) {
+    const f = await fixture(t);
+    const batchId = await consent(f);
+    f.state.verify = true;
+    if (revoke) f.state.onReserved = async () => { await f.run('endBatch', { batchId }); };
+    const reply = await f.run('prepare', { batchId });
+    assert.equal(reply.status, revoke ? 'cancelled' : 'partial');
+    if (!revoke) assert.equal(f.state.resumed, false);
+    assert.equal(f.state.calls.length, revoke ? 0 : 1);
+    assert.equal((await f.record()).targets[0].status, 'checking');
+  }
+});
+
+test('a new batch never replaces an earlier editor until submission was recorded and the site left the composer', async t => {
+  const f = await fixture(t, false, 'xiaohongshu');
+  const prior = await consent(f, ['xiaohongshu']);
+  assert.equal((await f.run('prepare', { batchId: prior })).status, 'partial');
+  const draftId = randomUUID();
+  f.state.variant = { ...f.draft.source, path: f.draft.source.path.replace('film.mp4', 'next.mp4') };
+  assert.equal(await f.add({ ...f.draft, id: draftId, source: f.state.variant }), true);
+  async function attempt() {
+    const { batchId } = await f.run('approveBatch', { draftId, targets: [routeFor('xiaohongshu')] });
+    assert.ok(batchId);
+    return (await f.run('prepare', { batchId, draftId, requestId: randomUUID() })).status;
+  }
+  f.state.visit(xiaohongshu.homeUrl);
+  assert.equal(await attempt(), 'busy');
+  f.state.visit(xiaohongshu.uploadUrl);
+  const old = await f.record();
+  await f.save({ ...old, revision: 4, targets: old.targets.map(t => ({ ...t, status: 'submitted' })) }, 3);
+  assert.equal(await attempt(), 'busy');
+  assert.equal(f.state.calls.length, 1);
+  f.state.visit(xiaohongshu.homeUrl);
+  assert.equal(await attempt(), 'partial');
+  assert.equal(f.state.force, true);
+  assert.equal(f.state.calls.length, 2);
 });

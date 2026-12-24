@@ -166,7 +166,7 @@ const checked = result => ({
   ...(result?.siteCheck === 'pending' ? { siteCheck: 'pending' } : {}),
 });
 
-/** Called only from the browser's own toolbar. No retries after dispatch, even if Chromium loses the document. */
+/** Authorized by the native toolbar or a single-use batch grant. Never retry a dispatch. */
 export async function fillCreatorPost({ page, signal, input, videoPath, coverPath, beforeVideo, beforeAttach, progress, awaitVerification }, site) {
   const { uploadPage } = site;
   let committed = false;
@@ -265,6 +265,8 @@ export async function fillCreatorPost({ page, signal, input, videoPath, coverPat
             const current = await action('cover');
             if (current?.status !== 'file' || current.selector !== cover.selector ||
                 !await form.sameInput(node, await form.inputOf(current.selector))) return result('partial');
+            if (beforeAttach && !await beforeAttach('cover')) return result('partial');
+            signal.throwIfAborted();
             coverSent = true;
             await form.attach(node, coverPath, 'cover');
           }

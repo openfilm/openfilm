@@ -831,6 +831,8 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   const shots = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
   const capture = async (page, name) => {
     if (!shots) return;
+    if (process.env.OPENFILM_BATCH_SCREENSHOTS && !/^(?:batch-|global-ready|versions-review|failure)/.test(name)) return;
+    await page.bringToFront();
     await page.mouse.move(12, 30);
     await page.waitForTimeout(350);
     await page.screenshot({ path: join(shots, name + '.png'), scale: 'css', timeout: 30_000 });
@@ -1165,11 +1167,109 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await readXiaohongshu({ app, home, studio, saved, capture });
   await readXiaohongshuCards({ app, home, studio, capture });
   await globalDistribution({ app, home, dir, job, studio, capture });
+  await domesticBatch({ app, home, dir, job, capture });
 });
+
+async function batchWindow(app) {
+  return until(async () => {
+    for (const p of app.context().pages()) {
+      if (p.url().startsWith('data:text/html') && await p.locator('[data-social-batch-dialog]').count()) return p;
+    }
+  }, 10_000);
+}
+
+// A single native action must carry the whole set of uploads, including
+// the covers. Use the same first-party test pages as the single-site path.
+async function domesticBatch({ app, home, dir, job, capture }) {
+  // The creator already recorded the previous post. Simulate the site's
+  // return to its home page without ever clicking the fixture's publish button.
+  await app.evaluate(async (_, path) => {
+    const { site } = await globalThis.xiaohongshuFixture.view(path);
+    await site.loadURL(new URL('/', site.getURL()).href);
+  }, redUpload);
+  const local = join(dir, 'new-ride.mp4');
+  await copyFile(job.outputs[0], local);
+  const destinations = [
+    ['douyin', 'douyinFixture', dyForm],
+    ['xiaohongshu', 'xiaohongshuFixture', redUpload],
+    ['bilibili', 'memberFixture', uploadPath],
+  ];
+  await app.evaluate(({dialog}, path) => {
+    dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[path] });
+  }, local);
+  await home.locator('[data-creator-studio] [data-community-publish]').click();
+  await home.locator('#ctxmenu-social').click();
+  await home.locator('[data-social-picker] button').first().click();
+  const draft = home.locator('[data-social-compose]');
+  for (const [platform] of destinations) await draft.locator('[data-social-target=' + platform + '] input').check();
+  await draft.locator('[data-social-title]').fill('Night ride');
+  await draft.locator('[data-social-body]').fill('Across the bridge.');
+  await draft.locator('[data-social-frame]').click();
+  const frame = home.locator('[data-social-frame-dialog]');
+  await frame.locator('img').waitFor();
+  await frame.locator('button').last().click();
+  await draft.locator('[data-social-cover]').waitFor();
+  await draft.locator('[data-social-target=bilibili] button').click();
+  await draft.locator('[data-social-title]').fill('Night ride · Full cut');
+  await draft.locator('[data-social-tags]').fill('#cycling #sunset');
+  await draft.locator('[data-social-review]').click();
+  await home.locator('[data-social-sequence-start]:enabled').click();
+  const approval = await batchWindow(app);
+  assert.equal(await approval.locator('[data-social-batch-row]').count(), 3);
+  assert.match(await approval.locator('[data-social-batch-row=bilibili]').innerText(), /Full cut/);
+  for (const [, name] of destinations) {
+    assert.deepEqual(await app.evaluate((_, name) => globalThis[name].posts, name), ['/video','/cover']);
+  }
+  await capture(approval, 'batch-domestic');
+  await approval.locator('[data-social-batch-confirm]').click();
+  await home.locator('[data-social-sequence-close]').waitFor({timeout: 60_000});
+  await capture(home, 'batch-domestic-ready');
+  for (const [platform, name, path] of destinations) {
+    assert.equal(await home.locator('[data-social-sequence-item=' + platform + ']').getAttribute('data-result'), 'prepared', platform);
+    const state = await app.evaluate(async (_, {name,path}) => {
+      const { site, win } = await globalThis[name].view(path);
+      const values = await site.executeJavaScript(`(() => {
+        const doc = document.querySelector('iframe')?.contentDocument || document;
+        const video = window.fixtureVideo || doc.querySelector('#video');
+        const cover = window.fixtureCover || doc.querySelector('#cover');
+        return { title: doc.querySelector('#title').value,
+          text: (doc.querySelector('#body') || doc.querySelector('.desc-container .ql-editor')).innerText,
+          video:video.files[0].name, cover:cover.files[0].name,
+          tags: [...doc.querySelectorAll('.tag-item')].map(el => el.innerText.trim()),
+          actions: window.fixtureEvents || [],
+          sent: !!doc.body.dataset.published || !!doc.body.dataset.submitted || !!doc.body.dataset.drafted ||
+            !!doc.body.dataset.entered || !!doc.body.dataset.completed };
+      })()`);
+      return { ...values, visible:win.isVisible(), posts:globalThis[name].posts };
+    }, { name, path });
+    assert.equal(state.visible, false);
+    assert.equal(state.sent, false);
+    assert.deepEqual(state.actions, []);
+    if (platform === 'bilibili') assert.deepEqual(state.tags, ['cycling', 'sunset']);
+    assert.equal(state.title, platform === 'bilibili' ? 'Night ride · Full cut' : 'Night ride');
+    assert.match(state.text, /Across the bridge/);
+    assert.equal(state.video, basename(local));
+    assert.equal(state.cover, 'cover.jpg');
+    assert.deepEqual(state.posts, ['/video','/cover','/video','/cover']);
+  }
+  await home.locator('[data-social-sequence-review=douyin]').click();
+  await until(() => app.evaluate(async (_, path) => (await globalThis.douyinFixture.view(path))?.win.isVisible(), dyForm));
+}
 
 // The two pages below live only in isolated Electron partitions. Test the actual
 // queue, file handoff, saved records and reload without ever contacting the sites.
 async function globalDistribution({ app, home, dir, job, studio, capture }) {
+  // This window is an isolated main-process confirmation, not website UI.
+  const confirm = async (allow, photo = false) => {
+    const modal = await batchWindow(app);
+    const rows = modal.locator('[data-social-batch-row]');
+    assert.equal(await rows.count(), 3);
+    assert.ok((await modal.locator('[data-social-batch-row=tiktok]').innerText()).includes(basename(derived.path)));
+    assert.match(await modal.locator('[data-social-batch-row=instagram]').innerText(), /coast\.mp4/);
+    assert.match(await modal.locator('[data-social-batch-row=youtube]').innerText(), /YouTube/);
+    if (photo) await capture(modal, 'batch-consent');
+    await modal.locator(allow ? '[data-social-batch-confirm]' : '[data-social-batch-cancel]').click();
+  };
   const local = join(dir, 'coast.mp4');
   await copyFile(job.outputs[0], local);
   await app.evaluate(({ dialog }, path) => {
@@ -1288,6 +1388,18 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
   assert.ok(!(await videos())[1]);
   await capture(home, 'versions-binding');
   await draft.locator('[data-social-common]').click();
+  await draft.locator('[data-social-target=youtube] input').check();
+  await draft.locator('[data-social-target=youtube] button').click();
+  await draft.locator('[data-social-tags]').fill('#coast #sunset');
+  await draft.locator('[data-social-frame]').click();
+  const ytFrame = home.locator('[data-social-frame-dialog]');
+  await ytFrame.locator('img').waitFor();
+  await ytFrame.locator('button').last().click();
+  const ytCover = draft.locator('[data-social-cover]');
+  await ytCover.waitFor();
+  const thumbnail = await ytCover.getAttribute('src');
+  assert.match(thumbnail, /^data:image\/jpeg/);
+  await home.locator('[data-social-saved=true]').waitFor();
   await draft.locator('[data-social-review]').click();
   assert.ok((await home.locator('[data-social-bound-file=tiktok]').innerText()).includes(basename(derived.path)));
   assert.match(await home.locator('[data-social-bound-file=instagram]').innerText(), /coast\.mp4/);
@@ -1295,18 +1407,39 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
   const start = home.locator('[data-social-sequence-start]');
   const phase = (name, result) => home.locator('[data-social-sequence-item="' + name + '"][data-result="' + result + '"]').waitFor({timeout: 16_000});
   const saved = () => home.locator('[data-social-saved=true]').waitFor();
+  const opened = await app.evaluate(() => globalThis.testOpened.length);
   await start.click();
+  await confirm(false, true);
+  await home.locator('[data-social-sequence-start]:enabled').waitFor();
+  assert.equal(await home.locator('[data-social-row][data-status=draft]').count(), 3);
+  assert.equal(await app.evaluate(() => globalThis.testOpened.length), opened);
+  // Leave the two blank forms loading, so skip/stop happen before either
+  // file can be reserved. No website toolbar clicks are required.
+  await app.evaluate((_, routes) => {
+    for (const {name, upload} of routes) {
+      const fixture = globalThis[name];
+      fixture.original = fixture.pages[upload];
+      fixture.pages[upload] = '<body data-fixture="' + upload + '">Loading</body>';
+    }
+  }, sites);
+  await start.click();
+  await confirm(true);
   await phase('tiktok', 'waiting');
   await home.locator('[data-social-sequence-skip]').click();
   await phase('instagram', 'waiting');
   await home.locator('[data-social-sequence-stop]').click();
   await phase('instagram', 'skipped');
   await home.locator('[data-social-sequence-close]').click();
-  assert.equal(await home.locator('[data-social-row][data-status=draft]').count(), 2);
+  assert.equal(await home.locator('[data-social-row][data-status=draft]').count(), 3);
+  await app.evaluate((_, routes) => {
+    for (const {name, upload} of routes) globalThis[name].pages[upload] = globalThis[name].original;
+  }, sites);
   await start.click();
+  await confirm(true);
+  await phase('youtube', 'manual');
+  assert.deepEqual(await app.evaluate((_, count) => globalThis.testOpened.slice(count), opened),
+    ['https://studio.youtube.com/channel/UC/videos?d=ud']);
   for (const { upload, name } of sites) {
-    await phase(name, 'waiting');
-    await pressStrip(app, upload, 'action', name);
     await phase(name, 'prepared');
     const state = await app.evaluate(async (_, { name, upload }) => {
       const { site } = await globalThis[name].view(upload);
@@ -1322,6 +1455,18 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     assert.ok(state.body.includes(name === 'tiktok' ? 'A quiet tide.' : 'Evening on the coast.'));
   }
   await capture(home, 'global-ready');
+  await home.locator('[data-social-sequence-review=tiktok]').click();
+  await until(() => app.evaluate(async (_, path) => (await globalThis.tiktok.view(path))?.win.isVisible(), sites[0].upload));
+  await home.locator('[data-social-sequence-review=youtube]').click();
+  const handoff = home.locator('[data-social-youtube-materials]');
+  await handoff.waitFor();
+  assert.equal(await handoff.locator('img[draggable=true]').getAttribute('src'), thumbnail);
+  assert.equal(await handoff.locator('[data-social-youtube-copy]').count(), 3);
+  assert.match(await handoff.innerText(), /coast\.mp4/);
+  assert.match(await handoff.innerText(), /#coast #sunset/);
+  await home.locator('[data-social-row=youtube]').evaluate(el => el.scrollIntoView({block:'start'}));
+  await capture(home, 'batch-youtube');
+  await home.locator('[data-social-sequence-close]').click();
   // These markers change only OpenFilm's local record, never the fixture.
   for (const { name, origin, post } of sites) {
     const row = home.locator('[data-social-row="' + name + '"]');
@@ -1339,10 +1484,11 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     await pressStrip(app, manager, 'action', name);
     await phase(name, 'read');
   }
-  assert.deepEqual((await records()).map(t => t.observations.length), [0, 0]);
+  const assisted = async () => (await records()).filter(t => t.account.platform !== 'youtube');
+  assert.deepEqual((await assisted()).map(t => t.observations.length), [0, 0]);
   await home.locator('[data-social-sequence-save]').click();
   await saved();
-  assert.deepEqual((await records()).map(t => t.observations[0].values), [
+  assert.deepEqual((await assisted()).map(t => t.observations[0].values), [
     { views: 1234, likes: 0, comments: 7 }, { views: 802, likes: 0, comments: 7 },
   ]);
   await home.locator('[data-social-sequence-close]').click();
@@ -1363,7 +1509,7 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     assert.match(await tile.innerText(), name === 'tiktok' ? /834/ : /201/);
     assert.deepEqual(await app.evaluate((_, name) => globalThis[name].posts, name), []);
   }
-  assert.deepEqual((await records()).map(t => t.observations.length), [2, 2]);
+  assert.deepEqual((await assisted()).map(t => t.observations.length), [2, 2]);
   assert.ok((await home.locator('[data-social-video-history=tiktok]').innerText()).includes(basename(derived.path)));
   assert.match(await home.locator('[data-social-video-history=instagram]').innerText(), /coast\.mp4/);
   await capture(home, 'global-report');
@@ -1372,10 +1518,11 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
 
   // A site using external sign-in still participates in the same workflow.
   await home.locator('[data-social-steps] button').first().click();
-  await draft.locator('[data-social-target=youtube] input').check();
   await draft.locator('[data-social-review]').click();
   const youtube = home.locator('[data-social-row=youtube]');
-  await youtube.locator('[data-social-launch]').click();
+  assert.equal(await youtube.getAttribute('data-status'), 'checking');
+  assert.equal(await youtube.locator('img[draggable=true]').getAttribute('src'), thumbnail);
+  await youtube.locator('[data-social-youtube-studio]').click();
   await until(() => app.evaluate(() => globalThis.testOpened.at(-1) === 'https://studio.youtube.com/channel/UC/videos?d=ud'));
   await youtube.locator('[data-social-submit]').click();
   await saved();

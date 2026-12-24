@@ -126,15 +126,19 @@ type CreatorCommand =
   | { op: 'review'; owner: string; accountId: string; draftId: string }
   | { op: 'list'; owner: string; accountId: string; requestId: string }
   | { op: 'stop'; owner: string; accountId: string; requestId: string }
-  | { op: 'prepare' | 'report'; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
+  | { op: 'prepare' | 'report'; batchId?: string; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
 
 export type CreatorRequest =
+  | { op: 'approveBatch'; owner: string; draftId: string; revision: number; targets: { accountId: string; platform: CreatorPlatform }[]; platform?: never; accountId?: never; requestId?: never }
+  | { op: 'endBatch'; owner: string; batchId: string; platform?: never; accountId?: never; requestId?: never }
   | (CreatorCommand & { platform?: CreatorSite })
   | ({ op: 'lookup'; owner: string; accountId: string; requestId: string } &
       ({ platform?: never; bvid: string } | { platform: CreatorSite; postId: string; cardKey?: never }
        | { platform: CreatorSite; cardKey: string; postId?: never }));
 
 export type CreatorResult =
+  | { status: 'approved'; batchId: string }
+  | { status: 'manual' }
   | { status: 'listed'; posts: (CreatorPost & { title: string })[]; cards?: CreatorCard[] }
   | ({ status: 'read'; observedAt: number; values: Record<string, number>; cardKey?: string } & CreatorPost)
   | { status: 'partial' | 'prepared'; fields: Record<string, string> }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendSamples, checkSample, eligible, requestFor, samePlan, selectTargets } from './library/social/flow.ts';
+import { appendSamples, approvalFor, checkSample, eligible, preparationResult, queuedTargets, requestFor, samePlan, selectTargets, youtubeFields } from './library/social/flow.ts';
 import { createDraft, platforms, postLink, type Draft, type Platform } from './library/social/model.ts';
 import { replacePlatformReport, type Observation } from './library/social/metrics.ts';
 
@@ -52,7 +52,7 @@ test('target presets replace only draft selections, preserving aliases and work 
 
 test('preparation uses effective copy, a valid future schedule and a selected untouched draft', () => {
   const draft = plan(...platforms);
-  for (const t of draft.targets) assert.equal(eligible(t, draft, 'prepare'), t.account.platform !== 'youtube');
+  for (const t of draft.targets) assert.equal(eligible(t, draft, 'prepare'), true);
   const [target] = draft.targets;
   assert.equal(eligible({ ...target, selected: false }, draft, 'prepare'), false);
   for (const status of ['checking', 'scheduled', 'submitted', 'live'] as const) {
@@ -67,6 +67,69 @@ test('preparation uses effective copy, a valid future schedule and a selected un
   }
   target.overrides.time = '2999-01-01T00:00';
   assert.equal(eligible(target, draft, 'prepare'), true);
+});
+
+test('one native confirmation carries IDs only, puts manual Studio last, and omits unavailable and frozen rows', () => {
+  const draft = plan('youtube', 'tiktok', 'douyin', 'instagram', 'bilibili', 'x', 'douyin');
+  draft.targets[3].selected = false;
+  draft.targets[5].status = 'checking';
+  draft.targets[6].account.id = 'other';
+  draft.targets[6].overrides.body = 'Private text';
+  draft.targets[6].overrides.cover = 'A sensitive cover';
+  const pending = queuedTargets(draft, 'prepare', row => row.account.platform !== 'tiktok');
+  assert.deepEqual(approvalFor(pending, draft, 'local'), {
+    op: 'approveBatch', owner: 'local', draftId: draft.id, revision: draft.revision, targets: [
+      { accountId: 'douyin', platform: 'douyin' }, { accountId: 'bilibili', platform: 'bilibili' },
+      { accountId: 'other', platform: 'douyin' }, { accountId: 'youtube', platform: 'youtube' },
+    ],
+  });
+  const request = requestFor(pending[0], draft, 'local', 'prepare', 'approved-id');
+  assert.equal(request.batchId, 'approved-id');
+  assert.equal(Object.hasOwn(requestFor(pending[0], draft, 'local', 'report', 'approved-id'), 'batchId'), false);
+  assert.equal(Object.hasOwn(requestFor(pending[0], draft, 'local', 'prepare'), 'batchId'), false);
+});
+
+test('an exception affects one site, a changed draft invalidates approval, and an interrupted upload stays reserved', () => {
+  const before = plan('douyin', 'instagram');
+  const request = requestFor(before.targets[0], before, 'local', 'prepare', 'batch');
+  for (const status of ['busy', 'unverified', 'unavailable'] as const) {
+    assert.deepEqual(preparationResult(before, before, request, { status }, false), { status: 'needs', issue: status });
+  }
+  assert.deepEqual(preparationResult(before, before, request, { status: 'cancelled' }, false), { status: 'skipped' });
+  assert.equal(preparationResult(before, before, request, { status: 'changed' }, false).stop, true);
+  const next = structuredClone(before);
+  next.revision++;
+  assert.equal(preparationResult(before, next, request, { status: 'busy' }, false).stop, true);
+  next.targets[0].status = 'checking';
+  next.targets[0].handoff = { id: request.requestId, status: 'checking', startedAt: now };
+  assert.deepEqual(preparationResult(before, next, request, { status: 'cancelled' }, true), { status: 'needs', issue: 'partial' });
+  assert.deepEqual(queuedTargets(next, 'prepare').map(t => t.account.id), ['instagram']);
+  const ready = { status: 'prepared', fields: {} } as const;
+  next.revision++;
+  next.targets[0].handoff.status = 'prepared';
+  assert.deepEqual(preparationResult(before, next, request, ready, false), { status: 'prepared' });
+  next.targets[0].handoff.fields = { siteCheck: 'pending' };
+  assert.deepEqual(preparationResult(before, next, request, ready, false), { status: 'needs', issue: 'siteCheck' });
+  next.targets[0].handoff.id = 'other-request';
+  assert.equal(preparationResult(before, next, request, ready, false).stop, true);
+  assert.notEqual(preparationResult(before, before, request, ready, false).status, 'prepared');
+});
+
+test('opening Studio is a manual handoff only; warnings do not alter the copied title, description or tags', () => {
+  const before = plan('youtube');
+  const request = requestFor(before.targets[0], before, 'local', 'prepare', 'batch');
+  const next = structuredClone(before);
+  next.revision++;
+  next.targets[0].status = 'checking';
+  next.targets[0].handoff = { id: request.requestId, status: 'checking', startedAt: now };
+  assert.deepEqual(preparationResult(before, next, request, { status: 'manual' }, false), { status: 'manual' });
+  assert.equal(preparationResult(before, before, request, { status: 'manual' }, false).status, 'needs');
+  assert.equal(queuedTargets(next, 'prepare').length, 0);
+  const copy = { title: '🌊'.repeat(100), body: 'a'.repeat(5000), tags: '#travel' };
+  assert.ok(youtubeFields(copy).every(field => !field.over));
+  copy.title += 'a';
+  copy.body += 'b';
+  assert.deepEqual(youtubeFields(copy).filter(field => field.over).map(field => field.value), [copy.title, copy.body]);
 });
 
 test('reporting requires a selected submitted or live work and a readable link on that platform', () => {

@@ -12,7 +12,7 @@
 | 视频号、快手 | 识别新建投稿表单后尝试填稿和设置封面 | 尝试识别后台可见作品及其已标注指标 | 本机模拟页面 |
 | TikTok、Instagram、Facebook、LinkedIn、Pinterest | 识别上传控件后尝试填稿。多步编辑器可能需要先手动进入发帖窗口、推进剪裁或设置封面 | 尝试识别后台可见作品及其已标注指标 | 本机模拟页面，TikTok、Instagram 另有跨站桌面联测 |
 | X、Threads | 识别发帖窗口后尝试上传、填写合并文案，封面需在原站处理 | 尝试识别后台可见作品及其已标注指标 | 本机模拟页面 |
-| YouTube | 系统浏览器打开 Studio，拖入成片和封面，复制标题与文案 | 按视频链接关联 Studio 单作品日报 CSV | 本机核对交接网址、导入和关联历史。未验证真实账号 |
+| YouTube | 随同一批次备好本机素材，在系统浏览器打开 Studio。本人拖入成片，复制文案，按频道权限设置缩略图 | 按视频链接关联 Studio 单作品日报 CSV | 本机核对交接网址、导入和关联历史。未验证真实账号 |
 
 13 个渠道都支持独立账号备注、手工交接、登记结果、手录指标、单作品报表和跨账号 CSV 模板。试用渠道的控件、账号权限、地区、语言和登录限制会影响实际可用性。未登录验证的新站点不能算作已在原站跑通。
 
@@ -20,7 +20,8 @@
 
 - 全选、国内、海外和常用组合会重新选择仍可编辑的目标。同站多个账号分开列出。已锁定的任务保持原样。常用组合按本机 OpenFilm 身份保存，需本人点击使用。
 - 每个字段默认跟随通用稿。单独改过的字段保留独立值，可逐项恢复跟随。只有一个文本框的站点会合并标题、正文和话题，避免重复添加已有话题。可复制整段或下载各站文案及封面。
-- 两个以上可辅助处理的账号可以选「依次填稿」。每站先在独立窗口核对账号和文件，再明确允许上传。窗口中可接管，队列可跳过或停止。上传一旦开始，停止不能撤回已经到达平台的文件。待核实、已提交和已定时的任务不会重复上传。YouTube 单独交接。
+- 在「分发核对」点「查看备稿清单」，核对后点一次「确认上传并填稿」。已登录且识别到投稿表单的站点会在后台依次尝试备稿。点「打开投稿页」回到原窗口亲自发布。队列可以跳过或停止。停止不能撤回已到达平台的文件。待核实、已提交和已定时的任务不会重复上传。只选择 YouTube 时直接打开系统浏览器。
+- [批量备稿设计、对标和截图](issue-736/batch.zh-CN.md)记录最新交互。下文各站工具栏操作保留给单独处理某一站的情况。新队列使用隔离的模拟页面联测，历史真实账号记录只覆盖当时的单站流程。
 - 辅助处理只允许指定的第一方地址。遇到需验证、控件不唯一、账号变更或文件变动时，停止相应动作。未核实的封面、标签等会保留为待核对。系统浏览器交接可继续使用同一份稿件。
 
 ### 一份作品的多个视频版本
@@ -39,7 +40,7 @@
 
 ![一次录入和单站覆盖](issue-736/31-global-compose.png)
 
-![逐站核对和手动交接](issue-736/32-global-review.png)
+![一次确认，完成后在各站自行发布](issue-736/40-batch-ready.png)
 
 ![重开后按账号比较历史，数值均为本地模拟测试输入](issue-736/33-global-report.png)
 
@@ -184,6 +185,6 @@
 
 ## 本机回归
 
-在装好工作区依赖、Electron 和 FFmpeg 的环境，运行 `pnpm build`，再运行 `node --test apps/desktop/bench/social.test.mjs`。可用 `OPENFILM_BENCH_FFMPEG` 指向包含 ffmpeg 和 ffprobe 的运行时目录。桌面测试会使用临时应用数据和临时工程。安装 Chromium 测试运行时可用 `pnpm --filter openfilm exec playwright-core install chromium-headless-shell`。其他测试用 `node --test apps/desktop/src/creator-browser.test.mjs apps/desktop/src/bilibili*.test.mjs apps/desktop/src/douyin*.test.mjs apps/desktop/src/xiaohongshu*.test.mjs apps/desktop/src/social*.test.mjs packages/openfilm/studio/server/agent-write.test.mjs packages/openfilm/studio/ui/src/components/social*.test.ts`。
+在装好工作区依赖、Electron 和 FFmpeg 的环境，运行 `pnpm build`，再运行 `node --test apps/desktop/bench/social.test.mjs`。可用 `OPENFILM_BENCH_FFMPEG` 指向包含 ffmpeg 和 ffprobe 的运行时目录。桌面测试会使用临时应用数据和临时工程。安装 Chromium 测试运行时可用 `pnpm --filter openfilm exec playwright-core install chromium-headless-shell`。其他测试用 `node --test apps/desktop/src/batch-confirm.test.mjs apps/desktop/src/creator-browser.test.mjs apps/desktop/src/bilibili*.test.mjs apps/desktop/src/douyin*.test.mjs apps/desktop/src/xiaohongshu*.test.mjs apps/desktop/src/social*.test.mjs packages/openfilm/studio/server/agent-write.test.mjs packages/openfilm/studio/ui/src/components/social*.test.ts`。
 
-[桌面回归脚本](../../apps/desktop/bench/social.test.mjs)覆盖导出、菜单、双站改稿、取帧、打开失败恢复、通知续办、错站链接、回执登记、手填与 CSV 去重、回到工程和视频被替换。另覆盖海外渠道批选、账号组合、队列跳过与停止、两站交接、读数预览与确认、批量导入旧记录、重开后对比以及 YouTube 报表关联。平台代操作的实测需要另行取得相应权限。
+[桌面回归脚本](../../apps/desktop/bench/social.test.mjs)覆盖导出、菜单、双站改稿、取帧、打开失败恢复、通知续办、错站链接、回执登记、手填与 CSV 去重、回到工程和视频被替换。另覆盖批量确认与取消、队列跳过与停止、三站同批上传视频与封面、海外版本交接、YouTube 独立封面与文案、读数预览、批量导入、重开对比和报表关联。平台代操作的实测需要另行取得相应权限。

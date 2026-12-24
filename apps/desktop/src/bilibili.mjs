@@ -2,6 +2,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { adapters } from './social-adapters.mjs';
+import { createSocialBatches } from './social-batch.mjs';
+import { confirmBatch } from './batch-confirm.mjs';
 import { createCreatorBrowser } from './creator-browser.mjs';
 import * as bilibili from './bilibili-page.mjs';
 import * as douyin from './douyin-page.mjs';
@@ -50,10 +52,10 @@ async function matches(media, source) {
 }
 
 // Freeze the same per-account copy as a manual check. Even a crash during dispatch must not invite a retry.
-async function reserve(store, owner, draft, target, copy, requestId) {
+async function reserve(store, owner, draft, target, copy, requestId, assisted = true) {
   const handoff = { id: requestId, status: 'checking', startedAt: Date.now() };
   const targets = draft.targets.map(t => t === target
-    ? { ...t, beforeCheck: t.overrides, overrides: copy, status: 'checking', assisted: true, handoff } : t);
+    ? { ...t, beforeCheck: t.overrides, overrides: copy, status: 'checking', assisted, handoff } : t);
   return store.save({ owner, key: draft.id, previous: draft.revision,
     json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
 }
@@ -133,7 +135,8 @@ function startPicker(entry, sender) {
 }
 
 export function registerBilibili({ ipcMain, app, nativeImage, store, media, fromPage, windowOf, language, ownOrigins,
-  createBrowser = createCreatorBrowser, fill, list, read }) {
+  shell, confirm = confirmBatch, createBrowser = createCreatorBrowser, fill, list, read }) {
+  const batches = createSocialBatches({ store, media, nativeImage, platforms: new Set(sites.keys()) });
   const sessions = new Map();
   function discard(entry) {
     if (entry.folder) {
@@ -154,7 +157,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     entry.browser.close();
     discard(entry);
   }
-  app.once('will-quit', () => { for (const entry of sessions.values()) close(entry); });
+  app.once('will-quit', () => { batches.stop(); for (const entry of sessions.values()) close(entry); });
 
   function sessionFor(event, key, owner, accountId, platform) {
     const entry = { owner, platform, parent: windowOf(event) };
@@ -182,6 +185,14 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const draft = lookup ? null : await store.read(owner, draftId);
     const target = draft && accountTarget(draft, accountId, platform);
     if (!lookup && (!target || draft.id !== draftId || draft.revision !== revision)) return changed;
+    const batch = Object.hasOwn(args, 'batchId');
+    if (batch) {
+      const grant = task.grant = await batches.claim(event.sender, args, draft);
+      if (!grant) return unavailable;
+      if (signal.aborted || grant.signal.aborted || event.sender.isDestroyed() || !fromPage(event)) return cancelled;
+      task.revoke = () => stop(entry);
+      grant.signal.addEventListener('abort', task.revoke, { once: true });
+    }
     const account = lookup ? await lookupAccount(store, owner, accountId, platform) : target.account;
     const picker = task.picker;
     if (picker && (entry.picker !== picker || !account || (cardKey && picker.label !== account.label))) {
@@ -199,23 +210,45 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       if (!lookup && !['submitted', 'live'].includes(target.status)) return unavailable;
     } else {
       if (target.status !== 'draft' || (!copy.title.trim() && !copy.body.trim()) ||
-          (copy.time && !(Date.parse(copy.time) > Date.now())) || !await matches(media, source)) return changed;
+          (copy.time && !(Date.parse(copy.time) > Date.now()))) return changed;
+      if (!await matches(media, source)) return batch ? unavailable : changed;
       if (copy.cover) {
         cover = coverOf(copy.cover, nativeImage);
         if (!cover) return unavailable;
       }
     }
     if (signal.aborted) return cancelled;
+    // YouTube accepts the handoff in the system browser. Never sign in,
+    // attach files, or manufacture a remote draft through an embedded page.
+    if (platform === 'youtube') {
+      if (!batch || !shell || !await task.grant.valid(draft) || signal.aborted || !fromPage(event)) return unavailable;
+      await shell.openExternal(site.uploadUrl);
+      if (signal.aborted || !await task.grant.valid(draft) || !fromPage(event)) return changed;
+      if (!await reserve(store, owner, draft, target, copy, task.id, false)) return changed;
+      return { status: 'manual' };
+    }
+    let replaceCompleted = false;
     if (entry.post) {
       const previous = entry.post === draftId && draft ? draft : await store.read(owner, entry.post).catch(() => null);
       if (signal.aborted) return cancelled;
-      // Don't replace an unconfirmed upload with a new task, even on the same URL.
-      if (!reporting || !previous || accountTarget(previous, accountId, platform)?.status === 'checking') {
-        browser.window()?.focus();
+      // Never replace an unconfirmed upload, or an editor that may now contain
+      // a different manual draft. A completed post may have returned to a dashboard.
+      const status = previous && accountTarget(previous, accountId, platform)?.status;
+      const address = browser.address?.();
+      replaceCompleted = batch && ['scheduled', 'submitted', 'live'].includes(status) && !!address &&
+        (address === site.homeUrl || canOperate(address, 'list') || canOperate(address, 'report')) &&
+        !canOperate(address, 'upload') && !canOperate(address, 'compose');
+      if ((!reporting && !replaceCompleted) || !previous || status === 'checking') {
+        if (!batch) {
+          const win = browser.window();
+          win?.show?.();
+          win?.focus();
+        }
         return { status: 'busy' };
       }
       browser.protect?.(false);
       delete entry.post;
+      discard(entry);
     }
     delete entry.review;
     const words = wordsFor(language(), platform);
@@ -230,7 +263,8 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const refresh = site.refreshReports && reporting && !cardKey && previous &&
       !previous.isDestroyed() && previous.getURL() === url;
     // Closing the window or leaving the editor also ends the request during a slow initial load.
-    const page = await Promise.race([browser.open(url, refresh ? { force: true } : undefined), task.promise.then(() => null)]);
+    const openOptions = batch ? { background: true, force: replaceCompleted } : refresh ? { force: true } : undefined;
+    const page = await Promise.race([browser.open(url, openOptions), task.promise.then(() => null)]);
     if (!page || signal.aborted) return cancelled;
     if (site.refreshReports && reporting) entry.reportPage = page;
     if (cardKey && (picker !== entry.picker || page !== picker.page)) {
@@ -250,7 +284,8 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       return same;
     };
     function awaitVerification() {
-      if (!active() || !task.reserved) return false;
+      // The batch must not wait on a challenge or cross a login boundary.
+      if (batch || !active() || !task.reserved) return false;
       return new Promise(resolve => {
         const finish = resume => {
           clearTimeout(timer);
@@ -270,6 +305,48 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             (ready() || (!page.isDestroyed() && canOperate(page.getURL(), 'compose')))),
         });
       });
+    }
+    async function upload() {
+      if (cover && !coverPath) {
+        discard(entry);
+        entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
+        coverPath = join(entry.folder, 'cover.jpg');
+        const bytes = site.prepareCover ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
+        writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
+      }
+      const stillApproved = async part => (!task.grant || await task.grant.valid()) &&
+        await matches(media, source) && active() && !event.sender.isDestroyed() && fromPage(event) &&
+        (ready() || (part === 'cover' && !page.isDestroyed() && canOperate(page.getURL(), 'compose')));
+      let result = await (fill ?? site.fillPost)({
+        page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
+        input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
+        beforeAttach: async part => task.reserved && !!reservedTarget(await store.read(owner, draftId), args, source) &&
+          stillApproved(part),
+        beforeVideo: async () => {
+          if (task.reserved || !await stillApproved()) return false;
+          if (!await reserve(store, owner, draft, target, copy, task.id)) return false;
+          task.reserved = true;
+          entry.post = draftId;
+          if (active()) browser.protect?.(true);
+          return true;
+        },
+      });
+      if (task.reserved) {
+        if (!await matches(media, source)) result = { status: 'partial', fields: { video: 'conflict' } };
+        await recordOutcome(store, args, result, source).catch(() => {});
+      }
+      if (!active()) return;
+      if (task.grant && !task.reserved && result.status === 'changed' && !await matches(media, source)) {
+        return task.resolve(unavailable);
+      }
+      if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) {
+        const message = result.verification ? words.verifyFirst : words[result.status];
+        if (!task.grant) return prompt(message);
+        browser.toolbar({ text: message });
+        return task.resolve({ status: result.verification ? 'unverified' : result.status === 'occupied' ? 'busy' : 'unavailable' });
+      }
+      progress(result.status === 'prepared' && result.fields?.siteCheck === 'pending' ? 'siteCheck' : result.status);
+      task.resolve(result);
     }
     const instruction = listing ? words.list : reporting ? words.report : words.prepare;
     const command = listing ? words.listAction : reporting ? words.read : words.upload;
@@ -344,39 +421,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             }
             return task.resolve(result);
           }
-          if (cover && !coverPath) {
-            discard(entry);
-            entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
-            coverPath = join(entry.folder, 'cover.jpg');
-            const bytes = site.prepareCover ? site.prepareCover(cover.bytes, nativeImage) : cover.bytes;
-            writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
-          }
-          const stillApproved = async () => await matches(media, source) && active() &&
-            !event.sender.isDestroyed() && fromPage(event) && ready();
-          let result = await (fill ?? site.fillPost)({
-            page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
-            input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
-            beforeAttach: async () => task.reserved && !!reservedTarget(await store.read(owner, draftId), args, source) &&
-              stillApproved(),
-            beforeVideo: async () => {
-              if (task.reserved || !await stillApproved()) return false;
-              if (!await reserve(store, owner, draft, target, copy, task.id)) return false;
-              task.reserved = true;
-              entry.post = draftId;
-              if (active()) browser.protect?.(true);
-              return true;
-            },
-          });
-          if (task.reserved) {
-            if (!await matches(media, source)) result = { status: 'partial', fields: { video: 'conflict' } };
-            await recordOutcome(store, args, result, source).catch(() => {});
-          }
-          if (!active()) return;
-          if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) {
-            return prompt(result.verification ? words.verifyFirst : words[result.status]);
-          }
-          progress(result.status === 'prepared' && result.fields?.siteCheck === 'pending' ? 'siteCheck' : result.status);
-          task.resolve(result);
+          await upload();
         } catch {
           if (!active()) return;
           progress(task.reserved ? 'partial' : reporting ? 'reportUnavailable' : 'unavailable');
@@ -385,6 +430,12 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       } });
     }
     function navigated() {
+      if (batch) {
+        // A login or document change before dispatch voids the attempt. A site
+        // may navigate to its own composer only after the reservation.
+        if (!task.reserved && !ready()) stop(entry);
+        return;
+      }
       if (cardKey) { progress('refreshList'); return task.resolve(changed); }
       if (task.running && reporting) ++version;
       else if (!task.running && !task.reserved) prompt();
@@ -392,7 +443,13 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     page.on('did-navigate', navigated);
     page.on('did-navigate-in-page', navigated);
     try {
-      prompt();
+      if (batch) {
+        if (!ready() || site.login(page.getURL())) return { status: 'unverified' };
+        if (!await task.grant.valid(draft) || !active() || !ready() || !fromPage(event)) return unavailable;
+        task.running = true;
+        progress('checking');
+        await upload();
+      } else prompt();
       return await task.promise;
     } finally {
       page.removeListener('did-navigate', navigated);
@@ -404,12 +461,28 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const { op, owner, accountId, requestId, cardKey, platform = 'bilibili' } = args;
     const site = sites.get(platform);
     if (!site || !fromPage(event) || typeof owner !== 'string' || !owner || owner.length > 1024) return unavailable;
-    // Studio is accessible only with a pre-existing session. Authentication
-    // belongs in the system browser and never runs in an embedded window.
-    if (platform === 'youtube' && op === 'login') return unavailable;
+    if (op === 'approveBatch') {
+      let declined = false;
+      const batchId = await batches.approve(event.sender, args, async (rows, signal) => {
+        if (signal.aborted || !fromPage(event)) return false;
+        const accepted = await confirm({ parent: windowOf(event), rows, language: language(), signal });
+        declined = !accepted;
+        return accepted && !signal.aborted && !event.sender.isDestroyed() && fromPage(event);
+      });
+      return batchId ? { status: 'approved', batchId } : declined ? cancelled : changed;
+    }
+    if (op === 'endBatch') {
+      if (!uuid(args.batchId)) return unavailable;
+      batches.revoke(event.sender, args.batchId);
+      return { status: 'closed' };
+    }
+    if (Object.hasOwn(args, 'batchId') && (op !== 'prepare' || !uuid(args.batchId))) return unavailable;
+    if (platform === 'youtube' && !['leave', 'clear', 'stop'].includes(op) &&
+        !(op === 'prepare' && uuid(args.batchId))) return unavailable;
     if (cardKey !== undefined && (!site.cardPicker || op !== 'lookup' || !uuid(cardKey) ||
         'postId' in args || 'bvid' in args)) return unavailable;
     if (op === 'leave') {
+      batches.leave(owner, args.platform);
       // A legacy owner change must also dispose of any newly supported site windows.
       for (const entry of sessions.values()) {
         if (entry.owner === owner && (args.platform === undefined || entry.platform === platform)) close(entry);
@@ -434,6 +507,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     if (op === 'focus' || (op === 'login' && focused?.browser.isOpen())) {
       const win = focused?.browser.window();
       if (win?.isMinimized()) win.restore();
+      win?.show?.();
       win?.focus();
       return { status: win ? 'opened' : 'closed' };
     }
@@ -446,6 +520,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       if (existing?.browser.isOpen()) {
         const win = existing.browser.window();
         if (win?.isMinimized()) win.restore();
+        win?.show?.();
         win?.focus();
         if (existing.post === args.draftId || existing.review === args.draftId) return { status: 'opened' };
         return { status: 'busy' };
@@ -459,6 +534,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const entry = existing ?? sessionFor(event, key, owner, accountId, platform);
     entry.parent = windowOf(event);
     if (op === 'clear') {
+      batches.leave(owner, platform, accountId);
       entry.clearing = true;
       try {
         if (manager) close(manager);
@@ -477,6 +553,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       await entry.browser.open(site.homeUrl);
       return { status: 'opened' };
     }
+    const wasOpen = entry.browser.isOpen();
     const task = { ...Promise.withResolvers(), id: requestId, sender: event.sender, controller: new AbortController() };
     if (op === 'list' || op === 'lookup') {
       for (const session of sessions.values()) {
@@ -496,11 +573,19 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       entry.browser.toolbar({ text: op === 'prepare' ? words.unavailable : words.reportUnavailable });
       return unavailable;
     } finally {
+      if (task.grant) {
+        if (task.revoke) task.grant.signal.removeEventListener('abort', task.revoke);
+        task.grant.finish();
+        entry.browser.finishBackground?.();
+      }
       if (op === 'list' && !task.picker?.choices) task.picker?.clear();
       if (!entry.post) discard(entry);
       event.sender.removeListener('destroyed', abort);
       event.sender.removeListener('did-navigate', abort);
       if (entry.task === task) delete entry.task;
+      // Never leave an unreachable login, error, or blank window behind.
+      if (task.grant && !wasOpen && !entry.post && entry.browser.isOpen() &&
+          !entry.browser.window()?.isVisible?.()) entry.browser.close();
       if (!entry.browser.isOpen() && sessions.get(key) === entry) sessions.delete(key);
     }
   }

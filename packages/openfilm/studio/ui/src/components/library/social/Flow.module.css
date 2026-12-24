@@ -41,3 +41,14 @@
 }
 .snapshot { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; font-size:12.5px; color:var(--text-muted); }
 .snapshot img { flex:none; width:auto; max-width:84px; height:48px; object-fit:contain; border-radius:5px; }
+.queueLink { display: inline-flex; gap: 3px; align-items: center; min-height: 28px; color: var(--accent); font-weight: 550; }
+.queueLink:disabled { opacity: .55; }
+.queueLink:hover:not(:disabled) { text-decoration: underline; }
+.queueRows [data-result='manual'] { color: var(--text); }
+.youtube { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.youtube p { flex: 1 1 190px; font-size: 13px; }
+.youtubeField { min-width: 0; }
+.youtubeField > small { display: flex; gap: 8px; align-items: baseline; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.youtubeField > p { font-size: 12px; }
+.youtubeField > div { margin-top: 4px; }
+.youtubeField > div span { max-height: 9.5em; overflow-y: auto; }
