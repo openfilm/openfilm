@@ -4,7 +4,7 @@
  */
 export type InspectorTab = 'text' | 'wordart' | 'picture' | 'sound' | 'speed' | 'motion' | 'color' | 'more' | 'transition';
 export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'filter' | 'hsl' | 'curves' | 'wheels';
-export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition';
+export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition' | 'film';
 export interface InspectorPlace { tab: InspectorTab; page?: InspectorPage }
 
 const CLIP_TABS: readonly InspectorTab[] = ['picture', 'sound', 'speed', 'motion', 'color', 'more', 'transition'];

@@ -92,7 +92,7 @@ export function InspectorWorkspace({ kind, children, label }: {
   }), []);
   const register = React.useCallback((key: string) => add(key, 1), [add]);
   const remove = React.useCallback((key: string) => add(key, -1), [add]);
-  const own = inspectorTabs([...sections]);
+  const own = kind === 'film' ? ['draft'] : inspectorTabs([...sections]);
   /* Keep whole-film actions in reach even when a clip offers enough tabs to scroll. */
   const tabs: string[] = [...own, ...added.filter((a) => !a.scope).map((a) => a.key)];
   tabs.splice(1, 0, ...added.filter((a) => a.scope === 'film').map((a) => a.key));
@@ -100,7 +100,8 @@ export function InspectorWorkspace({ kind, children, label }: {
   const active = preferred && tabs.includes(preferred) ? preferred : own[0] ?? 'picture';
   const pages = inspectorPages([...sections], active);
   const page = inspectorChoice(rememberedPages.get(active), pages);
-  const labelOf = (tab: string) => added.find((a) => a.key === tab)?.label ?? t(`plugin.cut.inspector.workspace.tabs.${tab}`);
+  const labelOf = (tab: string) => tab === 'draft' ? t('plugin.cut.draft.title')
+    : added.find((a) => a.key === tab)?.label ?? t(`plugin.cut.inspector.workspace.tabs.${tab}`);
   const choose = (tab: string) => {
     setPreferred(tab);
     rememberedTabs.set(memoryOf(kind), tab);
@@ -162,7 +163,7 @@ export function InspectorWorkspace({ kind, children, label }: {
         <div className={styles.scroll} ref={scroll} id={`${id}-content`}
           role={tabs.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length > 1 ? `${id}-${active}` : undefined}>
-          {children}
+          {kind === 'film' ? <div data-draft-panel="" hidden={active !== 'draft'}>{children}</div> : children}
           {added.map((a) => <div key={a.key} hidden={active !== a.key} data-plugin-section={a.key}>{a.scope === 'film' && active !== a.key ? null : a.content}</div>)}
         </div>
       </div>
