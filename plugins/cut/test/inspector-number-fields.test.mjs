@@ -38,14 +38,20 @@ async function withPicture(name, run) {
     const shownFilm = '[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])';
     const film = page.locator(shownFilm);
     await film.waitFor({ state: 'visible' });
-    /* measured once the portrait frame fits its selection overlay (see layer-selection.test.mjs) */
-    await page.waitForFunction((selector) => {
+    /* Take the center in the same layout pass that sees the frame fit its
+       selection overlay. The player can replace that iframe before the next call. */
+    const center = await page.waitForFunction((selector) => {
       const frame = document.querySelector(selector)?.getBoundingClientRect();
       const overlay = document.querySelector('[data-film-select]')?.getBoundingClientRect();
-      return frame && overlay && frame.top >= 0 && Math.min(frame.width - overlay.width, frame.height - overlay.height) <= 2.5;
+      if (!frame || !overlay || !overlay.width || !overlay.height || frame.top < 0) return false;
+      if (frame.left > overlay.left + 0.5 || frame.right < overlay.right - 0.5 ||
+          frame.top > overlay.top + 0.5 || frame.bottom < overlay.bottom - 0.5 ||
+          Math.min(frame.width - overlay.width, frame.height - overlay.height) > 2.5) return false;
+      return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
     }, shownFilm);
-    const frame = await film.boundingBox();
-    await page.mouse.click(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    const { x: cx, y: cy } = await center.jsonValue();
+    await center.dispose();
+    await page.mouse.click(cx, cy);
     const x = page.locator('[data-film-inspector] input[aria-label="X"]');
     await x.waitFor({ state: 'visible' });
     /** The clip's left edge as the film has it (null: where it lands by default). */
