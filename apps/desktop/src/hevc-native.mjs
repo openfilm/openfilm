@@ -711,6 +711,13 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
 // Electron's last-reference callback returns a slot to the native helper.
 const SURFACE_SLOTS = 6 * 3 * 3;
 const COMPOSITE_SLOTS = 18;
+// Both outputs are 3840x2160. Use bytes per pixel as the common unit:
+// P010 has a 16-bit Y plane and a half-resolution interleaved UV plane,
+// RGBA16F has four 16-bit channels. During a handoff, cap speculative
+// leases at the payload of a full P010 pool (~1.25 GiB). Only count
+// outputs still owned by Electron, never infer available VRAM from RAM.
+const P010 = 3, RGBA16F = 8;
+const LEASE_BUDGET = SURFACE_SLOTS * P010;
 function validOutput(picture, handle, pts) {
   return /^[1-9]\d{0,19}$/.test(handle) && BigInt(handle) < (1n << 64n) &&
     pts === String(picture.pts);
@@ -821,9 +828,13 @@ function helper(executable) {
   // A renderer-held lease cannot be reused even if a different slot
   // already has a surface of the right format. With no free slot at all
   // keep the normal bounded ACK wait, including the busy-retry protocol.
+  function fitsBurst(n) {
+    // A single verified target always takes precedence over this soft cap.
+    return n <= 1 || (inUse - composed) * P010 + (composed + n) * RGBA16F <= LEASE_BUDGET;
+  }
   function partialCapacity(n) {
     const free = Math.min(SURFACE_SLOTS - inUse, COMPOSITE_SLOTS - composed);
-    return !pending && free > 0 && free < n;
+    return !pending && free > 0 && (free < n || !fitsBurst(n));
   }
   async function decode(lanes, scene, stream, signal, pictures, onPart) {
     // A cancelled request may still own a native reply. Let its successor
@@ -831,6 +842,8 @@ function helper(executable) {
     if (pending) await untilAborted(pending.finished, signal);
     signal.throwIfAborted();
     check(!pending && !closed);
+    // A cancelled job can publish leases while the successor reads media.
+    if (scene && !stream && partialCapacity(pictures.length)) return { pressure: true };
     const batch = (serial = serial === 0xffffffff ? 1 : serial + 1);
     return new Promise((resolve, reject) => {
       const { promise: finished, resolve: done } = Promise.withResolvers();
@@ -880,7 +893,8 @@ function helper(executable) {
     signal.throwIfAborted();
     check(!closed && !waiter);
     const fits = () => inUse + n <= SURFACE_SLOTS &&
-      (!composite || composed + n <= COMPOSITE_SLOTS);
+      (!composite || composed + n <= COMPOSITE_SLOTS) &&
+      (!speculative || fitsBurst(n));
     const enough = () => released > since && fits();
     // An ACK can be written after the command but before its BUSY reply.
     if (enough()) return;

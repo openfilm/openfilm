@@ -305,6 +305,8 @@ export function stagePreview({
     sceneQueuedEarlyLeadMs: 0,
     sceneSkippedQueue: 0,
     sceneDirectionCancels: 0,
+    sceneTurnLimited: 0,
+    sceneBudgetLimited: 0,
     scenePressureRetries: 0,
     scenePressureLimited: 0,
     sceneEarlyTargets: 0,
@@ -344,7 +346,7 @@ export function stagePreview({
     if (typeof frame.clone !== "function") return;
     const h = (s.history ??= new Map());
     for (const t of h.keys()) if (Math.abs(t - frame.timestamp) < 90000) return;
-    trim(s, 6);
+    trim(s, (s.burstLimit ?? 8) - 2);
     h.set(frame.timestamp, frame.clone());
   }
   function discardNext(s) {
@@ -411,26 +413,35 @@ export function stagePreview({
   // presentation. Stop unclaimed work entirely behind the new pointer,
   // without touching a verification, a release, or a matching VFR slot.
   function reverse(time, direction) {
-    const s = stage;
-    const work = s?.next ?? s?.tail;
+    const work = candidate?.tail ?? stage?.next ?? stage?.tail;
+    if (!work) return;
+    // The clock only holds an identity, never a released frame or its index.
+    const check = pastTurn.bind(null, work.turn = Symbol(), direction);
+    if (check(time)) return check;
+  }
+  function pastTurn(token, direction, time) {
+    // A PART already belongs to the writer. Its unclaimed tail may still
+    // be decoding before the presentation callback moves it to s.tail.
+    const work = candidate?.tail ?? stage?.next ?? stage?.tail;
     if (
-      !work ||
-      work.claimed ||
-      work.release != null ||
-      candidate?.waiting === work
-    )
-      return;
-    const { index, c } = s.members[0];
-    if (!c.span || !index) return;
+      work?.turn !== token || work.claimed || work.release != null ||
+      candidate?.waiting === work || work.controller.signal.aborted
+    ) return false;
+    const { index, c } = candidate?.tail ? candidate.batch[0][0] : stage.members[0];
+    if (!c.span || !index) return false;
     const t = Math.round((time + c.span.from - c.at + work.nudge) * 1e6);
-    if (!Number.isSafeInteger(t)) return;
+    if (!Number.isSafeInteger(t)) return false;
     const goal = index.packets[packetFor(index, t)]?.pts;
     const times = work.pts ?? work.times;
-    if (goal != null && times.every((pts) => (pts - goal) * direction < 0)) {
-      if (s.next) discardNext(s);
-      else discardTail(s);
-      stats.sceneDirectionCancels++;
-    }
+    if (goal == null || times.some((pts) => (pts - goal) * direction >= 0))
+      return true;
+    if (work === candidate?.tail) {
+      work.controller.abort();
+      stats.sceneDiscardedTails++;
+    } else if (work === stage.next) discardNext(stage);
+    else discardTail(stage);
+    stats.sceneDirectionCancels++;
+    return false;
   }
   function invalidate(lane) {
     let hit = false;
@@ -520,7 +531,7 @@ export function stagePreview({
   // One queued batch at most. Never advance the target being displayed.
   function queueNext(s, batch, scene, goal, frames, allow, nudge) {
     const live = pointerClock?.current();
-    if (!live || live.age > 32 || !live.step || !textures.canCompose()) return;
+    if (!live || live.turning || live.age > 32 || !live.step || !textures.canCompose()) return;
     const { index, c } = batch[0][0];
     const time = live.time + c.span.from - c.at + nudge;
     const next = index.packets[packetFor(index, Math.round(time * 1e6))];
@@ -893,8 +904,9 @@ export function stagePreview({
     // After a pool refusal, give the compositor two successful exact
     // submissions to drain it before requesting another burst or clone.
     const limited = s.recovery > 0;
-    const keep =
+    const predictions =
       !limited &&
+      !hint?.turning &&
       !queued &&
       fresh &&
       allow &&
@@ -913,6 +925,13 @@ export function stagePreview({
             lead(s, hint)
           )
         : [];
+    // A refused burst releases speculative textures immediately. Grow the
+    // next window one surface at a time as successful writes return credit.
+    const capacity = s.burstLimit ?? 8;
+    const keep = predictions.length < capacity ? predictions : predictions.slice(0, capacity - 1);
+    if (keep !== predictions) stats.sceneBudgetLimited++;
+    if (hint?.turning && allow && !queued && plan?.exact == null)
+      stats.sceneTurnLimited++;
     if (plan?.exact == null) {
       for (const [pts, f] of s.bank)
         if (!plan?.use?.includes(pts)) {
@@ -1110,7 +1129,11 @@ export function stagePreview({
           const tracks = tracksFor(batch, [goal]);
           if (!tracks) return false;
           pressured = true;
-          s.recovery = 2;
+          s.recovery = capacity < 8 ? 4 : 2;
+          // Four slots preserve the indexed wire format. Truncating an
+          // arbitrary burst to one or two references can invalidate the
+          // smaller single-GOP plan expected by the packed endpoint.
+          s.burstLimit = 4;
           stats.scenePressureRetries++;
           frames = await textures.compose(tracks, scene, [goal], signal);
           if (!frames?.length || !valid()) return false;
@@ -1150,7 +1173,7 @@ export function stagePreview({
                 stats.sceneEarlyLeadMs += delta;
               }
             });
-            tail = {
+            tail = attempt.tail = {
               controller: request.controller,
               result: request.result,
               times: request.pts.slice(1),
@@ -1181,7 +1204,7 @@ export function stagePreview({
       const showing = present(s, frames.shift());
       attempt.presenting = frames;
       try {
-        if (predict && !tail && valid())
+        if (predict && capacity === 8 && !tail && valid())
           queueNext(s, batch, scene, goal, frames, allow, nudge);
       } finally {
         await showing;
@@ -1204,6 +1227,8 @@ export function stagePreview({
       if (limited && !pressured && plan?.exact == null) {
         s.recovery--;
         stats.scenePressureLimited++;
+      } else if (!pressured && capacity < 8 && keep.length) {
+        s.burstLimit++;
       }
       if (!reuse) s.arrivalMs = undefined;
       else if (allow && plan?.exact == null && (keep.length >= 3 || queued)) {
@@ -1225,7 +1250,7 @@ export function stagePreview({
       }
       s.video.style.setProperty("visibility", "visible", "important");
       for (const f of frames.splice(0)) s.bank.set(f.timestamp, f);
-      if (tail) {
+      if (tail && !tail.controller.signal.aborted) {
         collect(s, tail);
         tail = null;
       }

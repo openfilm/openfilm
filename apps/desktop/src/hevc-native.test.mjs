@@ -1068,6 +1068,43 @@ test('declining speculative work preserves the indexed chain for an exact retry'
   await exact;
 });
 
+test('mixed P010 and RGBA16F leases limit predictions by payload and reopen after the last required ACK', async t => {
+  const h = streaming(t);
+  for (let i = 1; i <= 4; i++) {
+    h.decoding = Promise.withResolvers();
+    const held = h.request(cameras(0, [2], 6), i, undefined, undefined, i);
+    await h.decoding.promise;
+    h.answer(reply(i, Array.from({ length: 6 }, () => [0, 1000]).flat()));
+    await held;
+  }
+  assert.equal(h.imports.length, 48);
+  assert.ok(h.imports.every(texture => texture.textureInfo.pixelFormat === 'p010le'));
+  h.writes.length = 0;
+  const before = h.fetches.length;
+  // Six slots are empty, but four RGB frames would exceed a full P010 pool.
+  const burst = () => h.request(cameras(2, [3, 4, 1]), 91, scene);
+  assert.equal(await burst(), 'pressure');
+  assert.equal(h.fetches.length, before);
+  assert.equal(h.writes.length, 0);
+  h.decoding = Promise.withResolvers();
+  const exact = h.request(cameras(3), 92, scene);
+  await h.decoding.promise;
+  h.answer(reply(5, [2000]));
+  await exact;
+  assert.equal(h.sends.at(-1).pts, 2000);
+  // 41*3 + 5*8 = 163 > 162. The eighth distinct ACK brings that down to 160.
+  for (let i = 0; i < 7; i++) h.imports[i].allReferencesReleased();
+  h.imports[0].allReferencesReleased();
+  assert.equal(await burst(), 'pressure');
+  h.decoding = Promise.withResolvers();
+  const next = burst();
+  h.imports[7].allReferencesReleased();
+  await h.decoding.promise;
+  h.answer(reply(6, burstPts));
+  await next;
+  assert.equal(h.sends.length, 53);
+});
+
 test('the 18-surface RGB limit is independent of the larger P010 pool', async t => {
   const h = streaming(t);
   for (let i = 1; i <= 6; i++) {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { stagePreview } from "./hevc-preview-stage.mjs";
+import { motionClock } from "./hevc-preview-motion.mjs";
 
 const pts = (i) => Math.round((i * 1e6) / 30);
 const packetFor = (index, t) =>
@@ -256,7 +257,7 @@ test("history eviction and detach close each retained lease exactly once", async
   assert.ok(frames.every((f) => f.closed));
 });
 
-async function delivery(t, { lastCheck, sparse = false, run = 0 } = {}) {
+async function delivery(t, { lastCheck, sparse = false, run = 0, onPartWrite } = {}) {
   const members = cut(t);
   for (const { c } of members) {
     c.span = { from: 0 };
@@ -314,6 +315,7 @@ async function delivery(t, { lastCheck, sparse = false, run = 0 } = {}) {
     },
     async present(s, frame) {
       writes.push(frame);
+      if (onPartWrite && writes.length === 2) onPartWrite(stage, tail, frame);
       s.shown = frame.timestamp;
       frame.close();
       return true;
@@ -343,7 +345,7 @@ async function delivery(t, { lastCheck, sparse = false, run = 0 } = {}) {
   assert.ok(refs.every((f) => !f.closes));
   if (tail) {
     assert.equal(stage.active.bank.size, 0);
-    assert.equal(tail.signal.aborted, false);
+    assert.equal(tail.signal.aborted, !!onPartWrite);
   }
   t.after(async () => {
     stage.detach();
@@ -354,6 +356,22 @@ async function delivery(t, { lastCheck, sparse = false, run = 0 } = {}) {
   });
   return { stage, seek, members, writes, verified, submitted, refs, tail };
 }
+
+test("a turn during the PART write cancels only the unfinished predictions", async t => {
+  const { stage, tail, refs } = await delivery(t, {
+    onPartWrite(stage, tail, target) {
+      stage.reverse(pts(1) / 1e6, -1);
+      assert.equal(tail.signal.aborted, true);
+      assert.equal(target.closes, 0);
+    },
+  });
+  assert.equal(stage.active.shown, pts(2));
+  assert.equal(stage.stats.sceneDirectionCancels, 1);
+  assert.ok(!stage.active.tail);
+  tail.finish();
+  await turn();
+  assert.ok(refs.every(f => f.closes === 1));
+});
 
 test("a short steady run through a turn keeps one GPU fence", async (t) => {
   const { stage, tail, refs } = await delivery(t, { run: 11 });
@@ -595,9 +613,9 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
     writes = [],
     verified = [];
   const display = Promise.withResolvers();
-  let live;
-  const point = (stamp) => {
-    live = { time: stamp / 1e6, steady: true, step: 0.05, age: 1 };
+  let live, refuseNext = false;
+  const point = (stamp, turning = false) => {
+    live = { time: stamp / 1e6, steady: !turning, step: 0.05, age: 1, turning };
   };
   const stage = stagePreview({
     packetFor,
@@ -643,6 +661,11 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
           },
         };
         submitted.push(batch);
+        if (refuseNext) {
+          refuseNext = false;
+          batch.refuse();
+          return ready.promise;
+        }
         if (
           submitted.length !== 2 &&
           submitted.length !== 3 &&
@@ -717,6 +740,7 @@ async function queuedDelivery(t, lastCheck, holdDirect = false, signal) {
     current,
     display,
     point,
+    refuseNext() { refuseNext = true; },
     seek,
     queued,
     submitted,
@@ -1328,12 +1352,35 @@ test("a turn never revokes a queued picture claimed by an exact draw", async (t)
   const { stage, current, display, queued, seek } = await queuedDelivery(t);
   display.resolve();
   assert.ok(await current);
+  const follow = stage.reverse(pts(11) / 1e6, -1);
   const next = seek(queued.frames[0].timestamp, undefined, false);
   await turn();
+  assert.equal(follow(pts(2) / 1e6), false);
   stage.reverse(pts(2) / 1e6, -1);
   assert.equal(queued.signal.aborted, false);
   queued.finish();
   assert.ok(await next);
+});
+
+test("crossing an old queue on the second reverse input cancels it before the writer returns", async t => {
+  const { stage, current, display, queued, point, submitted, seek } = await queuedDelivery(t);
+  let now = 0;
+  const clock = motionClock(() => now, stage.reverse);
+  for (const n of [9, 12, 11]) {
+    clock.sample(pts(n) / 1e6);
+    now += 12;
+  }
+  assert.equal(queued.signal.aborted, false);
+  clock.sample(pts(2) / 1e6);
+  assert.equal(queued.signal.aborted, true);
+  assert.equal(stage.stats.sceneDirectionCancels, 1);
+  queued.finish();
+  display.resolve();
+  assert.ok(await current);
+  point(pts(18), true);
+  assert.ok(await seek(pts(18)));
+  assert.deepEqual(submitted.at(-1).frames.map(f => f.timestamp), [pts(18)]);
+  assert.equal(stage.stats.sceneTurnLimited, 1);
 });
 
 for (const edit of [false, true]) {
@@ -1393,6 +1440,7 @@ test("pool pressure drains speculative leases before resuming bounded prediction
   point(pts(11));
   queued.refuse();
   assert.ok(await seek(pts(11)));
+  assert.equal(stage.active.burstLimit, 4);
   for (const n of [5, 9]) {
     point(pts(n));
     assert.ok(await seek(pts(n)));
@@ -1407,6 +1455,31 @@ test("pool pressure drains speculative leases before resuming bounded prediction
   point(pts(12));
   assert.ok(await seek(pts(12)));
   assert.ok(submitted.at(-1).frames.length > 1);
+  assert.ok(submitted.at(-1).frames.length <= 4);
+  assert.equal(stage.active.burstLimit, 5);
+});
+
+test("repeated pressure extends the exact-only interval without blocking a release", async t => {
+  const { stage, current, display, queued, point, seek, submitted, refuseNext } = await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  queued.refuse();
+  for (const n of [11, 5, 9]) {
+    point(pts(n));
+    assert.ok(await seek(pts(n)));
+  }
+  point(pts(12));
+  refuseNext();
+  assert.ok(await seek(pts(12)));
+  assert.equal(stage.stats.scenePressureRetries, 2);
+  assert.equal(stage.active.recovery, 4);
+  for (const n of [15, 17, 4, 8]) {
+    point(pts(n));
+    assert.ok(await seek(pts(n), undefined, n === 8 ? false : () => true));
+    assert.deepEqual(submitted.at(-1).frames.map(f => f.timestamp), [pts(n)]);
+    assert.equal(stage.active.shown, pts(n));
+  }
+  assert.equal(stage.active.recovery, 0);
 });
 
 for (const claimed of [false, true])
