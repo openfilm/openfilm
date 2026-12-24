@@ -81,7 +81,7 @@ import { readMarkers, writeMarkers } from './markers.mjs';
 import { copyTimeline } from './server/timeline-copy.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
-import { checkFilm, remixCheckState } from './server/remix-check.mjs';
+import { checkFilm, remixCheckState, repairFilmSource } from './server/remix-check.mjs';
 
 export { history } from './history.mjs';
 export { watch } from './watch.mjs';
@@ -642,6 +642,11 @@ export default (studio) => {
       await Promise.race([checkFilm(project.path, folder).catch(() => {}), new Promise((done) => setTimeout(done, 400))]);
       const shareable = await filmShareable(project.path, project.duration, remixCheckState(project.path));
       return { ...shareable, title: project.name, exported: await exportedVideos(project.path, exports.list(project.id)) };
+    },
+    'POST /projects/:project/community/repair': async ({ req, params }) => {
+      const project = await studio.project(params.project);
+      const { from, to } = /** @type {{ from?: unknown, to?: unknown }} */ (await studio.readJson(req));
+      return repairFilmSource(project.path, from, to);
     },
     /* the film's render made for the Community (Publish's Content step): a video export into the project's own folder
        under its folder's name, as `openfilm film render` writes it, which its page there plays; the render it had goes to

@@ -50,6 +50,7 @@ interface Native {
     publish(projectId: string, list: HostConversationList | null): void;
     onChanged(listener: Listener<{projectId: string}>): Stop;
   };
+  repositoryProxy: StudioHost['repositoryProxy'];
   tabs: NonNullable<StudioHost['tabs']>;
   localAgents: Record<string, unknown>;
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
@@ -636,6 +637,7 @@ export const host: StudioHost = {
     },
     onChange: (listener) => { panelListeners.add(listener); listener(panelState()); return () => { panelListeners.delete(listener); }; },
   },
+  repositoryProxy: native.repositoryProxy,
   agents: native.agents,
   connectors: native.connectors,
   asks: { show: (list, answer) => { answerAsk = answer; asks.set(list); } },

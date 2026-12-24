@@ -279,7 +279,7 @@ export interface LocalRunState {
   /** A permission request waiting for the user's answer, or null. */
   permission: { requestId: string; title: string; options: Array<{ optionId: string; name: string; kind: string }> } | null;
   /** The question it asked the user (Claude Code's AskUserQuestion, Codex's request_user_input), waiting for an answer, or null. */
-  question: { requestId: string; callId: string; questions: LocalAgentQuestion[] } | null;
+  question: { requestId: string; callId: string; questions: LocalAgentQuestion[]; closed?: boolean } | null;
   error: string | null;
   /** live timeout state: drawn as one compact status row in place of StatusLine (not the big Notice card) */
   stall: LocalStall | null;
@@ -521,7 +521,10 @@ export class LocalAgentTurn {
   /** Ends the turn: finalizes any text and acts still open. */
   seal(stall?: LocalStall): void {
     this.closeThought();
-    this.items = this.items.map((item) => (item.pending ? { ...item, pending: false } : item));
+    this.items = this.items.map((item) => {
+      if (item.ask?.status === 'closed') return { ...item, pending: false, ask: { ...item.ask, status: undefined } };
+      return item.pending ? { ...item, pending: false } : item;
+    });
     /* A cancellation request can race a normal answer. Only a confirmed timeout leaves the row. */
     const finalStall = stall && !this.interrupted
       ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
@@ -564,6 +567,28 @@ export class LocalAgentTurn {
     }
     if (this.synthetic.has(callId)) this.items = reduceTranscript(this.items, { type: 'agent-act-done', callId });
     this.state = { ...this.state, question: null };
+    this.emit();
+  }
+
+  /** The card's x: closes the card here only, so the agent stays waiting for a reply from the person. */
+  closeQuestion(): void {
+    const q = this.state.question;
+    if (!q || q.closed) return;
+    const id = `act:${q.callId}`;
+    const item = this.items.find((entry) => entry.id === id);
+    if (item?.ask) this.patchItem(id, { ask: { ...item.ask, status: 'closed' as const } });
+    this.items = reduceTranscript(this.items, { type: 'agent-act-done', callId: q.callId });
+    this.state = { ...this.state, question: { ...q, closed: true } };
+    this.emit();
+  }
+
+  resumeQuestion(): void {
+    const q = this.state.question;
+    if (!q?.closed) return;
+    const id = `act:${q.callId}`;
+    const item = this.items.find((entry) => entry.id === id);
+    if (item?.ask) this.patchItem(id, { pending: true, endedAt: undefined, ask: { ...item.ask, status: undefined } });
+    this.state = { ...this.state, question: { ...q, closed: false } };
     this.emit();
   }
 
@@ -1129,6 +1154,14 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
     .filter(Boolean)
     .join('\n');
   turn.answered(pending.callId, said || null);
+}
+
+/**
+ * Closes the question card without answering it: no answer goes to the shell, so the agent's question stays open
+ * until the person resumes the card or interrupts the turn.
+ */
+export function closeLocalAgentQuestion(turnId: string): void {
+  turns.get(turnId)?.closeQuestion();
 }
 
 /* ── The record ──

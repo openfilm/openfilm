@@ -9,7 +9,7 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -35,6 +35,7 @@ import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } fr
 import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
+import { configureRepositoryProxy, repositoryProxy, testRepositoryProxy } from './repository-proxy.mjs';
 import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
@@ -44,10 +45,11 @@ import { registerSocialMediaIpc } from './social-media.mjs';
 import { registerSocialStoreIpc } from './social-store.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
+import { createDoubaoSignIn } from './doubao-sign-in.mjs';
 import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
-import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
+import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent, stopTree } from './agents.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
@@ -1227,13 +1229,14 @@ function answerStudio(message, reply) {
 
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
+let downloadProxy = readPreferences(DATA).repositoryProxy ?? { mode: 'system' };
 
 async function runStudio(env, ffmpegSetup) {
   if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
-    secrets, ffmpegSetup,
+    secrets, ffmpegSetup, repositoryProxy: downloadProxy,
     onAsk: answerStudio,
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
     onRelease: (folder) => localAgents?.release(folder),
@@ -1370,6 +1373,7 @@ async function start() {
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
 
+  configureRepositoryProxy(downloadProxy, env);
   const display = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1480, display.width);
   const height = Math.min(920, display.height);
@@ -1528,6 +1532,18 @@ async function start() {
   const tabHandle = (channel, fn) => ipcMain.handle(channel, (event, opts) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
+  });
+  tabHandle('desktop:repository-proxy:get', () => downloadProxy);
+  tabHandle('desktop:repository-proxy:test', (_self, value) => testRepositoryProxy(value, env));
+  tabHandle('desktop:repository-proxy:set', (_self, value) => {
+    const next = repositoryProxy(value);
+    if (!next) return null;
+    writePreferences(DATA, { repositoryProxy: next });
+    downloadProxy = next;
+    configureRepositoryProxy(next, env);
+    if (studio?.child.pid != null) studio.child.postMessage({ type: 'repository-proxy', value: next });
+    broadcast('desktop:repository-proxy:changed', next);
+    return next;
   });
   // Unsent messages stay on this computer, outside the project's history and agent logs.
   const chatDrafts = createChatDrafts(join(DATA, 'chat-drafts'), {
@@ -1929,8 +1945,12 @@ async function start() {
       return given;
     } });
   }
+  const doubaoSignIn = createDoubaoSignIn({
+    BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
+    openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
@@ -2016,7 +2036,7 @@ async function start() {
     updateState: (id) => agentUpdates?.state(id),
     localAgents: listAgents,
     localAgent,
-    openSignIn: (id) => openAgentSignIn(id, { track: true }),
+    openSignIn: (id) => openAgentSignIn(id, { track: true, doubaoSignIn }),
     /* Switch account: its own sign-out, with no window, before its sign-in */
     signOut: signOutAgent,
     /* an agent's official installer, in a terminal window, once the person agreed to it in Settings → Agents */

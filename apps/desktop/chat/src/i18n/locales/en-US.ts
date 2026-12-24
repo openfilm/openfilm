@@ -364,6 +364,8 @@ export const enUS = {
     other: 'Something else…',
     otherPlaceholder: 'Type your answer',
     send: 'Send',
+    resume: 'Resume question',
+    closed: 'Closed — it is waiting for your reply',
     skipped: 'Skipped — it carried on with its own call',
     timedOut: 'No answer in time — it carried on with its own call',
   },

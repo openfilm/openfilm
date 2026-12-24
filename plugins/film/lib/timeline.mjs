@@ -16,7 +16,22 @@ import { cuePreviews, needsPlayerCue, indexPreview, lastPicture, leavePreview, p
    that is gone never does, so a dropped load says nothing */
 const own = new URL(location.href);
 own.searchParams.set('film-host', '0');
-const readOwn = () => fetch(own, { cache: 'no-store' }).then((r) => r.text());
+async function reloadChangedFilm() {
+  const again = new URL(location.href);
+  const n = Number(again.searchParams.get('film-again')) || 0;
+  if (n < 3) {
+    again.searchParams.set('film-again', String(n + 1));
+    location.replace(again.href);
+    await new Promise(() => {});
+  }
+  throw new Error('film.html changed while it was read, again and again: the page and the file hold other clips');
+}
+const readOwn = () => fetch(own, { cache: 'no-store' }).then((r) => {
+  /* A relink can land between loading the preview and reading its source. The 409 body is the host's
+     revision-stale notification page. Load that page in the frame instead of parsing it as film.html. */
+  if (r.status === 409 && window.filmHost?.studioPreview && own.searchParams.has('film-rev')) return reloadChangedFilm();
+  return r.text();
+});
 const ownText = window.filmHost?.frozenTimeline ?? await readOwn().catch(() => new Promise((done) => setTimeout(done, 500)).then(readOwn));
 const read = readFilmFile(ownText);
 /* what the tracks and the stage are not (the styles, the fonts): changed, the film is loaded again, not changed in
@@ -50,19 +65,66 @@ const elements = sections.map((s) => { s.style.display = 'contents'; return [...
    file as read since hold other clips. It is loaded again, as it is now, a few times at most; still apart, they are
    said to be */
 if (doc.tracks.length !== elements.length || doc.tracks.some((tr, ti) => tr.clips.length !== elements[ti].length)) {
-  const again = new URL(location.href);
-  const n = Number(again.searchParams.get('film-again')) || 0;
-  if (n < 3) {
-    again.searchParams.set('film-again', String(n + 1));
-    location.replace(again.href);
-    await new Promise(() => {});
-  }
-  throw new Error('film.html changed while it was read, again and again: the page and the file hold other clips');
+  await reloadChangedFilm();
 }
 const url = (src) => new URL(srcHref(src), location.href);
 /* an editor's preview (`?film-missing=skip`) plays on past a clip whose file is not there: the clip keeps its time,
    but is neither loaded, drawn nor heard. Video exports have a narrower exception for timed audio below. */
 const SKIP_MISSING = new URL(location.href).searchParams.get('film-missing') === 'skip';
+
+/* A composed export lays the pages alone over the footage (compose.mjs pagesAlone). Keep the same backdrop
+   for Studio and for a frame drawn whole in the browser, e.g. when a video has rounded corners. Read after
+   the page draws its first frame and again on edits. A closed iframe must not be kept alive by this cache. */
+const pageBlur = new WeakMap();
+let blurEpoch = 0, hasFootage = false;
+function blursBehind(doc) {
+  if (!doc?.defaultView) return false;
+  const cached = pageBlur.get(doc);
+  if (cached?.epoch === blurEpoch) return cached.blurs;
+  let blurs = false;
+  for (const el of doc.querySelectorAll('*')) {
+    const cs = doc.defaultView.getComputedStyle(el);
+    const filter = cs.backdropFilter || cs.webkitBackdropFilter;
+    if (filter && filter !== 'none') { blurs = true; break; }
+  }
+  pageBlur.set(doc, { epoch: blurEpoch, blurs });
+  return blurs;
+}
+
+/* Reordering a track changes its z-index (dress), but keeps its iframe in the original section to avoid a
+   reload. Only clips on the same track are stacked in DOM order. Do not isolate a page from a lower page:
+   the two are drawn together by pagesAlone. */
+function overFootage(c, t) {
+  let footage = false;
+  for (const o of clips) {
+    if (o === c || !o.el || o.ti < c.ti || !activeAt(o, t)) continue;
+    if (o.ti === c.ti && !(c.el.compareDocumentPosition(o.el) & Node.DOCUMENT_POSITION_PRECEDING)) continue;
+    if (o.kind === 'page') return false;
+    if (o.kind === 'video' || o.kind === 'still') footage = true;
+  }
+  return footage;
+}
+
+/* Restore the exact declaration, including an explicit auto or a value inherited from a class. Do this
+   before applying edits, so an opacity newly written by the author is never mistaken for ours. */
+function restoreBackdrop(c) {
+  const saved = c.backdrop;
+  if (!saved) return;
+  c.el.style.setProperty('will-change', saved.value, saved.priority);
+  c.backdrop = null;
+}
+
+function keepBlurToItsOwnPicture(c, t) {
+  if (!hasFootage || !blursBehind(c.win?.document) || !overFootage(c, t)) return restoreBackdrop(c);
+  if (c.backdrop) return;
+  const style = c.el.style;
+  const current = getComputedStyle(c.el).willChange;
+  if (current.split(',').some((s) => s.trim() === 'opacity')) return;
+  c.backdrop = { value: style.willChange, priority: style.getPropertyPriority('will-change') };
+  /* auto is only valid on its own. Keep any existing hints while making the clip a backdrop root. */
+  style.setProperty('will-change', !current || current === 'auto' ? 'opacity' : `${current}, opacity`, c.backdrop.priority);
+}
+
 const renderRanges = window.filmHost?.renderRanges;
 const ready = (a) => Promise.resolve(typeof a.ready === 'function' ? a.ready() : a.ready);
 /**
@@ -351,6 +413,7 @@ function moving(c) {
  */
 function wear(c, css) {
   if (c.css === css) return;
+  restoreBackdrop(c);
   /* its own opacity may change: the fade is taken off, its base read again, and put back at once (a frame between
      showed the clip whole where its fade has it faint, as an inspector's value is dragged) */
   unfade(c);
@@ -378,6 +441,7 @@ function show(c, on) {
 /** A clip's look, as the file says it (its class and its own CSS), then its place and whether it shows. */
 function dress(c, row) {
   if (!c.el) return;
+  restoreBackdrop(c);
   if ((c.el.getAttribute('class') ?? '') !== (row.class ?? '')) { unfade(c); c.base = undefined; c.el.setAttribute('class', row.class ?? ''); forget(); refade(c); }
   wear(c, row.style ?? '');
   /* how long it is on the film, for an animation timed from its end */
@@ -1929,6 +1993,7 @@ function wakePage(c) {
  * its own files are in: a request cut short is a failed one, which a host reports.
  */
 function restPage(c, interrupt = false) {
+  restoreBackdrop(c);
   pagesAwake.delete(c);
   const waking = c.waking;
   c.awake = c.waking = null;
@@ -2673,6 +2738,9 @@ function alignPictureCuts(records) {
 
 function replaceClips(records) {
   clips.splice(0, clips.length, ...records);
+  /* what a page clip's backdrop-filter may reach is read again (keepBlurToItsOwnPicture) */
+  blurEpoch++;
+  hasFootage = records.some((c) => c.kind === 'video' || c.kind === 'still');
   videoClips = records.filter((c) => c.kind === 'video');
   pageClips = records.filter((c) => c.kind === 'page');
   lengthNow = null;
@@ -3256,6 +3324,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     c.win.filmHost?.settle?.(local);
     held(c, local);
   }
+  keepBlurToItsOwnPicture(c, t);
   if (!live) {
     const image = visibleBrokenImage(c);
     if (image) throw new Error(`clip "${c.id}" (${c.src}): its visible image could not load: ${image}`);

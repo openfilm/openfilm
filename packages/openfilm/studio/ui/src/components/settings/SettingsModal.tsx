@@ -21,6 +21,7 @@ import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
+import { RepositoryProxySettings } from './RepositoryProxySettings';
 import { StorageAreaPage, StorageGroup, StorageEntry, type StorageArea } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
 
@@ -55,10 +56,13 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
 };
 
-/** what a search through each section reads: its name and every phrase it shows (Notifications only where it shows:
-    inside an app that offers them, lib/host.ts `notifications`) */
+/** Search only the groups offered by this host, which can be installed after this module loads. */
 const SECTION_WORDS: Record<OwnSection, string | string[]> = {
-  general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
+  get general() {
+    return ['settings.account', 'settings.appearance', 'settings.storage',
+      ...(studioHost?.repositoryProxy ? ['settings.repositoryProxy'] : []),
+      ...(studioHost?.notifications ? ['settings.notifications'] : [])];
+  },
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
@@ -94,7 +98,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
   /* the sections a search finds: by their names and by every phrase on them */
   const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
     id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
-  ])) as Record<SettingsSection, string>, [t, language]);
+  ])) as Record<SettingsSection, string>, [t, language, studioHost?.repositoryProxy, studioHost?.notifications]);
   const needle = query.trim().toLowerCase();
   const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
     .filter((group) => group.sections.length > 0);
@@ -196,6 +200,7 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
+      {studioHost?.repositoryProxy && <RepositoryProxySettings proxy={studioHost.repositoryProxy} />}
       {studioHost?.tray ? <WindowGroup /> : null}
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}

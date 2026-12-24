@@ -50,6 +50,7 @@ import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HttpError, TOOL_DIR, isProjectFolder, json, moveToTrash, readJson, writeAtomic } from 'openfilm/plugin-server';
 import { homeOf, named, namingOf, stepsNamed } from './home.mjs';
+import { pictureRefs } from './picture-refs.mjs';
 import { noteMade } from './made.mjs';
 
 export const CANVAS_FILE = `${TOOL_DIR}/canvas.json`;
@@ -182,6 +183,7 @@ function readMake(n) {
   const versions = (Array.isArray(n.versions) ? n.versions : []).filter(projectPath).slice(-VERSIONS_MAX);
   const fields = {
     prompt: typeof n.prompt === 'string' ? n.prompt : '',
+    pictureRefs: pictureRefs(n.prompt, n.pictureRefs),
     via: short(n.via), model: short(n.model), preset: short(n.preset),
     opts: Object.keys(opts).length ? opts : undefined,
     versions: versions.length ? versions : undefined,
@@ -754,7 +756,7 @@ export function requestBoardFlush(root, board, emit, timeoutMs = 2000) {
  */
 export async function agentCanvasRoute(req, res, changed, { ready, flush } = {}) {
   if (req.method !== 'POST') throw new HttpError(404, 'no such API');
-  const body = /** @type {{ folder?: unknown, ops?: unknown, base?: unknown, by?: unknown, board?: unknown }} */ (await readJson(req));
+  const body = /** @type {{ folder?: unknown, ops?: unknown, base?: unknown, by?: unknown, board?: unknown, flush?: boolean }} */ (await readJson(req));
   const folder = resolve(String(body.folder ?? ''));
   /* a project, film or none (src/project-folder.mjs): a board needs no film */
   if (!isProjectFolder(folder)) return json(res, 200, { ok: false, code: 2, text: `${folder} is not a project; \`openfilm open\` makes one` });
@@ -764,7 +766,7 @@ export async function agentCanvasRoute(req, res, changed, { ready, flush } = {})
   const by = readBy(body.by).by;
   try {
     /* make open pages save debounced edits first (outside exclusive, since their PUT also takes exclusive) */
-    const target = body.ops !== undefined && flush ? await exclusive(root, () => boardFor(root, by, body.board)) : undefined;
+    const target = (body.ops !== undefined || body.flush === true) && flush ? await exclusive(root, () => boardFor(root, by, body.board)) : undefined;
     const f = target && flush && await flush(root, target);
     if (f && !f.ok) return json(res, 200, { ok: false, code: 'flush-failed', text: f.text || 'the canvas is still saving; nothing was written, read again and retry' });
     /* read and written in one go, so steps sent at once by two agents, or with the person's board, each find the

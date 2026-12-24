@@ -61,7 +61,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
-import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, assetRunMs, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, MOVE_SNAP_PX, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
+import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, assetRunMs, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, MOVE_SNAP_PX, newTrackSpot, parseFilmDocLoc, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type PasteTarget, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
 import { CLIP_LABELS, filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type ClipLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
 import type { ClipEdit } from '../lib/film-clip-edits';
@@ -250,7 +250,7 @@ function LaneMark({ track }: { track: TimelineTrack }) {
 }
 
 /** The entries of a clip's menu a caption's cues keep. */
-const CUE_MENU = new Set(['split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
+const CUE_MENU = new Set(['refer', 'split', 'fill-gaps', 'duplicate', 'remove', 'ripple', 'ripple-start', 'ripple-end', 'preset']);
 
 /** A caption track's row, and a row of the library's text: narrow, each cue or clip a line of words. */
 const CAPTION_ROW_H = 24;
@@ -711,12 +711,8 @@ export interface TimelineProps {
   /** Export this clip alone (MG only), by film.html clip id. */
   onExportBlock?: (clipId: string) => void;
   onExportMedia?: (ids: string[]) => void;
-  /**
-   * Paste at a time. `lane` = the whole group onto that row (right-click); `null` = each back to its own row
-   * (keyboard, nothing selected).
-   */
-  /** `pointed`: the row was pointed at (clips copied from several tracks move there together). */
-  onPaste?: (lane: string | null, atMs: number, pointed?: boolean) => Promise<string | null>;
+  /** Menus specify the destination. For ⌘V the clipboard decides whether to use the hovered or selected row. */
+  onPaste?: (target: PasteTarget, atMs: number) => Promise<string | null>;
   /**
    * A file from the media pane dropped at this time and place. `target` is the timeline's landing answer (see
    * assetDropSpot) — the preview drew exactly it — with its edit mode onto a track (room made by planRoom). Null = done.
@@ -2205,8 +2201,8 @@ export const Timeline = React.memo(function Timeline({
     return clientY - el.getBoundingClientRect().top + el.scrollTop;
   }, []);
   /**
-   * A drag on empty track space draws a marquee. Above the first track a sideways drag can pan independently,
-   * with a marquee taking over when the pointer enters the tracks. A click seeks on release.
+   * A drag on empty track space draws a marquee. Above the first track a sideways drag pans instead.
+   * A click seeks on release.
    */
   const startMarquee = React.useCallback((e: React.PointerEvent, inHeader = false) => {
     if (e.button !== 0 || !e.isPrimary || !playable) return;
@@ -2220,24 +2216,22 @@ export const Timeline = React.memo(function Timeline({
     /* ⇧ / ⌘ adds to the selection instead of replacing it */
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     const scroller = scrollRef.current;
-    let pan = inHeader && !additive && scroller && scroller.scrollWidth - scroller.clientWidth > 1 ? scroller : null;
+    const pan = inHeader && !additive && scroller && scroller.scrollWidth - scroller.clientWidth > 1 ? scroller : null;
     const panFrom = pan?.scrollLeft ?? 0;
     if (pan) e.currentTarget.setPointerCapture(pointer);
-    const crossedThreshold = (ev: PointerEvent) => Math.max(Math.abs(ev.clientX - startX), Math.abs(ev.clientY - startY)) >= DRAG_THRESHOLD_PX;
-    const panAt = (ev: PointerEvent): boolean => {
-      if (!pan) return false;
-      const viewportTop = pan.getBoundingClientRect().top;
-      const firstRowY = viewportTop + Math.max(0, padTop + GAP - pan.scrollTop);
-      if (ev.clientY >= firstRowY) {
-        pan.scrollLeft = panFrom;
-        pan = null;
-        return false;
+    /* Decide once at the drag threshold. Drifting onto a clip during a long pan must not start a selection. */
+    let gesture: 'pan' | 'marquee' | null = null;
+    const dragAt = (ev: PointerEvent) => {
+      if (!gesture) {
+        const dx = Math.abs(ev.clientX - startX);
+        const dy = Math.abs(ev.clientY - startY);
+        if (Math.max(dx, dy) < DRAG_THRESHOLD_PX) return null;
+        gesture = pan && dx >= dy ? 'pan' : 'marquee';
       }
-      pan.scrollLeft = panFrom + startX - ev.clientX;
-      return true;
+      if (gesture === 'pan' && pan) pan.scrollLeft = panFrom + startX - ev.clientX;
+      return gesture;
     };
     const base = additive ? selectedRef.current : [];
-    let dragged = false;
     /* measured and set once per frame */
     let pending: PointerEvent | null = null;
     let raf = 0;
@@ -2262,10 +2256,7 @@ export const Timeline = React.memo(function Timeline({
       if (!raf) raf = requestAnimationFrame(flush);
     });
     const move = (ev: PointerEvent): void => {
-      if (ev.pointerId !== pointer) return;
-      if (!dragged && !crossedThreshold(ev)) return;
-      dragged = true;
-      if (panAt(ev)) return;
+      if (ev.pointerId !== pointer || dragAt(ev) !== 'marquee') return;
       pending = ev;
       lastEv = ev;
       if (!raf) raf = requestAnimationFrame(flush);
@@ -2283,9 +2274,9 @@ export const Timeline = React.memo(function Timeline({
     const up = (ev: PointerEvent): void => {
       if (ev.pointerId !== pointer) return;
       stop();
-      dragged ||= crossedThreshold(ev);
-      if (dragged) {
-        if (panAt(ev)) return;
+      const action = dragAt(ev);
+      if (action === 'pan') return;
+      if (action === 'marquee') {
         const hits = withLinked(marqueeHits(tracks, {
           fromMs, toMs: msAtClientX(ev.clientX), fromLane, toLane: laneAtY(ev.clientY),
         }));
@@ -2312,7 +2303,7 @@ export const Timeline = React.memo(function Timeline({
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
-  }, [playable, msAtClientX, laneAtY, contentY, tracks, selectOne, commitPlayhead, warmPlayheadAt, setSelected, withLinked, onEditOps, pxPerMs, canvasXAt, padTop]);
+  }, [playable, msAtClientX, laneAtY, contentY, tracks, selectOne, commitPlayhead, warmPlayheadAt, setSelected, withLinked, onEditOps, pxPerMs, canvasXAt]);
 
   /*
    * With the app's chat, the ruler points at time for it (onReferRuler) while ⌘ (Ctrl) is held: a ⌘-click there is
@@ -2712,13 +2703,9 @@ export const Timeline = React.memo(function Timeline({
         if (!onPaste || !hasClipboard) return;
         /* the row under the pointer; just left, still that row while the timeline is where the last press was */
         const pointer = pointerRowRef.current;
-        const { lane, pointed } = pasteLane(tracks, pointer.inside || activeRef.current ? pointer.lane : null, picked[0]?.id ?? null);
+        const hovered = pointer.inside || activeRef.current ? pointer.lane : null;
         e.preventDefault();
-        if (lane && trackByLane(tracks, lane)?.locked) {
-          setDropError(t('plugin.cut.timeline.trackLocked'));
-          return;
-        }
-        void onPaste(lane, timeMsRef.current, pointed).then((err) => { if (err) setDropError(err); });
+        void onPaste({ hovered, selected: picked[0]?.id ?? null }, timeMsRef.current).then((err) => { if (err) setDropError(err); });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -5001,7 +4988,7 @@ export const Timeline = React.memo(function Timeline({
           shortcut: keyHint('paste'),
           disabled: !onPaste || !hasClipboard || !menu.lane || laneLocked,
           hint: laneLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuPasteEmpty'),
-          onSelect: () => { if (menu.lane) void onPaste?.(menu.lane, menu.atMs, true); },
+          onSelect: () => { if (menu.lane) void onPaste?.({ lane: menu.lane, pointed: true }, menu.atMs); },
         });
       }
       if (menu.gap && onEditOps) {
@@ -5239,7 +5226,7 @@ export const Timeline = React.memo(function Timeline({
         shortcut: keyHint('paste'),
         disabled: !hasClipboard || !laneToPaste || pickedLocked,
         hint: pickedLocked ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.menuPasteEmpty'),
-        onSelect: () => { if (laneToPaste) void onPaste(laneToPaste, menu.atMs); },
+        onSelect: () => { if (laneToPaste) void onPaste({ lane: laneToPaste }, menu.atMs); },
       });
     }
     if (onDuplicate) {

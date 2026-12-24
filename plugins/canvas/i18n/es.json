@@ -15,6 +15,12 @@
         "video": "Reemplazar video"
       },
       "reveal": "Mostrar en Recursos",
+      "saveLibrary": "Guardar en Biblioteca",
+      "saveLibraryAdded": "Guardado en Biblioteca ({place})",
+      "saveLibraryEmpty": "Aún no hay carpetas en la Biblioteca. Crea una primero en Biblioteca.",
+      "saveLibraryFailed": "No se pudo guardar en Biblioteca: {error}",
+      "saveLibraryLoading": "Cargando carpetas de la Biblioteca…",
+      "saveLibraryUnreadable": "No se pudieron leer las carpetas de la Biblioteca. Inténtalo más tarde.",
       "split": "Dividir cuadrícula",
       "splitAuto": "Detectar la cuadrícula",
       "splitAutoAbout": "Corta por las líneas que encuentra en la imagen",
@@ -712,7 +718,9 @@
       "fromBoard": "Del lienzo",
       "mentionAdd": "Añadir una referencia",
       "mentionPictures": "Imágenes",
-      "mentionTitle": "Escribe @ para nombrar lo que lleva",
+      "mentionTitle": "Buscar imágenes del lienzo por nombre",
+      "renamePicture": "Cambiar nombre de la imagen",
+      "pictureLimit": "Este modelo o modo no admite más imágenes.",
       "models": {
         "connect": "Conectar",
         "mine": "Tus servicios",
@@ -942,7 +950,7 @@
         "place": "Lugares"
       },
       "manage": "Gestionar sujetos",
-      "mention": "@ un sujeto",
+      "mention": "@ una imagen o un sujeto",
       "noMatch": "No hay ningún sujeto con ese nombre",
       "title": "Sujetos"
     },

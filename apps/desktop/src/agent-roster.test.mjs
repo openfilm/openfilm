@@ -696,6 +696,42 @@ test('Start again while a sign-in is waited for opens its sign-in again, and the
   assert.equal(status(), 'ready');
 });
 
+test('a managed Doubao login stays open through an unknown status, closes on cancel and checks again on CLI success', async (t) => {
+  const agent = (signedIn) => ({ id: 'doubao', cli: { path: '/bin/doubao' }, signedIn });
+  const checked = Promise.withResolvers();
+  let closed = 0, succeeded = false, finalProbe = false;
+  const r = roster(mkdtempSync(join(tmpdir(), 'of-roster-')), undefined, {
+    localAgents: async () => [agent(false)],
+    localAgent: async () => agent(finalProbe ? true : null),
+    openSignIn: async () => ({
+      ok: true, isOpen: async () => true, close: () => { closed++; },
+      completion: async () => {
+        checked.resolve();
+        if (!succeeded) return null;
+        finalProbe = true;
+        return { code: 0 };
+      },
+    }),
+    signInWait: { ms: 2000, pollMs: 5 },
+  });
+  const status = () => r.list().find((a) => a.id === 'doubao')?.status;
+  if (!status()) return t.skip('Doubao is not available on this platform');
+  t.after(() => r.cancelSignIn('doubao'));
+  await r.refresh();
+  await r.connect('doubao');
+  await checked.promise;
+  assert.equal(status(), 'waiting');
+  r.cancelSignIn('doubao');
+  await new Promise((done) => setImmediate(done));
+  assert.equal(closed, 1);
+  assert.equal(status(), 'sign-in');
+  succeeded = true;
+  await r.connect('doubao');
+  for (let i = 0; i < 100 && closed !== 2; i++) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(status(), 'ready');
+  assert.equal(closed, 2);
+});
+
 test('closing the login terminal restores sign-in even while an authentication probe is stuck', async () => {
   const qwen = (signedIn) => ({ id: 'qwen', cli: { path: '/bin/qwen' }, signedIn });
   const pending = Promise.withResolvers();

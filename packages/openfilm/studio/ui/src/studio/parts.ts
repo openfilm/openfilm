@@ -47,6 +47,8 @@ export interface Parts {
   'project.create': () => Record<string, unknown>;
   'community.film': {
     read: (projectId: string) => Promise<import('@/lib/community-share').FilmShareable>;
+    /** Relink a missing clip or caption to the copy chosen inside this project. */
+    repair?: (projectId: string, from: string, to: string) => Promise<void>;
     /** the project on this computer a film of the Community was shared from, of those the Projects list shows (`all`:
      *  one taken off it too); null: none here */
     bound?: (owner: string, name: string, all?: boolean) => Promise<{ id: string; name: string } | null>;

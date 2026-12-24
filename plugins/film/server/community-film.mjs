@@ -558,7 +558,9 @@ export async function filmShareable(root, seconds = null, check = null) {
     : check?.state === 'done' ? { state: /** @type {const} */ ('done'), network: check.network } : null;
   /** @type {{ parts: { id: string, files: number, bytes: number, always?: true }[], limits: typeof FILM_LIMITS, left: { path: string, why: string, part: string }[], render: { name: string, bytes: number, at: string, stale: boolean } | null, shared: { name: string, owner?: string, at?: string, changed: boolean } | null, chapters: { title: string, from: number, to: number }[], subtitles?: string, duration?: number, check?: { state: 'checking' } | { state: 'done', network: import('./remix-check.mjs').WebLibrary[] }, problem?: string, file?: string, detail?: string }} */
   const out = { parts: held, limits: FILM_LIMITS, left, render, shared, chapters, ...(subtitles ? { subtitles } : {}), ...(length ? { duration: length } : {}), ...(checked ? { check: checked } : {}) };
-  /* a film.html alone plays nothing: what it plays is what is shared */
+  /* The only clip can itself be missing. Offer to repair it before falling back to the empty-film message. */
+  const unopened = check?.state === 'done' ? remixProblem(check) : null;
+  if (unopened && unopened.code !== 'remix-page') return { ...out, problem: unopened.code, file: unopened.item, detail: unopened.detail };
   if (!parts.edit.some((file) => file.name === 'film.html') || parts.edit.filter((file) => !file.name.startsWith('.openfilm/')).length < 2) return { ...out, problem: 'no-film' };
   /* a film.html Studio cannot read opens for no one who makes it their own: said with what is wrong in it */
   const unread = await unreadable(root);
@@ -571,7 +573,6 @@ export async function filmShareable(root, seconds = null, check = null) {
   const played = left.find((file) => file.part === 'edit');
   if (played) return { ...out, problem: `left-${played.why}`, file: played.path };
   /* a file the film asks for that is not there, or a page that does not open: no one who made it their own could open it */
-  const unopened = check?.state === 'done' ? remixProblem(check) : null;
   if (unopened) return { ...out, problem: unopened.code, file: unopened.item, detail: unopened.detail };
   /* more than may go besides its render, said with the largest of it (a render larger than its own may be is sent made
      smaller: smallerRender) */
@@ -582,7 +583,7 @@ export async function filmShareable(root, seconds = null, check = null) {
 }
 
 /** What the editor asked to share of a film, read strictly. */
-function readFilmRequest(/** @type {unknown} */ raw) {
+function readFilmRequest(/** @type {unknown} */ raw, videoOnly = false) {
   const r = /** @type {Record<string, any>} */ (raw && typeof raw === 'object' ? raw : {});
   if (r.agreed !== true) throw wrong('Say first that this film is yours to share.');
   if (!LANGUAGES.includes(r.language)) throw wrong('language: the language the words are written in');
@@ -594,7 +595,9 @@ function readFilmRequest(/** @type {unknown} */ raw) {
   const parts = Array.isArray(r.parts) ? [...new Set(r.parts)] : [];
   /* a part is the edit, the rest of the media, or a plugin's that shares something of a project */
   const isPart = (/** @type {unknown} */ part) => part === 'edit' || part === 'media' || (typeof part === 'string' && PART.test(part) && sharesOf(part).length > 0);
-  if (!parts.includes('edit') || !parts.every(isPart)) throw wrong('parts: edit, and the others chosen (a plugin\'s, media)');
+  if (videoOnly) {
+    if (!Array.isArray(r.parts) || parts.length) throw wrong('A video-only submission cannot include project files.');
+  } else if (!parts.includes('edit') || !parts.every(isPart)) throw wrong('parts: edit, and the others chosen (a plugin\'s, media)');
   const notes = text(r.notes, 1, 500);
   const chapters = r.chapters === undefined ? undefined : chaptersOf(r.chapters);
   if (r.tags !== undefined && (!Array.isArray(r.tags) || r.tags.length > 8 || !r.tags.every((tag) => typeof tag === 'string' && tag.trim() && tag.trim().length <= 24))) throw wrong('tags: at most 8 words of at most 24 characters');
@@ -728,7 +731,8 @@ export async function prepareFilmPlayback(root) {
  * 2026-12-06: upload in the background), told how far it is and stopped with the share. `how.check`: whether it opens
  * for one who makes it their own (remix-check.mjs checkFilm), asked first: a file it asks for that is not there, or a
  * page that does not open, stops it; what its pages load goes with its edit, and what it loads from other sites is said
- * with it (`remix`).
+ * with it (`remix`). A video-only submission shares just the playback and poster of a current export. It never
+ * sends a project to a service without video-only support, or changes which listing that project updates.
  * @param {string} root the project's folder @param {unknown} raw what the editor asked (readFilmRequest)
  * @param {Options & { poster: () => Promise<{ file: string } | { bytes: Uint8Array } | null>, duration: () => Promise<number | null> | number | null,
  *   render?: (progress: (share: number) => void, signal: AbortSignal) => Promise<void>,
@@ -738,7 +742,10 @@ export async function prepareFilmPlayback(root) {
 export async function startFilmShare(root, raw, { fetch: get = fetch, poster, duration, render, check }) {
   const key = await accountKey();
   if (!key) throw signInFirst();
-  const asked = readFilmRequest(raw);
+  const mode = raw && typeof raw === 'object' && 'videoOnly' in raw ? raw.videoOnly : undefined;
+  if (mode !== undefined && typeof mode !== 'boolean') throw wrong('videoOnly must be a boolean.');
+  const videoOnly = mode === true;
+  const asked = readFilmRequest(raw, videoOnly);
   const { id, job, signal, get: send } = newJob('film', asked.title, () => startFilmShare(root, raw, { fetch: get, poster, duration, ...(render ? { render } : {}), ...(check ? { check } : {}) }), get);
   /* its poster as a JPEG small enough to be one: a cover the person chose may be any picture */
   const posterJpeg = async () => {
@@ -753,7 +760,7 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
        compared with its listing below as the rest is; begun as Publish opened, so seldom waited on here */
     /** @type {import('./remix-check.mjs').FilmLoads | null} */
     let loads = null;
-    if (check) {
+    if (check && !videoOnly) {
       job.doing = 'checking';
       loads = await unlessCancelled(check(), signal);
       goOn(signal);
@@ -768,7 +775,7 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
        listing, not what this computer sent last, is what it is compared with: an edit keeps what is listed, and a
        version still in review is not. One it lists not as it is here, lists not at all, whose files it keeps no more,
        or a service from before it could be changed so: sent whole, as before */
-    const was = await sharedFilmOf(root);
+    const was = videoOnly ? null : await sharedFilmOf(root);
     if (was?.owner && was.name === asked.name) {
       Object.assign(job, { doing: 'reading', read: 0, files: 0 });
       const same = await sameAsListed(root, was, asked.parts, { fetch: send, read: (read, files) => Object.assign(job, { read, files }) });
@@ -794,7 +801,7 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
       delete job.files;
     }
     /* what no one who made it their own could open, refused before anything is made or sent */
-    const unread = await unreadable(root);
+    const unread = videoOnly ? null : await unreadable(root);
     if (unread) throw new HttpError(422, unread, { code: 'unreadable', item: 'film.html' });
     const clash = (await filmParts(root)).clash;
     if (clash) throw new HttpError(422, `${clash} is a clip of the film named as its render is written. Rename it, then share the film.`, { code: 'render-name', item: clash });
@@ -805,18 +812,25 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
       goOn(signal);
       delete job.rendering;
     }
-    const { parts, render: renderName } = await filmParts(root);
+    const found = await filmParts(root);
+    const { parts, render: renderName } = found;
     /* in the parts' own order, whatever order they were asked in */
     const order = Object.keys(parts).filter((part) => asked.parts.includes(part));
     const chosen = order.flatMap((part) => parts[part] ?? []);
-    if (!chosen.some((file) => file.name === 'film.html')) throw new HttpError(422, 'There is no film here to share.', { code: 'no-film' });
+    if (!videoOnly && !chosen.some((file) => file.name === 'film.html')) throw new HttpError(422, 'There is no film here to share.', { code: 'no-film' });
     /* its render, held apart: the film its Community page plays, cut there for streaming */
-    let rendered = renderName ? chosen.find((file) => file.name === renderName) ?? null : null;
-    const bytes = chosen.reduce((n, file) => n + file.size, 0) - (rendered?.size ?? 0);
+    let rendered = renderName ? parts.edit?.find((file) => file.name === renderName) ?? null : null;
+    if (videoOnly) {
+      if (!rendered || (await renderOf(root, found)).render?.stale !== false) {
+        throw new HttpError(422, 'Make a current export before publishing the video.', { code: 'render' });
+      }
+      inside(root, rendered.name);
+    }
+    const bytes = chosen.reduce((n, file) => n + (file === rendered ? 0 : file.size), 0);
     if (bytes > FILM_LIMITS.bytes) throw new HttpError(422, 'It is more than a shared film may be. Share less of it.', { code: 'too-big', item: largest(chosen.filter((f) => f !== rendered)) });
     /* a render larger than the Community takes goes made smaller, by its name; the person's own is left as it is (#679) */
     let originalSha;
-    if (rendered && rendered.size > FILM_LIMITS.renderBytes) {
+    if (!videoOnly && rendered && rendered.size > FILM_LIMITS.renderBytes) {
       const own = rendered;
       originalSha = await sha256OfFile(own.file);
       Object.assign(job, { doing: 'shrinking', shrinking: 0 });
@@ -830,7 +844,7 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     const secret = await secretIn(chosen);
     if (secret) throw new HttpError(422, `${secret} holds what looks like a key. Take it out, then share the film.`, { code: 'secret', item: secret });
     /* how long it is, known before anything is read or cut: a film whose length cannot be had stops here, not after */
-    const durationMs = Math.round((await duration()) ?? 0);
+    const durationMs = videoOnly && rendered ? Math.round(((await renderLength(rendered.file)) ?? 0) * 1000) : Math.round((await duration()) ?? 0);
     if (!(durationMs >= 1)) throw new HttpError(422, 'How long the film is could not be learnt: make its render, or open the film once, then share it.', { code: 'no-length' });
     /* each file as it is on disk now, by its SHA-256; two files of one content are sent once */
     const local = new Map();
@@ -846,8 +860,10 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     /* what it is played from in the Community, made here from its render (kept, so sharing it again makes nothing anew) */
     /** @type {Record<string, unknown> | null} */
     let playback = null;
+    /* For video only, the render's digest keys the playback cache, but the render itself is never in the upload map. */
+    let renderSha;
     if (rendered) {
-      const renderSha = files.find((f) => f.path === rendered.name)?.sha256;
+      renderSha = videoOnly ? await sha256OfFile(rendered.file) : files.find((f) => f.path === rendered.name)?.sha256;
       if (renderSha) {
         Object.assign(job, { doing: 'encoding', encoding: 0 });
         /* its cut goes on when the share is cancelled (it is kept for the next share): only the waiting stops */
@@ -869,13 +885,27 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     /* a part with nothing chosen from it is not said: a film that holds no board says no canvas */
     const held = order.filter((part) => part === 'edit' || parts[part]?.length);
     /* its chapters: as the editor named them, else as its markers or its picture track give them */
-    const chapters = (asked.chapters ?? await filmChapters(root, durationMs / 1000).catch(() => [])).filter((c) => c.to <= durationMs / 1000 + 1);
+    const chapters = (asked.chapters ?? (videoOnly ? [] : await filmChapters(root, durationMs / 1000).catch(() => []))).filter((c) => c.to <= durationMs / 1000 + 1);
     /* opened as one who makes it their own will open it, every file its pages load among its files: said, with what it
        loads from other sites, so the Community can tell what was checked and say what it needs the network for */
     const remix = loads ? { checked: true, network: loads.network } : null;
-    const body = { ...asked, ...(chapters.length ? { chapters } : {}), parts: held, agreed: true, durationMs, poster: posterFile, files, ...(rendered ? { render: rendered.name } : {}), ...(playback ? { playback } : {}), ...(remix ? { remix } : {}), multipart: true };
+    const { parts: _parts, ...words } = asked;
+    const body = {
+      ...words, ...(chapters.length ? { chapters } : {}), agreed: true, durationMs, poster: posterFile, multipart: true,
+      ...(playback ? { playback } : {}),
+      ...(videoOnly ? { videoOnly: true } : { parts: held, files, ...(rendered ? { render: rendered.name } : {}), ...(remix ? { remix } : {}) }),
+    };
     job.doing = 'asking';
-    const made = await ask('POST', '/v1/community/films', { key, body, fetch: send, timeoutMs: 120_000 });
+    const made = await ask('POST', videoOnly ? '/v1/community/films/video' : '/v1/community/films', {
+      key, body, timeoutMs: 120_000,
+      /* Map missing video support before ask normalizes 5xx responses to a generic service error. */
+      fetch: !videoOnly ? send : async (url, init) => {
+        const response = await send(url, init);
+        if (![404, 405, 501].includes(response.status)) return response;
+        await response.body?.cancel();
+        return Response.json({ error: 'video-unavailable', message: 'This service does not support video-only submissions yet.' }, { status: 422 });
+      },
+    });
     job.submission = made.submission;
     /** @type {{ sha256: string, url: string, headers: Record<string, string> }[]} */
     const uploads = Array.isArray(made.uploads) ? made.uploads : [];
@@ -915,11 +945,11 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
        that film's next version; a copy of the project is not that film */
     const owner = /^films\/([^/]+)\//.exec(String(job.submission?.film?.id ?? ''))?.[1];
     const project = (await readFile(join(root, PROJECT_ID), 'utf8').catch(() => '')).trim();
-    const sha256 = originalSha ?? files.find((f) => f.path === rendered?.name)?.sha256;
+    const sha256 = originalSha ?? renderSha;
     if (rendered && project && sha256) {
       await rememberPreview(key, job.submission, { project, name: rendered.name, sha256 }).catch(() => {});
     }
-    await keepShared(root, { name: asked.name, ...(owner && OWNER.test(owner) ? { owner } : {}), ...(project ? { project } : {}), at: new Date().toISOString() });
+    if (!videoOnly) await keepShared(root, { name: asked.name, ...(owner && OWNER.test(owner) ? { owner } : {}), ...(project ? { project } : {}), at: new Date().toISOString() });
     jobDone(job);
     /* the Community's index read anew: what went out shows in the next list once it is listed (examples.mjs) */
     forgetIndex();

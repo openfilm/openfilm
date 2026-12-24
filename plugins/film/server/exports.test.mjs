@@ -904,6 +904,7 @@ test('macOS graceful video shutdown allows a new queue to use a completed chunk;
 test('the delivery frame: the same box as the editor, the short side asked, never past 4096', () => {
   assert.deepEqual(frameBox({ w: 1920, h: 1080 }, '9:16', 'contain'), { w: 1920, h: 3414, ratio: 9 / 16, scale: 1 });
   assert.deepEqual(dimsForShortEdge(frameBox({ w: 1920, h: 1080 }, '9:16', 'contain'), 1080), { w: 1080, h: 1920 });
+  assert.deepEqual(dimsForShortEdge(frameBox({ w: 1080, h: 1920 }, '9:19.5', 'contain'), 1080), { w: 1080, h: 2340 });
   assert.deepEqual(dimsForShortEdge({ w: 1920, h: 1080 }, 2160), { w: 3840, h: 2160 });
   assert.deepEqual(dimsForShortEdge({ w: 2520, h: 1080 }, 2160), { w: 4096, h: 1756 });
   /* the frame's own shape, not its rounded pixels': 16:9 around a 2:1 film is 2160 × 1216, and comes out 1920 × 1080 */
@@ -923,6 +924,26 @@ test('a film in another frame is fitted with bars, or fills it and is cropped', 
   const crop = firstFrame((await exported({ kind: 'video', frame: '9:16', fill: 'cover', shortEdge: 180, fps: 5, range: [0, 0.4] })).out);
   assert.deepEqual([crop.w, crop.h], [180, 320]);
   assert.ok(near(crop.at(170, 2), [17, 34, 51]), 'the film to the edge: no bar');
+});
+
+test('the 5.8″ phone frame centers the full picture even when the aspect ratios nearly match', ffmpeg, async () => {
+  const ask = { kind: 'video', frame: '9:19.5', fill: 'contain', fps: 5, range: [0, 0.4] };
+  const wide = firstFrame((await exported({ ...ask, shortEdge: 180 })).out);
+  assert.deepEqual([wide.w, wide.h], [180, 390]);
+  for (const y of [130, 260]) assert.ok(near(wide.at(90, y), [0, 0, 0]));
+  assert.ok(near(wide.at(176, 190), [17, 34, 51]));
+
+  // A 1080 × 2304 source at one third size should have six black rows at each end.
+  const dir = join(scratch, 'Phone');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="768"><rect width="360" height="768" fill="white"/><rect width="12" height="768" fill="red"/><rect x="348" width="12" height="768" fill="blue"/></svg>');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 360, h: 768 }, tracks: [{ clips: [{ id: 'card', src: 'card.svg', time: [0, 1] }] }] }));
+  const tall = firstFrame((await exported({ ...ask, shortEdge: 360 }, 'Phone', dir)).out);
+  assert.deepEqual([tall.w, tall.h], [360, 780]);
+  for (const y of [2, 777]) assert.ok(near(tall.at(180, y), [0, 0, 0]), 'black padding');
+  for (const y of [9, 770]) assert.ok(near(tall.at(180, y), [255, 255, 255]), 'whole picture');
+  assert.ok(near(tall.at(4, 390), [255, 0, 0]), 'left edge');
+  assert.ok(near(tall.at(355, 390), [0, 0, 255]), 'right edge');
 });
 
 test('each codec this machine encodes, at the size asked, transparent where the codec can be', ffmpeg, async () => {
@@ -3436,6 +3457,32 @@ test('an export that failed keeps what it was asked and the folder it went to (#
   exports.askedAgain(failed.id, 'next');
   assert.equal(exports.againAsk('p', failed.id)?.againAs, 'next');
   assert.equal(exports.list('p').find((j) => j.id === failed.id)?.againAs, 'next');
+});
+
+test('subtitle exports keep simultaneous lines from a VTT track and at a range cut (#821)', async () => {
+  const dir = mkdtempSync(join(scratch, 'Shared-start-'));
+  const pj = project('Shared start', dir);
+  writeFileSync(join(dir, 'film.html'), '<section><track kind="captions" src="words.vtt" label="Words" srclang="en"></section>');
+  writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:01.000 --> 00:02.500\nFirst\n\n00:01.000 --> 00:04.000\nSecond\n');
+  const queue = createExports();
+  const file = async (ask) => {
+    const job = await ended(queue, queue.start(pj, ask));
+    assert.equal(job.status, 'done', job.error);
+    return readFileSync(job.out, 'utf8');
+  };
+  assert.equal(await file({ kind: 'subtitles', format: 'srt' }),
+    '1\n00:00:01,000 --> 00:00:02,500\nFirst\nSecond\n\n2\n00:00:02,500 --> 00:00:04,000\nSecond\n');
+  const xml = await file({ kind: 'nle', format: 'fcpxml', fps: 30 });
+  assert.match(xml, /<gap [^>]*duration="120\/30s"/);
+  assert.match(xml, /<title [^>]*name="First&#10;Second"[^>]*offset="30\/30s"[^>]*duration="45\/30s"/);
+  assert.match(xml, /<title [^>]*name="Second"[^>]*offset="75\/30s"[^>]*duration="45\/30s"/);
+
+  writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:00.000 --> 00:02.500\nFirst\n\n00:01.000 --> 00:04.000\nSecond\n');
+  const range = [2, 3];
+  assert.equal(await file({ kind: 'subtitles', format: 'vtt', range }),
+    'WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nFirst\nSecond\n\n00:00:00.500 --> 00:00:01.000\nSecond\n');
+  assert.equal(await file({ kind: 'subtitles', format: 'txt', timecodes: true, range }),
+    '[00:00:00.000] First\n[00:00:00.000] Second\n');
 });
 
 test('a caption-only edit gets the duration of the captions its editor can represent', ffmpeg, async () => {

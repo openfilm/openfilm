@@ -5,8 +5,7 @@
  *
  * As with Claude Code's AskUserQuestion and Codex's request_user_input, the turn waits here: a picked option (or
  * number key), or a line written under "Other", is the result of that tool call and the agent carries on, in the
- * same turn, with no new bubble. The "asked you…" row in the conversation then shows the answer. Closing skips the
- * question and the agent goes on by its own judgment.
+ * same turn, with no new bubble. The "asked you…" row in the conversation then shows the answer. A local question can be hidden and resumed in the same turn.
  */
 import React from 'react';
 import { ArrowUp, MessageCircleQuestion } from 'lucide-react';
@@ -19,14 +18,16 @@ export function TurnQuestionCard({
   ask,
   onAnswer,
   onSkip,
+  onResume,
   allowOther = true,
 }: {
   ask: Pick<AgentAsk, 'question' | 'options'>;
   /** Whether a free answer is allowed (some local agent questions take options only). A question without options always allows one. */
   allowOther?: boolean;
   /** The answer (the picked option's text, or what was written). */
-  onAnswer: (text: string) => void;
-  /** Closing skips the question. */
+  onAnswer: (text: string, index?: number) => void;
+  /** When hidden, keep the draft and offer a way back to the same question. */
+  onResume?: () => void;
   onSkip: () => void;
 }) {
   const t = useT();
@@ -44,10 +45,17 @@ export function TurnQuestionCard({
   }, [onAnswer]);
   const pickByIndex = React.useCallback((index: number) => {
     const option = ask.options[index];
-    if (option) send(option.label);
+    if (option) onAnswer(option.label, index);
     else if (canWrite && index === ask.options.length) { setOtherOpen(true); window.setTimeout(() => inputRef.current?.focus(), 0); }
-  }, [ask.options, canWrite, send]);
-  useNumberKeys(ask.options.length + (canWrite ? 1 : 0), collapsed ? null : pickByIndex);
+  }, [ask.options, canWrite, onAnswer]);
+  useNumberKeys(ask.options.length + (canWrite ? 1 : 0), collapsed || onResume ? null : pickByIndex);
+
+  if (onResume) return (
+    <button type="button" onClick={() => { setCollapsed(false); onResume(); }}
+      className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--bg-field)]">
+      <MessageCircleQuestion size={14} />{t('turnAsk.resume')}
+    </button>
+  );
 
   return (
     <ComposerCard
@@ -64,7 +72,7 @@ export function TurnQuestionCard({
             index={index + 1}
             label={option.label}
             description={option.description}
-            onPick={() => send(option.label)}
+            onPick={() => pickByIndex(index)}
           />
         ))}
         {otherOpen ? (
@@ -104,14 +112,19 @@ export function TurnQuestionCard({
 
 /**
  * Questions from a local Claude Code or Codex (see LocalAgentTurn in local-agent-run): possibly several at once.
- * One card steps through them and returns all answers after the last. Closing skips them all.
+ * One card steps through them and returns all answers after the last. Hiding preserves the answers so far.
  */
 export function LocalAgentQuestionCard({
   questions,
   onDone,
+  onClose,
+  onResume,
 }: {
   questions: LocalAgentQuestion[];
   onDone: (answers: Record<string, LocalAgentAnswer> | null) => void;
+  /** Closing the card: it stops waiting on screen without skipping for the agent. */
+  onClose?: () => void;
+  onResume?: () => void;
 }) {
   const [at, setAt] = React.useState(0);
   const answers = React.useRef<Record<string, LocalAgentAnswer>>({});
@@ -122,12 +135,13 @@ export function LocalAgentQuestionCard({
       key={q.id}
       ask={{ question: q.question, options: q.options }}
       allowOther={q.customId != null}
-      onAnswer={(text) => {
-        answers.current[q.id] = q.options.some((o) => o.label === text) ? { label: text } : { text };
+      onResume={onResume}
+      onAnswer={(text, index) => {
+        answers.current[q.id] = index === undefined ? { text } : { label: text, index };
         if (at + 1 < questions.length) setAt(at + 1);
         else onDone(answers.current);
       }}
-      onSkip={() => onDone(null)}
+      onSkip={() => (onClose ? onClose() : onDone(null))}
     />
   );
 }

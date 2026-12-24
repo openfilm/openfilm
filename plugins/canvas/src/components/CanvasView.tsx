@@ -23,9 +23,9 @@ import {
   type Connection, type Edge, type FinalConnectionState,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Replace, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
+import { BookmarkPlus, Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Replace, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, useLibraryPlaces, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
@@ -119,6 +119,7 @@ type PendingUpload = UploadStatus & Pick<UploadTarget, 'from' | 'version'> & {
 
 function BoardView({ shown = true, front = true, projectId, conversation = null, folder, files, sources, onAddToFilm, onSendToFilm, onImportFiles, onOpenSettings, onReveal, chat, onError, onNotice, focus, insert, addFiles, onRefer, onBoard, onAgentChange, restored = 0 }: CanvasViewProps) {
   const t = useT();
+  const { ready: placesReady, error: placesError, folders: saveFolders } = useLibraryPlaces();
   const flow = useReactFlow<BoardNode, Edge>();
   const updateNodeInternals = useUpdateNodeInternals();
   const flowStore = useStoreApi();
@@ -137,7 +138,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   React.useEffect(() => { if (shown) opened.current = true; }, [shown]);
   const [editing, setEditing] = React.useState<string | null>(null);
   const [menu, setMenu] = React.useState<MenuAt | null>(null);
-  const [context, setContext] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
+  const [context, setContext] = React.useState<{ x: number; y: number; items?: ContextMenuEntry[]; node?: BoardNode } | null>(null);
   /** a wire clicked: where, so a button there cuts it */
   const [cutAt, setCutAt] = React.useState<{ id: string; x: number; y: number } | null>(null);
   /** the board's last press, for a double click on it */
@@ -679,8 +680,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     return id;
   };
   /** a node's name as its name row shows it */
-  const nameOfNode = (n: BoardNode): string => {
-    const nth = () => String(numberOf(now.current.nodes, n.id));
+  const nameOfNode = (n: BoardNode, number?: number): string => {
+    const nth = () => String(number ?? numberOf(now.current.nodes, n.id));
     if (n.type === 'note') return n.data.title ?? t('plugin.canvas.canvas.titles.note').replace('{n}', nth());
     if (n.type === 'make') return n.data.title ?? (n.data.preset ? t(`plugin.canvas.canvas.presets.names.${n.data.preset}`) : t(`plugin.canvas.canvas.titles.${n.data.make}`).replace('{n}', nth()));
     if (n.type === 'file') return n.data.title ?? (byPath.get(n.data.path)?.name ?? n.data.path.split('/').pop() ?? n.data.path).replace(/\.[^.]+$/, '');
@@ -875,6 +876,10 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     const choice = choiceOf(providers, node.make, node.via, node.model);
     return askedNode(node, inputs, {
       nameOf: (from) => { const n = now.current.nodes.find((x) => x.id === from); return n ? nameOfNode(n) : ''; },
+      versionsOf: (from) => {
+        const n = now.current.nodes.find((x) => x.id === from);
+        return n?.type === 'make' ? n.data.versions : undefined;
+      },
       sizeOf: (path) => byPath.get(path),
       spec: choice?.spec,
       /* in its service's first voice in the person's language */
@@ -1733,6 +1738,18 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     stop: (id) => leaveRun(projectId, id),
     inputs: (id) => inputViews(now.current.nodes, now.current.edges, id, mediaOf),
     nameOf: (id) => { const n = now.current.nodes.find((x) => x.id === id); return n ? nameOfNode(n) : ''; },
+    picturesOnBoard: id => {
+      // Count all image generators in board order, including empty ones. Avoid a scan
+      // per unnamed card on each keystroke while the picker is open.
+      let number = 0;
+      return now.current.nodes.flatMap(n => {
+        if (n.type === 'make' && n.data.make === 'image') number++;
+        else if (n.type !== 'file') return [];
+        const path = n.data.path;
+        if (n.id === id || !path || byPath.get(path)?.kind !== 'image') return [];
+        return [{ id: n.id, name: nameOfNode(n, number), path, renamed: Boolean(n.data.title) }];
+      });
+    },
     reorderInputs: (id, order) => {
       willChange();
       setEdges((list) => list.map((e) => (e.target === id && order.includes(e.id) ? { ...e, data: { ...e.data, order: order.indexOf(e.id) } } : e)));
@@ -1986,13 +2003,38 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   }, [nodes, edges]);
 
   /* ── right clicks ── */
-  const nodeMenu = (event: React.MouseEvent, node: BoardNode) => {
-    event.preventDefault();
-    if (!node.selected) setNodes((list) => list.map((n) => ({ ...n, selected: n.id === node.id })));
+  const saveFileToLibrary = (file: WorkspaceResource, into: string) => {
+    void project(projectId).save({ files: [{ path: file.path, name: file.name }], into }).then(
+      () => onNotice(t('plugin.canvas.canvas.actions.saveLibraryAdded').replace('{place}', into.split('/').at(-1) ?? '')),
+      (e: unknown) => onError(t('plugin.canvas.canvas.actions.saveLibraryFailed').replace('{error}', e instanceof Error ? e.message : String(e))),
+    );
+  };
+  /* Built on render, not once at right-click: library folders read after the menu opened still update its item. */
+  const nodeMenuItems = (targetNode: BoardNode): ContextMenuEntry[] => {
+    const node = nodes.find((n) => n.id === targetNode.id) ?? targetNode;
     const path = node.type === 'file' || node.type === 'make' ? (node.data as { path?: string }).path : undefined;
     const file = path ? board.fileOf(path) : null;
     const running = node.type === 'make' && board.run(node.id);
-    setContext({ x: event.clientX, y: event.clientY, items: [
+    const saveLabel = t('plugin.canvas.canvas.actions.saveLibrary');
+    const saveEntry: ContextMenuEntry[] = !file ? [] : placesError ? [{
+      id: 'save', label: saveLabel, icon: <BookmarkPlus size={15} />,
+      hint: t('plugin.canvas.canvas.actions.saveLibraryUnreadable'), note: t('plugin.canvas.canvas.actions.saveLibraryUnreadable'),
+      onSelect: () => onError(t('plugin.canvas.canvas.actions.saveLibraryUnreadable')),
+    }] : !placesReady ? [{
+      id: 'save', label: saveLabel, icon: <BookmarkPlus size={15} />,
+      note: t('plugin.canvas.canvas.actions.saveLibraryLoading'),
+      onSelect: () => onNotice(t('plugin.canvas.canvas.actions.saveLibraryLoading')),
+    }] : saveFolders.length === 0 ? [{
+      id: 'save', label: saveLabel, icon: <BookmarkPlus size={15} />,
+      hint: t('plugin.canvas.canvas.actions.saveLibraryEmpty'), note: t('plugin.canvas.canvas.actions.saveLibraryEmpty'),
+      onSelect: () => onError(t('plugin.canvas.canvas.actions.saveLibraryEmpty')),
+    }] : saveFolders.length === 1 ? [{
+      id: 'save', label: saveLabel, icon: <BookmarkPlus size={15} />, onSelect: () => saveFileToLibrary(file, saveFolders[0]!.path),
+    }] : [{
+      id: 'save', label: saveLabel, icon: <BookmarkPlus size={15} />,
+      submenu: saveFolders.map((p) => ({ id: p.name, label: p.name, onSelect: () => saveFileToLibrary(file, p.path) })),
+    }];
+    return [
       ...(node.type === 'make' ? [running
         ? { id: 'stop', label: t('plugin.canvas.canvas.make.stop'), icon: <Square size={15} />, onSelect: () => board.stop(node.id) }
         : { id: 'make', label: node.data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run'), icon: <Sparkles size={15} />, shortcut: `${MOD}↵`,
@@ -2001,6 +2043,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       ...(file && file.kind !== 'other' ? [{ id: 'film', label: t('plugin.canvas.canvas.addToFilm'), icon: <Clapperboard size={15} />, onSelect: () => onAddToFilm(file) }] : []),
       ...(file && !board.readOnly && (file.kind === 'image' || file.kind === 'video' || file.kind === 'audio') ? [{ id: 'replace', label: t(`plugin.canvas.canvas.actions.replace.${file.kind}`), icon: <Replace size={15} />, onSelect: () => board.upload(node.id, 'replace') }] : []),
       ...(file && onReveal ? [{ id: 'reveal', label: t('plugin.canvas.canvas.actions.reveal'), icon: <FolderSearch size={15} />, onSelect: () => onReveal(file.path) }] : []),
+      ...saveEntry,
       ...(file ? [
         { id: 'view', label: t('plugin.canvas.canvas.actions.view'), icon: <Maximize2 size={15} />, onSelect: () => setViewing(file.path) },
         { id: 'download', label: t('plugin.canvas.canvas.actions.download'), icon: <Download size={15} />, onSelect: () => { const a = document.createElement('a'); a.href = sources.file(file); a.download = file.name; a.click(); } },
@@ -2036,7 +2079,12 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       })) }] : []),
       { id: 's1', separator: true },
       { id: 'delete', label: t('plugin.canvas.canvas.remove'), shortcut: '⌫', danger: true, onSelect: removeSelected },
-    ] });
+    ];
+  };
+  const nodeMenu = (event: React.MouseEvent, node: BoardNode) => {
+    event.preventDefault();
+    if (!node.selected) setNodes((list) => list.map((n) => ({ ...n, selected: n.id === node.id })));
+    setContext({ x: event.clientX, y: event.clientY, node });
   };
   const paneMenu = (event: React.MouseEvent | MouseEvent) => {
     event.preventDefault();
@@ -2356,7 +2404,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
             onRemoveTemplate={(template) => { void removeTemplate(template); }}
           />
         ) : null}
-        {context ? <ContextMenu canvas x={context.x} y={context.y} items={context.items} onClose={() => setContext(null)} /> : null}
+        {context ? <ContextMenu canvas x={context.x} y={context.y} items={context.node ? nodeMenuItems(context.node) : (context.items ?? [])} onClose={() => setContext(null)} /> : null}
         {cutAt && edges.some((e) => e.id === cutAt.id) ? (
           <button type="button" aria-label={t('plugin.canvas.canvas.removeWire')} title={t('plugin.canvas.canvas.removeWire')}
             onPointerDown={(event) => event.stopPropagation()}
@@ -2452,7 +2500,7 @@ function Preview({ doc, fileUrl }: { doc: CanvasDoc; fileUrl: (path: string) => 
       sources: { file: (file) => fileUrl(file.path), wave: () => '' },
       addToFilm: nothing, setData: nothing, resize: nothing, spawn: () => '', bring: nothing, cutout: nothing, clipAI: nothing, clipTool: nothing, shots: nothing, clipAssist: nothing, split: nothing, openTool: nothing, sizes: nothing, productSet: nothing, layers: nothing, assist: nothing, remove: nothing, willChange: nothing, editing: null, edit: nothing, single: null,
       choices: () => [], allChoices: () => [], fallback: () => null, run: () => undefined, error: () => undefined, stale: NOTHING, unused: NONE,
-      make: nothing, stop: nothing, inputs: (id) => inputViews(drawn.nodes, drawn.edges, id, mediaOf), nameOf: () => '', reorderInputs: nothing, unwire: nothing, sideMenu: nothing,
+      make: nothing, stop: nothing, inputs: (id) => inputViews(drawn.nodes, drawn.edges, id, mediaOf), nameOf: () => '', picturesOnBoard: () => [], reorderInputs: nothing, unwire: nothing, sideMenu: nothing,
       upload: nothing, wireIn: nothing, sendToFilm: nothing, view: nothing,
       makesIn: () => 0, busyIn: () => false, makeAll: nothing, ungroup: nothing, keepTemplate: nothing, keepCharacter: nothing, openLibrary: nothing, openCamera: nothing, useSubject: nothing, redraw: nothing, tidy: nothing, select: nothing, pick: nothing, openSettings: nothing, readOnly: true,
     };

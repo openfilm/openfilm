@@ -15,6 +15,12 @@
         "video": "替换视频"
       },
       "reveal": "在素材库中显示",
+      "saveLibrary": "存入资源库",
+      "saveLibraryAdded": "已存入资源库（{place}）",
+      "saveLibraryEmpty": "资源库里还没有可用目录，请先在资源库新建目录",
+      "saveLibraryFailed": "存入资源库失败：{error}",
+      "saveLibraryLoading": "正在读取资源库目录…",
+      "saveLibraryUnreadable": "资源库目录读取失败，请稍后重试",
       "split": "宫格切分",
       "splitAuto": "自动识别格线",
       "splitAutoAbout": "按图里找到的分隔线切开",
@@ -712,7 +718,9 @@
       "fromBoard": "画布参考",
       "mentionAdd": "添加参考",
       "mentionPictures": "图片",
-      "mentionTitle": "输入“@”引用素材",
+      "mentionTitle": "按名称搜索画布图片",
+      "renamePicture": "重命名图片",
+      "pictureLimit": "当前模型或模式无法再添加图片。",
       "models": {
         "connect": "连接",
         "mine": "你的服务",
@@ -942,7 +950,7 @@
         "place": "场景"
       },
       "manage": "管理主体库",
-      "mention": "@ 主体",
+      "mention": "@ 图片或主体",
       "noMatch": "没有这个名字的主体",
       "title": "主体"
     },
