@@ -353,7 +353,7 @@ function useRunningClock(job: ExportJob) {
 }
 
 /**
- * A running export as an editor shows one (CapCut, Premiere): how far the whole of it has got, on one bar that moves
+ * A running export as an editor shows one: how far the whole of it has got, on one bar that moves
  * on steadily (each step it is told glides to it in the time to the next), and what is left; the steps it goes
  * through are said in a word, and its details (frames, rate, encoder) are there to point at.
  */

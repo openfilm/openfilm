@@ -95,7 +95,7 @@ export async function backgroundWindows({ film, a, b, rate, config, signal }, { 
     const ordinary = row => Object.keys(row).every(k => basic.includes(k)
       || (k === 'style' && /^\s*--of-lut\s*:\s*(?:url\([^)]+\)\s*)+;?\s*$/i.test(row.style))
       || (k === 'attrs' && Object.keys(row.attrs).every(name => name === 'data-openfilm-frame-cut'))
-      || (k === 'overrides' && row.overrides.every(o => Object.keys(o).every(name => name === 'volume'))));
+      || (k === 'overrides' && row.overrides.every(o => Object.keys(o).every(name => name === 'volume' || name === 'audio'))));
     // Rank before checking for overlapping tracks. On a long series of
     // hard cuts we only have to scan for overlaps for the first few.
     const ranked = visible.filter(c => c.kind === 'video' && !c.fade && !c.moves

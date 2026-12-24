@@ -1,100 +1,144 @@
 /**
- * The inspector of a line of words made with the library's text component (lib/text-look): three categories of its
- * own. Text: its words, font, size, weight, color, edge, box, alignment and spacing. Word art: the library's looks,
- * one click each (the one it has lit). Motion: how it comes in, moves while shown and goes out, each with its time.
- * Every field paints the picture while dragged or picked and writes when let go, as the inspector's fields do.
+ * The inspector of lines of words made with the library's text component (lib/text-look), one or several picked
+ * together. Text: what it says (and having it read aloud), ready looks a click each, its letters (font, size, weight,
+ * italic, underline, case, one color or several), how its lines go (alignment, across or down, spacing, an arc), and
+ * what is around them (an edge, a box, a shadow, a glow), each with its settings under it while it is on. Word art: all
+ * the looks, the person's own, OpenFilm's and the library's. Motion: how it comes in, goes out and moves while shown
+ * (MotionSwitch), each with its time.
+ *
+ * Every field shows what it does on the picture while it is dragged or picked and writes once when let go; what several
+ * lines have different is "Mixed", and a change goes to each of them. Some characters of one line can be picked in its
+ * words: their font, size, weight, color, italic and underline are then theirs alone.
  */
 import * as React from 'react';
-import { Ban, Plus } from 'lucide-react';
+import { AudioLines, Ban, ChevronRight, Italic, Plus, Underline } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import { joinFontFamily, splitFontFamily } from '../lib/font-styles';
-import { inLibrary, nameOf, posterUrl, setAdded, type LibraryItem } from 'openfilm/studio';
-import { currentOf, LOOK_VARS, MOTION_VARS, packToAdd, runValue, styleRuns, TEXT_DEFAULTS, textRuns, textVars, textWords, withLook, withMotion, withoutRunKeys, withRuns, withVars, withWords, type MotionSlot, type RunKey, type TextRun } from '@openfilm/film/page';
-import { SavedLookTiles, TextStyleSample, useSavedLooks } from '@openfilm/film/page';
-import { ColorField, FIELD, MIXED, NumField, Row, Section, Segmented, SelectField } from './inspector-fields';
+import { inLibrary, nameOf, setAdded, useSavedLooks, type LibraryItem } from 'openfilm/studio';
+import {
+  hasLook, inLook, keptLook, lookOnly, MOTION_VARS, packToAdd, READY_LOOKS, readyLookOf, NO_LOOK, RUN_STYLE, runValue, TEXT_DEFAULTS, textRuns, textVars, textWords,
+  withLetters, withLine, withMotion, withRuns, withVars, withWords, type MotionSlot, type RunKey, type TextRun,
+} from '@openfilm/film/page';
+import { TextStyleSample } from '@openfilm/film/page';
+import { FIELD, FieldRow, IconGroup, MIXED, Note, NumField, Section, SectionAction, SelectField, SliderField, Tile, Tiles, fieldStyles, openSection, type FieldApply, type Mixed } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
-import { Tooltip } from 'openfilm/studio/ui';
+import { InspectorWorkspaceContext } from './InspectorWorkspace';
+import { CAPTION_MOTION_PARTS, MOTION_PARTS, MotionSwitch, useMotionPart } from './MotionSwitch';
 import { FontScopeContext } from '../lib/use-fonts';
+import { wordArt } from '../lib/word-art';
+import { CaseField, common, FillField, hasCase, LayoutFields, LooksGrid, PartsFields, type ReadyLookTile, type Vars, type WordsModel } from './WordsLook';
 import type { PropsHost } from './PropertiesSection';
 
 type Overrides = Record<string, unknown>[];
-const ROOT = { at: ':root' };
 const num = (v: string | undefined) => { const n = Number.parseFloat(v ?? ''); return Number.isFinite(n) ? n : undefined; };
-const MOTION_SLOTS: MotionSlot[] = ['in', 'loop', 'out'];
 /** Characters a stretch of words has, as a text box counts its positions (UTF-16) turned into characters. */
 const charsTo = (text: string, at: number) => [...text.slice(0, at)].length;
-/** What a word-art look sets of what characters can have on their own: theirs gives way to the look's. */
-const LOOK_RUN_KEYS: RunKey[] = ['fontFamily', 'fontWeight', 'color'];
+
+/** A line of words: its clip's page, and how tall its box is drawn on the picture, so its words' size reads in the film's pixels. */
+export interface WordsClip { host: PropsHost; boxH?: number | undefined }
 
 /**
- * `boxH`: how tall its box is drawn on the picture, so its words' size reads in the film's pixels. `motion` false: no
- * Motion category (a cover is one frame).
+ * `texts`: the lines picked; `commit` has each one's overrides, in their order, for one step. `motion` false: no
+ * Motion category (a cover is one frame). `captions`: the words are captions', whose own inspector has their text and
+ * letters (CaptionInspector): the looks made for those come first, their words' own way of coming is the first of their
+ * motions, `scope` says which of them the others are for, and `plain` whether they have no look and takes theirs off.
  */
-export function TextInspector({ host, boxH, commit, motion = true }: { host: PropsHost; boxH?: number | undefined; commit: (next: Overrides) => void | Promise<unknown>; motion?: boolean }) {
+export function TextInspector({ texts, commit, motion = true, captions }: {
+  texts: readonly WordsClip[];
+  commit: (next: readonly Overrides[]) => void | Promise<unknown>;
+  motion?: boolean;
+  captions?: { words: React.ReactNode; hasWords: boolean; scope: React.ReactNode; looks: React.ReactNode; plain: { on: boolean; put: () => void } };
+}) {
   const t = useT();
   const lang = useLanguage();
   const index = useLibraryIndex();
-  /* what the clip has now: read again after each write and whenever they change from elsewhere (a side of its box
-     pulled on the picture, an undo); the host's overrides are the film's */
+  /* what the clips have now: read again after each write and whenever they change from elsewhere (a side of its box
+     pulled on the picture, an undo); the hosts' overrides are the film's */
   const [, setRev] = React.useState(0);
-  const now = JSON.stringify(host.overrides() ?? []);
-  const overrides = React.useMemo(() => JSON.parse(now) as Overrides, [now]);
-  const vars = textVars(overrides);
-  const words = textWords(overrides) ?? '';
+  const now = JSON.stringify(texts.map(({ host }) => host.overrides() ?? []));
+  const each = React.useMemo(() => JSON.parse(now) as Overrides[], [now]);
+  const all = React.useMemo(() => each.map((overrides) => textVars(overrides)), [each]);
+  const one = texts.length === 1 ? texts[0]!.host : null;
+  const words = one ? textWords(each[0]) ?? '' : '';
   /* some characters styled apart (a host that shows a whole line's overrides: a clip of the film), picked in the words'
-     box: the font, size, weight and color then change those characters alone; none picked, the whole line */
-  const apart = Boolean(host.previewOverrides);
-  const runs = apart ? textRuns(overrides) : [];
-  const count = [...words].length;
+     box: the font, size, weight, color, italic and underline then change those characters alone; none picked, the whole
+     line */
+  const apart = texts.every(({ host }) => host.previewOverrides);
+  const runsOf = each.map((overrides) => (apart ? textRuns(overrides) : []));
+  const countOf = each.map((overrides) => [...(textWords(overrides) ?? '')].length);
   const [picked, setPicked] = React.useState<{ from: number; to: number } | null>(null);
-  React.useEffect(() => { setPicked(null); }, [host]);
-  const range = apart && picked && picked.from < picked.to && picked.to <= count ? picked : null;
-  /* a line of words refits its box with each preview: the write shows the new look itself (taken back first, the old
-     look would show for a moment) */
-  const write = (next: Overrides) => {
-    if (host.fits) host.settle?.(); else host.preview(ROOT, null);
-    const done = commit(next);
-    setRev((r) => r + 1);
-    return Promise.resolve(done);
-  };
-  /* a motion changed, or its time: played on the picture, so it is seen */
-  const writeMotion = (next: Overrides, slot: MotionSlot) => { void write(next).then(() => host.playMotion?.(slot)); };
-  const setVar = (key: string, value: string) => write(withVars(overrides, { [key]: value }));
-  const paint = (key: string, value: string) => host.preview(ROOT, { style: { [key]: value } });
-  const revert = () => host.preview(ROOT, null);
-  /* the font, size, weight and color: of the characters picked (each a value of their stretch, none where it is the
-     line's own), else of the whole line (`line`: its variables), which every character then has */
-  const runNext = (key: RunKey, value: string, own: string, line: () => Overrides): Overrides => (range
-    ? withRuns(overrides, styleRuns(runs, count, range.from, range.to, { [key]: value === own ? null : value }))
-    : withoutRunKeys(line(), [key]));
-  const runPaint = (key: RunKey, value: string, own: string, line: () => Overrides) => host.previewOverrides?.(runNext(key, value, own, line));
-  const runRevert = () => host.previewOverrides?.(null);
-  /** What the picked characters (or all of them) have for `key`, the line's `own` where they have none; MIXED: they differ. */
-  const runShown = (key: RunKey, own: string): string | typeof MIXED => {
-    if (!apart || (!range && !runs.length)) return own;
-    return runValue(runs, count, range?.from ?? 0, range?.to ?? 0, key, own) ?? MIXED;
-  };
-  /* a look put on the whole line: what it sets, every character has */
-  const looked = (next: Overrides) => (apart ? withoutRunKeys(next, LOOK_RUN_KEYS) : next);
+  React.useEffect(() => { setPicked(null); }, [one]);
+  const range = one && apart && picked && picked.from < picked.to && picked.to <= countOf[0]! ? picked : null;
 
-  const looks = (index?.items ?? []).filter((i) => i.kind === 'textstyle' && i.group === 'wordart');
-  /* the text animations of the packs in the library (文字动画 and any other's), by their moment; 无 always (OpenFilm's) */
+  type Make = (overrides: Overrides, i: number) => Overrides;
+  const show = (make: Make) => { each.forEach((overrides, i) => texts[i]!.host.previewOverrides?.(make(overrides, i))); };
+  const hide = () => { for (const { host } of texts) host.previewOverrides?.(null); };
+  /* the box of a line refits with each preview, and the write shows the new look itself (taken back first, the old look
+     would show for a moment) */
+  const write = (make: Make) => {
+    const next = each.map(make);
+    if (JSON.stringify(next) === now) { hide(); return Promise.resolve(); }
+    for (const { host } of texts) host.settle?.();
+    /* not written: as it was again (its reason is said by who writes) */
+    const done = Promise.resolve(commit(next)).then((failed) => { if (typeof failed === 'string') hide(); });
+    setRev((r) => r + 1);
+    return done;
+  };
+  const ids = texts.map(({ host }, i) => host.id ?? String(i)).join(' ');
+  const model: WordsModel = {
+    id: ids,
+    all,
+    preview: (change) => show((overrides, i) => withLine(overrides, change(all[i]!, i))),
+    revert: hide,
+    commit: (change) => { void write((overrides, i) => withLine(overrides, change(all[i]!, i))); },
+  };
+  /* a motion changed, or its time: played on the picture, so it is seen (of several lines, the first) */
+  const writeMotion = (make: Make, slot: MotionSlot) => { void write(make).then(() => texts[0]!.host.playMotion?.(slot)); };
+
+  /* the letters: of the characters picked, else of the whole line, each of its characters with it */
+  const own = (key: RunKey, i: number) => (key === 'fontSize' ? '1em' : key === 'color' && all[i]!['--fill'] !== 'none' ? 'transparent' : all[i]![RUN_STYLE[key]]!);
+  /** What they have for `key`; MIXED: not all the same. */
+  const letters = (key: RunKey): string | Mixed => {
+    const values = each.map((_, i) => runValue(runsOf[i]!, countOf[i]!, range?.from ?? 0, range?.to ?? 0, key, own(key, i)));
+    return values.some((v) => v == null || v !== values[0]) ? MIXED : values[0]!;
+  };
+  const lettered = (key: RunKey, value: string): Make => (overrides) => withLetters(overrides, key, value, range);
+  const letterField = (key: RunKey, css = (value: string) => value) => ({
+    onPreview: (value: string) => show(lettered(key, css(value))),
+    onRevert: hide,
+    onCommit: (value: string) => { void write(lettered(key, css(value))); },
+  });
+
+  /* the word art and the text animations of the packs in the library (花字, 文字动画 and any other's); 无 always (OpenFilm's) */
   const added = useLibraryAdded();
+  const allLooks = wordArt(index?.items ?? [], Boolean(captions));
+  const looks = allLooks.filter((i) => inLibrary(i, added));
+  const lookPack = looks.length ? null : packToAdd(allLooks, (i) => inLibrary(i, added));
   const allMotions = (index?.items ?? []).filter((i) => i.kind === 'textmotion');
   const motions = (slot: MotionSlot) => allMotions.filter((i) => (i.slot ?? i.group) === slot && inLibrary(i, added));
   /* none in the library (its pack taken out): the way to put one back */
   const hasMotions = allMotions.some((i) => inLibrary(i, added) && !Object.values(i.vars ?? {}).includes('none'));
   const motionPack = hasMotions ? null : packToAdd(allMotions, (i) => inLibrary(i, added));
-  const look = currentOf(vars, looks, LOOK_VARS);
+  const wears = (look: Vars) => all.every((vars) => hasLook(vars, look));
+  const lookOn = looks.find((item) => wears(lookOnly(item.vars ?? {})))?.id ?? (wears({}) ? '' : null);
+  const putOn = (vars: Vars) => { void write((overrides) => inLook(overrides, vars)); };
   /* the person's own looks, saved here or with the captions (the same ones): its look, never its size */
   const [saved, saveLook, dropLook] = useSavedLooks();
-  const ownLook = Object.fromEntries(LOOK_VARS.flatMap((k) => (vars[k] != null ? [[k, vars[k]!]] : [])));
-  const savedOn = currentOf(vars, saved.map((s) => ({ ...s, vars: Object.fromEntries(LOOK_VARS.flatMap((k) => (s.vars[k] != null ? [[k, s.vars[k]!]] : []))) })), LOOK_VARS)?.id ?? null;
-  const fontNow = runShown('fontFamily', vars['--font'] ?? '');
+  const savedTiles: ReadyLookTile[] = saved.map((s) => ({ id: s.id, name: t('plugin.cut.captionTrack.savedLook'), vars: lookOnly(s.vars), drop: () => dropLook(s.id) }));
+  const savedOn = savedTiles.find((s) => wears(s.vars))?.id ?? null;
+  /* OpenFilm's own: how the letters are painted, over any font */
+  const readyTiles: ReadyLookTile[] = READY_LOOKS.map((look) => ({ id: look.id, name: t(`plugin.cut.looks.${look.id}`), vars: look.vars }));
+  const readyNow = common(all, readyLookOf);
+  const readyOn = readyNow === MIXED ? null : readyNow;
+  const paintOn = (vars: Vars) => { void write((overrides) => withLine(overrides, { ...vars })); };
+  const pickTile = (look: ReadyLookTile | null) => (!look ? paintOn(NO_LOOK) : look.drop ? putOn(look.vars) : paintOn(look.vars));
+  const paged = React.useContext(InspectorWorkspaceContext) != null;
+
+  const fontNow = letters('fontFamily');
   const family = fontNow === MIXED ? '' : splitFontFamily(fontNow)[0];
   /* a font picked keeps the page's fallbacks after it */
   const withFont = (f: string) => joinFontFamily(f, splitFontFamily(TEXT_DEFAULTS['--font']!)[1]);
-  /* a font file of the person's own: put in the project for its lines of words (POST fonts), then on this line */
+  /* a font file of the person's own: put in the project for its lines of words (POST fonts), then on these */
   const scope = React.useContext(FontScopeContext);
   const fontFile = React.useRef<HTMLInputElement>(null);
   const [fontProblem, setFontProblem] = React.useState<string | null>(null);
@@ -108,195 +152,198 @@ export function TextInspector({ host, boxH, commit, motion = true }: { host: Pro
       setFontProblem(t('plugin.cut.textInspector.addFontFailed').replace('{why}', body.error ?? (answer instanceof Error ? answer.message : String(answer.status))));
       return;
     }
-    const font = withFont(body.family);
-    await write(runNext('fontFamily', font, vars['--font'] ?? '', () => withVars(overrides, { '--font': font })));
+    await write(lettered('fontFamily', withFont(body.family)));
   };
-  /* the words' size: the line's `--size`, each stretch's in em of it (so it grows with its box) */
-  const sizeOf = boxH ? ((num(vars['--size']) ?? 62) * boxH) / 100 : (num(vars['--size']) ?? 62);
-  const sizeNow = runShown('fontSize', '1em');
-  const sizeShown = (n: number) => (sizeNow === MIXED ? MIXED : Math.round((num(sizeNow) ?? 1) * n));
-  const emOf = (n: number) => `${Math.round((n / sizeOf) * 1000) / 1000}em`;
-  const lineSize = (vh: string) => () => withVars(overrides, { '--size': vh });
-  const weightNow = runShown('fontWeight', vars['--weight'] ?? '800');
-  const lineColor = vars['--fill'] && vars['--fill'] !== 'none' ? 'transparent' : vars['--color']!;
-  const colorNow = runShown('color', lineColor);
-  const lineFont = (f: string) => () => withVars(overrides, { '--font': f });
+  /* the words' size: the line's `--size` (the page keeps it as a share of its box's height, in vh, and the box follows
+     the words), in the film's pixels where the box is known; a stretch's in em of the line's (so it grows with its box) */
+  const pixels = texts.every(({ boxH }) => boxH);
+  const sizeOf = (i: number) => (num(all[i]!['--size']) ?? 62) * (pixels ? texts[i]!.boxH! / 100 : 1);
+  const sizes = each.map((_, i) => { const em = runValue(runsOf[i]!, countOf[i]!, range?.from ?? 0, range?.to ?? 0, 'fontSize', '1em'); return em == null ? null : Math.round((num(em) ?? 1) * sizeOf(i)); });
+  const sizeNow = sizes.some((n) => n == null || n !== sizes[0]) ? MIXED : sizes[0]!;
+  const sized = (apply: FieldApply): Make => (overrides, i) => {
+    const px = sizeOf(i);
+    if (range) return withLetters(overrides, 'fontSize', `${Math.round((apply(sizes[i] ?? Math.round(px)) / px) * 1000) / 1000}em`, range);
+    return withLine(overrides, { '--size': `${Math.round((apply(Math.round(px)) / (pixels ? texts[i]!.boxH! / 100 : 1)) * 100) / 100}vh` });
+  };
+  const colorNow = letters('color');
+  const italic = letters('fontStyle'), underline = letters('textDecoration');
+  const caseNow = common(all, (v) => v['text-transform']!);
+  const cased = caseNow !== 'none' || each.some((overrides) => hasCase(textWords(overrides) ?? ''));
+  const [part, setPart] = useMotionPart(Boolean(captions));
   /* what the box's picked characters say (a few of them, the rest cut) */
   const pickedWords = range ? [...words].slice(range.from, range.to).join('').replace(/\s+/g, ' ') : '';
-  const apartCount = runs.reduce((n, r) => n + r.to - r.from, 0);
+  const apartCount = runsOf[0]!.reduce((n, r) => n + r.to - r.from, 0);
+  /* a copy of the words' page from before it drew arcs is brought up to the library's as its words are opened
+     (lib/text-page); one its maker changed stays as it is, and draws none */
+  const [arc, setArc] = React.useState(true);
+  React.useEffect(() => {
+    let gone = false;
+    setArc(true);
+    void Promise.all(texts.map(({ host }) => host.arcs?.() ?? true)).then((can) => { if (!gone) setArc(can.every(Boolean)); });
+    return () => { gone = true; };
+  }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const keepLook = one ? (
+    <button type="button" data-text-save-look="" onClick={() => saveLook(keptLook(all[0]!))} className={fieldStyles.link}><Plus size={13} />{t('plugin.cut.captionTrack.saveLook')}</button>
+  ) : null;
+  /* one of its ways to move: how long it takes (a loop: one round of it), and the library's motions for it */
+  const motionFields = (slot: MotionSlot) => {
+    const [nameKey, timeKey] = MOTION_VARS[slot];
+    const items = motions(slot).filter((item) => item.vars?.[nameKey] !== 'none');
+    const on = common(all, (v) => v[nameKey]!);
+    const time = common(all, (v) => num(v[timeKey]) ?? 0.5);
+    const timed = (n: number): Make => (overrides) => withVars(overrides, { [timeKey]: `${n}s` });
+    return (
+      <>
+        {captions?.scope}
+        <SliderField label={t('plugin.cut.textInspector.time')} value={on === 'none' ? undefined : time} unit="s" step={0.1} min={0.1} max={5} neutral={0.1} disabled={on === 'none'}
+          onCommit={(n) => writeMotion(timed(n), slot)} />
+        <div className={fieldStyles.gallery}>
+          <LookTiles
+            label={t(`plugin.cut.clipMotion.${slot}`)}
+            items={items}
+            on={on === 'none' ? '' : items.find((item) => item.vars?.[nameKey] === on)?.id ?? null}
+            none={t('plugin.cut.textInspector.none')}
+            lang={lang}
+            onPick={(item) => (item ? writeMotion((overrides) => withMotion(overrides, slot, item.vars ?? {}), slot) : void write((overrides) => withMotion(overrides, slot, { [nameKey]: 'none' })))}
+          />
+        </div>
+        {motionPack ? (
+          <button type="button" data-add-motions="text" onClick={() => setAdded(motionPack, true)} className={fieldStyles.button}>
+            <Plus size={14} aria-hidden />{t('plugin.cut.textInspector.addMotions')}
+          </button>
+        ) : null}
+      </>
+    );
+  };
 
   return (
     <>
-      {/* each its own category, which names it: no title of its own (Section bare) */}
-      <Section id="text" title={t('plugin.cut.textInspector.text')} bare>
-        <WordsBox
-          words={words}
-          runs={runs}
-          picked={range}
-          placeholder={t('plugin.cut.textInspector.wordsHint')}
-          onPick={apart ? setPicked : undefined}
-          onCommit={(next) => { void write(withWords(overrides, next)); }}
-        />
-        {range ? (
-          <div data-text-picked="" className="flex items-center gap-2 rounded-[5px] px-2 py-1.5 text-[11px] leading-[1.45] text-[var(--text)]"
-            style={{ background: 'color-mix(in srgb, var(--accent) 14%, transparent)' }}>
-            <span className="min-w-0 flex-1">
-              {t('plugin.cut.textInspector.picked').replace('{n}', String(range.to - range.from)).replace('{text}', pickedWords.length > 14 ? `${[...pickedWords].slice(0, 12).join('')}…` : pickedWords)}
-            </span>
-            <button type="button" data-text-whole="" onClick={() => setPicked(null)}
-              className="h-5 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('plugin.cut.textInspector.wholeLine')}</button>
-          </div>
-        ) : runs.length ? (
-          <div data-text-apart="" className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-            <span className="min-w-0 flex-1 truncate">{t('plugin.cut.textInspector.apart').replace('{n}', String(apartCount))}</span>
-            <button type="button" data-text-clear-apart="" onClick={() => { void write(withRuns(overrides, [])); }}
-              className="h-5 shrink-0 rounded-[4px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('plugin.cut.textInspector.clearApart')}</button>
-          </div>
-        ) : null}
-        <Line label={t('plugin.cut.textInspector.font')}>
-          <div className="flex gap-1">
-            <div className="min-w-0 flex-1">
+      {captions ? null : (
+        <>
+          {/* each its own category, which names it: no title of its own (Section bare) */}
+          {one ? (
+            <Section id="text" title={t('plugin.cut.textInspector.text')} bare>
+              <div>
+                <WordsBox
+                  words={words}
+                  runs={runsOf[0]!}
+                  picked={range}
+                  placeholder={t('plugin.cut.textInspector.wordsHint')}
+                  onPick={apart ? setPicked : undefined}
+                  onCommit={(next) => { void write((overrides) => withWords(overrides, next)); }}
+                />
+                {one.speak ? <ReadAloud words={words} onSpeak={one.speak} /> : null}
+              </div>
+              {range ? (
+                <div data-text-picked="" data-on="" className={fieldStyles.said}>
+                  <span>
+                    {t('plugin.cut.textInspector.picked').replace('{n}', String(range.to - range.from)).replace('{text}', pickedWords.length > 14 ? `${[...pickedWords].slice(0, 12).join('')}…` : pickedWords)}
+                  </span>
+                  <button type="button" data-text-whole="" onClick={() => setPicked(null)}>{t('plugin.cut.textInspector.wholeLine')}</button>
+                </div>
+              ) : runsOf[0]!.length ? (
+                <div data-text-apart="" className={fieldStyles.said}>
+                  <span className="truncate">{t('plugin.cut.textInspector.apart').replace('{n}', String(apartCount))}</span>
+                  <button type="button" data-text-clear-apart="" onClick={() => { void write((overrides) => withRuns(overrides, [])); }}>{t('plugin.cut.textInspector.clearApart')}</button>
+                </div>
+              ) : null}
+            </Section>
+          ) : null}
+          {/* a few looks a click away, the rest on the looks' own page; where there are no pages, all of them */}
+          <Section id="text-looks" title={t('plugin.cut.captionTrack.presets')}
+            aside={paged ? <button type="button" data-text-more-looks="" onClick={() => openSection('wordart-basic')} className={fieldStyles.link}>{t('plugin.cut.wordsLook.more')}<ChevronRight size={13} /></button> : null}>
+            <LooksGrid label={t('plugin.cut.captionTrack.presets')} looks={paged ? [...savedTiles, ...readyTiles] : readyTiles} on={savedOn ?? readyOn} few={paged} onPick={pickTile} data-text-looks="" />
+          </Section>
+          <Section id="typography" title={t('plugin.cut.inspector.typography')}>
+            <FieldRow label={t('plugin.cut.textInspector.font')} {...(scope ? {
+              aux: <SectionAction label={t('plugin.cut.textInspector.addFont')} onClick={() => fontFile.current?.click()}><Plus size={13} /></SectionAction>,
+            } : {})}>
               <FontFamilyPicker
                 label={t('plugin.cut.textInspector.font')}
                 value={family}
                 placeholder={fontNow === MIXED ? t('plugin.cut.inspector.mixed') : undefined}
                 sample={(range ? pickedWords : words) || 'Aa'}
-                onPreview={(f) => (apart ? runPaint('fontFamily', withFont(f), vars['--font'] ?? '', lineFont(withFont(f))) : paint('--font', withFont(f)))}
-                onRevert={apart ? runRevert : revert}
-                onCommit={(f) => { void write(runNext('fontFamily', withFont(f), vars['--font'] ?? '', lineFont(withFont(f)))); }}
+                {...letterField('fontFamily', withFont)}
                 className={FIELD}
               />
-            </div>
-            {scope ? (
-              <Tooltip label={t('plugin.cut.textInspector.addFont')}>
-                <button type="button" aria-label={t('plugin.cut.textInspector.addFont')} data-text-add-font="" onClick={() => fontFile.current?.click()}
-                  className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[5px] bg-[var(--bg-field)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-                  <Plus size={13} />
-                </button>
-              </Tooltip>
-            ) : null}
-            <input ref={fontFile} type="file" accept=".ttf,.otf,.woff,.woff2" hidden
-              onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void addFont(file); }} />
-          </div>
-        </Line>
-        {fontProblem ? <div role="alert" className="text-[11px] leading-[1.4] text-[var(--danger,#e5484d)]">{fontProblem}</div> : null}
-        <Line label={t('plugin.cut.textInspector.size')}>
-          <Row>
-            {/* the words' size in the film's pixels (the page keeps it as a share of its box's height, `--size` in vh,
-                and the box follows the words); a share where the box is not known */}
-            {boxH ? (
-              <NumField label={t('plugin.cut.textInspector.size')} value={sizeShown(Math.round(sizeOf))} unit="px" step={1} min={4} max={2000}
-                onPreview={(n) => (range ? runPaint('fontSize', emOf(n), '1em', lineSize('')) : apart && runs.length ? runPaint('fontSize', '1em', '1em', lineSize(`${(n * 100) / boxH}vh`)) : paint('--size', `${(n * 100) / boxH}vh`))}
-                onRevert={apart ? runRevert : revert}
-                onCommit={(n) => { void write(runNext('fontSize', emOf(n), '1em', lineSize(`${Math.round(((n * 100) / boxH) * 100) / 100}vh`))); }} />
-            ) : (
-              <NumField label={t('plugin.cut.textInspector.size')} value={sizeShown(sizeOf)} unit="%" step={1} min={5} max={100}
-                onPreview={(n) => (range ? runPaint('fontSize', emOf(n), '1em', lineSize('')) : apart && runs.length ? runPaint('fontSize', '1em', '1em', lineSize(`${n}vh`)) : paint('--size', `${n}vh`))}
-                onRevert={apart ? runRevert : revert}
-                onCommit={(n) => { void write(runNext('fontSize', emOf(n), '1em', lineSize(`${n}vh`))); }} />
-            )}
-            <SelectField label={t('plugin.cut.textInspector.weight')} value={weightNow}
-              options={['200', '300', '400', '500', '600', '700', '800', '900'].map((w) => ({ value: w, label: w }))}
-              onPreview={(w) => (apart ? runPaint('fontWeight', w, vars['--weight'] ?? '800', () => withVars(overrides, { '--weight': w })) : paint('--weight', w))}
-              onRevert={apart ? runRevert : revert}
-              onCommit={(w) => { void write(runNext('fontWeight', w, vars['--weight'] ?? '800', () => withVars(overrides, { '--weight': w }))); }} />
-          </Row>
-        </Line>
-        <Line label={t('plugin.cut.textInspector.color')}>
-          <ColorField label={t('plugin.cut.textInspector.color')} value={colorNow}
-            onPreview={(c) => (apart ? runPaint('color', c, lineColor, () => withVars(overrides, { '--color': c }, ['--fill'])) : paint('--color', c))}
-            onCommit={(c) => { void write(runNext('color', c, lineColor, () => withVars(overrides, { '--color': c }, ['--fill']))); }} />
-        </Line>
-        {/* what never changes for some characters alone: said, when some are picked */}
-        {range ? (
-          <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-[var(--text-faint)]">
-            <span className="shrink-0">{t('plugin.cut.textInspector.wholeOnly')}</span>
-            <span className="h-px flex-1 bg-[var(--border)]" />
-          </div>
-        ) : null}
-        <Line label={t('plugin.cut.textInspector.edge')}>
-          <Row>
-            <NumField label={t('plugin.cut.textInspector.edge')} value={num(vars['--stroke'])} unit="em" step={0.01} min={0} max={0.4}
-              onPreview={(n) => paint('--stroke', `${n}em`)} onRevert={revert} onCommit={(n) => setVar('--stroke', `${n}em`)} />
-            <ColorField label={t('plugin.cut.textInspector.edgeColor')} value={vars['--stroke-color']!}
-              onPreview={(c) => paint('--stroke-color', c)} onCommit={(c) => setVar('--stroke-color', c)} />
-          </Row>
-        </Line>
-        <Line label={t('plugin.cut.textInspector.box')}>
-          <ColorField label={t('plugin.cut.textInspector.box')} value={vars['--box']!}
-            onPreview={(c) => paint('--box', c)}
-            onCommit={(c) => write(withVars(overrides, { '--box': c, ...(num(vars['--box-pad']) ? {} : { '--box-pad': '0.25em 0.55em', '--box-radius': '0.18em' }) }))} />
-        </Line>
-        <Line label={t('plugin.cut.textInspector.align')}>
-          <Segmented label={t('plugin.cut.textInspector.align')} value={vars['--align']!} small
-            options={[{ value: 'left', label: t('plugin.cut.textInspector.left') }, { value: 'center', label: t('plugin.cut.textInspector.center') }, { value: 'right', label: t('plugin.cut.textInspector.right') }]}
-            onChange={(a) => setVar('--align', a)} />
-        </Line>
-        <Line label={t('plugin.cut.textInspector.spacing')}>
-          <NumField label={t('plugin.cut.textInspector.spacing')} value={num(vars['--spacing'])} unit="em" step={0.01} min={-0.1} max={1}
-            onPreview={(n) => paint('--spacing', `${n}em`)} onRevert={revert} onCommit={(n) => setVar('--spacing', `${n}em`)} />
-        </Line>
-      </Section>
+              <input ref={fontFile} type="file" accept=".ttf,.otf,.woff,.woff2" hidden
+                onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void addFont(file); }} />
+            </FieldRow>
+            {fontProblem ? <Note bad role="alert">{fontProblem}</Note> : null}
+            <FieldRow label={t('plugin.cut.textInspector.size')}>
+              <NumField label={t('plugin.cut.textInspector.size')} value={sizeNow} unit={pixels ? 'px' : '%'} step={1} min={pixels ? 4 : 5} max={pixels ? 2000 : 100}
+                onPreview={(_, apply) => show(sized(apply))} onRevert={hide} onCommit={(_, apply) => { void write(sized(apply)); }} />
+              <SelectField label={t('plugin.cut.textInspector.weight')} value={letters('fontWeight')}
+                options={['200', '300', '400', '500', '600', '700', '800', '900'].map((w) => ({ value: w, label: t(`plugin.cut.inspector.weights.w${w}`) }))}
+                {...letterField('fontWeight')} />
+            </FieldRow>
+            <FieldRow label={t('plugin.cut.captionTrack.style')}>
+              <IconGroup label={t('plugin.cut.captionTrack.style')} items={[
+                { id: 'italic', label: t('plugin.cut.captionTrack.italic'), icon: <Italic size={14} />, on: italic === 'italic', onClick: () => { void write(lettered('fontStyle', italic === 'italic' ? 'normal' : 'italic')); } },
+                { id: 'underline', label: t('plugin.cut.captionTrack.underline'), icon: <Underline size={14} />, on: underline === 'underline', onClick: () => { void write(lettered('textDecoration', underline === 'underline' ? 'none' : 'underline')); } },
+              ]} />
+              {cased && !range ? <CaseField value={caseNow} onChange={(next) => model.commit(() => ({ 'text-transform': next }))} /> : null}
+            </FieldRow>
+            <FillField model={model} plain={range != null} color={{ value: colorNow, preview: letterField('color').onPreview, commit: letterField('color').onCommit }} />
+            {range ? null : <LayoutFields model={model} clip arc={arc} line={num(TEXT_DEFAULTS['line-height'])!} />}
+          </Section>
+          <Section id="text-edge" title={t('plugin.cut.wordsLook.around')} bare>
+            {/* what never changes for some characters alone: said, when some are picked */}
+            {range ? <Note>{t('plugin.cut.textInspector.wholeOnly')}</Note> : null}
+            <PartsFields model={model} />
+          </Section>
+        </>
+      )}
 
-      <Section id="wordart" title={t('plugin.cut.textInspector.wordart')} bare>
-        {/* the person's own first (and saving its look as one), then the library's */}
-        <div className="flex h-6 items-center justify-between gap-2">
-          <span className="truncate text-[11px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.savedLook')}</span>
-          <button type="button" data-text-save-look="" onClick={() => saveLook(ownLook)}
-            className="h-6 shrink-0 rounded-[5px] bg-[var(--bg-field)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('plugin.cut.captionTrack.saveLook')}</button>
-        </div>
-        {saved.length ? (
-          <div data-text-presets="" className="mb-2 grid grid-cols-[repeat(auto-fill,minmax(38px,1fr))] gap-1.5">
-            <SavedLookTiles saved={saved} on={savedOn} onDrop={dropLook}
-              onPick={(_, v) => write(looked(withLook(overrides, Object.fromEntries(LOOK_VARS.flatMap((k) => (v[k] != null ? [[k, v[k]!]] : []))))))} />
-          </div>
+      {/* the person's own first (and saving its look as one), then OpenFilm's, then the library's */}
+      {saved.length && !captions ? (
+        <Section id="wordart-mine" title={t('plugin.cut.captionTrack.savedLook')} aside={keepLook}>
+          <LooksGrid label={t('plugin.cut.captionTrack.savedLook')} looks={savedTiles} on={savedOn} none={false} onPick={(look) => look && putOn(look.vars)} data-text-presets="" />
+        </Section>
+      ) : null}
+      {captions?.looks ?? (paged ? (
+        <Section id="wordart-basic" title={t('plugin.cut.wordsLook.basic')} aside={saved.length ? null : keepLook}>
+          <LooksGrid label={t('plugin.cut.wordsLook.basic')} looks={readyTiles} on={readyOn} onPick={pickTile} data-text-basic="" />
+        </Section>
+      ) : null)}
+      <Section id="wordart" title={t('plugin.cut.textInspector.wordart')} aside={paged || saved.length ? null : keepLook}>
+        {lookPack ? (
+          <button type="button" data-add-wordart="" onClick={() => setAdded(lookPack, true)} className={fieldStyles.button}>
+            <Plus size={14} aria-hidden />{t('plugin.cut.textInspector.addWordart')}
+          </button>
         ) : null}
-        <Tiles
+        <LookTiles
           drawn
+          label={t('plugin.cut.textInspector.wordart')}
           items={looks}
-          on={look?.id ?? (LOOK_VARS.every((k) => vars[k] === TEXT_DEFAULTS[k]) ? '' : null)}
+          on={captions?.plain.on ? '' : lookOn}
           none={t('plugin.cut.textInspector.none')}
           lang={lang}
-          onPick={(item) => write(looked(withLook(overrides, item?.vars ?? {})))}
+          onPick={(item) => (captions && !item ? captions.plain.put() : putOn(item?.vars ?? {}))}
         />
       </Section>
 
-      {motion ? <Section id="motion" title={t('plugin.cut.textInspector.motion')} bare>
-        {motionPack ? (
-          <button type="button" data-add-motions="text" onClick={() => setAdded(motionPack, true)}
-            className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
-            <Plus size={13} aria-hidden />{t('plugin.cut.textInspector.addMotions')}
-          </button>
-        ) : null}
-        {MOTION_SLOTS.map((slot) => {
-          const [nameKey, timeKey] = MOTION_VARS[slot];
-          const items = motions(slot).filter((i) => i.vars?.[nameKey] !== 'none');
-          const now = vars[nameKey];
-          return (
-            <div key={slot} className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">{t(`plugin.cut.textInspector.${slot}`)}</span>
-                {now !== 'none' ? (
-                  <div className="w-[96px]">
-                    {/* how long it takes (a loop: one round of it) */}
-                    <NumField label={t('plugin.cut.textInspector.time')} value={num(vars[timeKey])} unit="s" step={0.1} min={0.1} max={5}
-                      onCommit={(n) => writeMotion(withVars(overrides, { [timeKey]: `${n}s` }), slot)} />
-                  </div>
-                ) : null}
-              </div>
-              <Tiles
-                moving
-                items={items}
-                on={now === 'none' ? '' : items.find((i) => i.vars?.[nameKey] === now)?.id ?? null}
-                none={t('plugin.cut.textInspector.none')}
-                lang={lang}
-                onPick={(item) => (item ? writeMotion(withMotion(overrides, slot, item.vars ?? {}), slot) : void write(withMotion(overrides, slot, { [nameKey]: 'none' })))}
-              />
-            </div>
-          );
-        })}
-      </Section> : null}
+      {motion ? (
+        <Section id="motion" title={t('plugin.cut.clipMotion.title')} bare>
+          <MotionSwitch parts={captions ? CAPTION_MOTION_PARTS : MOTION_PARTS} part={part} onChange={setPart}
+            has={(way) => (way === 'words' ? Boolean(captions?.hasWords) : all.some((vars) => vars[MOTION_VARS[way][0]] !== 'none'))} />
+          {part === 'words' ? captions?.words : motionFields(part)}
+        </Section>
+      ) : null}
     </>
+  );
+}
+
+/** Its words read aloud by a voice of the library, the sound put where they are on the film (openfilm/studio speakWords). */
+export function ReadAloud({ words, onSpeak }: { words: string; onSpeak: (words: string) => void }) {
+  const t = useT();
+  return (
+    <div className={fieldStyles.foot}>
+      <button type="button" data-words-read-aloud="" disabled={!words.trim()} title={t('plugin.cut.wordsLook.readAloudHint')} onClick={() => onSpeak(words.trim())} className={fieldStyles.link}>
+        <AudioLines size={13} />{t('plugin.cut.wordsLook.readAloud')}
+      </button>
+    </div>
   );
 }
 
@@ -334,10 +381,10 @@ function WordsBox({ words, runs, picked, placeholder, onPick, onCommit }: {
     if (last && last.pick === pick && last.apart === apart) last.text += ch;
     else parts.push({ text: ch, pick, apart });
   });
-  const shared = 'px-2 py-1.5 text-[12px] leading-[1.5] whitespace-pre-wrap break-words';
+  const shared = 'px-[11px] py-[9px] text-[13px] leading-[20px] whitespace-pre-wrap break-words';
   const marks = parts.some((p) => p.pick || p.apart);
   return (
-    <div className="relative rounded-[5px] bg-[var(--bg-field)]">
+    <div className="relative rounded-[8px] bg-[var(--bg-field)]">
       {marks ? (
         <div ref={under} aria-hidden className={`pointer-events-none absolute inset-0 overflow-hidden text-transparent ${shared}`}>
           {parts.map((p, i) => (p.pick || p.apart ? (
@@ -361,51 +408,29 @@ function WordsBox({ words, runs, picked, placeholder, onPick, onCommit }: {
         onBlur={(e) => { setFocused(false); if (e.target.value !== words) onCommit(e.target.value); }}
         onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop; }}
         style={{ fieldSizing: 'content', scrollbarWidth: 'none' } as React.CSSProperties}
-        className={`relative block max-h-[160px] min-h-[44px] w-full resize-none overflow-y-auto rounded-[5px] bg-transparent text-[var(--text)] outline-none ring-1 ring-inset ring-transparent focus:ring-[var(--accent)] ${shared}`}
+        className={`relative block max-h-[180px] min-h-[58px] w-full resize-none overflow-y-auto rounded-[8px] bg-transparent text-[var(--text)] outline-none ring-[1.5px] ring-inset ring-transparent focus:ring-[var(--accent)] ${shared}`}
       />
     </div>
   );
 }
 
-/** A field with its name before it, as the inspector's other rows are. */
-function Line({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2">
-      <span className="truncate text-[11px] text-[var(--text-muted)]">{label}</span>
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
-}
-
 /**
- * A grid of the library's looks or motions, each drawn as it is, its words filling its card (lib TextStyleSample): the
- * one on lit, "none" first. A look's cards as large as two a row leave (`drawn`); a motion's three a row, played under
- * the pointer (`moving`).
+ * The library's looks or motions, each drawn as it is, its words filling its card (lib TextStyleSample): the one on lit,
+ * "none" first. A look is `drawn`; a motion stands on its way, and is played under the pointer.
  */
-function Tiles({ items, on, none, lang, drawn, moving, onPick }: {
-  items: LibraryItem[]; on: string | null; none: string; lang: ReturnType<typeof useLanguage>; drawn?: boolean; moving?: boolean;
+function LookTiles({ label, items, on, none, lang, drawn, onPick }: {
+  label: string; items: LibraryItem[]; on: string | null; none: string; lang: ReturnType<typeof useLanguage>; drawn?: boolean;
   onPick: (item: LibraryItem | null) => void;
 }) {
   const [hover, setHover] = React.useState<string | null>(null);
-  const ring = (lit: boolean) => (lit ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-[var(--border)] hover:ring-[var(--text-faint)]');
-  const label = (lit: boolean) => `mt-1 truncate text-center text-[10.5px] ${lit ? 'font-medium text-[var(--accent)]' : 'text-[var(--text-muted)]'}`;
   return (
-    <div className={`grid ${drawn ? 'grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-x-2 gap-y-2.5' : 'grid-cols-3 gap-1.5'}`}>
-      <button type="button" onClick={() => onPick(null)} className="min-w-0 text-left">
-        <span className={`grid aspect-video place-items-center rounded-[5px] bg-[var(--bg-field)] text-[var(--text-faint)] ${ring(on === '')}`}><Ban size={14} /></span>
-        <span className={`block ${label(on === '')}`}>{none}</span>
-      </button>
+    <Tiles label={label} cols={3} ratio={1.5}>
+      <Tile label={none} on={on === ''} onPick={() => onPick(null)}><Ban size={18} strokeWidth={1.4} /></Tile>
       {items.map((item) => (
-        <button key={item.id} type="button" onClick={() => onPick(item)} title={nameOf(item.name, lang)} className="min-w-0 text-left"
-          onMouseEnter={() => setHover(item.id)} onMouseLeave={() => setHover(null)}>
-          <span className={`relative block aspect-video overflow-hidden rounded-[5px] ${ring(on === item.id)}`}>
-            {drawn ? <TextStyleSample vars={item.vars} lang={lang} />
-              : moving ? <TextStyleSample lang={lang} moving={item.vars} playing={hover === item.id} />
-              : <img src={posterUrl(item)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />}
-          </span>
-          <span className={`block ${label(on === item.id)}`}>{nameOf(item.name, lang)}</span>
-        </button>
+        <Tile key={item.id} label={nameOf(item.name, lang)} on={on === item.id} onPick={() => onPick(item)} {...(drawn ? {} : { onHover: (over: boolean) => setHover(over ? item.id : null) })}>
+          {drawn ? <TextStyleSample vars={item.vars} lang={lang} /> : <TextStyleSample lang={lang} moving={item.vars} playing={hover === item.id} posed />}
+        </Tile>
       ))}
-    </div>
+    </Tiles>
   );
 }

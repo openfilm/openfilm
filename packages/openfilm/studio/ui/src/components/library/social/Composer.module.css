@@ -27,7 +27,7 @@
 .account { flex: 1; gap: 5px; min-width: 0; padding: 8px 10px 8px 0; min-height: 42px; text-align: start; font-size: 13px; }
 .account span { min-width: 0; flex: 1; }
 .account b, .account small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.account b { font-weight: 550; }
+.account b { font-weight: 600; }
 .account small { margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .account i { font-weight: 500; line-height: 1.4; font-size: 11px; font-style: normal; color: var(--accent); }
 .account svg, .shared svg:last-child { flex: none; color: var(--text-faint); }
@@ -36,7 +36,7 @@
 .head + .note { margin-top: 4px; }
 .error { color: var(--warn); }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr); }
-.label { gap: 8px; justify-content: space-between; min-height: 21px; margin: 15px 0 6px; font-size: 13px; font-weight: 550; }
+.label { gap: 8px; justify-content: space-between; min-height: 21px; margin: 15px 0 6px; font-size: 13px; font-weight: 500; }
 .label button, .label small { font-size: 12px; font-weight: 400; }
 .label small { color: var(--text-muted); }
 .label button { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
@@ -49,7 +49,7 @@ textarea.input { resize: vertical; min-height: 98px; }
 .time, .actions, .shapes { flex-wrap: wrap; gap: 8px; }
 .time input { width: auto; max-width: 100%; }
 .time p { flex: 1 1 160px; }
-.primary, .secondary, .quiet { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; font-size: 12.5px; font-weight: 550; border-radius: 8px; line-height: 1.4; }
+.primary, .secondary, .quiet { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; font-size: 12.5px; font-weight: 500; border-radius: 8px; line-height: 1.4; }
 .primary { margin-left: auto; flex: none; min-height: 34px; border-radius: 999px; padding: 6px 16px; color: var(--bg-app); background: var(--text); font-size: 13px; font-weight: 650; }
 .secondary { border: 1px solid var(--border); color: var(--text); }
 .quiet { color: var(--text-muted); padding: 4px; }
@@ -104,7 +104,7 @@ textarea.input { resize: vertical; min-height: 98px; }
 }
 
 .group, .groupTitle { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.group button { color: var(--text-muted); padding: 4px 3px; font-size: 12px; font-weight: 550; border-radius: 6px; }
+.group button { color: var(--text-muted); padding: 4px 3px; font-size: 12px; font-weight: 500; border-radius: 6px; }
 .group button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .group button:disabled, .quiet:disabled { color: var(--text-faint); cursor: default; text-decoration: none; }
 .groupTitle { margin: 7px 0 4px; font-size: 11px; color: var(--text-faint); padding-inline: 8px; }

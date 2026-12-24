@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "fishaudio",
-  "description": "Search Fish Audio voices or use a voice ID to narrate your project with your own API key.",
+  "description": "Fish Audio's S3 Pro and Drama 3: voice-over timed word by word in over sixty languages, its large voice library, voices cloned from a recording, and transcripts.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -20,11 +20,11 @@
         "es": "Fish Audio"
       },
       "summary": {
-        "en": "Search Fish Audio voices or use a voice ID to narrate your project with your own API key.",
-        "zh-CN": "使用自己的 API 密钥搜索 Fish Audio 音色，或指定音色 ID 为项目配音。",
-        "ja": "自分の API キーで Fish Audio の音声を検索したり、音声 ID を指定してナレーションを作成したりできます。",
-        "ko": "내 API 키로 Fish Audio 음성을 검색하거나 음성 ID를 지정해 프로젝트에 내레이션을 추가하세요.",
-        "es": "Busca voces de Fish Audio o usa un ID de voz para narrar tu proyecto con tu propia clave de API."
+        "en": "Fish Audio's S3 Pro and Drama 3: voice-over timed word by word in over sixty languages, its large voice library, voices cloned from a recording, and transcripts.",
+        "zh-CN": "Fish Audio 的 S3 Pro 和 Drama 3：逐词计时的配音，支持六十多种语言；还有庞大的音色库、用录音克隆声音，以及语音转写。",
+        "ja": "Fish Audio の S3 Pro と Drama 3：60 以上の言語に対応した単語単位のタイミング付きナレーション、豊富なボイスライブラリ、録音からのボイスクローン、文字起こし。",
+        "ko": "Fish Audio의 S3 Pro와 Drama 3: 60개 이상 언어의 단어 단위 타이밍이 있는 내레이션, 방대한 보이스 라이브러리, 녹음으로 만드는 보이스 클론, 받아쓰기.",
+        "es": "S3 Pro y Drama 3 de Fish Audio: voz en off con cada palabra en su tiempo en más de sesenta idiomas, su gran biblioteca de voces, voces clonadas de una grabación y transcripciones."
       },
       "about": "Fish Audio, with the person's own key",
       "on": false,
@@ -32,7 +32,8 @@
         "name": "Fish Audio",
         "verbs": [
           "voice",
-          "tts"
+          "tts",
+          "asr"
         ],
         "models": {
           "tts": [
@@ -41,12 +42,14 @@
               "name": "S3 Pro"
             },
             {
-              "id": "s2.1-pro",
-              "name": "S2.1 Pro"
-            },
+              "id": "drama-3",
+              "name": "Drama 3"
+            }
+          ],
+          "asr": [
             {
-              "id": "s2-pro",
-              "name": "S2 Pro"
+              "id": "transcribe-2-pro",
+              "name": "Transcribe 2 Pro"
             }
           ]
         },
@@ -60,10 +63,11 @@
           ]
         },
         "links": {
-          "keys": "https://fish.audio/app/api-keys",
+          "keys": "https://fish.audio/app/api-keys/",
           "billing": "https://fish.audio/app/developers/billing/",
           "pricing": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
         },
+        "clones": true,
         "site": "fish.audio"
       }
     }

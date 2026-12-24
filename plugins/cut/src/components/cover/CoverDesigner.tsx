@@ -25,7 +25,7 @@ import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/st
 import { useFilm } from '../../editor/use-film';
 import {
   compactScale, coversApi, coverThumb, filmApi, filmDocLoc, frameMoment, isCoverLook, isCoverPicture, isLibrarySticker, isQuickFrame,
-  isTextClip, libraryLookPage, parseFilmDocLoc, Preview, restagedBoxes, shapeOf, withLook, withRootVars, withWords, coverSizeText, filmCoverSize,
+  isTextClip, libraryLookPage, parseFilmDocLoc, Preview, restagedBoxes, shapeOf, inLook, withVars, withWords, coverSizeText, filmCoverSize,
   type CoverInfo, type CoverList, type CoverLook, type FilmDoc, type FilmInfo, type FilmOverride, type PreviewHandle, type StageElement,
 } from '@openfilm/film/page';
 import { type Clip, type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
@@ -41,8 +41,11 @@ import { CoverLarge } from './CoverLarge';
 import { boxOfCrop, CoverCropView, cropOfBox, fillBox, keptCrop, type CropRect } from './CoverCrop';
 import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from './CoverPlatform';
 import { TextInspector } from '../TextInspector';
+import workspace from '../InspectorWorkspace.module.css';
 import type { PropsHost } from '../PropertiesSection';
-import { hugText } from '../../lib/text-box';
+import { hugText } from '@openfilm/film/page';
+import { textPageDrawsArcs } from '../../lib/text-page';
+import { latestOnly } from '../../lib/latest-only';
 import { propsOf, propValue, withPropValue } from '../../lib/component-props';
 import { layerTarget, pageClipOf } from '../../lib/stage-layers';
 import { drawnAsCover, fittedCover, LIFT_PAST, liftedPast } from '../../lib/cover-lift';
@@ -954,7 +957,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     /* a style of words with a line of words picked: that line in it, as the text inspector's word art puts one, not a
        second line over it (River, 2026-12-09: "templates, words and stickers are all bugs") */
     if (item?.kind === 'textstyle' && pickedKind === 'words' && wordsHost) {
-      void commitWords(withLook(wordsHost.overrides() as readonly unknown[] | undefined, item.vars ?? {}));
+      void commitWords(inLook(wordsHost.overrides(), item.vars ?? {}));
       return;
     }
     job('add', async () => {
@@ -967,10 +970,11 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
       const shaped = libraryBox(style?.w ? style : own && kind ? { ...own, fit: (kind.fit * Math.min(stage.w, stage.h)) / stage.h } : own, stage);
       const said = own?.id === TEXT_COMPONENT ? t(`plugin.cut.covers.words_${words ?? 'title'}`) : undefined;
       const vars = kind ? { ...(style?.vars ?? {}), '--weight': kind.weight } : style?.vars;
-      let box = shaped && own && said != null ? await hugText(pageUrl(own), shaped, stage.w, vars, said) : shaped;
+      const hugged = shaped && own && said != null ? await hugText(pageUrl(own), shaped, stage, vars, said) : null;
+      let box = hugged?.box ?? shaped;
       if (box && kind) box = { ...box, y: Math.round(stage.h * kind.y - box.h / 2) };
       const had = (taken.clip as { overrides?: unknown[] }).overrides;
-      const overrides = said != null ? withWords(vars ? withRootVars(had, vars) : had, said) : undefined;
+      const overrides = said != null ? withWords(withVars(had, hugged?.vars ?? vars ?? {}), said) : undefined;
       /* a page of the library (a sticker, a text template) shown at its middle: its entrance played, its exit not begun;
          at its start one that pops in is not there yet, and the cover is that one moment (a red heart added drew nothing) */
       const settle = item && !style && (item.durationMs ?? 0) > 0 ? Math.round(item.durationMs! / 2) / 1000 : 0;
@@ -1057,33 +1061,22 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
       const at = parseFilmDocLoc(loc);
       return (at ? filmRef.current?.tracks[at.track]?.clips[at.clip]?.overrides : undefined) as readonly FilmOverride[] | undefined;
     };
-    let pending: readonly unknown[] | null | undefined;
-    let fitting = false;
-    const fitPreview = (next: readonly unknown[] | null) => {
-      pending = next;
-      if (fitting) return;
-      fitting = true;
-      void (async () => {
-        while (pending !== undefined) {
-          const now = pending;
-          pending = undefined;
-          await stageControl.current?.fitText(loc, now); // eslint-disable-line no-await-in-loop
-        }
-        fitting = false;
-      })();
-    };
+    const fitted = latestOnly((next: readonly unknown[] | null) => stageControl.current?.fitText(loc, next));
     const ask = <T,>(op: string, args: object) => preview.current?.stage?.<T>(op, args) ?? Promise.resolve(null);
     return {
+      id,
       read: () => ask('controls', { clip: id }) as ReturnType<PropsHost['read']>,
       props: () => [],
       setProps: () => {},
       overrides: overridesNow,
       preview: (target, patch) => {
-        if (target.at === ':root' && !target.n) { fitPreview(patch?.style ? withRootVars(overridesNow() as unknown[] | undefined, patch.style) : null); return; }
+        if (target.at === ':root' && !target.n) { fitted.ask(patch?.style ? withVars(overridesNow(), patch.style) : null); return; }
         void (patch ? ask('tweak', { clip: id, at: target.at, ...(target.n ? { n: target.n } : {}), patch }) : ask('release', { clip: id }));
       },
       fits: true,
-      settle: () => { pending = undefined; },
+      settle: fitted.drop,
+      previewOverrides: fitted.ask,
+      arcs: () => textPageDrawsArcs(open.id, pickedClip!.clip.src!),
       page: pickedClip?.clip.src ?? '',
       pictures: () => [],
     };
@@ -1173,7 +1166,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
       : pickedKind === 'sticker' ? t('plugin.cut.covers.tab_sticker')
         : pickedClip && libraryItemOf(pickedClip.clip.src)?.cat === 'text' ? t('plugin.cut.covers.text_templates') : t('plugin.cut.covers.layer');
   const editPanel = pickedKind === 'words' && wordsHost ? (
-    <div data-cover-text-panel="" className="-mx-5"><TextInspector key={pickedLoc} host={wordsHost} boxH={pickedClip?.clip.box?.h} motion={false} commit={commitWords} /></div>
+    <div data-cover-text-panel="" className={`${workspace.skin} -mx-4`}><TextInspector key={pickedLoc} texts={[{ host: wordsHost, boxH: pickedClip?.clip.box?.h }]} motion={false} commit={([next]) => commitWords(next!)} /></div>
   ) : pickedKind === 'picture' ? <>{pictureSection}{adjustSection}</>
     : pickedKind === 'look' ? lookSection
       : pickedKind && pickedName ? (

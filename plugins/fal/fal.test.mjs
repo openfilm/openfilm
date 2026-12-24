@@ -85,6 +85,20 @@ test('a picture through the queue: submitted with the key, asked after, its file
   assert.equal(result.receipt.notes.length, 2);
 });
 
+test('a job done with a refusal for its result failed: said as such, also when it is asked after again', async () => {
+  const model = 'fal-ai/flux-2-pro';
+  const queued = queue(model, null, 1);
+  let refusal = [422, { detail: [{ loc: ['body'], msg: 'The content could not be processed.', type: 'content_policy_violation' }] }];
+  reply = (call) => call.url.pathname === '/app/requests/r1' ? refusal : queued(call);
+  const refused = { message: 'fal.ai could not make it: fal.ai answered 422: The content could not be processed.', rejected: true };
+  await assert.rejects(fal.run('image', { out: 'hero', prompt: 'a key' }, ctx()), refused);
+  const resume = { status_url: `${base}/app/requests/r1/status`, response_url: `${base}/app/requests/r1` };
+  await assert.rejects(fal.run('image', { out: 'hero', prompt: 'a key' }, { ...ctx(), resume }), refused);
+  /* the result out of reach for now is no refusal: the job may still be had */
+  refusal = [500, { detail: 'try later' }];
+  await assert.rejects(fal.run('image', { out: 'hero', prompt: 'a key' }, { ...ctx(), resume }), (e) => !/could not make it/.test(e.message));
+});
+
 test('a video from a first and last frame: the image-to-video model, the pictures inline, the length within 4–15 s', async () => {
   seen.length = 0;
   reply = queue('bytedance/seedance-2.0/image-to-video', { video: { url: `${base}/files/out.mp4` } });
@@ -99,6 +113,29 @@ test('a video from a first and last frame: the image-to-video model, the picture
   assert.equal(result.files[0].path, 'assets/video/shot.mp4');
   assert.equal(result.index[0].dur, 15);
   assert.equal(result.receipt.notes.length, 2);
+});
+
+test('Kling 4.5 Preview: image input uses either or both frames, whole seconds and no aspect_ratio', async () => {
+  const model = 'kling-4.5-preview';
+  const { spec } = fal.models.video.find(m => m.id === model);
+  assert.deepEqual(spec.seconds, [3, 45]);
+  assert.deepEqual(spec.sizes, ['480p', '1080p']);
+  assert.equal(spec.defaultResolution, '480p');
+  const files = { 'a.png': png(640, 480), 'b.png': png(480, 640) };
+  const endpoint = 'kling/v4.5-preview/image-to-video';
+  for (const frames of [{ 'first-frame': 'a.png' }, { 'last-frame': 'b.png' }, { 'first-frame': 'a.png', 'last-frame': 'b.png' }]) {
+    seen.length = 0;
+    reply = queue(endpoint, { video: { url: `${base}/files/out.mp4` } });
+    const result = await fal.run('video', { ...frames, out: 'view', duration: 3, resolution: '1080p', 'aspect-ratio': '16:9' }, { ...ctx(files), model });
+    const input = JSON.parse(seen[0].body);
+    assert.deepEqual(input, { duration: 3, resolution: '1080p',
+      ...(frames['first-frame'] ? { start_image_url: 'data:image/png;base64,' + files['a.png'].toString('base64') } : {}),
+      ...(frames['last-frame'] ? { end_image_url: 'data:image/png;base64,' + files['b.png'].toString('base64') } : {}),
+    });
+    assert.equal(result.receipt.model, endpoint);
+    assert.equal(result.receipt.hasAudio, true);
+    assert.ok(!result.receipt.draftId);
+  }
 });
 
 test('the model the person chose: its own endpoints and fields (Kling: start_image_url, no resolution, no reference pictures)', async () => {
@@ -261,4 +298,135 @@ test('a server timeout leaves a durably checkpointed job running for recovery',a
   await new Promise(done=>setTimeout(done,30));stop.abort();await assert.rejects(run);
   await new Promise(done=>setTimeout(done,20));assert.equal(saved.request_id,'r1');
   assert.ok(!seen.some(call=>call.method==='PUT'),'the service must poll the accepted job after a restart, not cancel it at a transport deadline');
+});
+
+test('additional video models use their own fal endpoints, resolutions, frame fields and sound', async () => {
+  for (const [model, endpoint, resolution, frame] of [
+    ['alibaba/wan-3.0','alibaba/wan-3.0/image-to-video','720p','start_image_url'],
+    ['alibaba/happywan','alibaba/happy-wan/image-to-video','720p','start_image_url'],
+    ['meta/muse-video-2','meta/muse-video-2/text-to-video','720p'],
+    ['minimax/hailuo-3','minimax/h3/text-to-video','2K'],
+    ['minimax/hailuo-3-max','minimax/h3-max/image-to-video','768P','image_url'],
+    ['heygen/heygen-video-1','heygen/heygen-video/text-to-video','768p'],
+    ['tbc/mischief-1','tbc/mischief-1/image-to-video','720p','image_url'],
+    ['x-ai/grok-imagine-video-1.5-lite','xai/grok-imagine-video/v1.5/lite/image-to-video','720p','image_url'],
+  ]) {
+    seen.length = 0;
+    reply = queue(endpoint, { video: { url: base + '/done.mp4' } }, 1);
+    const args = { prompt: 'rain', out: 'shot', ...(frame ? { 'first-frame': 'a.png' } : {}) };
+    const r = await fal.run('video', args, { ...ctx(), model, handOff: true, link: async p => base + '/' + p });
+    const body = JSON.parse(seen[0].body);
+    assert.equal(body.resolution, resolution);
+    assert.equal(body.duration, 5);
+    if (frame) assert.equal(body[frame], base + '/a.png');
+    assert.equal(r.receipt.hasAudio, model !== 'tbc/mischief-1');
+    assert.equal(r.index[0].hasAudio, r.receipt.hasAudio);
+  }
+});
+
+test('with the person\'s own key, mischief 1 gets its picture from fal\'s storage, the only way it takes one; the others get it inline', async () => {
+  process.env.OPENFILM_FAL_REST_URL = base;
+  const files = { 'assets/image/a.png': new Uint8Array(png(16, 16)) };
+  const args = { prompt: 'rain', out: 'shot', 'first-frame': 'assets/image/a.png' };
+  const run = (model, endpoint, options) => {
+    seen.length = 0;
+    reply = storage(queue(endpoint, { video: { url: `${base}/files/out.mp4` } }), options);
+    return fal.run('video', args, { ...ctx(files), model });
+  };
+  const sent = (endpoint) => JSON.parse(seen.find((c) => c.url.pathname === `/${endpoint}`).body);
+  const mischief = 'tbc/mischief-1/image-to-video';
+  await run('tbc/mischief-1', mischief);
+  assert.equal(sent(mischief).image_url, 'https://v3b.fal.media/files/clip.mp4');
+  assert.deepEqual(JSON.parse(seen[0].body), { content_type: 'image/png', file_name: 'a.png' });
+  const upload = seen.find((c) => c.method === 'PUT');
+  assert.deepEqual([upload.headers['content-type'], upload.body.equals(png(16, 16)), upload.headers.authorization], ['image/png', true, undefined]);
+  /* storage refused: said plainly, and no request is made that fal would only turn away */
+  await assert.rejects(run('tbc/mischief-1', mischief, { fails: true }), /assets\/image\/a\.png could not be put on fal's storage .*TBC mischief 1 takes a picture only from there\. Nothing was made: try again\./);
+  assert.ok(!seen.some((c) => c.url.pathname === `/${mischief}`));
+  await run('minimax/hailuo-3', 'minimax/h3/image-to-video');
+  assert.match(sent('minimax/h3/image-to-video').image_url, /^data:image\/png;base64,/);
+  assert.ok(!seen.some((c) => c.url.pathname.startsWith('/storage/')));
+});
+
+test('fal routes preserve references and reject unsupported mixes before submission', async () => {
+  const { planVideo } = await import('./fal-video.mjs');
+  const url = async path => 'https://example.test/' + path;
+  const args = { prompt: 'rain', video: ['v1.mp4','v2.mp4'], voice: 'speech.wav', 'input-reference': ['a.png','b.png'] };
+  const muse = await planVideo('meta/muse-video-2', args, url);
+  assert.equal(muse.endpoint, 'meta/muse-video-2/video-to-video');
+  assert.deepEqual(muse.input.video_urls, await Promise.all(args.video.map(url)));
+  const happy = await planVideo('alibaba/happywan', { ...args, duration:45 }, url);
+  assert.equal(happy.endpoint, 'alibaba/happy-wan/reference-to-video');
+  assert.deepEqual(happy.input.reference_image_urls, await Promise.all(args['input-reference'].map(url)));
+  assert.deepEqual(happy.input.reference_audio_urls, [await url(args.voice)]);
+  await assert.rejects(planVideo('alibaba/happywan',{...args, 'last-frame':'x'},url), /^Error: --last-frame and --voice do not go together with HappyWan\.$/);
+  await assert.rejects(planVideo('tbc/mischief-1',{prompt:'rain'},url), /--first-frame: TBC mischief 1 needs a picture to start from\./);
+  await assert.rejects(planVideo('heygen/heygen-video-1',{prompt:'rain',resolution:'2K','aspect-ratio':'4:3'},url), /HeyGen/);
+});
+
+test('a first frame beside a recording or a clip is given as a reference picture, as at OpenRouter, and the receipt says so', async () => {
+  const { planVideo } = await import('./fal-video.mjs');
+  const url = async path => 'https://example.test/' + path;
+  const happy = args => planVideo('alibaba/happywan', { prompt: 'She says: "你好"', ...args }, url);
+  const spoken = await happy({ 'first-frame': 'face.png', voice: 'speech.wav', 'input-reference': ['room.png'], duration: 10, 'aspect-ratio': '9:16' });
+  assert.equal(spoken.endpoint, 'alibaba/happy-wan/reference-to-video');
+  assert.deepEqual(spoken.input, { prompt: 'She says: "你好"', duration: 10, resolution: '720p', aspect_ratio: '9:16', audio: true,
+    reference_image_urls: ['https://example.test/face.png', 'https://example.test/room.png'], reference_audio_urls: ['https://example.test/speech.wav'] });
+  assert.deepEqual(spoken.said, ['--first-frame: with --voice it was given as a reference picture, the clip made from references']);
+  const followed = await happy({ 'first-frame': 'face.png', video: ['walk.mp4'] });
+  assert.deepEqual([followed.input.reference_image_urls, followed.input.reference_video_urls], [['https://example.test/face.png'], ['https://example.test/walk.mp4']]);
+  /* frames and pictures alone: the frames make it */
+  const framed = await happy({ 'first-frame': 'a.png', 'last-frame': 'b.png', 'input-reference': ['room.png'] });
+  assert.equal(framed.endpoint, 'alibaba/happy-wan/image-to-video');
+  assert.deepEqual([framed.input.start_image_url, framed.input.end_image_url, framed.input.reference_image_urls], ['https://example.test/a.png', 'https://example.test/b.png', undefined]);
+  assert.match(framed.said.join(), /the frames were used/);
+  assert.deepEqual((await happy({ 'first-frame': 'a.png' })).said, []);
+  /* a last frame has no place among references, and lips that follow a recording are other models' */
+  await assert.rejects(happy({ 'first-frame': 'a.png', 'last-frame': 'b.png', voice: 'speech.wav' }), /--last-frame and --voice do not go together with HappyWan\./);
+  await assert.rejects(happy({ 'first-frame': 'a.png', audio: 'speech.wav' }), /--audio: HappyWan cannot make lips follow a recording word for word\. --voice gives it/);
+
+  seen.length = 0;
+  reply = queue('alibaba/happy-wan/reference-to-video', { video: { url: base + '/done.mp4' } }, 1);
+  const made = await fal.run('video', { prompt: 'rain', out: 'shot', 'first-frame': 'a.png', voice: 'v.wav' }, { ...ctx(), model: 'alibaba/happywan', handOff: true, link: async p => base + '/' + p });
+  assert.deepEqual(JSON.parse(seen[0].body).reference_image_urls, [base + '/a.png']);
+  assert.match(made.receipt.notes.join(' '), /--first-frame: with --voice it was given as a reference picture/);
+});
+
+test('a size, shape or length a fal video model does not make becomes the nearest it does; what is none of them is refused', async () => {
+  const { planVideo } = await import('./fal-video.mjs');
+  const plan = (id, args) => planVideo(id, { prompt: 'rain', ...args }, async path => path);
+  for (const [id, args, size, ratio, duration] of [
+    ['alibaba/happywan', { resolution: '4K', 'aspect-ratio': '9:21', duration: 9.8 }, '1080p', '9:16', 10],
+    ['alibaba/happywan', { resolution: '768p', 'aspect-ratio': '3:2', duration: 1 }, '720p', '16:9', 2],
+    ['alibaba/happywan', { 'aspect-ratio': 'adaptive', duration: 60 }, '720p', undefined, 45],
+    ['meta/muse-video-2', { resolution: '1080p', 'aspect-ratio': '2:3', duration: 3 }, '720p', '9:16', 4],
+    ['minimax/hailuo-3-max', { resolution: '720p' }, '768p', undefined, 5],
+    ['tbc/mischief-1', { 'first-frame': 'a.png', duration: 4 }, '720p', undefined, 5],
+  ]) {
+    const made = await plan(id, args);
+    assert.deepEqual([made.size, made.input.aspect_ratio, made.duration, made.input.duration], [size, ratio, duration, duration], id + JSON.stringify(args));
+    assert.ok(made.said.length, 'what was changed is said');
+  }
+  assert.deepEqual((await plan('alibaba/happywan', { resolution: '1080p', 'aspect-ratio': '9:16', duration: '10' })).said, []);
+});
+
+test('what a fal video model does not take is refused by the option it is', async () => {
+  const { planVideo } = await import('./fal-video.mjs');
+  const some = (n, ext) => Array.from({ length: n }, (_, i) => `f${i}.${ext}`);
+  for (const [id, args, said] of [
+    ['alibaba/happywan', { resolution: '360p' }, '--resolution: HappyWan makes 480p, 720p, 1080p, not 360p.'],
+    ['alibaba/happywan', { 'aspect-ratio': '5:1' }, '--aspect-ratio: HappyWan makes 21:9, 16:9, 4:3, 1:1, 3:4, 9:16, not 5:1.'],
+    ['alibaba/happywan', { duration: 'long' }, '--duration: HappyWan makes 2 to 45 second clips.'],
+    ['alibaba/happywan', { duration: 0 }, '--duration: HappyWan makes 2 to 45 second clips.'],
+    ['alibaba/happywan', { draftId: 'd' }, '--draft: HappyWan renders no drafts.'],
+    ['alibaba/happywan', { voice: some(11, 'wav') }, '--voice: HappyWan takes 10 recordings at most.'],
+    ['alibaba/happywan', { video: some(11, 'mp4') }, '--video: HappyWan takes 10 reference clips at most.'],
+    ['alibaba/wan-3.0', { 'last-frame': 'b.png' }, '--last-frame: Wan 3.0 needs --first-frame with it.'],
+    ['meta/muse-video-2', { 'first-frame': 'a.png', 'last-frame': 'b.png' }, '--last-frame: Muse Video 2 takes no last frame. Leave it out, or use a model that takes one.'],
+    ['meta/muse-video-2', { 'first-frame': 'a.png', 'input-reference': some(20, 'png') }, '--input-reference: Muse Video 2 takes 20 reference pictures at most, the first frame counted.'],
+    ['minimax/hailuo-3', { voice: 'v.wav' }, '--voice: MiniMax Hailuo 3 needs a picture or a clip beside the recording.'],
+    ['x-ai/grok-imagine-video-1.5-lite', { 'first-frame': 'a.png', voice: 'v.wav' }, '--voice: Grok Imagine Video 1.5 Lite takes no recordings.'],
+    ['x-ai/grok-imagine-video-1.5-lite', { audio: 'v.wav' }, '--audio: Grok Imagine Video 1.5 Lite cannot make lips follow a recording word for word.'],
+    ['heygen/heygen-video-1', { resolution: '4K', 'aspect-ratio': '1:1' }, '--aspect-ratio: HeyGen Video makes 2K only at 16:9 or 9:16.'],
+  ]) await assert.rejects(planVideo(id, { prompt: 'rain', ...args }, async path => path), { message: said });
 });

@@ -1,7 +1,7 @@
 /**
  * The Community's assets as places of their own (River, 2026-11-29: the assets' redesign, step 1). What one looks for is
  * a thing (an arrow sticker, a whoosh, a warm piece of music), not a pack, so a kind's page shows every one of its
- * things, as CapCut's panels, Envato and Flaticon do; a pack is where a thing comes from and what is saved.
+ * things; a pack is where a thing comes from and what is saved.
  *
  *   AssetsPlace  the assets' page: its kinds, the packs (those not saved yet first), then a row of each kind's things
  *   KindPlace    a kind's page: its sections as chips (its packs' sections, by name), its packs, then all its things,
@@ -252,7 +252,7 @@ export function PackCards({ packs, hands }: { packs: readonly LibraryPack[]; han
 }
 
 /**
- * Sounds and music, a row each, as music libraries list them (Artlist, Epidemic Sound, Envato): its picture with the
+ * Sounds and music, a row each, as music libraries list them: its picture with the
  * way to hear it, its name, its pack and its section (`inPack`: its section alone), its waveform lit as far as it has
  * played and pointed into to go there, its length, a piece of music's tempo, its pack's Save. One plays at a time; the
  * player bar is held at the foot of the page while one is chosen. The page's sounds are fetched a couple at a time as it
@@ -366,7 +366,7 @@ function Things({ items, all, from, hands, fromPack = true }: { items: readonly 
 }
 
 /**
- * A pack's maker's other packs, under its things (Figma's "More by"): those of its kind first, then those not saved yet,
+ * A pack's maker's other packs, under its things: those of its kind first, then those not saved yet,
  * then the most saved; the maker's name the way to their page. None when they have no other.
  */
 export function MakerPacks({ pack, hands, onMaker }: { pack: LibraryPack; hands: AssetsHands; onMaker?: () => void }) {

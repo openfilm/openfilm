@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sketchup",
+  "description": "3D models with SketchUp: the agent builds a new model from your words, sketches or a floor plan and saves it as a SketchUp file.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/sketchup",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 87,
+      "icon": "plug",
+      "title": {
+        "en": "SketchUp",
+        "zh-CN": "SketchUp",
+        "ja": "SketchUp",
+        "ko": "SketchUp",
+        "es": "SketchUp"
+      },
+      "summary": {
+        "en": "3D models with SketchUp: the agent builds a new model from your words, sketches or a floor plan and saves it as a SketchUp file.",
+        "zh-CN": "用 SketchUp 建 3D 模型：智能体按你的描述、草图或平面图建一个新模型，存成 SketchUp 文件。",
+        "ja": "SketchUp で 3D モデル：言葉やスケッチ、間取り図から新しいモデルを作り、SketchUp ファイルで保存します。",
+        "ko": "SketchUp으로 3D 모델: 말이나 스케치, 평면도로 새 모델을 만들어 SketchUp 파일로 저장합니다.",
+        "es": "Modelos 3D con SketchUp: el agente construye un modelo nuevo a partir de tus palabras, bocetos o un plano y lo guarda como archivo de SketchUp."
+      },
+      "details": {
+        "en": "When to use it: you need a 3D model of a room, a building or a product to show in a film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Build a 4 by 5 meter studio with a big window and a loft bed\". It makes new models only, as .skp files to download: render or export them in SketchUp to use them in a film. New users can save 30 models free; after that it needs a SketchUp subscription.",
+        "zh-CN": "什么时候用：你要一个房间、建筑或产品的 3D 模型，放到片子里展示。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「建一个 4 米乘 5 米的工作室，带一扇大窗和一张高架床」。它只建新模型，存成可下载的 .skp 文件；要用在片子里，先在 SketchUp 里渲染或导出。新用户可以免费保存 30 个模型，之后要订阅 SketchUp。",
+        "ja": "使うとき：部屋や建物、製品の 3D モデルを作品で見せたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「大きな窓とロフトベッドのある 4×5 メートルのスタジオを作って」。新しいモデルを作るだけで、ダウンロードできる .skp で保存します。作品で使うには SketchUp でレンダリングか書き出しをします。新規ユーザーは 30 モデルまで無料で、その後は SketchUp のサブスクリプションが必要です。",
+        "ko": "언제: 영상에서 보여 줄 방, 건물, 제품의 3D 모델이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"큰 창과 로프트 침대가 있는 4×5미터 작업실을 만들어 줘\". 새 모델만 만들어 내려받을 수 있는 .skp 파일로 저장합니다. 영상에 쓰려면 SketchUp에서 렌더링하거나 내보내세요. 새 사용자는 모델 30개까지 무료이며, 그 뒤에는 SketchUp 구독이 필요합니다.",
+        "es": "Cuándo: necesitas un modelo 3D de una habitación, un edificio o un producto para mostrarlo en un vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Construye un estudio de 4 por 5 metros con un ventanal y una cama alta». Solo crea modelos nuevos, en archivos .skp para descargar; para usarlos en un vídeo, renderízalos o expórtalos en SketchUp. Los usuarios nuevos guardan 30 modelos gratis; después hace falta una suscripción a SketchUp."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "建一个 4 米乘 5 米的工作室，带一扇大窗和一张高架床",
+            "does": "按尺寸建好房间，存成 .skp 并附一张预览图。"
+          },
+          {
+            "say": "把窗户加宽，在下面放一张书桌",
+            "does": "改好模型，存成新版本。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Build a 4 by 5 meter studio with a big window and a loft bed",
+            "does": "Models the room to those sizes and saves a .skp with a preview picture."
+          },
+          {
+            "say": "Make the window wider and add a desk under it",
+            "does": "Changes the model and saves a new version."
+          }
+        ],
+        "ja": [
+          {
+            "say": "大きな窓とロフトベッドのある 4×5 メートルのスタジオを作って",
+            "does": "その寸法で部屋をモデリングし、プレビュー画像付きで .skp を保存します。"
+          },
+          {
+            "say": "窓を広げて、その下に机を置いて",
+            "does": "モデルを直し、新しい版で保存します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "큰 창과 로프트 침대가 있는 4×5미터 작업실을 만들어 줘",
+            "does": "그 크기로 방을 모델링하고 미리보기 이미지와 함께 .skp로 저장합니다."
+          },
+          {
+            "say": "창을 넓히고 그 아래 책상을 놓아 줘",
+            "does": "모델을 고치고 새 버전으로 저장합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Construye un estudio de 4 por 5 metros con un ventanal y una cama alta",
+            "does": "Modela la habitación con esas medidas y guarda un .skp con una vista previa."
+          },
+          {
+            "say": "Haz la ventana más ancha y pon un escritorio debajo",
+            "does": "Cambia el modelo y guarda una versión nueva."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "sparkles",
+              "title": "说了就建",
+              "text": "尺寸、草图、照片都行。"
+            },
+            {
+              "icon": "layers",
+              "title": "平面图变 3D",
+              "text": "从平面图建起来。"
+            },
+            {
+              "icon": "folder",
+              "title": "SketchUp 文件",
+              "text": "原生 .skp，可下载。"
+            },
+            {
+              "icon": "image",
+              "title": "预览图",
+              "text": "每个模型一张。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "From words",
+              "text": "Sizes, sketches or photos."
+            },
+            {
+              "icon": "layers",
+              "title": "Plans to 3D",
+              "text": "Built up from a floor plan."
+            },
+            {
+              "icon": "folder",
+              "title": "SketchUp files",
+              "text": "A native .skp to download."
+            },
+            {
+              "icon": "image",
+              "title": "Preview",
+              "text": "A picture of each model."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "sparkles",
+              "title": "言葉から",
+              "text": "寸法、スケッチ、写真から。"
+            },
+            {
+              "icon": "layers",
+              "title": "図面から 3D",
+              "text": "間取り図から立ち上げる。"
+            },
+            {
+              "icon": "folder",
+              "title": "SketchUp ファイル",
+              "text": "ネイティブの .skp をダウンロード。"
+            },
+            {
+              "icon": "image",
+              "title": "プレビュー",
+              "text": "モデルごとに 1 枚。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "sparkles",
+              "title": "말로 만들기",
+              "text": "치수, 스케치, 사진으로."
+            },
+            {
+              "icon": "layers",
+              "title": "도면을 3D로",
+              "text": "평면도에서 세우기."
+            },
+            {
+              "icon": "folder",
+              "title": "SketchUp 파일",
+              "text": "원본 .skp 다운로드."
+            },
+            {
+              "icon": "image",
+              "title": "미리보기",
+              "text": "모델마다 한 장."
+            }
+          ],
+          "es": [
+            {
+              "icon": "sparkles",
+              "title": "Con palabras",
+              "text": "Medidas, bocetos o fotos."
+            },
+            {
+              "icon": "layers",
+              "title": "Del plano al 3D",
+              "text": "A partir de un plano."
+            },
+            {
+              "icon": "folder",
+              "title": "Archivos de SketchUp",
+              "text": "Un .skp nativo para descargar."
+            },
+            {
+              "icon": "image",
+              "title": "Vista previa",
+              "text": "Una imagen de cada modelo."
+            }
+          ]
+        }
+      },
+      "about": "builds new 3D models from words, sketches or floor plans and saves them as .skp files to download (Trimble SketchUp's own MCP server)",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who show rooms, buildings and products in 3D",
+        "zh-CN": "要用 3D 展示空间、建筑和产品的创作者",
+        "ja": "部屋や建物、製品を 3D で見せるクリエイター",
+        "ko": "방, 건물, 제품을 3D로 보여 주는 크리에이터",
+        "es": "Creadores que muestran espacios, edificios y productos en 3D"
+      },
+      "on": false
+    }
+  }
+}

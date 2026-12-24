@@ -4,16 +4,18 @@
  * The account is the one in use in Studio (several can be signed in, studio/server/accounts.mjs), read every few
  * seconds. Each conversation's Pi process is given its key as it starts (OPENFILM_ACCOUNT_KEY). Switched to another
  * account, idle conversations close at once and one in the middle of a turn finishes it on the account it began with
- * (a switch revokes nothing), then closes; each takes up again on the new account at its next message. Signed out
- * (no account left), they close at once: the key they hold was revoked.
+ * (a switch revokes nothing), then closes; each takes up again on the new account at its next message. Removing
+ * a credential stops its work immediately, even if another account is still connected.
  */
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { contextLength, effortLevels } from './pi-config.mjs';
 import { modelPreferences, orderedModels } from './openfilm-models.mjs';
 
 const FRESH_MS = 5 * 60_000;
 const RETRY_MS = 30_000;
+const accountId = key => createHash('sha256').update('account\n' + key).digest('hex').slice(0, 16);
 
 /** Convert the cloud's catalog to Pi's models. Its provider routes and prices stay on the server. */
 export function agentOffer(body, baseUrl) {
@@ -45,6 +47,8 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
   let refused = false;
   let revision = 0;
   let pending = null;
+  let generation = 0;
+  const lifetimes = new Map();
   let published = '';
   const preferencesFile = join(dataDir, 'openfilm-models.json');
   let preferences;
@@ -85,9 +89,11 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
 
   function refresh({ fresh = false } = {}) {
     if (pending) return pending;
-    pending = (async () => {
+    const started = generation;
+    const reading = (async () => {
       try {
         const next = await readAccount({ fresh });
+        if (started !== generation) return;
         if (account?.key !== next.key || account?.baseUrl !== next.baseUrl) {
           if (account?.key && next.key && account.baseUrl === next.baseUrl) refreshSessions();
           else if (account) closeSessions();
@@ -111,6 +117,7 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
           headers: { authorization: `Bearer ${account.key}` }, redirect: 'error', signal: AbortSignal.timeout(10_000),
         });
         const body = await response.json().catch(() => ({}));
+        if (started !== generation) return;
         if (!response.ok) {
           needsSignIn = response.status === 401;
           if (needsSignIn) { offer = null; error = null; return; }
@@ -130,9 +137,10 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
         error = got.models.length ? null : 'OpenFilm has no agent models available right now.';
         askAfter = Date.now() + FRESH_MS;
       } catch (e) {
-        error = e instanceof Error ? e.message : String(e);
+        if (started === generation) error = e instanceof Error ? e.message : String(e);
       } finally { changed(); }
-    })().finally(() => { pending = null; });
+    })().finally(() => { if (pending === reading) pending = null; });
+    pending = reading;
     return pending;
   }
 
@@ -143,6 +151,21 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
 
   return {
     state, refresh,
+    dropCredential(id) {
+      generation++;
+      pending = null;
+      for (const [key, lifetime] of lifetimes) {
+        if (id !== null && key !== id) continue;
+        lifetime.abort();
+        lifetimes.delete(key);
+      }
+      if (id !== null && (!account?.key || accountId(account.key) !== id)) return;
+      account = offer = error = null;
+      askAfter = 0;
+      needsSignIn = refused = false;
+      revision++;
+      changed();
+    },
     saveModels(config) {
       const hidden = new Set(Array.isArray(config?.hidden) ? config.hidden : []);
       if (!offer?.models.some((m) => !hidden.has(m.id))) return { ok: false, error: 'Keep at least one model visible.' };
@@ -175,7 +198,10 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
       if (account?.key && !needsSignIn && !account.signingIn && !visibleModels().length) await refresh({ fresh: true });
       if (!account?.key || needsSignIn) throw Object.assign(new Error('Sign in to OpenFilm in Settings → Agents or Services.'), { code: 'sign-in' });
       if (!visibleModels().length) throw new Error(error || 'The OpenFilm agent has no visible models available.');
-      return { home: join(dataDir, 'agents', 'openfilm', 'pi'), models: visibleModels(), model: firstModel(), env: { OPENFILM_ACCOUNT_KEY: account.key } };
+      const id = accountId(account.key);
+      if (!lifetimes.has(id)) lifetimes.set(id, new AbortController());
+      return { home: join(dataDir, 'agents', 'openfilm', 'pi'), models: visibleModels(), model: firstModel(),
+        env: { OPENFILM_ACCOUNT_KEY: account.key }, disconnected: lifetimes.get(id).signal };
     },
   };
 }

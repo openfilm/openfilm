@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tactiq",
+  "description": "Your Tactiq meetings for the agent: it finds a meeting and quotes it, with who spoke, when, and a link to the moment.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tactiq",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 162,
+      "icon": "plug",
+      "title": {
+        "en": "Tactiq",
+        "zh-CN": "Tactiq",
+        "ja": "Tactiq",
+        "ko": "Tactiq",
+        "es": "Tactiq"
+      },
+      "summary": {
+        "en": "Your Tactiq meetings for the agent: it finds a meeting and quotes it, with who spoke, when, and a link to the moment.",
+        "zh-CN": "让智能体用你的 Tactiq 会议：找到会议，引用原话，带说话人、时间和直达那一刻的链接。",
+        "ja": "Tactiq の会議をエージェントに：会議を見つけ、誰がいつ話したかとその場面へのリンク付きで発言を引用します。",
+        "ko": "에이전트가 내 Tactiq 회의를 사용: 회의를 찾고, 누가 언제 말했는지와 그 순간의 링크를 붙여 인용합니다.",
+        "es": "Tus reuniones de Tactiq para el agente: encuentra una y la cita, con quién habló, cuándo y un enlace a ese momento."
+      },
+      "details": {
+        "en": "When to use it: your team transcribes its calls with Tactiq. Reading transcripts needs a Team plan or higher; Free and Pro only find meetings.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find three quotes praising our product in this week's user interviews\". The agent asks you before it changes anything in Tactiq.",
+        "zh-CN": "什么时候用：你们团队用 Tactiq 转写会议。读文字稿要 Team 或更高的套餐，Free 和 Pro 只能找到会议。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从这周的用户访谈里找三句夸我们产品的原话」。智能体改动 Tactiq 里的东西前会先问你。",
+        "ja": "使うとき：チームが Tactiq で通話を文字にしているとき。文字起こしを読むには Team 以上のプランが必要で、Free と Pro では会議を探すだけです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週のユーザーインタビューから、製品をほめている発言を 3 つ探して」。Tactiq の中を変える前には確認されます。",
+        "ko": "언제: 팀이 Tactiq로 통화를 받아쓰고 있을 때. 대본을 읽으려면 Team 이상 요금제가 필요하고, Free와 Pro에서는 회의를 찾기만 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 사용자 인터뷰에서 우리 제품을 칭찬한 말 세 개를 찾아 줘\". Tactiq의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo transcribe sus llamadas con Tactiq. Para leer las transcripciones hace falta el plan Team o superior; con Free y Pro solo encuentra reuniones.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca tres frases que elogien nuestro producto en las entrevistas de esta semana». El agente te pregunta antes de cambiar algo en Tactiq."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "从这周的用户访谈里找三句夸我们产品的原话",
+            "does": "搜会议，列出原话、说话人和链接。"
+          },
+          {
+            "say": "上次讨论片子定下了哪几件事？",
+            "does": "读那次会议，列出结论。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find three quotes praising our product in this week's user interviews",
+            "does": "Searches the meetings and lists the words, the speaker and a link."
+          },
+          {
+            "say": "What did we settle the last time we discussed the film?",
+            "does": "Reads that meeting and lists what was decided."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今週のユーザーインタビューから、製品をほめている発言を 3 つ探して",
+            "does": "会議を検索し、発言・話者・リンクを並べます。"
+          },
+          {
+            "say": "前回の動画の打ち合わせで決まったことは？",
+            "does": "その会議を読み、決定事項を並べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이번 주 사용자 인터뷰에서 우리 제품을 칭찬한 말 세 개를 찾아 줘",
+            "does": "회의를 검색해 한 말, 화자, 링크를 정리합니다."
+          },
+          {
+            "say": "지난번 영상 회의에서 정한 게 뭐였지?",
+            "does": "그 회의를 읽고 정해진 것을 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca tres frases que elogien nuestro producto en las entrevistas de esta semana",
+            "does": "Busca en las reuniones y lista las palabras, quién las dijo y el enlace."
+          },
+          {
+            "say": "¿Qué decidimos la última vez que hablamos del vídeo?",
+            "does": "Lee esa reunión y lista lo acordado."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找会议",
+              "text": "你的、共享给你的都行。"
+            },
+            {
+              "icon": "message",
+              "title": "原话",
+              "text": "谁说的、什么时候说的。"
+            },
+            {
+              "icon": "open",
+              "title": "直达那一刻",
+              "text": "每句引用都带链接。"
+            },
+            {
+              "icon": "list",
+              "title": "待议事项",
+              "text": "能给下次会议加上。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Find a meeting",
+              "text": "Yours and those shared with you."
+            },
+            {
+              "icon": "message",
+              "title": "Exact words",
+              "text": "Who said it, and when."
+            },
+            {
+              "icon": "open",
+              "title": "The moment itself",
+              "text": "A link with every quote."
+            },
+            {
+              "icon": "list",
+              "title": "Agenda items",
+              "text": "Added to a coming meeting."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "会議を探す",
+              "text": "自分のも、共有されたのも。"
+            },
+            {
+              "icon": "message",
+              "title": "そのままの発言",
+              "text": "誰がいつ言ったか。"
+            },
+            {
+              "icon": "open",
+              "title": "その場面へ",
+              "text": "引用ごとにリンク付き。"
+            },
+            {
+              "icon": "list",
+              "title": "議題",
+              "text": "次の会議に加える。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "회의 찾기",
+              "text": "내 것과 공유받은 것."
+            },
+            {
+              "icon": "message",
+              "title": "한 말 그대로",
+              "text": "누가 언제 말했는지."
+            },
+            {
+              "icon": "open",
+              "title": "그 순간으로",
+              "text": "인용마다 링크."
+            },
+            {
+              "icon": "list",
+              "title": "안건",
+              "text": "다음 회의에 추가."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Encontrar una reunión",
+              "text": "Tuya o compartida contigo."
+            },
+            {
+              "icon": "message",
+              "title": "Palabras exactas",
+              "text": "Quién lo dijo y cuándo."
+            },
+            {
+              "icon": "open",
+              "title": "Al momento justo",
+              "text": "Cada cita con su enlace."
+            },
+            {
+              "icon": "list",
+              "title": "Temas pendientes",
+              "text": "Para la próxima reunión."
+            }
+          ]
+        }
+      },
+      "about": "finds the person's Tactiq meetings, quotes and reads their transcripts and adds agenda items to coming ones (Tactiq's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who transcribe their calls with Tactiq",
+        "zh-CN": "用 Tactiq 转写会议的团队",
+        "ja": "Tactiq で通話を文字にするチーム",
+        "ko": "Tactiq로 통화를 받아쓰는 팀",
+        "es": "Equipos que transcriben sus llamadas con Tactiq"
+      },
+      "on": false
+    }
+  }
+}

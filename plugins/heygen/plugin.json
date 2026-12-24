@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "heygen",
+  "description": "Avatar videos with HeyGen: the agent writes the script and has your avatar present it, or translates a video.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/heygen",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 54,
+      "icon": "plug",
+      "title": {
+        "en": "HeyGen",
+        "zh-CN": "HeyGen",
+        "ja": "HeyGen",
+        "ko": "HeyGen",
+        "es": "HeyGen"
+      },
+      "summary": {
+        "en": "Avatar videos with HeyGen: the agent writes the script and has your avatar present it, or translates a video.",
+        "zh-CN": "用 HeyGen 做数字人视频：智能体写好稿子让你的数字人来讲，或者把视频翻译成别的语言。",
+        "ja": "HeyGen でアバター動画：台本を書いてアバターに話させたり、映像を翻訳したりします。",
+        "ko": "HeyGen으로 아바타 영상: 대본을 써서 아바타가 말하게 하거나 영상을 번역합니다.",
+        "es": "Vídeos con avatar en HeyGen: el agente escribe el guion y tu avatar lo presenta, o traduce un vídeo."
+      },
+      "details": {
+        "en": "When to use it: you want a presenter on screen without filming, or a video in another language. It uses the credits in your HeyGen plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a 30-second video of my avatar presenting this product\". The agent asks you before it makes a video or changes anything in HeyGen.",
+        "zh-CN": "什么时候用：你想要有人出镜讲解又不想拍，或者要把视频做成别的语言。用的是你 HeyGen 套餐里的额度。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我的数字人做一条 30 秒的产品介绍」。智能体做视频或改动 HeyGen 里的东西前会先问你。",
+        "ja": "使うとき：撮影なしで話し手を出したいとき、映像を別の言語にしたいとき。HeyGen プランのクレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「私のアバターでこの製品を紹介する 30 秒の動画を作って」。動画を作ったり HeyGen の中を変えたりする前には確認されます。",
+        "ko": "언제: 촬영 없이 발표자를 화면에 세우거나 영상을 다른 언어로 만들 때. HeyGen 요금제의 크레딧을 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 아바타로 이 제품을 소개하는 30초 영상을 만들어 줘\". 영상을 만들거나 HeyGen의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres a alguien presentando sin grabar, o un vídeo en otro idioma. Usa los créditos de tu plan de HeyGen.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo de 30 segundos con mi avatar presentando este producto». El agente te pregunta antes de crear un vídeo o cambiar algo en HeyGen."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用我的数字人做一条 30 秒的产品介绍",
+            "does": "写好稿子，让 HeyGen 做出数字人视频，再把视频拿回来。"
+          },
+          {
+            "say": "把这条视频翻译成英语",
+            "does": "让 HeyGen 翻译并配音，拿回新的视频。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a 30-second video of my avatar presenting this product",
+            "does": "Writes the script, has HeyGen make the avatar video and brings it back."
+          },
+          {
+            "say": "Translate this video into Spanish",
+            "does": "Has HeyGen translate and dub it, and brings back the new video."
+          }
+        ],
+        "ja": [
+          {
+            "say": "私のアバターでこの製品を紹介する 30 秒の動画を作って",
+            "does": "台本を書き、HeyGen でアバター動画を作って持ち帰ります。"
+          },
+          {
+            "say": "この映像を英語に翻訳して",
+            "does": "HeyGen で翻訳と吹き替えをして、新しい映像を持ち帰ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 아바타로 이 제품을 소개하는 30초 영상을 만들어 줘",
+            "does": "대본을 쓰고 HeyGen으로 아바타 영상을 만들어 가져옵니다."
+          },
+          {
+            "say": "이 영상을 영어로 번역해 줘",
+            "does": "HeyGen으로 번역하고 더빙해 새 영상을 가져옵니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un vídeo de 30 segundos con mi avatar presentando este producto",
+            "does": "Escribe el guion, hace que HeyGen cree el vídeo con avatar y lo trae."
+          },
+          {
+            "say": "Traduce este vídeo al inglés",
+            "does": "Hace que HeyGen lo traduzca y lo doble, y trae el vídeo nuevo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "数字人",
+              "text": "不用开机也有人出镜。"
+            },
+            {
+              "icon": "pen",
+              "title": "按稿子讲",
+              "text": "智能体写好要说的话。"
+            },
+            {
+              "icon": "audio",
+              "title": "配音",
+              "text": "文字读成自然的声音。"
+            },
+            {
+              "icon": "message",
+              "title": "翻译",
+              "text": "视频换成别的语言。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Avatars",
+              "text": "A presenter without a camera."
+            },
+            {
+              "icon": "pen",
+              "title": "From a script",
+              "text": "The agent writes what is said."
+            },
+            {
+              "icon": "audio",
+              "title": "Voiceovers",
+              "text": "Text read in a natural voice."
+            },
+            {
+              "icon": "message",
+              "title": "Translation",
+              "text": "Videos in other languages."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "アバター",
+              "text": "カメラなしで話し手を。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本から",
+              "text": "話す言葉を書きます。"
+            },
+            {
+              "icon": "audio",
+              "title": "ナレーション",
+              "text": "自然な声で読み上げ。"
+            },
+            {
+              "icon": "message",
+              "title": "翻訳",
+              "text": "別の言語の映像に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "아바타",
+              "text": "카메라 없이 발표자를."
+            },
+            {
+              "icon": "pen",
+              "title": "대본으로",
+              "text": "할 말을 대신 씁니다."
+            },
+            {
+              "icon": "audio",
+              "title": "내레이션",
+              "text": "자연스러운 목소리로."
+            },
+            {
+              "icon": "message",
+              "title": "번역",
+              "text": "다른 언어의 영상으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Avatares",
+              "text": "Alguien presenta, sin cámara."
+            },
+            {
+              "icon": "pen",
+              "title": "Desde un guion",
+              "text": "El agente escribe lo que se dice."
+            },
+            {
+              "icon": "audio",
+              "title": "Locuciones",
+              "text": "Texto leído con voz natural."
+            },
+            {
+              "icon": "message",
+              "title": "Traducción",
+              "text": "Vídeos en otros idiomas."
+            }
+          ]
+        }
+      },
+      "about": "makes avatar videos, voiceovers and video translations in the person's HeyGen account, with their plan's credits (HeyGen's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Marketers and teams who make presenter videos",
+        "zh-CN": "做讲解、口播视频的市场人员和团队",
+        "ja": "話し手が出る動画を作るマーケターとチーム",
+        "ko": "발표 영상을 만드는 마케터와 팀",
+        "es": "Equipos de marketing que hacen vídeos con presentador"
+      },
+      "on": false
+    }
+  }
+}

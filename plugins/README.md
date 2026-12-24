@@ -1,19 +1,35 @@
 # Making a plugin
 
-A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent is taught (a skill), and what shows outside the
-conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside this file: Cut (`cut`) and Canvas (`canvas`), on from the
-start; the Browser (`browser`), which the person installs from its page (it comes with the app, so nothing is
-downloaded); the connectors, an `mcp.json` each, to services' own MCP servers (Dropbox, Frame.io, Notion, Adobe, Canva,
-Vimeo, Figma, Miro, Gamma, Airtable, monday.com, ClickUp, Linear, Atlassian, Todoist, Granola, Fireflies, Cloudinary,
-Egnyte, Buffer, Mux, Webflow, Wix, WordPress.com, beehiiv, Zapier, Make, GitHub and Epidemic Sound, each in the folder
-of its name) and to
-Blender and DaVinci Resolve on the person's computer (`blender`, `davinci-resolve`, with a skill each), which the
-Community lists as OpenFilm's own and the person installs; the services media is made with on the person's own key (ElevenLabs, OpenAI, Google, fal.ai and the
-others, a `service` each: below), every one of which Settings › Services lists (services are not in the Community); and the
-film and media libraries they build on (`film`, `media`). They are made the same way as anyone's; OpenFilm's other
-plugins reach people as anyone's do, through the Community.
+A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent is taught (a skill), and what shows
+outside the conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside
+this file: Cut (`cut`), Canvas (`canvas`), Avatar (`avatar`) and Sound (`sound`), on from the start; Screening (`screening`), what the app's Chat shows of a
+project, with nothing to turn on; the Browser (`browser`), which the person installs from its page (it comes with the
+app, so nothing is downloaded); the connectors, an `mcp.json` each, to services' own MCP servers (Dropbox, Frame.io,
+Notion, Adobe, Canva, Vimeo, Figma, Miro, Gamma, Airtable, monday.com, ClickUp, Linear, Atlassian, Todoist, Granola,
+Fireflies, Cloudinary, Egnyte, Buffer, Mux, Webflow, Wix, WordPress.com, beehiiv, Zapier, Make, GitHub, Epidemic Sound,
+Descript, Riverside, OpusClip, HeyGen, Tella, Eddie AI, vidIQ, Metricool, Typefully, Restream, Brightcove, WeTransfer,
+Frontify, Kit, Kajabi, Framer, Feishu, Lark, Tencent Docs, Trello, Evernote, Read AI, Hugging Face, Cardboard, VideoDB,
+Picsart, Stewdio, Orshot, Moda, Beautiful.ai, Brightdeck, Subframe, Unsplash, Shutterstock, Brandfetch, Mapbox,
+SketchUp, Scriptivox, Windsor.ai, Livestorm, Files.com, Craft, Fibery, Grain, tl;dv, Fastmail, Wispr Flow, Jimeng,
+Dreamina, Kling AI, Kling AI China, Magnific, LottieFiles, 58pic, Aigei, Storyblocks, Vecteezy, Depositphotos, Icons8,
+Coverr, Canva China, Gaoding, Huaban, Boords, Zernio, bundle.social, Upload-Post, Filestage, Basecamp, Mailchimp,
+Tencent Meeting, Kapwing, invideo, Submagic, sync.so, VEED, Spline, Wistia, HappyScribe, Cleanvoice, Loudly, 1of10,
+DeepL, Fathom, Circleback, Krisp, Plaud, Otter.ai, Tactiq, Fellow, Readwise, Lucid, Whimsical, Eraser, Excalidraw+,
+tldraw, Mermaid, Flourish, Pixso, MasterGo, FlowUs, flomo, Weibo, Typeform, Tally, Jotform, Bitly, Klaviyo, Brevo,
+MailerLite, Wrike, Smartsheet and Composio, each in the folder of its name) and to Blender, DaVinci Resolve and Jianying
+on the person's computer (`blender`, `davinci-resolve`, `jianying`, with a skill each), and those that work through a
+company's own command line, with a skill and no `mcp.json` (Box, Asana, Shopify, Baidu Netdisk, iQIYI's creator
+accounts and WeCom: `box`, `asana`, `shopify`, `baidu-netdisk`, `iqiyihao`, `wecom`), all of which the Community
+lists as OpenFilm's own and the person installs; the services media is made with on the person's own key (ElevenLabs,
+OpenAI, Google, fal.ai and the others, a `service` each: below), every one of which Settings › Services lists
+(services are not in the Community); and the film and media libraries they build on (`film`, `media`). They are made
+the same way as anyone's; OpenFilm's other plugins reach people as anyone's do, through the Community.
 
 Only in the conversation, it is a skill; also outside it, a plugin.
+
+## Desktop and browser editions
+
+Build new editors for the desktop app. Avatar is a desktop editor alongside Cut and Canvas. The browser edition stays at the 1.0 editor set of Cut and Canvas. Leave `web` out of new editor manifests. Studio filters the available editors before listing or loading them, preserving the app's plugin and startup preferences.
 
 ## The folder
 
@@ -27,7 +43,7 @@ my-plugin/
                     `version` (1.2.3), `description`, `author`, `license`, `repository`, `keywords`; and under
                     `extensions["dev.openfilm"]` how people see it (`title`, `summary`, `icon`, by language; its
                     category and profile), `requires`, `workbench`, `tab`, `blocks`, `opens`, `parts`, where the page
-                    has its workbench (`start`, `view`, `kept`, `web`, `fixedLayout`, `history`), `formerly`,
+                    has its workbench (`start`, `view`, `kept`, `web`, `chat`, `fixedLayout`, `history`), `formerly`,
                     `extends`, `actions`, `engines` and `permissions`, below. Every field is in one schema, the same for OpenFilm's own plugins and
                     anyone's (packages/openfilm/openfilm.schema.json), checked as a plugin is installed and before it
                     is shared: `openfilm publish <folder>` says what is not as it says
@@ -112,11 +128,12 @@ page that sums it up at the top. OpenFilm's part of its plugin.json says so (eac
 | `audience` | who it is for, by language: `{ "en": "Designers who tune animation by hand", … }` |
 | `cost` | `free`, or `generation` when using it makes media with a paid service |
 | `details` | what it is for and how it is used, by language, one thing a line (`When to use it: …`), as many lines as it needs |
+| `needs` | what it needs beyond OpenFilm, by language, up to 300 characters (`Node 18 or later, and Box's own command line`): its page says it |
 
 How it is used (its workbench or tab, the conversation, its commands) is read from what it brings, so it is not said.
 
 The long story, with pictures, recordings and tables (what it makes, how, how well), is its README.md at the top of
-its folder, as GitHub shows a project's: its page shows it after what it does, in the language shown when it was written
+its folder: its page shows it after what it does, in the language shown when it was written
 in it too (README.zh-CN.md beside it). The pictures and recordings it shows are files in its folder (a picture on a line
 of its own is shown whole; a recording too, `![](media/demo.mp4)`, though GitHub plays only animated pictures there).
 
@@ -163,7 +180,7 @@ it is, how it is with the person, and how things are pointed at: Links, below) a
 
 A name in `requires` may also be a library's: a plugin with `"library": true` in its manifest, what other plugins
 build on (OpenFilm's `film`: how a film is written, read, played and rendered). Only the plugins OpenFilm comes with
-are libraries (`film` and `media`): they are its engine, as VS Code's editor is no extension, and their server code
+are libraries (`film` and `media`): they are its engine, and their server code
 runs in Studio's own process, not the plugin host's. A library has no workbench and no
 switch, and is in none of the person's lists: it is on while a plugin on requires it (and what it requires is on with
 it), its skills go to agents then, and a plugin's page says what it builds on. Its page side is a module the page's
@@ -202,10 +219,10 @@ they say so.
 
 A plugin's server code is its folder's `server.mjs`, written as OpenFilm's own plugins write theirs (below, *A
 plugin's own server code*). Studio runs every plugin's, OpenFilm's own and anyone's, in one process of its own beside
-Studio, the plugin host, as VS Code runs every extension in its extension host: a plugin's is loaded the first time it
-is asked something, and its routes answer under `/api/plugins/<uid>/…`, what its element asks of
-`pluginApi('<its uid>', { project })` (below), anything both ways, files and a video's ranges too. Each request says
-its project (`x-openfilm-project`, its id; `x-openfilm-folder`, its folder, URI-encoded; `studio.projectOf(req)` reads
+Studio, the plugin host: a plugin's is loaded the first time it is asked something, and its routes answer under
+`/api/plugins/<uid>/…`, what its element asks of `pluginApi('<its uid>', { project })` (below), anything both ways,
+files and a video's ranges too. Each request says its project (`x-openfilm-project`, its id; `x-openfilm-folder`, its
+folder, URI-encoded; `studio.projectOf(req)` reads
 it), none for the person's own things. What it tells the project's pages (`studio.emit(root, data)`) reaches them as
 `pluginApi`'s `events`.
 
@@ -313,17 +330,32 @@ A plugin reaches a service your agent can use when its folder has an `mcp.json`,
 Each server is a remote one (`"type": "streamable-http"`, an `https://` address, optional string `headers`) or a
 program to run (`"type": "stdio"`, its `command`, `args`, string `env` and `cwd`; `${PLUGIN_ROOT}` in them is the
 plugin's folder); at most eight, each named in lowercase letters, digits, `-` and `_`. Put no keys in the file. A
-`.mcp.json` as Claude Code's plugins write one (`"type": "http"`) is read too.
+`.mcp.json` as Claude Code's plugins write one (`"type": "http"`) is read too. OpenFilm's own plugins may also name an
+app's own server on this computer (`http://127.0.0.1:<port>/…`, Figma's): Connect asks for no sign-in, only checks that
+it answers, and each call reaches it while the app is open. In anyone else's plugin such an address is left out.
 
 The desktop app signs the person in to a remote server once, in their browser (the MCP authorization flow: OAuth with
 PKCE, OpenFilm registering itself with the service's authorization server, a loopback redirect), keeps what it gets
-sealed with the system's keychain, and refreshes it. Every agent the app runs, its own, Claude Code, Codex and the rest,
-then has the service as a command, never as tools: `openfilm notion` lists what it does, `openfilm notion <tool> --help`
-says what one takes, and `openfilm notion <tool> --field value` (or `--json '{…}'`) calls it, through a door on
-127.0.0.1 that puts the person's token on each request (the session's `OPENFILM_CONNECTORS` says where), so none holds
-the credentials and no request carries the service's tools; a tool that may change something asks the person first. A
-plugin with only an `mcp.json` and its plugin.json is listed as a connector in the Community, with `examples` (a few
-things a person could say, in each language) offered on its page.
+sealed with the system's keychain, and refreshes it. An authorization server that lets no client register itself, or
+does not register OpenFilm, but reads a client's metadata document gets OpenFilm's
+(`https://openfilm.dev/oauth/client-metadata.json`, its address the client id), and the sign-in's answer comes back to
+one of the three loopback ports it names (47474 to 47476). Where one does both and the document is the way it wants, the
+plugin.json says so in OpenFilm's part (`"signIn": { "document": true }`: Typeform registers only the clients on its
+list), and OpenFilm goes by it at once. One that refuses OpenFilm and reads no document is said so on the connector's
+page, as nothing the person can put right. A server
+that asks for no sign-in (it answers without one and names no authorization server) is connected without one: Connect
+only checks that it answers, and should it ask for a sign-in later, the person connects it again. Its plugin.json says
+so in OpenFilm's part (`"signIn": false`), so its page says so before it is connected. A sign-in asks for every
+permission the server offers, unless the plugin.json names those it is for (`"signIn": { "scopes": ["posts:read",
+"posts:write"] }`: Zernio's others run ads and move money), and to stay signed in (`offline_access`) where the
+authorization server lists that (once more without it, should it be refused). Every agent the app runs, its own, Claude
+Code, Codex and the rest, then has the service as a command, never as tools: `openfilm notion` lists what it does,
+`openfilm notion <tool> --help` says what one takes, and `openfilm notion <tool> --field value` (or `--json '{…}'`)
+calls it, through a door on 127.0.0.1 that puts the person's token on each request (the session's `OPENFILM_CONNECTORS`
+says where), so none holds the credentials and no request carries the service's tools; a tool that may change something
+asks the person first, and one a server keeps for its own cards (MCP Apps' `_meta.ui.visibility` without `"model"`) is
+left out, as the chat shows none. A plugin with only an `mcp.json` and its plugin.json is listed as a connector in the
+Community, with `examples` (a few things a person could say, in each language) offered on its page.
 
 A server that takes a key the service gives the person, in place of a sign-in (GitHub's personal access token,
 Epidemic Sound's MCP key), says where it goes with `${user_config.<name>}` in its headers, and what it is under
@@ -346,7 +378,8 @@ a sign-in's tokens are, sealed, for that address alone; the door puts it in each
 stops taking is said on the page, to be put in again. A person adding a connector by its address gives its key there
 when it takes one (sent as `Authorization: Bearer`).
 
-A program (`stdio`) is a connector on this computer: an app's own MCP server, as Blender's and DaVinci Resolve's are.
+A program (`stdio`) is a connector on this computer: an app's own MCP server, as Blender's, DaVinci Resolve's and
+Jianying's are.
 It is at the same door, so agents reach it the same way (`openfilm blender …`), but Connect is no sign-in: the app is
 looked for and checked, the person says yes once to what the agent may then do in it, what readies it runs (its add-on
 put in), and its program is started once to read what it offers. From then on the door starts the program when an
@@ -370,13 +403,25 @@ part says under `local` is how (the schema's `local`, `src/local-connector.mjs`)
 
 The app found is `${APP}` in its `mcp.json` (`"command": "${APP}"`, or a variable: `"env": { "BLENDER_PATH": "${APP}" }`)
 and in its `setup`, which runs only after the yes and says why it failed by printing `OPENFILM-SETUP failed: <why>`.
+A `version` with no `args` is what the app's bundle says (macOS), for an app that would open if it were run to ask it.
 A program it `needs` that is not there is put in by its maker's own installer, `install` for that system, also only
 after the yes (which says so); with none, Connect says where to get it.
+A server that is an npm package (Jianying's `mcp.json` runs `npx -y @capcut/jianying-mcp@0.8.120`, as any agent would)
+gives that version's checksum, as npm says it, under `integrity` (`sha512-…`): OpenFilm then fetches the package itself,
+after the yes, keeps it only when it is that one, and runs it on the Node it has, so the person needs no Node.js. Name
+one exact version, of a package that brings all it runs on: its dependencies are not fetched.
 `consent` is what the person is shown; `allow` the tools that yes covers, never asked again (DaVinci Resolve's
 sandboxed `run_script`); any other tool that may change something is asked as a remote connector's is. Its program
 runs with the login shell's variables (none of OpenFilm's own). Give it a skill: how its work fits the film (the
 stage's size, where its files go in the project, `openfilm cut add`), and that long work (a render) runs from the
 agent's own shell in the background, never through a tool, which is waited for five minutes at most.
+
+A service with no server the app can sign in to, whose maker has a command line, is a connector too, among OpenFilm's
+own (Box, WeCom and four more). Such a plugin has no `mcp.json`: its skill teaches the agent that command line, and its
+plugin.json's OpenFilm part names the program (`"commandLine": "box"`), so the Community and the Library list it with
+the connectors. The app connects nothing for it and keeps no sign-in: `needs` says what to install, the agent helps the
+person with that and with signing in the first time, and its skill says what to ask the person first. In anyone else's
+plugin the name is not read, and one that is a skill alone is listed as a skill.
 
 A connector is anyone's: one published to the Community, installed, is signed in to as OpenFilm's own are, and a
 person adds one of their own by its server's address (Library › Connectors), kept on their computer alone. Each is at
@@ -407,7 +452,7 @@ refused before it leaves), `env` names the variable it may be read from, `urls` 
 test server is set in, `shape` how what is pasted is read when it is more than the key (Azure's `<region>:<key>`: its
 group `key` is the secret, the others are given to the code), `valid` and `invalid` the secret's pattern and why one
 fails it, `sign` a signature the door makes with it (`aws4`, `volc4`, `tc3`, `basic`). `keyless`: it also works with no
-key. `takes`: the opt-in options of a verb it takes, by verb; the one there is is `web-search`'s `objective`
+key (with no `hosts` it takes none at all, a public collection say). `takes`: the opt-in options of a verb it takes, by verb; the one there is is `web-search`'s `objective`
 (`{ "web-search": ["objective"] }`), a sentence or two the agent writes on what the search is for. `openfilm media get
 web-search` shows `--objective` to the agent only while a service that takes it serves the search, and sends it only to that
 service, as `args.objective` (a string, never blank); for every other service the options and the request are as they were,
@@ -694,7 +739,8 @@ put in the page then, and kept there for the project), and one without takes the
 | `"start": true` | A project opens on it when none was chosen there (the first on that says so, in the person's order; else the first on), and its element is put in the page with the page, not when first shown | Cut |
 | `"view": "<workbench>"` | It is a view of that workbench: drawn by that one's element (one element for both; a `browser` module that names the same `openfilm/workbench/<name>`), in an arrangement of its own (its `blocks`), and shown as that one to the rest of the page (`shown`, a link to a file both open) | Motion and Color, views of the edit |
 | `"kept": true` | Its element is put in a box of its own over the panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its `blocks` (one main block) place the box. While it is shown, the library's "+" puts files into it (its `provide`'s `add`) | the canvas |
-| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | Cut and the canvas |
+| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | Cut, Canvas and Sound |
+| `"chat": true` | It is what the app's Chat shows of a project, beside the conversation: the film, and a way to point at what to change. Studio's bar has no tab for it, no list offers it and nothing turns it on or off; it is on while the libraries it `requires` are. OpenFilm's own only: the first that says so | Screening |
 | `"fixedLayout": true` | Its blocks stay where it declares them, never rearranged by hand: its layout menu offers them as declared, laid out for vertical films (the main block a full-height column), and the saved layouts; none for one block alone. Its panels still show, hide and resize | the canvas |
 | `"history": true` | While it is shown, the top bar has the project's Version history: the editor whose work the versions keep | Cut |
 
@@ -711,7 +757,7 @@ clip's frame, how its files were made, the person's shared folder, the Library's
 file, and answering a request; and the types its routes and hooks are written with, `PluginStudio`, `PluginHandler`
 and `HistoryHooks`), and nothing of the package by its path: a test holds OpenFilm's own to it, a file it names by its
 place (`new URL('../…', import.meta.url)`) and an import with a query (`?raw`) as well. What it reads or changes of the
-film it asks the film library for, as an extension asks VS Code for another's API: `await library('film')` (from
+film it asks the film library for: `await library('film')` (from
 `openfilm/plugin-command` or `openfilm/plugin-server`; a library its manifest `requires`, never a path into its folder)
 is what the film library's package exports (`plugins/film/index.mjs`): film.html read and written, a project's film
 changed by ops (`readProjectFilm`, `editProjectFilm`, `applyOps`, with `FilmValue`, `Track` and `Op`, whose types a
@@ -763,8 +809,8 @@ in the plugin host, answers the kernel's questions and has Studio's helpers, Ope
 lets run.
 
 - *The kernel's names.* In its server code, in a Node it starts and in an action run apart, `openfilm`, `openfilm/…` and
-  `@openfilm/<library>` are the OpenFilm running it (as VS Code gives every extension its `vscode`): `import { library }
-  from 'openfilm/plugin-server'` reads the film as Cut does. Bring none of it in `dependencies`.
+  `@openfilm/<library>` are the OpenFilm running it: `import { library } from 'openfilm/plugin-server'` reads the film
+  as Cut does. Bring none of it in `dependencies`.
 - *Its hooks.* Its manifest says which questions it answers, under `extensions["dev.openfilm"].hooks`, and the kernel
   asks them of its server code's exports (`studio/server/program-hooks.mjs` says each in full):
 
@@ -772,7 +818,7 @@ lets run.
   |---|---|---|
   | `"merge": ["<pattern>", …]` | `history.merge: { [pattern]: (base, ours, theirs, path) => … }`, as an agent's turn is undone | `{ text, clash }`, or null to merge by lines; only for files of its `permissions.files.patterns` |
   | `"summary": ["<pattern>", …]` | `history.summary({ before, after, paths })`, for a version | what changed in its terms, `changed: true` if that is worth a version |
-  | `"made": ["<pattern>", …]` | `made(root)`, only for a project holding a file the patterns name, where it keeps that record (the canvas's `.openfilm/canvas-made.json`), as VS Code starts an extension only for a folder with its files | `[{ path, make, at, prompt?, via?, model? }]`, the files it made |
+  | `"made": ["<pattern>", …]` | `made(root)`, only for a project holding a file the patterns name, where it keeps that record (the canvas's `.openfilm/canvas-made.json`) | `[{ path, make, at, prompt?, via?, model? }]`, the files it made |
   | `"notes": true` | `notes.for(root, agent)`, then `notes.said(id)` once told | `{ line, id }`: what the person did in it by hand, told to that agent with its next message |
 
   One not let run, not loaded or not answering in time is as if it said nothing: the kernel does as it does without.
@@ -792,14 +838,13 @@ lets run.
   put in place, as Studio's own writes are: the person's, or, for a request an agent's command made, that conversation's
   turn's. Taking that turn back then takes back the agent's change alone; a file written another way is taken for the
   agents running then.
-- *One process for all.* Every plugin's code shares the plugin host, as VS Code's extensions share theirs (all but
-  OpenFilm's libraries, its engine, which run in Studio's own as VS Code's editor does in its own): a plugin that
-  holds it (a long loop, a big file read whole without letting go) holds every plugin's, never Studio's own work (the
-  preview, an export, an agent's reads and writes). A watchdog names a plugin that holds it for more than five seconds,
-  and the function it was in, in Studio's log and its problems. Heavy work goes in a process the plugin starts itself
-  (`child_process`: `node` on its PATH is OpenFilm's, with its names), which stops with the host. An error it does not
-  catch is said and kept, and the host goes on; the host stops with Studio, with every process a plugin started; a
-  plugin updated starts the host anew, as an ES module cannot be unloaded.
+- *One process for all.* Every plugin's code shares the plugin host (all but OpenFilm's libraries, its engine, which
+  run in Studio's own): a plugin that holds it (a long loop, a big file read whole without letting go) holds every
+  plugin's, never Studio's own work (the preview, an export, an agent's reads and writes). A watchdog names a plugin
+  that holds it for more than five seconds, and the function it was in, in Studio's log and its problems. Heavy work
+  goes in a process the plugin starts itself (`child_process`: `node` on its PATH is OpenFilm's, with its names), which
+  stops with the host. An error it does not catch is said and kept, and the host goes on; the host stops with Studio,
+  with every process a plugin started; a plugin updated starts the host anew, as an ES module cannot be unloaded.
 
 ### React
 
@@ -964,6 +1009,12 @@ changes clips' properties as Cut does (`{ clip, prop, value }`, the film's own p
 went wrong, said for the person, or null. `cut.seek(ms)` moves the playhead. Outside these components, `cut.state()`
 and `cut.subscribe(listener)` read Cut, and `useCut()` follows it in React. A plugin changes the film only so, in the
 film's own terms, so the film plays and renders the same once the plugin is off or gone.
+
+Use `scope: 'film'` on an inspector section to keep its tab available with an empty selection. Its `CutState.audio`
+lists placed sounds, including a video's own audio, with source trims, playback direction, mute and lock state.
+`cut.play(ms?)`, `cut.pause()` and `CutState.playing` control and follow the transport. To audition a mix, pass
+an array of `volume`, `volumeKeys` and `voiceClean` changes to `cut.previewAudio(changes)`. Each call replaces the
+previous preview. Clear it with `cut.previewAudio(null)` when the panel closes. Only `cut.edit` saves the changes.
 
 The third is a view of Cut: a workbench whose manifest says `"view": "cut"` is drawn by Cut's element in an
 arrangement of its own, its blocks Cut's (`cut:viewer`, `cut:timeline`, `cut:inspector`) and its own. It draws its own

@@ -27,6 +27,7 @@ export { service, withDoor } from './door.mjs';
  * @typedef {import('./contract.mjs').Provider} Provider
  * @typedef {import('./contract.mjs').RunContext} RunContext
  * @typedef {import('./contract.mjs').RunResult} RunResult
+ * @typedef {import('./contract.mjs').Find} Find
  * @typedef {import('./contract.mjs').Verb} Verb
  * @typedef {import('./contract.mjs').ModelSpec} ModelSpec
  * @typedef {import('./door.mjs').Door} Door

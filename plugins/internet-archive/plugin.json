@@ -1,0 +1,54 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "internet-archive",
+  "description": "Old films in the public domain: newsreels, advertisements, school and government films of the 20th century. No key.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/internet-archive",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 122,
+      "title": {
+        "en": "Internet Archive",
+        "zh-CN": "互联网档案馆",
+        "ja": "インターネットアーカイブ",
+        "ko": "인터넷 아카이브",
+        "es": "Internet Archive"
+      },
+      "summary": {
+        "en": "Old films in the public domain: newsreels, advertisements, school and government films of the 20th century. No key.",
+        "zh-CN": "公有领域的老影片：20 世纪的新闻片、广告片、教学片和政府影片。不需要密钥。",
+        "ja": "パブリックドメインの古い映画：20 世紀のニュース映画、広告、教育映画、政府の映画。キーは不要です。",
+        "ko": "퍼블릭 도메인의 옛 영화: 20세기의 뉴스 영화, 광고, 교육 영화, 정부 영화. 키가 필요 없습니다.",
+        "es": "Películas antiguas de dominio público: noticieros, anuncios y cine escolar y gubernamental del siglo XX. Sin clave."
+      },
+      "about": "Internet Archive: free, open to everyone, with no key",
+      "on": false,
+      "service": {
+        "name": "Internet Archive",
+        "verbs": [
+          "video-search"
+        ],
+        "models": {
+          "video-search": [
+            {
+              "id": "films",
+              "name": "Old films"
+            }
+          ]
+        },
+        "key": {
+          "hosts": []
+        },
+        "keyless": true,
+        "links": {},
+        "looks": true,
+        "site": "archive.org"
+      }
+    }
+  }
+}

@@ -16,7 +16,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { launch, makeProject, prepare, quit, waitForCdp } from './app.mjs';
+import { inStudio, launch, makeProject, prepare, quit, waitForCdp } from './app.mjs';
 import { startFakeModel } from './fake-model.mjs';
 import { probe, startFrame, stopFrame, summarizeFrames, treeMemory } from './measure.mjs';
 
@@ -149,6 +149,7 @@ export async function benchRun({ dir, log }) {
     /* the film opens in a tab, a page of its own (the projects' stays beside it). Studio tells only the pages
        connected when it is asked: asked again while no page has taken it */
     const context = pages.browser.contexts()[0];
+    await inStudio(context, run.origin);
     for (let attempt = 1; ; attempt += 1) {
       const opened = await fetch(`${run.origin}/api/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ path: project, fallback: 0, pages: 1 }) });
       if (!opened.ok) throw new Error(`opening the film: ${opened.status}`);

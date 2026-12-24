@@ -2,7 +2,8 @@
  * A connector on the Community's pages (library/PluginsPane): whether it is connected, what to do (Get and connect,
  * Connect, Cancel a sign-in waiting for the browser, Disconnect), what a person could say to use it (each put in the
  * chat by a click), what it can do (the tools its server offers, those that change things apart: the agent asks before
- * those) and how it works. Signing in is the desktop app's (lib/host connectors): once, in the browser, for every agent.
+ * those) and, in its plugin's own words (`details`), when it is for and how it is used: what it needs there, what it
+ * costs, its limits. Signing in is the desktop app's (lib/host connectors): once, in the browser, for every agent.
  * One on this computer (`local`: an app's own MCP server, Blender's) has no sign-in: Connect checks its app and puts in
  * what it needs, once; its page says so, its app's version, and where to get what it lacks. One whose service gives a
  * key in place of a sign-in (GitHub's token, Epidemic Sound's MCP key) asks for it in a dialog (ConnectorKeyDialog,
@@ -12,10 +13,11 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, ExternalLink, Eye, KeyRound, Laptop, Loader2, PencilLine, Plug, Unplug } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
-import { DocAgent, DocHighlights, DocOff, DocSection, DocSteps } from './DocSections';
+import { DocAgent, DocHighlights, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './DocSections';
 import { studioHost, type HostConnector, type HostConnectorAsk } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
 import { connectorIdOf } from '@/lib/project-plugins';
+import { sentencesOf } from '@/lib/sentences';
 import { PageButton } from './Store';
 import { Card, CardActions, CardButton } from '../Card';
 import { SettingsField } from '../settings/ui';
@@ -60,7 +62,7 @@ export async function connectConnector(id: string) {
 export function ConnectorMark({ state, onConnect }: { state: HostConnector | undefined; onConnect: () => void }) {
   const t = useT();
   if (state?.connected) return <span className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--bg-field)] px-2.5 text-[12.5px] font-medium text-[var(--text-muted)]"><Check size={13} aria-hidden />{t('assetDrawer.connectorConnected')}</span>;
-  if (state?.signingIn) return <span className="inline-flex h-7 items-center gap-1.5 px-1 text-[12.5px] text-[var(--text-faint)]"><Loader2 size={13} className="animate-spin" aria-hidden />{t(state.local || state.key ? 'assetDrawer.connectorSettingUpShort' : 'assetDrawer.connectorSigningShort')}</span>;
+  if (state?.signingIn) return <span className="inline-flex h-7 items-center gap-1.5 px-1 text-[12.5px] text-[var(--text-faint)]"><Loader2 size={13} className="animate-spin" aria-hidden />{t(state.local || state.key || state.open ? 'assetDrawer.connectorSettingUpShort' : 'assetDrawer.connectorSigningShort')}</span>;
   return (
     <button type="button" onClick={onConnect} data-connector-connect=""
       className="inline-flex h-7 min-w-[64px] items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] px-3.5 text-[13px] font-semibold text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_32%,transparent)] active:scale-[0.97]">
@@ -85,7 +87,7 @@ export function ConnectorActions({ plugin, title, state, got, onGet, onTurn, onR
   if (!got) return <PageButton kind="main" onClick={onGet}><Plug size={14} aria-hidden />{t('assetDrawer.connectorGetConnect')}</PageButton>;
   const signIn = state?.signingIn
     ? <>
-      <PageButton kind="main" disabled busy>{t(state.local || state.key ? 'assetDrawer.connectorSettingUp' : 'assetDrawer.connectorSigning').replace('{name}', title)}</PageButton>
+      <PageButton kind="main" disabled busy>{t(state.local || state.key || state.open ? 'assetDrawer.connectorSettingUp' : 'assetDrawer.connectorSigning').replace('{name}', title)}</PageButton>
       <PageButton onClick={() => { void host.cancel(id); }}>{t('assetDrawer.connectorCancel')}</PageButton>
     </>
     : state?.connected
@@ -100,7 +102,7 @@ export function ConnectorActions({ plugin, title, state, got, onGet, onTurn, onR
       <span className="ml-1 inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]" data-connector-state={state?.connected ? 'connected' : 'not'}>
         {state?.connected ? <><Check size={13} aria-hidden />{t('assetDrawer.connectorConnected')}</> : t(plugin.on ? 'assetDrawer.connectorNotConnected' : 'assetDrawer.stateOff')}
       </span>
-      {state?.local ? (
+      {state?.local || state?.here ? (
         <span className="inline-flex items-center gap-1 text-[13px] text-[var(--text-faint)]" data-connector-local="">
           <Laptop size={13} aria-hidden />{state.version ? t('assetDrawer.connectorLocalVersion').replace('{name}', title).replace('{version}', state.version) : t('assetDrawer.connectorLocal')}
         </span>
@@ -115,6 +117,8 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
   const lang = useLanguage();
   const examples = plugin.examples?.[lang] ?? plugin.examples?.en ?? [];
   const highlights = plugin.showcase?.highlights?.[lang] ?? plugin.showcase?.highlights?.en ?? [];
+  const { about, how } = sortDetails(plugin.details?.[lang] ?? plugin.details?.en);
+  const steps = how.flatMap((line) => sentencesOf(line, plugin.details?.[lang] ? lang : 'en'));
   const read = state?.tools.filter((tool) => tool.readOnly) ?? [];
   const write = state?.tools.filter((tool) => !tool.readOnly) ?? [];
   /* laid out as every editor's and skill's page: what it does, with the agent, how to use it, then what turning it off does */
@@ -122,7 +126,9 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
     <div data-connector-body={plugin.id}>
       {state?.error ? (
         <div role="alert" className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] bg-[var(--bg-field)] px-4 py-3 text-[13.5px] text-[var(--warn)]">
-          <span>{t('assetDrawer.connectorFailed').replace('{why}', state.error)}</span>
+          <span>{state.turnedAway || state.away
+            ? t(state.away ? 'assetDrawer.connectorAway' : 'assetDrawer.connectorTurnedAway').replaceAll('{name}', title)
+            : t('assetDrawer.connectorFailed').replace('{why}', state.error)}</span>
           {state.download ? (
             <a href={state.download} target="_blank" rel="noreferrer" data-connector-download=""
               className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"><Download size={13} aria-hidden />{t('assetDrawer.connectorDownload')}</a>
@@ -133,9 +139,10 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
 
       {/* what it can do: its highlights; once connected, the tools its server offers, read apart from those that change things */}
       <DocSection title={t('assetDrawer.docAbout')} note={state?.connected || highlights.length ? undefined : t('assetDrawer.connectorToolsLater').replace('{name}', title)}>
-        {highlights.length ? <DocHighlights items={highlights} /> : null}
+        {about.length ? <DocLines lines={about} /> : null}
+        {highlights.length ? <div className={about.length ? 'mt-6' : ''}><DocHighlights items={highlights} /></div> : null}
         {state?.connected ? (
-          <div className={`grid gap-3 sm:grid-cols-2 ${highlights.length ? 'mt-3' : ''}`}>
+          <div className={`grid gap-3 sm:grid-cols-2 ${about.length || highlights.length ? 'mt-3' : ''}`}>
             {[{ list: read, icon: Eye, key: 'connectorToolsRead' }, { list: write, icon: PencilLine, key: 'connectorToolsWrite' }].filter((g) => g.list.length).map((g) => (
               <div key={g.key} className="rounded-[14px] bg-[var(--bg-field)] p-4">
                 <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-faint)]"><g.icon size={13} aria-hidden />{t(`assetDrawer.${g.key}`)}</div>
@@ -157,9 +164,9 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
         </DocSection>
       ) : null}
 
-      {/* how it works, in three steps */}
+      {/* how it works: a step to each sentence of its own words; one without any (a person's own), what its kind takes */}
       <DocSection title={t('assetDrawer.connectorHow')}>
-        <DocSteps steps={(state?.local ? ['connectorLocalStep1', 'connectorLocalStep2', 'connectorStep3'] : [state?.key ? 'connectorKeyStep1' : 'connectorStep1', 'connectorStep2', 'connectorStep3'])
+        <DocSteps steps={steps.length ? steps : (state?.local ? ['connectorLocalStep1', 'connectorLocalStep2', 'connectorStep3'] : state?.here ? ['connectorHereStep1', 'connectorHereStep2', 'connectorStep3'] : [state?.key ? 'connectorKeyStep1' : state?.open ? 'connectorOpenStep1' : 'connectorStep1', 'connectorStep2', 'connectorStep3'])
           .map((key) => t(`assetDrawer.${key}`).replaceAll('{name}', title))} />
       </DocSection>
 
@@ -170,8 +177,8 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
 
 /**
  * A connector of the person's own, added by its MCP server's address (the desktop app; openfilm/src/connector-list.mjs
- * addConnector), as Claude's and ChatGPT's custom connectors are: on this computer alone, then signed in to at once.
- * Closed by its × (Esc too while nothing is typed in it); the page under it is not a way out (one look with the app's other dialogs).
+ * addConnector): on this computer alone, then signed in to at once. Closed by its × (Esc too while nothing is typed in
+ * it); the page under it is not a way out (one look with the app's other dialogs).
  */
 export function AddConnectorDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => void }) {
   const t = useT();

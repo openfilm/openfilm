@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "brevo",
+  "description": "Email from Brevo: the agent writes a campaign around your film, saves it as a draft, and reads how past ones did.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/brevo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 182,
+      "icon": "plug",
+      "title": {
+        "en": "Brevo",
+        "zh-CN": "Brevo",
+        "ja": "Brevo",
+        "ko": "Brevo",
+        "es": "Brevo"
+      },
+      "summary": {
+        "en": "Email from Brevo: the agent writes a campaign around your film, saves it as a draft, and reads how past ones did.",
+        "zh-CN": "用 Brevo 发邮件：智能体围绕你的片子写好群发邮件、存成草稿，还能看以前的效果。",
+        "ja": "Brevo でメール配信：動画に合わせてキャンペーンを書き、下書きに保存し、過去の結果も読みます。",
+        "ko": "Brevo로 이메일 보내기: 영상에 맞춰 캠페인을 쓰고 초안으로 저장하며, 지난 성과도 읽습니다.",
+        "es": "Correo con Brevo: el agente escribe una campaña en torno a tu vídeo, la guarda como borrador y lee cómo fueron las anteriores."
+      },
+      "details": {
+        "en": "When to use it: you keep your mailing list in Brevo. A free account sends up to 300 emails a day once Brevo has approved it for sending.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write my subscribers an email about this new film\". It can send for real: a campaign stays a draft until it gets a send time. The agent asks you before it sends or changes anything in Brevo.",
+        "zh-CN": "什么时候用：你的邮件名单放在 Brevo。免费账号要先通过 Brevo 的发信审核，之后每天能发 300 封。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给订阅者写一封邮件，介绍这条新片」。它能真的发出去：没定发送时间的邮件只是草稿。发送和改动之前，智能体都会先问你。",
+        "ja": "使うとき：配信リストを Brevo に置いているとき。無料アカウントは、Brevo の送信審査に通ると 1 日 300 通まで送れます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「登録者に、この新しい動画を知らせるメールを書いて」。実際に送信もできます。送信日時を決めるまでは下書きのままです。送る前にも、Brevo の中を変える前にも確認されます。",
+        "ko": "언제: 메일 명단이 Brevo에 있을 때. 무료 계정은 Brevo의 발송 심사를 통과하면 하루 300통까지 보낼 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"구독자에게 이 새 영상을 알리는 이메일을 써 줘\". 실제로 보낼 수도 있습니다. 보낼 시간을 정하기 전에는 초안으로 남습니다. 보내기 전에도, Brevo의 내용을 바꾸기 전에도 먼저 묻습니다.",
+        "es": "Cuándo: tu lista de correo está en Brevo. Una cuenta gratuita envía hasta 300 correos al día cuando Brevo la ha aprobado para enviar.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe a mis suscriptores un correo sobre este vídeo nuevo». Puede enviar de verdad: una campaña queda en borrador hasta que tenga hora de envío. El agente te pregunta antes de enviar o cambiar algo en Brevo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给订阅者写一封邮件，介绍这条新片",
+            "does": "写好邮件，在 Brevo 里存成草稿。"
+          },
+          {
+            "say": "上个月的邮件，哪个标题打开的人最多？",
+            "does": "读数据，说出最好的那个。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write my subscribers an email about this new film",
+            "does": "Writes it and saves it as a draft in Brevo."
+          },
+          {
+            "say": "Which subject line got the most opens last month?",
+            "does": "Reads the figures and tells you."
+          }
+        ],
+        "ja": [
+          {
+            "say": "登録者に、この新しい動画を知らせるメールを書いて",
+            "does": "書いて Brevo に下書きで保存します。"
+          },
+          {
+            "say": "先月、いちばん開封された件名は？",
+            "does": "数字を読んで伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "구독자에게 이 새 영상을 알리는 이메일을 써 줘",
+            "does": "써서 Brevo에 초안으로 저장합니다."
+          },
+          {
+            "say": "지난달에 가장 많이 열어 본 제목은 뭐였어?",
+            "does": "수치를 읽고 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe a mis suscriptores un correo sobre este vídeo nuevo",
+            "does": "Lo escribe y lo guarda como borrador en Brevo."
+          },
+          {
+            "say": "¿Qué asunto tuvo más aperturas el mes pasado?",
+            "does": "Lee los datos y te lo dice."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "message",
+              "title": "写邮件",
+              "text": "标题、正文一起写。"
+            },
+            {
+              "icon": "list",
+              "title": "联系人",
+              "text": "名单和分组都能看。"
+            },
+            {
+              "icon": "copy",
+              "title": "模板",
+              "text": "下次接着用。"
+            },
+            {
+              "icon": "gauge",
+              "title": "看效果",
+              "text": "打开和点击。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "message",
+              "title": "Writes the email",
+              "text": "Subject and body together."
+            },
+            {
+              "icon": "list",
+              "title": "Contacts",
+              "text": "Your lists and segments."
+            },
+            {
+              "icon": "copy",
+              "title": "Templates",
+              "text": "Ready for next time."
+            },
+            {
+              "icon": "gauge",
+              "title": "Results",
+              "text": "Opens and clicks."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "message",
+              "title": "メールを書く",
+              "text": "件名も本文も一緒に。"
+            },
+            {
+              "icon": "list",
+              "title": "連絡先",
+              "text": "リストとセグメント。"
+            },
+            {
+              "icon": "copy",
+              "title": "テンプレート",
+              "text": "次回もそのまま。"
+            },
+            {
+              "icon": "gauge",
+              "title": "結果",
+              "text": "開封とクリック。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "message",
+              "title": "이메일 쓰기",
+              "text": "제목과 본문을 함께."
+            },
+            {
+              "icon": "list",
+              "title": "연락처",
+              "text": "명단과 그룹."
+            },
+            {
+              "icon": "copy",
+              "title": "템플릿",
+              "text": "다음에도 그대로."
+            },
+            {
+              "icon": "gauge",
+              "title": "성과",
+              "text": "열람과 클릭."
+            }
+          ],
+          "es": [
+            {
+              "icon": "message",
+              "title": "Escribe el correo",
+              "text": "Asunto y texto a la vez."
+            },
+            {
+              "icon": "list",
+              "title": "Contactos",
+              "text": "Tus listas y segmentos."
+            },
+            {
+              "icon": "copy",
+              "title": "Plantillas",
+              "text": "Listas para otra vez."
+            },
+            {
+              "icon": "gauge",
+              "title": "Resultados",
+              "text": "Aperturas y clics."
+            }
+          ]
+        }
+      },
+      "about": "writes and saves email campaigns and templates in the person's Brevo, reads contacts and results, and can send (Brevo's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and small businesses with a mailing list",
+        "zh-CN": "有邮件名单的创作者和小公司",
+        "ja": "配信リストを持つ個人や小さな会社",
+        "ko": "메일 명단이 있는 크리에이터와 작은 회사",
+        "es": "Creadores y pequeñas empresas con lista de correo"
+      },
+      "on": false
+    }
+  }
+}

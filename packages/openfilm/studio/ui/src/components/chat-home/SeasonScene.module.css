@@ -1,0 +1,124 @@
+/* The sky fades before the first row of actions. The lights stay the same size even when the sidebar moves. */
+.sky, .cities {
+  --gold: #ec9a32;
+  --cord: #a2967b;
+  --bulb: #ffba4b;
+  pointer-events: none;
+  user-select: none;
+}
+:global([data-theme='dark']) :is(.sky, .cities) {
+  --gold: #ffdb91;
+  --cord: #af9670;
+  --bulb: #ffeaaf;
+}
+.sky {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(#badbf6, #dcf0fb 52%, transparent 100%);
+  color: #76a6c6;
+}
+:global([data-theme='dark']) .sky {
+  background: linear-gradient(#102138, #192f43 46%, transparent 100%);
+  color: #cee9f5;
+}
+.lights {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  width: max(100%, 2240px);
+}
+.stars {
+  position: absolute;
+  inset: 0;
+  opacity: .52;
+  mask-image: radial-gradient(ellipse 235px 60% at 50% 52%, transparent 68%, #000 100%), linear-gradient(#000 48%, transparent 90%);
+  mask-composite: intersect;
+}
+
+/* Each sheet travels exactly one tile. The clear centre keeps the greeting and input legible. */
+.snow {
+  position: absolute;
+  inset: 0;
+  color: white;
+  mask-image: radial-gradient(ellipse 170px 95px at 50% 43%, transparent 54%, #000), linear-gradient(transparent, #000 18%, #000 55%, transparent 82%);
+  mask-composite: intersect;
+}
+.snow i {
+  position: absolute;
+  inset: -240px -16px 0;
+  opacity: .44;
+  background:
+    radial-gradient(circle at 34px 114px, currentColor 1px, transparent 2px),
+    radial-gradient(circle at 177px 209px, currentColor 1.4px, transparent 2.5px),
+    radial-gradient(circle at 109px 35px, currentColor 1px, transparent 1.7px),
+    radial-gradient(circle at 256px 70px, currentColor 1.5px, transparent 2.4px),
+    radial-gradient(circle at 389px 162px, currentColor 1px, transparent 1.7px);
+  background-size: 460px 240px;
+}
+.snow i + i { background-position: -142px -67px; background-size: 415px 240px; opacity: .27; }
+
+/* The silhouettes stand on the message field without occupying any space in it. */
+.cities {
+  position: absolute;
+  bottom: 100%;
+  inset-inline: 1%;
+  display: flex;
+  justify-content: space-between;
+  opacity: .93;
+  color: var(--gold);
+}
+.cities svg { width: min(43%, 330px); background: url('./new-year-cities.svg') left bottom / 200% 100% no-repeat; }
+.cities svg + svg { background-position: right bottom; }
+.flake { opacity: 0; fill: #f5fcff; transform-box: fill-box; transform-origin: center; }
+
+.mark {
+  --ink: #163c5b;
+  --sun: #ee9b31;
+  --ocean: #367bca;
+  --land: #76dec8;
+  display: block;
+  width: min(268px, 49cqw, 36vh);
+  margin: 0 auto;
+  border-radius: 18px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+:global([data-theme='dark']) .mark {
+  --ink: #fff3d4;
+  --sun: #ffd379;
+  --ocean: #528fe6;
+  --land: #87e1ce;
+}
+/* The stars move past the edges of the year on hover. Only the globe clips its contents. */
+.mark svg { display: block; width: 100%; overflow: visible; }
+.mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bulbs { animation: glow 6.8s ease-in-out infinite; }
+  .bulbs + .bulbs { animation-delay: -3.4s; }
+  @keyframes glow { 50% { opacity: .46; } }
+  .snow i { animation: fall 14s linear infinite; }
+  .snow i + i { animation-duration: 22s; animation-delay: -8s; }
+  @keyframes fall {
+    25% { transform: translate3d(9px, 60px, 0); }
+    75% { transform: translate3d(-9px, 180px, 0); }
+    to { transform: translate3d(0, 240px, 0); }
+  }
+  .flake { animation-name: settle; animation-iteration-count: infinite; animation-timing-function: linear; }
+  @keyframes settle {
+    0% { transform: translate(-4px, -74px); opacity: 0; }
+    22% { transform: translate(3px, -53px); opacity: .65; }
+    55% { transform: translate(-3px, -22px); opacity: .8; }
+    78% { transform: translate(0, 0); opacity: .85; }
+    100% { transform: scale(1.5, .5); opacity: 0; }
+  }
+  .sky[data-paused] :is(.bulbs, .snow i),
+  .sky[data-paused] ~ * .flake { animation-play-state: paused; }
+  .mark:is(:hover, :focus-visible) .land { animation: travel 2.4s ease-in-out; }
+  .confetti { transform-origin: center; transition: transform .32s ease-out; }
+  .mark:is(:hover, :focus-visible) .confetti { transform: scale(1.07); }
+  @keyframes travel { to { transform: translateX(-180px); } }
+}
+@media (prefers-reduced-motion: reduce) { .snow { display: none; } }

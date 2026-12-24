@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scriptivox",
+  "description": "Transcribe with Scriptivox: the agent turns recordings into text with speakers and times, and exports subtitles as SRT or WebVTT.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/scriptivox",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 88,
+      "icon": "plug",
+      "title": {
+        "en": "Scriptivox",
+        "zh-CN": "Scriptivox",
+        "ja": "Scriptivox",
+        "ko": "Scriptivox",
+        "es": "Scriptivox"
+      },
+      "summary": {
+        "en": "Transcribe with Scriptivox: the agent turns recordings into text with speakers and times, and exports subtitles as SRT or WebVTT.",
+        "zh-CN": "用 Scriptivox 转写：智能体把录音录像转成带说话人和时间的文字，导出 SRT 或 WebVTT 字幕。",
+        "ja": "Scriptivox で文字起こし：録音・録画を話者と時刻付きのテキストにし、SRT か WebVTT の字幕で書き出します。",
+        "ko": "Scriptivox로 받아쓰기: 녹음과 영상을 화자와 시간이 표시된 텍스트로 바꾸고 SRT나 WebVTT 자막으로 내보냅니다.",
+        "es": "Transcribe con Scriptivox: el agente pasa grabaciones a texto con hablantes y tiempos, y exporta subtítulos en SRT o WebVTT."
+      },
+      "details": {
+        "en": "When to use it: you need a transcript or subtitles for an interview, a podcast or a film's voice.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Transcribe this interview and give me SRT subtitles\". The agent asks you before it changes anything in Scriptivox.",
+        "zh-CN": "什么时候用：你要给采访、播客或片子的人声出文字稿或字幕。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段采访转成文字，给我 SRT 字幕」。智能体改动 Scriptivox 里的东西前会先问你。",
+        "ja": "使うとき：インタビューやポッドキャスト、作品の声の文字起こしや字幕が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このインタビューを文字起こしして SRT 字幕をちょうだい」。Scriptivox の中を変える前には確認されます。",
+        "ko": "언제: 인터뷰, 팟캐스트, 영상 속 목소리의 녹취록이나 자막이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 인터뷰를 받아 적고 SRT 자막을 줘\". Scriptivox의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: necesitas una transcripción o subtítulos de una entrevista, un pódcast o la voz de un vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Transcribe esta entrevista y dame subtítulos en SRT». El agente te pregunta antes de cambiar algo en Scriptivox."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这段采访转成文字，给我 SRT 字幕",
+            "does": "上传文件，按说话人转写，导出 SRT。"
+          },
+          {
+            "say": "嘉宾在哪儿聊到了价格",
+            "does": "在文字稿里搜，告诉你时间点。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Transcribe this interview and give me SRT subtitles",
+            "does": "Uploads the file, transcribes it with speakers and exports an SRT."
+          },
+          {
+            "say": "Find where the guest talks about pricing",
+            "does": "Searches the transcript and gives you the times."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このインタビューを文字起こしして SRT 字幕をちょうだい",
+            "does": "ファイルをアップロードし、話者付きで文字起こしして SRT を書き出します。"
+          },
+          {
+            "say": "ゲストが価格の話をしているのはどこ",
+            "does": "文字起こしを検索し、時刻を教えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 인터뷰를 받아 적고 SRT 자막을 줘",
+            "does": "파일을 올려 화자별로 받아 적고 SRT로 내보냅니다."
+          },
+          {
+            "say": "게스트가 가격 얘기를 하는 곳이 어디야",
+            "does": "녹취록을 검색해 시간을 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Transcribe esta entrevista y dame subtítulos en SRT",
+            "does": "Sube el archivo, lo transcribe con hablantes y exporta un SRT."
+          },
+          {
+            "say": "¿Dónde habla el invitado de precios?",
+            "does": "Busca en la transcripción y te da los tiempos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "SRT 或 WebVTT。"
+            },
+            {
+              "icon": "audio",
+              "title": "119 种语言",
+              "text": "分说话人，带时间。"
+            },
+            {
+              "icon": "upload",
+              "title": "本地或链接",
+              "text": "电脑上的文件或链接都行。"
+            },
+            {
+              "icon": "search",
+              "title": "搜文字稿",
+              "text": "找到某句话在哪。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "captions",
+              "title": "Subtitles",
+              "text": "SRT or WebVTT."
+            },
+            {
+              "icon": "audio",
+              "title": "119 languages",
+              "text": "Speakers and times."
+            },
+            {
+              "icon": "upload",
+              "title": "Your files",
+              "text": "From your computer or a link."
+            },
+            {
+              "icon": "search",
+              "title": "Search transcripts",
+              "text": "Find who said what, when."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "SRT か WebVTT。"
+            },
+            {
+              "icon": "audio",
+              "title": "119 言語",
+              "text": "話者と時刻付き。"
+            },
+            {
+              "icon": "upload",
+              "title": "ファイルを渡す",
+              "text": "パソコンからもリンクからも。"
+            },
+            {
+              "icon": "search",
+              "title": "文字起こし検索",
+              "text": "誰がいつ何を言ったか。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "SRT 또는 WebVTT."
+            },
+            {
+              "icon": "audio",
+              "title": "119개 언어",
+              "text": "화자와 시간까지."
+            },
+            {
+              "icon": "upload",
+              "title": "파일 올리기",
+              "text": "컴퓨터나 링크에서."
+            },
+            {
+              "icon": "search",
+              "title": "녹취록 검색",
+              "text": "누가 언제 무슨 말을 했는지."
+            }
+          ],
+          "es": [
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "SRT o WebVTT."
+            },
+            {
+              "icon": "audio",
+              "title": "119 idiomas",
+              "text": "Con hablantes y tiempos."
+            },
+            {
+              "icon": "upload",
+              "title": "Tus archivos",
+              "text": "De tu ordenador o de un enlace."
+            },
+            {
+              "icon": "search",
+              "title": "Busca en transcripciones",
+              "text": "Quién dijo qué y cuándo."
+            }
+          ]
+        }
+      },
+      "about": "transcribes recordings from this computer or links, with speakers and times, and exports SRT or WebVTT subtitles (Scriptivox's own MCP server)",
+      "category": "sound",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who subtitle interviews, podcasts and films",
+        "zh-CN": "给采访、播客和片子配字幕的创作者",
+        "ja": "インタビューやポッドキャスト、作品に字幕を付けるクリエイター",
+        "ko": "인터뷰, 팟캐스트, 영상에 자막을 다는 크리에이터",
+        "es": "Creadores que subtitulan entrevistas, pódcasts y vídeos"
+      },
+      "on": false
+    }
+  }
+}

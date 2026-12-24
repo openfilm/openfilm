@@ -4,6 +4,7 @@ import { api } from '@/api';
 import { useT } from '@/i18n';
 import { filmCollection } from '@/lib/film-collect';
 import { usePart } from '@/studio/parts';
+import { MenuSelect } from '../MenuSelect';
 import styles from './FilmPublishPage.module.css';
 
 type Selection = { entry: string; files: Map<string, File> };
@@ -17,7 +18,8 @@ export function FilmSourceRepair({ project, from, page, onRead, onVideo }: {
   project: string; from: string; page: string; onRead: () => void; onVideo?: () => void;
 }) {
   const t = useT();
-  const repair = usePart('community.film')?.repair;
+  const film = usePart('community.film');
+  const repair = film?.repair;
   const [selection, setSelection] = React.useState<Selection | null>(null);
   const [choices, setChoices] = React.useState<string[] | null>(null);
   const [target, setTarget] = React.useState('');
@@ -25,7 +27,7 @@ export function FilmSourceRepair({ project, from, page, onRead, onVideo }: {
   const [error, setError] = React.useState('');
   const input = React.useRef<HTMLInputElement>(null);
   const folder = React.useRef<HTMLInputElement>(null);
-  const direct = page === 'film.html';
+  const direct = page === film?.file;
   const name = leaf(from);
   const ext = suffix(name);
   const canCollect = ext && (direct ? repair : safe(from) && /\.(?:png|jpe?g|webp|gif|avif|svg|mp[34]|m4[av]|mov|webm|ogg|wav|aac|flac|woff2?|ttf|otf|vtt|srt|html?|css|m?js|json)$/i.test(from));
@@ -39,7 +41,7 @@ export function FilmSourceRepair({ project, from, page, onRead, onVideo }: {
     clear();
     const { files, pages, others, links } = await api.files(project);
     const paths = [...files, ...pages, ...(others ?? [])].map(f => f.path)
-      .filter(p => safe(p) && p !== from && p !== 'film.html' && !links?.[p] && suffix(p) === ext)
+      .filter(p => safe(p) && p !== from && p !== film?.file && !links?.[p] && suffix(p) === ext)
       .sort((a, b) => Number(leaf(b) === name) - Number(leaf(a) === name) || a.localeCompare(b));
     setChoices(paths);
     setTarget(paths[0] ?? '');
@@ -91,9 +93,8 @@ export function FilmSourceRepair({ project, from, page, onRead, onVideo }: {
       {busy ? <Loader2 className={styles.spin} size={14} /> : null}
     </div>
     {choices && !choices.length ? <p className={styles.statusText}>{t('filmPublish.noMatch')}</p> : null}
-    {choices?.length ? <select aria-label={t('filmPublish.relocate')} disabled={busy} value={target} onChange={e => setTarget(e.target.value)}>
-      {choices.map(path => <option key={path} value={path}>{path}</option>)}
-    </select> : null}
+    {choices?.length ? <MenuSelect label={t('filmPublish.relocate')} size="md" menuWidth="content" disabled={busy} value={target} onPick={setTarget} data-film-relink-to=""
+      groups={[{ choices: choices.map(path => ({ value: path, label: path })) }]} /> : null}
     {selection ? <>
       <p className={styles.statusText}>{t('filmPublish.collectNote')}</p>
       <ul>{Array.from(selection.files.keys(), path => <li key={path}>{path}</li>)}</ul>

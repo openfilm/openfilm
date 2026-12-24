@@ -125,7 +125,7 @@ test('CFR admission verifies packet PTS, trims, IDR entry, orientation and HDR t
     assert.equal(p.firstFrame, 24);
     assert.equal(p.decodeFromFrame, type === 19 || type === 20 ? 24 : 0);
   }
-  for (const change of [{ alpha:true }, { hdr:'pq' }, { hdr:null }, { steady:'x' },
+  for (const change of [{ alpha:true }, { hdr:'pq' }, { hdr:null }, { treated:true },
     { aperture:true }, { range:{from:.01,to:2} }, { fps:30 }, { h:179 }]) assert.equal(await plan(change), null);
   const original = data.streams[0];
   const display = { side_data_type: 'Display Matrix', rotation:90,
@@ -156,9 +156,13 @@ test('CFR admission verifies packet PTS, trims, IDR entry, orientation and HDR t
   await assert.rejects(nativeGradePlan(input, need, folder, AbortSignal.abort()), { name:'AbortError' });
 });
 
-test('verify the actual output color tags, key intervals, luma blocks and each SSIM plane', async t => {
-  const good = 'n:1 Y:0.999 U:0.999 V:0.999 All:0.999\n' +
+test('verify the actual output color tags, key intervals, luma blocks, each SSIM plane and the alignment', async t => {
+  const blocks = 'n:1 Y:0.999 U:0.999 V:0.999 All:0.999\n' +
     'lavfi.signalstats.YMAX=2\nlavfi.signalstats.YAVG=1\nlavfi.signalstats.UAVG=1\nlavfi.signalstats.VAVG=1\n';
+  // Luma error in place, then against the reference moved right, left, down and up.
+  const moved = (/** @type {number[]} */ errors) =>
+    errors.map((e, n) => 'n:' + (n + 1) + ' mse_avg:' + e + ' mse_y:' + e + ' psnr_avg:40 psnr_y:40 \n').join('');
+  const good = blocks + moved([1, 9, 9, 9, 9]);
   let stats = good;
   const data = facts();
   const stream = data.streams[0];
@@ -171,11 +175,20 @@ test('verify the actual output color tags, key intervals, luma blocks and each S
   const plan = await nativeGradePlan(input, need, folder);
   const check = (gop, signal) => verifyNativeGrade('out.mp4', input, plan, 'null', folder, signal, gop && {gop});
   assert.equal(await check(), true);
+  // A flat picture cannot be placed, so it passes.
+  stats = blocks + moved([1, 1, 1, 1, 1]);
+  assert.equal(await check(), true);
+  stats = good;
   await assert.rejects(check(24), /color/);
   for (const bad of ['', good.replace('YMAX=2', 'YMAX=24'), good.replace('UAVG=1', 'UAVG=2'),
-    ...['Y','U','V','All'].map(k => good.replace(k + ':0.999', k + ':0.7'))]) {
+    ...['Y','U','V','All'].map(k => good.replace(k + ':0.999', k + ':0.7')), blocks]) {
     stats = bad;
     await assert.rejects(check(), /frame/);
+  }
+  // Half a pixel right, then a whole pixel down.
+  for (const bad of [moved([1, 1, 9, 9, 9]), moved([1, 9, 9, 0.2, 9])]) {
+    stats = blocks + bad;
+    await assert.rejects(check(), /out of place along/);
   }
   stats = good;
   data.packets[6].flags = '___';
@@ -238,7 +251,8 @@ test('Metal receives the verified packet order at a late IDR, including fraction
     await assert.rejects(run({ ...plan, packetClock: plan.packetClock.subarray(8) }), /packet clock/);
     assert.equal(hook.mock.callCount(), 1);
   });
-test('real B-frame cuts check the requested interval, grade and straight-alpha overlay', {
+
+test('real B-frame cuts check the requested interval, grade, alignment and straight-alpha overlay', {
   skip: !media, timeout: 30_000,
 }, async t => {
   const folder = await fixture(t);
@@ -259,6 +273,25 @@ test('real B-frame cuts check the requested interval, grade and straight-alpha o
   assert.equal(await verifyNativeGrade(out, source, plan, filter, folder), true);
   await assert.rejects(verifyNativeGrade(out, source, { ...plan, firstFrame:0 }, filter, folder), /frame/);
   await assert.rejects(verifyNativeGrade(out, source, plan, filter + ',negate', folder), /frame/);
+
+  // Half a pixel off, a soft picture passes SSIM at a quarter size and the
+  // 8x8 blocks. Move it in RGB, where 4:2:0 cannot round the offset away.
+  const soft = join(folder, 'soft.mp4');
+  ffmpeg('-f','lavfi','-i','testsrc2=s=320x180:r=24:d=3,gblur=sigma=1.5,' +
+    'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
+    '-c:v','libx264','-threads','2','-g','24','-bf','2','-x264-params','b-adapt=0:scenecut=0','-color_trc','bt709',...tags,soft);
+  const softPlan = await nativeGradePlan(soft, { ...need, range:{from:1,to:2} }, folder);
+  assert.ok(softPlan);
+  const rgb = 'scale=out_color_matrix=bt709:out_range=tv';
+  const half = 'scale=iw*2:ih*2:flags=neighbor,pad=iw+1:ih:1:0,crop=iw-1:ih:0:0,fillborders=left=1:mode=smear,' +
+    'scale=iw/2:ih/2:flags=area,';
+  for (const [name, move] of [['in-place.mp4', ''], ['moved.mp4', half]]) {
+    ffmpeg('-ss','1','-i',soft,'-frames:v','24','-vf',filter.replace(rgb, move + rgb),'-c:v','libx264','-threads','2',
+      '-crf','5','-g','6','-bf','2','-color_trc','iec61966-2-1',...tags,name);
+  }
+  assert.equal(await verifyNativeGrade(join(folder, 'in-place.mp4'), soft, softPlan, filter, folder), true);
+  await assert.rejects(verifyNativeGrade(join(folder, 'moved.mp4'), soft, softPlan, filter, folder),
+    /out of place along x: .* 0\.[45]\d px/);
 
   // A transparent strip, a half-transparent strip and an opaque title.
   // Special characters in the name must never enter the filter grammar.

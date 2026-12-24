@@ -1,0 +1,273 @@
+/*
+ * The Library's page: its head, its parts, and what they stand in. The things themselves are the page: true shapes,
+ * close together, words only where they help. Four sizes of words (20, 15, 13, 12), three weights (400, 500, 600),
+ * corners 6, 8, 12 and round, spaces 4, 8, 12, 16, 24, 32. The accent is only for what is picked, plays or has the
+ * keyboard.
+ *
+ * The same things stand beside a film too (components/film-library, `data-film-library`), where there is a third of the
+ * room: what is smaller there is at the end of each sheet, for the parts it is of.
+ */
+/* what all of it stands on, wherever it is */
+.ground {
+  --pad: 24px;
+  --cell: color-mix(in srgb, var(--text) 6%, var(--bg-panel));
+  --box: color-mix(in srgb, var(--text) 3.6%, var(--bg-panel));
+  --box-hover: color-mix(in srgb, var(--text) 6.4%, var(--bg-panel));
+  --row-hover: color-mix(in srgb, var(--text) 4%, transparent);
+  --star: #ffc53d;
+  --found: #e0a84a;
+  --glass: rgba(20, 20, 22, .6);
+  --glass-hover: rgba(20, 20, 22, .88);
+  --ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--accent);
+  --ring-key: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--text);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+  text-autospace: normal;
+}
+.page { composes: ground; position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; container: library-page / inline-size; }
+/* without a weight of its own: a part of another page shown here (a plugin's) keeps the distances it gives itself */
+:where(.ground) :where(h1, h2, h3, p) { margin: 0; }
+/* 「 at the start of a heading stands in line with what is under it, without the empty half of its square */
+.ground :is(h1, h2) { text-spacing-trim: trim-start; }
+/* the head over all of it; under it one's folders (FolderColumn), the things with what narrows them over them
+   (FilterBand), and what is known of one (Info), each as wide as it is while it is there. What floats over the things
+   has their place (Dock, .said) */
+.column { --find-w: clamp(240px, 34cqw, 420px); --lead: calc(var(--pad) + var(--folders-w, 0px)); position: relative; display: grid; grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr) auto; flex: 1; min-width: 0; min-height: 0; }
+
+/* where one is, and what it is for; the search in the middle and ＋ at the right are the same on every kind (.finder, .corner) */
+.head { grid-area: 1 / 1 / 2 / -1; min-width: 0; padding: 0 var(--pad); -webkit-app-region: drag; app-region: drag; }
+.head :is(button, input, label, a), .find, .corner { -webkit-app-region: no-drag; app-region: no-drag; }
+[data-side-page-host]:not([data-docked]) .head { --head-start: calc(var(--titlebar-logo-x) + 96px - var(--pad)); }
+.title { display: flex; align-items: center; gap: 12px; width: calc(50cqw - var(--find-w) / 2 - var(--pad) - 16px); height: 56px; padding-left: max(0px, var(--head-start, 0px)); }
+:root[data-host-titlebar-inset='controls'] .title { padding-top: 1px; }
+.titleText { flex: 1; min-width: 0; }
+.titleText > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.titleText h1 { overflow: hidden; min-width: 0; font-size: 20px; font-weight: 600; line-height: 26px; letter-spacing: -.005em; text-overflow: ellipsis; white-space: nowrap; }
+.titleText h1:has(> .named) { overflow: visible; }
+.named { max-width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; border-radius: 6px; background: none; color: inherit; font: inherit; letter-spacing: inherit; outline: none; field-sizing: content; }
+.named:hover { background: var(--bg-hover); }
+.named:focus { background: var(--bg-field); }
+.titleText .icon { width: 24px; height: 24px; }
+.say { overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.back { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0 -8px 0 -6px; border-radius: 6px; color: var(--text-muted); }
+.back:hover { background: var(--bg-hover); color: var(--text); }
+.corner { position: absolute; z-index: 4; top: 0; right: calc(var(--pad) + var(--titlebar-right-x, 0px)); display: flex; align-items: center; gap: 12px; height: 56px; }
+/* the one thing every kind begins with: in the middle of the page, whatever is beside it */
+.finder { position: absolute; z-index: 5; top: 0; left: calc(50% - var(--find-w) / 2); display: flex; align-items: center; width: var(--find-w); height: 56px; pointer-events: none; }
+.finder > * { pointer-events: auto; }
+.find { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--bg-field); color: var(--text-muted); cursor: text; }
+.find > svg { flex: none; }
+.find:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.find:focus-within { background: color-mix(in srgb, var(--text) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent); }
+.find input { flex: 1; min-width: 0; background: none; color: var(--text); font-size: 13px; text-overflow: ellipsis; outline: none; }
+.find input::placeholder { color: var(--text-faint); opacity: 1; }
+.find input::-webkit-search-cancel-button { display: none; }
+.find kbd { flex: none; color: var(--text-faint); font: inherit; font-size: 12px; line-height: 1; }
+.find:focus-within kbd { display: none; }
+.find button { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--text-muted); }
+.find button:hover { background: var(--bg-pressed); color: var(--text); }
+
+/* the picture whose like is shown, beside its name */
+.likeOf { position: relative; flex: none; overflow: hidden; width: 48px; height: 32px; margin-right: -2px; border-radius: 6px; background: var(--cell); }
+.likeOf > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* its parts, and what the page itself can do */
+.line { display: flex; align-items: center; gap: 12px; height: 40px; }
+/* what folds one's folders, over them: the parts begin where the things do */
+.foldSlot { flex: none; width: 28px; margin: 0 6px 0 -6px; }
+.foldSlot .icon:not(:hover) { background: none; color: var(--text-muted); }
+.foldSlot[data-open] { width: calc(var(--folders-w) + 6px); margin-right: -12px; }
+.chips { display: flex; flex: 1; gap: 2px; min-width: 0; margin-left: -10px; padding-right: 24px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+.chips button { flex: none; height: 28px; padding: 0 10px; border-radius: 6px; color: var(--text-muted); white-space: nowrap; transition: background .1s, color .1s; }
+.chips button:hover { color: var(--text); }
+.chips button[aria-current] { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
+.chips small { margin-left: 6px; color: var(--text-faint); font-size: 12px; }
+.tools { display: flex; flex: none; align-items: center; gap: 8px; }
+.conds { display: flex; flex: none; align-self: center; gap: 4px; }
+.cond { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 10px; border-radius: 12px; background: var(--bg-pressed); font-size: 12px; white-space: nowrap; }
+.cond:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
+
+/* buttons: quiet (words, or a mark alone), soft (a ground), full (the one main thing) */
+.button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.button:disabled { opacity: .45; }
+.soft { background: var(--bg-field); }
+.soft:hover:not(:disabled), .soft[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.full { background: var(--text); color: var(--bg-panel); }
+.full:hover:not(:disabled) { opacity: .9; }
+.quietButton { font-weight: 400; }
+.outlined { box-shadow: inset 0 0 0 1px var(--frame-line); }
+.outlined:hover:not(:disabled) { background: var(--bg-hover); }
+.quietButton:hover:not(:disabled), .quietButton[aria-expanded='true'] { background: var(--bg-hover); }
+.quietButton[data-on] > svg { color: var(--accent); }
+.quietButton[aria-pressed] { color: var(--text-muted); }
+.quietButton[aria-pressed]:hover { background: none; color: var(--text); }
+.quietButton[aria-pressed='true'], .quietButton[aria-pressed='true']:hover { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
+.small { height: 28px; padding: 0 10px; border-radius: 6px; }
+.icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
+.icon:hover:not(:disabled), .icon[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.icon[data-lit], .icon[data-lit]:hover:not(:disabled) { color: var(--accent); }
+.icon[data-starred] { color: var(--star); }
+.dotted { position: relative; }
+.dotted i { width: 6px; height: 6px; border-radius: 50%; background: var(--found); }
+.ground :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* one's own words, which all that is under them is seen in: they stay as it goes by */
+.wordsWhole { position: sticky; z-index: 3; top: 4px; display: flex; align-items: center; gap: 12px; height: 48px; margin: 4px 0 16px; padding: 0 12px 0 16px; border-radius: 12px; background: color-mix(in srgb, var(--text) 7%, var(--bg-panel)); box-shadow: 0 0 0 4px var(--bg-panel); color: var(--text-muted); cursor: text; transition: background .1s; }
+.wordsWhole:hover { background: color-mix(in srgb, var(--text) 9%, var(--bg-panel)); }
+.wordsWhole:focus-within { box-shadow: 0 0 0 4px var(--bg-panel), inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+.wordsWhole > svg { flex: none; }
+.wordsWhole input { flex: 1; min-width: 0; height: 100%; background: none; color: var(--text); font-size: 16px; font-weight: 500; outline: none; }
+.wordsWhole input::placeholder { color: var(--text-muted); font-weight: 400; opacity: 1; }
+.wordsWhole button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.wordsWhole button:hover { background: var(--bg-pressed); color: var(--text); }
+
+/* what it lists */
+.body { position: relative; grid-area: 3 / 2; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 4px var(--pad) 128px; outline: none; scrollbar-gutter: stable; }
+/* a box drawn over the things: those it touches light up, and nothing else answers the pointer meanwhile */
+.boxed { position: absolute; z-index: 3; display: none; border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent); pointer-events: none; }
+.body[data-boxing] :is([data-thing], button) { pointer-events: none; }
+.section { display: flex; align-items: baseline; gap: 12px; margin: 32px 0 12px; }
+.section:first-child, .first { margin-top: 8px; }
+.section h2 { overflow: hidden; min-width: 0; font-size: 15px; font-weight: 600; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+.section > span { overflow: hidden; min-width: 0; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.section > button { flex: none; height: 28px; margin: -4px -8px -4px auto; padding: 0 8px; border-radius: 6px; color: var(--text-muted); white-space: nowrap; }
+.section > button:hover { background: var(--bg-hover); color: var(--text); }
+.section > button small { margin-left: 6px; color: var(--text-faint); font-size: 12px; }
+.sectionTools { align-self: center; margin: -4px 0 -4px auto; }
+.section .all { opacity: 0; }
+.section:hover .all, .section .all:focus-visible { opacity: 1; }
+.note { display: flex; align-items: center; gap: 8px; height: 36px; margin-bottom: 4px; color: var(--text-muted); }
+.note > svg { flex: none; color: var(--found); }
+.note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note button { flex: none; height: 28px; margin-right: -4px; padding: 0 8px; border-radius: 6px; color: var(--text); }
+.note button:hover { background: var(--bg-hover); }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 24px !important; color: var(--text-muted); }
+.foot button { height: 28px; padding: 0 8px; border-radius: 6px; color: var(--text); }
+.foot button:hover { background: var(--bg-hover); }
+
+/* nothing there: said in the middle, with the one thing to do about it */
+.blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 46vh; text-align: center; }
+.blank b { font-size: 15px; font-weight: 600; line-height: 22px; }
+.blank p { max-width: 440px; color: var(--text-muted); text-wrap: balance; }
+.blank > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+/* one's own of a kind, and how to bring it */
+.own { display: flex; align-items: center; gap: 24px; margin-top: 24px; padding: 16px 20px; border-radius: 12px; background: var(--box); }
+.own:first-child { margin-top: 8px; }
+.own > p { flex: 1; color: var(--text-muted); }
+/* a thing to do to the whole film, at a page's top */
+.offer { display: flex; align-items: center; gap: 8px; margin: 8px 0 28px; padding: 16px 16px 16px 20px; border-radius: 12px; background: var(--box); }
+.offer > span { flex: 1; min-width: 0; }
+.offer b { display: block; font-size: 15px; font-weight: 600; line-height: 22px; }
+.offer small { color: var(--text-muted); font-size: 13px; }
+/* nothing of one's own yet: where to take it from */
+.hello { display: flex; align-items: center; gap: 32px; margin: 8px 0; padding: 20px 24px; border-radius: 12px; background: var(--box); }
+.hello > div:first-child { flex: 1; min-width: 0; }
+.hello h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
+.hello p { margin-top: 4px; color: var(--text-muted); }
+.sources { display: flex; gap: 8px; }
+.sources button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-width: 88px; height: 72px; padding: 0 8px; border-radius: 8px; background: var(--bg-field); white-space: nowrap; }
+.sources button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+/* the plugins' own list, in this page's margins */
+.pane { --page-x: 0px; margin-top: 8px; }
+/* files held over the page */
+.dropping .body { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 10px; }
+
+/* a line in a page's tools: words tried on what is shown, what it is shown on */
+.words { display: flex; align-items: center; gap: 6px; width: 200px; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--bg-field); color: var(--text-muted); }
+.words[data-long] { width: 280px; }
+.words:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent); }
+.words input { flex: 1; min-width: 0; background: none; color: var(--text); text-overflow: ellipsis; outline: none; }
+.words input::placeholder { color: var(--text-faint); opacity: 1; }
+.seenOn { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 8px; border-radius: 6px; color: var(--text-muted); }
+.seenOn:hover, .seenOn[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+.seenOn > img { width: 36px; height: 20px; border-radius: 4px; object-fit: cover; }
+.auto { display: flex; align-items: center; gap: 10px; color: var(--text-muted); cursor: default; }
+
+/* a panel that opens from a tool: rows of choices */
+.panel { position: fixed; z-index: 10100; padding: 12px; border-radius: 12px; background: var(--menu-bg); box-shadow: var(--menu-shadow, var(--shadow-lg)); color: var(--text); font-size: 13px; line-height: 20px; }
+.choices { display: flex; gap: 12px; padding: 4px 0; }
+.choices > span { flex: none; width: 60px; color: var(--text-muted); line-height: 28px; }
+.choices > div { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; }
+.choices button { height: 28px; padding: 0 10px; border-radius: 14px; background: var(--bg-field); }
+.choices button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.choices button[aria-pressed='true'] { background: var(--text); color: var(--bg-panel); }
+.choices input[type='range'] { width: 100%; margin: 6px 0; accent-color: var(--text); }
+.panel hr { height: 1px; margin: 8px 0; border: 0; background: var(--frame-line); }
+.grounds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 0 8px; }
+.grounds button { overflow: hidden; height: 40px; border-radius: 6px; }
+.grounds button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--menu-bg), 0 0 0 4px var(--accent); }
+.grounds img { width: 100%; height: 100%; object-fit: cover; }
+.panelRow { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 6px; text-align: start; }
+.panelRow:hover { background: var(--bg-hover); }
+.panelRow > img { width: 36px; height: 20px; border-radius: 4px; object-fit: cover; }
+.panelTitle { padding: 2px 0 6px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+
+/* what was just done, above the bar */
+.said { position: absolute; z-index: 30; grid-area: 3 / 2 / 4 / 3; color: var(--text); font-size: 13px; line-height: 20px; bottom: 20px; left: 50%; display: flex; align-items: center; gap: 4px; width: max-content; max-width: calc(100% - 48px); min-height: 40px; padding: 0 6px 0 16px; border-radius: 12px; background: color-mix(in srgb, var(--menu-bg) 92%, transparent); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 12px 32px rgba(0, 0, 0, .32); transform: translateX(-50%); animation: rise .2s cubic-bezier(.2, 0, 0, 1); }
+.said[data-over] { bottom: 96px; }
+/* over a window, whose veil is a grid of its own: in the middle of all of it */
+.said[data-window] { grid-area: auto; }
+.said > span { overflow: hidden; padding: 9px 10px 9px 0; text-overflow: ellipsis; }
+.said[data-error] > span { color: var(--err, #ff6b6b); }
+.said button { flex: none; height: 28px; padding: 0 10px; border-radius: 6px; font-weight: 500; }
+.said button:hover { background: var(--bg-hover); }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 12px); } }
+/* over what is seen large: clear of what stands at its foot */
+.saidOver { position: fixed; z-index: 10051; inset: 0 0 48px; pointer-events: none; }
+.saidOver[data-clip] { bottom: 124px; }
+.saidOver > .said { pointer-events: auto; }
+
+/* no room for a name, a search in the middle and what adds: the search is beside what adds */
+@container library-page (max-width: 860px) {
+  .column { --find-w: 220px; }
+  .finder { right: calc(var(--pad) + var(--titlebar-right-x, 0px) + var(--corner-w, 80px) + 12px); left: auto; }
+  .title { width: calc(100cqw - var(--pad) * 2 - var(--find-w) - var(--corner-w, 80px) - 28px); }
+}
+
+/* beside a film */
+[data-film-library] .finder { position: relative; z-index: 6; top: auto; left: auto; flex: 1; width: auto; min-width: 0; height: 34px; }
+[data-film-library] .corner { position: static; gap: 4px; height: 34px; }
+.deeper { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.deeper > button { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--box); color: var(--text-muted); font-size: 12px; }
+.deeper > button:hover { background: var(--box-hover); color: var(--text); }
+.deeper > button > svg { flex: none; }
+.deeper > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deeper > button > small { color: var(--text-faint); font-size: 11px; }
+.deeper > button[data-drop] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+[data-film-library] .body { padding: 6px var(--pad) 20px; scrollbar-gutter: auto; }
+[data-film-library] .section { gap: 8px; margin: 18px 0 8px; }
+[data-film-library] :is(.section:first-child, .first) { margin-top: 4px; }
+[data-film-library] .section h2 { flex: none; max-width: 100%; font-size: 13px; line-height: 20px; }
+[data-film-library] .section > span { flex: 1; font-size: 12px; }
+[data-film-library] .section > button { height: 22px; margin: -1px -6px -1px auto; padding: 0 6px; font-size: 12px; }
+[data-film-library] .section > button small { margin-left: 4px; font-size: 11px; }
+[data-film-library] .wordsWhole { top: 0; gap: 8px; height: 40px; margin: 2px 0 10px; padding: 0 6px 0 12px; border-radius: 10px; }
+[data-film-library] .wordsWhole input { font-size: 14px; }
+[data-film-library] .hello { flex-direction: column; align-items: stretch; gap: 14px; margin: 4px 0 8px; padding: 14px; }
+[data-film-library] .hello h2 { font-size: 13px; line-height: 20px; }
+[data-film-library] .hello p { font-size: 12px; line-height: 18px; }
+[data-film-library] .sources button { flex: 1; min-width: 0; height: 64px; }
+[data-film-library] .blank { min-height: 220px; padding: 0 12px; }
+[data-film-library] .blank b { font-size: 13px; line-height: 20px; }
+[data-film-library] .blank p { font-size: 12px; line-height: 18px; }
+[data-film-library] :is(.own, .offer) { flex-direction: column; align-items: stretch; gap: 10px; margin: 14px 0 4px; padding: 12px; border-radius: 10px; }
+[data-film-library] .offer b { font-size: 13px; line-height: 20px; }
+[data-film-library] :is(.own > p, .offer small) { font-size: 12px; line-height: 18px; }
+[data-film-library] .own .button { height: 28px; }
+[data-film-library] .foot { margin-top: 16px !important; font-size: 12px; }
+[data-film-library] .foot .button { font-size: 12px; }
+[data-film-library] .words { width: 132px; height: 26px; }
+[data-film-library] .seenOn { gap: 4px; height: 26px; padding: 0 4px; }
+[data-film-library] .seenOn > img { width: 28px; height: 16px; border-radius: 3px; }
+[data-film-library] .said { bottom: 12px; max-width: calc(100% - 24px); padding-left: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .said { animation: none; }
+  .chips button { transition: none; }
+}
+/* the plugins and the connectors in it: what each does on two lines, and no keys, which are in its menu */
+[data-film-library] .pane { margin-top: 0; }
+[data-film-library] .pane > :global(.library-pane-body) { padding-top: 0; }
+[data-film-library] .pane :global([data-row-text]) kbd { display: none; }
+[data-film-library] .pane :global([data-row-text]) p { display: -webkit-box; overflow: hidden; font-size: 12px; line-height: 18px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

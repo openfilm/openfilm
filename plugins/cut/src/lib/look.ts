@@ -8,18 +8,20 @@ import { MIXED, type Mixed } from './mixed.ts';
 export type LookRead = (prop: string) => string | undefined;
 /** Properties to write: a value, or null — "none of mine" (the panel decides what that leaves). */
 export type LookSet = Record<string, string | null>;
-/** What a control does to one thing, from that thing's own values. */
-export type LookEdit = (read: LookRead) => LookSet;
+/** What a control does to one thing, from that thing's own values (`i`: which of them it is). */
+export type LookEdit = (read: LookRead, i: number) => LookSet;
 
 export interface Look {
   /** How many things it is. */
   n: number;
   /** What `fn` makes of every thing's values, when they agree; MIXED when they do not. */
-  common<V>(fn: (read: LookRead) => V): V | Mixed;
+  common<V>(fn: (read: LookRead, i: number) => V): V | Mixed;
   /** Shows an edit on the picture, nothing written. */
   preview(edit: LookEdit): void;
   /** Writes an edit, as one change. */
   commit(edit: LookEdit): void;
+  /** What an edit would write, for each thing, by someone who writes it with something else; a preview is over with it. */
+  take(edit: LookEdit): LookSet[];
   /** Takes a preview back off the picture. */
   revert(): void;
 }
@@ -45,7 +47,7 @@ export function makeLook<Tg>(
        taking over the words' own fill), and unchanged properties are not written: the agent reads the diff, a no-op
        would be an undo step, and a kept preview would read as no change */
     const was = (k: string) => (kept?.[i]?.has(k) ? kept[i]!.get(k) : read(k));
-    const set = edit(was);
+    const set = edit(was, i);
     const changed = Object.entries(set).filter(([k, v]) => (v ?? undefined) !== was(k));
     return changed.length ? [[tg, Object.fromEntries(changed)] as [Tg, LookSet]] : [];
   });
@@ -53,16 +55,16 @@ export function makeLook<Tg>(
     n: targets.length,
     common(fn) {
       if (!reads.length) return MIXED;
-      const first = fn(reads[0]!);
+      const first = fn(reads[0]!, 0);
       const key = JSON.stringify(first);
-      return reads.every((r) => JSON.stringify(fn(r)) === key) ? first : MIXED;
+      return reads.every((r, i) => JSON.stringify(fn(r, i)) === key) ? first : MIXED;
     },
     /* shown as said, unchanged or not: a layer reads as its kept change while a preview paints over it, so painting
        back what was there would read as no change */
     preview(edit) {
       if (!previewedBefore || previewedBefore.length !== targets.length) previewedBefore = targets.map(() => new Map());
       const list = targets.flatMap((tg, i) => {
-        const set = edit(reads[i]!);
+        const set = edit(reads[i]!, i);
         for (const k of Object.keys(set)) if (!previewedBefore![i]!.has(k)) previewedBefore![i]!.set(k, reads[i]!(k));
         return Object.keys(set).length ? [[tg, set] as [Tg, LookSet]] : [];
       });
@@ -72,6 +74,11 @@ export function makeLook<Tg>(
       const list = sets(edit, previewedBefore);
       previewedBefore = null;
       if (list.length) write.commit(list);
+    },
+    take(edit) {
+      const taken = new Map(sets(edit, previewedBefore));
+      previewedBefore = null;
+      return targets.map((tg) => taken.get(tg) ?? {});
     },
     revert() { previewedBefore = null; write.revert?.(); },
   };

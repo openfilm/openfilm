@@ -5,7 +5,7 @@
 .bellDot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border: 1.5px solid var(--bg-titlebar); border-radius: 50%; background: #ff3b5c; box-sizing: content-box; }
 
 /* the panel against the sidebar (no gap: it covers the sidebar's edge), its foot on the bell's line; one height for
-   every tab (set where it is placed), so nothing moves as the tabs change. Measured from Manus's: 400 wide, 16 in, the
+   every tab (set where it is placed), so nothing moves as the tabs change. 400 wide, 16 in, the
    title at 20, the tabs words on a 31 pill, the things told under hair lines. */
 .panel {
   position: fixed;
@@ -72,7 +72,7 @@ button.item:hover { background: color-mix(in srgb, var(--text) 4%, transparent);
 .restart:hover { opacity: .88; }
 .restart:disabled { opacity: .5; }
 
-/* OpenFilm's news, as an announcement: its title, its words, its picture, its day (as Manus's: 15 / 14, 8 between the
+/* OpenFilm's news, as an announcement: its title, its words, its picture, its day (15 / 14, 8 between the
    title and the words, the picture 16 under them, the day 12 under it) */
 .news { display: flex; flex-direction: column; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 16px 8px; border-radius: 10px; text-align: start; }
 .news:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }

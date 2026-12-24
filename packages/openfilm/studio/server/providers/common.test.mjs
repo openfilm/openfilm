@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, fitPcm, imageSize, isOutputName, landing, mp4Facts, outOfBalance, pcmBytes, speechPieces, translatedLines, translationAsk, wav, wavPcm, wavSeconds, wordsFromCharacters } from './common.mjs';
+import { call, downloadTo, fitPcm, imageSize, isOutputName, landing, mp4Facts, outOfBalance, pcmBytes, plainWords, programHeaders, speechPieces, steadily, translatedLines, translationAsk, wav, wavPcm, wavSeconds, wordsFromCharacters } from './common.mjs';
 
 test('words from character timings: spaces split, punctuation stays, each Chinese character is a word, times clamped', () => {
   const said = 'Hi, there 你好';
@@ -142,6 +142,7 @@ test('no balance, as each service says it, is one error for all; a plain rate li
   assert.ok(outOfBalance(401, JSON.stringify({ detail: { status: 'quota_exceeded', message: 'This request exceeds your quota.' } })));
   assert.ok(outOfBalance(403, JSON.stringify({ detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' })));
   assert.ok(outOfBalance(429, JSON.stringify({ error: { code: 429, message: 'Your prepayment credits are depleted.', status: 'RESOURCE_EXHAUSTED' } })));
+  assert.ok(outOfBalance(429, JSON.stringify({ error: { code: 'credit_balance_exhausted', message: 'You have no credits remaining.' } })));
   assert.ok(outOfBalance(402, ''));
   /* Tavily's plan and pay-as-you-go limits */
   assert.ok(outOfBalance(432, '') && outOfBalance(433, ''));
@@ -217,4 +218,76 @@ test('speech for a voice changer: a WAV\'s samples (a size left open as a stream
   assert.ok(pieces.every(([a, b]) => b - a <= 4 * rate && b > a));
   assert.deepEqual(speechPieces(new Int16Array(5), rate, 4), [[0, 5]]);
   assert.deepEqual(speechPieces(new Int16Array(0), rate, 4), [[0, 0]]);
+});
+
+test('a file downloaded to disk: its type, and nothing of one larger than it may be, whether that is said or found out', async () => {
+  const { createServer } = await import('node:http');
+  const { mkdtempSync, existsSync, readFileSync, statSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'of-download-'));
+  const server = createServer((req, res) => {
+    if (req.url === '/small') return res.writeHead(200, { 'content-type': 'video/webm' }).end('small');
+    if (req.url === '/said') return res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 5000 }).end(Buffer.alloc(5000));
+    if (req.url === '/refused') return res.writeHead(403, { 'content-type': 'application/json' }).end('{"message":"Not from here"}');
+    /* sent as it is made, its size never said */
+    res.writeHead(200, { 'content-type': 'video/mp4' });
+    for (let i = 0; i < 50; i++) res.write(Buffer.alloc(100));
+    return res.end();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
+  const at = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+  const ctx = /** @type {any} */ ({ signal: new AbortController().signal, door: { fetch: (/** @type {string} */ u, /** @type {RequestInit} */ i) => fetch(u, i), hide: (/** @type {string} */ t) => t, keyless: true } });
+  try {
+    assert.deepEqual(await downloadTo('Somewhere', `${at}/small`, join(dir, 'a'), 1000, ctx), { type: 'video/webm' });
+    assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'small');
+    assert.equal(await downloadTo('Somewhere', `${at}/said`, join(dir, 'b'), 1000, ctx), null);
+    assert.equal(existsSync(join(dir, 'b')), false, 'too large by its own word: not a byte of it is kept');
+    assert.equal(await downloadTo('Somewhere', `${at}/stream`, join(dir, 'c'), 1000, ctx), null);
+    assert.ok(statSync(join(dir, 'c')).size <= 1000);
+    /* a place used without a key that refuses is not said to refuse the person's key */
+    await assert.rejects(downloadTo('Somewhere', `${at}/refused`, join(dir, 'd'), 1000, ctx), /^Error: Somewhere answered 403: Not from here$/);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('OpenFilm names itself, its version and where its makers are', async () => {
+  const { version } = JSON.parse((await import('node:fs')).readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(programHeaders(), { 'user-agent': `OpenFilm/${version} (https://openfilm.dev; https://github.com/openfilm/openfilm)` });
+});
+
+test('a search\'s words, without what a search engine reads as a sign of its own', () => {
+  assert.equal(plainWords('castle: "snow" -ruin (night) site:x.org/a*'), 'castle snow ruin night site x.org a');
+  assert.equal(plainWords("Marie Curie's well-known 1903 portrait."), "Marie Curie's well-known 1903 portrait");
+  assert.equal(plainWords('故宫 雪景，2024'), '故宫 雪景 2024');
+  assert.equal(plainWords(" -- 'rock-n'-roll' ...  the dogs’ '90s \n"), "rock-n'-roll the dogs’ 90s");
+  /* a long run of signs is read once, not from each of them again */
+  const began = Date.now();
+  assert.equal(plainWords(`a${"'".repeat(200_000)}b ${"-".repeat(200_000)}`), `a${"'".repeat(200_000)}b`);
+  assert.ok(Date.now() - began < 2000);
+});
+
+test('a request sent once only: begun again while no connection is made, then a plain failure; one that broke off stays unknown', async () => {
+  const first = steadily.first;
+  steadily.first = 1;
+  let tries = 0;
+  const failing = (/** @type {number} */ times, /** @type {any} */ cause) => ({ signal: new AbortController().signal, door: { hide: (/** @type {string} */ s) => s,
+    fetch: async () => { if (tries++ < times) throw Object.assign(new TypeError('fetch failed'), { cause }); return new Response('ok'); } } });
+  const post = (/** @type {any} */ ctx) => call('Doubao', 'https://voice.test', { method: 'POST', body: '{}' }, ctx);
+  try {
+    const slow = { code: 'UND_ERR_CONNECT_TIMEOUT' };
+    assert.equal(await (await post(failing(2, slow))).text(), 'ok');
+    assert.equal(tries, 3);
+    tries = 0;
+    await assert.rejects(post(failing(9, slow)), (/** @type {any} */ e) => e.message === 'Doubao could not be reached (UND_ERR_CONNECT_TIMEOUT).' && !e.mediaUncertain && !e.unreached);
+    assert.equal(tries, 3);
+    /* each address tried and none connected (happy eyeballs) */
+    tries = 0;
+    await assert.rejects(post(failing(9, { code: 'ETIMEDOUT', errors: [{ code: 'ETIMEDOUT', syscall: 'connect' }, { code: 'ENETUNREACH', syscall: 'connect' }] })), (/** @type {any} */ e) => !e.mediaUncertain);
+    /* connected, then lost: it may have been taken, so never sent twice */
+    for (const cause of [{ code: 'ECONNRESET', syscall: 'read' }, { code: 'UND_ERR_SOCKET' }, { code: 'UND_ERR_HEADERS_TIMEOUT' }, undefined]) {
+      tries = 0;
+      await assert.rejects(post(failing(9, cause)), (/** @type {any} */ e) => e.mediaUncertain === true);
+      assert.equal(tries, 1);
+    }
+  } finally { steadily.first = first; }
 });

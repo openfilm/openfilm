@@ -69,6 +69,9 @@ function answer(call) {
   if (call.path === '/queue/status') return [200, { status: 'COMPLETED' }];
   if (call.path === '/queue/result') return [200, { video: { url: `${base}/files/shot.mp4` } }];
   if (call.path === '/files/shot.mp4') return [200, Buffer.from('mp4')];
+  /* NASA's library, open to everyone: a search, then the picture */
+  if (call.path === '/search') return [200, { collection: { items: [{ data: [{ nasa_id: 'as11-44-6552', center: 'JSC' }], links: [{ href: `${base}/files/moon~large.jpg`, width: 1920, height: 1920 }] }] } }];
+  if (call.path === '/files/moon~large.jpg') return [200, Buffer.from('jpeg')];
   if (call.method === 'POST' && /^\/(bytedance|fal-ai)\//.test(call.path)) return [200, { status_url: `${base}/queue/status`, response_url: `${base}/queue/result` }];
   return [404, {}];
 }
@@ -90,7 +93,7 @@ before(async () => {
   Object.assign(process.env, {
     OPENFILM_HOME: join(scratch, 'home'), OPENFILM_LIBRARY: join(scratch, 'library'),
     OPENFILM_ELEVENLABS_URL: base, OPENFILM_FAL_URL: base, OPENFILM_OPENAI_URL: base, OPENFILM_MIMO_URL: base, OPENFILM_GROQ_URL: base, OPENFILM_CARTESIA_URL: base,
-    OPENFILM_BRAVE_URL: base, OPENFILM_KEENABLE_URL: base, OPENFILM_FISHAUDIO_URL: base,
+    OPENFILM_BRAVE_URL: base, OPENFILM_KEENABLE_URL: base, OPENFILM_FISHAUDIO_URL: base, OPENFILM_NASA_URL: base,
   });
   for (const p of [...listProviders(), { env: 'GOOGLE_API_KEY' }]) delete process.env[p.env];
   /* the services' code runs in Studio's plugin host, as in the app: one Studio for every run here */
@@ -201,21 +204,23 @@ test('tts: the file lands, its timed words a WebVTT beside it, and the receipt s
 test('Fish Audio searches voices and saves a chosen voice through the Studio plugin host', async () => {
   const root = project();
   const voice = '0123456789abcdef0123456789abcdef';
-  const audio = Buffer.from(wav(new Uint8Array(48000), 24000));
+  const pcm = new Uint8Array(44100 * 2);
   refuse = (call) => call.path === '/model'
     ? [200, { items: [{ _id: voice, title: 'Narrator', languages: ['zh'] }] }]
-    : [200, audio];
+    : [200, Buffer.from(`data: ${JSON.stringify({ audio_base64: Buffer.from(pcm).toString('base64'), chunk_seq: 0, chunk_audio_offset_sec: 0,
+      alignment: { audio_duration: 1, segments: [{ text: '你', start: 0.1, end: 0.4 }, { text: '好', start: 0.4, end: 0.8 }] } })}\n\n`)];
   const found = JSON.parse(await runGet(root, 'voice', { language: 'zh' }, { via: 'fishaudio' }));
   assert.equal(found.voices[0].voiceId, voice);
   const receipt = JSON.parse(await runGet(root, 'tts', { out: 'opening', text: '你好。', voice }, { via: 'fishaudio' }));
-  assert.deepEqual(calls.map(c => c.path), ['/model', '/v1/tts']);
-  assert.equal(calls[1].headers.authorization, 'Bearer fishaudio-test-0123456789');
-  assert.equal(calls[1].headers.model, 's3-pro');
+  /* the person's own voices, then the library's */
+  assert.deepEqual(calls.map(c => c.path), ['/model', '/model', '/v1/tts/stream/with-timestamp']);
+  assert.equal(calls[2].headers.authorization, 'Bearer fishaudio-test-0123456789');
+  assert.equal(calls[2].headers.model, 's3-pro');
   assert.equal(receipt.voiceId, voice);
   assert.equal(receipt.src, 'assets/audio/vo/opening.wav');
   assert.equal(receipt.dur, 1);
-  assert.deepEqual(readFileSync(join(root, receipt.src)), audio);
-  assert.match(receipt.transcript, /^none: .*get asr/);
+  assert.deepEqual(readFileSync(join(root, receipt.src)), Buffer.from(wav(pcm, 44100)));
+  assert.equal(receipt.transcript, 'assets/audio/vo/opening.vtt', 'its words, each with its time');
 });
 
 test('tts sends the performance tags to the voice provider and saves only the timed dialogue in WebVTT', async () => {
@@ -397,7 +402,7 @@ test('sts: the part of a recording goes as 16 kHz speech, the changed voice land
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4:sample_rate=48000', '-ac', '2', join(root, 'assets/upload/talk.wav')]);
   writeFileSync(join(root, 'assets/upload/talk.vtt'), 'WEBVTT\n\n00:00:00.500 --> 00:00:01.500\nFirst line.\n\n00:00:02.200 --> 00:00:03.400\nSecond <00:00:02.900>line.\n');
   const receipt = JSON.parse(await runGet(root, 'sts', { out: 'talk-ada', src: 'assets/upload/talk.wav', voice: 'v-1', from: '2', to: '3.5' }));
-  assert.deepEqual(receipt, { provider: 'elevenlabs', model: 'eleven_multilingual_sts_v2', src: 'assets/audio/vo/talk-ada.wav', dur: 1.52, voice: 'v-1', of: 'assets/upload/talk.wav' });
+  assert.deepEqual(receipt, { provider: 'elevenlabs', model: 'eleven_voice_changer_v2', src: 'assets/audio/vo/talk-ada.wav', dur: 1.52, voice: 'v-1', of: 'assets/upload/talk.wav' });
   const [run] = calls.filter((c) => c.path.startsWith('/v1/voice-changer/'));
   assert.equal(run.path, '/v1/voice-changer/v-1');
   const sent = await formOf(run);
@@ -699,7 +704,7 @@ test('openfilm get: what can be got here, connected, partly or not at all; wrong
       + 'Until then, take what OpenFilm\'s own library has (its verbs are free and need nothing connected), make sound and pictures in code, '
       + 'or use a service the person has a key for (with its API docs), and save them under assets/. '
       + `\`openfilm media get <what> --help\` shows what one kind takes (${media.join(', ')}).\n\n${services()}\n`);
-    assert.match(services(), /^Media services, each used with the person's own key: Alibaba \(transcripts, music, sound effects\), Brave Search \(web search\), Cartesia \(voice-over\), Doubao \(voice-over, sound effects, music, transcripts\), ElevenLabs \(voice-over, voice changing, sound effects, music, transcripts\), fal\.ai \(images, video, music, sound effects\), .*, Microsoft Azure \(voice-over\), .*, Tavily \(web search\), Volcengine \(video, images\), Xiaomi MiMo \(voice-over, transcripts\)\. In Studio, the OpenFilm logo at the top left opens Settings/);
+    assert.match(services(), /^Media services, each used with the person's own key: Alibaba \(transcripts, sound effects\), Brave Search \(web search\), Cartesia \(voice-over\), Doubao \(voice-over, transcripts\), ElevenLabs \(voice-over, voice changing, sound effects, music, transcripts\), fal\.ai \(images, video, music, sound effects\), Firecrawl \(web search\), Fish Audio \(voice-over, transcripts\), .*, Microsoft Azure \(voice-over\), .*, Tavily \(web search\), Volcengine \(video, images, sound effects, music\), Xiaomi MiMo \(voice-over, transcripts\)\. Free, open to everyone, connected with no key: Internet Archive \(video search\), NASA \(image search, video search\), Wikimedia Commons \(image search, video search\)\. In Studio, the OpenFilm logo at the top left opens Settings/);
 
     /* partly: what is connected, then one line for the rest with the services that make each, then the services there
        are; never who makes what is connected */
@@ -815,6 +820,22 @@ test('what a run lands is on record with how it was made, and the run says so on
   assert.equal(told.length, 1);
 });
 
+test('what is found in a public collection keeps whose it is with the film: in its receipt, on record, and in CREDITS.md', async () => {
+  const root = project();
+  /* connected with no key */
+  await changeSettings((s) => { s.keys.nasa = ''; });
+  const receipt = JSON.parse(await runGet(root, 'image-search', { out: 'moon', prompt: 'moon' }, { via: 'nasa' }));
+  const page = 'https://images.nasa.gov/details/as11-44-6552', license = 'https://www.nasa.gov/nasa-brand-center/images-and-media/';
+  assert.deepEqual([receipt.creditsIn, receipt.images[0].credit, receipt.images[0].license, receipt.images[0].page], ['CREDITS.md', 'NASA/JSC', license, page]);
+  assert.equal(readFileSync(join(root, 'CREDITS.md'), 'utf8'), `# Credits\n\n- assets/image/moon.jpg: NASA/JSC. ${page} ${license}\n`);
+  const { readMade } = await import('../../../packages/openfilm/studio/server/media-made.mjs');
+  const [record] = Object.values(readMade(root));
+  assert.deepEqual([record.credit, record.page, record.by], ['NASA/JSC', page, 'NASA']);
+  /* a service whose pictures are all under one licence of its own writes no such line */
+  await runGet(root, 'sfx', { out: 'ding', prompt: 'a chime', sec: '1' });
+  assert.equal(readFileSync(join(root, 'CREDITS.md'), 'utf8').split('\n').length, 4);
+});
+
 test('generated files retain multilingual names, spaces and URL punctuation on disk and in a film', async () => {
   const root = project();
   for (const out of ['春日长椅 01', '日本語 한글 🎬', 'नमस्ते', 'العَرَبِيَّة', 'Cafe\u0301', "take #1 + 100% & Bob's [$] (v2);=!"]) {
@@ -840,6 +861,34 @@ test('invalid output names fail before contacting a paid provider', async () => 
   assert.equal(calls.length, 0);
 });
 
+test('OpenFilm: a recording the lips follow (--audio) is refused before the person is asked, and nothing is sent', async () => {
+  const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
+  const original = process.env.OPENFILM_API_URL;
+  const root = project({ stage: { w: 1920, h: 1080 }, tracks: [] });
+  mkdirSync(join(root, 'assets/audio/vo'), { recursive: true });
+  writeFileSync(join(root, 'assets/audio/vo/line.wav'), 'wav');
+  const asked = [], sent = [];
+  refuse = (call) => {
+    if (call.path === '/v1/media/models') return [200, { models: { video: [{ id: 'volcengine/doubao-seedance-2-0-fast-260128', name: 'Seedance 2.0 Fast', spec: { voice: 3 } }] } }];
+    sent.push(call.path);
+    return [500, {}];
+  };
+  try {
+    process.env.OPENFILM_API_URL = base;
+    await openfilm.refresh({ force: true });
+    await changeSettings((s) => { s.keys.openfilm = 'ofk_test0123456789'; });
+    await assert.rejects(runGet(root, 'video', { out: 'host', prompt: 'p', audio: 'assets/audio/vo/line.wav' }, { via: 'openfilm', ask: async (spend) => { asked.push(spend); return 'allow'; } }),
+      /--audio: Seedance 2\.0 Fast cannot make lips follow a recording word for word\. No model of OpenFilm's service does: .*own fal key \(--via fal --model omnihuman-v2 or kling-avatar-v2\).*Nothing was made or charged/);
+    assert.deepEqual([asked, sent], [[], []]);
+  } finally {
+    refuse = null;
+    if (original === undefined) delete process.env.OPENFILM_API_URL;
+    else process.env.OPENFILM_API_URL = original;
+    await openfilm.refresh({ force: true }).catch(() => {});
+    await changeSettings((s) => { delete s.keys.openfilm; });
+  }
+});
+
 test('OpenFilm video uploads real first and last frames unchanged and saves a result with special characters', async () => {
   const { default: openfilm } = await import('../../../packages/openfilm/studio/server/providers/openfilm.mjs');
   const original = process.env.OPENFILM_API_URL;
@@ -852,9 +901,9 @@ test('OpenFilm video uploads real first and last frames unchanged and saves a re
   for (const [path, bytes] of Object.entries(files)) writeFileSync(join(root, path), bytes);
   const out = "春日 🎬 #1 + 100% & Bob's [$]";
   const src = `assets/video/${out}.mp4`;
-  const model = 'openrouter/bytedance/seedance-2.5';
+  const model = 'openrouter/bytedance/seedance-2.6';
   refuse = (call) => {
-    if (call.path === '/v1/media/models') return [200, { models: { video: [{ id: model, name: 'Seedance 2.5' }] } }];
+    if (call.path === '/v1/media/models') return [200, { models: { video: [{ id: model, name: 'Seedance 2.6' }] } }];
     /* a service from before uploads: the frames go with the run, as they are */
     if (call.path === '/v1/media/uploads') return [404, {}];
     assert.equal(call.path, '/v1/media/run');

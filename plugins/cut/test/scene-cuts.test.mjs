@@ -39,12 +39,21 @@ test('Split by scene cuts the selected range in one edit and undo restores the t
     const clip = page.locator('[data-block-kind="video"][data-block-id]');
     await clip.first().click({ button: 'right', position: { x: 45, y: 12 } });
     await page.getByRole('menuitem', { name: 'Split by scene', exact: true }).click();
-    const layout = async () => readFilmFile(await readFile(film, 'utf8')).value.tracks[0].clips.map(c => c.time);
+    /* the timeline shows an edit at once, and writes it to the film right after: read until it says so */
+    const written = async (want) => {
+      let clips;
+      for (let i = 0; i < 100; i++) {
+        clips = readFilmFile(await readFile(film, 'utf8')).value?.tracks[0].clips.map(c => c.time);
+        if (JSON.stringify(clips) === JSON.stringify(want)) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.deepEqual(clips, want);
+    };
     await clip.nth(2).waitFor();
-    assert.deepEqual(await layout(), [[0.6, 2], [2, 4], [4, 5.6]]);
+    await written([[0.6, 2], [2, 4], [4, 5.6]]);
     await page.keyboard.press('ControlOrMeta+z');
     await clip.nth(1).waitFor({ state: 'detached' });
-    assert.deepEqual(await layout(), [[0.6, 5.6]]);
+    await written([[0.6, 5.6]]);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

@@ -1,0 +1,239 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "coverr",
+  "description": "Free footage from Coverr: the agent finds clips by subject, upright ones for phones too, and puts your picks in the film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/coverr",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 133,
+      "icon": "plug",
+      "title": {
+        "en": "Coverr",
+        "zh-CN": "Coverr",
+        "ja": "Coverr",
+        "ko": "Coverr",
+        "es": "Coverr"
+      },
+      "summary": {
+        "en": "Free footage from Coverr: the agent finds clips by subject, upright ones for phones too, and puts your picks in the film.",
+        "zh-CN": "用 Coverr 的免费视频素材：智能体按内容找镜头，竖屏的也有，选中的直接放进片子。",
+        "ja": "Coverr の無料映像素材：内容でクリップを探し、スマホ向けの縦長も見つけて、選んだものを作品に入れます。",
+        "ko": "Coverr의 무료 스톡 영상: 내용으로 클립을 찾고, 세로 영상도 찾아 고른 것을 영상에 넣습니다.",
+        "es": "Vídeos gratis de Coverr: el agente encuentra clips por tema, también verticales para el móvil, y pone los elegidos en tu vídeo."
+      },
+      "details": {
+        "en": "When to use it: you need free footage you may use commercially.\nHow: Connect and paste your Coverr API key once, then just ask in the chat, for example \"Find a few upright clips of a coffee shop on Coverr\". A free key allows 50 calls an hour, and a post made with its clips says \"Videos by Coverr (coverr.co)\" in its description; from the Pro plan on, no credit is needed. Making clips on Coverr uses your credits there; the agent asks you first.",
+        "zh-CN": "什么时候用：你要免费、又能商用的视频素材。\n怎么用：点「连接」，粘贴一次 Coverr 的 API 密钥，之后在对话里直接说，比如「在 Coverr 找几段咖啡店的竖屏镜头」。免费密钥每小时能调用 50 次；片子用了它的素材，发布时要在简介里写一句「Videos by Coverr (coverr.co)」，Pro 及以上的套餐不用写。在 Coverr 上生成视频会花你在那里的积分，智能体会先问你。",
+        "ja": "使うとき：無料で商用にも使える映像素材が必要なとき。\n使い方：「接続」で Coverr の API キーを一度貼り付け、あとはチャットで頼むだけ。例：「Coverr でカフェの縦長クリップをいくつか探して」。無料のキーは 1 時間に 50 回まで。素材を使った作品を投稿するときは、説明欄に「Videos by Coverr (coverr.co)」と書きます（Pro 以上のプランでは不要）。Coverr での生成にはそちらのクレジットを使い、その前に確認されます。",
+        "ko": "언제: 무료이면서 상업적으로도 쓸 수 있는 영상이 필요할 때.\n사용법: 「연결」을 눌러 Coverr API 키를 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"Coverr에서 카페 세로 영상을 몇 개 찾아 줘\". 무료 키는 한 시간에 50번까지 쓸 수 있고, 이 영상을 쓴 작품을 올릴 때는 설명에 “Videos by Coverr (coverr.co)”를 적어야 합니다(Pro 이상 요금제는 필요 없음). Coverr에서 생성하면 그곳의 크레딧이 쓰이며, 먼저 묻습니다.",
+        "es": "Cuándo: necesitas vídeos gratis que puedas usar con fines comerciales.\nCómo: conecta y pega una vez tu clave de API de Coverr; luego pídelo en el chat, por ejemplo «Busca en Coverr unos clips verticales de una cafetería». Una clave gratuita permite 50 llamadas por hora, y al publicar un vídeo con sus clips hay que poner «Videos by Coverr (coverr.co)» en la descripción; desde el plan Pro no hace falta. Generar clips en Coverr gasta tus créditos allí; el agente te pregunta antes."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Coverr 找几段咖啡店的竖屏镜头",
+            "does": "搜竖屏素材，给你看几段，选中的放进片子。"
+          },
+          {
+            "say": "这段话讲城市的早晨，给它配几个空镜",
+            "does": "按意思找几段镜头，剪到这段话下面。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find a few upright clips of a coffee shop on Coverr",
+            "does": "Searches upright footage, shows a few and puts your picks in the film."
+          },
+          {
+            "say": "This part is about the city waking up: find some shots to go under it",
+            "does": "Finds a few clips that fit and cuts them under the words."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Coverr でカフェの縦長クリップをいくつか探して",
+            "does": "縦長の素材を検索して見せ、選んだものを作品に入れます。"
+          },
+          {
+            "say": "ここは街の朝の話。合う映像を入れて",
+            "does": "内容に合うクリップを探し、言葉の下に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Coverr에서 카페 세로 영상을 몇 개 찾아 줘",
+            "does": "세로 영상을 검색해 보여 주고, 고른 것을 영상에 넣습니다."
+          },
+          {
+            "say": "이 부분은 도시의 아침 이야기야. 어울리는 장면을 깔아 줘",
+            "does": "맞는 클립을 찾아 말 아래에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca en Coverr unos clips verticales de una cafetería",
+            "does": "Busca vídeos verticales, te enseña algunos y pone los elegidos en el vídeo."
+          },
+          {
+            "say": "Esta parte habla de la ciudad al despertar: busca planos para acompañarla",
+            "does": "Encuentra clips que encajan y los monta bajo las palabras."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "免费素材",
+              "text": "能商用。"
+            },
+            {
+              "icon": "crop",
+              "title": "竖屏也有",
+              "text": "给手机上看的片子。"
+            },
+            {
+              "icon": "search",
+              "title": "按内容找",
+              "text": "分类、合集、关键词。"
+            },
+            {
+              "icon": "music",
+              "title": "还有音频",
+              "text": "配乐也能搜。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Free footage",
+              "text": "For commercial work too."
+            },
+            {
+              "icon": "crop",
+              "title": "Upright clips",
+              "text": "For films seen on phones."
+            },
+            {
+              "icon": "search",
+              "title": "Find by subject",
+              "text": "Categories, collections, words."
+            },
+            {
+              "icon": "music",
+              "title": "Audio as well",
+              "text": "Search tracks too."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "無料の映像",
+              "text": "商用にも使えます。"
+            },
+            {
+              "icon": "crop",
+              "title": "縦長も",
+              "text": "スマホで見る作品に。"
+            },
+            {
+              "icon": "search",
+              "title": "内容で検索",
+              "text": "分類、コレクション、言葉で。"
+            },
+            {
+              "icon": "music",
+              "title": "音も",
+              "text": "曲も探せます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "무료 영상",
+              "text": "상업 작업에도."
+            },
+            {
+              "icon": "crop",
+              "title": "세로 영상",
+              "text": "휴대폰으로 보는 영상에."
+            },
+            {
+              "icon": "search",
+              "title": "내용으로 찾기",
+              "text": "분류, 컬렉션, 낱말로."
+            },
+            {
+              "icon": "music",
+              "title": "오디오도",
+              "text": "곡도 찾을 수 있습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Vídeos gratis",
+              "text": "También para uso comercial."
+            },
+            {
+              "icon": "crop",
+              "title": "Clips verticales",
+              "text": "Para ver en el móvil."
+            },
+            {
+              "icon": "search",
+              "title": "Busca por tema",
+              "text": "Categorías, colecciones, palabras."
+            },
+            {
+              "icon": "music",
+              "title": "También audio",
+              "text": "Busca pistas."
+            }
+          ]
+        }
+      },
+      "about": "searches Coverr's free footage and audio with the person's API key; on a free key each post's description says \"Videos by Coverr (coverr.co)\" (Coverr's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who need free footage",
+        "zh-CN": "需要免费视频素材的创作者",
+        "ja": "無料の映像素材が必要なクリエイター",
+        "ko": "무료 스톡 영상이 필요한 크리에이터",
+        "es": "Creadores que necesitan vídeos gratis"
+      },
+      "userConfig": {
+        "key": {
+          "title": {
+            "en": "API key",
+            "zh-CN": "API 密钥",
+            "ja": "API キー",
+            "ko": "API 키",
+            "es": "Clave de API"
+          },
+          "description": {
+            "en": "Sign in on coverr.co, open Profile › API and create an application: its key is ready at once, free and without a card.",
+            "zh-CN": "在 coverr.co 登录，打开 Profile › API，新建一个应用就能拿到密钥，免费，不用绑卡。",
+            "ja": "coverr.co にサインインし、Profile › API でアプリケーションを作ると、すぐにキーが出ます。無料で、カードは不要です。",
+            "ko": "coverr.co에 로그인해 Profile › API에서 애플리케이션을 만들면 바로 키가 나옵니다. 무료이고 카드도 필요 없습니다.",
+            "es": "Inicia sesión en coverr.co, abre Profile › API y crea una aplicación: la clave está lista al momento, gratis y sin tarjeta."
+          },
+          "url": "https://coverr.co/developers",
+          "sensitive": true,
+          "required": true
+        }
+      },
+      "on": false
+    }
+  }
+}

@@ -1,0 +1,239 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wrike",
+  "description": "Your Wrike work for the agent: it reads a brief and its comments, adds tasks for a film, and attaches the cut for approval.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wrike",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 184,
+      "icon": "plug",
+      "title": {
+        "en": "Wrike",
+        "zh-CN": "Wrike",
+        "ja": "Wrike",
+        "ko": "Wrike",
+        "es": "Wrike"
+      },
+      "summary": {
+        "en": "Your Wrike work for the agent: it reads a brief and its comments, adds tasks for a film, and attaches the cut for approval.",
+        "zh-CN": "让智能体用你的 Wrike：读需求和评论，给片子建任务，把成片附上去送审。",
+        "ja": "Wrike の仕事をエージェントに：依頼内容とコメントを読み、動画のタスクを作り、できた動画を添付して承認に回します。",
+        "ko": "에이전트가 내 Wrike 업무를 사용: 의뢰와 댓글을 읽고, 영상 작업을 만들고, 완성본을 첨부해 승인을 받습니다.",
+        "es": "Tu trabajo en Wrike para el agente: lee un encargo y sus comentarios, crea tareas para el vídeo y adjunta el montaje para aprobarlo."
+      },
+      "details": {
+        "en": "When to use it: your team plans its films in Wrike. Every plan has it; if you are not the account owner, you may have to ask for permission to use the API.\nHow: Connect and paste your Wrike access token once, then just ask in the chat, for example \"Make the film from that Wrike request and attach it for approval\". Comments and assignments notify your teammates. The agent asks you before it changes anything in Wrike.",
+        "zh-CN": "什么时候用：你们团队在 Wrike 里排片子的活。每种套餐都能用；你要不是账号所有者，可能得先申请 API 权限。\n怎么用：点「连接」，粘贴一次 Wrike 的访问令牌，之后在对话里直接说，比如「按 Wrike 里那条需求做片子，做完附上去送审」。评论和分配任务会通知你的同事。智能体改动 Wrike 里的东西前会先问你。",
+        "ja": "使うとき：チームが Wrike で動画の仕事を管理しているとき。どのプランでも使えます。アカウントの所有者でない場合は、API の利用許可を頼む必要があるかもしれません。\n使い方：「接続」で Wrike のアクセストークンを一度貼り付け、あとはチャットで頼むだけ。例：「Wrike のあの依頼どおりに動画を作り、添付して承認に回して」。コメントや割り当てはチームの人に通知されます。Wrike の中を変える前には確認されます。",
+        "ko": "언제: 팀이 Wrike로 영상 일정을 관리할 때. 모든 요금제에서 되고, 계정 소유자가 아니라면 API 권한을 요청해야 할 수 있습니다.\n사용법: 「연결」을 눌러 Wrike 액세스 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"Wrike의 그 의뢰대로 영상을 만들고 첨부해서 승인을 요청해 줘\". 댓글과 배정은 팀원에게 알림이 갑니다. Wrike의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo organiza sus vídeos en Wrike. Vale cualquier plan; si no eres el dueño de la cuenta, quizá tengas que pedir permiso para usar la API.\nCómo: conecta y pega una vez tu token de acceso de Wrike; luego pídelo en el chat, por ejemplo «Haz el vídeo de ese encargo de Wrike y adjúntalo para aprobarlo». Los comentarios y las asignaciones avisan a tu equipo. El agente te pregunta antes de cambiar algo en Wrike."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按 Wrike 里那条需求做片子，做完附上去送审",
+            "does": "读需求和评论，做好后上传，发起审批。"
+          },
+          {
+            "say": "看看我这周在 Wrike 上要交什么",
+            "does": "读你的任务，按日期排好。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make the film from that Wrike request and attach it for approval",
+            "does": "Reads the request and comments, builds the film, attaches it and asks for approval."
+          },
+          {
+            "say": "What do I owe this week in Wrike?",
+            "does": "Reads your tasks and sorts them by date."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Wrike のあの依頼どおりに動画を作り、添付して承認に回して",
+            "does": "依頼とコメントを読み、できたら添付して承認を頼みます。"
+          },
+          {
+            "say": "今週 Wrike で出すものは？",
+            "does": "自分のタスクを読み、日付順に並べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Wrike의 그 의뢰대로 영상을 만들고 첨부해서 승인을 요청해 줘",
+            "does": "의뢰와 댓글을 읽고, 완성하면 첨부해 승인을 요청합니다."
+          },
+          {
+            "say": "이번 주에 Wrike에서 내가 내야 할 건 뭐야?",
+            "does": "내 작업을 읽고 날짜순으로 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz el vídeo de ese encargo de Wrike y adjúntalo para aprobarlo",
+            "does": "Lee el encargo y los comentarios, monta el vídeo, lo adjunta y pide la aprobación."
+          },
+          {
+            "say": "¿Qué tengo que entregar esta semana en Wrike?",
+            "does": "Lee tus tareas y las ordena por fecha."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "读需求",
+              "text": "要求和评论都看到。"
+            },
+            {
+              "icon": "pen",
+              "title": "建任务",
+              "text": "片子拆成一件件活。"
+            },
+            {
+              "icon": "upload",
+              "title": "附上成片",
+              "text": "直接传到任务里。"
+            },
+            {
+              "icon": "message",
+              "title": "送审",
+              "text": "谁来点头一目了然。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Reads the brief",
+              "text": "With all its comments."
+            },
+            {
+              "icon": "pen",
+              "title": "Adds tasks",
+              "text": "A film, piece by piece."
+            },
+            {
+              "icon": "upload",
+              "title": "Attaches the cut",
+              "text": "Right on the task."
+            },
+            {
+              "icon": "message",
+              "title": "Approvals",
+              "text": "Asked for in Wrike."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "依頼を読む",
+              "text": "コメントも含めて。"
+            },
+            {
+              "icon": "pen",
+              "title": "タスク作成",
+              "text": "動画を作業に分ける。"
+            },
+            {
+              "icon": "upload",
+              "title": "動画を添付",
+              "text": "タスクにそのまま。"
+            },
+            {
+              "icon": "message",
+              "title": "承認",
+              "text": "Wrike の中で依頼。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "의뢰 읽기",
+              "text": "댓글까지 모두."
+            },
+            {
+              "icon": "pen",
+              "title": "작업 만들기",
+              "text": "영상을 하나씩 나누기."
+            },
+            {
+              "icon": "upload",
+              "title": "완성본 첨부",
+              "text": "작업에 바로."
+            },
+            {
+              "icon": "message",
+              "title": "승인",
+              "text": "Wrike에서 요청."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Lee el encargo",
+              "text": "Con sus comentarios."
+            },
+            {
+              "icon": "pen",
+              "title": "Crea tareas",
+              "text": "El vídeo, por partes."
+            },
+            {
+              "icon": "upload",
+              "title": "Adjunta el montaje",
+              "text": "En la propia tarea."
+            },
+            {
+              "icon": "message",
+              "title": "Aprobaciones",
+              "text": "Pedidas en Wrike."
+            }
+          ]
+        }
+      },
+      "about": "reads and creates tasks, projects, comments and approvals in the person's Wrike and attaches files to them, with their own token (Wrike's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who plan their work in Wrike",
+        "zh-CN": "用 Wrike 管项目的团队",
+        "ja": "Wrike で仕事を管理するチーム",
+        "ko": "Wrike로 일을 관리하는 팀",
+        "es": "Equipos que organizan su trabajo en Wrike"
+      },
+      "userConfig": {
+        "token": {
+          "title": {
+            "en": "Access token",
+            "zh-CN": "访问令牌",
+            "ja": "アクセストークン",
+            "ko": "액세스 토큰",
+            "es": "Token de acceso"
+          },
+          "description": {
+            "en": "In Wrike, open your profile icon › Apps & Integrations › API, create or open an app, then Permanent access token › Create token. It never runs out and opens your whole account: revoke it there when you stop.",
+            "zh-CN": "在 Wrike 点头像 › Apps & Integrations › API，新建或打开一个应用，在 Permanent access token 里点 Create token。它不会过期，能打开你的整个账号，不用了就在那里撤销。",
+            "ja": "Wrike でプロフィールのアイコン › Apps & Integrations › API を開き、アプリを作るか開いて、Permanent access token の Create token を押します。期限はなく、アカウント全体に使えます。使わなくなったら同じ場所で取り消してください。",
+            "ko": "Wrike에서 프로필 아이콘 › Apps & Integrations › API를 열어 앱을 만들거나 연 뒤, Permanent access token에서 Create token을 누르세요. 만료되지 않고 계정 전체에 통하니, 그만 쓸 때 그곳에서 취소하세요.",
+            "es": "En Wrike, abre el icono de tu perfil › Apps & Integrations › API, crea o abre una app y en Permanent access token pulsa Create token. No caduca y abre toda tu cuenta: revócalo allí cuando dejes de usarlo."
+          },
+          "url": "https://www.wrike.com/appconsole.htm?#/api",
+          "sensitive": true,
+          "required": true
+        }
+      },
+      "on": false
+    }
+  }
+}

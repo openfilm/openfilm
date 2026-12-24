@@ -41,7 +41,7 @@ const restingZoom = createThumbZoom();
  * strip's image, cropped to the cell as a picture of its own is.
  */
 export function BlockThumbs({
-  thumbs, startMs, endMs, pxPerMs, height, topOffset = 0, thumbWidthPx = THUMB_CELL_PX, visiblePx, zoom = restingZoom, reverse = false,
+  thumbs, startMs, endMs, pxPerMs, height, topOffset = 0, thumbWidthPx = THUMB_CELL_PX, visiblePx, zoom = restingZoom, reverse = false, sourceAt,
 }: {
   thumbs: ReadonlyMap<number, string>;
   startMs: number;
@@ -58,6 +58,11 @@ export function BlockThumbs({
   visiblePx?: { from: number; to: number } | undefined;
   zoom?: ReturnType<typeof createThumbZoom> | undefined;
   reverse?: boolean;
+  /**
+   * For a clip whose speed changes: `startMs`, `endMs` and `pxPerMs` are then its time on the film (the grid too), and
+   * this says which ms of its file each moment shows.
+   */
+  sourceAt?: ((ms: number) => number) | undefined;
 }): React.ReactElement | null {
   const scale = React.useSyncExternalStore(zoom.subscribe, zoom.get);
   /* the shot times, sorted: the one for each cell is found by binary search */
@@ -80,18 +85,20 @@ export function BlockThumbs({
       ? Math.max(0, Math.ceil((visiblePx.from * scale - firstLeft) / thumbWidthPx) - 1)
       : 0;
     const visibleEnd = visiblePx ? visiblePx.to * scale : Infinity;
+    const edges = sourceAt ? [sourceAt(startMs), sourceAt(endMs)] : null;
     for (let i = firstVisible; ; i++) {
       const t = first + direction * i * stepMs;
       const left = firstLeft + i * thumbWidthPx;
       if ((reverse ? t <= startMs : t >= endMs) || left > visibleEnd) break;
       const shown = reverse ? Math.min(t - 1, endMs - 1) : t;
-      const shot = pickShot(times, Math.round(shown), startMs, reverse ? Math.max(startMs, endMs - 1) : endMs);
+      const shot = edges ? pickShot(times, Math.round(sourceAt!(Math.max(t, startMs))), Math.min(...edges), Math.max(...edges))
+        : pickShot(times, Math.round(shown), startMs, reverse ? Math.max(startMs, endMs - 1) : endMs);
       const url = shot == null ? undefined : thumbs.get(shot);
       if (!url) continue;
       out.push({ left, url });
     }
     return out;
-  }, [thumbs, times, startMs, endMs, pxPerMs, height, thumbWidthPx, visiblePx, scale, reverse]);
+  }, [thumbs, times, startMs, endMs, pxPerMs, height, thumbWidthPx, visiblePx, scale, reverse, sourceAt]);
 
   if (!cells.length) return null;
 

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createExports } from './exports.mjs';
+import { draftFile } from './jianying.mjs';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { parseFilmSubtitleStyle } from './film-subtitle.mjs';
 
@@ -134,9 +135,9 @@ test('several timelines as one draft: each in Timelines/, listed, one media libr
   const project = JSON.parse(readFileSync(join(folder, 'Timelines', 'project.json'), 'utf8'));
   assert.deepEqual(project.timelines.map((t) => t.name), ['Main', 'Copy', 'Tall']);
   assert.equal(project.main_timeline_id, project.timelines[0].id);
-  const main = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const main = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.equal(main.id, project.main_timeline_id);
-  assert.equal(readFileSync(join(folder, 'draft_content.json'), 'utf8'), readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  assert.deepEqual(readdirSync(folder).filter((n) => /^draft_(info|content)\.json$/.test(n)), [draftFile()], 'no copy for the app to leave behind');
   const infos = project.timelines.map((t) => JSON.parse(readFileSync(join(folder, 'Timelines', t.id, 'draft_info.json'), 'utf8')));
   assert.deepEqual(infos.map((i) => [i.canvas_config.width, i.canvas_config.height]), [[320, 180], [320, 180], [180, 320]]);
   const layout = JSON.parse(readFileSync(join(folder, 'timeline_layout.json'), 'utf8'));

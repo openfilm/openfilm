@@ -1,0 +1,1452 @@
+{
+  "before": "5f8621bb",
+  "after": "f866e77a",
+  "environment": {
+    "os": "Windows 11 26200",
+    "cpu": "Ryzen 9 9900X",
+    "gpu": [
+      "GeForce RTX 5060 Ti 8 GB",
+      "AMD Radeon Graphics"
+    ],
+    "node": "24.14.1",
+    "ffmpeg": "9.0.2",
+    "note": "ABBAAB for drag and proxy, BAABAB for AMF. Other repository regression work was running. No isolation or statistical significance implied."
+  },
+  "preview": {
+    "before": {
+      "drag60Long": {
+        "surfaceHz": {
+          "runs": [
+            37.51,
+            36.87,
+            34.25
+          ],
+          "median": 36.87
+        },
+        "targetHz": {
+          "runs": [
+            12.39,
+            12.16,
+            10.44
+          ],
+          "median": 12.16
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            85,
+            84.7,
+            95.7
+          ],
+          "median": 85
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            187.8,
+            200,
+            233.5
+          ],
+          "median": 200
+        },
+        "reversalP95Ms": {
+          "runs": [
+            101.7,
+            106.5,
+            297.2
+          ],
+          "median": 106.5
+        },
+        "releaseMs": {
+          "runs": [
+            10.6,
+            51.9,
+            37.8
+          ],
+          "median": 37.8
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1134,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 6,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 6,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1116,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 960,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      },
+      "dragVarLong": {
+        "surfaceHz": {
+          "runs": [
+            35.47,
+            33.25,
+            32.64
+          ],
+          "median": 33.25
+        },
+        "targetHz": {
+          "runs": [
+            11.17,
+            10.49,
+            10.77
+          ],
+          "median": 10.77
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            113.3,
+            115.6,
+            120.4
+          ],
+          "median": 115.6
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            340,
+            330.6,
+            345
+          ],
+          "median": 340
+        },
+        "reversalP95Ms": {
+          "runs": [
+            179,
+            190.2,
+            188.6
+          ],
+          "median": 188.6
+        },
+        "releaseMs": {
+          "runs": [
+            224.2,
+            249.3,
+            134.5
+          ],
+          "median": 224.2
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1134,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 1,
+            "issues": {
+              "callbackSkew": 6,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 6,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1062,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1074,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      }
+    },
+    "after": {
+      "drag60Long": {
+        "surfaceHz": {
+          "runs": [
+            37.28,
+            33.14,
+            35.07
+          ],
+          "median": 35.07
+        },
+        "targetHz": {
+          "runs": [
+            12.58,
+            13.38,
+            11.09
+          ],
+          "median": 12.58
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            92.7,
+            104.3,
+            86.9
+          ],
+          "median": 92.7
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            175.7,
+            183.4,
+            208.3
+          ],
+          "median": 183.4
+        },
+        "reversalP95Ms": {
+          "runs": [
+            123.5,
+            114,
+            126.1
+          ],
+          "median": 123.5
+        },
+        "releaseMs": {
+          "runs": [
+            21.9,
+            26.4,
+            55.5
+          ],
+          "median": 26.4
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1146,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 12,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 12,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1224,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1020,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      },
+      "dragVarLong": {
+        "surfaceHz": {
+          "runs": [
+            35.85,
+            33.25,
+            33.1
+          ],
+          "median": 33.25
+        },
+        "targetHz": {
+          "runs": [
+            11.03,
+            10.32,
+            11.3
+          ],
+          "median": 11.03
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            104.2,
+            115.2,
+            121
+          ],
+          "median": 115.2
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            324.7,
+            346.2,
+            289.9
+          ],
+          "median": 324.7
+        },
+        "reversalP95Ms": {
+          "runs": [
+            169.2,
+            178.5,
+            187.6
+          ],
+          "median": 178.5
+        },
+        "releaseMs": {
+          "runs": [
+            228.3,
+            220.6,
+            227.8
+          ],
+          "median": 227.8
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1074,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1014,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1170,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 6,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 6,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      }
+    },
+    "sharedCheck": {
+      "summary": {
+        "frames": 120,
+        "targets": 48,
+        "references": 72,
+        "pixels": 995328000,
+        "different": 0,
+        "targetDifferent": 0,
+        "referenceDifferent": 0,
+        "maxAbs": 0,
+        "overOneIn1023": 0,
+        "invalidMetadata": 0,
+        "incomplete": 0,
+        "negativeControls": 6
+      },
+      "passed": true
+    },
+    "surfaceCheck": {
+      "summary": {
+        "frames": 24,
+        "targets": 24,
+        "references": 0,
+        "pixels": 199065600,
+        "different": 0,
+        "targetDifferent": 0,
+        "referenceDifferent": 0,
+        "maxAbs": 0,
+        "overOneIn1023": 0,
+        "invalidMetadata": 0,
+        "incomplete": 0,
+        "negativeControls": 6
+      },
+      "passed": true
+    }
+  },
+  "proxy": {
+    "before": {
+      "runs": [
+        {
+          "at": 14,
+          "windowMs": [
+            1574
+          ],
+          "fullMs": [
+            3551
+          ],
+          "windowBytes": 2926197,
+          "fullBytes": 12831678,
+          "processes": {
+            "ffprobe": 4,
+            "ffmpeg": 2,
+            "peak": 1,
+            "cudaCompleted": 2
+          }
+        },
+        {
+          "at": 14,
+          "windowMs": [
+            1543
+          ],
+          "fullMs": [
+            3490
+          ],
+          "windowBytes": 2926197,
+          "fullBytes": 12831678,
+          "processes": {
+            "ffprobe": 4,
+            "ffmpeg": 2,
+            "peak": 1,
+            "cudaCompleted": 2
+          }
+        },
+        {
+          "at": 14,
+          "windowMs": [
+            1546
+          ],
+          "fullMs": [
+            3485
+          ],
+          "windowBytes": 2926197,
+          "fullBytes": 12831678,
+          "processes": {
+            "ffprobe": 4,
+            "ffmpeg": 2,
+            "peak": 1,
+            "cudaCompleted": 2
+          }
+        }
+      ],
+      "windowMs": 1546,
+      "fullMs": 3490
+    },
+    "after": {
+      "runs": [
+        {
+          "at": 14,
+          "windowMs": [
+            1105
+          ],
+          "fullMs": [
+            2924
+          ],
+          "windowBytes": 2926197,
+          "fullBytes": 13260383,
+          "processes": {
+            "ffprobe": 9,
+            "ffmpeg": 4,
+            "peak": 2,
+            "cudaCompleted": 3,
+            "reused": 1
+          },
+          "verified": {
+            "frames": 1035,
+            "shared": 240,
+            "start": 300,
+            "end": 540,
+            "audio": 1,
+            "sameAudio": true
+          }
+        },
+        {
+          "at": 14,
+          "windowMs": [
+            1099
+          ],
+          "fullMs": [
+            2946
+          ],
+          "windowBytes": 2926197,
+          "fullBytes": 13260383,
+          "processes": {
+            "ffprobe": 9,
+            "ffmpeg": 4,
+            "peak": 2,
+            "cudaCompleted": 3,
+            "reused": 1
+          },
+          "verified": {
+            "frames": 1035,
+            "shared": 240,
+            "start": 300,
+            "end": 540,
+            "audio": 1,
+            "sameAudio": true
+          }
+        },
+        {
+          "at": 14,
+          "windowMs": [
+            1105
+          ],
+          "fullMs": [
+            2945
+          ],
+          "windowBytes": 2926197,
+          "fullBytes": 13260435,
+          "processes": {
+            "ffprobe": 9,
+            "ffmpeg": 4,
+            "peak": 2,
+            "cudaCompleted": 3,
+            "reused": 1
+          },
+          "verified": {
+            "frames": 1035,
+            "shared": 240,
+            "start": 300,
+            "end": 540,
+            "audio": 1,
+            "sameAudio": true
+          }
+        }
+      ],
+      "windowMs": 1105,
+      "fullMs": 2945
+    }
+  },
+  "amf": {
+    "before": {
+      "runs": [
+        {
+          "mode": "no-nvenc",
+          "seconds": 3,
+          "run": 1,
+          "encoder": "h264_amf",
+          "decoderAttempts": [
+            "cuda"
+          ],
+          "importMs": 76,
+          "ms": 4796,
+          "ready": 1243,
+          "mux": 4650,
+          "pictureMs": 3407,
+          "composed": 90,
+          "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+          "framesSha256": "be26bcf6053c7e083f2be023c55148fb97be3ab25d5f6dbfe8142890695c76e8",
+          "sha256": "6662cd8aab70dc32bea9284feccfed44bfd889fc21327fdf8db8144c36459f33"
+        },
+        {
+          "mode": "no-nvenc",
+          "seconds": 3,
+          "run": 1,
+          "encoder": "h264_amf",
+          "decoderAttempts": [
+            "cuda"
+          ],
+          "importMs": 72,
+          "ms": 4654,
+          "ready": 1218,
+          "mux": 4516,
+          "pictureMs": 3298,
+          "composed": 90,
+          "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+          "framesSha256": "be26bcf6053c7e083f2be023c55148fb97be3ab25d5f6dbfe8142890695c76e8",
+          "sha256": "6662cd8aab70dc32bea9284feccfed44bfd889fc21327fdf8db8144c36459f33"
+        },
+        {
+          "mode": "no-nvenc",
+          "seconds": 3,
+          "run": 1,
+          "encoder": "h264_amf",
+          "decoderAttempts": [
+            "cuda"
+          ],
+          "importMs": 75,
+          "ms": 4669,
+          "ready": 1231,
+          "mux": 4538,
+          "pictureMs": 3307,
+          "composed": 90,
+          "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+          "framesSha256": "be26bcf6053c7e083f2be023c55148fb97be3ab25d5f6dbfe8142890695c76e8",
+          "sha256": "6662cd8aab70dc32bea9284feccfed44bfd889fc21327fdf8db8144c36459f33"
+        }
+      ],
+      "ms": 4669,
+      "pictureMs": 3307
+    },
+    "after": {
+      "runs": [
+        {
+          "mode": "no-nvenc",
+          "seconds": 3,
+          "run": 1,
+          "encoder": "h264_amf",
+          "decoderAttempts": [
+            "d3d11va"
+          ],
+          "importMs": 68,
+          "ms": 3934,
+          "ready": 1224,
+          "mux": 3811,
+          "pictureMs": 2587,
+          "composed": 90,
+          "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+          "framesSha256": "95d7df90cca9c43f4c53993b07490a5fdec78e9f621c981dc1c83c66e2377048",
+          "sha256": "6b130ccb2ec413380bc4d94c4e5004abdeca2e42cbf10851d68e590ce5adf73b"
+        },
+        {
+          "mode": "no-nvenc",
+          "seconds": 3,
+          "run": 1,
+          "encoder": "h264_amf",
+          "decoderAttempts": [
+            "d3d11va"
+          ],
+          "importMs": 69,
+          "ms": 3761,
+          "ready": 1203,
+          "mux": 3638,
+          "pictureMs": 2435,
+          "composed": 90,
+          "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+          "framesSha256": "95d7df90cca9c43f4c53993b07490a5fdec78e9f621c981dc1c83c66e2377048",
+          "sha256": "6b130ccb2ec413380bc4d94c4e5004abdeca2e42cbf10851d68e590ce5adf73b"
+        },
+        {
+          "mode": "no-nvenc",
+          "seconds": 3,
+          "run": 1,
+          "encoder": "h264_amf",
+          "decoderAttempts": [
+            "d3d11va"
+          ],
+          "importMs": 76,
+          "ms": 4183,
+          "ready": 1416,
+          "mux": 4029,
+          "pictureMs": 2613,
+          "composed": 90,
+          "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+          "framesSha256": "95d7df90cca9c43f4c53993b07490a5fdec78e9f621c981dc1c83c66e2377048",
+          "sha256": "6b130ccb2ec413380bc4d94c4e5004abdeca2e42cbf10851d68e590ce5adf73b"
+        }
+      ],
+      "ms": 3934,
+      "pictureMs": 2587
+    },
+    "finalRun": {
+      "mode": "no-nvenc",
+      "seconds": 3,
+      "run": 1,
+      "encoder": "h264_amf",
+      "decoderAttempts": [
+        "d3d11va"
+      ],
+      "importMs": 70,
+      "ms": 3825,
+      "ready": 1222,
+      "mux": 3691,
+      "pictureMs": 2469,
+      "composed": 90,
+      "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+      "framesSha256": "95d7df90cca9c43f4c53993b07490a5fdec78e9f621c981dc1c83c66e2377048",
+      "sha256": "6b130ccb2ec413380bc4d94c4e5004abdeca2e42cbf10851d68e590ce5adf73b"
+    },
+    "defaultControl": {
+      "mode": "auto",
+      "seconds": 3,
+      "run": 1,
+      "encoder": "h264_nvenc",
+      "decoderAttempts": [
+        "cuda"
+      ],
+      "importMs": 67,
+      "ms": 2234,
+      "ready": 1043,
+      "mux": 2073,
+      "pictureMs": 1030,
+      "composed": 90,
+      "sourceSha256": "48529091cef2c4fef99f4f6aaae53e862e3f91171b03920f18bfbe16181be45f",
+      "framesSha256": "10daacbc6888984c768ad14431ccaf4dd1360e82976605c4b7d9a89d2b8e8f06",
+      "sha256": "5fc0512c8aa5afab6e682ccce32b38eba6338c0ba5f8c894d584141e109521d7"
+    },
+    "ssim": {
+      "betweenOutputs": 0.994232,
+      "beforeVsSource": 0.985689,
+      "afterVsSource": 0.9858
+    }
+  },
+  "ui": {
+    "build": "Studio UI Vite production (not desktop), same merged plugins & dependencies",
+    "route": "/projects",
+    "measurement": "JS entry + links rel=modulepreload referenced from HTML. Gzip is per file, Node zlib defaults. JS count and raw sizes verified with Chromium headless, GPU disabled, mocked API and empty plugin list. Does not include optional library activation or project runtime data.",
+    "before": {
+      "files": 27,
+      "bytes": 7005799,
+      "gzipBytes": 2320084,
+      "totalBuildJSBytes": 32460336
+    },
+    "after": {
+      "commit": "5e64b593",
+      "files": 24,
+      "bytes": 3103515,
+      "gzipBytes": 1057441,
+      "totalBuildJSBytes": 32481286
+    }
+  },
+  "previewNoOtherTests": {
+    "beforeCommit": "5f8621bb",
+    "afterCommit": "5e64b593",
+    "note": "ABBAAB. No parallel repository regression suites. Same Windows session and six local clips. Each observation is one 15 s run with 900 pointer inputs.",
+    "before": {
+      "drag60Long": {
+        "surfaceHz": {
+          "runs": [
+            36.76,
+            38.52,
+            37.07
+          ],
+          "median": 37.07
+        },
+        "targetHz": {
+          "runs": [
+            12.25,
+            12.73,
+            12.16
+          ],
+          "median": 12.25
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            92,
+            84,
+            89.5
+          ],
+          "median": 89.5
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            174.1,
+            183,
+            186.5
+          ],
+          "median": 183
+        },
+        "reversalP95Ms": {
+          "runs": [
+            147.1,
+            90.9,
+            102.2
+          ],
+          "median": 102.2
+        },
+        "releaseMs": {
+          "runs": [
+            15.9,
+            84.1,
+            53.9
+          ],
+          "median": 53.9
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1116,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1182,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1116,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      },
+      "dragVarLong": {
+        "surfaceHz": {
+          "runs": [
+            34.27,
+            33.24,
+            34.87
+          ],
+          "median": 34.27
+        },
+        "targetHz": {
+          "runs": [
+            10.44,
+            10.62,
+            11.03
+          ],
+          "median": 10.62
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            114.5,
+            115.3,
+            112.5
+          ],
+          "median": 114.5
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            317.7,
+            338.1,
+            318.9
+          ],
+          "median": 318.9
+        },
+        "reversalP95Ms": {
+          "runs": [
+            191.7,
+            162.9,
+            176.7
+          ],
+          "median": 176.7
+        },
+        "releaseMs": {
+          "runs": [
+            231.8,
+            252.6,
+            228.7
+          ],
+          "median": 231.8
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1080,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1068,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1080,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      }
+    },
+    "after": {
+      "drag60Long": {
+        "surfaceHz": {
+          "runs": [
+            37.4,
+            35.26,
+            37.67
+          ],
+          "median": 37.4
+        },
+        "targetHz": {
+          "runs": [
+            12.22,
+            12.77,
+            12.11
+          ],
+          "median": 12.22
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            86.9,
+            107.7,
+            91.1
+          ],
+          "median": 91.1
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            188.3,
+            188.8,
+            182.5
+          ],
+          "median": 188.3
+        },
+        "reversalP95Ms": {
+          "runs": [
+            70.7,
+            103,
+            136.8
+          ],
+          "median": 103
+        },
+        "releaseMs": {
+          "runs": [
+            55.2,
+            32,
+            26.1
+          ],
+          "median": 32
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1110,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1164,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1116,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      },
+      "dragVarLong": {
+        "surfaceHz": {
+          "runs": [
+            32.41,
+            35.19,
+            33.79
+          ],
+          "median": 33.79
+        },
+        "targetHz": {
+          "runs": [
+            11.09,
+            10.9,
+            11.09
+          ],
+          "median": 11.09
+        },
+        "surfaceIntervalP95Ms": {
+          "runs": [
+            120.6,
+            115,
+            112.6
+          ],
+          "median": 115
+        },
+        "matchedAgeP95Ms": {
+          "runs": [
+            284.7,
+            320,
+            321.5
+          ],
+          "median": 320
+        },
+        "reversalP95Ms": {
+          "runs": [
+            184.9,
+            178.4,
+            172.6
+          ],
+          "median": 178.4
+        },
+        "releaseMs": {
+          "runs": [
+            242.9,
+            232,
+            239.5
+          ],
+          "median": 239.5
+        },
+        "validations": [
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1122,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1074,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          },
+          {
+            "hardware4K": 6,
+            "accuracy": {
+              "checked": 1140,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "final": {
+              "checked": 12,
+              "wrongPts": 0,
+              "invalidHdr": 0,
+              "unavailable": 0
+            },
+            "release": true,
+            "unanswered": 0,
+            "issues": {
+              "callbackSkew": 0,
+              "unknownPts": 0,
+              "format": 0,
+              "unreadable": 0
+            },
+            "invalidSurface": 0,
+            "failures": 0,
+            "pressureRetries": 0,
+            "turnLimited": 0
+          }
+        ]
+      }
+    }
+  }
+}

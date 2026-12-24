@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Bus, CEILING_DB, RATE, clipChain, dbGain, defineProcessor, limiterLatency } from './sound-engine.mjs';
+import { Bus, CEILING_DB, RATE, clipChain, dbGain, defineProcessor, limiterLatency, packChain, rampVoiceClean, unpackChain } from './sound-engine.mjs';
 
 /** A deterministic stereo sound of `seconds`: a tone at `level`, and every second a short bang at `bang` (0: none). */
 function sound(seconds, level, bang = 0) {
@@ -122,4 +122,103 @@ test('a clip\'s chain: none is null; processors run in order, by name; one not d
   chain?.process(l, r, outL, outR);
   assert.deepEqual([...outL, ...outR], [3, 5, 7, 9]);
   assert.throws(() => clipChain([{ name: 'test-none' }]), /no sound processor named "test-none"/);
+});
+
+/** The cleanup insert alone, before gain and the bus. Share the two input buffers for mono. */
+function cleanVoice(amount, left, right = left, { block = 128, rate = RATE, inPlace = false } = {}) {
+  const chain = clipChain([{ name: 'voice-clean', amount }], rate);
+  const l = inPlace ? left : new Float32Array(left.length), r = inPlace ? right : new Float32Array(right.length);
+  for (let i = 0; i < left.length; i += block) {
+    const end = i + block;
+    chain.process(left.subarray(i, end), right.subarray(i, end), l.subarray(i, end), r.subarray(i, end));
+  }
+  return [l, r];
+}
+
+const sine = (hz, t) => Math.sin(2 * Math.PI * hz * t);
+const rms = (channel) => Math.sqrt(channel.reduce((sum, x) => sum + x * x, 0) / channel.length);
+
+test('voice cleanup clamps its strength, bypasses invalid settings and blends the processed signal with the original', () => {
+  const [l, r] = sound(0.25, 0.2);
+  for (const strength of [0, -2, undefined, NaN, Infinity, '1']) {
+    const [a, b] = cleanVoice(strength, l, r);
+    assert.ok(same(a, l) && same(b, r), String(strength));
+  }
+  const [wet] = cleanVoice(1, l, r), [partial] = cleanVoice(0.4, l, r);
+  assert.ok(!same(wet, l));
+  assert.ok(same(cleanVoice(2, l, r)[0], wet));
+  for (let i = 0; i < l.length; i++) assert.ok(Math.abs(partial[i] - (0.6 * l[i] + 0.4 * wet[i])) < 1e-7);
+});
+
+test('voice cleanup suppresses low rumble and retains the level of a voiced harmonic signal', () => {
+  for (const rate of [44100, RATE, 96000]) {
+    const rumble = Float32Array.from({ length: rate }, (_, i) => 0.2 * sine(25, i / rate));
+    const voice = Float32Array.from({ length: rate }, (_, i) =>
+      0.12 * sine(180, i / rate) + 0.07 * sine(540, i / rate) + 0.03 * sine(1980, i / rate));
+    const retained = (input) => {
+      const [out] = cleanVoice(1, input, input, { rate });
+      return rms(out.subarray(rate / 2)) / rms(input.subarray(rate / 2));
+    };
+    assert.ok(retained(rumble) < 0.15, `rumble at ${rate} Hz`);
+    const ratio = retained(voice);
+    assert.ok(ratio > 0.96 && ratio < 1.02, `voice at ${rate} Hz, ratio ${ratio}`);
+  }
+});
+
+test('voice cleanup lowers quiet sound between phrases without hard muting or suppressing the next phrase', () => {
+  const input = Float32Array.from({ length: RATE * 2 }, (_, i) => {
+    const t = i / RATE;
+    return 0.001 * sine(1200, t) + (t < 0.5 || t >= 1.5 ? 0.15 * sine(320, t) : 0);
+  });
+  const [output] = cleanVoice(1, input);
+  const ratio = (a, b) => rms(output.subarray(a * RATE, b * RATE)) / rms(input.subarray(a * RATE, b * RATE));
+  assert.ok(ratio(0.2, 0.5) > 0.98);
+  const pause = ratio(1, 1.4);
+  assert.ok(pause > 0.1 && pause < 0.3, `quiet sound left at ${pause}`);
+  assert.ok(ratio(1.52, 1.6) > 0.98);
+  assert.equal(peak(cleanVoice(1, new Float32Array(512))), 0);
+});
+
+test('voice cleanup links the stereo detector, preserves opposite polarity and keeps a silent channel silent', () => {
+  const l = Float32Array.from({ length: RATE }, (_, i) => 0.2 * sine(720, i / RATE));
+  const r = l.map(v => -v / 256);
+  const [a, b] = cleanVoice(1, l, r);
+  assert.ok(rms(b) > 0.95 * rms(r), 'speech on the left also opens the right');
+  for (let i = 0; i < a.length; i++) assert.ok(Math.abs(a[i] + b[i] * 256) < 1e-7);
+  const [silent, other] = cleanVoice(1, new Float32Array(l.length), l);
+  assert.equal(peak([silent]), 0);
+  assert.ok(same(a, other));
+});
+
+test('voice cleanup carries state across worklet and export blocks, including in-place and mono buffers', () => {
+  const [l, r] = sound(0.8, 0.1);
+  l.fill(0, 3000, 22000);
+  r.fill(0, 5000, 25000);
+  const [a, b] = cleanVoice(0.75, l, r, { block: l.length });
+  for (const block of [1, 127, 128, 4096]) {
+    const [x, y] = cleanVoice(0.75, l.slice(), r.slice(), { block, inPlace: true });
+    assert.ok(same(x, a) && same(y, b), `blocks of ${block}`);
+  }
+  const mono = l.slice();
+  const [left, right] = cleanVoice(0.75, l);
+  cleanVoice(0.75, mono, mono, { block: 4096, inPlace: true });
+  assert.ok(same(left, right) && same(left, mono));
+});
+
+
+test('a warmed voice cleanup transfers to the worklet and preserves the other inserts during bypass', () => {
+  const chain = clipChain([{ name: 'voice-clean', amount: 0.65 }, { name: 'channels', take: 'left' }]);
+  const [l, r] = sound(0.1, 0.25);
+  const render = (processor) => {
+    const out = [new Float32Array(l.length), new Float32Array(r.length)];
+    processor.process(l, r, out[0], out[1]);
+    return out;
+  };
+  render(chain);
+  const resumed = unpackChain(structuredClone(packChain(chain)));
+  assert.deepEqual(render(resumed), render(chain));
+  rampVoiceClean(resumed, 0);
+  const [a, b] = render(resumed);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a.subarray(960), l.subarray(960));
 });

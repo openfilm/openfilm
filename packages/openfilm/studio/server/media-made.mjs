@@ -313,6 +313,28 @@ export async function madeAnywhere(fp) {
   return null;
 }
 
+/**
+ * What is known of every file a service made or found for one of the listed projects, by its fingerprint: whether a model
+ * made it, and the words it was asked with. @returns {Promise<Map<string, { made: boolean, words: string }>>}
+ */
+export async function madeByFingerprint() {
+  /** @type {Map<string, { made: boolean, words: string }>} */
+  const all = new Map();
+  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+    for (const [fp, m] of Object.entries(await known(p.path, readRecord(projectRecordFile(p.path)).files))) if (!all.has(fp)) all.set(fp, { made: MADE.has(m.verb), words: wordsOf(m.args) });
+  }
+  return all;
+}
+
+/** How one a model made came to be, by its fingerprint: the words it was asked with, the service's name and its model. @param {string} fp @returns {Promise<{ words: string, by: string, model?: string } | null>} */
+export async function howMade(fp) {
+  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+    const m = (await known(p.path, readRecord(projectRecordFile(p.path)).files))[fp];
+    if (m && MADE.has(m.verb)) return { words: wordsOf(m.args), by: m.by, ...(m.model ? { model: m.model } : {}) };
+  }
+  return null;
+}
+
 /** The words every file on record in the listed projects was asked with, by fingerprint: what the media library searches. */
 export async function wordsByFingerprint() {
   /** @type {Map<string, string>} */

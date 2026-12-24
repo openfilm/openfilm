@@ -72,7 +72,7 @@ test('editing feedback: nested video sound, overlapping group move, vertical sel
       const video = page.locator('[data-block-kind="video"]').first();
       await video.locator('[data-audio-band="on"]').waitFor();
       await video.click({ position: { x: 20, y: 10 } });
-      await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+      await page.getByRole('tab', { name: 'Sound', exact: true }).click();
       assert.equal(await page.getByRole('textbox', { name: 'Volume', exact: true }).count(), 1);
     });
 

@@ -18,6 +18,10 @@ import { cut } from 'openfilm/workbench/cut';
 const h = React.createElement;
 export function activate({ plugin }) {
   cut.inspector.add({
+    plugin, id: 'project', scope: 'film', title: 'Whole film',
+    Section: ({ cut: now }) => h('button', { type: 'button', 'data-test-whole-film': plugin }, String(now.clips.length)),
+  });
+  cut.inspector.add({
     plugin, id: 'tint', title: { en: 'Tint', 'zh-CN': '色调' },
     when: (clips) => clips.every((c) => c.kind !== 'sound'),
     Section: ({ cut: now }) => h('button', {
@@ -64,13 +68,22 @@ test('a plugin that extends Cut adds a tab of the inspector and rows under the c
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const blocks = page.locator('[data-block-id][data-block-kind="mg"]');
     await blocks.nth(1).waitFor({ state: 'visible' });
-    /* nothing in hand: no tab of its */
-    assert.equal(await page.locator('[data-plugin-tab]').count(), 0);
+    /* A whole-film tab can be opened without a selection. It only runs while shown. */
+    const whole = page.locator('[data-plugin-tab="local/grade:project"]');
+    const panel = page.locator('[data-test-whole-film="local/grade"]');
+    await whole.waitFor({ state: 'visible', timeout: 20_000 });
+    assert.equal(await panel.count(), 0);
+    assert.equal(await page.locator('[data-plugin-tab="local/grade:tint"]').count(), 0);
+    await whole.click();
+    assert.equal(await panel.textContent(), '0');
     await blocks.nth(0).click({ position: { x: 20, y: 10 } });
     const tab = page.locator('[data-plugin-tab="local/grade:tint"]');
     await tab.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => assert.fail(`no tab of the plugin's: ${problems.join(' | ')}`));
     assert.equal(await tab.textContent(), 'Tint');
+    await whole.click();
+    assert.equal(await panel.textContent(), '1');
     await tab.click();
+    assert.equal(await panel.count(), 0);
     const button = page.locator('[data-test-tint="local/grade"]');
     await button.waitFor({ state: 'visible' });
     assert.equal(await button.textContent(), 'Tint first:page');
@@ -99,9 +112,7 @@ test('a plugin that extends Cut adds a tab of the inspector and rows under the c
     await blocks.nth(1).waitFor({ state: 'visible' });
     await blocks.nth(0).click({ position: { x: 20, y: 10 } });
     await page.locator('[data-inspector-workspace]').first().waitFor({ state: 'visible' });
-    await page.waitForTimeout(500);
-    assert.equal(await page.locator('[data-plugin-tab]').count(), 0);
-    assert.equal(await page.locator('[data-plugin-lane]').count(), 0);
+    await until(async () => await page.locator('[data-plugin-tab^="local/grade:"], [data-plugin-lane^="local/grade:"]').count() === 0, 'the plugin turned off is still drawn');
   } finally {
     await browser?.close();
     await studio?.close();

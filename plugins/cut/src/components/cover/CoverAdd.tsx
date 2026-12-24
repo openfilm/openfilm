@@ -1,5 +1,5 @@
 /**
- * The cover design's left side: a rail of what can be put on the cover and a panel of the one picked (as CapCut's).
+ * The cover design's left side: a rail of what can be put on the cover and a panel of the one picked.
  * Templates: by the kind of film they suit, None first, each card the look's own picture in the cover's shape; a click
  * puts it on, the words already written kept. Text: a title, a subtitle or body words, then the library's word art (a
  * style picked put on the line of words picked, as the text inspector's) or its text templates. Stickers, found by their
@@ -151,7 +151,7 @@ function Heading({ children, aside }: { children: React.ReactNode; aside?: React
  * The templates: None first, then each look of the kind picked, as its own picture in the cover's shape. Each card is
  * that one picture from the start, as an editor's template cards are: drawn on the cover's own picture, every card
  * came up as the template's picture and was then drawn again over it as the design opened, the whole column flashing
- * (River, 2026-12-09: "opening the cover flashes and refreshes a lot; Jianying's cover does not"). What a template
+ * (River, 2026-12-09: "opening the cover flashes and refreshes a lot"). What a template
  * does to the cover shows on the cover itself, a click away.
  */
 function Looks({ looks, line, lookNow, stage, working, disabled, onLook, onNoLook }: {

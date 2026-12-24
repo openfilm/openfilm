@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "spline",
+  "description": "3D scenes in Spline: the agent builds and animates objects, changes your scenes, and renders a picture or a video of them.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/spline",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 150,
+      "icon": "plug",
+      "title": {
+        "en": "Spline",
+        "zh-CN": "Spline",
+        "ja": "Spline",
+        "ko": "Spline",
+        "es": "Spline"
+      },
+      "summary": {
+        "en": "3D scenes in Spline: the agent builds and animates objects, changes your scenes, and renders a picture or a video of them.",
+        "zh-CN": "在 Spline 里做 3D：智能体搭物体、做动画、改你的场景，再渲染成图片或视频。",
+        "ja": "Spline で 3D シーン：オブジェクトを作って動かし、シーンを直し、画像や動画にレンダリングします。",
+        "ko": "Spline에서 3D 장면 만들기: 물체를 만들고 움직이고 장면을 고친 뒤, 이미지나 영상으로 렌더링합니다.",
+        "es": "Escenas 3D en Spline: el agente crea y anima objetos, cambia tus escenas y las renderiza como imagen o vídeo."
+      },
+      "details": {
+        "en": "When to use it: you design in Spline, or want a 3D object turning in your film. A free account allows 20 calls a day; its AI models and video need a paid plan.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a perfume bottle turning slowly on black in Spline\". On an individual account Spline trains its AI on your content until you turn that off in your Personal Settings there. The agent asks you before it changes anything in Spline.",
+        "zh-CN": "什么时候用：你用 Spline 做 3D，或者想让片子里有个转动的立体物件。免费账号每天能调用 20 次，AI 建模和视频要付费方案。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Spline 里做一个慢慢转的香水瓶，背景纯黑」。个人账号默认允许 Spline 用你的内容训练 AI，在它的个人设置里能关掉。智能体改动 Spline 里的东西前会先问你。",
+        "ja": "使うとき：Spline で 3D を作っている、または動画に回る立体物を入れたいとき。無料アカウントは 1 日 20 回まで、AI でのモデル作成と動画は有料プランです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Spline で黒い背景にゆっくり回る香水瓶を作って」。個人アカウントでは、個人設定でオフにするまで内容が Spline の AI の学習に使われます。Spline の中を変える前には確認されます。",
+        "ko": "언제: Spline으로 3D를 만들거나 영상에 돌아가는 입체 물체를 넣고 싶을 때. 무료 계정은 하루 20번까지 쓸 수 있고, AI 모델 만들기와 영상은 유료 요금제가 필요합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Spline에서 검은 배경에 천천히 도는 향수병을 만들어 줘\". 개인 계정은 개인 설정에서 끄기 전까지 내용이 Spline의 AI 학습에 쓰입니다. Spline의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: diseñas en Spline o quieres un objeto 3D girando en tu vídeo. Una cuenta gratuita permite 20 llamadas al día; los modelos con IA y el vídeo piden un plan de pago.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Spline un frasco de perfume que gire despacio sobre negro». En una cuenta individual, Spline entrena su IA con tu contenido hasta que lo desactives en tus ajustes personales. El agente te pregunta antes de cambiar algo en Spline."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Spline 里做一个慢慢转的香水瓶，背景纯黑",
+            "does": "搭好物体和灯光，截图给你看，再渲染。"
+          },
+          {
+            "say": "把我 Spline 里那个场景的主色换成橙色",
+            "does": "打开场景，改材质，截图给你确认。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a perfume bottle turning slowly on black in Spline",
+            "does": "Builds the object and the light, shows you a picture, then renders it."
+          },
+          {
+            "say": "Change the main color of my Spline scene to orange",
+            "does": "Opens the scene, changes the materials and shows you a picture."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Spline で黒い背景にゆっくり回る香水瓶を作って",
+            "does": "形と光を作り、画像で見せてからレンダリングします。"
+          },
+          {
+            "say": "Spline のシーンのメインの色をオレンジに変えて",
+            "does": "シーンを開いて素材を変え、画像で見せます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Spline에서 검은 배경에 천천히 도는 향수병을 만들어 줘",
+            "does": "물체와 조명을 만들고, 그림으로 보여 준 뒤 렌더링합니다."
+          },
+          {
+            "say": "내 Spline 장면의 주 색상을 주황색으로 바꿔 줘",
+            "does": "장면을 열어 재질을 바꾸고 그림으로 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz en Spline un frasco de perfume que gire despacio sobre negro",
+            "does": "Crea el objeto y la luz, te enseña una imagen y luego lo renderiza."
+          },
+          {
+            "say": "Cambia a naranja el color principal de mi escena de Spline",
+            "does": "Abre la escena, cambia los materiales y te enseña una imagen."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "搭场景",
+              "text": "物体、灯光、镜头。"
+            },
+            {
+              "icon": "wand",
+              "title": "做动画",
+              "text": "让东西动起来。"
+            },
+            {
+              "icon": "eye",
+              "title": "边做边看",
+              "text": "随时截图给你看。"
+            },
+            {
+              "icon": "video",
+              "title": "渲染",
+              "text": "和场景存在一起。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Scenes",
+              "text": "Objects, lights and cameras."
+            },
+            {
+              "icon": "wand",
+              "title": "Animation",
+              "text": "Things that move."
+            },
+            {
+              "icon": "eye",
+              "title": "A look as it goes",
+              "text": "A picture whenever you want one."
+            },
+            {
+              "icon": "video",
+              "title": "Rendering",
+              "text": "Kept with the scene."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "シーン",
+              "text": "形、光、カメラ。"
+            },
+            {
+              "icon": "wand",
+              "title": "アニメーション",
+              "text": "動きをつける。"
+            },
+            {
+              "icon": "eye",
+              "title": "見ながら作る",
+              "text": "途中の画像を確認。"
+            },
+            {
+              "icon": "video",
+              "title": "レンダリング",
+              "text": "シーンと一緒に保存。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "장면",
+              "text": "물체, 조명, 카메라."
+            },
+            {
+              "icon": "wand",
+              "title": "애니메이션",
+              "text": "움직임을 넣습니다."
+            },
+            {
+              "icon": "eye",
+              "title": "보면서 만들기",
+              "text": "중간중간 그림으로."
+            },
+            {
+              "icon": "video",
+              "title": "렌더링",
+              "text": "장면과 함께 보관됩니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Escenas",
+              "text": "Objetos, luces y cámaras."
+            },
+            {
+              "icon": "wand",
+              "title": "Animación",
+              "text": "Cosas que se mueven."
+            },
+            {
+              "icon": "eye",
+              "title": "Lo ves al momento",
+              "text": "Una imagen cuando quieras."
+            },
+            {
+              "icon": "video",
+              "title": "Render",
+              "text": "Se guarda con la escena."
+            }
+          ]
+        }
+      },
+      "about": "builds, animates and edits 3D scenes in the person's Spline account, takes screenshots and renders pictures and videos (Spline's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Designers who work in 3D",
+        "zh-CN": "做 3D 的设计师",
+        "ja": "3D を扱うデザイナー",
+        "ko": "3D를 다루는 디자이너",
+        "es": "Diseñadores que trabajan en 3D"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

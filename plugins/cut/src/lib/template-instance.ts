@@ -7,16 +7,13 @@
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import { framingOf, isLibraryText, textWords, WORDS_AT, type FilmOverride } from '@openfilm/film/page';
+import { filmLength, framingOf, isLibraryText, textWords, WORDS_AT, type FilmOverride } from '@openfilm/film/page';
 import { type Clip } from '@openfilm/film/page';
 import { replaceClip, type ReplaceFile } from './clip-replace.ts';
 import { propsOf, propValue, type ComponentProp } from './component-props.ts';
 
 /** The attribute that says which template a clip came from. */
 export const TEMPLATE_ATTR = 'data-template';
-
-/** A preset of the person's own put in as one compound clip (lib/presets): its name, on that clip. */
-export const PRESET_ATTR = 'data-preset';
 
 /** A template's place for a picture, as the library has it, until one is put in its place. */
 export const isSlotSrc = (src: string | undefined): boolean => /^saved\/openfilm\/templates-[^/]+\/slot\.html$/.test(src?.split('#')[0] ?? '');
@@ -236,11 +233,6 @@ export function withPlaceFrame(style: string | undefined, f: PlaceFrame): string
 /* ── a template made longer or shorter: its places stretch, its opening and its end keep their time ── */
 
 const endOf = (c: FilmClip) => (c.at ?? 0) + ((c.time?.[1] ?? 0) - (c.time?.[0] ?? 0));
-
-/** How long a template's film runs: to its last clip's end. */
-export function filmLength(tracks: readonly { clips: readonly FilmClip[] }[]): number {
-  return r3(Math.max(0, ...tracks.flatMap((tr) => tr.clips.map(endOf))));
-}
 
 /** Within this many seconds of a place's start, a clip keeps its time there (an opening title), else it moves with the place. */
 const HELD = 1;

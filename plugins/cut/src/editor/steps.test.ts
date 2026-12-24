@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyOps, EditError } from '@openfilm/film';
 import type { Film, Op } from '@openfilm/film/page';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps.ts';
-import { inverse } from './undo.ts';
+import { inverse } from '@openfilm/film/page';
 
 /* The edit history as the editor keeps it (use-film): ⌘Z pressed again and again goes back step by step and stops at
    the oldest, even when the agent removed what a step was about meanwhile. */

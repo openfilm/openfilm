@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -46,15 +46,29 @@ test('doctor: the report says how much the projects\' .openfilm folders hold', a
   mkdirSync(join(projects, 'Alpha', '.openfilm', 'cache'), { recursive: true });
   writeFileSync(join(projects, 'Alpha', 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   writeFileSync(join(projects, 'Alpha', '.openfilm', 'cache', 'frame.bin'), Buffer.alloc(1_500_000));
+  /* what a conversation keeps to undo its turns: links to the project's own media, no room of their own */
+  mkdirSync(join(projects, 'Alpha', 'assets'));
+  writeFileSync(join(projects, 'Alpha', 'assets', 'rec.mkv'), Buffer.alloc(5_000_000));
+  for (const turn of ['1', '2']) {
+    mkdirSync(join(projects, 'Alpha', '.openfilm', 'cache', 'turn-files', turn), { recursive: true });
+    linkSync(join(projects, 'Alpha', 'assets', 'rec.mkv'), join(projects, 'Alpha', '.openfilm', 'cache', 'turn-files', turn, 'rec.mkv'));
+  }
   mkdirSync(join(projects, 'Beta', '.openfilm'), { recursive: true });
   writeFileSync(join(projects, 'Beta', 'film.html'), '{"stage":{"w":1920,"h":1080},"tracks":[]}');
   writeFileSync(join(projects, 'Beta', '.openfilm', 'id'), 'beta');
+  /* the versions, the conversations, and what undoing a turn alone holds: which of them grew is what a full disk asks */
+  mkdirSync(join(projects, 'Beta', '.openfilm', 'history', 'media'), { recursive: true });
+  writeFileSync(join(projects, 'Beta', '.openfilm', 'history', 'media', 'f'.repeat(64)), Buffer.alloc(4_000_000));
+  mkdirSync(join(projects, 'Beta', '.openfilm', 'chat'));
+  writeFileSync(join(projects, 'Beta', '.openfilm', 'chat', 'one.jsonl'), Buffer.alloc(2_000_000));
+  mkdirSync(join(projects, 'Beta', '.openfilm', 'cache', 'turn-files', '3'), { recursive: true });
+  writeFileSync(join(projects, 'Beta', '.openfilm', 'cache', 'turn-files', '3', 'gone.mp4'), Buffer.alloc(3_000_000));
   const before = { home: process.env.OPENFILM_HOME, library: process.env.OPENFILM_LIBRARY };
   process.env.OPENFILM_HOME = join(home, '.openfilm');
   process.env.OPENFILM_LIBRARY = projects;
   try {
     const report = await doctor({ studio: { origin: 'http://127.0.0.1:4848', version: '0.2.7' }, browser: false, network: false, home });
-    assert.match(report.text, /Film files +1\.5 MB in 2 projects' \.openfilm folders/);
+    assert.match(report.text, /Film files +10\.\d MB in 2 projects' \.openfilm folders \(versions 4\.\d MB, to undo turns 3\.\d MB, conversations 2\.\d MB, cache 1\.5 MB\)/);
     assert.ok(!report.text.includes(home), 'no full home path, and no project names');
   } finally {
     for (const [name, value] of [['OPENFILM_HOME', before.home], ['OPENFILM_LIBRARY', before.library]]) {

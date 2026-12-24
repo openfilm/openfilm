@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fathom",
+  "description": "Your Fathom meetings for the agent: it finds what was said, and reads transcripts with times and a link to each moment.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fathom",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 157,
+      "icon": "plug",
+      "title": {
+        "en": "Fathom",
+        "zh-CN": "Fathom",
+        "ja": "Fathom",
+        "ko": "Fathom",
+        "es": "Fathom"
+      },
+      "summary": {
+        "en": "Your Fathom meetings for the agent: it finds what was said, and reads transcripts with times and a link to each moment.",
+        "zh-CN": "让智能体用你的 Fathom 会议：找到谁说过什么，读带时间的文字稿，每一刻都有链接。",
+        "ja": "Fathom の会議をエージェントに：誰が何を言ったかを探し、時刻とその場面へのリンク付きの文字起こしを読みます。",
+        "ko": "에이전트가 내 Fathom 회의를 사용: 누가 무슨 말을 했는지 찾고, 시간과 그 순간의 링크가 있는 대본을 읽습니다.",
+        "es": "Tus reuniones de Fathom para el agente: encuentra lo que se dijo y lee transcripciones con la hora y un enlace a cada momento."
+      },
+      "details": {
+        "en": "When to use it: you record calls in Fathom and want a film to come out of them. Paid plans have no time limit; on a free plan with a personal email, this access lasts 30 days.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Pick the three strongest quotes from last week's customer call\". It only reads your meetings and changes nothing in Fathom.",
+        "zh-CN": "什么时候用：你用 Fathom 录会议，想从里面做出片子。付费套餐没有时间限制；用个人邮箱的免费账号，这项功能只能用 30 天。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「从上周和客户的通话里挑三句最能打动人的话」。它只读你的会议，不改 Fathom 里的任何东西。",
+        "ja": "使うとき：Fathom で通話を録っていて、そこから動画を作りたいとき。有料プランに期限はありませんが、個人メールの無料プランではこの機能は 30 日間だけです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「先週の顧客との通話から、いちばん響く言葉を 3 つ選んで」。会議を読むだけで、Fathom の中は何も変えません。",
+        "ko": "언제: Fathom으로 통화를 녹화하고 거기서 영상을 만들고 싶을 때. 유료 요금제는 기한이 없고, 개인 이메일로 쓰는 무료 요금제에서는 30일 동안만 쓸 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"지난주 고객 통화에서 가장 와닿는 말 세 개를 골라 줘\". 회의를 읽기만 하고 Fathom의 내용은 바꾸지 않습니다.",
+        "es": "Cuándo: grabas llamadas en Fathom y quieres sacar un vídeo de ellas. Los planes de pago no tienen límite de tiempo; en el gratuito con correo personal, este acceso dura 30 días.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Elige las tres mejores frases de la llamada con el cliente de la semana pasada». Solo lee tus reuniones y no cambia nada en Fathom."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "从上周和客户的通话里挑三句最能打动人的话",
+            "does": "读文字稿，列出原话、说话的时间和链接。"
+          },
+          {
+            "say": "把周五的产品讨论写成一条一分钟视频的稿子",
+            "does": "读摘要和文字稿，抓住重点写稿。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Pick the three strongest quotes from last week's customer call",
+            "does": "Reads the transcript and lists the words, the time and a link to each."
+          },
+          {
+            "say": "Turn Friday's product talk into a one-minute video script",
+            "does": "Reads the summary and the transcript and writes from what mattered."
+          }
+        ],
+        "ja": [
+          {
+            "say": "先週の顧客との通話から、いちばん響く言葉を 3 つ選んで",
+            "does": "文字起こしを読み、発言と時刻、リンクを並べます。"
+          },
+          {
+            "say": "金曜の製品の話を 1 分動画の台本にして",
+            "does": "要約と文字起こしを読み、要点から台本を書きます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "지난주 고객 통화에서 가장 와닿는 말 세 개를 골라 줘",
+            "does": "대본을 읽고 한 말과 시간, 링크를 정리합니다."
+          },
+          {
+            "say": "금요일 제품 회의를 1분짜리 영상 대본으로 만들어 줘",
+            "does": "요약과 대본을 읽고 핵심으로 대본을 씁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Elige las tres mejores frases de la llamada con el cliente de la semana pasada",
+            "does": "Lee la transcripción y lista las palabras, la hora y el enlace."
+          },
+          {
+            "say": "Convierte la charla de producto del viernes en un guion de un minuto",
+            "does": "Lee el resumen y la transcripción y escribe con lo importante."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "找会议",
+              "text": "按日期、人或内容。"
+            },
+            {
+              "icon": "message",
+              "title": "原话",
+              "text": "带说话的时间。"
+            },
+            {
+              "icon": "open",
+              "title": "直达那一刻",
+              "text": "点链接就能看录像。"
+            },
+            {
+              "icon": "list",
+              "title": "摘要",
+              "text": "先看重点再细读。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Find a call",
+              "text": "By date, person or words."
+            },
+            {
+              "icon": "message",
+              "title": "Exact words",
+              "text": "With the time they were said."
+            },
+            {
+              "icon": "open",
+              "title": "The moment itself",
+              "text": "A link opens the recording there."
+            },
+            {
+              "icon": "list",
+              "title": "Summaries",
+              "text": "What mattered, first."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "会議を探す",
+              "text": "日付・人・言葉で。"
+            },
+            {
+              "icon": "message",
+              "title": "そのままの発言",
+              "text": "話した時刻付き。"
+            },
+            {
+              "icon": "open",
+              "title": "その場面へ",
+              "text": "リンクで録画が開く。"
+            },
+            {
+              "icon": "list",
+              "title": "要約",
+              "text": "まず要点から。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "회의 찾기",
+              "text": "날짜, 사람, 말로."
+            },
+            {
+              "icon": "message",
+              "title": "한 말 그대로",
+              "text": "말한 시간과 함께."
+            },
+            {
+              "icon": "open",
+              "title": "그 순간으로",
+              "text": "링크로 녹화가 열립니다."
+            },
+            {
+              "icon": "list",
+              "title": "요약",
+              "text": "핵심부터."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Encontrar una llamada",
+              "text": "Por fecha, persona o palabras."
+            },
+            {
+              "icon": "message",
+              "title": "Palabras exactas",
+              "text": "Con la hora en que se dijeron."
+            },
+            {
+              "icon": "open",
+              "title": "Al momento justo",
+              "text": "Un enlace abre la grabación."
+            },
+            {
+              "icon": "list",
+              "title": "Resúmenes",
+              "text": "Primero lo importante."
+            }
+          ]
+        }
+      },
+      "about": "finds meetings in the person's Fathom and reads their summaries and transcripts with times and links to each moment; changes nothing (Fathom's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who record their calls in Fathom",
+        "zh-CN": "用 Fathom 录会议的团队",
+        "ja": "Fathom で通話を録るチーム",
+        "ko": "Fathom으로 통화를 녹화하는 팀",
+        "es": "Equipos que graban sus llamadas en Fathom"
+      },
+      "on": false
+    }
+  }
+}

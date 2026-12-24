@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kapwing",
+  "description": "Edit with Kapwing: the agent uploads your footage, adds subtitles, translates or dubs it, and brings the finished video back.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/kapwing",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 145,
+      "icon": "plug",
+      "title": {
+        "en": "Kapwing",
+        "zh-CN": "Kapwing",
+        "ja": "Kapwing",
+        "ko": "Kapwing",
+        "es": "Kapwing"
+      },
+      "summary": {
+        "en": "Edit with Kapwing: the agent uploads your footage, adds subtitles, translates or dubs it, and brings the finished video back.",
+        "zh-CN": "用 Kapwing 剪辑：智能体把素材传上去，加字幕、翻译或配音，再把做好的视频拿回来。",
+        "ja": "Kapwing で編集：素材をアップロードし、字幕・翻訳・吹き替えを付けて、完成した動画を持ち帰ります。",
+        "ko": "Kapwing으로 편집: 영상을 올려 자막을 달고 번역이나 더빙을 한 뒤, 완성된 영상을 가져옵니다.",
+        "es": "Edita con Kapwing: el agente sube tu material, le pone subtítulos, lo traduce o lo dobla y te trae el vídeo terminado."
+      },
+      "details": {
+        "en": "When to use it: you subtitle, translate or dub videos in Kapwing. Transcribing, translating and dubbing use your plan's credits, and videos from a free account carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add English subtitles to this video and make a Spanish dub\". The agent asks you before it spends credits or changes anything in Kapwing.",
+        "zh-CN": "什么时候用：你用 Kapwing 给视频加字幕、翻译或配音。转写、翻译和配音用你套餐里的点数，免费账号导出的视频带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条视频加上英文字幕，再配一版西班牙语」。花点数或改动 Kapwing 里的东西前，智能体会先问你。",
+        "ja": "使うとき：Kapwing で字幕・翻訳・吹き替えをしているとき。文字起こし・翻訳・吹き替えはプランのクレジットを使い、無料アカウントの動画には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画に英語字幕を付けて、スペイン語の吹き替え版も作って」。クレジットを使う前や Kapwing の中を変える前には確認されます。",
+        "ko": "언제: Kapwing으로 자막, 번역, 더빙을 할 때. 받아쓰기, 번역, 더빙에는 요금제의 크레딧이 들고, 무료 계정의 영상에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상에 영어 자막을 달고 스페인어 더빙판도 만들어 줘\". 크레딧을 쓰거나 Kapwing의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: subtitulas, traduces o doblas vídeos en Kapwing. Transcribir, traducir y doblar gasta los créditos de tu plan, y los vídeos de una cuenta gratuita llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Ponle subtítulos en inglés a este vídeo y haz una versión doblada al español». El agente te pregunta antes de gastar créditos o cambiar algo en Kapwing."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这条视频加上英文字幕，再配一版西班牙语",
+            "does": "上传视频，转写、翻译、配音，导出后拿回来。"
+          },
+          {
+            "say": "把 Kapwing 里上周那条视频导出来给我",
+            "does": "找到项目，导出并下载。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Add English subtitles to this video and make a Spanish dub",
+            "does": "Uploads it, transcribes, translates and dubs it, and brings the export back."
+          },
+          {
+            "say": "Export last week's Kapwing video and give it to me",
+            "does": "Finds the project, exports it and downloads the file."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画に英語字幕を付けて、スペイン語の吹き替え版も作って",
+            "does": "アップロードして文字起こし・翻訳・吹き替えをし、書き出して持ち帰ります。"
+          },
+          {
+            "say": "先週 Kapwing で作った動画を書き出して",
+            "does": "プロジェクトを見つけ、書き出してダウンロードします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상에 영어 자막을 달고 스페인어 더빙판도 만들어 줘",
+            "does": "올려서 받아쓰고 번역하고 더빙한 뒤, 내보내서 가져옵니다."
+          },
+          {
+            "say": "지난주 Kapwing 영상 내보내서 가져와 줘",
+            "does": "프로젝트를 찾아 내보내고 내려받습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Ponle subtítulos en inglés a este vídeo y haz una versión doblada al español",
+            "does": "Lo sube, lo transcribe, lo traduce y lo dobla, y trae el resultado."
+          },
+          {
+            "say": "Exporta el vídeo de Kapwing de la semana pasada y dámelo",
+            "does": "Encuentra el proyecto, lo exporta y lo descarga."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "自动转写，也能翻译。"
+            },
+            {
+              "icon": "audio",
+              "title": "配音",
+              "text": "换成别的语言。"
+            },
+            {
+              "icon": "scissors",
+              "title": "自动剪辑",
+              "text": "按你说的来剪。"
+            },
+            {
+              "icon": "upload",
+              "title": "有去有回",
+              "text": "素材传上去，成片拿回来。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "captions",
+              "title": "Subtitles",
+              "text": "Transcribed, and translated too."
+            },
+            {
+              "icon": "audio",
+              "title": "Dubbing",
+              "text": "In another language."
+            },
+            {
+              "icon": "scissors",
+              "title": "Auto-edit",
+              "text": "Cut the way you describe."
+            },
+            {
+              "icon": "upload",
+              "title": "There and back",
+              "text": "Footage goes up, the video comes down."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "文字起こしも翻訳も。"
+            },
+            {
+              "icon": "audio",
+              "title": "吹き替え",
+              "text": "ほかの言語に。"
+            },
+            {
+              "icon": "scissors",
+              "title": "自動編集",
+              "text": "言ったとおりに編集。"
+            },
+            {
+              "icon": "upload",
+              "title": "行きも帰りも",
+              "text": "素材を上げ、完成版を受け取る。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "받아쓰고 번역까지."
+            },
+            {
+              "icon": "audio",
+              "title": "더빙",
+              "text": "다른 언어로."
+            },
+            {
+              "icon": "scissors",
+              "title": "자동 편집",
+              "text": "말한 대로 편집."
+            },
+            {
+              "icon": "upload",
+              "title": "올리고 받기",
+              "text": "원본을 올리고 완성본을 받습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "Transcritos y traducidos."
+            },
+            {
+              "icon": "audio",
+              "title": "Doblaje",
+              "text": "En otro idioma."
+            },
+            {
+              "icon": "scissors",
+              "title": "Edición automática",
+              "text": "Como tú la describas."
+            },
+            {
+              "icon": "upload",
+              "title": "Ida y vuelta",
+              "text": "Sube el material y baja el vídeo."
+            }
+          ]
+        }
+      },
+      "about": "uploads footage, transcribes, subtitles, translates, dubs and exports videos in the person's Kapwing workspace, with their plan's credits (Kapwing's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who subtitle and translate videos",
+        "zh-CN": "给视频加字幕、做翻译的创作者",
+        "ja": "動画に字幕や翻訳を付けるクリエイター",
+        "ko": "영상에 자막과 번역을 다는 크리에이터",
+        "es": "Creadores que subtitulan y traducen vídeos"
+      },
+      "on": false
+    }
+  }
+}

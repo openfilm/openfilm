@@ -213,7 +213,7 @@ test('checkSample rejects other operations, mismatched IDs, picker replies, futu
   assert.equal(checkSample(target, [], { status: 'listed', posts: [] }, now), null);
   for (const wrong of [
     { ...reply, postId: '7420000000000000002' },
-    { ...reply, cardKey: 'a4dc5160-bb01-4a45-a666-da229c0c1801' },
+    { ...reply, cardKey: '00000000-0000-4000-8000-000000000001' },
     { ...reply, observedAt: now + 1 },
     { ...reply, values: { views: -1, likes: 1.1, coins: 3 } },
   ]) assert.equal(checkSample(target, [], wrong, now)?.status, 'unverified');

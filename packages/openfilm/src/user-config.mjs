@@ -54,6 +54,27 @@ export function userConfigOf(raw) {
   return Object.keys(out).length ? out : undefined;
 }
 
+/* one permission of a service's, as OAuth writes a scope (RFC 6749 §3.3) */
+const SCOPE = /^[\x21\x23-\x5B\x5D-\x7E]{1,120}$/;
+
+/** @typedef {{ scopes?: string[], document?: true }} SignIn   how a remote connector is signed in to (signInOf) */
+
+/**
+ * How a remote connector is signed in to, where its plugin says so (`extensions["dev.openfilm"].signIn`): `false`, its
+ * server asks for no sign-in; `scopes`, the permissions asked for there, in place of all its server offers (a
+ * publishing service's also run ads and move money, which a film asks for none of); `document: true`, by OpenFilm's
+ * client document, where the service reads one, though it registers clients too (Typeform registers only those on its
+ * list). Anything else: undefined, signed in to as its server says.
+ * @param {unknown} raw @returns {false | SignIn | undefined}
+ */
+export function signInOf(raw) {
+  if (raw === false) return false;
+  const given = raw && typeof raw === 'object' && !Array.isArray(raw) ? /** @type {Record<string, unknown>} */ (raw) : {};
+  const scopes = Array.isArray(given.scopes) ? [...new Set(given.scopes.filter((s) => typeof s === 'string' && SCOPE.test(s)))].slice(0, 60) : [];
+  if (!scopes.length && given.document !== true) return undefined;
+  return { ...(scopes.length ? { scopes } : {}), ...(given.document === true ? { document: /** @type {const} */ (true) } : {}) };
+}
+
 /** The names a server's headers put values of. @param {Record<string, string> | undefined} headers @returns {string[]} */
 export const placesIn = (headers) => [...new Set(Object.values(headers ?? {}).flatMap((v) => [...v.matchAll(PLACE)].map((m) => m[1])))];
 

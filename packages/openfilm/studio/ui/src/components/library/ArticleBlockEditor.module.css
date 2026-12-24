@@ -1,6 +1,6 @@
 /* An article's blocks (library/ArticleBlockEditor) set as the reading page sets words: 17/1.85 in the window's own
-   face and shades, headings at 28, 23 and 19 under the title's 36 (as Notion steps its title and headings down), each
-   lighter than the one over it, on the page's ground (no panel of its own). BlockNote's menus take the
+   face and shades, headings at 28, 23 and 19 under the title's 36, each lighter than the one over it, on the page's
+   ground (no panel of its own). BlockNote's menus take the
    window's menu colours. The editor keeps 54 on either side for a block's handle and "+": the page sets it 54 wider
    than its column so the words line up with the title. */
 
@@ -54,12 +54,12 @@
 .editor :global(.bn-block-content:is([data-content-type='callout'], [data-content-type='prompt'], [data-content-type='film'], [data-content-type='compare'], [data-content-type='image'], [data-content-type='video'], [data-content-type='audio'])) { padding-block: 10px; }
 .editor :global(.bn-block-content:is([data-content-type='codeBlock'], [data-content-type='table'])) { margin-block: 10px; }
 
-/* blocks chosen as blocks (article-selection): a tint over each, as Notion's; the words' own highlight and caret hidden
+/* blocks chosen as blocks (article-selection): a tint over each; the words' own highlight and caret hidden
    meanwhile; dimmed while they are dragged */
 .editor :global(.of-block-chosen) { position: relative; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .editor :global(.of-blocks-chosen), .editor :global(.of-blocks-chosen) * { caret-color: transparent; }
 .editor :global(.of-blocks-chosen) ::selection, .editor :global(.of-blocks-chosen)::selection { background: transparent; }
-/* blocks chosen side by side read as one choice, as Notion's do */
+/* blocks chosen side by side read as one choice */
 .editor :global(.of-block-chosen:has(+ .of-block-chosen)) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .editor :global(.of-block-chosen + .of-block-chosen) { border-top-left-radius: 0; border-top-right-radius: 0; }
 .editor :global(.of-dragging .of-block-chosen) { opacity: .38; }

@@ -41,6 +41,15 @@ const WRITE = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (cons
  *  when with what it is a copy of */
 const marked = new Map();
 
+// The disk markers are authoritative. Bound these process-wide write throttles across projects.
+// Evicting one merely allows an earlier refresh or a check of the folder's on-disk stamp.
+/** @template T @param {Map<string, T>} map @param {string} path @param {T} value @param {number} limit */
+function remember(map, path, value, limit) {
+  map.delete(path);
+  if (map.size >= limit) map.delete(map.keys().next().value ?? '');
+  map.set(path, value);
+}
+
 /** `text` as all there is in the file at `path`. @param {string} path @param {string} text */
 function write(path, text) {
   /* Windows has no flag that refuses a link (WRITE): looked at first there, so a link put in a project's cache is not
@@ -52,7 +61,7 @@ function write(path, text) {
 
 /**
  * Say `copy` is used now, and what it is a copy of (`note`, or a function giving it, called only when it is written;
- * none: only its use). Written beside the copy at most once an hour, so it can be said at every use. It never fails:
+ * none: only its use). Written beside the copy at most once an hour while remembered. It never fails:
  * in a folder that can't be written nothing is removed either.
  * @param {string} copy @param {Note | (() => Note | null) | null} [note] @param {number} [now]
  */
@@ -67,9 +76,12 @@ export function markUsed(copy, note = null, now = Date.now()) {
   try {
     const facts = typeof note === 'function' ? note() : note;
     if (facts) write(marker, `${JSON.stringify(facts)}\n`);
-    else try { lutimesSync(marker, when, when); } catch { write(marker, ''); }
-    lutimesSync(marker, when, when);
-    marked.set(copy, { at: now, notedAt: facts ? now : last?.notedAt ?? null });
+    try { lutimesSync(marker, when, when); } catch (error) {
+      if (facts) throw error;
+      write(marker, '');
+      lutimesSync(marker, when, when);
+    }
+    remember(marked, copy, { at: now, notedAt: facts ? now : last?.notedAt ?? null }, 8192);
   } catch { /* said again at the next use */ }
 }
 
@@ -106,33 +118,36 @@ export async function sweepCopies(dir, kept, { now = Date.now(), force = false }
       if (recent(swept.get(dir))) return removed;
       const last = (await lstat(join(dir, SWEPT)).catch(() => null))?.mtimeMs;
       if (recent(last)) {
-        swept.set(dir, /** @type {number} */ (last));
+        remember(swept, dir, /** @type {number} */ (last), 512);
         return removed;
       }
     }
     const names = await readdir(dir);
-    swept.set(dir, now);
+    remember(swept, dir, now, 512);
     await stamp(join(dir, SWEPT), now);
     const gone = (/** @type {string} */ name) => unlink(join(dir, name)).then(() => true, () => false);
-    for (const name of names) {
+    const present = new Set(names);
+    const inspect = async (/** @type {string} */ name) => {
+      if (name.endsWith(USED)) {
+        // A paired marker is checked with its copy. Only potential orphans need a second lookup.
+        const copy = name.slice(0, -USED.length);
+        if (present.has(copy) || !kept.copy.test(copy)) return;
+        const mark = await lstat(join(dir, name)).catch(() => null);
+        if (mark && now - mark.mtimeMs > STALE_MS && !(await lstat(join(dir, copy)).catch(() => null))) await gone(name);
+        return;
+      }
+      const part = kept.part?.test(name);
+      if (!part && !kept.copy.test(name)) return;
       const at = join(dir, name);
       const info = await lstat(at).catch(() => null);
-      if (!info) continue;
-      if (name.endsWith(USED)) {
-        /* the note of a copy that is gone (removed by hand, or its note could not be removed with it) */
-        const copy = name.slice(0, -USED.length);
-        if (kept.copy.test(copy) && now - info.mtimeMs > STALE_MS && !(await lstat(join(dir, copy)).catch(() => null))) await gone(name);
-        continue;
-      }
-      if (!info.isFile()) continue;
-      if (kept.part?.test(name)) {
+      if (!info?.isFile()) return;
+      if (part) {
         if (now - info.mtimeMs > STALE_MS && await gone(name)) { removed.files += 1; removed.bytes += info.size; }
-        continue;
+        return;
       }
-      if (!kept.copy.test(name)) continue;
       const marker = `${at}${USED}`;
       const mark = await lstat(marker).catch(() => null);
-      if (!mark) { await stamp(marker, now); continue; }
+      if (!mark) { await stamp(marker, now).catch(() => {}); return; }
       const idle = now - mark.mtimeMs;
       let old = idle > UNUSED_MS;
       if (!old && idle > STALE_MS && kept.stale && mark.isFile() && mark.size <= NOTE_MOST) {
@@ -141,15 +156,19 @@ export async function sweepCopies(dir, kept, { now = Date.now(), force = false }
           old = Boolean(note) && typeof note === 'object' && !Array.isArray(note) && Boolean(await kept.stale(note));
         } catch { /* no note in it: kept by its use alone */ }
       }
-      if (!old) continue;
+      if (!old) return;
       /* used since it was looked at (another process said so): left */
-      if ((await lstat(marker).catch(() => null))?.mtimeMs !== mark.mtimeMs) continue;
-      if (!(await gone(name))) continue;
+      if ((await lstat(marker).catch(() => null))?.mtimeMs !== mark.mtimeMs) return;
+      if (!(await gone(name))) return;
       marked.delete(at);
       await gone(`${name}${USED}`);
       removed.files += 1;
       removed.bytes += info.size;
-    }
+    };
+    // Overlap metadata requests, without flooding the worker pool when a cache holds many thousands of files.
+    let next = 0;
+    const worker = async () => { while (next < names.length) await inspect(names[next++]); };
+    await Promise.all(Array.from({ length: Math.min(3, names.length) }, worker));
   } catch { /* a folder that is not there, or can't be read or written: nothing to sweep */ }
   return removed;
 }

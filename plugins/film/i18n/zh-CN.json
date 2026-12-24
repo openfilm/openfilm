@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "或在播放头处手动添加一条字幕",
     "captionsAddOneOn": "或在播放头处给 {track} 手动添加一条字幕",
-    "captionsAutoOff": "{track} 上的字幕改过了，不再自动更新；可以在下面重新生成。",
+    "captionsAutoOff": "{track} 上的字幕改过了，仍会跟着剪辑更新，你改的字会保留；在下面重新生成会按人声重做，改动不保留。",
     "captionsAutoOn": "字幕已自动生成在 {track}，会跟着剪辑更新。",
     "captionsConnect": "连接服务",
     "captionsFile": "导入字幕",
@@ -61,8 +61,6 @@
   },
   "captionTrack": {
     "multiTrackHint": "可添加多条字幕轨，让多句字幕同时出现。字幕可跨轨拖动，也可在画面中拖动位置，自由排列多行文字。",
-    "savedLook": "我的预设",
-    "savedLookDrop": "删除预设",
     "stepNew": "新建字幕轨"
   },
   "covers": {
@@ -91,6 +89,19 @@
     "failedAll": "导出全部失败",
     "failedOne": "导出失败",
     "finished": "导出完成"
+  },
+  "hand": {
+    "seeing": "正在看：{name}",
+    "scoring": "正在配：{name}",
+    "hearing": "正在听：{name}",
+    "getting": "正在取：{name}…",
+    "original": "按住，看原来的",
+    "isOriginal": "原来是这样",
+    "move": "拖动，换个位置",
+    "size": "拖动，放大缩小",
+    "playExample": "播放示例",
+    "pauseExample": "暂停示例",
+    "noExample": "示例暂时放不出来"
   },
   "player": {
     "captionsTitle": "字幕（c）",
@@ -122,9 +133,6 @@
       "playbackStatsHint": "播放时在查看器角落显示每秒画出的影片帧数、屏幕每秒有几次没拿到新帧，以及当前是否在播放渲染好的片段。"
     },
     "playbackGroup": "播放"
-  },
-  "textInspector": {
-    "none": "无"
   },
   "timeline": {
     "captionsMaking": "正在识别字幕…",

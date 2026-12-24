@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f8f8f8; --card: #fff; --text: #1c1c1c; --muted: #575757; --line: rgba(0, 0, 0, .09); --field: rgba(0, 0, 0, .06); --go: #1c1c1c; --on-go: #fff; --on: #00a7b0; --off: #a8a8a8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #191919; --card: #202020; --text: #f0f0f0; --muted: #a9a9ad; --line: rgba(255, 255, 255, .1); --field: rgba(255, 255, 255, .08); --go: #ebebed; --on-go: #0a0a0c; --on: #00bec8; --off: #717177; }
+}
+:root[data-theme='light'] { color-scheme: light; --bg: #f8f8f8; --card: #fff; --text: #1c1c1c; --muted: #575757; --line: rgba(0, 0, 0, .09); --field: rgba(0, 0, 0, .06); --go: #1c1c1c; --on-go: #fff; --on: #00a7b0; --off: #a8a8a8; }
+:root[data-theme='dark'] { color-scheme: dark; --bg: #191919; --card: #202020; --text: #f0f0f0; --muted: #a9a9ad; --line: rgba(255, 255, 255, .1); --field: rgba(255, 255, 255, .08); --go: #ebebed; --on-go: #0a0a0c; --on: #00bec8; --off: #717177; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 13px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans', 'Yu Gothic UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; -webkit-font-smoothing: antialiased; }
+main { width: min(560px, calc(100% - 48px)); margin: 0 auto; padding: 88px 0 64px; }
+h1 { margin: 16px 0 4px; font-size: 26px; font-weight: 600; line-height: 34px; text-wrap: balance; }
+main > p { margin: 0; color: var(--muted); font-size: 14px; line-height: 22px; text-wrap: pretty; }
+/* its picture has room round it, and is as dark as a dark page */
+.mark { display: block; width: 64px; height: 64px; margin-left: -8px; filter: drop-shadow(0 0 .6px color-mix(in srgb, var(--text) 50%, transparent)); }
+button, a.quiet { all: unset; box-sizing: border-box; cursor: pointer; }
+:is(button, a):focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+.go { flex: none; height: 32px; padding: 0 16px; border-radius: 8px; background: var(--go); color: var(--on-go); font-weight: 500; line-height: 32px; white-space: nowrap; }
+.go:hover { opacity: .88; }
+a.quiet { flex: none; padding: 0 12px; height: 32px; border-radius: 8px; background: var(--field); font-weight: 500; line-height: 32px; white-space: nowrap; }
+.state { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 32px 0 24px; padding: 12px 12px 12px 20px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+.state > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--off); }
+.state[data-on] > i { background: var(--on); }
+.state > div { flex: 1; min-width: 0; }
+.state b, .way b { display: block; font-weight: 500; }
+.state small, .way small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; }
+.way { display: grid; grid-template-columns: 24px 1fr auto; gap: 0 16px; padding: 16px 20px; }
+.way + .way { border-top: 1px solid var(--line); }
+.way svg { color: var(--muted); }
+.ways { border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+.way[data-meant] { border-radius: 0 0 12px 12px; animation: meant 1.2s ease-out .3s; }
+@keyframes meant { 30% { background: color-mix(in srgb, var(--on) 16%, transparent); } }
+.switch { position: relative; align-self: start; width: 36px; height: 20px; margin-top: 2px; border-radius: 10px; background: color-mix(in srgb, var(--text) 24%, transparent); transition: background .12s; }
+.switch::after { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .12s; content: ''; }
+.switch[aria-checked='true'] { background: var(--on); }
+.switch[aria-checked='true']::after { transform: translateX(16px); }
+footer { margin-top: 24px; color: var(--muted); font-size: 12px; text-align: center; }
+body[data-small] { width: 300px; background: var(--card); }
+body[data-small] main { display: flex; gap: 12px; width: auto; padding: 16px; }
+body[data-small] .mark { flex: none; width: 40px; height: 40px; margin: -4px -4px 0; }
+body[data-small] b { display: block; font-weight: 600; }
+body[data-small] small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

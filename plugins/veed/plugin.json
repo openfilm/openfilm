@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "veed",
+  "description": "A presenter from text with VEED: pick one of its avatars and a voice, and the agent turns your script into a talking video.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/veed",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 149,
+      "icon": "plug",
+      "title": {
+        "en": "VEED",
+        "zh-CN": "VEED",
+        "ja": "VEED",
+        "ko": "VEED",
+        "es": "VEED"
+      },
+      "summary": {
+        "en": "A presenter from text with VEED: pick one of its avatars and a voice, and the agent turns your script into a talking video.",
+        "zh-CN": "用 VEED 让虚拟人讲稿子：你挑一个现成的虚拟人和声音，智能体把稿子变成口播视频。",
+        "ja": "VEED でテキストから話し手を：用意されたアバターと声を選ぶと、エージェントが台本を話す動画にします。",
+        "ko": "VEED로 글에서 발표자 만들기: 준비된 아바타와 목소리를 고르면 에이전트가 대본을 말하는 영상으로 만듭니다.",
+        "es": "Un presentador a partir de texto con VEED: eliges uno de sus avatares y una voz, y el agente convierte tu guion en un vídeo hablado."
+      },
+      "details": {
+        "en": "When to use it: you want someone on screen for a short script and have nobody to film. It works with VEED's own avatars and voices, not your footage, and spends your VEED AI credits.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Have an avatar say this intro, in portrait\". The agent asks you before it spends credits or changes anything in VEED.",
+        "zh-CN": "什么时候用：你有一小段稿子，想要有人出镜又没人可拍。只能用 VEED 现成的虚拟人和声音，不能用你自己的素材，花的是你 VEED 的 AI 点数。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「让虚拟人把这段开场白讲一遍，竖屏」。花点数或改动 VEED 里的东西前，智能体会先问你。",
+        "ja": "使うとき：短い台本を誰かに話してほしいけれど、撮影する人がいないとき。使えるのは VEED のアバターと声だけで、手元の素材は使えません。VEED の AI クレジットを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このオープニングをアバターに話してもらって、縦型で」。クレジットを使う前や VEED の中を変える前には確認されます。",
+        "ko": "언제: 짧은 대본을 말해 줄 사람이 필요한데 찍을 사람이 없을 때. VEED의 아바타와 목소리만 쓸 수 있고 내 영상은 쓸 수 없으며, VEED의 AI 크레딧이 듭니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 오프닝을 아바타가 말하게 해 줘, 세로로\". 크레딧을 쓰거나 VEED의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres que alguien diga un guion corto en pantalla y no tienes a quién grabar. Usa los avatares y voces de VEED, no tu material, y gasta tus créditos de IA de VEED.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Que un avatar diga esta introducción, en vertical». El agente te pregunta antes de gastar créditos o cambiar algo en VEED."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "让虚拟人把这段开场白讲一遍，竖屏",
+            "does": "列出几个虚拟人和声音给你挑，报过价再做。"
+          },
+          {
+            "say": "同一段稿子，换个人再来一版",
+            "does": "换虚拟人和声音重做一条。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Have an avatar say this intro, in portrait",
+            "does": "Shows you avatars and voices to pick from, and makes it after you see the price."
+          },
+          {
+            "say": "Same script again, with someone else",
+            "does": "Makes another one with a new avatar and voice."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このオープニングをアバターに話してもらって、縦型で",
+            "does": "アバターと声の候補を見せ、費用を伝えてから作ります。"
+          },
+          {
+            "say": "同じ台本を別の人でもう一本",
+            "does": "アバターと声を替えて作り直します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 오프닝을 아바타가 말하게 해 줘, 세로로",
+            "does": "아바타와 목소리를 보여 주고, 비용을 알린 뒤 만듭니다."
+          },
+          {
+            "say": "같은 대본을 다른 사람으로 한 번 더",
+            "does": "아바타와 목소리를 바꿔 다시 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Que un avatar diga esta introducción, en vertical",
+            "does": "Te enseña avatares y voces, te dice el precio y luego lo hace."
+          },
+          {
+            "say": "El mismo guion con otra persona",
+            "does": "Hace otro vídeo con otro avatar y otra voz."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "现成的虚拟人",
+              "text": "挑一个就能讲。"
+            },
+            {
+              "icon": "audio",
+              "title": "声音",
+              "text": "从列表里选。"
+            },
+            {
+              "icon": "crop",
+              "title": "三种画幅",
+              "text": "横屏、竖屏、方形。"
+            },
+            {
+              "icon": "gauge",
+              "title": "先报价",
+              "text": "看过价钱再做。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Ready-made avatars",
+              "text": "Pick one and it talks."
+            },
+            {
+              "icon": "audio",
+              "title": "Voices",
+              "text": "Choose from the list."
+            },
+            {
+              "icon": "crop",
+              "title": "Three shapes",
+              "text": "Landscape, portrait or square."
+            },
+            {
+              "icon": "gauge",
+              "title": "Price first",
+              "text": "You see it before it starts."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "用意されたアバター",
+              "text": "選ぶだけで話します。"
+            },
+            {
+              "icon": "audio",
+              "title": "声",
+              "text": "一覧から選ぶ。"
+            },
+            {
+              "icon": "crop",
+              "title": "3 つの画面比",
+              "text": "横・縦・正方形。"
+            },
+            {
+              "icon": "gauge",
+              "title": "先に費用",
+              "text": "見てから作ります。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "준비된 아바타",
+              "text": "고르면 바로 말합니다."
+            },
+            {
+              "icon": "audio",
+              "title": "목소리",
+              "text": "목록에서 고르기."
+            },
+            {
+              "icon": "crop",
+              "title": "세 가지 화면비",
+              "text": "가로, 세로, 정사각형."
+            },
+            {
+              "icon": "gauge",
+              "title": "비용 먼저",
+              "text": "확인한 뒤 시작."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Avatares listos",
+              "text": "Eliges uno y habla."
+            },
+            {
+              "icon": "audio",
+              "title": "Voces",
+              "text": "Elige de la lista."
+            },
+            {
+              "icon": "crop",
+              "title": "Tres formatos",
+              "text": "Horizontal, vertical o cuadrado."
+            },
+            {
+              "icon": "gauge",
+              "title": "Precio primero",
+              "text": "Lo ves antes de empezar."
+            }
+          ]
+        }
+      },
+      "about": "makes a talking video of one of VEED's stock avatars from a script, saying the price first, with the person's VEED credits (VEED's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who needs a presenter for a short script",
+        "zh-CN": "要给短稿子找个出镜讲解人的人",
+        "ja": "短い台本の話し手がほしい人",
+        "ko": "짧은 대본의 발표자가 필요한 사람",
+        "es": "Quien necesita un presentador para un guion corto"
+      },
+      "on": false
+    }
+  }
+}

@@ -55,3 +55,13 @@ test('a cover-only update invalidates the Community card even without a streamin
   assert.equal(filmPictureKey(after), filmPictureKey(listed('c'.repeat(64))));
   assert.equal(filmPictureKey(listed('invalid')), filmPictureKey(listed(undefined)));
 });
+
+test('a hosted film remains watchable and only a verified project offers a remix', () => {
+  const master = 'https://assets.openfilm.dev/films/mira/night/v1/master.m3u8';
+  for (const flag of [undefined, false, true]) {
+    const entry = film();
+    const [example] = readExamples({ examples: [{ ...entry, hosted: { ...entry.hosted, remixable: flag }, playback: { master } }] });
+    assert.equal(example.playback.master, master);
+    assert.equal(example.remixable !== false, flag === true);
+  }
+});

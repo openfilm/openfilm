@@ -1,5 +1,5 @@
 const labels = {
-  cut: ['Timeline', '剪辑时间线', 'タイムライン', '타임라인', 'Línea de tiempo'],
+  timeline: ['Timeline', '剪辑时间线', 'タイムライン', '타임라인', 'Línea de tiempo'],
   main: ['Main timeline', '主时间线', 'メイン', '기본 타임라인', 'Principal'],
   source: ['Exports use the entire saved timeline, even if the original was trimmed. Copies leave your edits intact.', '按已保存的完整时间线另存新文件，不沿用原片的导出区间，不修改工程。', '保存済みタイムライン全体を別ファイルに書き出します。元動画の書き出し範囲や編集内容は変更されません。', '저장된 전체 타임라인을 새 파일로 내보냅니다. 원본의 내보내기 구간은 적용되지 않으며 편집 내용은 유지됩니다.', 'Se exporta toda la línea de tiempo guardada en archivos nuevos, sin reutilizar el tramo del original ni modificar la edición.'],
   size: ['Short edge', '短边', '短辺', '짧은 쪽', 'Lado corto'],

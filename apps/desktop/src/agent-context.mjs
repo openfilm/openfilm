@@ -12,13 +12,16 @@
  *   its uid, OpenFilm's own first, then the project's, the person's, those installed (openfilm/skills catalogueOrder),
  *   every one in full; the person's skills folder, where a skill they ask for goes (openfilm/skills mineLine: theirs in
  *   every project, not the project's `skills/`); the connectors usable, on and
- *   signed in; the project's media linked in where it is kept with no file in assets/ (linkedMedia); and for Pi, which
+ *   signed in; the person's roles by their names (whoIsKept: the people, things and places that come back in their films,
+ *   so one named in a message is known); their brands (whoIsWorn), and which of them new films wear; the project's media
+ *   linked in where it is kept with no file in assets/
+ *   (linkedMedia); and for Pi, which
  *   reads no file of the project by itself, the project's own instructions (its AGENTS.md, else CLAUDE.md, as Pi would
  *   read them). Nothing that is off: a plugin, a skill or a connector the person turned off is never named, as they do
  *   not want it used.
  *
  *   A note (`<openfilm_context_note>`), with the next message after something changed: the skills given since and
- *   those changed (each in full), the connectors, the folder, the linked media, the instructions. One turned off is not
+ *   those changed (each in full), the connectors, the folder, the roles, the brands, the linked media, the instructions. One turned off is not
  *   named: it is no longer given, and no command reads it.
  *
  *   Whole again once the agent compacted its conversation (compactedBy), or when what it was told is not known (a
@@ -34,6 +37,8 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { mediaReferences } from 'openfilm/kernel/media-links';
 import { outerProject } from 'openfilm/kernel/project-folder';
+import { keptBrands, wornBrand } from 'openfilm/kernel/brands';
+import { keptRoles } from 'openfilm/kernel/roles';
 import { systemPrompt } from 'openfilm/system-prompt';
 
 const require = createRequire(import.meta.url);
@@ -49,9 +54,12 @@ export const NOTE = 'openfilm_context_note';
  * @typedef {{ path: string, content: string }} Instructions  a project file of instructions, by its name in the folder
  * @typedef {{ name: string, to: string, folder?: boolean }} LinkedMedia  media of the project kept elsewhere with no file
  *   in assets/: its path in the project (from the folder the agent works in), and where it is
- * @typedef {{ cwd: string, skills: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[] }} Context
+ * @typedef {{ id: string, name: string, kind: string, voice?: string }} Role  one of the person's roles: `kind`, a person, a
+ *   thing or a place; `voice`, the name of the one it speaks with
+ * @typedef {{ id: string, name: string, worn?: true }} Brand  one of the person's brands: `worn`, by every new film
+ * @typedef {{ cwd: string, skills: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[], roles?: Role[], brands?: Brand[] }} Context
  *   what an agent is to know now; `mine`, the person's skills folder
- * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[] }} Told
+ * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[], roles?: Role[], brands?: Brand[] }} Told
  *   what it was told: `given` every skill's name then, `listed` those it was told of, as they were
  * @typedef {{ catalogueLines: (skills: CatalogueSkill[]) => string[], mineLine?: (mine: string) => string }} NoteLib
  *   how the skills are said (openfilm/skills): their lines, and where the person's skills folder is
@@ -122,6 +130,44 @@ const linkedText = (linked) => [
   ...(linked.length > LINKED_SAID ? [`- and ${linked.length - LINKED_SAID} more: the project's .openfilm/media-links.json has each (\`name\`, its path in the project; \`to\`, where it is)`] : []),
 ].join('\n');
 
+/**
+ * The person's roles (openfilm/kernel/roles): whom they mean by a name. Only what tells one from another is said, as
+ * the rest comes with the one taken. @param {string} [home] the shared Studio home, where they are kept
+ * @returns {Promise<Role[]>}
+ */
+export async function whoIsKept(home) {
+  return (await keptRoles(home)).map(({ id, name, kind, voice }) => ({ id, name, kind, ...(voice ? { voice: voice.name } : {}) }));
+}
+/** at most this many roles named in a message; the rest are found by their names */
+const ROLES_SAID = 60;
+const IS = /** @type {Record<string, string>} */ ({ person: 'a person', object: 'a thing', place: 'a place' });
+/** The roles, as told. @param {readonly Role[]} roles */
+const rolesText = (roles) => [
+  'The person\'s own roles: people, things and places they keep to come back the same in every film. When a message names one (often as `@name`), it is that one: before you make a shot of it, `openfilm media get my-media --take role:<id>` puts its pictures in the project and says how it looks and which voice it speaks with.',
+  ...roles.slice(0, ROLES_SAID).map((role) => `- ${role.name}: ${IS[role.kind] ?? 'a person'}${role.voice ? `, speaks with ${JSON.stringify(role.voice)}` : ''} (role:${role.id})`),
+  ...(roles.length > ROLES_SAID ? [`- and ${roles.length - ROLES_SAID} more: \`openfilm media get my-media --kind role --prompt "<name>"\` finds one`] : []),
+].join('\n');
+
+/**
+ * The person's brands (openfilm/kernel/brands), and which one new films wear.
+ * @param {string} [home] the shared Studio home, where they are kept @returns {Promise<Brand[]>}
+ */
+export async function whoIsWorn(home) {
+  const worn = await wornBrand(home);
+  return (await keptBrands(home)).map(({ id, name }) => ({ id, name, ...(id === worn ? { worn: /** @type {const} */ (true) } : {}) }));
+}
+/** The brands, as told. @param {readonly Brand[]} brands */
+const brandsText = (brands) => {
+  const worn = brands.find((brand) => brand.worn);
+  const others = brands.filter((brand) => brand !== worn);
+  const take = '`openfilm media get my-media --take brand:<id>`';
+  const what = 'puts its logo, its opening, its ending, its mark for the corner and its name strap in the project, and says its colors, letters, captions, voice and music';
+  return [
+    worn ? `The person's films are of their brand ${worn.name} (brand:${worn.id}): every new film you make wears it, unless they say otherwise or ask for another look. Before you make one, ${take.replace('<id>', worn.id)} ${what}; then make the film to it. A film already begun takes it on only when they ask, and what is no film of theirs (a quick test, a single picture, a cut of someone else's video) does not wear it.` : '',
+    others.length ? `${worn ? 'They keep other brands too' : 'The person keeps brands'}, for a film they say is of one: ${others.map((brand) => `${brand.name} (brand:${brand.id})`).join(', ')}.${worn ? ' Taken the same way.' : ` ${take} ${what}.`}` : '',
+  ].filter(Boolean).join('\n');
+};
+
 /** The connectors, as told: each a command. @param {readonly Connector[]} connectors */
 const connectorsText = (connectors) => `The person's services and apps connected here (connectors), each a command: ${connectors.map((c) => `\`openfilm ${c.name}\` (${c.title})`).join(', ')}. Alone it lists what it does; \`openfilm <connector> <tool> --help\` says what a tool takes.`;
 
@@ -132,7 +178,7 @@ const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => JSON.string
 
 /** What it is told now, kept to say later what changed. @param {Context} now @returns {Told} */
 const toldNow = (now) => ({ cwd: now.cwd, given: now.skills.map((s) => s.name), listed: now.skills, ...(now.mine ? { mine: now.mine } : {}), connectors: now.connectors, instructions: now.instructions,
-  ...(now.linked?.length ? { linked: now.linked } : {}) });
+  ...(now.linked?.length ? { linked: now.linked } : {}), ...(now.roles?.length ? { roles: now.roles } : {}), ...(now.brands?.length ? { brands: now.brands } : {}) });
 
 /**
  * All of it, as a session's first message carries it, and what that told.
@@ -147,6 +193,8 @@ export function wholeContext(now, { catalogueLines, head, mineLine }) {
       now.skills.length ? `${head}\n${catalogueLines(now.skills).join('\n')}` : 'Skills: none, no OpenFilm plugin is on.',
       now.mine && mineLine ? mineLine(now.mine) : '',
       now.connectors.length ? connectorsText(now.connectors) : '',
+      now.roles?.length ? rolesText(now.roles) : '',
+      now.brands?.length ? brandsText(now.brands) : '',
       now.linked?.length ? linkedText(now.linked) : '',
       ...instructionsText(now.instructions),
     ].filter(Boolean).join('\n\n'),
@@ -173,6 +221,9 @@ export function contextNote(was, now, { catalogueLines, mineLine }) {
   if (fresh.length) parts.push(`Skills given now, or changed (\`openfilm skill <name>…\` prints them):\n${catalogueLines(fresh).join('\n')}`);
   if (now.mine && now.mine !== was.mine && mineLine) parts.push(mineLine(now.mine));
   if (!same(now.connectors, was.connectors)) parts.push(now.connectors.length ? connectorsText(now.connectors) : 'No service is signed in here now: there are no connectors.');
+  /* all of them again when one came, went or is called otherwise */
+  if (!same(now.roles ?? [], was.roles ?? [])) parts.push(now.roles?.length ? rolesText(now.roles) : 'The person keeps no roles now.');
+  if (!same(now.brands ?? [], was.brands ?? [])) parts.push(now.brands?.length ? brandsText(now.brands) : 'The person keeps no brands now.');
   /* all of them again when one came or went: what the project has, not a change to work out */
   if (!same(now.linked ?? [], was.linked ?? [])) parts.push(now.linked?.length ? linkedText(now.linked) : 'None of the project\'s media is kept elsewhere now: what it has is all in assets/.');
   if (!same(now.instructions, was.instructions)) parts.push(...(now.instructions.length ? instructionsText(now.instructions) : ['The project has no instructions of its own now.']));
@@ -269,8 +320,10 @@ export function toldOf(raw) {
       .map((/** @type {any} */ c) => ({ name: c.name, title: typeof c.title === 'string' ? c.title : c.name })),
     instructions: (Array.isArray(r.instructions) ? r.instructions : []).filter((/** @type {any} */ f) => f && typeof f.path === 'string' && typeof f.content === 'string')
       .map((/** @type {any} */ f) => ({ path: f.path, content: f.content })),
-    /* none in a record from before they were said: said with the next message, when the project has any */
+    /* none in a record from before they were said: said with the next message, when there are any */
     ...linkedOf(r.linked),
+    ...rolesOf(r.roles),
+    ...brandsOf(r.brands),
   };
 }
 
@@ -279,6 +332,20 @@ function linkedOf(raw) {
   const linked = (Array.isArray(raw) ? raw : []).filter((/** @type {any} */ m) => m && typeof m.name === 'string' && typeof m.to === 'string')
     .map((/** @type {any} */ m) => ({ name: m.name, to: m.to, ...(m.folder === true ? { folder: true } : {}) }));
   return linked.length ? { linked } : {};
+}
+
+/** @param {unknown} raw @returns {{ roles?: Role[] }} */
+function rolesOf(raw) {
+  const roles = (Array.isArray(raw) ? raw : []).filter((/** @type {any} */ one) => one && typeof one.id === 'string' && typeof one.name === 'string')
+    .map((/** @type {any} */ one) => ({ id: one.id, name: one.name, kind: String(one.kind ?? 'person'), ...(typeof one.voice === 'string' ? { voice: one.voice } : {}) }));
+  return roles.length ? { roles } : {};
+}
+
+/** @param {unknown} raw @returns {{ brands?: Brand[] }} */
+function brandsOf(raw) {
+  const brands = (Array.isArray(raw) ? raw : []).filter((/** @type {any} */ one) => one && typeof one.id === 'string' && typeof one.name === 'string')
+    .map((/** @type {any} */ one) => ({ id: one.id, name: one.name, ...(one.worn === true ? { worn: /** @type {const} */ (true) } : {}) }));
+  return brands.length ? { brands } : {};
 }
 
 /** a session's record is kept this long after it was last told something: one taken up later is told all again */

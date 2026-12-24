@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "typefully",
+  "description": "Posts with Typefully: the agent drafts threads and posts about your video for X, LinkedIn, Threads and Bluesky, and schedules them.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/typefully",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 59,
+      "icon": "plug",
+      "title": {
+        "en": "Typefully",
+        "zh-CN": "Typefully",
+        "ja": "Typefully",
+        "ko": "Typefully",
+        "es": "Typefully"
+      },
+      "summary": {
+        "en": "Posts with Typefully: the agent drafts threads and posts about your video for X, LinkedIn, Threads and Bluesky, and schedules them.",
+        "zh-CN": "用 Typefully 发帖：智能体为你的视频写好 X、LinkedIn、Threads、Bluesky 上的帖子和长串，排期发布。",
+        "ja": "Typefully で投稿：X・LinkedIn・Threads・Bluesky 向けに映像の投稿やスレッドを下書きし、予約します。",
+        "ko": "Typefully로 게시: X, LinkedIn, Threads, Bluesky용 영상 게시물과 스레드를 쓰고 예약합니다.",
+        "es": "Publica con Typefully: el agente redacta hilos y publicaciones sobre tu vídeo para X, LinkedIn, Threads y Bluesky, y los programa."
+      },
+      "details": {
+        "en": "When to use it: you write for X, LinkedIn, Threads or Bluesky with Typefully.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a thread about how we made this film and schedule it for 9 am tomorrow\". The agent asks you before it changes anything in Typefully.",
+        "zh-CN": "什么时候用：你用 Typefully 在 X、LinkedIn、Threads 或 Bluesky 上发内容。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「写一串讲这部片子怎么做出来的帖子，排到明早 9 点」。智能体改动 Typefully 里的东西前会先问你。",
+        "ja": "使うとき：X・LinkedIn・Threads・Bluesky に Typefully で書いているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像の作り方についてスレッドを書いて、明日朝 9 時に予約して」。Typefully の中を変える前には確認されます。",
+        "ko": "언제: Typefully로 X, LinkedIn, Threads, Bluesky에 글을 쓸 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 어떻게 만들었는지 스레드를 써서 내일 오전 9시에 예약해 줘\". Typefully의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: escribes para X, LinkedIn, Threads o Bluesky con Typefully.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un hilo sobre cómo hicimos esta película y prográmalo para mañana a las 9:00». El agente te pregunta antes de cambiar algo en Typefully."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "写一串讲这部片子怎么做出来的帖子，排到明早 9 点",
+            "does": "写好长串、附上视频，在 Typefully 里排好。"
+          },
+          {
+            "say": "把这个脚本改成一条 LinkedIn 帖子，存成草稿",
+            "does": "写好帖子，存成草稿等你看。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write a thread about how we made this film and schedule it for 9 am tomorrow",
+            "does": "Writes the thread with the video attached and schedules it in Typefully."
+          },
+          {
+            "say": "Turn this script into a LinkedIn post and save it as a draft",
+            "does": "Writes the post and saves it as a draft for you to check."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像の作り方についてスレッドを書いて、明日朝 9 時に予約して",
+            "does": "映像を添えたスレッドを書き、Typefully で予約します。"
+          },
+          {
+            "say": "この台本を LinkedIn の投稿にして下書きに保存して",
+            "does": "投稿を書き、確認用の下書きに保存します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 어떻게 만들었는지 스레드를 써서 내일 오전 9시에 예약해 줘",
+            "does": "영상을 붙인 스레드를 쓰고 Typefully에 예약합니다."
+          },
+          {
+            "say": "이 대본을 LinkedIn 게시물로 바꿔서 초안으로 저장해 줘",
+            "does": "게시물을 쓰고 확인할 수 있게 초안으로 저장합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe un hilo sobre cómo hicimos esta película y prográmalo para mañana a las 9:00",
+            "does": "Escribe el hilo con el vídeo adjunto y lo programa en Typefully."
+          },
+          {
+            "say": "Convierte este guion en una publicación de LinkedIn y guárdala como borrador",
+            "does": "Escribe la publicación y la guarda como borrador para que la revises."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "长串",
+              "text": "写帖子和长串。"
+            },
+            {
+              "icon": "send",
+              "title": "排期",
+              "text": "排到合适的时间。"
+            },
+            {
+              "icon": "upload",
+              "title": "配视频",
+              "text": "附上你的视频。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "和团队在草稿上留言。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Threads",
+              "text": "Drafts posts and threads."
+            },
+            {
+              "icon": "send",
+              "title": "Schedule",
+              "text": "Queues them for later."
+            },
+            {
+              "icon": "upload",
+              "title": "Media",
+              "text": "Attaches your video."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Notes on drafts with your team."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "スレッド",
+              "text": "投稿とスレッドを下書き。"
+            },
+            {
+              "icon": "send",
+              "title": "予約",
+              "text": "あとで投稿するよう予約。"
+            },
+            {
+              "icon": "upload",
+              "title": "メディア",
+              "text": "映像を添付。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "下書きにチームでメモ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "스레드",
+              "text": "게시물과 스레드 초안."
+            },
+            {
+              "icon": "send",
+              "title": "예약",
+              "text": "나중에 올리도록 예약."
+            },
+            {
+              "icon": "upload",
+              "title": "미디어",
+              "text": "영상을 첨부합니다."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "초안에 팀과 메모."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Hilos",
+              "text": "Redacta publicaciones e hilos."
+            },
+            {
+              "icon": "send",
+              "title": "Programa",
+              "text": "Los deja en cola para luego."
+            },
+            {
+              "icon": "upload",
+              "title": "Multimedia",
+              "text": "Adjunta tu vídeo."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Notas en borradores con tu equipo."
+            }
+          ]
+        }
+      },
+      "about": "drafts, schedules and comments on posts and threads in the person's Typefully: X, LinkedIn, Threads, Bluesky, Mastodon (Typefully's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Writers and founders who post on X and LinkedIn",
+        "zh-CN": "在 X 和 LinkedIn 上发内容的写作者和创始人",
+        "ja": "X や LinkedIn に投稿する書き手と創業者",
+        "ko": "X와 LinkedIn에 글을 올리는 작가와 창업자",
+        "es": "Escritores y fundadores que publican en X y LinkedIn"
+      },
+      "on": false
+    }
+  }
+}

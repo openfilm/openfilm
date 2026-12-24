@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node scripts/start.mjs",
     "build:shell": "vite build --config shell/vite.config.ts",
+    "build:extension": "node scripts/extension.mjs",
     "test": "node --test src/*.test.mjs scripts/*.test.mjs",
     "bench": "node bench/run.mjs",
     "typecheck": "tsc -p chat && tsc -p shell",

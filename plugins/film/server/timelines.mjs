@@ -27,7 +27,7 @@ import { access, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
-import { FILM_FILE, readFilmFile } from '../lib/film-doc.mjs';
+import { FILM_FILE, readFilmFile, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
 
 export { TIMELINES };
@@ -79,9 +79,8 @@ export function movedFilmText(text, from, to) {
     const inProject = from ? srcOutOf(src, from) : src;
     return to ? srcInto(inProject, to) : inProject;
   };
-  return text
-    .replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${moved(src)}${q})`)
-    .replace(/(\s)(href|src|poster)=(["'])([^"']+)\3/g, (_, space, attr, q, src) => `${space}${attr}=${q}${moved(src)}${q}`);
+  return rewriteFilmResources(text, moved, css =>
+    css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${moved(src)}${q})`));
 }
 
 /**

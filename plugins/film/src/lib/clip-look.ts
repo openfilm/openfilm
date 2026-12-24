@@ -7,7 +7,8 @@
  * The readers below take back what the controls write (and the usual ways of writing it by hand); a value they do
  * not understand is left to the raw CSS (the inspector's Advanced section), never rewritten.
  */
-import { declarations } from '../../lib/film-doc.mjs';
+import { declarations, FINISH, flipWays, stageFill } from '../../lib/film-doc.mjs';
+import { fadeOf, filterParts, isMaskStroke } from '../../lib/clip-mask.mjs';
 
 /** The look the film's CSS gives a picture, as the player measured it (plugins/film/lib/timeline.mjs lookOf). */
 export type ClipLook = { fit: string; position: string; radius: string; opacity: string; blend: string; clip: string; filter: string };
@@ -153,40 +154,7 @@ const FILTER_FN: Record<AdjustKey, string> = {
   brightness: 'brightness', contrast: 'contrast', saturate: 'saturate', hue: 'hue-rotate', blur: 'blur', grayscale: 'grayscale',
 };
 
-/** A filter's functions (`brightness(1.1)`, `drop-shadow(0 8px 24px rgba(0, 0, 0, .45))`), or null when it is not a list of them. */
-export function filterParts(v: string | undefined): { name: string; args: string }[] | null {
-  const s = (v ?? '').trim();
-  if (!s || s === 'none') return [];
-  const out: { name: string; args: string }[] = [];
-  let i = 0;
-  while (i < s.length) {
-    while (i < s.length && /\s/.test(s[i]!)) i += 1;
-    if (i >= s.length) break;
-    const m = /^([a-z-]+)\(/i.exec(s.slice(i));
-    if (!m) return null;
-    let depth = 0;
-    let j = i + m[1]!.length;
-    for (; j < s.length; j += 1) {
-      if (s[j] === '(') depth += 1;
-      else if (s[j] === ')') { depth -= 1; if (depth === 0) break; }
-    }
-    if (depth !== 0) return null;
-    out.push({ name: m[1]!.toLowerCase(), args: s.slice(i + m[1]!.length + 1, j).trim() });
-    i = j + 1;
-  }
-  return out;
-}
-
 const joinFilter = (parts: { name: string; args: string }[]) => (parts.length ? parts.map((p) => `${p.name}(${p.args})`).join(' ') : null);
-
-/** The id of the SVG filter that draws a mask's stroke (lib/clip-mask): `url("data:…#openfilm-mask-stroke")`. */
-export const MASK_STROKE_ID = 'openfilm-mask-stroke';
-/**
- * Whether a filter function is a mask's stroke: the panel's own (an SVG in a data URL, with its id), kept last so no
- * adjustment tints it. A filter of the page's own, `url(#…)`, is not.
- */
-export const isMaskStroke = (p: { name: string; args: string }) => p.name === 'url'
-  && /^["']?data:image\/svg\+xml,/.test(p.args) && new RegExp(`#${MASK_STROKE_ID}["']?$`).test(p.args);
 
 /** A number or a percentage as a factor (`1.1`, `110%`). */
 const factorOf = (args: string) => (/^-?\d*\.?\d+%$/.test(args) ? Number(args.slice(0, -1)) / 100 : /^-?\d*\.?\d+$/.test(args) ? Number(args) : NaN);
@@ -412,34 +380,56 @@ export function textColorCss(read: (prop: string) => string | undefined, color: 
   return ownFill(read(TEXT_FILL)) ? { color, [TEXT_FILL]: 'currentcolor' } : { color };
 }
 
-/* ───────────── inner shadow: an inset box-shadow ───────────── */
+/* ───────────── a box's own shadows: box-shadow ───────────── */
 
-/** A shadow cast inside the box, over its fill (an inner shadow). */
+/** A shadow of a box: cast inside it, over its fill (`inset`: an inner shadow), or outside, behind it. */
 export type InnerShadow = { x: number; y: number; blur: number; spread: number; color: string };
 
 export const INNER_SHADOW_DEFAULT: InnerShadow = { x: 0, y: 4, blur: 12, spread: 0, color: '#00000066' };
 
-/** One `inset` box-shadow: undefined when there is none, null when it is anything else (several, or not inset). */
-export function innerShadowOf(boxShadow: string | undefined): InnerShadow | null | undefined {
+/** Each shadow of a `box-shadow` as written (`css`) and read (null: not in a way the controls can say). */
+function boxShadows(boxShadow: string | undefined): { inset: boolean; is: InnerShadow | null; css: string }[] {
   const s = (boxShadow ?? '').trim();
-  if (!s || s === 'none') return undefined;
+  if (!s || s === 'none') return [];
+  const list: string[] = [''];
   let depth = 0;
-  for (const ch of s) { if (ch === '(') depth += 1; else if (ch === ')') depth -= 1; else if (ch === ',' && depth === 0) return null; }
-  const parts = words(s);
-  if (!parts.some((w) => w.toLowerCase() === 'inset')) return null;
-  const lengths: number[] = [];
-  const color: string[] = [];
-  for (const w of parts) {
-    if (w.toLowerCase() === 'inset') continue;
-    const n = pxOf(w);
-    if (n != null) lengths.push(n); else color.push(w);
+  for (const ch of s) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) list.push(''); else list[list.length - 1] += ch;
   }
-  if (lengths.length < 2 || lengths.length > 4 || color.length > 1) return null;
-  return { x: lengths[0]!, y: lengths[1]!, blur: lengths[2] ?? 0, spread: lengths[3] ?? 0, color: color[0] ?? 'currentcolor' };
+  return list.map((css) => {
+    const parts = words(css.trim());
+    const lengths: number[] = [];
+    const color: string[] = [];
+    for (const w of parts) {
+      if (w.toLowerCase() === 'inset') continue;
+      const n = pxOf(w);
+      if (n != null) lengths.push(n); else color.push(w);
+    }
+    const readable = lengths.length >= 2 && lengths.length <= 4 && color.length <= 1;
+    return {
+      inset: parts.some((w) => w.toLowerCase() === 'inset'), css: css.trim(),
+      is: readable ? { x: lengths[0]!, y: lengths[1]!, blur: lengths[2] ?? 0, spread: lengths[3] ?? 0, color: color[0] ?? 'currentcolor' } : null,
+    };
+  });
 }
 
-export function innerShadowCss(s: InnerShadow | null): string | null {
-  return s ? `inset ${round(s.x, 1)}px ${round(s.y, 1)}px ${round(Math.max(0, s.blur), 1)}px ${round(s.spread, 1)}px ${s.color}` : null;
+/** The one shadow cast inside, or outside: undefined when there is none, null when there are several or it cannot be read. */
+function oneBoxShadow(boxShadow: string | undefined, inset: boolean): InnerShadow | null | undefined {
+  const found = boxShadows(boxShadow).filter((s) => s.inset === inset);
+  return found.length > 1 ? null : found[0]?.is;
+}
+export const innerShadowOf = (boxShadow: string | undefined) => oneBoxShadow(boxShadow, true);
+export const outerShadowOf = (boxShadow: string | undefined) => oneBoxShadow(boxShadow, false);
+
+/** The `box-shadow` with what is cast inside (or outside) set to `shadow`, or taken out (null); the other side kept. Null: none left. */
+export function withBoxShadow(boxShadow: string | undefined, side: 'inner' | 'outer', shadow: InnerShadow | null): string | null {
+  const inset = side === 'inner';
+  const kept = boxShadows(boxShadow).filter((s) => s.inset !== inset).map((s) => s.css);
+  const own = shadow
+    ? [`${inset ? 'inset ' : ''}${round(shadow.x, 1)}px ${round(shadow.y, 1)}px ${round(Math.max(0, shadow.blur), 1)}px ${round(shadow.spread, 1)}px ${shadow.color}`] : [];
+  return (inset ? [...own, ...kept] : [...kept, ...own]).join(', ') || null;
 }
 
 /* ───────────── background blur: backdrop-filter ───────────── */
@@ -456,77 +446,38 @@ export function backdropBlurCss(px: number | null): string | null {
   return px != null && px > 0 ? `blur(${round(px, 1)}px)` : null;
 }
 
-/* ───────────── fade edges: mask-image ───────────── */
+/* ───────────── turned over: --of-flip ───────────── */
 
-export type FadeSide = 'top' | 'right' | 'bottom' | 'left';
-/** Edges faded out, each over `size` % of the box. */
-export type Fade = { sides: Record<FadeSide, boolean>; size: number };
+/** Which ways a picture is turned over: across (`x`), down (`y`). */
+export type Flip = { x: boolean; y: boolean };
 
-export const FADE_DEFAULT: Fade = { sides: { top: false, right: false, bottom: false, left: true }, size: 15 };
+/** `flip` as `--of-flip` says it; null: neither way. */
+export const flipCss = (flip: Flip | null): string | null => [flip?.x ? 'x' : '', flip?.y ? 'y' : ''].filter(Boolean).join(' ') || null;
 
-const CLEAR = String.raw`(?:transparent|rgba\(0,\s*0,\s*0,\s*0\))`;
-const SOLID = String.raw`(?:#000(?:000)?|black|rgb\(0,\s*0,\s*0\))`;
-const PCT = String.raw`(-?\d*\.?\d+)%`;
-
-/** One gradient of a fade: which edges along one axis, over how much. */
-function fadeAxis(g: string): { from: FadeSide; to: FadeSide; a: boolean; b: boolean; size: number } | null {
-  let m = new RegExp(String.raw`^linear-gradient\(\s*to (right|bottom),\s*${CLEAR}(?: 0%?)?,\s*${SOLID} ${PCT},\s*${SOLID} ${PCT},\s*${CLEAR}(?: 100%)?\s*\)$`, 'i').exec(g);
-  if (m) {
-    const size = Number(m[2]);
-    if (Math.abs(100 - Number(m[3]) - size) > 0.01) return null;
-    return m[1] === 'right' ? { from: 'left', to: 'right', a: true, b: true, size } : { from: 'top', to: 'bottom', a: true, b: true, size };
-  }
-  m = new RegExp(String.raw`^linear-gradient\(\s*to (right|left|bottom|top),\s*${CLEAR}(?: 0%?)?,\s*${SOLID} ${PCT}\s*\)$`, 'i').exec(g);
-  if (!m) return null;
-  const size = Number(m[2]);
-  const dir = m[1]!.toLowerCase();
-  /* `to right` fades the left edge in */
-  if (dir === 'right') return { from: 'left', to: 'right', a: true, b: false, size };
-  if (dir === 'left') return { from: 'left', to: 'right', a: false, b: true, size };
-  if (dir === 'bottom') return { from: 'top', to: 'bottom', a: true, b: false, size };
-  return { from: 'top', to: 'bottom', a: false, b: true, size };
+/** A crop as it is seen on a picture turned over, its edges changing sides with it; and back, the same way. */
+export function flippedCrop([t, r, b, l]: Crop, flip: Flip | null): Crop {
+  return [flip?.y ? b : t, flip?.x ? l : r, flip?.y ? t : b, flip?.x ? r : l];
 }
 
-/**
- * The edges a `mask-image` fades out, as fadeCss writes it (one gradient an axis; two intersected by
- * `mask-composite: intersect`): undefined when there is no mask, null when it is another mask.
- */
-export function fadeOf(maskImage: string | undefined, maskComposite?: string): Fade | null | undefined {
-  const s = (maskImage ?? '').trim();
-  if (!s || s === 'none') return undefined;
-  const gradients = s.split(/,\s*(?=linear-gradient\()/i);
-  if (gradients.length > 2) return null;
-  if (gradients.length === 2 && (maskComposite ?? '').trim().toLowerCase() !== 'intersect') return null;
-  const sides: Record<FadeSide, boolean> = { top: false, right: false, bottom: false, left: false };
-  let size = 0;
-  for (const g of gradients) {
-    const axis = fadeAxis(g.trim());
-    if (!axis || (size && Math.abs(axis.size - size) > 0.01) || sides[axis.from] || sides[axis.to]) return null;
-    size = axis.size;
-    sides[axis.from] = axis.a;
-    sides[axis.to] = axis.b;
-  }
-  return { sides, size };
+/** Where a picture sits in its box (% across and down) as it is seen turned over; and back, the same way. */
+export function flippedFraming([x, y]: readonly [number, number], flip: Flip | null): [number, number] {
+  return [flip?.x ? 100 - x : x, flip?.y ? 100 - y : y];
 }
 
-/** The `mask-image` (and `mask-composite`, with edges on both axes) that fades `fade`'s edges; nulls: none. */
-export function fadeCss(fade: Fade | null): { 'mask-image': string | null; 'mask-composite': string | null } {
-  const size = fade ? Math.max(0.5, Math.min(50, round(fade.size, 1))) : 0;
-  const axis = (a: boolean, b: boolean, toA: string, toB: string) => {
-    if (a && b) return `linear-gradient(to ${toB}, transparent, #000 ${size}%, #000 ${round(100 - size, 1)}%, transparent)`;
-    if (a) return `linear-gradient(to ${toB}, transparent, #000 ${size}%)`;
-    if (b) return `linear-gradient(to ${toA}, transparent, #000 ${size}%)`;
-    return null;
-  };
-  const list = fade ? [
-    axis(fade.sides.left, fade.sides.right, 'left', 'right'),
-    axis(fade.sides.top, fade.sides.bottom, 'top', 'bottom'),
-  ].filter((g): g is string => g != null) : [];
-  return {
-    'mask-image': list.length ? list.join(', ') : null,
-    'mask-composite': list.length > 1 ? 'intersect' : null,
-  };
+/* ───────────── a picture's finish: --of-sharpen, --of-clarity, --of-grain, --of-vignette ───────────── */
+
+export type FinishKey = keyof typeof FINISH;
+export const FINISH_KEYS = Object.keys(FINISH) as FinishKey[];
+
+/** One of the finish's properties as its slider shows it (−100…100); null: not a number of its. */
+export function finishOf(prop: string, value: string | undefined): number | null {
+  const range = FINISH[prop.replace('--of-', '') as FinishKey];
+  const n = Number((value ?? '0').trim() || NaN);
+  return range && Number.isFinite(n) ? round(Math.min(range.max, Math.max(range.min, n)) * 100, 0) : null;
 }
+
+/** A slider's number (−100…100) as the property says it; null: nothing. */
+export const finishCss = (n: number): string | null => (n ? String(round(n / 100)) : null);
 
 /* ───────────── which declarations the controls say ───────────── */
 
@@ -540,7 +491,9 @@ export function ownedDeclaration(prop: string, value: string, all: (p: string) =
   const v = value.trim();
   switch (prop) {
     case 'object-fit': return /^(contain|cover|fill)$/.test(v);
-    case '--of-fill': return v === 'blur';
+    case '--of-fill': return stageFill(v) != null;
+    case '--of-flip': return flipWays(v) != null;
+    case '--of-sharpen': case '--of-clarity': case '--of-grain': case '--of-vignette': return finishOf(prop, v) != null;
     case 'object-position': return framingOf(v) != null;
     case 'clip-path': return cropOf(v) != null;
     case 'border-radius': return pxOf(v) != null;

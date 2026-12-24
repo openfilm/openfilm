@@ -1,0 +1,35 @@
+/* A row of chips and a page's tools on one line (components/OneLineBar): the Community's first page's places and every
+   store's bar. The tools keep their place and the chips scroll in what is left (River, 2026-12-19). It stays at the top of
+   its page once the page is scrolled past it, over what goes by under it; `--bar-pad`, the padding of the column it is in,
+   takes it to the page's sides. */
+.bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; margin-inline: calc(-1 * var(--bar-pad, 24px)); padding: 12px var(--bar-pad, 24px); background: var(--bg-panel, var(--bg-app)); }
+
+/* the chips, scrolling sideways without a scrollbar; faded at an end with more past it, an arrow there */
+.chipsBox { position: relative; display: flex; flex: 1 1 0; min-width: 96px; --fade-start: 0px; --fade-end: 0px; }
+.chipsBox[data-more-start] { --fade-start: 72px; }
+.chipsBox[data-more-end] { --fade-end: 72px; }
+/* 3 px round them so a chip's focus ring is not cut off by the scrolling */
+.chips {
+  display: flex; flex: 1; gap: var(--chip-gap, 12px); min-width: 0; margin: -3px; padding: 3px; overflow-x: auto; overflow-y: hidden;
+  overscroll-behavior-x: contain; scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+.chips::-webkit-scrollbar { display: none; }
+.arrow { position: absolute; top: 50%; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; transform: translateY(-50%); border-radius: 50%; background: var(--bg-panel, var(--bg-app)); color: var(--text); transition: background .15s ease; }
+.arrow:hover { background: var(--bg-hover); }
+.arrowStart { left: -4px; }
+.arrowEnd { right: -4px; }
+
+/* the menus, the search and Publish at the right, never under the chips; the field gives way only when the bar is very
+   narrow and the search is open */
+.menus { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.finder { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; }
+.menus .finder :global(.side-page-search) { flex-shrink: 1; min-width: 140px; }
+/* the search's mark, shown in the field's place while the bar is too narrow for it, unless the search is open: pressed,
+   being typed in, or with words in it */
+.finder .seek { display: none; }
+.bar:not([data-fit='full']) .finder:not([data-open]):not(:has([data-store-tools] :focus)):not(:has([data-filled])) .seek { display: inline-flex; }
+.bar:not([data-fit='full']) .finder:not([data-open]):not(:has([data-store-tools] :focus)):not(:has([data-filled])) [data-store-tools] { display: none; }
+
+/* Publish, in words or its mark alone (the bar at its narrowest) */
+.pub { display: flex; flex: none; margin-left: 4px; }

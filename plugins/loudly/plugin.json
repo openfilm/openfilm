@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "loudly",
+  "description": "Music with Loudly: the agent writes a track or a song from your words, splits it into parts, remixes, masters and downloads it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/loudly",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 154,
+      "icon": "plug",
+      "title": {
+        "en": "Loudly",
+        "zh-CN": "Loudly",
+        "ja": "Loudly",
+        "ko": "Loudly",
+        "es": "Loudly"
+      },
+      "summary": {
+        "en": "Music with Loudly: the agent writes a track or a song from your words, splits it into parts, remixes, masters and downloads it.",
+        "zh-CN": "用 Loudly 做音乐：智能体按你的描述写配乐或歌曲，拆分轨道、改编、做母带，再下载下来。",
+        "ja": "Loudly で音楽：言葉から曲や歌を作り、パートに分け、リミックスやマスタリングをしてダウンロードします。",
+        "ko": "Loudly로 음악 만들기: 설명에 맞춰 곡이나 노래를 만들고, 트랙을 나누고 리믹스와 마스터링을 해서 내려받습니다.",
+        "es": "Música con Loudly: el agente crea una pista o una canción a partir de tus palabras, la separa por partes, la remezcla, la masteriza y la descarga."
+      },
+      "details": {
+        "en": "When to use it: your film needs music of its own, or you want a song's vocals and instruments apart. Every job spends credits. A film that earns money needs a paid plan, and an advert needs Pro.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write 30 seconds of light music for this film, no vocals\". Loudly's terms let it learn from the audio you upload. The agent asks you before it spends credits or changes anything in Loudly.",
+        "zh-CN": "什么时候用：片子需要自己的配乐，或者想把一首歌的人声和乐器拆开。每次处理都花点数。片子要赚钱得用付费套餐，做广告要 Pro。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条片子写一段 30 秒的轻快配乐，不要人声」。按 Loudly 的条款，你上传的音频可以被它用来改进和训练模型。花点数或改动 Loudly 里的东西前，智能体会先问你。",
+        "ja": "使うとき：映像に専用の曲がほしい、または曲をボーカルと楽器に分けたいとき。作業ごとにクレジットを使います。収益化する動画には有料プラン、広告には Pro が必要です。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画に 30 秒の軽やかな曲を作って、歌はなしで」。Loudly の規約では、アップロードした音声が改善や学習に使われることがあります。クレジットを使う前や Loudly の中を変える前には確認されます。",
+        "ko": "언제: 영상에 어울리는 음악이 필요하거나 노래의 보컬과 악기를 나누고 싶을 때. 작업마다 크레딧이 듭니다. 수익을 내는 영상에는 유료 요금제가, 광고에는 Pro가 필요합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상에 쓸 30초짜리 경쾌한 음악을 만들어 줘, 보컬 없이\". Loudly 약관에 따라 올린 오디오가 서비스 개선과 학습에 쓰일 수 있습니다. 크레딧을 쓰거나 Loudly의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo necesita música propia o quieres separar la voz y los instrumentos de una canción. Cada tarea gasta créditos. Un vídeo que gana dinero necesita un plan de pago, y un anuncio, el Pro.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz 30 segundos de música ligera para este vídeo, sin voces». Según sus condiciones, Loudly puede entrenar con el audio que subas. El agente te pregunta antes de gastar créditos o cambiar algo en Loudly."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这条片子写一段 30 秒的轻快配乐，不要人声",
+            "does": "生成几版给你挑，选好的下载进项目。"
+          },
+          {
+            "say": "把这首歌的人声和伴奏拆开",
+            "does": "上传歌曲，拆成几条轨道拿回来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write 30 seconds of light music for this film, no vocals",
+            "does": "Makes a few versions to choose from and brings the one you pick into the project."
+          },
+          {
+            "say": "Split the vocals from the music in this song",
+            "does": "Uploads the song and brings the parts back as files."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画に 30 秒の軽やかな曲を作って、歌はなしで",
+            "does": "いくつか作って選んでもらい、決まったものをプロジェクトに入れます。"
+          },
+          {
+            "say": "この曲のボーカルと伴奏を分けて",
+            "does": "曲をアップロードし、パートごとのファイルにして返します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상에 쓸 30초짜리 경쾌한 음악을 만들어 줘, 보컬 없이",
+            "does": "몇 가지를 만들어 고르게 하고, 고른 곡을 프로젝트에 넣습니다."
+          },
+          {
+            "say": "이 노래에서 보컬과 반주를 나눠 줘",
+            "does": "노래를 올리고 트랙별 파일로 가져옵니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz 30 segundos de música ligera para este vídeo, sin voces",
+            "does": "Crea varias versiones y trae al proyecto la que elijas."
+          },
+          {
+            "say": "Separa la voz de la música en esta canción",
+            "does": "Sube la canción y trae las partes en archivos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "music",
+              "title": "写曲写歌",
+              "text": "说清风格和长度。"
+            },
+            {
+              "icon": "layers",
+              "title": "拆轨道",
+              "text": "人声、鼓、贝斯分开。"
+            },
+            {
+              "icon": "sliders",
+              "title": "混音母带",
+              "text": "听着像成品。"
+            },
+            {
+              "icon": "open",
+              "title": "下载",
+              "text": "WAV、MP3 等格式。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "music",
+              "title": "Tracks and songs",
+              "text": "Say the style and the length."
+            },
+            {
+              "icon": "layers",
+              "title": "Stems",
+              "text": "Vocals, drums and bass apart."
+            },
+            {
+              "icon": "sliders",
+              "title": "Mix and master",
+              "text": "Finished sound."
+            },
+            {
+              "icon": "open",
+              "title": "Downloads",
+              "text": "WAV, MP3 and more."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "music",
+              "title": "曲と歌",
+              "text": "雰囲気と長さを伝えるだけ。"
+            },
+            {
+              "icon": "layers",
+              "title": "パート分け",
+              "text": "声、ドラム、ベースを別々に。"
+            },
+            {
+              "icon": "sliders",
+              "title": "ミックスと仕上げ",
+              "text": "完成品の音に。"
+            },
+            {
+              "icon": "open",
+              "title": "ダウンロード",
+              "text": "WAV や MP3 などで。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "music",
+              "title": "곡과 노래",
+              "text": "분위기와 길이만 말하세요."
+            },
+            {
+              "icon": "layers",
+              "title": "트랙 나누기",
+              "text": "보컬, 드럼, 베이스를 따로."
+            },
+            {
+              "icon": "sliders",
+              "title": "믹싱과 마스터링",
+              "text": "완성된 소리로."
+            },
+            {
+              "icon": "open",
+              "title": "내려받기",
+              "text": "WAV, MP3 등으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "music",
+              "title": "Pistas y canciones",
+              "text": "Di el estilo y la duración."
+            },
+            {
+              "icon": "layers",
+              "title": "Partes sueltas",
+              "text": "Voz, batería y bajo aparte."
+            },
+            {
+              "icon": "sliders",
+              "title": "Mezcla y máster",
+              "text": "Sonido terminado."
+            },
+            {
+              "icon": "open",
+              "title": "Descargas",
+              "text": "En WAV, MP3 y más."
+            }
+          ]
+        }
+      },
+      "about": "makes music and songs from a description, splits songs into stems, remixes, mixes, masters and exports them, with the person's Loudly credits (Loudly's own MCP server)",
+      "category": "sound",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who need music made for a film",
+        "zh-CN": "要给片子定做音乐的创作者",
+        "ja": "映像に合わせた曲がほしいクリエイター",
+        "ko": "영상에 맞는 음악이 필요한 크리에이터",
+        "es": "Creadores que necesitan música para un vídeo"
+      },
+      "on": false
+    }
+  }
+}

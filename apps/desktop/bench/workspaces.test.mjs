@@ -8,7 +8,7 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { readSessions, saveSessions, saveTurn } from '../src/chat-store.mjs';
-import { launch, prepare, quit, waitForCdp } from './app.mjs';
+import { inStudio, launch, prepare, quit, waitForCdp } from './app.mjs';
 
 async function until(read, ms = 30_000) {
   const end = Date.now()+ms;
@@ -187,15 +187,13 @@ async function checkNavigation(page, chat, output) {
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(await sidebar.isVisible(), false, 'the preview does not reopen under the stationary pointer');
 
-  // Search now opens a palette over the workspace.
-  await openSidebar(page);
-  await sidebar.locator('[data-navigation-search]').click();
+  // ⌘K opens the search, a palette over the workspace.
+  await page.keyboard.press('ControlOrMeta+k');
   const search = page.locator('[data-search-palette]').getByRole('combobox');
   await search.fill('Work');
   await page.getByRole('option').filter({ hasText: 'Workspace' }).first().waitFor();
   await search.press('Escape');
   await search.waitFor({ state: 'hidden' });
-  await closeSidebar(page);
   await trigger.press('ArrowDown');
   await navigator.waitFor();
   await page.keyboard.press('Escape');
@@ -253,9 +251,10 @@ async function checkNavigation(page, chat, output) {
   await navigator.locator('[data-navigation-session="rough-cut"]').click();
   await page.locator('[data-side-page-host]').waitFor({ state: 'detached' });
 
-  // A new native project opens in its own window view. Closing it restores the original conversation.
+  // A project with nothing in it, made from New, opens in its own window view. Closing it restores the original conversation.
   await openSidebar(page);
-  await navigator.locator('[data-navigation-new-project]').click();
+  await navigator.locator('[data-navigation-page="home"]').click();
+  await page.locator('[data-home-blank]').click();
   const opened = await until(async () => page.context().pages().find(p => p.url() !== currentProject && /\/projects\//.test(p.url())));
   await opened.locator('[data-titlebar] [data-workbench-tab="cut"][aria-selected="true"]').waitFor();
   // Until the new view is raised the pointer still belongs to the previous page.
@@ -433,6 +432,27 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const context = browser.contexts()[0];
     await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home', 'run.json'), 'utf8')));
+    /* Switch once from the home page. inStudio would force Studio again when Chat loads its preview frames. */
+    const home = await until(async () => context.pages().find(page => page.url().startsWith(run.origin)));
+    await home.locator('[data-app-mode-option="studio"]').click();
+    await home.locator('[data-app-mode="studio"]').waitFor();
+    const checkStart = async pane => {
+      const prompt = pane.locator('[data-prompt-shell]');
+      await prompt.waitFor();
+      await until(async () => pane.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const card = element.querySelector('[data-prompt-shell]').getBoundingClientRect();
+        return bounds.y === 0 && Math.abs(bounds.bottom - innerHeight) < 1 &&
+          !document.querySelector('[data-chat-header]') &&
+          Math.abs(card.y + card.height / 2 - bounds.height / 2) < bounds.height * 0.1;
+      }), 3000);
+      await until(async () => pane.locator('[data-prompt-editor]').evaluate(editor => editor === document.activeElement), 3000);
+    };
+    /* with no project, New is the page a film is begun on */
+    await home.locator('[data-chat-home-page] [data-chat-home-composer]').waitFor();
+    assert.equal(await home.locator('[data-navigation-page="home"]').getAttribute('aria-current'), 'page');
+    await home.locator('[data-project-sidebar-trigger]').first().click();
+    await home.locator('[data-project-sidebar][data-docked]').waitFor({ state: 'hidden' });
     const register = async root => {
       const response = await fetch(`${run.origin}/api/projects`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
@@ -442,7 +462,6 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
       return (await response.json()).project.id;
     };
     const firstId = await register(first);
-    const home = await until(async () => context.pages().find(page => page.url().startsWith(run.origin)));
     await home.waitForFunction(() => window.openfilmNative?.tabs);
     await home.evaluate(id => window.openfilmNative.tabs.open(id), firstId);
     const page = await until(async () => context.pages().find(page => new URL(page.url()).pathname === `/projects/${firstId}`));
@@ -487,7 +506,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const roughCut = '[data-navigation-session="rough-cut"]';
     const notes = '[data-navigation-session="notes"]';
     const sessionsOf = list => list.locator('[data-navigation-session]').evaluateAll(rows => rows.map(row => row.dataset.navigationSession));
-    const projectOrder = () => sidebar.locator('[data-navigation-project-group]').evaluateAll(groups => groups.map(group => group.dataset.navigationProjectGroup));
+    const projectOrder = () => sidebar.locator('[data-navigation-project]').evaluateAll(rows => rows.map(row => row.dataset.navigationProject));
     const top = { targetPosition: { x: 20, y: 3 } };
     await pinned.locator(roughCut).waitFor();
     const pinnedArrow = pinnedToggle.locator('svg');
@@ -533,7 +552,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     assert.equal(await pinned.locator(roughCut).isVisible(), true);
     if (await secondRow.getAttribute('aria-expanded') === 'true') await secondRow.click();
     assert.ok((await pinned.boundingBox()).y < (await firstRow.boundingBox()).y);
-    assert.equal(await sidebar.locator('[data-navigation-session="old-take"]').count(), 0);
+    await sidebar.locator('[data-navigation-session="old-take"]').waitFor({ state: 'detached' });
 
     /* a project's conversations, dragged into another order, keep it after a reload */
     if (await firstRow.getAttribute('aria-expanded') === 'false') await firstRow.click();
@@ -550,7 +569,16 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await page.reload();
     await firstGroup.locator(notes).waitFor();
     assert.deepEqual(await sessionsOf(firstGroup), [lower, upper]);
-    assert.deepEqual((await projectOrder()).slice(0, 2), [secondListed, firstListed]);
+    const reordered = await projectOrder();
+    assert.deepEqual(reordered.slice(0, 2), [secondListed, firstListed]);
+    await sidebar.locator('[data-app-mode-option="chat"]').click();
+    await sidebar.locator('[data-app-mode="chat"]').waitFor();
+    assert.deepEqual(await projectOrder(), reordered, 'Chat keeps the project order dragged in Studio');
+    await heading(firstListed).dragTo(heading(secondListed), top);
+    await until(async () => (await projectOrder()).join() === projectsBefore.join(), 3000);
+    await sidebar.locator('[data-app-mode-option="studio"]').click();
+    await firstGroup.locator(notes).waitFor();
+    assert.deepEqual(await projectOrder(), projectsBefore, 'Studio keeps the project order dragged in Chat');
 
     const pinMenu = page.locator('#ctxmenu-pin');
     await firstGroup.locator(storyboard).click({ button: 'right' });
@@ -589,7 +617,7 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await until(async () => readSessions(second).sessions.find(session => session.id === 'rough-cut').pinned === false);
     assert.deepEqual(await openProjects(), openBefore, 'dragging back leaves the open tabs alone');
 
-    const assets = page.locator('#of-chat').getByRole('button', { name: 'Assets', exact: true });
+    const assets = page.locator('#of-chat').getByRole('button', { name: 'Library', exact: true }).and(page.locator('.openfilm-composer-tool'));
     await assets.locator('.lucide-inbox').waitFor();
     await assets.click();
     await page.locator('[data-workspace-library]').waitFor();
@@ -598,9 +626,37 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     await page.locator('[data-workspace-library]').waitFor({ state: 'hidden' });
 
     await page.evaluate(() => { document.documentElement.lang = 'zh-CN'; });
-    await page.locator('[data-conversation-new]').click();
-    const starterAssets = page.locator('[data-project-starters]').getByRole('button', { name: '素材', exact: true });
-    const composerAssets = page.locator('#of-chat').getByRole('button', { name: '素材', exact: true }).and(page.locator('.openfilm-composer-tool'));
+    const beforeDraft = await sessionsOf(firstGroup);
+    /* a new conversation of the project open: from the search */
+    const newChat = async () => {
+      await page.keyboard.press('Meta+k');
+      await page.locator('[data-search-line="new-chat"]').click();
+    };
+    const column = page.locator('#of-chat');
+    const regularWidth = (await column.boundingBox()).width;
+    await newChat();
+    const start = page.locator('[data-studio-start]');
+    await checkStart(start);
+    const rail = await sidebar.boundingBox();
+    const chat = await start.boundingBox();
+    const windowWidth = await page.evaluate(() => window.innerWidth);
+    assert.ok(Math.abs(rail.x + rail.width - chat.x) <= 1 && Math.abs(chat.x + chat.width - windowWidth) <= 1,
+      'New chat fills the whole space right of the sidebar');
+    assert.equal(await page.locator('[data-editor-fullscreen]').isVisible(), false);
+    assert.equal(await start.locator('[data-start-project]').innerText(), 'First film');
+    assert.deepEqual(await sessionsOf(firstGroup), beforeDraft, 'unsent drafts stay out of the sidebar');
+    assert.deepEqual(await openProjects(), openBefore);
+    await page.keyboard.type('An unsent draft');
+    await firstRow.click();
+    await start.waitFor({ state: 'hidden' });
+    await page.locator('[data-chat-header]').waitFor();
+    await until(async () => Math.abs((await column.boundingBox()).width - regularWidth) <= 1, 3000);
+    assert.equal(await composer.innerText(), 'An unsent draft');
+    await newChat();
+    await checkStart(start);
+    assert.equal(await composer.innerText(), 'An unsent draft');
+    const starterAssets = page.locator('[data-project-starters]').getByRole('button', { name: '资源库', exact: true });
+    const composerAssets = page.locator('#of-chat').getByRole('button', { name: '资源库', exact: true }).and(page.locator('.openfilm-composer-tool'));
     await starterAssets.locator('.lucide-inbox').waitFor();
     await composerAssets.locator('.lucide-inbox').waitFor();
     await starterAssets.click();
@@ -624,6 +680,7 @@ test('Remove project hides only the sidebar row until the project is reopened, w
     const context = browser.contexts()[0];
     await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    await inStudio(context, run.origin);
     const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
     const home = await pageAt('/');
     await home.locator('[data-project-browser]').waitFor();
@@ -678,6 +735,7 @@ test('deleting the current project in Projects shows the remaining films without
     const context = browser.contexts()[0];
     await context.addInitScript(() => localStorage.setItem('openfilm.language', 'en'));
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    await inStudio(context, run.origin);
     const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
     const home = await pageAt('/');
     // Home has already read the empty library. It must refresh when the deleted tab gives way to it.
@@ -744,6 +802,7 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     await waitForCdp(app.cdp);
     browser=await chromium.connectOverCDP(app.cdp);
     const run=await until(async()=>JSON.parse(await readFile(join(dir,'home','run.json'),'utf8')),60_000);
+    await inStudio(browser.contexts()[0], run.origin);
     // Start in English on every host. Keep the explicit switch to Chinese on the last reload.
     await browser.contexts()[0].addInitScript(origin => {
       if (window === window.top && location.origin === origin && !localStorage.getItem('openfilm.language')) {

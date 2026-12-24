@@ -2,10 +2,10 @@
  * Views of the Community's films and posts, counted as the sites people know count them, and sent through Studio
  * (community-share.mjs sendViews) to OpenFilm's service, which keeps the entry and a count, nothing of who:
  *
- * - A film, as YouTube counts a view: each time it starts to play on its page (library/FilmPlayer `onStart`): its first
+ * - A film: each time it starts to play on its page (library/FilmPlayer `onStart`): its first
  *   play, a play after it ended, a loop come round. Not a pause and play again, not a seek, never a card's muted
  *   preview; one film playing in two places at once counts once.
- * - A post, as X counts a view: each time it is on the screen (`useSeen`), in any list or on its own page, half of it
+ * - A post: each time it is on the screen (`useSeen`), in any list or on its own page, half of it
  *   at least (or half the screen, a long one) for a second; again each time it is shown again (another list, its page,
  *   another visit), its author's own too. Not again while it stays on the same screen.
  *
@@ -71,8 +71,8 @@ export function useFilmPlays(entry: string | null) {
 }
 
 /**
- * A post counted as seen once it is on the screen (as X counts a view): give the returned ref to its outermost
- * element. Counted once for as long as this element shows it; shown again (another list, its page, back later), again.
+ * A post counted as seen once it is on the screen: give the returned ref to its outermost element. Counted once for
+ * as long as this element shows it; shown again (another list, its page, back later), again.
  */
 export function useSeen(entry: string | null): (el: Element | null) => void {
   const [el, setEl] = React.useState<Element | null>(null);

@@ -11,6 +11,7 @@
  */
 import { create } from 'zustand';
 import { isAgentId as isAgent } from '../../../src/agent-definitions.mjs';
+import { EFFORT_NAMES } from '../../../src/effort-levels.mjs';
 import { orderedModels } from '../../../src/openfilm-models.mjs';
 import {
   desktopBridge,
@@ -111,7 +112,12 @@ function ownModelPicked(models: OwnModel[], picked: unknown): OwnModel | null {
   return models.find((m) => m.id === value) ?? models.find((m) => m.model === value) ?? null;
 }
 
-const EFFORT_NAMES: Record<string, string> = { auto: 'Auto', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+/** A cached catalog or a live agent may still call the same effort "Extra high". Keep its original value. */
+function displayOption(option: ConfigOptions[number]): ConfigOptions[number] {
+  if (option.category !== 'thought_level' || !option.options) return option;
+  return { ...option, options: option.options.map((choice) =>
+    choice.value === 'xhigh' || /^extra[ _-]high$/i.test(choice.name) ? { ...choice, name: EFFORT_NAMES.xhigh } : choice) };
+}
 
 /**
  * An agent's option list, for the menu. The own key's is its models, and the efforts of the one picked when it offers
@@ -135,7 +141,7 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'> 
       ...(catalog.byModel[model] ?? matching).map((o) => {
         const value = reported ? matching.find((held) => held.id === o.id)?.currentValue : undefined;
         const valid = value !== undefined && (!o.options?.length || o.options.some((choice) => choice.value === value));
-        return { ...o, name: o.name ?? o.id, ...(valid ? { currentValue: value } : {}) };
+        return displayOption({ ...o, name: o.name ?? o.id, ...(valid ? { currentValue: value } : {}) });
       })];
   }
   if (agent === 'openfilm') {
@@ -167,7 +173,7 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'> 
     if (model && picked != null && picked !== model.currentValue) {
       return options?.filter((o) => o.category === 'model' || o.category === 'mode' || o.category === 'permissions');
     }
-    return options;
+    return options?.map(displayOption);
   }
   const models = byokModels(state.roster);
   if (!models.length) return undefined;

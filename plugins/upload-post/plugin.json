@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "upload-post",
+  "description": "Publish with Upload-Post: the agent uploads your film once and posts it to the accounts you linked there, now or at a time you set.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/upload-post",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 140,
+      "icon": "plug",
+      "title": {
+        "en": "Upload-Post",
+        "zh-CN": "Upload-Post",
+        "ja": "Upload-Post",
+        "ko": "Upload-Post",
+        "es": "Upload-Post"
+      },
+      "summary": {
+        "en": "Publish with Upload-Post: the agent uploads your film once and posts it to the accounts you linked there, now or at a time you set.",
+        "zh-CN": "用 Upload-Post 发布：智能体把片子传一次，就发到你在那里绑定的各个账号，现在发或定时发。",
+        "ja": "Upload-Post で公開：作品を一度アップロードし、連携したアカウントへ今すぐ、または決めた時間に投稿します。",
+        "ko": "Upload-Post로 올리기: 영상을 한 번 업로드하면 연결한 계정에 지금 또는 정한 시간에 게시합니다.",
+        "es": "Publica con Upload-Post: el agente sube tu vídeo una vez y lo publica en las cuentas que vinculaste, ahora o a la hora que digas."
+      },
+      "details": {
+        "en": "When to use it: one film should go to many places. Link your social accounts in Upload-Post first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Post this film to YouTube, Threads and Bluesky, with a title for each\". The free plan has 10 uploads a month, up to 250 MB each, without TikTok; paid plans have more. Before each post the agent shows you what goes where, and asks.",
+        "zh-CN": "什么时候用：一条片子要发到很多地方。先在 Upload-Post 里绑好你的社媒账号。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子发到 YouTube、Threads 和 Bluesky，标题帮我各写一个」。免费版每月 10 次，每个文件不超过 250 MB，不能发 TikTok，付费版更多。每次发布前，智能体都会把发什么、发到哪给你看，再问你。",
+        "ja": "使うとき：1 本の作品をいくつもの場所に出したいとき。先に Upload-Post で SNS アカウントを連携してください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この作品を YouTube と Threads と Bluesky に、それぞれ別のタイトルで投稿して」。無料プランは月 10 回、1 ファイル 250 MB まで、TikTok は対象外です。有料プランならもっと使えます。投稿の前には毎回、内容と投稿先を見せて確認します。",
+        "ko": "언제: 영상 하나를 여러 곳에 올려야 할 때. 먼저 Upload-Post에서 소셜 계정을 연결하세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 YouTube, Threads, Bluesky에 제목을 각각 써서 올려 줘\". 무료 요금제는 한 달에 10번, 파일당 250MB까지이고 TikTok은 안 됩니다. 유료 요금제는 더 많습니다. 올리기 전에는 매번 무엇을 어디에 올리는지 보여 주고 묻습니다.",
+        "es": "Cuándo: un vídeo debe ir a muchos sitios. Vincula antes tus cuentas en Upload-Post.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Publica este vídeo en YouTube, Threads y Bluesky, con un título para cada uno». El plan gratuito tiene 10 subidas al mes, de hasta 250 MB, sin TikTok; los de pago, más. Antes de publicar, el agente te enseña qué va y adónde, y te pregunta."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子发到 YouTube、Threads 和 Bluesky，标题帮我各写一个",
+            "does": "每个平台写好标题给你看，你点头后一起发。"
+          },
+          {
+            "say": "刚才那条发成功了吗？",
+            "does": "查每个平台的结果，没发出去的告诉你为什么。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Post this film to YouTube, Threads and Bluesky, with a title for each",
+            "does": "Writes a title for each, shows you, and posts them together once you agree."
+          },
+          {
+            "say": "Did the last one go out?",
+            "does": "Checks each platform and says why, if one did not."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この作品を YouTube と Threads と Bluesky に、それぞれ別のタイトルで投稿して",
+            "does": "サービスごとのタイトルを見せ、了承後にまとめて投稿します。"
+          },
+          {
+            "say": "さっきのはちゃんと投稿できた？",
+            "does": "サービスごとの結果を調べ、失敗があれば理由を伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 YouTube, Threads, Bluesky에 제목을 각각 써서 올려 줘",
+            "does": "플랫폼별 제목을 보여 주고, 동의하면 함께 올립니다."
+          },
+          {
+            "say": "방금 올린 거 잘 됐어?",
+            "does": "플랫폼별 결과를 확인하고, 안 된 곳은 이유를 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Publica este vídeo en YouTube, Threads y Bluesky, con un título para cada uno",
+            "does": "Escribe un título para cada red, te los enseña y lo publica todo cuando aceptas."
+          },
+          {
+            "say": "¿Se publicó bien el último?",
+            "does": "Mira cada red y te dice por qué, si alguna falló."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "传一次发多处",
+              "text": "YouTube、Threads、Bluesky 等。"
+            },
+            {
+              "icon": "list",
+              "title": "定时发布",
+              "text": "排好了还能改、能取消。"
+            },
+            {
+              "icon": "eye",
+              "title": "每个平台的结果",
+              "text": "发没发出去一眼看清。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数据",
+              "text": "播放和互动。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Upload once",
+              "text": "YouTube, Threads, Bluesky and more."
+            },
+            {
+              "icon": "list",
+              "title": "Scheduling",
+              "text": "Change or cancel it later."
+            },
+            {
+              "icon": "eye",
+              "title": "Each one's result",
+              "text": "See what went out."
+            },
+            {
+              "icon": "gauge",
+              "title": "Numbers",
+              "text": "Views and reactions."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "1 回のアップロードで",
+              "text": "YouTube、Threads、Bluesky など。"
+            },
+            {
+              "icon": "list",
+              "title": "予約投稿",
+              "text": "後から変更も取り消しも。"
+            },
+            {
+              "icon": "eye",
+              "title": "結果を確認",
+              "text": "サービスごとに分かる。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数字",
+              "text": "再生数と反応。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "한 번만 업로드",
+              "text": "YouTube, Threads, Bluesky 등."
+            },
+            {
+              "icon": "list",
+              "title": "예약 게시",
+              "text": "나중에 바꾸거나 취소."
+            },
+            {
+              "icon": "eye",
+              "title": "플랫폼별 결과",
+              "text": "올라갔는지 한눈에."
+            },
+            {
+              "icon": "gauge",
+              "title": "수치",
+              "text": "조회와 반응."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Sube una vez",
+              "text": "YouTube, Threads, Bluesky y más."
+            },
+            {
+              "icon": "list",
+              "title": "Programar",
+              "text": "Cámbialo o cancélalo después."
+            },
+            {
+              "icon": "eye",
+              "title": "Resultado de cada una",
+              "text": "Mira qué salió."
+            },
+            {
+              "icon": "gauge",
+              "title": "Datos",
+              "text": "Visualizaciones y reacciones."
+            }
+          ]
+        }
+      },
+      "about": "uploads and posts or schedules films on the social accounts linked in the person's Upload-Post, and reads results and numbers (Upload-Post's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who post everywhere",
+        "zh-CN": "一条片子发很多地方的创作者",
+        "ja": "あちこちに投稿するクリエイター",
+        "ko": "여러 곳에 올리는 크리에이터",
+        "es": "Creadores que publican en todas partes"
+      },
+      "on": false
+    }
+  }
+}

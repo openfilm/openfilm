@@ -8,6 +8,7 @@
  *   · a clip never snaps to itself, or it could not move at all.
  */
 import { snapToFrame } from './timecode.ts';
+import { averageSpeed, sourceMsAt, type SpeedCurve } from './clip-clock.ts';
 import type { TimelineBlock } from './timeline-layout.ts';
 
 /** Past this many pixels a press is a drag; under it, a click. */
@@ -338,6 +339,8 @@ export interface DragEdit {
   after: { startMs: number; endMs: number };
   /** The clip's speed (source per film): `start` / `end` are the source's seconds, a film ms is `speed` of them. */
   speed?: number;
+  /** Its speed over its time, `speed` the average (lib/clip-clock): an edge moved writes the new part's average too. */
+  curve?: SpeedCurve;
   /** A reverse trim moves the opposite source endpoint. */
   reverse?: boolean;
   /** The source's own length (ms): the trim written stays inside it (a frame-snapped edge, times `speed`, can pass it). */
@@ -357,6 +360,28 @@ export function editsForMoves(
   items: readonly DragEdit[],
 ): { loc: string; prop: string; value: number; from: number }[] {
   return items.flatMap(editsForOne);
+}
+
+/** What an edge moved on a clip whose speed changes writes: the part it plays now, and its average speed. */
+function curveEdits(opts: DragEdit, after: { startMs: number; endMs: number }): { loc: string; prop: string; value: number; from: number }[] {
+  const { loc, before, reverse, curve, sourceDurMs = Infinity } = opts;
+  const speed = opts.speed && opts.speed > 0 ? opts.speed : 1, inMs = (opts.anchor.trimFrom ?? 0) * 1000;
+  const clip = { ...before, inMs, speed, reverse, curve };
+  const length = before.endMs - before.startMs;
+  /* moved whole: nothing of it changes */
+  if (Math.round(after.endMs - after.startMs) === Math.round(length)) return [];
+  /* the head pulled keeps the end where it is; any other change is the end's */
+  const head = Math.round(after.endMs) === Math.round(before.endMs) && Math.round(after.startMs) !== Math.round(before.startMs);
+  const edges = head ? [after.startMs - before.startMs, length] : [0, after.endMs - after.startMs];
+  const [a, b] = edges.map((ms) => Math.round(sourceMsAt(clip, ms)));
+  const from = Math.max(0, Math.min(a!, b!)), to = Math.min(Math.max(a!, b!), sourceDurMs);
+  if (!(to > from)) return [];
+  const part = [
+    { loc, prop: 'start', value: from / 1000, from: inMs / 1000 },
+    { loc, prop: 'end', value: to / 1000, from: Math.round(inMs + length * speed) / 1000 },
+    { loc, prop: 'speed', value: averageSpeed(to - from, after.endMs - after.startMs), from: speed },
+  ];
+  return part.filter((e) => Math.abs(e.value - e.from) > 1e-9);
 }
 
 function editsForOne(opts: DragEdit): { loc: string; prop: string; value: number; from: number }[] {
@@ -382,6 +407,7 @@ function editsForOne(opts: DragEdit): { loc: string; prop: string; value: number
 
   if (anchor.resize === 'end') {
     if (anchor.trimFrom != null) {
+      if (opts.curve && !anchor.still) return [...out, ...curveEdits(opts, { startMs, endMs })];
       /* film ms → the source's ms: `time` is written in the source's own seconds */
       const k = opts.speed && opts.speed > 0 ? opts.speed : 1;
       const inSource = (s: number): number => {

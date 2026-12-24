@@ -1,0 +1,65 @@
+/* 整理: a column one reads down, a line between one thing to do and the next, its button at its right. */
+.chores { max-width: 920px; }
+.chore { padding: 8px 0 32px; }
+.chore + .chore { padding-top: 28px; border-top: 1px solid var(--frame-line); }
+.chore > header { display: flex; align-items: flex-start; gap: 24px; margin-bottom: 16px; }
+.chore > header > div { flex: 1; min-width: 0; }
+.chore h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
+.chore header p { margin-top: 2px; color: var(--text-muted); }
+.clean > div { min-height: 260px; }
+.clean + .chore { border-top: 1px solid var(--frame-line); padding-top: 28px; }
+
+/* one file to a line */
+.moved > div { display: flex; align-items: center; gap: 16px; padding: 6px 0; }
+.moved > div > span:nth-child(2) { flex: 1; min-width: 0; }
+.moved b { display: block; overflow: hidden; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.moved small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.moved em { color: var(--text); font-style: normal; }
+.moved > div > button:not(.mark) { margin-right: -10px; }
+.moved > div > button:not(.mark) + button { margin-left: -8px; }
+.mark { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; width: 88px; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--cell); color: var(--text-muted); }
+.mark > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mark > svg:not([width]) { width: 72%; height: 40%; }
+
+/* nearly the same: side by side, the one that stays ringed, the others darker */
+.duel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.duel + .duel { margin-top: 12px; }
+.duel[data-line] { flex-wrap: nowrap; }
+.duel > button { flex: none; margin-left: 4px; color: var(--text-muted); }
+.duel > button:hover { color: var(--text); }
+.one { position: relative; flex: 0 1 auto; min-width: 0; }
+.one > button:first-child { position: relative; display: block; overflow: hidden; width: 100%; height: 100%; border-radius: 8px; background: var(--cell); }
+.one img { width: 100%; height: 100%; object-fit: cover; transition: filter .1s; }
+.one:not([data-kept], [data-stays]) img { filter: brightness(.55); }
+.one:not([data-kept], [data-stays]):hover img { filter: none; }
+.one[data-kept] > button:first-child { box-shadow: var(--ring); }
+.badge { position: absolute; bottom: 8px; left: 8px; display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 12px; background: rgba(20, 20, 22, .66); backdrop-filter: blur(12px); color: #fff; font-size: 12px; line-height: 1; white-space: nowrap; pointer-events: none; }
+.badge:has(svg) { padding-left: 6px; }
+.near { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--glass); backdrop-filter: blur(12px); color: #fff; opacity: 0; transition: opacity .1s; }
+.near:hover { background: var(--glass-hover); }
+.one:hover .near, .near:focus-visible { opacity: 1; }
+
+/* what did not come out */
+.poor { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: 16px 8px; }
+.poor figure { position: relative; margin: 0; }
+.poor figure > button:first-child { position: relative; display: block; overflow: hidden; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; background: var(--cell); }
+.poor img { width: 100%; height: 100%; object-fit: cover; }
+.poor figcaption { margin-top: 6px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.length { position: absolute; right: 8px; bottom: 8px; color: #fff; font-size: 12px; font-weight: 500; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); }
+.keep { position: absolute; top: 8px; right: 8px; height: 24px; padding: 0 10px; border-radius: 12px; background: var(--glass); backdrop-filter: blur(12px); color: #fff; font-size: 12px; opacity: 0; transition: opacity .1s; }
+.keep:hover { background: var(--glass-hover); }
+.poor figure:hover .keep, .keep:focus-visible { opacity: 1; }
+
+/* what takes the room */
+.bar { display: flex; gap: 2px; overflow: hidden; height: 12px; border-radius: 6px; }
+.bar i { flex: 1 1 0; min-width: 3px; }
+:is(.bar, .parts) i[data-of='used'] { background: var(--accent); }
+:is(.bar, .parts) i[data-of='unused'] { background: color-mix(in srgb, var(--text) 38%, var(--bg-panel)); }
+:is(.bar, .parts) i[data-of='bin'] { background: color-mix(in srgb, var(--text) 18%, var(--bg-panel)); }
+:is(.bar, .parts) i[data-of='cache'] { background: var(--found); }
+.parts { margin: 12px 0 0; padding: 0; list-style: none; }
+.parts li { display: flex; align-items: center; gap: 10px; height: 36px; }
+.parts li > i { width: 8px; height: 8px; border-radius: 50%; }
+.parts li > small { color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.parts li > button { margin-right: -10px; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .one img, .near, .keep { transition: none; } }

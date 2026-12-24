@@ -32,6 +32,8 @@ export interface LibraryVoice {
   pair?: boolean;
   /** false: its service's dialogue model does not speak it, so it makes no pair (Doubao's podcast model refuses a few) */
   dialogue?: false;
+  /** spoken by a model a newer one took the place of (Doubao TTS 2.0): in no list of voices, only in `LibraryVoices.legacy` */
+  legacy?: true;
   members?: { id: string; name: string; gender: 'm' | 'f' | null }[];
 }
 
@@ -43,7 +45,8 @@ export const voicePair = (a: LibraryVoice, b: LibraryVoice): LibraryVoice => ({
 });
 
 export interface VoiceService { id: string; name: string; models: { id: string; name: string }[] }
-export interface LibraryVoices { version: number; providers: VoiceService[]; voices: LibraryVoice[] }
+/** `legacy`: the voices no list offers any more; a dialogue still speaks them, and one starred or on a board stays there. */
+export interface LibraryVoices { version: number; providers: VoiceService[]; voices: LibraryVoice[]; legacy?: LibraryVoice[] }
 
 /** How the person reaches a service now: `via` the provider `openfilm media get` runs (its own, or OpenFilm), with these models. */
 export interface VoiceAccess { via: string; models: string[] }
@@ -78,7 +81,8 @@ export const sampleUrl = (v: LibraryVoice): string | null => ('previewUrl' in v 
 
 /** A generated file can be auditioned before an explicit timeline insertion. */
 export interface VoiceSpeech { src: string; url: string; add: () => Promise<string | null> }
-export type SpeakVoice = (voice: LibraryVoice, access: VoiceAccess, text: string) => Promise<VoiceSpeech | string | null>;
+/** Words made into sound; `atMs`: where on the film it goes (none: the playhead, as it is then). */
+export type SpeakVoice = (voice: LibraryVoice, access: VoiceAccess, text: string, atMs?: number) => Promise<VoiceSpeech | string | null>;
 
 /** A language tag's first part, the one the drawer sorts by: `en-US` → `en`. */
 export const languageOf = (v: LibraryVoice): string | null => v.language?.split(/[-_]/)[0]?.toLowerCase() || null;

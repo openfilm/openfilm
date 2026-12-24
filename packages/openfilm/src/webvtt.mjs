@@ -54,8 +54,9 @@ export function vttTime(/** @type {number} */ seconds) {
 export function readVtt(text) {
   const lines = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
-  while (i < lines.length && lines[i].trim() !== '') i++;
-  const header = lines[0]?.startsWith('WEBVTT') ? lines.slice(0, i).join('\n') : 'WEBVTT';
+  /* the header ends at a blank line, or at the times of a cue written straight after it, as browsers read it */
+  if (lines[0].startsWith('WEBVTT')) while (i < lines.length && lines[i].trim() !== '' && !lines[i].includes('-->')) i++;
+  const header = lines.slice(0, i).join('\n') || 'WEBVTT';
   /** @type {Vtt} */
   const out = { header, notes: [], regions: [], styles: [], cues: [] };
   while (i < lines.length) {
@@ -331,6 +332,11 @@ export function cueCss(css, scope) {
  * its words (`.cue-words`). The library text's variables style them as they style a text (library/text/text): font,
  * size, weight, color, fill, outline, shadow, glow, box, spacing, and how they come in, move and go out (its motions,
  * `__film/caption-text.css`), on the cue's own time (`--clip-length` its length). Plain CSS in `::cue` overrides them.
+ * An outline and a shadow are drawn over a fill under the same letters: with either, the page that draws them writes the
+ * words twice (`data-layers`), once with those (`.cue-under`) and once over it with the fill (`.cue-over`). It also says
+ * how far slanted letters lean out of the words' box, for the fill to reach them (`--lean`), and what lines set closer
+ * or wider than these lack or have over the first and under the last (`--tight`, `--loose`): space between lines only.
+ * Words in a font the browser does not slant when they are to lean are slanted by it (`.cue-lean`).
  */
 export const CAPTION_BASE_CSS = `
 [data-film-captions] { position: absolute; inset: 0; pointer-events: none; overflow: hidden; container-type: size; }
@@ -346,8 +352,15 @@ export const CAPTION_BASE_CSS = `
   font-style: var(--italic, normal); letter-spacing: var(--spacing, normal); line-height: 1.25;
   -webkit-text-stroke: var(--stroke, 0) var(--stroke-color, transparent); paint-order: stroke fill; text-shadow: var(--shadow, none);
   -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-[data-film-captions] .cue-words { display: inline-block; background: var(--fill, none); -webkit-background-clip: text; background-clip: text;
-  filter: var(--glow, none);
+[data-film-captions] .cue-words, [data-film-captions] .cue-over { display: inline-block;
+  background: var(--fill, none) center / 100% calc(100% - 2 * var(--loose, 0px)) no-repeat; -webkit-background-clip: text; background-clip: text;
+  padding: var(--tight, 0) var(--lean, 0); margin: calc(-1 * var(--loose, 0px)) calc(-1 * var(--lean, 0px)); }
+[data-film-captions] .cue-lean { display: inline-block; transform: skewX(-14deg); }
+[data-film-captions] :is(.cue-lean, .cue-words, .cue-words [data-t], .cue-over, .cue-under) { text-decoration: inherit; }
+[data-film-captions] .cue-words[data-layers] { position: relative; isolation: isolate; background: none; }
+[data-film-captions] .cue-over { margin: calc(-1 * var(--tight, 0px)) calc(-1 * var(--lean, 0px)); -webkit-text-stroke: 0; text-shadow: none; }
+[data-film-captions] .cue-under { position: absolute; inset: 0; padding: inherit; z-index: -1; }
+[data-film-captions] .cue-words { filter: var(--glow, none);
   animation: var(--in, none) var(--in-time, .5s) cubic-bezier(.2, .8, .2, 1) both,
     var(--loop, none) var(--loop-time, 1.6s) ease-in-out var(--in-time, .5s) infinite,
     var(--out, none) var(--out-time, .4s) cubic-bezier(.6, 0, .8, .2) calc(var(--clip-length, 3600s) - var(--out-time, .4s)) forwards; }

@@ -39,6 +39,8 @@ test('copy from a single timeline, import a chosen tab, and confirm a sidebar dr
     page.setDefaultTimeout(10_000);
     await page.addInitScript(enabled => {
       localStorage.setItem('openfilm.language', 'en');
+      /* the editor's timelines: someone new starts in Chat, which shows none (studio/ui lib/app-mode) */
+      localStorage.setItem('openfilm.mode', 'studio');
       if (enabled) window.openfilmHost = { version: 1, conversations: {
         get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }),
         open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {},
@@ -87,7 +89,7 @@ test('copy from a single timeline, import a chosen tab, and confirm a sidebar dr
   await dialog.getByRole('alert').waitFor();
   assert.ok(await dialog.getByRole('alert').textContent(), 'an empty project explains why it cannot be imported');
   await targetRow.check();
-  await dialog.getByRole('combobox').selectOption({ label: 'First' });
+  await dialog.getByRole('radiogroup', { name: 'Timeline to import' }).getByRole('radio', { name: 'First', exact: true }).check();
   await importButton.click();
   await dialog.waitFor({ state: 'hidden' });
   const imported = front.locator('[data-timeline-tab][data-on]:not([data-main])');

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cardboard",
+  "description": "Edit with Cardboard: the agent cuts the clips in your Cardboard project, adds captions, sound effects and titles, and exports the video.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/cardboard",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 74,
+      "icon": "plug",
+      "title": {
+        "en": "Cardboard",
+        "zh-CN": "Cardboard",
+        "ja": "Cardboard",
+        "ko": "Cardboard",
+        "es": "Cardboard"
+      },
+      "summary": {
+        "en": "Edit with Cardboard: the agent cuts the clips in your Cardboard project, adds captions, sound effects and titles, and exports the video.",
+        "zh-CN": "用 Cardboard 剪辑：智能体剪你 Cardboard 项目里的素材，加上字幕、音效和标题，再导出成片。",
+        "ja": "Cardboard で編集：Cardboard のプロジェクトにある素材をカットし、字幕・効果音・タイトルを入れて書き出します。",
+        "ko": "Cardboard로 편집: Cardboard 프로젝트의 클립을 자르고 자막, 효과음, 제목을 넣어 영상으로 내보냅니다.",
+        "es": "Edita con Cardboard: el agente corta los clips de tu proyecto de Cardboard, añade subtítulos, efectos de sonido y títulos, y exporta el vídeo."
+      },
+      "details": {
+        "en": "When to use it: your clips are in Cardboard and you want a quick edit.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Cut my latest Cardboard project into a one-minute intro with captions\". Clips on your computer go into Cardboard through its app or site first; the agent can also bring one in from a link. The agent asks you before it changes anything in Cardboard.",
+        "zh-CN": "什么时候用：你的素材在 Cardboard 里，想快速剪出一条。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我最新的 Cardboard 项目剪成一分钟的介绍，加上字幕」。电脑上的素材要先在 Cardboard 的应用或网站里上传；也可以让智能体从链接导入。智能体改动 Cardboard 里的东西前会先问你。",
+        "ja": "使うとき：素材が Cardboard にあり、手早く編集したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「最新の Cardboard プロジェクトを字幕付きの 1 分の紹介動画にして」。パソコンの素材は先に Cardboard のアプリかサイトでアップロードします。リンクから取り込むこともできます。Cardboard の中を変える前には確認されます。",
+        "ko": "언제: 클립이 Cardboard에 있고 빠르게 편집하고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최신 Cardboard 프로젝트를 자막 넣은 1분짜리 소개 영상으로 잘라 줘\". 컴퓨터에 있는 클립은 먼저 Cardboard 앱이나 사이트에서 올려야 하며, 링크로 가져올 수도 있습니다. Cardboard의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus clips están en Cardboard y quieres un montaje rápido.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Corta mi último proyecto de Cardboard en una intro de un minuto con subtítulos». Los clips de tu ordenador se suben antes a Cardboard desde su app o su web; el agente también puede traer uno desde un enlace. El agente te pregunta antes de cambiar algo en Cardboard."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我最新的 Cardboard 项目剪成一分钟的介绍，加上字幕",
+            "does": "转写素材、按场景剪好，加上字幕，导出 MP4。"
+          },
+          {
+            "say": "标题出来的地方加个嗖的音效，再把人声弄干净",
+            "does": "在标题出现处放上音效，再清理人声。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Cut my latest Cardboard project into a one-minute intro with captions",
+            "does": "Transcribes the clips, cuts by scene, adds captions and exports an MP4."
+          },
+          {
+            "say": "Add a whoosh where the title comes in and clean up the voice",
+            "does": "Lands a sound effect on the title and cleans the speech."
+          }
+        ],
+        "ja": [
+          {
+            "say": "最新の Cardboard プロジェクトを字幕付きの 1 分の紹介動画にして",
+            "does": "素材を文字起こしし、シーンごとにカットして字幕を入れ、MP4 で書き出します。"
+          },
+          {
+            "say": "タイトルが出るところにシュッという音を入れて、声もきれいにして",
+            "does": "タイトルに合わせて効果音を置き、声をクリーンにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "최신 Cardboard 프로젝트를 자막 넣은 1분짜리 소개 영상으로 잘라 줘",
+            "does": "클립을 받아 적고 장면별로 잘라 자막을 넣은 뒤 MP4로 내보냅니다."
+          },
+          {
+            "say": "제목이 나오는 곳에 휙 소리를 넣고 목소리도 깨끗하게 해 줘",
+            "does": "제목에 맞춰 효과음을 넣고 말소리를 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Corta mi último proyecto de Cardboard en una intro de un minuto con subtítulos",
+            "does": "Transcribe los clips, corta por escenas, añade subtítulos y exporta un MP4."
+          },
+          {
+            "say": "Pon un whoosh donde entra el título y limpia la voz",
+            "does": "Coloca un efecto de sonido con el título y limpia la voz."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "scissors",
+              "title": "按场景剪",
+              "text": "找出镜头切换和静音。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "从文字稿逐字生成。"
+            },
+            {
+              "icon": "audio",
+              "title": "声音",
+              "text": "清理人声，加音效。"
+            },
+            {
+              "icon": "film",
+              "title": "导出",
+              "text": "在云端出 MP4。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "scissors",
+              "title": "Cut by scene",
+              "text": "Shot changes and silences found."
+            },
+            {
+              "icon": "captions",
+              "title": "Captions",
+              "text": "Word by word, from the transcript."
+            },
+            {
+              "icon": "audio",
+              "title": "Sound",
+              "text": "Cleaner speech, sound effects."
+            },
+            {
+              "icon": "film",
+              "title": "Export",
+              "text": "An MP4 from Cardboard's cloud."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "scissors",
+              "title": "シーンでカット",
+              "text": "カットの切れ目と無音を検出。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "文字起こしから一語ずつ。"
+            },
+            {
+              "icon": "audio",
+              "title": "音",
+              "text": "声をクリーンに、効果音も。"
+            },
+            {
+              "icon": "film",
+              "title": "書き出し",
+              "text": "クラウドで MP4 に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "scissors",
+              "title": "장면별 컷",
+              "text": "장면 전환과 무음을 찾아 줍니다."
+            },
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "녹취에서 단어 단위로."
+            },
+            {
+              "icon": "audio",
+              "title": "소리",
+              "text": "깨끗한 말소리, 효과음."
+            },
+            {
+              "icon": "film",
+              "title": "내보내기",
+              "text": "클라우드에서 MP4로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "scissors",
+              "title": "Corta por escenas",
+              "text": "Cambios de plano y silencios."
+            },
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "Palabra a palabra, de la transcripción."
+            },
+            {
+              "icon": "audio",
+              "title": "Sonido",
+              "text": "Voz más limpia, efectos."
+            },
+            {
+              "icon": "film",
+              "title": "Exporta",
+              "text": "Un MP4 desde su nube."
+            }
+          ]
+        }
+      },
+      "about": "cuts, captions and exports videos in the person's Cardboard projects, bringing clips in from links, not this computer (Cardboard's own MCP server)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who edit their clips in Cardboard",
+        "zh-CN": "在 Cardboard 里剪素材的创作者",
+        "ja": "Cardboard で素材を編集するクリエイター",
+        "ko": "Cardboard에서 클립을 편집하는 크리에이터",
+        "es": "Creadores que editan sus clips en Cardboard"
+      },
+      "on": false
+    }
+  }
+}

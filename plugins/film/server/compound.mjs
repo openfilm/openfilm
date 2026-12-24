@@ -9,7 +9,8 @@
  *
  * Pure (no files, no DOM): Studio works its edits out with it, the server and tests run it as it is.
  */
-import { clipIdFor, kindOf, SPEED_MAX, SPEED_MIN } from '../lib/film-doc.mjs';
+import { clipIdFor, kindOf, mapClipSources, playedAt, SPEED_MAX, SPEED_MIN } from '../lib/film-doc.mjs';
+import { curveClock } from '../lib/speed-curve.mjs';
 import { animationsOf, retimedStyle } from '../lib/clip-motion.mjs';
 import { beforeMark } from '../lib/text-scan.mjs';
 
@@ -100,8 +101,7 @@ export function compoundOf(value, ids, ends, folder) {
     ...(value.stage ? { stage: { ...value.stage } } : {}),
     tracks: tracks.map((t) => ({
       clips: picked.filter((p) => p.t === t).map(({ clip }) => {
-        const moved = /** @type {Clip} */ (structuredClone(clip));
-        moved.src = srcInto(clip.src, folder);
+        const moved = mapClipSources(/** @type {Clip} */ (structuredClone(clip)), src => srcInto(src, folder));
         const when = round(startOf(clip) - at);
         if (when) moved.at = when; else delete moved.at;
         for (const name of playedBy(clip)) if (value.keyframes?.[name] != null) keyframes[name] = value.keyframes[name];
@@ -126,10 +126,10 @@ export function compoundOf(value, ids, ends, folder) {
   return { film, ops, at, end };
 }
 
-/** A reverse trim counts from the source out point. For a clip that plays to EOF we need the
- * file's length, but only if the compound's trim can cut into this clip. */
+/** A reverse trim, and one of a clip whose speed changes, count from the source out point. For a clip that plays to EOF
+ * we need the file's length, but only if the compound's trim can cut into this clip. */
 export function reverseTrimSource(/** @type {Clip} */ outer, /** @type {Clip} */ inner, /** @type {string} */ folder) {
-  if (!inner.reverse || (Array.isArray(inner.time) && inner.time.length === 2) || !Array.isArray(outer.time)) return null;
+  if (!(inner.reverse || inner.speedCurve) || (Array.isArray(inner.time) && inner.time.length === 2) || !Array.isArray(outer.time)) return null;
   const start = typeof inner.at === 'number' ? inner.at : 0;
   const [from = 0, to = Infinity] = outer.time;
   if (start >= to || (start >= from && to === Infinity)) return null;
@@ -174,31 +174,38 @@ export function dissolvedOf(value, id, film, folder, durations) {
       const source = reverseTrimSource(outer, inner, folder);
       const out = source == null ? own[1] : durations?.get(source);
       if (source != null && (out == null || !Number.isFinite(out) || out <= (own[0] ?? 0))) {
-        throw new Error(`Cannot trim reversed clip "${inner.id}" without a valid duration for "${source}".`);
+        throw new Error(`Cannot trim ${inner.reverse ? 'reversed clip' : 'clip'} "${inner.id}" without a valid duration for "${source}".`);
       }
       const end = out == null ? Infinity : start + (out - (own[0] ?? 0)) / speed;
       /* outside the part the clip plays: not in the film */
       if (start >= to || end <= from) continue;
       /** @type {Clip} */
-      const clip = /** @type {Clip} */ (structuredClone(inner));
-      clip.src = srcOutOf(inner.src, folder);
+      const clip = mapClipSources(/** @type {Clip} */ (structuredClone(inner)), src => srcOutOf(src, folder));
       /* cut where the clip's part starts and ends (in the file's own seconds) */
       const lo = Math.max(start, from);
       const hi = Math.min(end, to);
+      const curve = /** @type {[number, number][] | undefined} */ (inner.speedCurve);
+      const span = { from: own[0] ?? 0, to: /** @type {number} */ (out), speed, length: end - start, ...(curve && out != null ? { clock: curveClock(curve, own[0] ?? 0, out, speed) } : {}) };
+      const shown = (/** @type {number} */ film) => round(playedAt(span, film - start, Boolean(inner.reverse)));
       if (inner.reverse && out != null) {
         /* A cut at the start moves the out point. Keep an untouched endpoint exactly as written,
            including an implicit end of file when only the tail was cut. */
         if (lo > start || hi < end) {
-          const lower = hi < end ? round(out - (hi - start) * speed) : (own[0] ?? 0);
-          const upper = lo > start ? round(out - (lo - start) * speed) : own[1];
+          const lower = hi < end ? shown(hi) : (own[0] ?? 0);
+          const upper = lo > start ? shown(lo) : own[1];
           clip.time = upper == null ? [lower] : [lower, upper];
         }
       } else {
-        if (lo > start) clip.time = [round((own[0] ?? 0) + (lo - start) * speed), ...(own.length === 2 ? [own[1]] : [])];
+        if (lo > start) clip.time = [shown(lo), ...(own.length === 2 ? [own[1]] : [])];
         if (hi < end) {
           const head = Array.isArray(clip.time) ? /** @type {number[]} */ (clip.time)[0] : (own[0] ?? 0);
-          clip.time = [head, round((own[0] ?? 0) + (hi - start) * speed)];
+          clip.time = [head, shown(hi)];
         }
+      }
+      /* a part of a clip whose speed changes keeps its points, and has an average of its own */
+      if (span.clock && (lo > start || hi < end)) {
+        const [a = 0, b = /** @type {number} */ (out)] = /** @type {number[]} */ (clip.time);
+        clip.speed = Math.round(((b - a) / (hi - lo)) * 1e6) / 1e6;
       }
       const when = round(at + (lo - from) / k);
       if (k !== 1) sped(clip, k);
@@ -223,7 +230,8 @@ export function dissolvedOf(value, id, film, folder, durations) {
 }
 
 /**
- * A clip of a compound clip's film as the compound clip at `k` played it (see dissolvedOf): its speed times `k` (a
+ * A clip of a compound clip's film as the compound clip at `k` played it (see dissolvedOf): its speed times `k` (what a
+ * speed curve says is brought to it, so its points stay; a
  * still, which has none, its length divided by it), its fades and its own animation `k` times as fast. Its volume line
  * is in its file's seconds, and a page's tweaks on its own time: they stay.
  * @param {Clip} clip @param {number} k

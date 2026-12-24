@@ -37,6 +37,17 @@
  */
 
 /**
+ * Something a search found, to be looked at before it is taken: `pick`, what gets this one and no other (`run`'s
+ * `pick` argument); whose it is and under what, as a found file says it (common.mjs Found); `thumb`, a small picture of
+ * it, and `preview`, to look at it large (a picture that fills a window, a small file of a clip that a page plays), both
+ * on the web and asked for with no key.
+ * @typedef {{
+ *   pick: string, title: string, page: string, credit: string, license?: string, note?: string,
+ *   thumb: string, preview?: string, dur: number | null, w: number | null, h: number | null,
+ * }} Find
+ */
+
+/**
  * What a run gives back. Files go under `assets/` only (no `..`); `index` says what is in them. A file is its bytes,
  * or, when the run was asked to hand results off (`RunContext.handOff`), the web address it can be fetched from without
  * any key, for whoever ran it to fetch (`type`, its media type, when known).
@@ -146,7 +157,7 @@
  *   billingUrl: string,
  *   pricingUrl?: string,
  *   verbs: Verb[],
- *   models?: Partial<Record<Verb, { id: string, name: string, spec?: ModelSpec, dialogue?: boolean }[]>>,
+ *   models?: Partial<Record<Verb, { id: string, name: string, spec?: ModelSpec, dialogue?: boolean, legacy?: boolean }[]>>,
  *   checkKey?: (key: string) => void | Promise<void>,
  *   signIn?: import('../sign-in.mjs').SignIn,
  *   refresh?: (options?: { force?: boolean }) => Promise<void>,
@@ -155,6 +166,7 @@
  *   ready?: () => boolean,
  *   speechFormat?: 'mp3',
  *   run: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<RunResult>,
+ *   look?: (verb: Verb, args: { prompt: string, page: number, n: number, language: string }, ctx: RunContext) => Promise<{ finds: Find[], more: boolean }>,
  *   quote?: (verb: Verb, args: Record<string, unknown>, ctx: RunContext) => Promise<{ credits: number, settles: boolean } | null>,
  *   clones?: import('./common.mjs').VoiceClones | true,
  *   renewResult?: (receipt: any, ctx: RunContext) => Promise<{ path: string, url: string, type?: string } | null>,
@@ -166,6 +178,9 @@
  * `models`: the models it can make each kind of media with, its default first, each with the name people know it by
  * (Settings → Services shows "ElevenLabs · Eleven v4") and, for pictures and clips, what it makes (`spec`), so the
  * canvas offers only that. A voice-over model with `dialogue` speaks two voices taking turns, and only so.
+ * One with `legacy` had its place taken by a newer model: no menu lists it, and it still runs where it is named.
+ * `look`: what a search of pictures or clips finds, shown before anything is downloaded, a page of `n` at a time (the
+ * Library's free footage); one of them is then got by `run` with its `pick`. `language`: what the words are written in.
  * `quote`: what a run would cost before it runs, in the person's credits (OpenFilm's service): the most it holds, and
  * whether it is settled to what it made afterwards; null when the service gives none.
  * `key`: how its key is used (door.mjs KeySpec): the hosts it goes to, the OPENFILM_<NAME>_URL variables that may
@@ -181,7 +196,8 @@
  * (`force`: now, not when last asked a while ago); it never throws, and keeps what it had when the service cannot be
  * reached.
  * `keyless`: it also works with no key (a free tier), so the person can connect it with one click and add a key for
- * higher limits. Connected without one, its `key` is ''. Like every provider, it serves nothing until it is connected.
+ * higher limits. Connected without one, its `key` is ''. One whose `key.hosts` are none takes no key at all (a public
+ * collection). Like every provider, it serves nothing until it is connected.
  * `takes`: the opt-in options of a verb it takes, by verb (`{ 'web-search': ['objective'] }`). An opt-in option (get.mjs
  * `optIn`; service-manifest.mjs OPT_IN lists them) is shown to the agent, and sent in `args`, only while the provider that
  * serves the verb takes it; a provider that says nothing never sees it, and its schema and requests stay as they were.

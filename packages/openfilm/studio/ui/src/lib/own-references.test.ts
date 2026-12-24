@@ -4,12 +4,15 @@
  * plugins'. The film's are the film library's (plugins/film/src/lib/film-references.test.ts), a board's node the
  * canvas's.
  */
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lookup } from '../i18n/index.ts';
 import { commandOfOwn, factsOf, OWN_KIND_OWNER, referenceOf, studioRefOf } from './own-references.ts';
 import { clock, readReference, referenceIntoPart, referenceOutOfPart } from './references.ts';
 import type { StudioRef } from './host.ts';
+
+// These card snapshots use English regardless of the OS language.
+beforeEach(t => { if (typeof navigator !== 'undefined') t.mock.getter(navigator, 'languages', () => ['en']); });
 
 
 const file: StudioRef = { kind: 'file', path: 'assets/image/logo.png', fileKind: 'image', w: 1200, h: 400 };

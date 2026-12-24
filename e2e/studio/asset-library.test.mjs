@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -9,7 +9,7 @@ import { editOwnPack } from '../../packages/openfilm/studio/server/own-packs.mjs
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 
-test('the library drawer: the media’s side is Import, Favorites, Library, Projects, then the packs, the person’s folders not among its lines; a section folds from its whole line; other kinds show their packs; deleting a pack sends it to the system trash', { timeout: (process.env.OPENFILM_BROWSER_TIMEOUT_MS ? 180_000 : 90_000) }, async () => {
+test('the library drawer keeps Files global, reveals chat files in Project, and manages sticker packs in Stickers', { timeout: (process.env.OPENFILM_BROWSER_TIMEOUT_MS ? 180_000 : 90_000) }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-folders-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const before = new Map(names.map(name => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -23,8 +23,8 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     await mkdir(join(process.env.OPENFILM_SAVED, 'Sounds'));
     await writeFile(join(process.env.OPENFILM_SAVED, 'Sounds', 'tick.wav'), Buffer.alloc(64));
     await writeFile(join(process.env.OPENFILM_SAVED, 'Sounds', 'cover.svg'), svg('#245954'));
-    /* a pack of the person's own, of media, with a part (its folder) */
-    const logos = await editOwnPack({ op: 'create', name: 'Logos', kind: 'media' });
+    /* A personal sticker pack has a part of its own. Neither it nor its files belong in Files. */
+    const logos = await editOwnPack({ op: 'create', name: 'Logos', kind: 'sticker' });
     const logosDir = join(process.env.OPENFILM_SAVED, 'OpenFilm Packs', logos.id);
     await writeFile(join(logosDir, 'mark.svg'), svg('#333366'));
     await mkdir(join(logosDir, 'Dark'));
@@ -34,18 +34,21 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     await mkdir(join(otherRoot, 'assets'), { recursive: true });
     await writeFile(join(otherRoot, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [] }));
     await writeFile(join(otherRoot, 'assets', 'leaf.svg'), svg('#aa8822'));
-    const other = await openProject(otherRoot);
+    await openProject(otherRoot);
     const root = join(process.env.OPENFILM_LIBRARY, 'Spring campaign');
-    await mkdir(root, { recursive: true });
+    await mkdir(join(root, 'assets', 'Scenes'), { recursive: true });
+    await writeFile(join(root, 'assets', 'blossom.svg'), svg('#f6a0bb'));
+    await writeFile(join(root, 'assets', 'Scenes', 'garden.svg'), svg('#77aa66'));
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [] }));
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
+      window.openfilmHost = { version: 1, onCommand: (receive) => { window.studioCommand = receive; } };
       if (!localStorage.getItem('openfilm.language')) localStorage.setItem('openfilm.language', 'en');
       localStorage.setItem('openfilm.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 }));
     });
@@ -58,7 +61,7 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     /* two of the Community's packs of stickers the person got; one taken out is no longer among them */
     let added = ['fixture/city', 'fixture/parks'];
     await page.route('**/api/library/added', async (route) => {
-      if (route.request().method() === 'PUT') added = route.request().postDataJSON().ids;
+      if (route.request().method() === 'PUT') { const { on = [], off = [] } = route.request().postDataJSON(); added = [...added.filter((id) => !off.includes(id)), ...on]; }
       await route.fulfill({ json: { ids: added } });
     });
     await page.route('**/api/library', async (route) => {
@@ -74,61 +77,52 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     const line = key => drawer.locator(`[data-rail-line="${key}"]`);
     const lines = () => drawer.locator('[data-rail-line]').evaluateAll(rows => rows.map(r => r.getAttribute('data-rail-line')));
     /* the side's lines as it reads them, top to bottom (a section by its heading) */
-    const rail = () => drawer.locator('[data-rail-packs] > *').evaluateAll(rows => rows.map(r => ((r.matches('button') ? r : r.querySelector('button'))?.textContent ?? '').trim()));
+    const rail = () => drawer.locator('[data-rail-packs] > *').evaluateAll(rows => rows.map(r => ((r.matches('button, h3') ? r : r.querySelector('button'))?.textContent ?? '').trim()));
     const section = key => drawer.locator(`[data-rail-section="${key}"] > button[aria-expanded]`);
     const shows = path => drawer.locator(`[data-media-path="${path}"]`).first().waitFor();
     const pack = `library:ownpack:${logos.id}`;
     const part = `${pack}/Dark`;
 
-    /* the media's side: this film's (Import), the starred, the Library's files, the other projects (folded), then the
-       packs; the person's folders are not lines of it (the Library line reaches them) */
-    await line('project').waitFor();
-    await section(pack).waitFor();
-    /* the other projects come with the projects' list, which may answer after the packs */
-    await section('other-projects').waitFor();
-    assert.deepEqual(await rail(), ['Import', 'Favorites', 'Library', 'Projects', 'Logos']);
-    assert.deepEqual(await lines(), ['project', 'library:all', part]);
-    assert.equal((await lines()).filter((key) => key.startsWith('saved/')).length, 0, 'no folder of the person’s is a line');
-    assert.equal(await line('project').getAttribute('aria-pressed'), 'true', 'the drawer opens on this film’s media');
-    await line('library:all').click();
-    assert.equal(await line('library:all').getAttribute('aria-pressed'), 'true');
+    const tabs = drawer.locator('[data-library-tabs]');
+    const projectTab = tabs.locator('[data-library-tab="project"]');
+    const filesTab = tabs.locator('[data-library-tab="files"]');
+    const navigation = drawer.locator('[data-files-command="navigation"]');
+    const allFiles = drawer.locator('[data-library-spot="all"]');
+    await shows('assets/blossom.svg');
+    assert.deepEqual((await tabs.locator('[data-library-tab]').allTextContents()).slice(0, 2), ['Project', 'Files']);
+    assert.equal(await projectTab.getAttribute('aria-pressed'), 'true');
+    assert.equal(await drawer.locator('[data-drawer-rail], [data-media-path^="saved/"]').count(), 0);
+    await drawer.locator('[data-project-media] input[type=file]').setInputFiles({ name: 'intro.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg('#89bbcc')) });
+    await shows('assets/intro.svg');
+    assert.equal(await readFile(join(root, 'assets', 'intro.svg'), 'utf8'), svg('#89bbcc'));
+    await filesTab.click();
+    await drawer.getByText('Brand.svg', { exact: true }).waitFor();
+    assert.equal(await drawer.locator('[data-media-path^="assets/"], [data-media-path^="saved/OpenFilm Packs/"]').count(), 0);
+    assert.equal(await filesTab.getAttribute('aria-pressed'), 'true');
+    await navigation.click();
+    await allFiles.waitFor();
+    for (const id of ['recent', 'starred', 'projects', 'cat:media', 'packs']) {
+      assert.equal(await drawer.locator(`[data-library-spot="${id}"], [data-files-command="${id}"]`).count(), 0);
+    }
+    assert.equal(await drawer.locator('[data-library-folder="OpenFilm Packs"], [data-drawer-rail]').count(), 0);
+    assert.equal(await drawer.getByText('Autumn campaign', { exact: true }).count(), 0);
+    await drawer.locator('[data-library-folder="Sounds"]').click();
     await shows('saved/Sounds/cover.svg');
-
-    /* a section without a whole of its own (Projects): its line opens and folds it */
-    assert.equal(await section('other-projects').getAttribute('aria-expanded'), 'false');
-    await section('other-projects').click();
-    assert.equal(await section('other-projects').getAttribute('aria-expanded'), 'true');
-    assert.equal((await line(`other:${other.id}`).innerText()).trim(), 'Autumn campaign');
-    await line(`other:${other.id}`).click();
-    assert.equal(await line(`other:${other.id}`).getAttribute('aria-pressed'), 'true');
-    await shows('assets/leaf.svg');
-    await section('other-projects').click();
-    await line(`other:${other.id}`).waitFor({ state: 'detached' });
-    assert.equal(await section('other-projects').getAttribute('aria-expanded'), 'false');
-
-    /* a pack with parts: a click on its line shows it, a click on it shown folds it; folded, a click opens and shows it */
-    assert.equal(await section(pack).getAttribute('aria-expanded'), 'true');
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'false');
-    await section(pack).click();
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'a pack not shown is shown');
-    assert.equal(await section(pack).getAttribute('aria-expanded'), 'true', 'and stays open');
-    await shows(`saved/OpenFilm Packs/${logos.id}/mark.svg`);
-    await section(pack).click();
-    await line(part).waitFor({ state: 'detached' });
-    assert.equal(await section(pack).getAttribute('aria-expanded'), 'false', 'the pack shown folds');
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'and stays shown');
-    await line('library:all').click();
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'false');
-    await section(pack).click();
-    await line(part).waitFor();
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'folded, it opens and is shown');
-    await line(part).click();
-    assert.equal(await line(part).getAttribute('aria-pressed'), 'true');
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'false', 'a part shown, not the whole');
-    await shows(`saved/OpenFilm Packs/${logos.id}/Dark/night.svg`);
-    await section(pack).click();
-    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'its line shows the whole again');
-    assert.equal(await section(pack).getAttribute('aria-expanded'), 'true', 'without folding');
+    assert.equal(await drawer.getByText('Brand.svg', { exact: true }).count(), 0);
+    await navigation.click();
+    await allFiles.click();
+    await drawer.getByText('Brand.svg', { exact: true }).waitFor();
+    /* Host reveals always target the Project tab, even while browsing other files. */
+    await page.evaluate(() => window.studioCommand({ type: 'show-folder', path: 'assets/Scenes' }));
+    await shows('assets/Scenes/garden.svg');
+    assert.equal(await projectTab.getAttribute('aria-pressed'), 'true');
+    await filesTab.click();
+    await drawer.getByText('Brand.svg', { exact: true }).waitFor();
+    await page.evaluate(() => window.studioCommand({ type: 'show-file', path: 'assets/blossom.svg' }));
+    await shows('assets/blossom.svg');
+    assert.equal(await projectTab.getAttribute('aria-pressed'), 'true');
+    await filesTab.click();
+    await drawer.getByText('Brand.svg', { exact: true }).waitFor();
 
     /* the kinds: no captions among them (the timeline's Captions makes them); no generation even with a model connected */
     assert.equal(await drawer.getByRole('button', { name: 'Captions', exact: true }).count(), 0, 'captions are not a kind of the drawer');
@@ -141,16 +135,17 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
       assert.equal(await generation.count(), 0, `generation is hidden from ${name}`);
     }
 
-    /* any other kind's side is the starred first, its packs last: no Import, no Library, no pack of media, no folders */
+    /* Stickers still has its own favorites and packs. */
     await drawer.getByRole('button', { name: 'Stickers', exact: true }).click();
     await line('pack:fixture/city').waitFor();
+    await section(pack).waitFor();
     const sides = await rail();
     assert.equal(sides[0], 'Favorites');
-    assert.deepEqual(sides.slice(-2), ['City', 'Parks']);
-    for (const name of ['Import', 'Library', 'Projects', 'Logos']) assert.ok(!sides.includes(name), `no ${name} outside the media`);
-    assert.equal(await drawer.locator('[data-rail-section="other-projects"]').count(), 0, 'the projects read for the media are the media\'s alone');
+    assert.deepEqual(sides.slice(-3), ['City', 'Parks', 'Logos']);
+    for (const name of ['All files', 'Recently added', 'Other projects', 'Sounds']) assert.ok(!sides.includes(name), `no ${name} in Stickers`);
+    assert.equal(await drawer.locator('[data-rail-section="other-projects"]').count(), 0);
     assert.deepEqual(await drawer.locator('[data-rail-kind="pack"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-rail-line'))), ['pack:fixture/city', 'pack:fixture/parks']);
-    assert.equal((await lines()).filter((key) => key === 'project' || key.startsWith('library:') || key.startsWith('saved/')).length, 0);
+    assert.deepEqual((await lines()).filter(key => key === 'project' || key.startsWith('library:') || key.startsWith('saved/')), [part]);
     assert.equal(await line('pack:fixture/city').getAttribute('aria-pressed'), 'true', 'a kind opens on its first pack');
     await line('pack:fixture/parks').click();
     assert.equal(await line('pack:fixture/parks').getAttribute('aria-pressed'), 'true');
@@ -162,12 +157,37 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     for (let i = 0; i < 50 && added.includes('fixture/city'); i++) await page.waitForTimeout(100);
     assert.deepEqual(added, ['fixture/parks']);
 
-    /* A deleted pack goes to the system trash, represented by the test trash directory. */
-    await drawer.getByRole('button', { name: 'Media', exact: true }).click();
+    /* A pack with parts: its row shows the whole, then folds or expands the parts. */
+    await section(pack).click();
+    assert.equal(await section(pack).getAttribute('aria-expanded'), 'true');
+    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true');
+    await shows(`saved/OpenFilm Packs/${logos.id}/mark.svg`);
+    await section(pack).click();
+    await line(part).waitFor({ state: 'detached' });
+    assert.equal(await section(pack).getAttribute('aria-expanded'), 'false', 'the pack shown folds');
+    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'and stays shown');
+    await section(pack).click();
+    await line(part).waitFor();
+    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'folded, it opens and is shown');
+    await line(part).click();
+    assert.equal(await line(part).getAttribute('aria-pressed'), 'true');
+    assert.equal(await section(pack).getAttribute('aria-pressed'), 'false', 'a part shown, not the whole');
+    await shows(`saved/OpenFilm Packs/${logos.id}/Dark/night.svg`);
+    await projectTab.click();
+    await shows('assets/blossom.svg');
+    await drawer.getByRole('button', { name: 'Stickers', exact: true }).click();
+    await shows(`saved/OpenFilm Packs/${logos.id}/Dark/night.svg`);
+    await section(pack).click();
+    assert.equal(await section(pack).getAttribute('aria-pressed'), 'true', 'its line shows the whole again');
+    assert.equal(await section(pack).getAttribute('aria-expanded'), 'true', 'without folding');
+
+    /* a pack thrown away waits in the Library's own bin */
     await section(pack).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Delete pack (to the system trash)', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Move to Recycle Bin', exact: true }).click();
     await section(pack).waitFor({ state: 'detached' });
-    assert.equal(await readFile(join(process.env.OPENFILM_TRASH_DIR, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
+    const libraryBin = join(process.env.OPENFILM_SAVED, '.openfilm-bin');
+    const [thrown] = (await readdir(libraryBin)).filter((name) => !name.endsWith('.json'));
+    assert.equal(await readFile(join(libraryBin, thrown, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
     await assert.rejects(readFile(join(logosDir, 'Dark', 'night.svg')), { code: 'ENOENT' });
     await page.getByRole('button', { name: 'Switch project', exact: true }).click();
     await page.getByRole('button', { name: /All projects/ }).click();

@@ -16,7 +16,7 @@ import { call, projectEvents } from '../api';
 
 export interface PluginApi {
   get<T>(path: string): Promise<T>;
-  post<T>(path: string, body?: unknown): Promise<T>;
+  post<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
   patch<T>(path: string, body?: unknown): Promise<T>;
   delete<T>(path: string): Promise<T>;
@@ -30,7 +30,7 @@ export function pluginApi(id: string, { project }: { project?: string } = {}): P
   const headers: Record<string, string> = project ? { 'x-openfilm-project': project } : {};
   return {
     get: <T>(path: string) => call<T>(at(path), { headers }),
-    post: <T>(path: string, body: unknown = {}) => call<T>(at(path), { method: 'POST', json: body, headers }),
+    post: <T>(path: string, body: unknown = {}, signal?: AbortSignal) => call<T>(at(path), { method: 'POST', json: body, headers, ...(signal ? { signal } : {}) }),
     put: <T>(path: string, body: unknown = {}) => call<T>(at(path), { method: 'PUT', json: body, headers }),
     patch: <T>(path: string, body: unknown = {}) => call<T>(at(path), { method: 'PATCH', json: body, headers }),
     delete: <T>(path: string) => call<T>(at(path), { method: 'DELETE', headers }),

@@ -1,0 +1,109 @@
+.av-v-field { display: grid; gap: 9px; min-width: 0; }
+.av-v-heading, .av-v-controls, .av-v-id, .av-v-field button, .av-v-menu button, .av-v-search, .av-v-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.av-v-heading { min-height: 20px; font-size: 14px; font-weight: 600; }
+.av-v-heading > svg { flex: none; }
+.av-editor .av-v-heading button {
+  gap: 4px;
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 400;
+}
+.av-v-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 500;
+}
+.av-v-id, .av-editor .av-v-trigger, .av-editor .av-v-play {
+  min-width: 0;
+  height: 42px;
+  border-radius: 9px;
+  background: var(--bg-field);
+  padding: 0 12px;
+}
+.av-v-id, .av-editor .av-v-trigger {
+  flex: 1;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+.av-v-trigger > svg, .av-v-id > svg { flex: none; color: var(--text-muted); }
+.av-v-id input, .av-v-search input {
+  min-width: 0;
+  flex: 1;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.av-v-id:focus-within, .av-editor .av-v-trigger[aria-expanded=true] { box-shadow: inset 0 0 0 1px var(--accent); }
+.av-v-orb { display: block; flex: none; width: 24px; height: 24px; border-radius: 50%; }
+.av-v-name, .av-v-lang { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av-v-name { flex: 1; font-weight: 500; }
+.av-v-lang { max-width: 35%; color: var(--text-muted); font-size: 12px; }
+.av-editor .av-v-play, .av-v-menu .av-v-play {
+  flex: none;
+  justify-content: center;
+  color: var(--text);
+}
+.av-editor .av-v-play { width: 42px; }
+.av-v-play svg { width: 14px; height: 14px; }
+.av-v-menu .av-v-play { width: 30px; height: 30px; border-radius: 7px; }
+.av-v-controls button:hover:enabled, .av-v-menu .av-v-play:hover { background: var(--bg-pressed); }
+.av-editor .av-v-play[aria-pressed=true], .av-v-menu .av-v-play[aria-pressed=true] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.av-v-error { color: var(--warn); font-size: 12px; }
+.av-v-spin { animation: av-v-spin 0.9s linear infinite; }
+@keyframes av-v-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .av-v-spin { animation: none; } }
+
+/* Studio portals the menu outside the workbench so columns and nested scroll areas cannot clip it. */
+.av-v-menu {
+  display: flex;
+  flex-direction: column;
+  width: min(352px, calc(100vw - 24px));
+  max-height: min(372px, var(--popover-max-h, 60vh));
+  overflow: hidden;
+  padding: 6px;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  box-shadow: var(--menu-shadow);
+  border-radius: 12px;
+  color: var(--menu-text);
+  font-size: 13px;
+}
+.av-v-search {
+  flex: none;
+  padding: 0 9px;
+  height: 34px;
+  border-radius: 7px;
+  background: var(--bg-field);
+  color: var(--menu-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 5px;
+}
+.av-v-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.av-v-menu .av-v-error { padding: 4px 8px; }
+.av-v-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.av-v-empty { padding: 22px 8px; text-align: center; color: var(--menu-muted); }
+.av-v-menu button { cursor: pointer; border-radius: 7px; }
+.av-v-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.av-v-row { gap: 4px; padding-right: 4px; border-radius: 7px; }
+.av-v-row:hover, .av-v-row:focus-within { background: var(--menu-hover); }
+.av-v-pick { height: 42px; flex: 1; padding: 0 6px; text-align: left; }
+.av-v-pick > svg { color: var(--menu-check); flex: none; }
+.av-v-pick .av-v-orb { width: 22px; height: 22px; }
+.av-v-pick .av-v-lang { color: var(--menu-muted); }

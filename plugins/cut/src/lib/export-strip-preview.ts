@@ -1,8 +1,8 @@
-import type { TimelineBlock, TimelineTrack } from '@openfilm/film/page';
+import { localMsOf, partEndMs, type TimelineBlock, type TimelineTrack } from '@openfilm/film/page';
 import { stripCell, type ThumbStrip } from './thumb-strips.ts';
 
 type Block = Pick<TimelineBlock, 'src' | 'kind' | 'off' | 'disabled' | 'noLength' | 'generation'
-  | 'startMs' | 'endMs' | 'inMs' | 'speed' | 'reverse' | 'sourceDurMs'>;
+  | 'startMs' | 'endMs' | 'inMs' | 'speed' | 'curve' | 'reverse' | 'sourceDurMs'>;
 type Track = Pick<TimelineTrack, 'main' | 'hidden'> & { blocks: readonly Block[] };
 export type StripPreview = (ms: number, from: number, to: number) => string | undefined;
 
@@ -30,15 +30,12 @@ export function stripPreview(project: string, tracks: readonly Track[], versions
     const at = main.filter(b => b.startMs <= ms && ms < b.endMs);
     const b = at[0];
     if (at.length !== 1 || b?.kind !== 'video' || !b.src || !files.has(b.src) || !(from <= ms && ms < to)) return;
-    const speed = b.speed ?? 1, start = b.inMs ?? 0;
-    if (!(speed > 0)) return;
-    const end = Math.min(b.sourceDurMs ?? Infinity, start + (b.endMs - b.startMs) * speed);
+    const start = b.inMs ?? 0, end = Math.min(b.sourceDurMs ?? Infinity, partEndMs(b));
     let distance = Infinity, shot: string | undefined;
     // Stay inside both the cut and this cell, including on retimed and reversed clips.
     const nearer = (source: number) => {
       if (!(source >= start && source < end)) return false;
-      const offset = (source - start) / speed;
-      const t = b.reverse ? b.endMs - offset : b.startMs + offset;
+      const t = b.startMs + localMsOf(b, source);
       const d = Math.abs(t - ms);
       if (t < from || t >= to || d > 300 || d >= distance) return false;
       distance = d;

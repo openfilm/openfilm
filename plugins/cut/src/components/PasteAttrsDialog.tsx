@@ -4,64 +4,91 @@ import { useT } from 'openfilm/studio/react';
 import { groupsOf, type AttrGroup, type CopiedAttrs } from '../lib/clip-attrs';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
 
+/** What the copy has, in parts, each in this order. */
+const PARTS: readonly { title: string; groups: readonly AttrGroup[] }[] = [
+  { title: 'plugin.cut.clipAttrs.picture', groups: ['place', 'keys', 'crop', 'frame', 'blend', 'mask'] },
+  { title: 'plugin.cut.clipAttrs.effects', groups: ['motion', 'color', 'cutout', 'beauty', 'quality', 'speed'] },
+  { title: 'plugin.cut.clipAttrs.words', groups: ['text', 'textMotion'] },
+  { title: 'plugin.cut.clipAttrs.sound', groups: ['volume', 'audio', 'fade'] },
+];
+
+/** What was unticked the last time stays so; how fast a clip plays moves what follows it, so it is ticked by hand. */
+const KEPT = 'openfilm.cut.pasteAttrs.off';
+function leftOut(): Set<string> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(KEPT) ?? 'null');
+    if (Array.isArray(kept)) return new Set(kept.filter((g): g is string => typeof g === 'string'));
+  } catch { /* nothing kept that can be read */ }
+  return new Set(['speed']);
+}
+
 /**
- * Paste attributes (⌘⇧V): what the copied clip has, in parts — its picture (place and size, blending, mask), its
- * words when it is a line of them (their style, their animation) and its sound (volume, fades) — each ticked,
- * untick what should stay. Enter pastes, Esc backs out.
+ * Paste attributes (⌘⇧V): what the copied clip has, in parts — its picture, its effects, its words when it is a line of
+ * them, its sound — each ticked, untick what should stay (a part's own box: all of it). Enter pastes, Esc backs out.
  */
-export function PasteAttrsDialog({
-  attrs, onPaste, onCancel,
-}: {
+export function PasteAttrsDialog({ attrs, ...rest }: {
   /** The copy; null: closed. */
   attrs: CopiedAttrs | null;
   onPaste: (groups: ReadonlySet<AttrGroup>) => void;
   onCancel: () => void;
 }) {
+  return attrs && typeof document !== 'undefined' ? <Dialog attrs={attrs} {...rest} /> : null;
+}
+
+function Dialog({ attrs, onPaste, onCancel }: { attrs: CopiedAttrs; onPaste: (groups: ReadonlySet<AttrGroup>) => void; onCancel: () => void }) {
   const t = useT();
-  const offered = React.useMemo(() => (attrs ? groupsOf(attrs) : []), [attrs]);
-  const [picked, setPicked] = React.useState<ReadonlySet<AttrGroup>>(new Set());
+  const offered = React.useMemo(() => groupsOf(attrs), [attrs]);
+  const [picked, setPicked] = React.useState<ReadonlySet<AttrGroup>>(() => { const off = leftOut(); return new Set(offered.filter((g) => !off.has(g))); });
   const pasteRef = React.useRef<HTMLButtonElement>(null);
-  React.useEffect(() => { setPicked(new Set(offered)); }, [offered]);
+  const cancelRef = React.useRef(onCancel);
+  cancelRef.current = onCancel;
   React.useEffect(() => {
-    if (!attrs) return undefined;
     pasteRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); cancelRef.current(); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [attrs, onCancel]);
-  if (!attrs || typeof document === 'undefined') return null;
+  }, []);
 
-  const parts: { title: string; groups: AttrGroup[] }[] = [
-    { title: t('plugin.cut.clipAttrs.picture'), groups: offered.filter((g) => g === 'place' || g === 'blend' || g === 'mask') },
-    { title: t('plugin.cut.clipAttrs.words'), groups: offered.filter((g) => g === 'text' || g === 'textMotion') },
-    { title: t('plugin.cut.clipAttrs.sound'), groups: offered.filter((g) => g === 'volume' || g === 'fade') },
-  ].filter((p) => p.groups.length);
-  const flip = (g: AttrGroup) => setPicked((now) => {
+  const parts = PARTS.map((p) => ({ ...p, groups: p.groups.filter((g) => offered.includes(g)) })).filter((p) => p.groups.length);
+  const put = (groups: readonly AttrGroup[], on: boolean) => setPicked((now) => {
     const next = new Set(now);
-    if (next.has(g)) next.delete(g); else next.add(g);
+    for (const g of groups) if (on) next.add(g); else next.delete(g);
     return next;
   });
+  const paste = () => {
+    const off = leftOut();
+    for (const g of offered) if (picked.has(g)) off.delete(g); else off.add(g);
+    try { localStorage.setItem(KEPT, JSON.stringify([...off])); } catch { /* kept for this time only */ }
+    onPaste(picked);
+  };
 
   return createPortal(
     <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onClick={onCancel}>
-      <div className="w-full max-w-[360px]" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t('plugin.cut.clipAttrs.title')}>
+      <div className="w-full max-w-[380px]" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t('plugin.cut.clipAttrs.title')}>
         <Card title={t('plugin.cut.clipAttrs.title')} onClose={onCancel}>
-          <div className="mt-2 flex flex-col gap-3">
-            {parts.map((part) => (
-              <fieldset key={part.title} className="flex flex-col gap-1.5">
-                <legend className="mb-1 text-[11px] text-[var(--text-faint)]">{part.title}</legend>
-                {part.groups.map((g) => (
-                  <label key={g} className="flex cursor-pointer items-center gap-2 text-[12.5px] text-[var(--text)]">
-                    <input type="checkbox" checked={picked.has(g)} onChange={() => flip(g)} data-attr-group={g} />
-                    {t(`plugin.cut.clipAttrs.${g}`)}
+          <div className="mt-2 flex max-h-[min(60vh,560px)] flex-col gap-3.5 overflow-y-auto">
+            {parts.map(({ title, groups }) => {
+              const on = groups.filter((g) => picked.has(g)).length;
+              return (
+                <div key={title} role="group" aria-label={t(title)} className="flex flex-col gap-1.5">
+                  <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--text)]">
+                    <input type="checkbox" checked={on === groups.length} data-attr-part={title.split('.').pop()} onChange={() => put(groups, on !== groups.length)}
+                      ref={(el) => { if (el) el.indeterminate = on > 0 && on < groups.length; }} />
+                    {t(title)}
                   </label>
-                ))}
-              </fieldset>
-            ))}
+                  {groups.map((g) => (
+                    <label key={g} className="flex cursor-pointer items-start gap-2 pl-[21px] text-[12.5px] leading-[1.45] text-[var(--text-muted)]">
+                      <input type="checkbox" className="mt-[2.5px] shrink-0" checked={picked.has(g)} onChange={() => put([g], !picked.has(g))} data-attr-group={g} />
+                      {t(`plugin.cut.clipAttrs.${g}`)}
+                    </label>
+                  ))}
+                </div>
+              );
+            })}
           </div>
           <CardActions>
             <CardButton weight="quiet" onClick={onCancel}>{t('plugin.cut.confirm.cancel')}</CardButton>
-            <CardButton ref={pasteRef} weight="primary" disabled={!picked.size} onClick={() => onPaste(picked)}>{t('plugin.cut.clipAttrs.paste')}</CardButton>
+            <CardButton ref={pasteRef} weight="primary" disabled={!picked.size} onClick={paste}>{t('plugin.cut.clipAttrs.paste')}</CardButton>
           </CardActions>
         </Card>
       </div>

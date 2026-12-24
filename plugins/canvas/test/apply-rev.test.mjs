@@ -18,7 +18,7 @@ const repo = resolve(here, '../../..');
 const cliBin = join(repo, 'packages/openfilm/bin/openfilm.mjs');
 
 const { agentCanvasRoute, canvasRoute, readCanvas, readCanvasRev, writeCanvas } = await import('../boards.mjs');
-const { actionTable, runAction } = await import('../../../packages/openfilm/src/actions.mjs');
+const { actionTable, runAction } = await import('openfilm/testing/actions');
 
 /** @param {Function} route @param {string} method @param {unknown} body @param {unknown[]} rest */
 async function callRoute(route, method, body, ...rest) {

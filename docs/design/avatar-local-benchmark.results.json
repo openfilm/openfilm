@@ -1,0 +1,1870 @@
+{
+  "date": "2026-12-24",
+  "device": "Windows 11 / Ryzen 9 9900X / 32 GB / RTX 5060 Ti 8 GB",
+  "fps": 25,
+  "methods": "avatar-local-benchmark.zh-CN.md",
+  "inputs": {
+    "short": {
+      "photo_sha256": "0b4447823f9094fb657febac71a6788291d7c00e5b721b9dce93b4e333744441",
+      "wav_sha256": "6fa232cc5edc756032a96c291265ec4c8bd8f40127038f9259bd33a05ec59f72"
+    },
+    "shuyan": {
+      "photo_sha256": "0b4447823f9094fb657febac71a6788291d7c00e5b721b9dce93b4e333744441",
+      "wav_sha256": "ad71a6322b705185f4256327d52409e3bf1c0cbc836e7fe4a9fc2fcf69aec891"
+    },
+    "aheng": {
+      "photo_sha256": "f36a69b0ebc72fbc19c4bad7ad01bc0a3385f515f34d8caa7e08644be1953f45",
+      "wav_sha256": "1a01a1a3cb8a769df73cae208049cc557a23059544195083c3880b9666ebb1d7"
+    },
+    "xiaolu": {
+      "photo_sha256": "28d6ea18e7c4ae80ad862b25fe8b6b8a92f57cf78a001b17cfd21ba50887bc34",
+      "wav_sha256": "1f24db4891013213866a449ffcc433860f8174c52bb1c4c825311b5dae6bbcf6"
+    },
+    "dub": {
+      "source": "short-pro",
+      "wav_sha256": "107e26f7c9a2efe54b50fa3e14d531db9f011dae38fb49d22f5dcb6640e58b59"
+    }
+  },
+  "names": {
+    "ditto": "Ditto 0.4",
+    "amp": "Ampixa CPU",
+    "talk": "TalkLikeYou · relative lip motion",
+    "pause": "TalkLikeYou · end-of-sentence mouth closure trial",
+    "abs": "TalkLikeYou · absolute lip motion",
+    "lite": "FlashHead Lite",
+    "lite384": "FlashHead Lite at the same resolution as Pro",
+    "pro": "FlashHead Pro",
+    "echo": "EchoMimic V3 Flash",
+    "muse": "MuseTalk 1.5 from a single image",
+    "dlip": "Ditto + MuseTalk",
+    "llip": "Lite + MuseTalk",
+    "control": "Replace audio only",
+    "redub": "Redraw the mouth",
+    "fixed": "Redraw the mouth and advance by 3 frames"
+  },
+  "columns": [
+    "Configuration",
+    "Median sync confidence across three scripts",
+    "Median sync distance across three scripts",
+    "Median similarity to the source image across three scripts",
+    "Median absolute offset across three scripts (frames)",
+    "Nearly closed mouth frames in the short test",
+    "Short test runtime (s)",
+    "Observations"
+  ],
+  "rows": [
+    [
+      "Ditto 0.4",
+      "7.66",
+      "8.01",
+      "0.943",
+      "1",
+      "17/18",
+      "145.0 s",
+      "The face is stable. The body barely moves."
+    ],
+    [
+      "Ampixa CPU",
+      "7.70",
+      "8.10",
+      "0.945",
+      "0",
+      "10/18",
+      "121.5 s",
+      "Four CPU threads. The shoulders stay still."
+    ],
+    [
+      "TalkLikeYou · relative lip motion",
+      "9.70",
+      "6.72",
+      "0.910",
+      "1",
+      "0/18",
+      "47.1 s",
+      "Varied lip shapes. The mouth stays open at the end."
+    ],
+    [
+      "TalkLikeYou · absolute lip motion",
+      "9.35",
+      "6.99",
+      "0.902",
+      "1",
+      "0/18",
+      "22.0 s",
+      "The same mouth opening during silence as in relative mode."
+    ],
+    [
+      "FlashHead Lite",
+      "8.27",
+      "7.84",
+      "0.834",
+      "1",
+      "0/18",
+      "33.7 s",
+      "Glasses occasionally blur. The mouth is open in the last frame."
+    ],
+    [
+      "FlashHead Pro",
+      "7.05",
+      "8.90",
+      "0.857",
+      "0",
+      "18/18",
+      "119.8 s",
+      "Visible head and shoulder motion. Teeth sometimes change color."
+    ],
+    [
+      "EchoMimic V3 Flash",
+      "4.41",
+      "10.75",
+      "0.639",
+      "0",
+      "14/18",
+      "187.7 s",
+      "Shuyan raises a hand. The fingers merge later in the clip."
+    ],
+    [
+      "MuseTalk 1.5 from a single image",
+      "6.12",
+      "8.95",
+      "0.921",
+      "2",
+      "0/18",
+      "28.2 s",
+      "The gaze and body stay fixed."
+    ],
+    [
+      "Ditto + MuseTalk",
+      "5.95",
+      "8.86",
+      "0.907",
+      "1",
+      "0/18",
+      "+18.3 s",
+      "The mouth no longer closes during silence."
+    ],
+    [
+      "Lite + MuseTalk",
+      "5.55",
+      "9.28",
+      "0.797",
+      "1",
+      "0/18",
+      "+18.1 s",
+      "The mouth still opens during silence."
+    ]
+  ],
+  "definitions": {
+    "size": "Width and height in pixels",
+    "duration": "Video duration in seconds",
+    "face": "Frames with a tracked face",
+    "audio_offset": "Difference between the audio and video start times in seconds",
+    "time": "Generation time in seconds. Null indicates an untimed run or no model inference.",
+    "vram_mib": "Peak sampled memory across the GPU. TalkLikeYou reports peak memory reserved by PyTorch. Null means inapplicable or unmeasured.",
+    "timing": "Timing scope. additional_only_warm measures only the extra processing on a warmed model.",
+    "mouth": "Difference between the 95th and 5th percentiles of the normalized inner lip gap in percentage points",
+    "roll": "Difference between the 95th and 5th percentiles of the roll angle in degrees",
+    "eye": "Median distance between the outer eye corners in pixels",
+    "move": "Euclidean length of the horizontal and vertical 95th to 5th percentile spans of the eye midpoint, as a percentage of eye distance",
+    "tail_pct": "Median normalized inner lip gap across 18 silent frames (%)",
+    "tail_below2": "Number of the 18 silent frames with a gap below 2%",
+    "sync": "best is the optimal offset in frames. Positive values indicate lagging lips. C is confidence, D is minimum distance, and unshifted is the uncorrected distance. shifted uses reference audio advanced by five frames.",
+    "sim": "SFace cosine similarity sampled every five frames. median and p05 are the median and 5th percentile.",
+    "shoulder_p90_px_per_200ms": "90th percentile shoulder displacement in a 270 × 480 frame after removing background translation. Use only as a motion reference.",
+    "sha256": "SHA-256 of the output MP4"
+  },
+  "offset_check": {
+    "added_frames": 5,
+    "total": 42,
+    "exact": 42
+  },
+  "dub_offset_check": {
+    "train": {
+      "best": 3,
+      "C": 5.404,
+      "D": 9.594,
+      "unshifted": 14.998
+    },
+    "second": {
+      "best": 3,
+      "C": 6.977,
+      "D": 8.454,
+      "unshifted": 15.753
+    },
+    "corrected": {
+      "best": 0,
+      "C": 7.037,
+      "D": 8.357,
+      "unshifted": 8.357
+    }
+  },
+  "quiet_2s": {
+    "shuyan": {
+      "raw": {
+        "frames": 50,
+        "tail_pct": 11.83,
+        "tail_below2": 0
+      },
+      "pause": {
+        "frames": 50,
+        "tail_pct": 0.3,
+        "tail_below2": 16
+      }
+    },
+    "aheng": {
+      "raw": {
+        "frames": 50,
+        "tail_pct": 1.84,
+        "tail_below2": 9
+      },
+      "pause": {
+        "frames": 50,
+        "tail_pct": 0.07,
+        "tail_below2": 18
+      }
+    },
+    "xiaolu": {
+      "raw": {
+        "frames": 50,
+        "tail_pct": 2.16,
+        "tail_below2": 9
+      },
+      "pause": {
+        "frames": 50,
+        "tail_pct": 0.35,
+        "tail_below2": 18
+      }
+    }
+  },
+  "results": {
+    "aheng-abs": {
+      "frames": 298,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 14.86,
+      "roll": 1.31,
+      "move": 12.15,
+      "eye": 137.9,
+      "model": "abs",
+      "speaker": "aheng",
+      "time": 23.25,
+      "vram_mib": 1290,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 7.75,
+        "D": 8.109,
+        "unshifted": 9.917,
+        "frames": 292,
+        "shifted_best": 4,
+        "shifted_C": 7.806
+      },
+      "sim": {
+        "median": 0.9108,
+        "p05": 0.8623,
+        "minimum_frame": 240,
+        "observed": 60
+      },
+      "sha256": "ebbf0c69fe723e5a7ce82a6ef42df14742e2845fddb094b71d08ac58f98cd22b",
+      "shoulder_p90_px_per_200ms": 0.003
+    },
+    "aheng-amp": {
+      "frames": 298,
+      "size": [
+        940,
+        1672
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 14.77,
+      "roll": 0.82,
+      "move": 9.8,
+      "eye": 178.9,
+      "model": "amp",
+      "speaker": "aheng",
+      "time": 149.602,
+      "vram_mib": null,
+      "timing": "cpu_4_threads",
+      "sync": {
+        "best": 0,
+        "C": 7.7,
+        "D": 8.099,
+        "unshifted": 8.099,
+        "frames": 292,
+        "shifted_best": 5,
+        "shifted_C": 7.726
+      },
+      "sim": {
+        "median": 0.9558,
+        "p05": 0.9349,
+        "minimum_frame": 80,
+        "observed": 60
+      },
+      "sha256": "e8fd0b6107a4480e1ad40416d5b19b14c13e4fe4fefeabb5f10d5bb70345de28",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "aheng-ditto": {
+      "frames": 298,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 16.72,
+      "roll": 0.97,
+      "move": 19.79,
+      "eye": 137.5,
+      "model": "ditto",
+      "speaker": "aheng",
+      "time": 176.085,
+      "vram_mib": null,
+      "timing": "app_including_tts",
+      "sync": {
+        "best": 1,
+        "C": 7.659,
+        "D": 8.013,
+        "unshifted": 8.302,
+        "frames": 292,
+        "shifted_best": 6,
+        "shifted_C": 7.716
+      },
+      "sim": {
+        "median": 0.951,
+        "p05": 0.9395,
+        "minimum_frame": 195,
+        "observed": 60
+      },
+      "sha256": "96ec8b87e2e5019085b259e7fd2f12315a37b517289ab2180ebd06e44c1b443d",
+      "shoulder_p90_px_per_200ms": 0.009
+    },
+    "aheng-dlip": {
+      "frames": 298,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 11.73,
+      "roll": 0.89,
+      "move": 19.59,
+      "eye": 138.0,
+      "model": "dlip",
+      "speaker": "aheng",
+      "time": 22.406,
+      "vram_mib": 4364,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 1,
+        "C": 5.947,
+        "D": 8.855,
+        "unshifted": 9.756,
+        "frames": 292,
+        "shifted_best": 6,
+        "shifted_C": 6.059
+      },
+      "sim": {
+        "median": 0.9098,
+        "p05": 0.8778,
+        "minimum_frame": 150,
+        "observed": 60
+      },
+      "sha256": "5373c1a3879e0286d2344be29df626a5baa4da2019ffc59f55fbd585467e4b02",
+      "shoulder_p90_px_per_200ms": 0.008
+    },
+    "aheng-echo": {
+      "frames": 298,
+      "size": [
+        288,
+        512
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 16.46,
+      "roll": 8.03,
+      "move": 23.15,
+      "eye": 54.3,
+      "model": "echo",
+      "speaker": "aheng",
+      "time": 198.503,
+      "vram_mib": 6554,
+      "timing": "cached_embeddings",
+      "sync": {
+        "best": 0,
+        "C": 5.206,
+        "D": 10.398,
+        "unshifted": 10.398,
+        "frames": 292,
+        "shifted_best": 5,
+        "shifted_C": 5.598
+      },
+      "sim": {
+        "median": 0.6391,
+        "p05": 0.5207,
+        "minimum_frame": 295,
+        "observed": 60
+      },
+      "sha256": "5697530c217429ce61aae1faa5a1a2adc742a8fce459fba6f880a918677732af",
+      "shoulder_p90_px_per_200ms": 0.621
+    },
+    "aheng-lite": {
+      "frames": 298,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 14.83,
+      "roll": 1.63,
+      "move": 7.95,
+      "eye": 111.2,
+      "model": "lite",
+      "speaker": "aheng",
+      "time": 37.708,
+      "vram_mib": 7442,
+      "timing": "from_wav",
+      "sync": {
+        "best": -1,
+        "C": 7.914,
+        "D": 7.839,
+        "unshifted": 10.416,
+        "frames": 292,
+        "shifted_best": 4,
+        "shifted_C": 7.929
+      },
+      "sim": {
+        "median": 0.8603,
+        "p05": 0.7711,
+        "minimum_frame": 245,
+        "observed": 60
+      },
+      "sha256": "f16df8cd45883d5a19ddf0a3e1ae8d268f01f0e3646ea1c63ab1ee4c449402fe",
+      "shoulder_p90_px_per_200ms": 0.132
+    },
+    "aheng-llip": {
+      "frames": 298,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 12.52,
+      "roll": 1.59,
+      "move": 8.01,
+      "eye": 111.4,
+      "model": "llip",
+      "speaker": "aheng",
+      "time": 21.99,
+      "vram_mib": 4364,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 1,
+        "C": 5.554,
+        "D": 9.277,
+        "unshifted": 10.577,
+        "frames": 292,
+        "shifted_best": 6,
+        "shifted_C": 5.775
+      },
+      "sim": {
+        "median": 0.827,
+        "p05": 0.7144,
+        "minimum_frame": 240,
+        "observed": 60
+      },
+      "sha256": "cb04dc00d79b53f70da9aba768bc21a0c482b031c723c0d887491c9bcdadeafe",
+      "shoulder_p90_px_per_200ms": 0.108
+    },
+    "aheng-muse": {
+      "frames": 298,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 11.14,
+      "roll": 0.18,
+      "move": 0.22,
+      "eye": 138.4,
+      "model": "muse",
+      "speaker": "aheng",
+      "time": 10.595,
+      "vram_mib": 4364,
+      "timing": "warm",
+      "sync": {
+        "best": -3,
+        "C": 6.119,
+        "D": 8.948,
+        "unshifted": 14.112,
+        "frames": 292,
+        "shifted_best": 2,
+        "shifted_C": 6.097
+      },
+      "sim": {
+        "median": 0.9375,
+        "p05": 0.9219,
+        "minimum_frame": 190,
+        "observed": 60
+      },
+      "sha256": "865596171df330d932011c3753786d0cd1778e67437fdc007aa3b14d27975c26",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "aheng-pro": {
+      "frames": 298,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 12.71,
+      "roll": 7.06,
+      "move": 26.96,
+      "eye": 74.2,
+      "model": "pro",
+      "speaker": "aheng",
+      "time": 133.655,
+      "vram_mib": 4738,
+      "timing": "from_wav",
+      "sync": {
+        "best": 0,
+        "C": 7.179,
+        "D": 8.459,
+        "unshifted": 8.459,
+        "frames": 292,
+        "shifted_best": 5,
+        "shifted_C": 7.151
+      },
+      "sim": {
+        "median": 0.9183,
+        "p05": 0.8522,
+        "minimum_frame": 95,
+        "observed": 60
+      },
+      "sha256": "03ac231a421d763468833900b4d3101d03165163e389f99fcd80258461e03ac6",
+      "shoulder_p90_px_per_200ms": 0.419
+    },
+    "aheng-talk": {
+      "frames": 298,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 11.92,
+      "face": 298,
+      "audio_offset": 0.0,
+      "mouth": 16.56,
+      "roll": 1.36,
+      "move": 12.26,
+      "eye": 137.9,
+      "model": "talk",
+      "speaker": "aheng",
+      "time": 24.828,
+      "vram_mib": 1290,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 8.368,
+        "D": 7.486,
+        "unshifted": 9.439,
+        "frames": 292,
+        "shifted_best": 4,
+        "shifted_C": 8.414
+      },
+      "sim": {
+        "median": 0.9205,
+        "p05": 0.8782,
+        "minimum_frame": 130,
+        "observed": 60
+      },
+      "sha256": "99176c02f232d744d9ff8ef43054d94c3ddd056f8783b72b8d5f302a7f90e188",
+      "shoulder_p90_px_per_200ms": 0.007
+    },
+    "dub-control": {
+      "frames": 250,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 10.24,
+      "roll": 11.83,
+      "move": 28.64,
+      "eye": 71.7,
+      "model": "control",
+      "speaker": "dub",
+      "time": null,
+      "vram_mib": null,
+      "timing": "no_generation",
+      "sync": {
+        "best": -14,
+        "C": 1.297,
+        "D": 14.438,
+        "unshifted": 15.734,
+        "frames": 245,
+        "shifted_best": -9,
+        "shifted_C": 1.231
+      },
+      "sim": {
+        "median": 0.8643,
+        "p05": 0.7822,
+        "minimum_frame": 60,
+        "observed": 50
+      },
+      "sha256": "6cb6fbc2bdec3a1f7e8cb38f633f8008d17e37af3bf7c2a3725ad93a5cfb5cce"
+    },
+    "dub-fixed": {
+      "frames": 247,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 9.88,
+      "face": 247,
+      "audio_offset": 0.0,
+      "mouth": 11.07,
+      "roll": 11.41,
+      "move": 28.4,
+      "eye": 72.0,
+      "model": "fixed",
+      "speaker": "dub",
+      "time": null,
+      "vram_mib": null,
+      "timing": "no_generation",
+      "sync": {
+        "best": 0,
+        "C": 6.552,
+        "D": 8.968,
+        "unshifted": 8.968,
+        "frames": 242,
+        "shifted_best": 5,
+        "shifted_C": 6.528
+      },
+      "sim": {
+        "median": 0.8217,
+        "p05": 0.7439,
+        "minimum_frame": 170,
+        "observed": 50
+      },
+      "sha256": "d8c9ce45a5df502ad5cb72000d61cce7fe0b1e044619f96973bef8736b988a16"
+    },
+    "dub-redub": {
+      "frames": 250,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 10.88,
+      "roll": 11.41,
+      "move": 28.43,
+      "eye": 71.9,
+      "model": "redub",
+      "speaker": "dub",
+      "time": 29.31,
+      "vram_mib": 3614,
+      "timing": "first_including_startup",
+      "sync": {
+        "best": 3,
+        "C": 6.414,
+        "D": 9.027,
+        "unshifted": 15.441,
+        "frames": 245,
+        "shifted_best": 8,
+        "shifted_C": 6.429
+      },
+      "sim": {
+        "median": 0.8257,
+        "p05": 0.7566,
+        "minimum_frame": 175,
+        "observed": 50
+      },
+      "sha256": "9cee6adaf49a84cb036813ce715ff6fe29f0243624a6d88670d87e5d13fbbbae"
+    },
+    "short-abs": {
+      "frames": 250,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 17.58,
+      "roll": 1.94,
+      "move": 18.85,
+      "tail_pct": 10.2,
+      "tail_below2": 0,
+      "eye": 131.3,
+      "model": "abs",
+      "speaker": "short",
+      "time": 21.984,
+      "vram_mib": 1290,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 9.297,
+        "D": 6.68,
+        "unshifted": 9.43,
+        "frames": 245,
+        "shifted_best": 4,
+        "shifted_C": 9.367
+      },
+      "sim": {
+        "median": 0.9076,
+        "p05": 0.8595,
+        "minimum_frame": 195,
+        "observed": 50
+      },
+      "sha256": "a6fcda82bc4aaad24a32e7ca45735af736fe8b7455a671639b0f2ce2788b7bc1"
+    },
+    "short-amp": {
+      "frames": 250,
+      "size": [
+        940,
+        1672
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 16.3,
+      "roll": 1.1,
+      "move": 12.31,
+      "tail_pct": 1.49,
+      "tail_below2": 10,
+      "eye": 171.3,
+      "model": "amp",
+      "speaker": "short",
+      "time": 121.538,
+      "vram_mib": null,
+      "timing": "cpu_4_threads",
+      "sync": {
+        "best": 0,
+        "C": 7.714,
+        "D": 7.882,
+        "unshifted": 7.882,
+        "frames": 245,
+        "shifted_best": 5,
+        "shifted_C": 7.839
+      },
+      "sim": {
+        "median": 0.9421,
+        "p05": 0.921,
+        "minimum_frame": 80,
+        "observed": 50
+      },
+      "sha256": "9c9985b69f8b56426bd3d2f7c42ede06f4acd3c887743770da3503075a1ace32"
+    },
+    "short-ditto": {
+      "frames": 250,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 19.47,
+      "roll": 1.28,
+      "move": 18.36,
+      "tail_pct": 0.22,
+      "tail_below2": 17,
+      "eye": 131.7,
+      "model": "ditto",
+      "speaker": "short",
+      "time": 144.999,
+      "vram_mib": null,
+      "timing": "from_wav",
+      "sync": {
+        "best": 1,
+        "C": 8.868,
+        "D": 7.091,
+        "unshifted": 7.971,
+        "frames": 245,
+        "shifted_best": 6,
+        "shifted_C": 8.879
+      },
+      "sim": {
+        "median": 0.9354,
+        "p05": 0.884,
+        "minimum_frame": 90,
+        "observed": 50
+      },
+      "sha256": "c8caed75b8e9768e47aa5d8772742d3951d1d375597e584e23f6f31590407f72"
+    },
+    "short-dlip": {
+      "frames": 250,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 12.96,
+      "roll": 1.31,
+      "move": 18.24,
+      "tail_pct": 7.76,
+      "tail_below2": 0,
+      "eye": 131.7,
+      "model": "dlip",
+      "speaker": "short",
+      "time": 18.302,
+      "vram_mib": 4362,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 2,
+        "C": 7.426,
+        "D": 7.907,
+        "unshifted": 14.258,
+        "frames": 245,
+        "shifted_best": 7,
+        "shifted_C": 7.528
+      },
+      "sim": {
+        "median": 0.9063,
+        "p05": 0.8544,
+        "minimum_frame": 90,
+        "observed": 50
+      },
+      "sha256": "e903cf123188e5b4bf3b5380ed9762d11dd5b189b6596ee0778048d3a7c0daee"
+    },
+    "short-echo": {
+      "frames": 250,
+      "size": [
+        288,
+        512
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 13.51,
+      "roll": 2.94,
+      "move": 15.42,
+      "tail_pct": 1.54,
+      "tail_below2": 14,
+      "eye": 52.9,
+      "model": "echo",
+      "speaker": "short",
+      "time": 187.672,
+      "vram_mib": 6828,
+      "timing": "cached_embeddings",
+      "sync": {
+        "best": 0,
+        "C": 5.599,
+        "D": 9.612,
+        "unshifted": 9.612,
+        "frames": 245,
+        "shifted_best": 5,
+        "shifted_C": 5.782
+      },
+      "sim": {
+        "median": 0.653,
+        "p05": 0.4799,
+        "minimum_frame": 185,
+        "observed": 50
+      },
+      "sha256": "cd03d998c0575fc859cd7f62137b3eaf5be7c4c084d701f837aa2bf263c8fce4"
+    },
+    "short-lite": {
+      "frames": 250,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 12.06,
+      "roll": 2.37,
+      "move": 12.72,
+      "tail_pct": 9.55,
+      "tail_below2": 0,
+      "eye": 105.2,
+      "model": "lite",
+      "speaker": "short",
+      "time": 33.662,
+      "vram_mib": 7442,
+      "timing": "from_wav",
+      "sync": {
+        "best": -1,
+        "C": 8.047,
+        "D": 7.659,
+        "unshifted": 8.226,
+        "frames": 245,
+        "shifted_best": 4,
+        "shifted_C": 8.216
+      },
+      "sim": {
+        "median": 0.8346,
+        "p05": 0.7504,
+        "minimum_frame": 10,
+        "observed": 50
+      },
+      "sha256": "0e02a8a48d7077282a6ba37a7e94c0e2a55bca16dd129d5fabd6cd921451986e"
+    },
+    "short-lite384": {
+      "frames": 250,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 12.52,
+      "roll": 3.61,
+      "move": 17.89,
+      "tail_pct": 3.02,
+      "tail_below2": 0,
+      "eye": 71.3,
+      "model": "lite384",
+      "speaker": "short",
+      "time": 21.966,
+      "vram_mib": 5802,
+      "timing": "from_wav",
+      "sync": {
+        "best": -1,
+        "C": 7.762,
+        "D": 7.69,
+        "unshifted": 9.939,
+        "frames": 245,
+        "shifted_best": 4,
+        "shifted_C": 7.948
+      },
+      "sim": {
+        "median": 0.8519,
+        "p05": 0.7857,
+        "minimum_frame": 70,
+        "observed": 50
+      },
+      "sha256": "6332dfd7fb7b8594e34e49db098a85de5f006106b30194d9a1ee8d9dfc4632ff"
+    },
+    "short-llip": {
+      "frames": 250,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 12.74,
+      "roll": 2.21,
+      "move": 12.55,
+      "tail_pct": 9.17,
+      "tail_below2": 0,
+      "eye": 105.2,
+      "model": "llip",
+      "speaker": "short",
+      "time": 18.143,
+      "vram_mib": 4362,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 3,
+        "C": 7.085,
+        "D": 8.029,
+        "unshifted": 15.162,
+        "frames": 245,
+        "shifted_best": 8,
+        "shifted_C": 7.117
+      },
+      "sim": {
+        "median": 0.8044,
+        "p05": 0.7102,
+        "minimum_frame": 20,
+        "observed": 50
+      },
+      "sha256": "3151a00b6ddf54912bf65a410491b500044455f2cee9d273c6ab0bc5252321f1"
+    },
+    "short-muse": {
+      "frames": 250,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 10.63,
+      "roll": 0.32,
+      "move": 0.46,
+      "tail_pct": 7.37,
+      "tail_below2": 0,
+      "eye": 131.2,
+      "model": "muse",
+      "speaker": "short",
+      "time": 28.198,
+      "vram_mib": 3588,
+      "timing": "first_including_startup",
+      "sync": {
+        "best": 2,
+        "C": 7.44,
+        "D": 8.083,
+        "unshifted": 14.739,
+        "frames": 245,
+        "shifted_best": 7,
+        "shifted_C": 7.477
+      },
+      "sim": {
+        "median": 0.9235,
+        "p05": 0.9031,
+        "minimum_frame": 215,
+        "observed": 50
+      },
+      "sha256": "64e0fb78c6f0232a71968483744cf648d6876d8bf5d5f3a41c47e4315ac0f07b"
+    },
+    "short-pause": {
+      "frames": 250,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 17.94,
+      "roll": 1.84,
+      "move": 18.99,
+      "tail_pct": 0.34,
+      "tail_below2": 18,
+      "eye": 131.2,
+      "model": "pause",
+      "speaker": "short",
+      "time": null,
+      "vram_mib": null,
+      "timing": "tail_rerender_not_timed",
+      "sync": {
+        "best": -1,
+        "C": 9.667,
+        "D": 6.56,
+        "unshifted": 9.308,
+        "frames": 245,
+        "shifted_best": 4,
+        "shifted_C": 9.675
+      },
+      "sim": {
+        "median": 0.9112,
+        "p05": 0.8592,
+        "minimum_frame": 25,
+        "observed": 50
+      },
+      "sha256": "7a6a5140dd1f90d6244a886645c73233a652aa2f43da4fb5af251aa33681bbe8"
+    },
+    "short-pro": {
+      "frames": 250,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 10.24,
+      "roll": 11.83,
+      "move": 28.64,
+      "tail_pct": 1.55,
+      "tail_below2": 18,
+      "eye": 71.7,
+      "model": "pro",
+      "speaker": "short",
+      "time": 119.843,
+      "vram_mib": 4738,
+      "timing": "from_wav",
+      "sync": {
+        "best": 1,
+        "C": 6.306,
+        "D": 9.019,
+        "unshifted": 10.58,
+        "frames": 245,
+        "shifted_best": 6,
+        "shifted_C": 6.221
+      },
+      "sim": {
+        "median": 0.8643,
+        "p05": 0.7822,
+        "minimum_frame": 60,
+        "observed": 50
+      },
+      "sha256": "b788fcd46eafb8bbca0f311f239a3a1909b16438305aa1101b624241298bb862"
+    },
+    "short-talk": {
+      "frames": 250,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 10.0,
+      "face": 250,
+      "audio_offset": 0.0,
+      "mouth": 17.9,
+      "roll": 1.92,
+      "move": 18.94,
+      "tail_pct": 10.62,
+      "tail_below2": 0,
+      "eye": 131.3,
+      "model": "talk",
+      "speaker": "short",
+      "time": 47.078,
+      "vram_mib": 1290,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 9.546,
+        "D": 6.457,
+        "unshifted": 9.244,
+        "frames": 245,
+        "shifted_best": 4,
+        "shifted_C": 9.595
+      },
+      "sim": {
+        "median": 0.9155,
+        "p05": 0.8629,
+        "minimum_frame": 25,
+        "observed": 50
+      },
+      "sha256": "5d7112db310229c9926834492a8e43a7e297596185bb6aad1b19c432e36d1ae7"
+    },
+    "shuyan-abs": {
+      "frames": 324,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 18.94,
+      "roll": 1.39,
+      "move": 16.89,
+      "eye": 131.4,
+      "model": "abs",
+      "speaker": "shuyan",
+      "time": 25.423,
+      "vram_mib": 1290,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 9.842,
+        "D": 6.742,
+        "unshifted": 9.453,
+        "frames": 318,
+        "shifted_best": 4,
+        "shifted_C": 9.825
+      },
+      "sim": {
+        "median": 0.9022,
+        "p05": 0.8638,
+        "minimum_frame": 195,
+        "observed": 65
+      },
+      "sha256": "ccd47a84e219b97a455d2058b918f6ed1dd8bf04e295703c5785eb0f9575f6f9",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "shuyan-amp": {
+      "frames": 324,
+      "size": [
+        940,
+        1672
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 15.35,
+      "roll": 1.04,
+      "move": 12.23,
+      "eye": 171.2,
+      "model": "amp",
+      "speaker": "shuyan",
+      "time": 151.102,
+      "vram_mib": null,
+      "timing": "cpu_4_threads",
+      "sync": {
+        "best": 0,
+        "C": 8.21,
+        "D": 8.02,
+        "unshifted": 8.02,
+        "frames": 318,
+        "shifted_best": 5,
+        "shifted_C": 8.266
+      },
+      "sim": {
+        "median": 0.9445,
+        "p05": 0.9265,
+        "minimum_frame": 80,
+        "observed": 65
+      },
+      "sha256": "d366103a79626c362c33f37a8881bc3d5ae685a3a03ec833e5752cd2e9e04a98",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "shuyan-ditto": {
+      "frames": 324,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 18.47,
+      "roll": 1.76,
+      "move": 18.31,
+      "eye": 131.8,
+      "model": "ditto",
+      "speaker": "shuyan",
+      "time": 192.259,
+      "vram_mib": null,
+      "timing": "app_including_tts",
+      "sync": {
+        "best": 1,
+        "C": 8.879,
+        "D": 7.528,
+        "unshifted": 8.186,
+        "frames": 318,
+        "shifted_best": 6,
+        "shifted_C": 8.878
+      },
+      "sim": {
+        "median": 0.9425,
+        "p05": 0.9061,
+        "minimum_frame": 160,
+        "observed": 65
+      },
+      "sha256": "76e9a0bcbfde015115df2a17dd1765028bebda1ee05c39902b8d26a5e893e35a",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "shuyan-dlip": {
+      "frames": 324,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 13.18,
+      "roll": 1.76,
+      "move": 18.36,
+      "eye": 131.6,
+      "model": "dlip",
+      "speaker": "shuyan",
+      "time": 23.576,
+      "vram_mib": 4364,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 2,
+        "C": 8.07,
+        "D": 7.902,
+        "unshifted": 14.274,
+        "frames": 318,
+        "shifted_best": 7,
+        "shifted_C": 8.052
+      },
+      "sim": {
+        "median": 0.9072,
+        "p05": 0.8655,
+        "minimum_frame": 160,
+        "observed": 65
+      },
+      "sha256": "323b0e34825f851e6dcd4c152f879706cfec4362a03ea8e1374aa228ad5a1fc3",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "shuyan-echo": {
+      "frames": 324,
+      "size": [
+        288,
+        512
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 12.36,
+      "roll": 4.07,
+      "move": 25.55,
+      "eye": 51.9,
+      "model": "echo",
+      "speaker": "shuyan",
+      "time": 227.309,
+      "vram_mib": 6828,
+      "timing": "cached_embeddings",
+      "sync": {
+        "best": -1,
+        "C": 3.805,
+        "D": 11.215,
+        "unshifted": 11.378,
+        "frames": 318,
+        "shifted_best": 4,
+        "shifted_C": 3.888
+      },
+      "sim": {
+        "median": 0.6066,
+        "p05": 0.4139,
+        "minimum_frame": 300,
+        "observed": 65
+      },
+      "sha256": "68dea9236e4a87b099e56f40b5ab0097ab063119e8acc7aa582d23d7a9f16625",
+      "shoulder_p90_px_per_200ms": 1.463
+    },
+    "shuyan-lite": {
+      "frames": 324,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 12.63,
+      "roll": 2.29,
+      "move": 12.3,
+      "eye": 105.2,
+      "model": "lite",
+      "speaker": "shuyan",
+      "time": 40.532,
+      "vram_mib": 7442,
+      "timing": "from_wav",
+      "sync": {
+        "best": -1,
+        "C": 8.272,
+        "D": 8.045,
+        "unshifted": 8.047,
+        "frames": 318,
+        "shifted_best": 4,
+        "shifted_C": 8.422
+      },
+      "sim": {
+        "median": 0.8341,
+        "p05": 0.7543,
+        "minimum_frame": 10,
+        "observed": 65
+      },
+      "sha256": "c86b768430b0f8a4bd22debe627e2ba13f6ded3e26678e139b3e11add9fad8fa",
+      "shoulder_p90_px_per_200ms": 0.208
+    },
+    "shuyan-llip": {
+      "frames": 324,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 12.8,
+      "roll": 2.13,
+      "move": 12.13,
+      "eye": 105.0,
+      "model": "llip",
+      "speaker": "shuyan",
+      "time": 23.744,
+      "vram_mib": 4364,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 3,
+        "C": 7.829,
+        "D": 7.967,
+        "unshifted": 15.103,
+        "frames": 318,
+        "shifted_best": 8,
+        "shifted_C": 7.856
+      },
+      "sim": {
+        "median": 0.7969,
+        "p05": 0.7035,
+        "minimum_frame": 20,
+        "observed": 65
+      },
+      "sha256": "284be2b7d812bdd78f8041a73b48ea823c6fbf2b67305789eb5add2e52dacd5f",
+      "shoulder_p90_px_per_200ms": 0.205
+    },
+    "shuyan-muse": {
+      "frames": 324,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 10.98,
+      "roll": 0.31,
+      "move": 0.44,
+      "eye": 131.3,
+      "model": "muse",
+      "speaker": "shuyan",
+      "time": 11.312,
+      "vram_mib": 4364,
+      "timing": "warm",
+      "sync": {
+        "best": 2,
+        "C": 7.978,
+        "D": 8.085,
+        "unshifted": 14.777,
+        "frames": 318,
+        "shifted_best": 7,
+        "shifted_C": 8.058
+      },
+      "sim": {
+        "median": 0.9206,
+        "p05": 0.8989,
+        "minimum_frame": 215,
+        "observed": 65
+      },
+      "sha256": "8523008a65e43e98b7bdb98604c9cbb020a6e05b8772d4623ebec41462615a4d",
+      "shoulder_p90_px_per_200ms": 0.0
+    },
+    "shuyan-pro": {
+      "frames": 324,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 10.28,
+      "roll": 11.74,
+      "move": 29.62,
+      "eye": 71.1,
+      "model": "pro",
+      "speaker": "shuyan",
+      "time": 151.048,
+      "vram_mib": 4738,
+      "timing": "from_wav",
+      "sync": {
+        "best": 1,
+        "C": 6.696,
+        "D": 9.396,
+        "unshifted": 10.606,
+        "frames": 318,
+        "shifted_best": 6,
+        "shifted_C": 6.714
+      },
+      "sim": {
+        "median": 0.8572,
+        "p05": 0.786,
+        "minimum_frame": 60,
+        "observed": 65
+      },
+      "sha256": "50e763c74acbe9b26d04f42ee9ebed30be493dd76f95c39228c38b9034b962c7",
+      "shoulder_p90_px_per_200ms": 0.611
+    },
+    "shuyan-talk": {
+      "frames": 324,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.96,
+      "face": 324,
+      "audio_offset": 0.0,
+      "mouth": 19.39,
+      "roll": 1.41,
+      "move": 16.77,
+      "eye": 131.3,
+      "model": "talk",
+      "speaker": "shuyan",
+      "time": 27.89,
+      "vram_mib": 1290,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 10.008,
+        "D": 6.657,
+        "unshifted": 9.422,
+        "frames": 318,
+        "shifted_best": 4,
+        "shifted_C": 9.982
+      },
+      "sim": {
+        "median": 0.9102,
+        "p05": 0.8612,
+        "minimum_frame": 25,
+        "observed": 65
+      },
+      "sha256": "c7ef7d09c3f703486e27c8942eed6115d5d569eec5b891094d9c5ff0c6d7fca0",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "xiaolu-abs": {
+      "frames": 306,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 16.42,
+      "roll": 2.07,
+      "move": 17.16,
+      "eye": 150.2,
+      "model": "abs",
+      "speaker": "xiaolu",
+      "time": 23.766,
+      "vram_mib": 1292,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 9.35,
+        "D": 6.987,
+        "unshifted": 8.998,
+        "frames": 300,
+        "shifted_best": 4,
+        "shifted_C": 9.361
+      },
+      "sim": {
+        "median": 0.8626,
+        "p05": 0.8044,
+        "minimum_frame": 185,
+        "observed": 62
+      },
+      "sha256": "417b4ceb57163c94045645284edfe97b914e9cc6128d6e7512757a28f41c65b5",
+      "shoulder_p90_px_per_200ms": 0.0
+    },
+    "xiaolu-amp": {
+      "frames": 306,
+      "size": [
+        940,
+        1672
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 13.05,
+      "roll": 1.14,
+      "move": 11.85,
+      "eye": 195.7,
+      "model": "amp",
+      "speaker": "xiaolu",
+      "time": 171.849,
+      "vram_mib": null,
+      "timing": "cpu_4_threads",
+      "sync": {
+        "best": 0,
+        "C": 6.24,
+        "D": 8.955,
+        "unshifted": 8.955,
+        "frames": 300,
+        "shifted_best": 5,
+        "shifted_C": 6.21
+      },
+      "sim": {
+        "median": 0.9229,
+        "p05": 0.9004,
+        "minimum_frame": 80,
+        "observed": 62
+      },
+      "sha256": "f5c67ba033a718c97893a692157696b5d65f83bb92d482833b3b51ae5b0d13f1",
+      "shoulder_p90_px_per_200ms": 0.0
+    },
+    "xiaolu-ditto": {
+      "frames": 306,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 13.31,
+      "roll": 1.38,
+      "move": 17.85,
+      "eye": 149.9,
+      "model": "ditto",
+      "speaker": "xiaolu",
+      "time": 179.689,
+      "vram_mib": null,
+      "timing": "app_including_tts",
+      "sync": {
+        "best": 0,
+        "C": 6.294,
+        "D": 9.015,
+        "unshifted": 9.015,
+        "frames": 300,
+        "shifted_best": 5,
+        "shifted_C": 6.211
+      },
+      "sim": {
+        "median": 0.9319,
+        "p05": 0.9067,
+        "minimum_frame": 85,
+        "observed": 62
+      },
+      "sha256": "f4ca2028fd459153aae4993ea786dfb2d6591bfd7bf31032d9cb3b87facace67",
+      "shoulder_p90_px_per_200ms": 0.0
+    },
+    "xiaolu-dlip": {
+      "frames": 306,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 14.2,
+      "roll": 1.43,
+      "move": 17.63,
+      "eye": 151.0,
+      "model": "dlip",
+      "speaker": "xiaolu",
+      "time": 22.763,
+      "vram_mib": 4364,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": -1,
+        "C": 5.199,
+        "D": 9.363,
+        "unshifted": 10.254,
+        "frames": 300,
+        "shifted_best": 4,
+        "shifted_C": 5.344
+      },
+      "sim": {
+        "median": 0.8762,
+        "p05": 0.8278,
+        "minimum_frame": 210,
+        "observed": 62
+      },
+      "sha256": "583fa154d68103d86e825729967d588cef349de5f59a1b82c6752be89c470560",
+      "shoulder_p90_px_per_200ms": 0.001
+    },
+    "xiaolu-echo": {
+      "frames": 306,
+      "size": [
+        288,
+        512
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 11.78,
+      "roll": 7.54,
+      "move": 13.16,
+      "eye": 60.7,
+      "model": "echo",
+      "speaker": "xiaolu",
+      "time": 205.19,
+      "vram_mib": 6828,
+      "timing": "cached_embeddings",
+      "sync": {
+        "best": 0,
+        "C": 4.412,
+        "D": 10.749,
+        "unshifted": 10.749,
+        "frames": 300,
+        "shifted_best": 5,
+        "shifted_C": 4.449
+      },
+      "sim": {
+        "median": 0.6626,
+        "p05": 0.5565,
+        "minimum_frame": 290,
+        "observed": 62
+      },
+      "sha256": "1b7e5f3bcaef094fae10f13eb0de6fcb54542f7799c2a06dbe2165e5e7fe693d",
+      "shoulder_p90_px_per_200ms": 0.927
+    },
+    "xiaolu-lite": {
+      "frames": 306,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 11.84,
+      "roll": 0.75,
+      "move": 5.29,
+      "eye": 121.2,
+      "model": "lite",
+      "speaker": "xiaolu",
+      "time": 38.094,
+      "vram_mib": 7442,
+      "timing": "from_wav",
+      "sync": {
+        "best": 0,
+        "C": 8.386,
+        "D": 7.681,
+        "unshifted": 7.681,
+        "frames": 300,
+        "shifted_best": 5,
+        "shifted_C": 8.37
+      },
+      "sim": {
+        "median": 0.7938,
+        "p05": 0.7076,
+        "minimum_frame": 180,
+        "observed": 62
+      },
+      "sha256": "de8fd31a9ed685bfa735aeea84301f9a17ce388cd7beda87e19a52b42d27af50",
+      "shoulder_p90_px_per_200ms": 0.224
+    },
+    "xiaolu-llip": {
+      "frames": 306,
+      "size": [
+        576,
+        1024
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 14.82,
+      "roll": 0.75,
+      "move": 5.34,
+      "eye": 122.2,
+      "model": "llip",
+      "speaker": "xiaolu",
+      "time": 22.765,
+      "vram_mib": 4364,
+      "timing": "additional_only_warm",
+      "sync": {
+        "best": 1,
+        "C": 5.502,
+        "D": 9.643,
+        "unshifted": 10.069,
+        "frames": 300,
+        "shifted_best": 6,
+        "shifted_C": 5.39
+      },
+      "sim": {
+        "median": 0.7565,
+        "p05": 0.6707,
+        "minimum_frame": 180,
+        "observed": 62
+      },
+      "sha256": "4d80a43213b3e8d9cabaf0236891b23554d09ce721cc7493142d52574ff7b847",
+      "shoulder_p90_px_per_200ms": 0.205
+    },
+    "xiaolu-muse": {
+      "frames": 306,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 12.74,
+      "roll": 0.17,
+      "move": 0.3,
+      "eye": 152.1,
+      "model": "muse",
+      "speaker": "xiaolu",
+      "time": 10.72,
+      "vram_mib": 4364,
+      "timing": "warm",
+      "sync": {
+        "best": -1,
+        "C": 4.636,
+        "D": 9.905,
+        "unshifted": 11.071,
+        "frames": 300,
+        "shifted_best": 4,
+        "shifted_C": 4.721
+      },
+      "sim": {
+        "median": 0.8971,
+        "p05": 0.8552,
+        "minimum_frame": 210,
+        "observed": 62
+      },
+      "sha256": "a1db85ea4b718f6b25a32d3f4ca33edafca07a2fd57d0d598ebd6d61aeef7354",
+      "shoulder_p90_px_per_200ms": 0.0
+    },
+    "xiaolu-pro": {
+      "frames": 306,
+      "size": [
+        384,
+        672
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 14.11,
+      "roll": 2.79,
+      "move": 25.05,
+      "eye": 82.2,
+      "model": "pro",
+      "speaker": "xiaolu",
+      "time": 130.218,
+      "vram_mib": 4738,
+      "timing": "from_wav",
+      "sync": {
+        "best": 0,
+        "C": 7.049,
+        "D": 8.899,
+        "unshifted": 8.899,
+        "frames": 300,
+        "shifted_best": 5,
+        "shifted_C": 6.86
+      },
+      "sim": {
+        "median": 0.8263,
+        "p05": 0.7384,
+        "minimum_frame": 45,
+        "observed": 62
+      },
+      "sha256": "8c731a86ea80bd5599e4967f93dbbf6d18c5fb9a638e37912e09cb70c6e9c88e",
+      "shoulder_p90_px_per_200ms": 1.707
+    },
+    "xiaolu-talk": {
+      "frames": 306,
+      "size": [
+        720,
+        1280
+      ],
+      "duration": 12.24,
+      "face": 306,
+      "audio_offset": 0.0,
+      "mouth": 18.28,
+      "roll": 2.11,
+      "move": 17.21,
+      "eye": 150.3,
+      "model": "talk",
+      "speaker": "xiaolu",
+      "time": 25.391,
+      "vram_mib": 1292,
+      "timing": "motion_plus_render_no_import_or_loading_torch_reserved",
+      "sync": {
+        "best": -1,
+        "C": 9.702,
+        "D": 6.718,
+        "unshifted": 8.785,
+        "frames": 300,
+        "shifted_best": 4,
+        "shifted_C": 9.688
+      },
+      "sim": {
+        "median": 0.8792,
+        "p05": 0.8325,
+        "minimum_frame": 185,
+        "observed": 62
+      },
+      "sha256": "b5ca4dbc6de03101161c46972ab2df0e9dc47037f5910e790872b6b8aec786b3",
+      "shoulder_p90_px_per_200ms": 0.001
+    }
+  }
+}

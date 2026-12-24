@@ -10,7 +10,7 @@ test('the models offered are the twenty makers\' language models, each once, by 
   const all = modelChoices();
   assert.equal(FILM_MODEL_MAKERS.length, 20);
   assert.equal(all.length, FILM_MODEL_MAKERS.reduce((n, m) => n + m.models.length, 0));
-  assert.equal(all[0]!.name, 'Claude Fable 5.2');
+  assert.equal(all[0]!.name, 'Claude Opus 5.6');
   assert.deepEqual([...new Set(all.map((m) => m.maker))], FILM_MODEL_MAKERS.map((m) => m.maker));
   for (const { maker, models } of FILM_MODEL_MAKERS) {
     assert.ok(models.length > 0, maker);
@@ -50,7 +50,7 @@ test('what is typed finds names that begin with it first, never one chosen; noth
   assert.ok(!findModels('opus', ['claude opus 5.5']).some((m) => m.name === 'Claude Opus 5.5'));
   assert.deepEqual(findModels('zzzz-nothing', []), []);
   assert.deepEqual(findModels('', []).map((m) => m.name), modelChoices().map((m) => m.name));
-  assert.deepEqual(findModels('', ['Claude Fable 5.2'], 3).map((m) => m.name), ['Claude Mythos 5.2', 'Claude Haiku 5.5', 'Claude Sonnet 5.5']);
+  assert.deepEqual(findModels('', ['Claude Fable 5.2'], 3).map((m) => m.name), ['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Mythos 5.2']);
   /* a maker's name finds its models */
   assert.ok(findModels('anthropic', []).length > 3 && findModels('anthropic', []).every((m) => m.maker === 'Anthropic'));
 });

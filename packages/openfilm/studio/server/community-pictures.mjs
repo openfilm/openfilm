@@ -7,7 +7,7 @@
  * every visit (measured 2026-11-29: 3.7 s a cover the first time, 1.0 s again; 2.1 s and 0.85 s a poster). Here each is
  * fetched once, drawn at most 1280 wide as a JPEG, and kept by what it is and its version, then served from here at
  * once, offline too; one asked for without a version is read again in the background at most every six hours. With
- * each is kept its look, for a card to show at once while the picture comes, as Pinterest's and Medium's cards do: its
+ * each is kept its look, for a card to show at once while the picture comes: its
  * colour, itself 16 wide (a few hundred bytes, shown blurred) and its shape (its width over its height: a post's cover
  * is shown in its own, so its card is laid out at once). What a list shows is fetched ahead, two at a time,
  * once the list is read, so the next time it is shown its pictures are here.

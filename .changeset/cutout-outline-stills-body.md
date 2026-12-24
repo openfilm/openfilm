@@ -1,0 +1,5 @@
+---
+"openfilm": patch
+---
+
+Cut: the Cutout and Retouch pages work on photos as they do on footage, live and in the export; before, a photo took the settings and showed nothing of them. A cutout can have an outline: solid, dashed or glowing, with its color, width and distance, following a person, an object, a tracked subject or a color key. Retouching gains smile lines, eleven more face shapes (small face, cheekbones, forehead, eye distance and position, brow height, nostrils, nose length, mouth size and position, smile), most of them both ways, and a Body group: longer legs, slimmer and resize, each over an area dragged on the picture, without any download. Faces far away are found too (somebody standing, or seen to the waist), and the page says so where a picture has none. Both pages also work with several clips picked, and "Apply to all clips" copies a page to every other video and photo of the film as one step. Fixed: retouching looked weaker in a large export than in the preview, and dark circles and blush were drawn as flat stripes in wide pictures.

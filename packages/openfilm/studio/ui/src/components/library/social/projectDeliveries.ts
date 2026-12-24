@@ -12,7 +12,18 @@ export type DeliveryJob = {
 type Video = Framing & { kind: 'video'; codec: 'h264'; quality: 'high'; fps: number; audio: true; label: string };
 
 // Studio loads the built-in film library via its import map, without taking a package dependency on a workbench.
+export interface CoverDesign {
+  folder: string;
+  name: string;
+  stage: { w: number; h: number };
+  changed: number;
+}
 export interface FilmExports {
+  coversApi: {
+    list(projectId: string): Promise<{ covers: CoverDesign[]; main: string | null }>;
+    still(projectId: string, folder: string): Promise<{ url: string }>;
+  };
+  coverThumb(projectId: string, cover: CoverDesign, width: number): string;
   filmApi: {
     timelines(id: string): Promise<Timeline[]>;
     film(id: string, signal?: AbortSignal): Promise<{ rev: string; filmMissing?: boolean; value: { stage?: { w: number; h: number } } | null }>;

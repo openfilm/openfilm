@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "typeform",
+  "description": "Your Typeform forms for the agent: it writes a survey or a sign-up form, shows it to you before it goes live, and reads the answers.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/typeform",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 177,
+      "icon": "plug",
+      "title": {
+        "en": "Typeform",
+        "zh-CN": "Typeform",
+        "ja": "Typeform",
+        "ko": "Typeform",
+        "es": "Typeform"
+      },
+      "summary": {
+        "en": "Your Typeform forms for the agent: it writes a survey or a sign-up form, shows it to you before it goes live, and reads the answers.",
+        "zh-CN": "让智能体用你的 Typeform：写问卷或报名表，给你看过再发布，还能读回收到的答案。",
+        "ja": "Typeform のフォームをエージェントに：アンケートや申し込みフォームを作り、公開前に見せて、集まった回答も読みます。",
+        "ko": "에이전트가 내 Typeform을 사용: 설문이나 신청서를 만들어 공개하기 전에 보여 주고, 받은 답도 읽습니다.",
+        "es": "Tus formularios de Typeform para el agente: escribe una encuesta o una inscripción, te la enseña antes de publicarla y lee las respuestas."
+      },
+      "details": {
+        "en": "When to use it: you ask viewers, clients or guests something. A free account gets 10 answers a month and has no question where people upload a file.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a survey asking viewers what they want next\". The agent asks you before it changes anything in Typeform. What it deletes there cannot be brought back.",
+        "zh-CN": "什么时候用：你要问观众、客户或嘉宾一些事。免费账号每个月只能收 10 份答案，也没有让人上传文件的题目。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一份问卷，问观众下一期想看什么」。智能体改动 Typeform 里的东西前会先问你。在那边删掉的东西找不回来。",
+        "ja": "使うとき：視聴者やお客さん、ゲストに何かを尋ねるとき。無料アカウントの回答は月 10 件までで、ファイルを送ってもらう質問は使えません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「次に見たい内容を視聴者に聞くアンケートを作って」。Typeform の中を変える前には確認されます。そこで消したものは元に戻せません。",
+        "ko": "언제: 시청자, 고객, 출연자에게 무언가를 물을 때. 무료 계정은 한 달에 답 10개까지 받고, 파일을 올리게 하는 질문은 쓸 수 없습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"시청자에게 다음에 보고 싶은 걸 묻는 설문을 만들어 줘\". Typeform의 내용을 바꾸기 전에는 먼저 묻습니다. 거기서 지운 것은 되살릴 수 없습니다.",
+        "es": "Cuándo: preguntas algo a tu público, a clientes o a invitados. Una cuenta gratuita recibe 10 respuestas al mes y no tiene la pregunta para subir archivos.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una encuesta para saber qué quiere ver el público». El agente te pregunta antes de cambiar algo en Typeform. Lo que borre allí no se puede recuperar."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "做一份问卷，问观众下一期想看什么",
+            "does": "写好题目，给你看草稿，你同意了再发布。"
+          },
+          {
+            "say": "把收到的回答总结成一段旁白",
+            "does": "读所有答案，归纳出最常见的几条。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a survey asking viewers what they want next",
+            "does": "Writes the questions, shows you the draft and publishes when you agree."
+          },
+          {
+            "say": "Sum up the answers as a short voice-over",
+            "does": "Reads them all and writes from what came up most."
+          }
+        ],
+        "ja": [
+          {
+            "say": "次に見たい内容を視聴者に聞くアンケートを作って",
+            "does": "質問を書き、下書きを見せて、了承後に公開します。"
+          },
+          {
+            "say": "集まった回答を短いナレーションにまとめて",
+            "does": "すべて読み、多かった声から書きます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "시청자에게 다음에 보고 싶은 걸 묻는 설문을 만들어 줘",
+            "does": "질문을 써서 초안을 보여 주고, 동의하면 공개합니다."
+          },
+          {
+            "say": "받은 답을 짧은 내레이션으로 정리해 줘",
+            "does": "모두 읽고 가장 많이 나온 얘기로 씁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz una encuesta para saber qué quiere ver el público",
+            "does": "Escribe las preguntas, te enseña el borrador y publica si estás de acuerdo."
+          },
+          {
+            "say": "Resume las respuestas en una locución corta",
+            "does": "Las lee todas y escribe con lo que más se repite."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "写问卷",
+              "text": "说要问什么就行。"
+            },
+            {
+              "icon": "eye",
+              "title": "先看草稿",
+              "text": "你同意了才发布。"
+            },
+            {
+              "icon": "list",
+              "title": "读答案",
+              "text": "一次看完所有回复。"
+            },
+            {
+              "icon": "gauge",
+              "title": "看结果",
+              "text": "多少人打开、多少人填完。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Writes the form",
+              "text": "Say what you want to know."
+            },
+            {
+              "icon": "eye",
+              "title": "A draft first",
+              "text": "Live only when you agree."
+            },
+            {
+              "icon": "list",
+              "title": "Reads the answers",
+              "text": "All of them at once."
+            },
+            {
+              "icon": "gauge",
+              "title": "Results",
+              "text": "Who opened it, who finished."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "フォームを書く",
+              "text": "聞きたいことを伝えるだけ。"
+            },
+            {
+              "icon": "eye",
+              "title": "まず下書き",
+              "text": "公開は了承してから。"
+            },
+            {
+              "icon": "list",
+              "title": "回答を読む",
+              "text": "まとめて一度に。"
+            },
+            {
+              "icon": "gauge",
+              "title": "結果",
+              "text": "開いた人、答え終えた人。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "설문 쓰기",
+              "text": "궁금한 것만 말하세요."
+            },
+            {
+              "icon": "eye",
+              "title": "초안 먼저",
+              "text": "동의해야 공개됩니다."
+            },
+            {
+              "icon": "list",
+              "title": "답 읽기",
+              "text": "한 번에 모두."
+            },
+            {
+              "icon": "gauge",
+              "title": "결과",
+              "text": "누가 열고 끝까지 답했는지."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Escribe el formulario",
+              "text": "Di qué quieres saber."
+            },
+            {
+              "icon": "eye",
+              "title": "Primero un borrador",
+              "text": "Se publica si aceptas."
+            },
+            {
+              "icon": "list",
+              "title": "Lee las respuestas",
+              "text": "Todas de una vez."
+            },
+            {
+              "icon": "gauge",
+              "title": "Resultados",
+              "text": "Quién lo abrió y lo acabó."
+            }
+          ]
+        }
+      },
+      "about": "writes, edits and publishes the person's Typeform forms and pages, and reads answers and results; deletions are permanent (Typeform's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who ask their audience",
+        "zh-CN": "要向观众或客户做调查的人",
+        "ja": "視聴者やお客さんの声を集める人",
+        "ko": "시청자와 고객의 의견을 모으는 사람",
+        "es": "Creadores y equipos que preguntan a su público"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

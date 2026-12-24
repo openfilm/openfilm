@@ -9,7 +9,7 @@
 .start h2 { font-size: 19px; font-weight: 630; }
 .start p { max-width: 430px; }
 .start .primary { margin-top: 8px; min-height: 36px; }
-.primary, .button, .card > header button, .copy button, .cover a { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 13px; font-weight: 550; line-height: 1.3; cursor: pointer; }
+.primary, .button, .card > header button, .copy button, .cover a { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 13px; font-weight: 500; line-height: 1.3; cursor: pointer; }
 .button, .primary { border-radius: 999px; padding: 6px 13px; min-height: 32px; }
 .button { color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
 .button:hover, .item:hover { background: var(--bg-hover); }
@@ -22,7 +22,7 @@
 .card h2 small, .flex small { margin-inline-start: 6px; }
 .card > header button, .copy button, .cover a { color: var(--text-muted); }
 .card > header button:hover, .copy button:hover, .cover a:hover { color: var(--text); }
-.flex { flex: 1 1 154px; font-weight: 560; overflow-wrap: anywhere; }
+.flex { flex: 1 1 154px; font-weight: 600; overflow-wrap: anywhere; }
 .row select, .row input, .version { border: 1px solid var(--frame-line); min-width: 0; max-width: 100%; font-size: 13px; background: var(--bg-field); color: var(--text); border-radius: 8px; padding: 7px 10px; }
 .row input { flex: 1 1 160px; user-select: text; }
 .scope { margin-inline-start: auto; }
@@ -33,7 +33,7 @@
 .drag img { width: 58px; height: 36px; object-fit: cover; border-radius: 6px; }
 .drag svg, .item svg { flex: none; color: var(--text-faint); }
 .drag > span, .item span:not(.thumb) { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.drag b, .item b { font-size: 14px; font-weight: 590; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drag b, .item b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item small, .drag small { overflow-wrap: anywhere; }
 .item { padding: 8px; border-radius: 9px; width: 100%; }
 .row > .item { flex: 1 1 245px; }

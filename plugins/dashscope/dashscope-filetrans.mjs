@@ -83,11 +83,7 @@ export async function fileTranscription(auth, model, src, ctx) {
   if (!TASK_ID.test(id ?? '')) {
     ctx.say('Uploading audio to Alibaba Cloud private temporary storage for Filetrans.');
     const url = await stageAudio(auth, model, await ctx.read(src), ctx);
-    const qwen3 = model.startsWith('qwen3-');
-    const { output } = await dashscope(auth, '/services/audio/asr/transcription', ctx, {
-      model, input: qwen3 ? { file_url: url } : { file_urls: [url] },
-      parameters: qwen3 ? { enable_words: true } : {},
-    });
+    const { output } = await dashscope(auth, '/services/audio/asr/transcription', ctx, { model, input: { file_urls: [url] }, parameters: {} });
     id = output?.task_id;
     if (!TASK_ID.test(id ?? '')) throw new Error(`${NAME} did not start a Filetrans task.`);
     await ctx.checkpoint?.({ kind: 'dashscope-filetrans', id, model });

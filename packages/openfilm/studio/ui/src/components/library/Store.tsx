@@ -83,9 +83,9 @@ export function StoreCard({ icon, cover, title, prefix, badges, by, summary, met
         </div>
       </div>
     );
-    /* a light row, as Figma lists plugins and skills: a 48 px icon, 16 px from its name, whose it is with how many like
+    /* a light row: a 48 px icon, 16 px from its name, whose it is with how many like
        and use it, what it is for in two lines, the next step at the right beside the name (River, 2026-12-07: the
-       home's cards were too heavy; "图标大小可以参考figma", sizes measured from his Figma screenshots) */
+       home's cards were too heavy) */
     return (
       <div {...opener(onOpen)} data-store-card={title} data-store-row="" title={summary || undefined}
         className="-mx-3 flex min-w-0 cursor-pointer items-start gap-4 rounded-[12px] px-3 py-3 outline-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]">
@@ -203,7 +203,7 @@ export function ManageButton({ label, items }: { label: string; items: readonly 
 }
 
 /**
- * A work page's parts as tabs, as Figma's resource pages have About | Comments: each its name and how many it holds
+ * A work page's parts as tabs (About | Comments): each its name and how many it holds
  * when that is counted; pressed, its part is shown under them. The one shown is bold with a line under it, and the
  * others keep their places (each keeps the width it has bold).
  */

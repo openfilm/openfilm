@@ -7,9 +7,9 @@
  * checked on its own.
  *
  * What 剪映 reads (tested with 剪映 11.6 on macOS): a folder in its drafts folder with `draft_info.json` (what Windows
- * calls `draft_content.json`; both are written) and `draft_meta_info.json`, plain JSON. 剪映 saves its own drafts
- * encrypted, but opens a plain one and saves it encrypted from then on. CapCut keeps its drafts plain; a draft says
- * which of the two wrote it.
+ * calls `draft_content.json`: only the one of this computer is written, see draftFile) and `draft_meta_info.json`,
+ * plain JSON. 剪映 saves its own drafts encrypted, but opens a plain one and saves it encrypted from then on. CapCut
+ * keeps its drafts plain; a draft says which of the two wrote it.
  *
  * The rules:
  *   · Times are microseconds: a clip's frames on the plan's rate, rounded edge by edge, so two clips back to back
@@ -29,8 +29,9 @@
  *     lists none of them and finds a video by nothing but its path.
  *   · Several timelines are one draft, as the app keeps its own since it has timelines (剪映 11.9, CapCut 9.9): each
  *     timeline a whole draft_info.json in `Timelines/<its id>/`, listed in `Timelines/project.json` (the first the
- *     main one, its id the draft's, and the draft_info.json beside the meta a copy of it) and docked side by side in
- *     `timeline_layout.json`; the media library is the draft's, one entry a file whichever timelines use it.
+ *     main one, its id the draft's, and the draft's own file beside the meta, draftFile, a copy of it) and docked
+ *     side by side in `timeline_layout.json`; the media library is the draft's, one entry a file whichever timelines
+ *     use it.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -38,7 +39,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { filmSubtitleLanguageOf } from './film-subtitle.mjs';
 import { allocateLanes, ownLook } from './nle.mjs';
 import { draftCaptionTracks } from './draft-captions.mjs';
-import { jianyingCaptionStyle } from './jianying-captions.mjs';
+import { casedAs, jianyingCaptionStyle } from './jianying-captions.mjs';
 
 /**
  * @typedef {import('./nle.mjs').NleTimeline} NleTimeline
@@ -110,6 +111,16 @@ export function draftsRoot(app, { platform = process.platform, home, localAppDat
   for (const dir of [chosen, join(user, 'Projects', 'com.lveditor.draft')]) if (dir && exists(dir)) return dir;
   return null;
 }
+
+/**
+ * The file a draft is in, as 剪映 and CapCut on this computer read and save it: `draft_content.json` on Windows,
+ * `draft_info.json` on a Mac. Only that one is written. The app saves its edits over the one it uses and leaves the
+ * other as it was exported (剪映 11.9 on macOS never touches a `draft_content.json`; 剪映 12.0 on Windows saves an
+ * encrypted `draft_content.json` beside a plain `draft_info.json`), so a copy under the other name stays the draft as
+ * exported, and in 剪映 on Windows the draft came back so after a restart: its cutout and its new name gone (2026-12-21).
+ * @param {NodeJS.Platform} [platform]
+ */
+export const draftFile = (platform = process.platform) => platform === 'win32' ? 'draft_content.json' : 'draft_info.json';
 
 /** 剪映 ids: 32 hex digits for materials and clips, an upper-case UUID for the draft. */
 const hex = () => randomUUID().replace(/-/g, '');
@@ -481,7 +492,7 @@ export function jianyingDraft(timeline, opts) {
       name: lane ? `${label} (${lane + 1})` : label, type: 'text',
       segments: items.map(({ cue, start: from, end: to, position }) => {
         const id = hex();
-        const text = cue.text.trim();
+        const text = casedAs(cue.text.trim(), cue.draftLook?.css['text-transform']);
         const { glyph, material: style } = jianyingCaptionStyle(cue.draftLook, timeline, opts.fonts, text);
         materials.texts.push({
           id, type: 'subtitle', add_type: 1, recognize_task_id: task, recognize_text: text, language, group_id: group,

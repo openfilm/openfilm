@@ -2,7 +2,7 @@
 .menu { composes:of-menu from global; display:flex; flex-direction:column; width:208px; max-width:calc(100vw - 24px); max-height:var(--popover-max-h,80vh); overflow-y:auto; overscroll-behavior:contain; outline:none; }
 /* the Community's flyout: the popup menu's card round two rows of marks, under a heading each */
 .flyout { composes:of-menu from global; position:absolute; width:220px; max-width:calc(100vw - 20px); padding:13px; outline:none; }
-/* as the Claude app's account menu (the reference for this one): its lines start 11 px in, not 15, and end 14 px in */
+/* the account's menu: its lines start 11 px in, not 15, and end 14 px in */
 .menu { --menu-sep-margin:4px 8px 4px 6px; }
 .row { composes:of-menu-item from global; padding-inline:6px 9px; }
 .label { flex:1; min-width:0; }
@@ -42,11 +42,11 @@
   background: var(--bg-field);
   color: var(--text-muted);
 }
-.sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+.sidebarName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 /* the account not read yet: said in the muted colour, a hint and not a name */
 .sidebarReading { color: var(--text-muted); font-weight: 450; }
 
-/* The account's menu, in the menu's own measures: its head one panel (as Manus's), its contents starting where the
+/* The account's menu, in the menu's own measures: its head one panel, its contents starting where the
    lines' icons do (5 + 4 + 4 = 13 in), its corners the menu's less its padding, its words the lines' size; in it the
    account in use, a line of the panel that opens the accounts at the side (⇅), and under it the profile, a button of
    the panel's own. The accounts at the side are lines of the same measures. */

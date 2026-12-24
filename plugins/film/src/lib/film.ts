@@ -3,7 +3,7 @@
  * editor adds — Studio's track kinds and badges, clip locations, volume in dB.
  */
 import { rowBadges, trackKind } from '../../server/track-layout.mjs';
-import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipKind, isPage, isStill, kindOf, soundRole } from '../../lib/film-doc.mjs';
+import { DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, clipMix, clipKind, isPage, isStill, kindOf, soundRole } from '../../lib/film-doc.mjs';
 import type { FilmBox, FilmClip, FilmClipKind as FilmSrcKind, FilmDoc, FilmOverride, FilmTrack } from '../../lib/film-doc.d.mts';
 import { beforeMark } from '../../lib/text-scan.mjs';
 
@@ -17,10 +17,16 @@ export const FILM_DEFAULT_STAGE = DEFAULT_STAGE;
 
 export const filmSrcIsStill: (src: string) => boolean = isStill;
 /**
- * A thing of OpenFilm's library taken into the project (`saved/openfilm/…`: a sticker, a text, an effect): a page with
- * no source of its own to trim into. As a still's, its left edge changes its length (its way in stays at its start).
+ * Where a thing of OpenFilm's library lies among the library's (`saved/openfilm/<its name>/…`), however it came into the
+ * project: taken from the library, with something the person kept and put in again (`saved/<its place>/saved/openfilm/…`),
+ * or named by a compound clip's film from its own folder (`../../saved/openfilm/…`). Null: nothing of the library's.
  */
-export const filmSrcIsLibrary = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith('saved/openfilm/'));
+export const filmLibraryPath = (src: string | undefined): string | null => /(?:^|\/)(saved\/openfilm\/.+)$/.exec(src?.split('#')[0] ?? '')?.[1] ?? null;
+/**
+ * A thing of OpenFilm's library (a sticker, a text, an effect): a page with no source of its own to trim into. As a
+ * still's, its left edge changes its length (its way in stays at its start).
+ */
+export const filmSrcIsLibrary = (src: string | undefined): boolean => filmLibraryPath(src) !== null;
 export const filmSrcIsPage: (src: string) => boolean = isPage;
 /** What a clip is, as film.html says it (a page, a video, a still, a sound). */
 export const filmSrcKind = clipKind;
@@ -64,7 +70,9 @@ export function filmTrackBadges(tracks: readonly ({ kind: string } | { clips: re
 /** A sound's role in the mix, from where it lives (generated sounds are filed by kind; anything else is a voice). */
 export type FilmAudioRole = 'voice' | 'sfx' | 'music';
 
-export function filmAudioRoleOf(src: string): FilmAudioRole {
+export function filmAudioRoleOf(src: string, attrs?: Record<string, string>): FilmAudioRole {
+  const role = attrs && clipMix({ attrs }).role;
+  if (role && role !== 'footage') return role;
   return soundRole(src);
 }
 

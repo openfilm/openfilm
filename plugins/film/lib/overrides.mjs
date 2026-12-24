@@ -158,6 +158,7 @@ function splitInto(el, split) {
       return span;
     }));
   }
+  dress(el, parts);
   /* a line's words go at once: their turn is their line's */
   let turns = parts.map((_, i) => i);
   if (split.by === 'line') {
@@ -176,6 +177,30 @@ function splitInto(el, split) {
   parts.forEach((span, i) => {
     span.style.animation = split.animation;
     span.style.animationDelay = `${Math.round(((split.start ?? 0) + orderOf(turns[i]) * split.stagger) * 1000) / 1000}s`;
+  });
+}
+
+/**
+ * What an element draws on its own words, drawn on its parts too: a part is a box of its own, which an underline does
+ * not reach, nor a fill clipped to the words (its `background-clip: text`) once the part moves. Each has its piece of
+ * the fill where the whole one's would be.
+ */
+function dress(el, parts) {
+  const styleOf = (n) => el.ownerDocument.defaultView?.getComputedStyle?.(n);
+  const css = styleOf(el);
+  if (!css || !parts.length) return;
+  for (const span of parts) {
+    /* its line's, or that of the characters styled apart it is among */
+    const line = [el, span.parentElement].map((n) => styleOf(n)?.textDecorationLine).find((one) => one && one !== 'none');
+    if (line) span.style.textDecorationLine = line;
+  }
+  if (!css.backgroundImage || css.backgroundImage === 'none' || !/text/.test(css.webkitBackgroundClip || css.backgroundClip || '')) return;
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const at = parts.map((span) => (span.offsetParent === el ? [span.offsetLeft, span.offsetTop] : [span.offsetLeft - el.offsetLeft, span.offsetTop - el.offsetTop]));
+  parts.forEach((span, i) => {
+    span.style.background = `${css.backgroundImage} ${-at[i][0]}px ${-at[i][1]}px / ${w}px ${h}px`;
+    span.style.webkitBackgroundClip = 'text';
+    span.style.backgroundClip = 'text';
   });
 }
 

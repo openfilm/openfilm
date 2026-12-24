@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tella",
+  "description": "Screen recordings in Tella: the agent edits your recordings, adds text, layouts and blur, and shares them.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tella",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 55,
+      "icon": "plug",
+      "title": {
+        "en": "Tella",
+        "zh-CN": "Tella",
+        "ja": "Tella",
+        "ko": "Tella",
+        "es": "Tella"
+      },
+      "summary": {
+        "en": "Screen recordings in Tella: the agent edits your recordings, adds text, layouts and blur, and shares them.",
+        "zh-CN": "Tella 里的录屏：智能体剪你的录屏，加文字、布局和打码，再分享出去。",
+        "ja": "Tella の画面収録：収録を編集し、文字やレイアウト、ぼかしを入れて共有します。",
+        "ko": "Tella의 화면 녹화: 녹화를 편집하고 글자·레이아웃·블러를 넣어 공유합니다.",
+        "es": "Grabaciones de pantalla en Tella: el agente edita tus grabaciones, añade texto, diseños y desenfoque, y las comparte."
+      },
+      "details": {
+        "en": "When to use it: you record demos, tutorials or updates in Tella.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Blur the email address in my latest Tella recording and add a title at the start\". The agent asks you before it changes anything in Tella.",
+        "zh-CN": "什么时候用：你用 Tella 录产品演示、教程或进展汇报。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我最新那条 Tella 录屏里的邮箱打码，开头加个标题」。智能体改动 Tella 里的东西前会先问你。",
+        "ja": "使うとき：デモやチュートリアル、近況報告を Tella で収録しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Tella の最新の収録でメールアドレスをぼかして、冒頭にタイトルを入れて」。Tella の中を変える前には確認されます。",
+        "ko": "언제: Tella로 데모, 튜토리얼, 업데이트 영상을 녹화할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최신 Tella 녹화에서 이메일 주소를 블러 처리하고 처음에 제목을 넣어 줘\". Tella의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: grabas demos, tutoriales o novedades en Tella.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Desenfoca el correo en mi última grabación de Tella y pon un título al principio». El agente te pregunta antes de cambiar algo en Tella."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我最新那条 Tella 录屏里的邮箱打码，开头加个标题",
+            "does": "给那一块打码，在开头叠上标题。"
+          },
+          {
+            "say": "把新手引导视频换成摄像头在角落的布局",
+            "does": "在 Tella 里把整条视频换成这个布局。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Blur the email address in my latest Tella recording and add a title at the start",
+            "does": "Blurs that part and puts a title over the opening."
+          },
+          {
+            "say": "Use a layout with my camera in the corner for the onboarding video",
+            "does": "Sets that layout across the video in Tella."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Tella の最新の収録でメールアドレスをぼかして、冒頭にタイトルを入れて",
+            "does": "その部分をぼかし、冒頭にタイトルを重ねます。"
+          },
+          {
+            "say": "オンボーディング動画を、カメラが隅にあるレイアウトにして",
+            "does": "Tella で動画全体をそのレイアウトにします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "최신 Tella 녹화에서 이메일 주소를 블러 처리하고 처음에 제목을 넣어 줘",
+            "does": "그 부분을 가리고 시작에 제목을 올립니다."
+          },
+          {
+            "say": "온보딩 영상을 카메라가 구석에 있는 레이아웃으로 바꿔 줘",
+            "does": "Tella에서 영상 전체를 그 레이아웃으로 바꿉니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Desenfoca el correo en mi última grabación de Tella y pon un título al principio",
+            "does": "Desenfoca esa parte y pone un título sobre el inicio."
+          },
+          {
+            "say": "Usa un diseño con mi cámara en una esquina para el vídeo de bienvenida",
+            "does": "Aplica ese diseño a todo el vídeo en Tella."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "文字",
+              "text": "标题和屏幕文字。"
+            },
+            {
+              "icon": "layers",
+              "title": "布局",
+              "text": "摄像头和屏幕怎么摆。"
+            },
+            {
+              "icon": "eye",
+              "title": "打码",
+              "text": "遮住不该露的东西。"
+            },
+            {
+              "icon": "share",
+              "title": "分享",
+              "text": "发布并分享视频。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Text",
+              "text": "Titles and words on screen."
+            },
+            {
+              "icon": "layers",
+              "title": "Layouts",
+              "text": "Camera and screen, arranged."
+            },
+            {
+              "icon": "eye",
+              "title": "Blur",
+              "text": "Hides what should not show."
+            },
+            {
+              "icon": "share",
+              "title": "Share",
+              "text": "Publishes and shares videos."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "文字",
+              "text": "タイトルと画面の文字。"
+            },
+            {
+              "icon": "layers",
+              "title": "レイアウト",
+              "text": "カメラと画面の配置。"
+            },
+            {
+              "icon": "eye",
+              "title": "ぼかし",
+              "text": "見せたくないものを隠す。"
+            },
+            {
+              "icon": "share",
+              "title": "共有",
+              "text": "公開して共有。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "글자",
+              "text": "제목과 화면 글자."
+            },
+            {
+              "icon": "layers",
+              "title": "레이아웃",
+              "text": "카메라와 화면 배치."
+            },
+            {
+              "icon": "eye",
+              "title": "블러",
+              "text": "보이면 안 되는 것을 가립니다."
+            },
+            {
+              "icon": "share",
+              "title": "공유",
+              "text": "게시하고 공유합니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Texto",
+              "text": "Títulos y texto en pantalla."
+            },
+            {
+              "icon": "layers",
+              "title": "Diseños",
+              "text": "Cámara y pantalla, en su sitio."
+            },
+            {
+              "icon": "eye",
+              "title": "Desenfoque",
+              "text": "Oculta lo que no debe verse."
+            },
+            {
+              "icon": "share",
+              "title": "Comparte",
+              "text": "Publica y comparte vídeos."
+            }
+          ]
+        }
+      },
+      "about": "edits, polishes and shares the person's Tella screen recordings: text, layouts, blur, sound (Tella's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who records demos and tutorials in Tella",
+        "zh-CN": "用 Tella 录演示和教程的人",
+        "ja": "Tella でデモやチュートリアルを録る人",
+        "ko": "Tella로 데모와 튜토리얼을 녹화하는 사람",
+        "es": "Quien graba demos y tutoriales en Tella"
+      },
+      "on": false
+    }
+  }
+}

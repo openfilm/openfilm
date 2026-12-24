@@ -1,0 +1,52 @@
+/* a service one connects: its mark, what one has of it, and one button; the rest of the row opens its own page */
+.services { display: grid; grid-template-columns: repeat(auto-fill, minmax(264px, 1fr)); gap: 8px; }
+.service { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 64px; padding: 0 12px; border-radius: 8px; background: var(--box); }
+.service:hover { background: var(--box-hover); }
+.whole { position: absolute; inset: 0; border-radius: 8px; }
+.words { flex: 1; min-width: 0; pointer-events: none; }
+.words b { display: block; overflow: hidden; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.words small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.words small[data-wrong] { color: var(--warn); }
+.mark { flex: none; pointer-events: none; }
+.globe { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: var(--bg-field); color: var(--text-muted); }
+.act { position: relative; z-index: 1; display: flex; flex: none; align-items: center; gap: 2px; }
+.joined { display: grid; place-items: center; width: 28px; height: 28px; color: var(--text-muted); }
+.waits { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+
+/* beside a film a line each, no box round it */
+[data-film-library] .services { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 2px 16px; margin: 0 -6px; }
+[data-film-library] .service { gap: 10px; height: 48px; padding: 0 6px; background: none; }
+[data-film-library] .service:hover { background: var(--row-hover); }
+[data-film-library] .globe { width: 32px; height: 32px; }
+@container film-library (max-width: 390px) { [data-film-library] .service .waits span { display: none; } [data-film-library] .one header { flex-wrap: wrap; } [data-film-library] .one .words { flex: 1 1 110px; } }
+
+/* one of them, read down */
+.one { display: flex; flex-direction: column; gap: 8px; max-width: 640px; padding: 4px 0 32px; }
+.one header { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.one header b { font-size: 15px; font-weight: 600; line-height: 22px; }
+.one > p { color: var(--text-muted); }
+.one > p b { color: var(--text); font-weight: 500; }
+.one > .wrong { margin-bottom: 8px; padding: 10px 12px; border-radius: 8px; background: var(--box); color: var(--warn); }
+.one a { color: var(--accent); }
+.one h3 { display: flex; align-items: baseline; gap: 8px; margin-top: 20px; font-size: 15px; font-weight: 600; line-height: 22px; }
+.one h3 small { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.says { display: flex; flex-direction: column; gap: 4px; }
+.says button { display: block; width: 100%; padding: 10px 12px; border-radius: 8px; background: var(--box); text-align: start; }
+.says button:hover:not(:disabled) { background: var(--box-hover); }
+.says button:disabled { cursor: default; opacity: 1; }
+.says b { display: block; font-weight: 500; }
+.says small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.does { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; }
+.does dt { font-weight: 500; }
+.does dd { color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.steps { display: flex; flex-direction: column; gap: 6px; padding-inline-start: 20px; color: var(--text-muted); list-style: decimal; }
+.one footer { display: flex; align-items: center; gap: 12px; margin-top: 24px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.one footer button { flex: none; }
+
+[data-film-library] .one { gap: 6px; padding-bottom: 12px; }
+[data-film-library] .one header { gap: 12px; margin-bottom: 8px; }
+[data-film-library] .one header b, [data-film-library] .one h3 { font-size: 13px; line-height: 20px; }
+[data-film-library] .one h3 { margin-top: 12px; }
+[data-film-library] .one > p, [data-film-library] .steps { font-size: 12px; line-height: 18px; }
+[data-film-library] .does { grid-template-columns: 1fr; gap: 8px; }
+[data-film-library] .one footer { flex-wrap: wrap; margin-top: 14px; }

@@ -1,8 +1,11 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { addPluginWords } from 'openfilm/studio';
 import { nodeReference, type NodeRef } from './node-reference.ts';
+
+// These card snapshots use English regardless of the OS language.
+beforeEach(t => { if (typeof navigator !== 'undefined') t.mock.getter(navigator, 'languages', () => ['en']); });
 
 const i18n = new URL('../../i18n/', import.meta.url);
 addPluginWords('canvas', Object.fromEntries(readdirSync(i18n).map((name) => [`../i18n/${name}`, JSON.parse(readFileSync(new URL(name, i18n), 'utf8'))])));

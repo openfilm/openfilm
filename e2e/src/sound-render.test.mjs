@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mix } from '../../plugins/film/lib/shared.mjs';
-import { CEILING_DB, RATE, dbGain, defineProcessor, limiterLatency } from '../../packages/openfilm/src/sound-engine.mjs';
+import { CEILING_DB, RATE, dbGain, defineProcessor, limiterHistory, limiterLatency } from '../../packages/openfilm/src/sound-engine.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const skip = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 };
@@ -95,7 +95,9 @@ test('a film\'s sound exported is what the preview\'s worklet makes of the same 
   const at = Math.round(1.52 * RATE), start = 4800;
   const live = /** @type {[Float32Array, Float32Array]} */ (raw.map((c) => { const b = new Float32Array(start + n - at); b.set(c.subarray(at), start); return b; }));
   const warm = raw.map((c) => c.slice(at - RATE, at));
-  const middle = await heard(live, start + n - at + lag, (p) => p.port.onmessage?.({ data: { start, warm } }));
+  const history = limiterHistory(warm[0], warm[1], 0, RATE);
+  const message = structuredClone({ start, history }, { transfer: [history.l.buffer, history.r.buffer, history.peak.buffer, history.need.buffer] });
+  const middle = await heard(live, start + n - at + lag, (p) => p.port.onmessage?.({ data: message }));
   assert.ok(same(middle[0].subarray(start + lag), out[0].subarray(at)) && same(middle[1].subarray(start + lag), out[1].subarray(at)), 'heard from the middle: the same samples');
 });
 

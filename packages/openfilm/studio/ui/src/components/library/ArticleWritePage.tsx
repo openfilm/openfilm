@@ -1,6 +1,6 @@
 /**
  * Writing an article (Write article in the Posts page's box, or Publish ▾ Post), laid out as it will be read (library/
- * ArticlePage) and as X's article editor (River, 2026-12-05: the cover at the top, in the reading page and here): its
+ * ArticlePage; River, 2026-12-05: the cover at the top, in the reading page and here): its
  * cover at the top of the column (none yet, its place to add one: a press, or a picture dropped on it), a title, a line
  * of what it is about if they like, then its blocks (library/ArticleBlockEditor). A cover is a picture of the author's
  * own (picked, dropped or from a link: library/ArticleCoverPicker); one published with none is read as words. With no
@@ -59,7 +59,7 @@ import { Toast, useToast } from '../Toast';
 import type { ArticleEditor } from './article-blocks';
 import styles from './ArticleWritePage.module.css';
 
-const ArticleBlockEditor = React.lazy(() => import('./ArticleBlockEditor'));
+import { ArticleBlockEditor } from './article-block-editor-load';
 
 /** An article being written, as this computer keeps it. */
 interface ArticleDraft {
@@ -122,7 +122,7 @@ function clearDraft(of: string | null) {
   try { localStorage.removeItem(draftAt(of)); if (!of) localStorage.removeItem(OLD_DRAFT_AT); } catch { /* off */ }
 }
 
-/* new posts' drafts, as Reddit keeps them: each 发帖 starts a new one, and those written before wait in the Drafts
+/* new posts' drafts: each 发帖 starts a new one, and those written before wait in the Drafts
    menu, the latest first (twenty at most). The one draft kept before there were many is the first of them. */
 const DRAFTS_AT = 'openfilm.post-drafts';
 interface KeptDraft { id: string; at: number; draft: Partial<ArticleDraft> }
@@ -164,7 +164,7 @@ export async function keepArticleMedia(file: File): Promise<string> {
   return `pictures/${(await tutorialsApi.keepPicture(file)).id}.jpg`;
 }
 
-/** Autosizing words: a title or a line, as Notion's page heads are. */
+/** Words in a box that grows with them: a title or a line. */
 function Words({ value, onChange, placeholder, className, max, onEnter }: { value: string; onChange: (v: string) => void; placeholder: string; className: string; max: number; onEnter?: () => void }) {
   const ref = React.useRef<HTMLTextAreaElement>(null);
   React.useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`; } }, [value]);

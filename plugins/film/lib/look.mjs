@@ -79,7 +79,8 @@ export async function look(args, opts = {}) {
     const edits = await film.page.evaluate(() => window.__filmOverrides?.() ?? []).catch(() => []);
     for (const clip of edits) {
       const fade = clip.fade ? [`fades ${[clip.fade[0] > 0 && `in ${fmt(clip.fade[0])}`, clip.fade[1] > 0 && `out ${fmt(clip.fade[1])}`].filter(Boolean).join(', ')}`] : [];
-      sounds.push(`✎ ${clip.id}  overrides: ${[...fade, ...clip.overrides.map((o) => `${o.at} ${[o.text != null && 'text', o.runs?.length && 'characters styled apart', o.t && 'moved', o.s != null && 'scaled', o.r != null && 'rotated', ...Object.keys(o.style ?? {})].filter(Boolean).join(', ')}`)].join(' · ')}`);
+      const audio = clip.audio ? [`audio ${Object.entries(clip.audio).map(([k, v]) => `${k} ${v}`).join(', ')}`] : [];
+      sounds.push(`✎ ${clip.id}  overrides: ${[...fade, ...audio, ...clip.overrides.map((o) => `${o.at} ${[o.text != null && 'text', o.runs?.length && 'characters styled apart', o.t && 'moved', o.s != null && 'scaled', o.r != null && 'rotated', ...Object.keys(o.style ?? {})].filter(Boolean).join(', ')}`)].join(' · ')}`);
       for (const o of clip.overrides) {
         if (clip.drawn && !o.found) warnings.push(`${clip.id}: the override of ${o.at} finds nothing in ${clip.src} any more; keep that element (and its id) in the page, or drop the entry from the clip's overrides`);
       }

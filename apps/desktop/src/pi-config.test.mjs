@@ -172,7 +172,7 @@ test('a model given levels is its service twice: as itself (no reasoning setting
 test('the effort option: for a model offering more than one, its levels named', () => {
   assert.equal(effortOption(['auto'], 'auto'), null);
   assert.deepEqual(effortOption(['auto', 'xhigh'], 'xhigh'), { id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: 'xhigh',
-    options: [{ value: 'auto', name: 'Auto' }, { value: 'xhigh', name: 'Extra high' }] });
+    options: [{ value: 'auto', name: 'Auto' }, { value: 'xhigh', name: 'Extra' }] });
 });
 
 test('why a turn failed, in plain words: a service that sent nothing in time, a conversation too long for the model; else as Pi said it', () => {

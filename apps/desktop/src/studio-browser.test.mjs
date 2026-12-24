@@ -20,7 +20,7 @@ test('an export at Studio ready waits for the first browser probe, but not its c
   const stubs = new Map([
     ['openfilm/server', 'export const startStudio = async () => ({}), vaultSealer = () => {};'],
     ['openfilm/browser', `export { beginHeadlessInstallation } from ${browser}; export const launch = process.parentPort.launch;`],
-    ['./ffmpeg-runtime.mjs', 'export const ffmpegInstallation = () => ({}), ffmpegOnPath = () => true;'],
+    ['./ffmpeg-runtime.mjs', 'export const ffmpegInstallation = () => ({}), ffmpegOnPath = () => true, probeFfmpeg = async () => true;'],
   ]);
   const hooks = registerHooks({
     resolve(name, context, next) {

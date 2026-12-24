@@ -168,17 +168,18 @@ test('a sound\'s volume over its time on the timeline: ⌘-click on its line add
     await until(async () => (await keysOf())?.length === 2, 'Undo takes the pasted point back');
     assert.deepEqual(await keysOf(), eased, 'the curve stays');
 
-    /* the inspector: Volume's ‹ ◇ › at the end of its row; › takes the playhead to a point, where ◆ takes it away;
+    /* the inspector: Volume's ‹ ◇ › beside its section's name; › takes the playhead to a point, where ◆ takes it away;
        the last taken away, its level stays as the clip's own */
     await sound.click({ position: { x: 10, y: 8 } });
     await page.locator('[role="tab"][id$="-sound"]').click();
     await until(async () => (await page.locator('[data-volume-keys-field="2"]').count()) === 1, 'the inspector shows its points');
+    const head = page.locator('[data-section]:has([data-volume-keys-field])');
     const row = page.locator('[data-volume-keys-field] [data-key-row="volume"]');
     const takeOne = async () => {
       const remove = row.getByRole('button', { name: 'Remove this keyframe' });
       if (!(await remove.count())) {
-        const next = row.getByRole('button', { name: 'Next keyframe' });
-        await (await next.isEnabled() ? next : row.getByRole('button', { name: 'Previous keyframe' })).click();
+        const next = head.getByRole('button', { name: 'Next keyframe' });
+        await (await next.isEnabled() ? next : head.getByRole('button', { name: 'Previous keyframe' })).click();
         await until(async () => (await remove.count()) === 1, 'the playhead on a point: its ◆');
       }
       await remove.click();

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyOps } from '@openfilm/film';
-import { readVtt, retimedStyle } from '@openfilm/film/page';
+import { localMsOf, readVtt, retimedStyle } from '@openfilm/film/page';
 import type { Op } from '@openfilm/film/page';
 import {
-  planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, slowestSpeeds,
+  filmSpeed, planRetime, planSpeeds, retimeMarkers, retimedLength, retimeRange, retimeVtt, retimedSpeed, slowestSpeeds,
 } from './clip-retime.ts';
 import type { EditClip, EditModel, EditTrack } from '@openfilm/film/page';
+import { averageOf, pointsOf } from './speed-curve.ts';
 
 /*
  * As in timeline-edit's tests: every plan is applied to film.html's value by the server's own code (ops.mjs), and the
@@ -114,6 +115,42 @@ test('with linkage, a title riding on a main-track clip stays on its footage whe
   assert.deepEqual(after(m, plan), [[['t', 1.5, 2]], [['a', 0, 1], ['b', 1, 2]]]);
 });
 
+test('a speed that changes goes along each clip\'s own time, the sound linked to it bending with it', () => {
+  const m = model(
+    [['a', 0, 6, { link: 'ka', inMs: 2000 }], ['b', 6, 9], ['page', 9, 11, { still: true, paced: true, page: true }]],
+    [['sa', 1, 5, { link: 'ka', inMs: 3000 }]],
+  );
+  const points = pointsOf('hero');
+  const plan = planSpeeds(m, ['a', 'sa', 'b'], averageOf(points), { ripple: true, points });
+  const film = filmAfter(m, plan);
+  const at = (id: string) => clipIn(film, id) as FilmClip & { time: [number, number]; speedCurve: [number, number][] };
+  const a = at('a'), b = at('b'), sa = at('sa');
+  assert.deepEqual([a.time, b.time, sa.time], [[2, 8], [0, 3], [3, 7]], 'each plays the part it played');
+  assert.deepEqual([a.speedCurve[0], a.speedCurve.at(-1), b.speedCurve[0], b.speedCurve.at(-1)], [[2, 1.2], [8, 1.2], [0, 1.2], [3, 1.2]]);
+  assert.ok(Math.abs(a.speed! - b.speed!) < 2e-3 && Math.abs(a.speed! - averageOf(points)) < 2e-3);
+  assert.ok(Math.abs(b.at! - 6 / a.speed!) < 2e-3, 'what follows closes up');
+  assert.deepEqual(sa.speedCurve, a.speedCurve, 'the same seconds of the same recording');
+  const ms = (c: typeof a) => ({ startMs: (c.at ?? 0) * 1000, endMs: (c.at ?? 0) * 1000 + ((c.time[1] - c.time[0]) / c.speed!) * 1000, inMs: c.time[0] * 1000, speed: c.speed!, curve: c.speedCurve });
+  assert.ok(Math.abs((ms(sa).endMs - ms(sa).startMs) - (localMsOf(ms(a), 7000) - localMsOf(ms(a), 3000))) < 1, 'as long as that part of the picture');
+  /* one speed for them all again */
+  const even = applyOps(film as never, planSpeeds(m.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, curve: a.speedCurve })) })), ['a', 'sa', 'b'], 2, { ripple: true }).ops as never) as unknown as FilmValue;
+  for (const id of ['a', 'b', 'sa']) assert.deepEqual([clipIn(even, id).speed, (clipIn(even, id) as { speedCurve?: unknown }).speedCurve], [2, undefined]);
+  /* held in place, an average too slow for the room is refused as one speed is */
+  const slow = [{ x: 0, v: 0.5 }, { x: 1, v: 0.5 }];
+  assert.deepEqual([planSpeeds(m, ['a'], averageOf(slow), { ripple: false, points: slow }).slowest], [1]);
+});
+
+test('the pieces of one shot share one curve along all of it', () => {
+  const m = model([['head', 0, 2]], [['rest', 2, 6, { inMs: 2000 }]]);
+  const points = pointsOf('jump');
+  const film = filmAfter(m, planSpeeds(m, ['head', 'rest'], averageOf(points), { ripple: false, points, whole: true }));
+  const [head, rest] = ['head', 'rest'].map((id) => clipIn(film, id) as FilmClip & { speedCurve: [number, number][] });
+  assert.deepEqual(head!.speedCurve, rest!.speedCurve);
+  assert.deepEqual([head!.speedCurve[0], head!.speedCurve.at(-1)], [[0, 1], [6, 1]]);
+  assert.ok(head!.speed !== rest!.speed);
+  assert.ok(Math.abs(2 / head!.speed! + 4 / rest!.speed! - 6 / averageOf(points)) < 2e-3);
+});
+
 /* ── the whole film ── */
 
 test('the whole film at 1.1×: 110 s becomes 100 s, every cut point scaled and linked picture and dialogue in sync', () => {
@@ -219,4 +256,21 @@ test('caption cues and their words\' timestamps, and the film\'s markers, follow
   assert.deepEqual(retimeMarkers([{ id: 'm', t: 55, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' }], 1.1), [
     { id: 'm', t: 50, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' },
   ]);
+});
+
+test("the film's speed is what most of its main track plays at, and putting it back is as it was", () => {
+  const all = (m: EditModel) => new Set(m.flatMap((t) => t.clips.map((c) => c.id)));
+  const m = model([['music', 0, 9]], [['slow', 0, 2, { speed: 0.5 }], ['a', 2, 6], ['b', 6, 9]]);
+  assert.equal(filmSpeed(m, all(m)), 1);
+  const twice = planRetime(m, 2, { speedable: all(m) });
+  assert.equal(retimedLength(m, 2), twice.lengthMs);
+  const film = filmAfter(m, twice);
+  assert.deepEqual(['slow', 'a', 'music'].map((id) => clipIn(film, id).speed ?? 1), [1, 2, 2]);
+  const fast = m.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, startMs: c.startMs / 2, endMs: c.endMs / 2, speed: c.speed * 2 })) }));
+  assert.equal(filmSpeed(fast, all(fast)), 2, 'most of it is at 2× now, the slow one beside it');
+  const back = filmAfter(fast, planRetime(fast, 1 / filmSpeed(fast, all(fast)), { speedable: all(fast) }));
+  assert.deepEqual(['slow', 'a', 'b', 'music'].map((id) => clipIn(back, id).speed ?? 1), [0.5, 1, 1, 1]);
+  assert.equal(filmSpeed(m, new Set()), 1, 'nothing in it has a speed');
+  const locked = model({ locked: true, clips: [['kept', 0, 8]] }, [['a', 0, 4]]);
+  assert.equal(retimedLength(locked, 2), 8000, 'a locked track stays');
 });

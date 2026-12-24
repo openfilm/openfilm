@@ -26,6 +26,13 @@ function setDocked(next: boolean, keep = true) {
   dockedNow = next;
   for (const listener of [...dockedTold]) listener();
 }
+/** Docked for someone who never docked it nor put it away: Chat's places are all in it (lib/app-mode, as Chat is first shown). */
+export function dockFirst() {
+  try { if (localStorage.getItem(DOCKED_KEY) !== null) return; } catch { return; }
+  keepDocked(true);
+  /* a page that has read it already hears of it once it is drawn */
+  if (dockedNow !== null) queueMicrotask(() => setDocked(true, false));
+}
 const dockedSubscribe = (listener: () => void) => { dockedTold.add(listener); return () => { dockedTold.delete(listener); }; };
 if (typeof window !== 'undefined') window.addEventListener('storage', (event) => { if (event.key === DOCKED_KEY) setDocked(event.newValue === '1', false); });
 

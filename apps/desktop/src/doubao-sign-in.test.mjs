@@ -104,7 +104,7 @@ test('an expired code is removed, and CLI errors never reach the window or the I
   assert.equal(windows[0].css, '');
   await start();
   processes[1].emit('error', new Error('sensitive details'));
-  assert.match(windows[1].page, /获取二维码失败/);
+  assert.ok(windows[1].page.includes('获取二维码失败'));
   assert.doesNotMatch(windows[1].page, /sensitive details/);
 });
 

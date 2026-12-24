@@ -11,7 +11,7 @@
 .miniChannels { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 2px; }
 .miniChannels > i { font-style: normal; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .steps { display: flex; align-items: center; gap: 12px; color: var(--text-muted); }
-.steps button { flex: none; font-size: 13px; line-height: 24px; font-weight: 550; }
+.steps button { flex: none; font-size: 13px; line-height: 24px; font-weight: 500; }
 .steps button:hover:not(:disabled) { color: var(--accent); }
 .steps button[aria-current] { color: var(--text); font-weight: 650; }
 .steps button:disabled { color: var(--text-faint); }
@@ -22,7 +22,7 @@
 .queueTitle p { font-size: 12.5px; }
 .queueRows { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 12px; }
 .queueRows > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--text-muted); padding-top: 6px; border-top: 1px solid var(--frame-line); }
-.queueRows b { color: var(--text); font-weight: 550; overflow-wrap: anywhere; }
+.queueRows b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .queueRows span { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .queueRows [data-result='waiting'] { color: var(--accent); }
 .queueRows [data-result='needs'] { color: var(--warn); }
@@ -41,7 +41,7 @@
 }
 .snapshot { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; font-size:12.5px; color:var(--text-muted); }
 .snapshot img { flex:none; width:auto; max-width:84px; height:48px; object-fit:contain; border-radius:5px; }
-.queueLink { display: inline-flex; gap: 3px; align-items: center; min-height: 28px; color: var(--accent); font-weight: 550; }
+.queueLink { display: inline-flex; gap: 3px; align-items: center; min-height: 28px; color: var(--accent); font-weight: 500; }
 .queueLink:disabled { opacity: .55; }
 .queueLink:hover:not(:disabled) { text-decoration: underline; }
 .queueRows [data-result='manual'] { color: var(--text); }

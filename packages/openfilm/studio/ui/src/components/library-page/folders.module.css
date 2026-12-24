@@ -1,0 +1,24 @@
+/* One's folders over the wall (FolderRow): small boxes, as sounds and voices are, each with a folder in it that has the
+   last of its pictures on its front. */
+.folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); gap: 8px; margin: 8px 0 16px; }
+.folder { display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px; padding: 0 12px 0 10px; border-radius: 8px; background: var(--box); outline: none; text-align: start; cursor: default; }
+.folder:is(:hover, [data-asked]) { background: var(--box-hover); }
+.folder:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+.folder[data-over] { background: var(--box-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.words { flex: 1; min-width: 0; }
+.words b { display: block; overflow: hidden; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.words small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the folder: its back stands out over its front, whose edge catches the light */
+.shape { position: relative; display: grid; flex: none; place-items: center; width: 44px; height: 36px; background: color-mix(in srgb, var(--text) 24%, transparent); color: var(--text-muted); clip-path: path('M0 4.5A4.5 4.5 0 0 1 4.5 0H14a5 5 0 0 1 3.6 1.5L20.5 4.5H39.5A4.5 4.5 0 0 1 44 9V31.500A4.500 4.500 0 0 1 39.500 36H4.500A4.500 4.500 0 0 1 0 31.500Z'); }
+.shape > :is(img, span) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.shape::before, .shape::after { content: ''; position: absolute; z-index: 1; right: 0; left: 0; }
+.shape::before { top: 0; height: 9px; background: rgba(0, 0, 0, .3); }
+.shape::after { top: 9px; height: 1px; background: rgba(255, 255, 255, .42); }
+.folder[data-away] .shape::before { background: none; }
+.folder[data-away] .shape { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.folder[data-away] b { color: var(--text-muted); }
+
+.rest { background: none; box-shadow: inset 0 0 0 1px var(--frame-line); }
+.rest:hover { background: var(--box); }
+.dots { display: grid; flex: none; place-items: center; width: 44px; color: var(--text-muted); }

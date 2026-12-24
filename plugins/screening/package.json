@@ -1,0 +1,20 @@
+{
+  "name": "@openfilm/screening",
+  "private": true,
+  "browser": "ui.js",
+  "peerDependencies": {
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@openfilm/film": "workspace:*",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

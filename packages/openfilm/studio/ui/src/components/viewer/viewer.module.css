@@ -1,0 +1,83 @@
+/* What is seen large (AssetViewer): always on the dark, whatever the page under it is. */
+
+/* a picture: whole in the room between the arrows, and past them when it is nearer */
+.picture { position: absolute; inset: 0; overflow: hidden; }
+.room { position: absolute; inset: 8px 80px 56px; }
+.held { position: absolute; top: 50%; left: 50%; border-radius: 6px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); touch-action: none; }
+.held[data-easy] { transition: width .2s, height .2s, transform .2s; transition-timing-function: cubic-bezier(.2, 0, 0, 1); }
+.held[data-larger] { cursor: grab; }
+.held[data-larger]:active { cursor: grabbing; }
+.held > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.near { position: absolute; bottom: 14px; left: 50%; display: flex; align-items: center; height: 30px; padding: 0 2px; border-radius: 15px; background: rgba(40, 40, 44, .72); backdrop-filter: blur(16px); color: rgba(255, 255, 255, .78); font-size: 12px; transform: translateX(-50%); }
+.near button { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 13px; }
+.near button:nth-child(2) { min-width: 50px; font-variant-numeric: tabular-nums; }
+.near button:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.near button:disabled { opacity: .35; pointer-events: none; }
+
+/* a clip: over it nothing, under it all of it from its beginning to its end, and the few things done with it */
+.clip { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
+.screen { display: flex; align-items: center; justify-content: center; flex: 1; width: 100%; min-height: 0; padding: 8px 80px 16px; }
+.screen > video, .screen > img { max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); object-fit: contain; }
+.screen > figure { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 100%; max-height: 100%; min-height: 0; margin: 0; }
+.screen > figure > img { min-height: 0; max-width: 100%; border-radius: 6px; opacity: .5; object-fit: contain; }
+.screen > figure > figcaption { flex: none; color: rgba(255, 255, 255, .7); font-size: 13px; line-height: 20px; }
+.desk { flex: none; width: min(920px, 100% - 64px); padding-bottom: 18px; }
+
+.strip { position: relative; height: 46px; margin: 0 14px; touch-action: none; cursor: pointer; }
+.frames { position: absolute; inset: 0; display: flex; overflow: hidden; border-radius: 6px; background: rgba(255, 255, 255, .08); }
+.frames > span { flex: 1; min-width: 0; overflow: hidden; }
+/* one that is not here yet: what it goes through is not known, only how long it is */
+.strip[data-bare] { height: 20px; }
+.strip[data-bare] .frames { inset: 8px 0; border-radius: 2px; background: rgba(255, 255, 255, .22); }
+.frames img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.frames img[data-late] { animation: come .16s; }
+@keyframes come { from { opacity: 0; } }
+/* what is left out of the part taken */
+.out { position: absolute; top: 0; bottom: 0; background: rgba(10, 10, 12, .68); pointer-events: none; }
+.part { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); pointer-events: none; }
+/* its two ends, one to each side of it: there to be taken hold of, and lit once they are */
+.end { position: absolute; top: 0; bottom: 0; width: 12px; background: rgba(255, 255, 255, .16); cursor: ew-resize; touch-action: none; outline: none; }
+.end::before { position: absolute; inset: 0 -5px; content: ''; }
+.end::after { position: absolute; top: 50%; left: 5px; width: 2px; height: 14px; margin-top: -7px; border-radius: 1px; background: rgba(255, 255, 255, .7); content: ''; }
+.end[data-end='from'] { border-radius: 6px 0 0 6px; transform: translateX(-100%); }
+.end[data-end='to'] { border-radius: 0 6px 6px 0; }
+.strip:hover .end, .end:focus-visible { background: rgba(255, 255, 255, .34); }
+.strip[data-taken] .end { background: var(--accent); }
+.strip[data-taken] .end::after { background: #fff; }
+.end:focus-visible { box-shadow: 0 0 0 2px #fff; }
+.over, .now { position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; pointer-events: none; }
+.over { background: rgba(255, 255, 255, .5); font-style: normal; opacity: 0; }
+.over > small { position: absolute; bottom: calc(100% + 6px); left: 50%; padding: 1px 6px; border-radius: 6px; background: rgba(40, 40, 44, .92); color: #fff; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; transform: translateX(-50%); }
+.now { top: -4px; bottom: -4px; border-radius: 1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+
+.does { display: flex; align-items: center; gap: 4px; height: 36px; margin: 10px 8px 0; color: rgba(255, 255, 255, .78); font-size: 13px; }
+.does button { display: grid; flex: none; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; }
+.does button:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.does button:focus-visible, .near button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.does button[data-on] { color: color-mix(in srgb, var(--accent) 70%, #fff); }
+.does button:disabled { opacity: .4; pointer-events: none; }
+.does .play { width: 36px; height: 36px; border-radius: 18px; background: rgba(255, 255, 255, .12); color: #fff; }
+.does .play:hover { background: rgba(255, 255, 255, .2); }
+.does .speed { padding: 0 6px; font-variant-numeric: tabular-nums; }
+.time { margin-left: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time > small { color: rgba(255, 255, 255, .5); font-size: 13px; }
+.taken { display: flex; align-items: center; gap: 2px; margin: 0 auto; padding-left: 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 26%, transparent); color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.does .taken > button { min-width: 28px; height: 32px; color: rgba(255, 255, 255, .7); }
+.rest { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.taken + .rest { margin-left: 0; }
+
+/* something heard: all of it by how loud it is, and lit as far as it has been heard */
+.sound { display: flex; flex-direction: column; width: min(920px, 100% - 64px); }
+.sound > img { align-self: center; width: min(240px, 36vh); aspect-ratio: 1; margin-bottom: 36px; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); object-fit: cover; }
+.wave { position: relative; height: min(120px, 20vh); margin: 0 14px; border-radius: 6px; color: rgba(255, 255, 255, .28); cursor: pointer; outline: none; touch-action: none; }
+.wave:focus-visible { box-shadow: 0 0 0 6px rgba(10, 10, 12, 1), 0 0 0 8px var(--accent); }
+.wave > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wave > svg[data-heard] { color: #fff; clip-path: inset(0 100% 0 0); }
+.sound > .does { display: grid; grid-template-columns: 1fr auto 1fr; height: 44px; margin: 14px 14px 0; font-variant-numeric: tabular-nums; }
+.sound > .does > :last-child { justify-self: end; color: rgba(255, 255, 255, .5); }
+.sound .play { width: 44px; height: 44px; border-radius: 22px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .held[data-easy] { transition: none; }
+  .frames img[data-late] { animation: none; }
+}

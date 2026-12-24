@@ -64,6 +64,10 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     const projects = page.getByRole('dialog', { name: 'Resource center', exact: true });
     await button.waitFor({ state: 'visible' });
     assert.equal(await arrow.isVisible(), true, 'the project arrow remains available');
+    /* Chat and Studio are the desktop app's (studio/ui lib/app-mode): in a browser there is one, with no sidebar and no room kept for one */
+    assert.equal(await page.locator('[data-app-mode]').count(), 0, 'nothing to switch between');
+    await page.locator('[data-timeline]').waitFor();
+    assert.equal((await page.locator('[data-timeline]').boundingBox()).x, 0, 'the editor has the whole width');
     await button.click();
     await card.waitFor({ state: 'visible' });
     await card.hover();

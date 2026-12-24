@@ -7,36 +7,11 @@
  */
 import { BUILT_IN, TEXT_COMPONENT, type LibraryItem } from 'openfilm/studio';
 import { declared, withDeclarations } from './clip-look.ts';
+import { filmLibraryPath, filmSrcIsLibrary } from './film.ts';
 import { gradeOf, withGrade } from './grade.ts';
 
-/** Where a template's clip goes on any picture (its `data-place`): its middle, and its height of the picture's. */
-export const PLACE_ATTR = 'data-place';
-type GroupClip = { track: number; at: number; clip: Record<string, unknown> & { attrs?: Record<string, string> } };
-
-/**
- * A template's clips (a group of the library) made for this picture: one with a place of its own (`data-place`,
- * `{"x":0.5,"y":0.82,"fit":0.18}` with its page's own `size`) gets a box there at that share of the picture's
- * height, at most as wide as the picture, so one template fits wide and tall films alike; the attribute goes.
- */
-export function placedGroup<C extends GroupClip>(clips: readonly C[], stage: { w: number; h: number }): C[] {
-  return clips.map((c) => {
-    const raw = c.clip.attrs?.[PLACE_ATTR];
-    const size = c.clip.size as { w: number; h: number } | undefined;
-    if (!raw) return c;
-    const { [PLACE_ATTR]: _place, ...attrs } = c.clip.attrs!;
-    const clip: C['clip'] = { ...c.clip };
-    if (Object.keys(attrs).length) clip.attrs = attrs; else delete clip.attrs;
-    let place: { x?: number; y?: number; fit?: number };
-    try { place = JSON.parse(raw); } catch { return { ...c, clip }; }
-    if (!size?.w || !size.h) return { ...c, clip };
-    let h = Math.round(stage.h * (place.fit ?? 0.3));
-    let w = Math.round(h * (size.w / size.h));
-    const most = Math.round(stage.w * 0.92);
-    if (w > most) { w = most; h = Math.round(w * (size.h / size.w)); }
-    const x = Math.round(stage.w * (place.x ?? 0.5) - w / 2), y = Math.round(stage.h * (place.y ?? 0.5) - h / 2);
-    return { ...c, clip: { ...clip, box: { x: Math.max(0, Math.min(stage.w - w, x)), y: Math.max(0, Math.min(stage.h - h, y)), w, h }, size: { w, h } } };
-  });
-}
+/* a template's clips laid out for a picture: the server's too, as a film is begun from one (server/template-film.mjs) */
+export { PLACE_ATTR, placedGroup } from '../../lib/placed-group.mjs';
 
 /** A transition page put down near a cut: its start moved so its middle is on the cut, when one is that near. */
 export function onCut(atSec: number, durationMs: number, cutsSec: readonly number[], nearSec = 0.5): number {
@@ -62,8 +37,22 @@ export function withLook(style: string | undefined, filter: string | null): stri
 /** The look a clip's style has, when it is one of the library's, and how strong (0–1). */
 export function lookOf(style: string | undefined, items: readonly LibraryItem[]): { item: LibraryItem; amount: number } | null {
   const now = gradeOf(declared(style ?? '', 'filter'));
-  const item = now && items.find((i) => i.kind === 'look' && i.id === now.id);
+  const item = now && filterNamed(now.id, items);
   return item && now ? { item, amount: now.amount } : null;
+}
+
+/** A filter's own name (`teal-orange`), however a film says which it is (filterNamed). */
+const filterName = (id: string) => id.replace(/\//g, '-').replace(/^community-v\d+-/, '').replace(/-v\d+-[0-9a-f]{8,}$/, '').replace(/^filters?-/, '');
+
+/**
+ * The library's filter a film names: by its place in the library, which says its version too
+ * (`community/v1/filter/teal-orange-v1-…`), by its name in the Community (`filter/teal-orange`), or by a file of the
+ * film named after either. The very one, else the one of that name: the library may have a later version by now.
+ */
+export function filterNamed<I extends { id: string; cid?: string | undefined; kind?: string; grade?: unknown }>(id: string, items: readonly I[]): I | null {
+  const name = filterName(id);
+  const filter = (i: I) => i.kind === 'look' || Boolean(i.grade);
+  return items.find((i) => i.id === id && filter(i)) ?? items.find((i) => filter(i) && filterName(i.cid ?? i.id) === name) ?? null;
 }
 
 type Spans = readonly { docIndex?: number | null; blocks: readonly { clipId?: string | null; startMs: number; endMs: number }[] }[];
@@ -92,23 +81,27 @@ const TEXT_IN_PROJECT = `saved/${BUILT_IN}/${TEXT_COMPONENT.replace('/', '-')}/`
  * Whether a clip is a thing of the library (a sticker, an effect, a title, a line of words: taken into the project
  * under `saved/openfilm/`): one thing on the picture, picked and moved whole, never by the parts its page is made of.
  */
-export const isLibraryClip = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/`));
+export const isLibraryClip = filmSrcIsLibrary;
 /**
  * Whether a clip is one of the library's stickers: drawn on the timeline by its picture. One of the Community's
  * (`saved/openfilm/community-v1-sticker-…`, every sticker since 0.5.0) as well as OpenFilm's own of before
  * (`saved/openfilm/stickers-…`): only those were, and a sticker on a cover was a "Layer".
  */
-export const isLibrarySticker = (src: string | undefined): boolean => /^saved\/openfilm\/(?:stickers-|community-v\d+-sticker-)/.test(src?.split('#')[0] ?? '');
+export const isLibrarySticker = (src: string | undefined): boolean => /^saved\/openfilm\/(?:stickers-|community-v\d+-sticker-)/.test(filmLibraryPath(src) ?? '');
 
 /**
  * A filter of the library on a track of its own: its see-through page, taken into the project under the filter's name
- * (`saved/openfilm/filters-warm-film/layer.html`, studio/server saved.mjs FILTER_LAYER), the clip's `backdrop-filter`
- * grading every layer under it while it is on.
+ * (studio/server saved.mjs FILTER_LAYER: `saved/openfilm/community-v1-filter-…/layer.html`, and OpenFilm's own of
+ * before 0.5.0 `saved/openfilm/filters-warm-film/layer.html`), the clip's `backdrop-filter` grading every layer under
+ * it while it is on.
  */
-export const isFilterLayer = (src: string | undefined): boolean => /^saved\/openfilm\/filters-[^/]+\/layer\.html$/.test(src?.split('#')[0] ?? '');
+export const isFilterLayer = (src: string | undefined): boolean => /^saved\/openfilm\/(?:filters-|community-v\d+-filter-)[^/]+\/layer\.html$/.test(filmLibraryPath(src) ?? '');
 
-/** An effect of the library (its page laid over the whole picture). */
-export const isLibraryEffect = (src: string | undefined): boolean => Boolean(src?.split('#')[0]?.startsWith(`saved/${BUILT_IN}/effects-`));
+/** An effect of the library (its page laid over the whole picture), the Community's or OpenFilm's own of before. */
+export const isLibraryEffect = (src: string | undefined): boolean => /^saved\/openfilm\/(?:effects-|community-v\d+-effect-)/.test(filmLibraryPath(src) ?? '');
+
+/** Words of the library: a line of text in any style, or one of its titles, the Community's or OpenFilm's own. */
+export const isLibraryTitle = (src: string | undefined): boolean => /^saved\/openfilm\/(?:text-|community-v\d+-text-)/.test(filmLibraryPath(src) ?? '');
 
 /**
  * Whether a clip is the text component, which a text style or motion goes on: the project's copy, or one that came in

@@ -9,9 +9,9 @@ import { Puzzle } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import type { Plugin } from '@/lib/plugins';
 import { usePluginsOf } from '@/lib/project-plugins';
-import { inLanguage } from '../SkillPage';
+import { inLanguage } from '../PluginWords';
 import { CategoryIcon } from './icons';
-import { PLUGIN_ICONS } from './PluginsPane';
+import { PLUGIN_ICONS } from '../WorkbenchMark';
 
 /** The plugins on that bring a tab of the library, of the project shown (none: OpenFilm's and the person's own). */
 export function usePluginTabs(projectId: string | null): Plugin[] {

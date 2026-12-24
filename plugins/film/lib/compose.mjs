@@ -3,7 +3,7 @@
  * A film composed by ffmpeg where it is what an editor composes, its pages drawn by the browser only when they change.
  *
  * A browser draws every frame of a film and each is taken as a picture: right for pages, which only a browser draws,
- * and many times slower than it need be for footage and stills, which an editor (CapCut, Premiere) composes on the
+ * and many times slower than it need be for footage and stills, which an editor composes on the
  * graphics chip. A film of phone clips under a title and subtitles is mostly footage: drawn in a browser at 4K it came
  * to 3 to 6 frames a second; composed here it is about 60 with the chip's encoder. So each frame's pictures are looked
  * at, the top one down. Footage and stills are composed here when their clip is what an editor does with one: placed
@@ -29,13 +29,13 @@ import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, wr
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { extname, join } from 'node:path';
-import { clipFade, clipSpan, fadeGain, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipFade, clipSpan, fadeGain, FINISH, fittedFade, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { prepareWindowsFilters, rejectWindowsFilter, windowsTurnFilter } from './windows-filters.mjs';
 import { neutralDisplay, nv12Fit, residentDelivery } from './windows-resident.mjs';
 /** @typedef {import('./windows-filters.mjs').WindowsFilterMode} WindowsFilterMode */
 /** @typedef {import('./windows-filters.mjs').Turn} Turn */
 import { watchPagePlanning } from './host.mjs';
-import { footageFrames, footageTick, framesIn, num } from './direct.mjs';
+import { amdDecoder, footageFrames, footageTick, framesIn, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
@@ -100,11 +100,19 @@ const MOVES = ['opacity', 'animation', 'transform', 'rotate', 'scale', 'translat
 const MOVED = ['offset', 'computedOffset', 'easing', 'composite', 'opacity', 'transform', 'translate', 'scale', 'rotate'];
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
-const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean }} */ { MOVES, MOVED, checkPaint }) => {
+const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean, FINISH: string[] }} */ { MOVES, MOVED, checkPaint, FINISH }) => {
   const E = /** @type {any} */ (window).__filmEditor;
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
   const body = getComputedStyle(document.body);
+  /* the keyframes that move a number of their own (a finish's, an effect's, a color's): what an animation says it moves
+     (getKeyframes) leaves those out */
+  const numbers = new Set();
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; }
+    for (const rule of rules) if (rule instanceof CSSKeyframesRule) { if (/--[\w-]+\s*:/.test(rule.cssText)) numbers.add(rule.name); else numbers.delete(rule.name); }
+  }
   /** @type {any[]} */
   const layers = [];
   E.stage.clips().forEach((/** @type {any} */ c, /** @type {number} */ order) => {
@@ -130,7 +138,9 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
       checkPaint && css.backgroundImage !== 'none' && 'background-image',
       checkPaint && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0 && 'outline',
       !['rgba(0, 0, 0, 0)', 'transparent'].includes(css.backgroundColor) && 'background',
-      c.fade && 'fade', c.anim && 'moving picture',
+      c.fade && 'fade', c.anim && 'moving picture', (c.pictureLut || c.color) && 'grade',
+      /* a finish a rule of the film or its keyframes give it; one of its own is among its style's effects */
+      FINISH.some((name) => Number(css.getPropertyValue(`--of-${name}`))) && 'finish',
       /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/--of-lut\s*:[^;]*;?/g, '')) && 'effect',
     ].filter(Boolean);
     const span = spans.get(c.id);
@@ -141,7 +151,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
     let moves = null;
     if ((c.kind === 'video' || c.kind === 'still') && why.every((w) => MOVES.includes(/** @type {string} */ (w)))) {
       const own = el.getAnimations().filter((a) => !(/** @type {KeyframeEffect} */ (a.effect)?.pseudoElement));
-      if (own.every((a) => a.effect instanceof KeyframeEffect && (!a.timeline || a.timeline === document.timeline)
+      if (own.every((a) => a.effect instanceof KeyframeEffect && (!a.timeline || a.timeline === document.timeline) && !numbers.has(/** @type {CSSAnimation} */ (a).animationName)
         && a.effect.getKeyframes().every((k) => Object.keys(k).every((p) => MOVED.includes(p))))) {
         moves = own.map((a) => {
           const t = /** @type {KeyframeEffect} */ (a.effect).getComputedTiming();
@@ -250,6 +260,14 @@ export function nv12Footage(stream, own) {
     && uprightRaster({ ...stream, sample_aspect_ratio: stream.sample_aspect_ratio ?? '1:1' }, own);
 }
 
+/** UHD footage already has its own calibrated surface path.
+ * @param {Layer} layer @param {string} encoder @param {NodeJS.Platform} [platform] */
+export function amfCamera(layer, encoder, platform = process.platform) {
+  return platform === 'win32' && encoder === 'h264_amf' && layer.kind === 'video' &&
+    !!layer.regularAVC && !!layer.pixelSizeVerified && !layer.nv12 && !layer.motion &&
+    layer.look?.kind.codec === 'h264' && layer.own.w % 2 === 0 && layer.own.h % 2 === 0;
+}
+
 /** Replace autorotation only for square, unmirrored UHD Main10 rasters.
  * The matrix and decoded size must agree with the browser's display axes.
  * @param {Record<string, any> | null} stream @param {{ w: number, h: number }} own
@@ -347,7 +365,7 @@ function probed(file, still, signal) {
 export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded, asIs, cameraCopies, rate, duration, f0, f1, grid, signal, onLayer, scale = 1, allowCudaScale = false, residentNVENC = false, nativeHlg = false, onFilters, onFallback }) {
   signal?.throwIfAborted();
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
-  const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin' }).catch(() => null);
+  const facts = doc && await film.page.evaluate(pageLayers, { MOVES, MOVED, checkPaint: process.platform === 'darwin', FINISH: Object.keys(FINISH) }).catch(() => null);
   if (!doc || !facts) return null;
   if (facts.depth !== 'none' || facts.picture !== 'none') {
     if (duration != null) onFallback?.(0, duration, facts.depth !== 'none' ? 'stage-perspective' : 'stage-background');
@@ -386,6 +404,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     if (cameraCopy) layer.file = cameraCopy;
     if (f.kind === 'still' && layer.file && macHeic(layer.file)) layer.why.push('a native HEIC picture');
     if (f.kind === 'video' && row.reverse) layer.why.push('reverse playback');
+    if (f.kind === 'video' && row.speedCurve) layer.why.push('a speed curve');
     if (layer.filter == null) layer.why.push('a filter that reads other pixels');
     if (!['cover', 'contain', 'fill'].includes(layer.fit)) layer.why.push(`object-fit: ${layer.fit}`);
     if (!layer.position) layer.why.push('object-position');
@@ -772,6 +791,16 @@ const pagesAt = async (/** @type {{ times: number[], limit: number, prior?: numb
         else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
         if (moving) break;
         parts.push(c.id, c.el.getAttribute('style') ?? '', d.documentElement.outerHTML);
+        /* the clip's own animation (Cut's In, Out or Loop, keyframes of its own) moves its frame, which neither its
+           markup nor its style attribute shows: the clock it is held at is part of the picture, so a way in or out is
+           drawn frame by frame and only the pose it rests in is shared (a sticker coming in was drawn once, at its
+           first frame, and stood there unmoved, or not there at all, for as long as it was on) */
+        for (const animation of c.el.getAnimations()) {
+          const timing = animation.effect?.getComputedTiming();
+          if (!timing || animation.playState !== 'paused') { moving = true; break; }
+          parts.push(`${timing.currentIteration}:${timing.progress}`);
+        }
+        if (moving) break;
       }
       if (!moving) for (const el of document.querySelectorAll('[data-film-captions]')) {
         parts.push(el.outerHTML);
@@ -1576,7 +1605,7 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   const chip = await hardwareDecoding();
   /** @type {unknown} */
   let failure = null;
-  /** @type {{ decoding: string[], surfaces: boolean, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
+  /** @type {{ decoding: string[], surfaces: boolean, surfacePlan?: Plan, cudaFit?: WindowsFilterMode, resident?: NonNullable<ReturnType<typeof residentGraph>> }[]} */
   const attempts = chip.length ? [{ decoding: chip, surfaces: false }, { decoding: [], surfaces: false }] : [{ decoding: [], surfaces: false }];
   if (deviceSurfaces(plan, chip)) {
     attempts.unshift({ decoding: chip, surfaces: true });
@@ -1593,11 +1622,18 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
     const resident = residentGraph(plan, size, scale, rate, chip);
     if (resident) attempts.unshift({ decoding: chip, surfaces: true, resident });
   }
+  // A single upright AVC shot with a calibrated look still needs the CPU
+  // colour transform. Decode beside AMF and keep the seek lead on that adapter.
+  if (chip[1] === 'cuda' && plan.pieces.length === 1 && amfCamera(plan.pieces[0].layer, format.video[1])) {
+    const piece = plan.pieces[0];
+    const surfacePlan = { ...plan, pieces: [{ ...piece, layer: { ...piece.layer, nv12: true } }] };
+    attempts.unshift({ decoding: [...amdDecoder], surfaces: true, surfacePlan });
+  }
   let stalledFit = false;
-  for (const { decoding, surfaces, cudaFit, resident } of attempts) {
+  for (const { decoding, surfaces, surfacePlan, cudaFit, resident } of attempts) {
     if (stalledFit && surfaces && !cudaFit) continue;
     const { inputs, graph, surfaceFrames, cudaTurns, cudaScales } = resident ??
-      composeGraph(plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
+      composeGraph(surfacePlan ?? plan, film, { size, scale, rate, decoding, pictures, surfaces, cudaFit });
     const pix = resident ? 'setsar=1,' + FRAMES_709 : format.pix;
     if (cudaFit && !cudaTurns && !cudaScales) continue; // The ordinary surface graph follows.
     let cached = null;

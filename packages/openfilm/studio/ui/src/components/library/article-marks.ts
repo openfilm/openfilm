@@ -1,5 +1,5 @@
 /**
- * Marks as Notion takes them while words are typed: **bold**, *italic*, `code` and ~~strike~~ become the mark as the
+ * Marks taken while words are typed: **bold**, *italic*, `code` and ~~strike~~ become the mark as the
  * closing sign is typed (BlockNote reads them only when Markdown is pasted). Not inside code, nor where the block
  * takes no marks.
  */

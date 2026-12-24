@@ -111,7 +111,7 @@ function IsolatedModelPicker({ triggerClassName, onSelection, initial }: {
  * and `onPick` and `onPref` keep a change on it too; without them, the agent and options picked last.
  */
 export function ModelPopover({ placement = 'bottom', align = 'start', agent: conversationAgent, prefs: conversationPrefs, onPick, onPref, triggerClassName, isolated }: {
-  placement?: 'top' | 'bottom';
+  placement?: 'top' | 'bottom' | 'auto';
   align?: 'start' | 'end';
   triggerClassName?: string;
   agent?: LocalAgentId;
@@ -276,7 +276,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                 {MODEL_PROVIDER_ICONS.get(String(choice.value).split('/', 1)[0])}
               </span>
             ) : null}
-            <span className="min-w-0 flex-1 truncate">{choice.name}</span>
+            <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">{choice.name}</span>
             {choice.disabled ? <span className="of-menu-hint">{t('composer.modelUnavailable')}</span> : null}
             {/* the tick on the one in use; its room kept on the others, so the menu keeps its width as it changes */}
             <Check aria-hidden className={selected ? undefined : 'invisible'} />
@@ -299,13 +299,13 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       trigger={
         <Tooltip label={t('composer.model')}>
           <button type="button" onMouseDown={keepFocus}
-            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex h-8 max-w-full items-center rounded-full px-2 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)]'}>
-            <span className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 truncate whitespace-nowrap">
+            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex min-h-8 max-w-full items-center rounded-xl px-2 py-1 text-left text-[12.5px] leading-4 font-medium transition hover:bg-[var(--bg-hover)]'}>
+            <span className="inline-flex min-w-0 items-center gap-1.5">
               <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
-              <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
+              <span className={triggerClassName ? 'truncate' : 'min-w-0 whitespace-normal [overflow-wrap:anywhere] text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
                 {(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}
               </span>
-              {ready(agent) && triggerEffort ? <span className="text-[var(--text-muted)] transition group-hover:text-[var(--text-muted)]">{triggerEffort}</span> : null}
+              {ready(agent) && triggerEffort ? <span className="shrink-0 whitespace-nowrap text-[var(--text-muted)]">{triggerEffort}</span> : null}
             </span>
             {triggerClassName ? <ChevronDown size={13} className="shrink-0" /> : null}
           </button>
@@ -313,7 +313,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       }
     >
       {/* the popup menu (Studio's globals.css .of-menu) */}
-      <div ref={cardRef} className="of-menu" style={{ width: Math.min(shown.length > 1 ? CARD_W : CARD_W_ONE_AGENT, Math.max(CARD_MIN_W, Math.floor(room / 2))), transform: cardShift ? `translateX(-${cardShift}px)` : undefined }}>
+      <div ref={cardRef} className="of-menu max-h-[var(--popover-max-h)] overflow-y-auto" style={{ width: Math.min(shown.length > 1 ? CARD_W : CARD_W_ONE_AGENT, Math.max(CARD_MIN_W, Math.floor(room / 2))), transform: cardShift ? `translateX(-${cardShift}px)` : undefined }}>
         {shown.length === 0 && la.roster ? (
           <div className={NOTE}>
             {t('composer.agentNoneShown')}{' '}
@@ -374,7 +374,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                   onClick={() => showSide(o.id)}
                   data-active={side === o.id ? '' : undefined} className="of-menu-item">
                   <span className="shrink-0">{rowLabel(o)}</span>
-                  <span className="of-menu-hint min-w-0 flex-1 truncate text-right">{valueOf(o)}</span>
+                  <span className="of-menu-hint min-w-0 flex-1 text-right whitespace-normal [overflow-wrap:anywhere]">{valueOf(o)}</span>
                   <ChevronRight aria-hidden />
                 </button>
               </React.Fragment>

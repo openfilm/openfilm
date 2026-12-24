@@ -1,0 +1,65 @@
+/* One's folders beside one's files (FolderColumn): a quiet list on the page's own ground, its marks in line with the
+   page's name over it. */
+.column { position: relative; display: flex; grid-area: 2 / 1 / 4 / 2; flex-direction: column; width: var(--folders-w); min-height: 0; }
+.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 4px 0 24px calc(var(--pad) - 8px); scrollbar-width: none; }
+
+.row, .first { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 28px; margin-bottom: 1px; padding: 0 8px; border-radius: 8px; color: color-mix(in srgb, var(--text) 88%, transparent); text-align: start; cursor: default; scroll-margin: 8px; }
+.row { position: relative; padding-left: calc(8px + var(--deep, 0) * 14px); outline: none; user-select: none; }
+.row:is(:hover, [data-asked]) { background: var(--bg-hover); color: var(--text); }
+.row[aria-selected='true'] { background: var(--bg-pressed); color: var(--text); }
+.row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.name { flex: 1; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.row small { flex: none; color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.row[data-away] :is(.name, small) { color: var(--text-muted); }
+
+/* its mark; a folder with others in it turns into what unfolds them as it is pointed at */
+.mark { position: relative; display: grid; flex: none; place-items: center; width: 18px; height: 18px; color: var(--text-muted); }
+.row[aria-selected='true'] .mark > svg:not([data-color]) { color: var(--text); }
+.turn { position: absolute; inset: -3px; display: grid; place-items: center; border-radius: 6px; color: var(--text); opacity: 0; }
+.turn svg { transition: transform .16s cubic-bezier(.32, .12, .12, 1); }
+.row[data-open] .turn svg { transform: rotate(90deg); }
+.row:hover .turn { opacity: 1; }
+.row:hover .turn:hover { background: var(--bg-pressed); }
+.row:hover .mark:has(> .turn) > svg { opacity: 0; }
+
+/* what can be done with it, where its count was */
+.act { position: absolute; right: 3px; display: none; }
+.act button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); }
+.act button:hover { background: var(--bg-pressed); color: var(--text); }
+.row:is(:hover, [data-asked]):has(.act) { padding-right: 30px; }
+.row:is(:hover, [data-asked]) .act { display: block; }
+.row:is(:hover, [data-asked]):has(.act) small { display: none; }
+
+.heading { display: flex; align-items: center; height: 28px; margin-top: 14px; padding: 0 3px 0 8px; border-radius: 8px; color: var(--text-muted); }
+.heading h2 { flex: 1; font-size: 12px; font-weight: 500; line-height: 18px; }
+.add { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); }
+.add:is(:hover, [aria-expanded='true']) { background: var(--bg-hover); color: var(--text); }
+.first { color: var(--text-muted); }
+.first:hover { background: var(--bg-hover); color: var(--text); }
+
+/* where what is held would go: into it, or between two */
+.row[data-drop='into'], .heading[data-drop] { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.row:is([data-drop='before'], [data-drop='after'])::after { content: ''; position: absolute; right: 4px; left: calc(8px + var(--deep, 0) * 14px); height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.row[data-drop='before']::after { top: -1.5px; }
+.row[data-drop='after']::after { bottom: -1.5px; }
+
+/* what was thrown away, at the foot, whatever is scrolled over it */
+.foot { flex: none; margin: 8px 0 16px calc(var(--pad) - 8px); }
+.foot:has(+ .find) { margin-bottom: 0; }
+.foot .row { margin: 0; }
+.foot .row:not(:hover, [data-asked], [aria-selected='true'], [data-drop]) { color: var(--text-muted); }
+
+/* looked for by name, when there are many */
+.find { display: flex; flex: none; align-items: center; gap: 8px; height: 28px; margin: 1px 0 16px calc(var(--pad) - 8px); padding: 0 8px; border-radius: 8px; color: var(--text-muted); }
+.find:hover { background: var(--bg-hover); color: var(--text); }
+.find svg { flex: none; width: 18px; }
+.find span { flex: 1; text-align: start; }
+.find kbd { color: var(--text-faint); font: inherit; font-size: 12px; }
+
+.edge { position: absolute; z-index: 3; top: 0; right: -12px; bottom: 0; width: 9px; cursor: col-resize; outline: none; touch-action: none; }
+.edge::after { content: ''; position: absolute; top: 4px; bottom: 16px; left: 4px; width: 1px; background: transparent; transition: background .1s; }
+.edge:hover::after { background: var(--frame-line); }
+.edge:is(:active, :focus-visible)::after { background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) { .turn svg, .edge::after { transition: none; } }
+@media (hover: none) { .row .act { display: block; } .row:has(.act) { padding-right: 30px; } .row:has(.act) small { display: none; } }

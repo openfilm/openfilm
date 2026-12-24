@@ -1,5 +1,5 @@
 /* A film played on its page (library/FilmPlayer): its 16:9 box on black, a film of another shape in the middle with
-   black beside it as YouTube's, the controls over its foot in a shade, white on the picture whatever the window's colours. */
+   black beside it, the controls over its foot in a shade, white on the picture whatever the window's colours. */
 
 .player { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #000; color: #fff; isolation: isolate; outline: none; user-select: none; -webkit-user-select: none; }
 .player[data-full] { border-radius: 0; aspect-ratio: auto; height: 100%; }
@@ -47,7 +47,7 @@
 .button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: #fff; transition: background .12s ease; }
 .button:hover, .button[aria-expanded='true'] { background: rgb(255 255 255 / .12); }
 .button:focus-visible, .chapter:focus-visible, .big:focus-visible, .word:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-/* its size and speed, said in words as B站's (1080P 高清, 倍速), each opening its menu above it */
+/* its size and speed, said in words (1080P 高清, 倍速), each opening its menu above it */
 .word { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background .12s ease; }
 .word:hover, .word[aria-expanded='true'] { background: rgb(255 255 255 / .12); }
 .sound { display: inline-flex; align-items: center; }

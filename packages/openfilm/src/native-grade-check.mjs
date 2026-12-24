@@ -12,7 +12,7 @@ const MAX_FRAMES = 120_000;
 const MAX_CUBE = 24 * 1024 ** 2;
 const MAX_KEYS = 4096;
 
-/** @typedef {{ w:number, h:number, fps:number, alpha:boolean, scaled?:boolean, previewRatio?:number, steady?:string,
+/** @typedef {{ w:number, h:number, fps:number, alpha:boolean, scaled?:boolean, previewRatio?:number, treated?:string,
  * aperture?:boolean, parts?:[number,number][], cameraOrigin?:number, before?:number, matrix?:string,
  * hdr?:'hlg'|'pq'|null, range?:{from:number,to:number}, luts?:{name:string,oneD:boolean}[] }} Need
  * @typedef {NonNullable<Awaited<ReturnType<typeof nativeGradePlan>>>} Plan */
@@ -279,7 +279,7 @@ export async function gradeWindow(file, original, wanted, signal) {
 /** @param {string} file @param {Need} need @param {string} folder @param {AbortSignal} [signal] */
 export async function nativeGradePlan(file, need, folder, signal) {
   signal?.throwIfAborted();
-  if (need.alpha || need.aperture || need.steady || need.parts || need.cameraOrigin != null || need.before != null
+  if (need.alpha || need.aperture || need.treated || need.parts || need.cameraOrigin != null || need.before != null
     || !need.luts?.length || need.luts.length > 4 || need.luts.some(l => l.oneD || !/^[a-zA-Z0-9_-]+\.cube$/.test(l.name))) return null;
   try {
     const firstFrame = frameBoundary((need.range?.from ?? 0) * need.fps);
@@ -330,16 +330,38 @@ export async function nativeGradePlan(file, need, folder, signal) {
   } catch { signal?.throwIfAborted(); return null; }
 }
 
+// Luma windows one pixel in from each edge. The output's is always at (1, 1);
+// the reference's moves it one pixel right, left, down and up in turn.
+const SHIFTS = [[1, 1], [0, 1], [2, 1], [1, 0], [1, 2]];
+// M(s) is the mean squared luma error, in 8-bit steps, against the reference
+// moved s pixels. Where M(1) + M(-1) - 2 M(0) is under ALIGN_CURVE, a picture
+// is too flat along that axis to place: real footage measures 7 or more,
+// the dithered gradients in the tests 3 or less. M(0) may exceed a moved
+// error by ALIGN_SLACK, and the parabola's minimum may lie ALIGN_SHIFT
+// pixels off. Right grades of real footage lie within 0.04, half a pixel
+// off at 0.5.
+const ALIGN_CURVE = 4, ALIGN_SLACK = 0.5, ALIGN_SHIFT = 0.25;
+
 // Select one exact frame from each file. FFmpeg seeks to the preceding
 // random-access point and discards the preroll. Never transfer UHD frames
-// through Node. Compute full-resolution SSIM and 8x8 absolute differences
-// together in one pass over each sampled picture.
+// through Node. In one pass over each sampled picture, compute SSIM on both
+// pictures shrunk to a quarter by area averaging, 8x8 absolute differences
+// at full resolution, and the luma error against the reference in place and
+// moved one pixel each way. At a delivery bitrate the encoder's loss of fine
+// detail fails full-resolution SSIM even when every picture is right.
+// Shrinking averages that loss away, and with it a shift of a pixel or less.
+// The encoder does not move the picture, so at any bitrate the error is
+// least in place, and a parabola through the three errors on each axis
+// finds a shift to a fraction of a pixel. A flat picture has no curve to
+// measure and passes.
 /** @param {string} output @param {string} file @param {Plan} plan @param {string} reference
  * @param {string} folder @param {number} i @param {AbortSignal} [signal] @param {string} [overlay] */
 async function compare(output, file, plan, reference, folder, i, signal, overlay) {
   const { outWidth, outHeight, fpsNum, fpsDen, firstFrame } = plan;
   const at = (/** @type {number} */ frame) => String(Math.floor(frame * fpsDen * 1e6 / fpsNum)) + 'us';
+  // Even sizes keep both 4:2:0 chroma planes whole.
   const w = Math.ceil(outWidth / 16) * 2, h = Math.ceil(outHeight / 16) * 2;
+  const shrink = 'scale=' + Math.ceil(outWidth / 8) * 2 + ':' + Math.ceil(outHeight / 8) * 2 + ':flags=area';
   // Blend the same full-frame, straight-alpha RGBA card in display RGB
   // after grading and resizing the background. Its name is only ever a
   // literal input argument. No project path is parsed as a filter option.
@@ -348,15 +370,24 @@ async function compare(output, file, plan, reference, folder, i, signal, overlay
   const blend = overlay ? ',scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24[bg];' +
     '[2:v]trim=end_frame=1,setpts=0[card];[bg][card]overlay=format=rgb:alpha=straight:shortest=1:repeatlast=0,' +
     'scale=out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p' : '';
-  const graph = '[0:v]trim=end_frame=1,setpts=0,' + reference + blend + ',split[a][b];' +
-    '[1:v]trim=end_frame=1,setpts=0,split[c][d];' +
-    '[a][c]ssim=stats_file=-:shortest=1:repeatlast=0[score];' +
+  // The five pairs pass one PSNR filter as frames one second apart.
+  const inner = 'crop=' + (outWidth - 2) + ':' + (outHeight - 2) + ':';
+  const labels = (/** @type {string} */ name) => SHIFTS.map((_, n) => '[' + name + n + ']').join('');
+  const graph = '[0:v]trim=end_frame=1,setpts=0,' + reference + blend + ',split=3[a][b][g];' +
+    '[1:v]trim=end_frame=1,setpts=0,split=3[c][d][h];' +
+    '[a]' + shrink + '[e];[c]' + shrink + '[f];[e][f]ssim=stats_file=-:shortest=1:repeatlast=0[score];' +
     '[b][d]blend=all_mode=difference:shortest=1:repeatlast=0,scale=' + w + ':' + h +
-    ':flags=area,signalstats,metadata=mode=print:file=-[blocks]';
+    ':flags=area,signalstats,metadata=mode=print:file=-[blocks];' +
+    '[g]extractplanes=y,settb=1,split=5' + labels('g') + ';' +
+    '[h]extractplanes=y,' + inner + '1:1,settb=1,split=5' + labels('h') + ';' +
+    SHIFTS.map(([x, y], n) => '[g' + n + ']' + inner + x + ':' + y + ',setpts=' + n + '[r' + n + '];' +
+      '[h' + n + ']setpts=' + n + '[o' + n + '];').join('') +
+    labels('o') + 'interleave=nb_inputs=5[fixed];' + labels('r') + 'interleave=nb_inputs=5[moved];' +
+    '[fixed][moved]psnr=stats_file=-:shortest=1:repeatlast=0[shift]';
   const stats = await run('ffmpeg', ['-nostdin', '-xerror', '-filter_complex_threads', '4',
     '-ss', at(firstFrame + i), '-threads:v', '3', '-i', resolve(file),
-    '-ss', at(i), '-threads:v', '1', '-i', resolve(output), ...card,
-    '-filter_complex', graph, '-map', '[score]', '-map', '[blocks]', '-fps_mode', 'passthrough', '-f', 'null', '-'], signal, folder);
+    '-ss', at(i), '-threads:v', '1', '-i', resolve(output), ...card, '-filter_complex', graph,
+    '-map', '[score]', '-map', '[blocks]', '-map', '[shift]', '-fps_mode', 'passthrough', '-f', 'null', '-'], signal, folder);
   const score = /^n:1 Y:(\S+) U:(\S+) V:(\S+) All:(\S+)/m.exec(stats);
   check(score, 'no decoded comparison at frame ' + i);
   const [y,u,v,all] = score.slice(1).map(Number);
@@ -366,6 +397,18 @@ async function compare(output, file, plan, reference, folder, i, signal, overlay
     y >= .990 && u >= .970 && v >= .970 && all >= .985 &&
     YMAX < 24 && YAVG < 1.8 && UAVG < 1.8 && VAVG < 1.8,
     'frame ' + i + ' SSIM ' + [y,u,v,all].join('/') + ', mean YUV ' + [YAVG,UAVG,VAVG].join('/') + ', peak block ' + YMAX);
+  const error = [...stats.matchAll(/^n:([1-5]) mse_avg:(\S+)/gm)]
+    .sort((p, q) => Number(p[1]) - Number(q[1])).map(m => Number(m[2]));
+  check(error.length === 5 && error.every(Number.isFinite), 'no alignment measure at frame ' + i);
+  const [still, right, left, down, up] = error;
+  for (const [axis, plus, minus] of /** @type {[string, number, number][]} */ ([['x', right, left], ['y', down, up]])) {
+    // M(s) = a + c (s - shift)^2 through s = -1, 0, 1.
+    const curve = plus + minus - 2 * still;
+    const shift = curve >= ALIGN_CURVE ? (minus - plus) / (2 * curve) : 0;
+    check(still - Math.min(plus, minus) <= ALIGN_SLACK && Math.abs(shift) <= ALIGN_SHIFT,
+      'frame ' + i + ' is out of place along ' + axis + ': luma error ' + [still, plus, minus].join('/') +
+      ' in place/moved +1/-1, ' + shift.toFixed(2) + ' px');
+  }
 }
 
 // Reserve parallel samples across simultaneous grades, not per movie. A

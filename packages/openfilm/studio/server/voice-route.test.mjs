@@ -37,6 +37,13 @@ test('a Doubao voice sent to ElevenLabs is spoken by Doubao\'s model when no --m
   /* ElevenLabs' and Cartesia's ids sent to Inworld */
   assert.equal(run('yl2ZDV1MzN4HbQJbMihG', { model: 'inworld/inworld-tts-2' }).model, 'elevenlabs/eleven_v4');
   assert.match(run('e2a1dc91-411d-4b1e-bb62-9d52838c7a10', { model: 'inworld/inworld-tts-2' }).refuse, /is the Cartesia voice .* Speak it with a model of Cartesia/);
+  /* Fish Audio's ids are 32 hexadecimal digits: one sent to ElevenLabs is Fish Audio's, which OpenFilm's service does not speak */
+  const fish = routeVoice({ voice: '933563129e564b19a115bedd57b7406a', provider: { id: 'elevenlabs', name: 'ElevenLabs' }, model: 'eleven_v4', named: false,
+    offered: [{ id: 'eleven_v4' }], voices: VOICES });
+  assert.equal(fish.service, 'fishaudio');
+  assert.match(fish.refuse, /is the Fish Audio voice 933563129e564b19a115bedd57b7406a, .*Speak it with a model of Fish Audio \(--via fishaudio\), or choose/);
+  assert.deepEqual(routeVoice({ voice: '933563129e564b19a115bedd57b7406a', provider: { id: 'fishaudio', name: 'Fish Audio' }, model: 's3-pro', named: false,
+    offered: [{ id: 's3-pro' }], voices: VOICES }), { voice: '933563129e564b19a115bedd57b7406a', model: 's3-pro' });
 });
 
 test('a voice no model here can speak, or one --model was named for, stops before anything is sent', () => {

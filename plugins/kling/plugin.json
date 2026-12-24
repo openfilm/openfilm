@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kling",
+  "description": "Make clips with Kling AI: the agent turns words or pictures into shots on your own Kling account and credits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/kling",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 124,
+      "icon": "plug",
+      "title": {
+        "en": "Kling AI",
+        "zh-CN": "Kling AI",
+        "ja": "Kling AI",
+        "ko": "Kling AI",
+        "es": "Kling AI"
+      },
+      "summary": {
+        "en": "Make clips with Kling AI: the agent turns words or pictures into shots on your own Kling account and credits.",
+        "zh-CN": "用 Kling AI（可灵国际站）做视频：智能体用你的账号把文字或图片做成镜头，花你自己的积分。",
+        "ja": "Kling AI で動画を生成：言葉や画像からショットを作ります。使うのはあなたの Kling のアカウントとクレジットです。",
+        "ko": "Kling AI로 영상 만들기: 글이나 이미지로 샷을 만듭니다. 내 Kling 계정과 크레딧을 씁니다.",
+        "es": "Crea clips con Kling AI: el agente convierte texto o imágenes en planos con tu cuenta y tus créditos de Kling."
+      },
+      "details": {
+        "en": "When to use it: you have a plan or credits on kling.ai and want to use them for your film's shots.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a 5-second slow shot of waves breaking, with Kling\". Generating uses your Kling credits; the agent asks you before each one. If the sign-in page says it does not know OpenFilm, wait a few minutes and connect again.",
+        "zh-CN": "什么时候用：你在国际站 kling.ai 有会员或积分，想用来给片子做镜头。国内站 klingai.com 的账号请连「可灵」。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Kling 做一个海浪拍岸的 5 秒慢镜头」。生成会用你的 Kling 积分，每次之前智能体都会先问你。登录页要是说不认识这个应用，等几分钟再连一次。",
+        "ja": "使うとき：kling.ai のプランかクレジットを、作品のショット作りに使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Kling で波が打ち寄せる 5 秒のスローショットを作って」。生成にはあなたの Kling のクレジットを使い、毎回その前に確認されます。サインイン画面で OpenFilm を認識しないと出たら、数分待ってからもう一度接続してください。",
+        "ko": "언제: kling.ai의 요금제나 크레딧을 영상의 샷을 만드는 데 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Kling으로 파도가 부서지는 5초짜리 슬로 샷을 만들어 줘\". 생성에는 내 Kling 크레딧이 쓰이며, 매번 먼저 묻습니다. 로그인 페이지에서 OpenFilm을 모른다고 하면 몇 분 뒤에 다시 연결하세요.",
+        "es": "Cuándo: tienes un plan o créditos en kling.ai y quieres usarlos para los planos de tu vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz con Kling un plano lento de 5 segundos de olas rompiendo». Generar gasta tus créditos de Kling; el agente te pregunta antes de cada uno. Si la página de inicio de sesión no reconoce OpenFilm, espera unos minutos y conecta de nuevo."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用 Kling 做一个海浪拍岸的 5 秒慢镜头",
+            "does": "按你说的生成视频，好了就放进片子。"
+          },
+          {
+            "say": "用 Kling 把这张产品图做成镜头，让它慢慢转一圈",
+            "does": "用这张图生成视频，再放到你说的位置。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a 5-second slow shot of waves breaking, with Kling",
+            "does": "Makes the clip from your words and puts it in the film when it is done."
+          },
+          {
+            "say": "Turn this product photo into a shot with Kling, one slow spin",
+            "does": "Makes a clip from the picture and puts it where you say."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Kling で波が打ち寄せる 5 秒のスローショットを作って",
+            "does": "言葉から動画を作り、できたら作品に入れます。"
+          },
+          {
+            "say": "この商品写真を Kling でゆっくり一回転するショットにして",
+            "does": "画像から動画を作り、指定の場所に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Kling으로 파도가 부서지는 5초짜리 슬로 샷을 만들어 줘",
+            "does": "말한 대로 영상을 만들고, 다 되면 영상에 넣습니다."
+          },
+          {
+            "say": "이 제품 사진을 Kling으로 천천히 한 바퀴 도는 샷으로 만들어 줘",
+            "does": "이미지로 영상을 만들어 말한 자리에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz con Kling un plano lento de 5 segundos de olas rompiendo",
+            "does": "Crea el clip con tus palabras y lo pone en el vídeo cuando está listo."
+          },
+          {
+            "say": "Convierte esta foto del producto en un plano con Kling, un giro lento",
+            "does": "Crea un clip con la imagen y lo pone donde digas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "文字做视频",
+              "text": "说清楚要什么镜头就行。"
+            },
+            {
+              "icon": "image",
+              "title": "图片做视频",
+              "text": "让一张图动起来。"
+            },
+            {
+              "icon": "film",
+              "title": "放进片子",
+              "text": "做好的镜头直接用。"
+            },
+            {
+              "icon": "gauge",
+              "title": "你的积分",
+              "text": "随时查还剩多少。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Words to video",
+              "text": "Say the shot you want."
+            },
+            {
+              "icon": "image",
+              "title": "Picture to video",
+              "text": "Bring a still to life."
+            },
+            {
+              "icon": "film",
+              "title": "Into the film",
+              "text": "Finished shots, ready to use."
+            },
+            {
+              "icon": "gauge",
+              "title": "Your credits",
+              "text": "Check what is left any time."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "言葉から動画",
+              "text": "ほしいショットを言うだけ。"
+            },
+            {
+              "icon": "image",
+              "title": "画像から動画",
+              "text": "1 枚の画を動かします。"
+            },
+            {
+              "icon": "film",
+              "title": "作品へ",
+              "text": "できたショットをすぐ使用。"
+            },
+            {
+              "icon": "gauge",
+              "title": "あなたのクレジット",
+              "text": "残りをいつでも確認。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "글로 영상",
+              "text": "원하는 샷을 말하면 됩니다."
+            },
+            {
+              "icon": "image",
+              "title": "이미지로 영상",
+              "text": "그림 한 장을 움직이게."
+            },
+            {
+              "icon": "film",
+              "title": "영상 속으로",
+              "text": "완성된 샷을 바로 사용."
+            },
+            {
+              "icon": "gauge",
+              "title": "내 크레딧",
+              "text": "남은 양을 언제든 확인."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "De texto a vídeo",
+              "text": "Di qué plano quieres."
+            },
+            {
+              "icon": "image",
+              "title": "De imagen a vídeo",
+              "text": "Da vida a una imagen."
+            },
+            {
+              "icon": "film",
+              "title": "Al vídeo",
+              "text": "Planos listos para usar."
+            },
+            {
+              "icon": "gauge",
+              "title": "Tus créditos",
+              "text": "Mira cuántos quedan."
+            }
+          ]
+        }
+      },
+      "about": "makes clips on the person's kling.ai account with their credits, and reads the balance (Kling's own MCP server; klingai.com, for mainland China, is a connector of its own)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make shots with Kling AI",
+        "zh-CN": "用 Kling AI 做镜头的创作者",
+        "ja": "Kling AI でショットを作るクリエイター",
+        "ko": "Kling AI로 샷을 만드는 크리에이터",
+        "es": "Creadores que hacen planos con Kling AI"
+      },
+      "on": false
+    }
+  }
+}

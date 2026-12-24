@@ -1,19 +1,19 @@
 /**
- * A film of the Community played on its page (library/FilmPage), as the big video sites play theirs (YouTube's, Bilibili's
- * watch pages): the picture filling its 16:9 box, one of another shape in the middle on black as YouTube shows it (River,
- * 2026-12-10: its own poster blurred behind it gave its two sides different colours, "完全按照一样的设计"), the
+ * A film of the Community played on its page (library/FilmPage), as the big video sites play theirs:
+ * the picture filling its 16:9 box, one of another shape in the middle on black (River,
+ * 2026-12-10: its own poster blurred behind it gave its two sides different colours), the
  * controls over its foot while the pointer moves or it is paused: the bar cut into its chapters (the chapter and time
  * under the pointer said over it; pressed or dragged, it goes there), play, the next chapter, the sound, the time, the
- * chapter playing (its list), and at the right, each said in words and a menu above it as Bilibili's, its size (quality) and
- * its speed, then full screen (River, 2026-12-06: a toolbar as YouTube's); going round and playing as the page opens
- * are in the menu a right press opens, as YouTube's. It plays the video as it is, its picture and its sound, and
+ * chapter playing (its list), and at the right, each said in words and a menu above it, its size (quality) and
+ * its speed, then full screen (River, 2026-12-06); going round and playing as the page opens
+ * are in the menu a right press opens. It plays the video as it is, its picture and its sound, and
  * nothing over it: a film's captions are those drawn in its picture by its export, no switch for them (River,
  * 2026-12-10: "cut the captions button from the Community player: what a person exports is a video file, it is what
  * was exported"); a stream that names subtitles
  * (a film shared before, with them beside it) is played without them.
- * A film being published (`simple`, its page's card) has fewer, as YouTube Studio's player: play, the sound, the time,
+ * A film being published (`simple`, its page's card) has fewer: play, the sound, the time,
  * then a gear whose menu holds its size and speed, each with what it is at beside it and its choices a step in, and full
- * screen (River, 2026-12-11, of that card's buttons crowding each other: "just take YouTube's buttons; full screen can keep
+ * screen (River, 2026-12-11, of that card's buttons crowding each other: "full screen can keep
  * our own style", and of the Community's own player: "leave the Community's player alone").
  * Space or K plays and pauses, ← → go 5 seconds, J L 10, F is full screen, M the sound, 0–9 a tenth of the way each.
  * It stops when the window is put away. With no video, its poster and what `empty` says.
@@ -50,7 +50,7 @@ const keepHabits = (patch: Partial<Habits>) => {
   Object.assign(habits, patch);
   try { localStorage.setItem(HABITS_KEY, JSON.stringify(habits)); } catch { /* kept for this window only */ }
 };
-/* the speeds, the fastest first as B站's menu lists them */
+/* the speeds, the fastest first */
 const RATES = [2, 1.5, 1.25, 1, 0.75, 0.5] as const;
 const rateWord = (r: number) => `${Number.isInteger(r) ? r.toFixed(1) : r}x`;
 /* a size by its short side (a tall film's 1080P is 1080 wide), as the video sites name theirs */
@@ -107,15 +107,15 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
    */
   still?: boolean | undefined;
   /**
-   * told each time the film starts to play, as YouTube counts a view (lib/community-views): its first play, a play
+   * told each time the film starts to play, a view of it (lib/community-views): its first play, a play
    * after it ended, a loop come round; not a play after a pause, nor a seek
    */
   onStart?: (() => void) | undefined;
   /** told when it stops: paused, ended or gone */
   onStop?: (() => void) | undefined;
   /**
-   * the chapter playing, pressed beside the time: its page's list of chapters opened, as YouTube's "In this video"
-   * opens beside its player (without it, and in full screen, a menu of them)
+   * the chapter playing, pressed beside the time: its page's list of chapters opened
+   * beside its player (without it, and in full screen, a menu of them)
    */
   onChapters?: (() => void) | undefined;
   /** told when it has played to its end (not while it goes round by itself): a collection's next film starts (library/FilmCollections) */
@@ -273,8 +273,9 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
     keepHabits({ volume: vol, muted: mute });
   };
 
-  /* the keys, while it is on the page and nothing else has them */
-  React.useEffect(() => {
+  /* Install before the first visible frame. Space pressed as the dialog opens
+     must reach this player before the timeline underneath can take it. */
+  React.useLayoutEffect(() => {
     if (!src) return undefined;
     const key = (e: KeyboardEvent) => {
       const player = root.current;
@@ -323,7 +324,7 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
 
   const vol = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const next = current >= 0 && current < stretches.length - 1 ? stretches[current + 1]! : null;
-  /* its sizes, the largest first, each named as B站 names them (1080P 高清), then 自动 with the size playing */
+  /* its sizes, the largest first, each by its name (1080P 高清), then 自动 with the size playing */
   const tier = (h: number) => t(h >= 1440 ? 'film.qualityUltra' : h >= 1080 ? 'film.qualityHigh' : h >= 720 ? 'film.qualityMid' : h >= 480 ? 'film.qualityStandard' : 'film.qualityLow');
   const playingSize = size >= 0 ? sizes[size] : undefined;
   const qualityItems: ContextMenuEntry[] = [
@@ -334,14 +335,14 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
   const speedsSaid = (word: (r: number) => string): ContextMenuEntry[] => RATES.map((r) => ({ id: `rate-${r}`, label: word(r), checked: r === rate,
     onSelect: () => { if (video.current) video.current.playbackRate = r; setRate(r); keepHabits({ rate: r }); } }));
   const speedItems = speedsSaid(rateWord);
-  /* a film being published: its size and speed in the gear's menu, each line what it sets, what it is at (1 as Normal, as
-     YouTube's), its choices a step in */
+  /* a film being published: its size and speed in the gear's menu, each line what it sets, what it is at (1 as Normal),
+     its choices a step in */
   const speedWord = (r: number) => (r === 1 ? t('film.speedNormal') : rateWord(r));
   const settingsItems: ContextMenuEntry[] = [
     ...(sizes.length > 1 ? [{ id: 'quality', label: t('film.quality'), shortcut: qualityShown, submenu: qualityItems }] : []),
     { id: 'speed', label: t('film.playbackSpeed'), shortcut: speedWord(rate), submenu: speedsSaid(speedWord) },
   ];
-  /* what a right press on it opens, as YouTube's: going round, playing as the page opens */
+  /* what a right press on it opens: going round, playing as the page opens */
   const moreItems: ContextMenuEntry[] = [
     { id: 'loop', label: t('film.loop'), checked: loop, onSelect: () => { setLoop(!loop); keepHabits({ loop: !loop }); } },
     { id: 'autoplay', label: t('film.autoplay'), checked: autoplay, onSelect: () => { setAutoplay(!autoplay); keepHabits({ autoplay: !autoplay }); } },

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipTag, clipEnd, clipFade, clipIdFor, clipKind, clipLevels, clipSpan, clipVolumeKeys, eased, fadeGain, filmHtml, kindOf, levelAt, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
+import { clipTag, clipEnd, clipFade, clipIdFor, clipKind, clipLevels, clipSpan, clipVolumeKeys, eased, fadeGain, filmHtml, flipOf, flipWays, kindOf, levelAt, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref, stageFill } from './film-doc.mjs';
 
 const film = (clip) => ({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [clip] }] });
 const problems = (value) => readFilm(value).problems.join('\n');
@@ -329,6 +329,13 @@ test('clipSpan: trims, speed, stills and pages', () => {
   assert.deepEqual(clipSpan({ src: 'p.html', time: [1, 9], speed: 2 }, 6), { from: 1, to: 9, speed: 2, length: 4 });
   assert.equal(sourceAt({ from: 1, to: 9, speed: 2, length: 4 }, 1.5, { src: 'p.html' }, 6), 4);
   assert.equal(sourceAt({ from: 1, to: 9, speed: 2, length: 4 }, 3.5, { src: 'p.html' }, 6), 6 - 1e-3, 'past its end it holds');
+  /* or goes round, when its clip says so: from its start again at its end, as often as the clip is long */
+  const round = (/** @type {number} */ at, span = { from: 0, to: 20, speed: 1, length: 20 }) => sourceAt(span, at, { src: 'p.html', attrs: { 'data-openfilm-loop': '' } }, 6);
+  assert.deepEqual([0, 5.5, 6, 7.5, 12, 19].map((at) => round(at)), [0, 5.5, 0, 1.5, 0, 1]);
+  assert.equal(round(6 - 1e-9), 0, 'a sum a hair short of the end is the end');
+  assert.equal(round(5.9995), 6 - 1e-3, 'its last millisecond is its last frame');
+  assert.equal(round(3, { from: 1, to: 21, speed: 2, length: 10 }), 1, 'at a speed, from its in point');
+  assert.equal(sourceAt({ from: 0, to: 9, speed: 1, length: 9 }, 8, { src: 'p.html', attrs: { 'data-openfilm-loop': '' } }, undefined), 8, 'a page without an end has none to go round at');
   assert.deepEqual(clipSpan({ src: 'parts/a/film.html', speed: 0.5 }, 3), { from: 0, to: 3, speed: 0.5, length: 6 }, 'a film in the film');
   /* a still has none */
   assert.deepEqual(clipSpan({ src: 'a.png', time: [0, 4], speed: 2 }, undefined), { from: 0, to: 4, speed: 1, length: 4 });
@@ -409,7 +416,10 @@ test('fades are checked: seconds 0 or more, one entry of the clip\'s own, in + o
   assert.equal(v([{ fade: [0, 0] }]), '');
   assert.match(v([{ fade: [-1, 0] }]), /fade has to be \[in, out\]: seconds, 0 or more/);
   assert.match(v([{ fade: [1] }]), /fade has to be \[in, out\]/);
-  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade and volume only: unrecognised field: style/);
+  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade, volume, audio, voiceClean and audioRepair only: unrecognised field: style/);
+  assert.equal(v([{ voiceClean: 0.35, fade: [0, 1], volume: [[0, 0.8]] }]), '');
+  for (const voiceClean of [-1, 1.2, '0.4', null]) assert.match(v([{ voiceClean }]), /voiceClean must be a number/);
+  assert.match(problems(film({ src: 'p.html', time: [0, 3], overrides: [{ at: '#t', voiceClean: 0.5 }] })), /unrecognised field: voiceClean/);
   assert.match(v([{ fade: [1.5, 1] }]), /fade \[1\.5, 1\] is longer than the clip \(2 s\)/);
   /* the length is on the film: at speed 2 a clip of 2 source seconds lasts 1 */
   assert.match(v([{ fade: [0.6, 0.6] }], { speed: 2 }), /longer than the clip \(1 s\)/);
@@ -469,7 +479,7 @@ test('volume points are checked: [second, level] pairs in order of time, levels 
   assert.match(s(Array.from({ length: 1001 }, (_, i) => [i, 1])), /from 1 to 1000 points/);
   assert.match(problems(film({ src: 'c.png', time: [0, 2], overrides: [{ volume: [[0, 1]] }] })), /holds fade only: unrecognised field: volume/);
   assert.match(problems(film({ src: 'p.html', time: [0, 2], overrides: [{ volume: [[0, 1]] }] })), /holds fade only/);
-  assert.match(problems(film({ src: 'a.mp4', time: [0, 2], overrides: [{}] })), /holds its fades, \{ "fade": \[in, out\] \}, or its volume over its time/);
+  assert.match(problems(film({ src: 'a.mp4', time: [0, 2], overrides: [{}] })), /holds its fades, \{ "fade": \[in, out\] \}, its volume over its time/);
 });
 
 test('clipLevels: a clip\'s points at seconds into it on the film, from its file\'s seconds, at its speed, backwards when reversed', () => {
@@ -563,7 +573,8 @@ test('a page\'s size is the px it is laid out at: read from size="WxH", written 
   assert.match(said(page([['<iframe src="t.html#t=0,3" size="wide"></iframe>']])), /size="1920x1080"/);
   assert.match(said(page([['<video src="a.mp4" size="1920x1080"></video>']])), /a file has its own size/);
   assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 0, h: 1080 } })), /size is the px/);
-  assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 9000, h: 1080 } })), /up to 8192/);
+  assert.match(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 17000, h: 1080 } })), /up to 16384/);
+  assert.equal(problems(film({ src: 't.html', id: 't', time: [0, 3], size: { w: 10800, h: 1080 } })), '', 'a wall of screens (#723)');
 });
 
 test('soundRole: the nearest folder named for a role decides, then the name, else a voice', () => {
@@ -575,6 +586,9 @@ test('soundRole: the nearest folder named for a role decides, then the name, els
   assert.equal(soundRole('assets/audio/whoosh.wav'), 'sfx');
   assert.equal(soundRole('assets/audio/bed.mp3'), 'music');
   assert.equal(soundRole('assets/audio/pop.wav'), 'voice');
+  /* one of the Library's says what it is, whatever the rest of its name says */
+  assert.equal(soundRole('assets/community-music-morning-v1-1a2b.mp3'), 'music');
+  assert.equal(soundRole('assets/community-sound-music-box-v1-1a2b.mp3'), 'sfx');
   assert.equal(soundRole('assets/effective/line.wav'), 'voice');
 });
 
@@ -755,4 +769,17 @@ test('Mac marked decimal audio and picture share the same grid without rewriting
     assert.equal(original.at, 0.0666666667);
     assert.equal(original.time, time);
   }
+});
+
+test('which ways a picture is turned over, and what the stage behind it is filled with', () => {
+  assert.deepEqual(flipWays('x'), { x: true, y: false });
+  assert.deepEqual(flipWays(' y  x '), { x: true, y: true });
+  for (const none of ['none', '', undefined, 'z']) assert.equal(flipWays(none), null, String(none));
+  assert.deepEqual(flipOf('opacity: 0.5; --of-flip: y'), { x: false, y: true });
+  assert.equal(flipOf('opacity: 0.5'), null);
+  assert.deepEqual(stageFill('blur'), { blur: 50 });
+  assert.deepEqual(stageFill('blur 80'), { blur: 80 });
+  assert.deepEqual(stageFill('blur 900'), { blur: 100 });
+  assert.deepEqual(stageFill('#ff8800'), { color: '#ff8800' });
+  for (const none of ['none', '', undefined]) assert.equal(stageFill(none), null, String(none));
 });

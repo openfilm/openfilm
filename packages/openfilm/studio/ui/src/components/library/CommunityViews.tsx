@@ -337,7 +337,7 @@ export function AssetTile({ item, lang, onOpen, maker = true, from, saved = fals
   const [playing, setPlaying] = React.useState(false);
   const shape = shapeOf(item.cat);
   const frame = frameOf(shape);
-  /* what moves plays while it is pointed at or focused, as stock sites and CapCut's panels preview one. Not every one in
+  /* what moves plays while it is pointed at or focused, as stock sites preview one. Not every one in
      view at once: those videos held the connections the posters waited on, and a page of tiles stayed grey */
   const moving = near && !still ? movingOf(item) : null;
   const framed = moving ? framedPoster(item, frame) : null;

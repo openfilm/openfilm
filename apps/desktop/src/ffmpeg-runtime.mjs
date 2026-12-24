@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,12 +75,39 @@ export const ffmpegDir = (dataDir, platform = process.platform, arch = process.a
 /** Whether a folder holds both programs (the installer's, or a download that finished). */
 export const ffmpegIn = (dir, platform = process.platform) => ['ffmpeg', 'ffprobe'].every((n) => existsSync(join(dir, exe(n, platform))));
 
+/* A wrapper on the user's PATH can hang even when asked only for its version. */
+const PROBE_TIMEOUT_MS = 5000;
+
 /** Whether both programs run from this PATH. */
 export function ffmpegOnPath(path) {
   return ['ffmpeg', 'ffprobe'].every((bin) => {
-    const r = spawnSync(bin, ['-version'], { stdio: 'ignore', env: { ...process.env, PATH: path }, windowsHide: true });
-    return !r.error && r.status === 0;
+    try {
+      const r = spawnSync(bin, ['-version'], {
+        stdio: 'ignore', env: { ...process.env, PATH: path }, windowsHide: true,
+        timeout: PROBE_TIMEOUT_MS, killSignal: 'SIGKILL',
+      });
+      return !r.error && r.status === 0;
+    } catch { return false; }
   });
+}
+
+/** At startup the two checks are independent. Keep Studio able to answer the
+ * first HTTP request while both programs start. Repair checks stay synchronous. */
+export async function probeFfmpeg(path, { spawnImpl = spawn, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+  const env = { ...process.env, PATH: path };
+  const results = await Promise.all(['ffmpeg', 'ffprobe'].map(bin => new Promise(resolve => {
+    let child;
+    try { child = spawnImpl(bin, ['-version'], { stdio: 'ignore', windowsHide: true, env }); }
+    catch { resolve(false); return; }
+    const timer = setTimeout(() => {
+      resolve(false);
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    }, timeoutMs);
+    const done = ok => { clearTimeout(timer); resolve(ok); };
+    child.once('error', () => done(false));
+    child.once('exit', code => done(code === 0));
+  })));
+  return results.every(Boolean);
 }
 
 /** The one installation the desktop started. An export can stop waiting without cancelling the download. */

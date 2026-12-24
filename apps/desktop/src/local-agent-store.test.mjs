@@ -82,6 +82,7 @@ test('switching models reads their cached effort and speed immediately, without 
   h.store.getState().setPref('claude', 'model', 'fable-5.2');
   const options = h.agentOptions(h.store.getState(), 'claude');
   assert.equal(options.find((o) => o.category === 'thought_level').options.length, 5);
+  assert.equal(options.find((o) => o.category === 'thought_level').options.find((o) => o.value === 'xhigh').name, 'Extra');
   assert.equal(options.some((o) => o.category === 'speed'), false);
   assert.deepEqual(h.offeredChoices('claude', options[0], 'fable-5.2').map((o) => o.value), ['fable-5.2']);
   assert.equal(h.calls.length, 0);

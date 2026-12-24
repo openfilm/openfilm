@@ -170,7 +170,7 @@ export function ProjectVersions({ draft, disabled, onBusy, onApply, preview: Pre
         })}
       </section>
       <section className={styles.right}>
-        <label className={layout.control}>{p('cut')}
+        <label className={layout.control}>{p('timeline')}
           <select value={timeline} disabled={locked || !timelines.length} data-social-project-timeline=""
             onChange={e => setTimeline(e.target.value)}>
             {timelines.map(t => <option key={t.id} value={t.id}>{t.name || p('main')}</option>)}

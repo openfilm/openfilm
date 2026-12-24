@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '@openfilm/film';
 import type { Film, Op } from '@openfilm/film/page';
-import { inverse } from '../editor/undo.ts';
+import { inverse } from '@openfilm/film/page';
 import { bladeAllAt, bladeAt, cutPoints, nextCut, planNudge, planOverwriteDown, planOverwriteTrack, sideTargets, speedTarget, splitAllTargets, splitTargets } from './timeline-nav.ts';
 import type { EditTrack } from '@openfilm/film/page';
 import type { TimelineBlock, TimelineTrack } from '@openfilm/film/page';

@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "klaviyo",
+  "description": "Klaviyo for a shop's films: the agent drafts the email that shows a video, picks the audience, and reads how campaigns did.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/klaviyo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 181,
+      "icon": "plug",
+      "title": {
+        "en": "Klaviyo",
+        "zh-CN": "Klaviyo",
+        "ja": "Klaviyo",
+        "ko": "Klaviyo",
+        "es": "Klaviyo"
+      },
+      "summary": {
+        "en": "Klaviyo for a shop's films: the agent drafts the email that shows a video, picks the audience, and reads how campaigns did.",
+        "zh-CN": "店铺发视频邮件用 Klaviyo：智能体起草带视频的邮件、挑出要发的人群，还能看之前的效果。",
+        "ja": "お店の動画に Klaviyo を：動画を載せるメールを下書きし、送る相手を選び、キャンペーンの結果も読みます。",
+        "ko": "쇼핑몰 영상에 Klaviyo를: 영상을 담은 이메일 초안을 쓰고, 받을 사람을 고르고, 캠페인 성과도 읽습니다.",
+        "es": "Klaviyo para los vídeos de una tienda: el agente prepara el correo que muestra el vídeo, elige el público y lee cómo fueron las campañas."
+      },
+      "details": {
+        "en": "When to use it: your shop's emails go out from Klaviyo. You have to be Owner, Admin or Manager, and the first time an Admin has to approve the connection there.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write an email for this product video with its cover\". This connector leaves out sending campaigns: you send them in Klaviyo. The agent asks you before it changes anything there.",
+        "zh-CN": "什么时候用：你的店铺用 Klaviyo 发邮件。你得是 Owner、Admin 或 Manager，而且第一次要有 Admin 在那边批准连接。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条新品视频写一封邮件，放上封面图」。这个连接器不带群发功能，要发请到 Klaviyo 里发。智能体改动那边的东西前会先问你。",
+        "ja": "使うとき：お店のメールを Klaviyo から送っているとき。Owner・Admin・Manager のいずれかである必要があり、初回は Admin が Klaviyo 側で接続を承認します。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この新商品の動画を紹介するメールを、表紙画像付きで書いて」。このコネクターにキャンペーンの送信は含まれず、送るのは Klaviyo の中で行います。Klaviyo の中を変える前には確認されます。",
+        "ko": "언제: 쇼핑몰 이메일을 Klaviyo로 보내고 있을 때. Owner, Admin, Manager 중 하나여야 하고, 처음에는 Admin이 Klaviyo에서 연결을 승인해야 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 신제품 영상을 알리는 이메일을 표지 이미지와 함께 써 줘\". 이 커넥터에는 캠페인 보내기가 빠져 있어, 보내기는 Klaviyo에서 직접 합니다. 그쪽 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: los correos de tu tienda salen de Klaviyo. Tienes que ser Owner, Admin o Manager y, la primera vez, un Admin debe aprobar allí la conexión.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe un correo para este vídeo de producto con su portada». Este conector no envía campañas: eso se hace en Klaviyo. El agente te pregunta antes de cambiar algo allí."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这条新品视频写一封邮件，放上封面图",
+            "does": "写好标题和正文，在 Klaviyo 里存成草稿。"
+          },
+          {
+            "say": "最近三次群发，哪次点进来的人最多？",
+            "does": "读报告，比较给你看。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write an email for this product video with its cover",
+            "does": "Writes the subject and body and saves a draft in Klaviyo."
+          },
+          {
+            "say": "Which of the last three campaigns got the most clicks?",
+            "does": "Reads the reports and compares them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この新商品の動画を紹介するメールを、表紙画像付きで書いて",
+            "does": "件名と本文を書き、Klaviyo に下書きで保存します。"
+          },
+          {
+            "say": "直近 3 回の配信で、クリックが一番多かったのは？",
+            "does": "レポートを読んで比べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 신제품 영상을 알리는 이메일을 표지 이미지와 함께 써 줘",
+            "does": "제목과 본문을 써서 Klaviyo에 초안으로 저장합니다."
+          },
+          {
+            "say": "최근 세 번의 캠페인 중 클릭이 가장 많은 건?",
+            "does": "보고서를 읽고 비교해 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe un correo para este vídeo de producto con su portada",
+            "does": "Escribe el asunto y el texto y lo guarda como borrador en Klaviyo."
+          },
+          {
+            "say": "¿Cuál de las tres últimas campañas tuvo más clics?",
+            "does": "Lee los informes y las compara."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "message",
+              "title": "邮件草稿",
+              "text": "标题和正文都写好。"
+            },
+            {
+              "icon": "image",
+              "title": "配上视频封面",
+              "text": "点图就能看片。"
+            },
+            {
+              "icon": "list",
+              "title": "人群",
+              "text": "发给谁，先看清楚。"
+            },
+            {
+              "icon": "gauge",
+              "title": "看效果",
+              "text": "打开、点击、成交。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "message",
+              "title": "Drafts",
+              "text": "Subject and body written."
+            },
+            {
+              "icon": "image",
+              "title": "The video's cover",
+              "text": "A picture people click."
+            },
+            {
+              "icon": "list",
+              "title": "Audiences",
+              "text": "See who would get it."
+            },
+            {
+              "icon": "gauge",
+              "title": "Results",
+              "text": "Opens, clicks and orders."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "message",
+              "title": "下書き",
+              "text": "件名も本文も。"
+            },
+            {
+              "icon": "image",
+              "title": "動画の表紙",
+              "text": "押したくなる一枚。"
+            },
+            {
+              "icon": "list",
+              "title": "送る相手",
+              "text": "誰に届くか確かめる。"
+            },
+            {
+              "icon": "gauge",
+              "title": "結果",
+              "text": "開封、クリック、注文。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "message",
+              "title": "초안",
+              "text": "제목과 본문까지."
+            },
+            {
+              "icon": "image",
+              "title": "영상 표지",
+              "text": "누르고 싶은 이미지."
+            },
+            {
+              "icon": "list",
+              "title": "받을 사람",
+              "text": "누구에게 갈지 확인."
+            },
+            {
+              "icon": "gauge",
+              "title": "성과",
+              "text": "열람, 클릭, 주문."
+            }
+          ],
+          "es": [
+            {
+              "icon": "message",
+              "title": "Borradores",
+              "text": "Con asunto y texto."
+            },
+            {
+              "icon": "image",
+              "title": "La portada del vídeo",
+              "text": "Una imagen que invita."
+            },
+            {
+              "icon": "list",
+              "title": "Públicos",
+              "text": "Mira a quién llegaría."
+            },
+            {
+              "icon": "gauge",
+              "title": "Resultados",
+              "text": "Aperturas, clics y pedidos."
+            }
+          ]
+        }
+      },
+      "about": "drafts campaigns and templates in the person's Klaviyo, looks at audiences and reads reports; the core tools only, without sending campaigns (Klaviyo's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Online shops who email their customers",
+        "zh-CN": "用邮件联系顾客的网店",
+        "ja": "お客さんにメールを送るネットショップ",
+        "ko": "고객에게 이메일을 보내는 온라인 쇼핑몰",
+        "es": "Tiendas en línea que escriben a sus clientes"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

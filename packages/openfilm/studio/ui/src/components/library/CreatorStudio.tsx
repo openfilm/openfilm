@@ -1,7 +1,7 @@
 /**
- * 创作者中心: the person's own place for what they publish, apart from their public profile, as YouTube Studio, TikTok
- * Studio, Bilibili's 创作中心 and Douyin's 创作者中心 are. A side of its own at the left: who they are at its top (their
- * picture beside their name and @name: the way to their public page), Publish as one wide button under it (each kind
+ * 创作者中心: the person's own place for what they publish, apart from their public
+ * profile. A side of its own at the left: who they are at its top (their picture beside their name and @name: the way
+ * to their public page), Publish as one wide button under it (each kind
  * of work in its menu), then its sections, the works' with how many: the dashboard, the works (作品管理,
  * library/MyWorks), the collections of their films (library/FilmCollections), the comments on them, the followers,
  * the guide. Each section a column at the right, its name large
@@ -383,7 +383,7 @@ function Tabs<K extends string>({ tabs, at, onAt, label, data }: { tabs: Readonl
 }
 
 /**
- * Comments, as YouTube Studio's: everything said on the person's live works, the newest first; All, those not
+ * Comments: everything said on the person's live works, the newest first; All, those not
  * answered yet (someone else's with no reply of theirs: what is waiting for them), or those they answered; found by its
  * words or who said it; one work or all. Each a thread (StudioParts), answered here.
  */

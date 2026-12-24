@@ -57,7 +57,7 @@
 .numbers dd { margin: 0; font-size: 20px; font-weight: 650; }
 .delta[data-positive='true'], .stack td[data-status='ready'] { color: var(--accent); }
 .history { border-top: 1px solid var(--frame-line); padding-top: 10px; }
-.history summary { width: fit-content; cursor: pointer; color: var(--text-muted); font-weight: 550; }
+.history summary { width: fit-content; cursor: pointer; color: var(--text-muted); font-weight: 500; }
 .history summary svg { display: inline; margin-right: 5px; vertical-align: -2px; }
 .entry { gap: 5px; padding: 10px 0; }
 .entry + .entry { border-top: 1px solid var(--frame-line); }
@@ -90,7 +90,7 @@
 .scroll { min-width: 0; max-height: 360px; overflow: auto; border: 1px solid var(--frame-line); border-radius: 8px; }
 .scroll table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
 .scroll th, .scroll td { padding: 7px 10px; min-width: 52px; max-width: 230px; border-bottom: 1px solid var(--frame-line); }
-.scroll th { position: sticky; top: 0; vertical-align: bottom; font-weight: 550; background: var(--bg-panel); }
+.scroll th { position: sticky; top: 0; vertical-align: bottom; font-weight: 600; background: var(--bg-panel); }
 .scroll th label { min-width: 135px; max-width: 190px; }
 .scroll td { white-space: pre-wrap; }
 .scroll th:nth-child(2) { min-width: 105px; }

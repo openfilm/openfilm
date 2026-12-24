@@ -6,15 +6,15 @@
  */
 import * as React from 'react';
 
-import type { FeatureKind } from '@/components/feature-kinds';
+import type { FeatureKind } from '../components/feature-kinds';
 import { studioHost } from './host';
+import { isKind, type LibraryKind } from './library-kinds';
 import { sideHistory } from './side-history';
 
 /**
- * A place in the window: Mine (the person's plugins and skills); Featured (the Community's first page: the shelves a
- * maintainer picked, then some of each kind); the Community's plugins, its skills, its things for the library
- * (`assets`, or one kind of them, `kind:<kind>`); its examples (whole projects, made to start from); Publish; the
- * Community's sources; an author.
+ * A place in the window: Mine (what the person bookmarked); Featured (the Community's first page: films, posts, the
+ * people who make them); its films (`examples`: whole projects, made to start from); the stores, of plugins, of skills,
+ * of things for the library (`assets`, or one kind of them, `kind:<kind>`); Publish; the stores' sources; an author.
  */
 export type PluginsLine = 'mine' | 'featured' |
   /* the Library page's own, drawn by the Community's pane: its Tools (plugins, skills, connectors) and its saved packs */
@@ -34,6 +34,19 @@ export const PLUGIN_CATEGORIES = [
   { key: 'editors', title: 'assetDrawer.shelfEditors' },
   { key: 'connectors', title: 'assetDrawer.shelfConnectors' },
 ] as const;
+
+/**
+ * A store: what is got there is worked with, and is used in the Library's own places (its skills, its plugins and
+ * services, its things). So it is come to from there, and its pages stand under it, not under the Community.
+ */
+export const isStore = (line: PluginsLine): boolean => line === 'skills' || line === 'plugins' || line === 'assets' || line.startsWith('kind:');
+/** Where in the Library what a store has is used (lib/library-kinds). */
+export function placeOfStore(line: PluginsLine, sub: string | null | undefined): LibraryKind {
+  if (line === 'skills') return 'skill';
+  if (line === 'plugins') return sub === 'connectors' ? 'connector' : 'plugin';
+  const kind = line.slice('kind:'.length);
+  return isKind(kind) ? kind : 'template';
+}
 
 /** Where it opens: what the Community puts forward. */
 export const FIRST_LINE: PluginsLine = 'featured';

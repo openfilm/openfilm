@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "boords",
+  "description": "Storyboards in Boords: the agent turns a script into frames, reads the comments on each one, and makes the review link.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/boords",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 137,
+      "icon": "plug",
+      "title": {
+        "en": "Boords",
+        "zh-CN": "Boords",
+        "ja": "Boords",
+        "ko": "Boords",
+        "es": "Boords"
+      },
+      "summary": {
+        "en": "Storyboards in Boords: the agent turns a script into frames, reads the comments on each one, and makes the review link.",
+        "zh-CN": "用 Boords 做分镜：智能体把脚本变成一格一格的分镜，读每一格上的批注，再开一个审阅链接。",
+        "ja": "Boords で絵コンテ：脚本をコマに分け、コマごとのコメントを読み、レビュー用リンクを作ります。",
+        "ko": "Boords로 스토리보드: 대본을 컷으로 나누고, 컷마다 달린 의견을 읽고, 검토 링크를 만듭니다.",
+        "es": "Storyboards en Boords: el agente convierte un guion en viñetas, lee los comentarios de cada una y crea el enlace de revisión."
+      },
+      "details": {
+        "en": "When to use it: your storyboards are in Boords, or a client wants to see the frames before you make the film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this script into a storyboard in Boords and give me a link for the client\". It works on every Boords plan, the free one too; to change anything you need a role that may edit. The agent asks you before it changes anything in Boords.",
+        "zh-CN": "什么时候用：你的分镜放在 Boords 里，或者客户要先看分镜再开做。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这份脚本在 Boords 里做成分镜，开一个链接给客户看」。Boords 的每种套餐都能用，免费版也行；要改东西，你的账号得有编辑权限。智能体改动里面的东西前会先问你。",
+        "ja": "使うとき：絵コンテを Boords で管理しているとき、または制作前にクライアントへコマを見せたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この脚本を Boords で絵コンテにして、クライアント用のリンクを出して」。無料を含むすべてのプランで使えます。変更するには編集できる権限が必要です。Boords の中を変える前には確認されます。",
+        "ko": "언제: 스토리보드가 Boords에 있거나, 만들기 전에 고객에게 컷을 보여 줘야 할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 대본을 Boords에서 스토리보드로 만들고 고객에게 줄 링크를 줘\". 무료를 포함한 모든 요금제에서 됩니다. 바꾸려면 편집 권한이 있어야 합니다. Boords의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus storyboards están en Boords, o un cliente quiere ver las viñetas antes de hacer el vídeo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte este guion en un storyboard en Boords y dame un enlace para el cliente». Funciona con todos los planes de Boords, también el gratuito; para cambiar algo necesitas un rol que pueda editar. El agente te pregunta antes de cambiar algo en Boords."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这份脚本在 Boords 里做成分镜，开一个链接给客户看",
+            "does": "一镜一格，写上画面和台词，再把审阅链接给你。"
+          },
+          {
+            "say": "读一下客户在分镜上的批注，照着改片子",
+            "does": "逐格读批注，改好对应的镜头。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn this script into a storyboard in Boords and give me a link for the client",
+            "does": "Makes a frame for each shot, with its action and lines, then the review link."
+          },
+          {
+            "say": "Read the client's comments on the storyboard and change the film to match",
+            "does": "Goes through them frame by frame and changes those shots."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この脚本を Boords で絵コンテにして、クライアント用のリンクを出して",
+            "does": "ショットごとにコマを作り、内容とセリフを書き、レビュー用リンクを渡します。"
+          },
+          {
+            "say": "絵コンテに付いたクライアントのコメントを読んで、作品を直して",
+            "does": "コマごとに読み、該当するショットを直します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 대본을 Boords에서 스토리보드로 만들고 고객에게 줄 링크를 줘",
+            "does": "샷마다 컷을 만들고 내용과 대사를 적은 뒤 검토 링크를 줍니다."
+          },
+          {
+            "say": "스토리보드에 달린 고객 의견을 읽고 영상을 고쳐 줘",
+            "does": "컷마다 읽고 해당 샷을 고칩니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Convierte este guion en un storyboard en Boords y dame un enlace para el cliente",
+            "does": "Crea una viñeta por plano, con su acción y su texto, y luego el enlace de revisión."
+          },
+          {
+            "say": "Lee los comentarios del cliente en el storyboard y cambia el vídeo",
+            "does": "Los repasa viñeta a viñeta y cambia esos planos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "film",
+              "title": "脚本变分镜",
+              "text": "一镜一格。"
+            },
+            {
+              "icon": "message",
+              "title": "每格的批注",
+              "text": "读到就能改。"
+            },
+            {
+              "icon": "share",
+              "title": "审阅链接",
+              "text": "发给客户直接看。"
+            },
+            {
+              "icon": "list",
+              "title": "镜头表",
+              "text": "从分镜里直接列出来。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "film",
+              "title": "Script to frames",
+              "text": "One for each shot."
+            },
+            {
+              "icon": "message",
+              "title": "Comments by frame",
+              "text": "Read, then acted on."
+            },
+            {
+              "icon": "share",
+              "title": "Review link",
+              "text": "For clients to look at."
+            },
+            {
+              "icon": "list",
+              "title": "Shot lists",
+              "text": "Straight from the board."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "film",
+              "title": "脚本からコマへ",
+              "text": "1 ショットに 1 コマ。"
+            },
+            {
+              "icon": "message",
+              "title": "コマごとのコメント",
+              "text": "読んですぐ反映。"
+            },
+            {
+              "icon": "share",
+              "title": "レビュー用リンク",
+              "text": "クライアントに送るだけ。"
+            },
+            {
+              "icon": "list",
+              "title": "ショットリスト",
+              "text": "絵コンテからそのまま。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "film",
+              "title": "대본에서 컷으로",
+              "text": "샷마다 한 컷."
+            },
+            {
+              "icon": "message",
+              "title": "컷별 의견",
+              "text": "읽고 바로 반영."
+            },
+            {
+              "icon": "share",
+              "title": "검토 링크",
+              "text": "고객에게 보내면 끝."
+            },
+            {
+              "icon": "list",
+              "title": "샷 리스트",
+              "text": "스토리보드에서 바로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "film",
+              "title": "Del guion a viñetas",
+              "text": "Una por plano."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Viñeta a viñeta."
+            },
+            {
+              "icon": "share",
+              "title": "Enlace de revisión",
+              "text": "Para que lo vea el cliente."
+            },
+            {
+              "icon": "list",
+              "title": "Lista de planos",
+              "text": "Sale del storyboard."
+            }
+          ]
+        }
+      },
+      "about": "makes and reads the person's Boords storyboards: projects, scripts, frames, comments and review links (Boords' own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who storyboard before they film",
+        "zh-CN": "先画分镜再做片的团队",
+        "ja": "絵コンテから始めるチーム",
+        "ko": "스토리보드부터 만드는 팀",
+        "es": "Equipos que hacen storyboard antes de rodar"
+      },
+      "on": false
+    }
+  }
+}

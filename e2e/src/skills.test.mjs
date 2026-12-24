@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, symlinkSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addSkills, allowProjectSkill, discoverDir, revocationOf, revocations, skillDigest, asRun, coreSkills, offeredSkills, projectSkillAllowed, usableSkills, requiredSkills, isPlugin, promptSkills, findSkill, skillsNamed, agentName, listSkills, migrateMySkills, mySkillsDir, parseSkillFile, readSkill, removeSkill, setSkillCover, setSkillOn, SKILL_UID, skillOrigins, skillText, skillUid, agentNames, SKILL_PLATFORMS, thisPlatform, folderSize, folderSizeAsync } from '../../packages/openfilm/src/skills.mjs';
+import { addSkills, allowProjectSkill, discoverDir, revocationOf, revocations, skillDigest, asRun, coreSkills, offeredSkills, projectSkillAllowed, usableSkills, requiredSkills, isPlugin, promptSkills, findSkill, skillsNamed, agentName, listSkills, migrateMySkills, mySkillsDir, parseSkillFile, readSkill, removeSkill, setSkillCover, setSkillOn, SKILL_UID, skillOrigins, skillText, skillUid, agentNames, SKILL_PLATFORMS, thisPlatform, folderSize } from '../../packages/openfilm/src/skills.mjs';
 import { commitSkills, discardSkills, previewFolder, previewSkills, skillCommand, skillsCommand } from '../../packages/openfilm/src/skills-cli.mjs';
 import { repeatsOfOwn, sharedRuns, skillWords } from '../../packages/openfilm/src/skill-repeats.mjs';
 
@@ -424,12 +424,13 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   const scratch = mkdtempSync(join(tmpdir(), 'of-prompt-skills-'));
   const manual = promptSkills({ home: scratch, mine: join(scratch, 'mine'), official: join(scratch, 'official') });
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/cut', 'openfilm/media', 'openfilm/canvas', 'openfilm/browser', 'openfilm/blender', 'openfilm/davinci-resolve'], 'in the order they are listed');
+  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/cut', 'openfilm/media', 'openfilm/canvas', 'openfilm/sound', 'openfilm/browser', 'openfilm/blender', 'openfilm/davinci-resolve', 'openfilm/jianying',
+    'openfilm/box', 'openfilm/asana', 'openfilm/shopify', 'openfilm/baidu-netdisk', 'openfilm/iqiyihao', 'openfilm/wecom'], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title['zh-CN'] && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     const name = `- \`${s.uid}\`${s.requires ? ` (after ${s.requires.map((n) => `\`openfilm/${n}\``).join(', ')})` : ''}: ${s.description}`;
-    /* the browser and the connectors on this computer ship not got: a skill is given once the person gets its plugin */
-    if (['browser', 'blender', 'davinci-resolve'].includes(s.name)) assert.ok(!manual.includes(name), `${s.name} is not got here: its skill not given`);
+    /* the browser and the connectors that bring a skill ship not got: a skill is given once the person gets its plugin */
+    if (!['film', 'cut', 'media', 'canvas', 'sound'].includes(s.name)) assert.ok(!manual.includes(name), `${s.name} is not got here: its skill not given`);
     else assert.ok(manual.includes(name), `the prompt lists ${s.name}: the plugins OpenFilm comes with are on, and need it`);
     assert.ok(s.description.length > 40, `${s.name} says when it is read`);
   }
@@ -505,7 +506,7 @@ test('an installed skill is its repository\'s account\'s: OpenFilm\'s own is ope
   assert.deepEqual([readSkill(ours, 'official').uid, readSkill(theirs, 'official').uid], ['openfilm/replicate', 'ana/lyrics']);
 });
 
-test('the folder walk reads asynchronously: same bytes, and Studio still runs while the disk is read', async (t) => {
+test('a folder\'s size leaves out its .git and counts the folders in it', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-skill-size-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, '.git'));
@@ -513,20 +514,7 @@ test('the folder walk reads asynchronously: same bytes, and Studio still runs wh
   mkdirSync(join(dir, 'nested'));
   writeFileSync(join(dir, 'nested', 'part'), '12345');
   writeFileSync(join(dir, 'top'), 'abc');
-
-  const same = folderSize(dir);
-  assert.equal(same, 8, '.git is left out, files in a folder inside it counted');
-  assert.equal(await folderSizeAsync(dir), same, 'the asynchronous walk reads the same bytes');
-  assert.equal(await folderSizeAsync(join(dir, 'gone')), 0, 'a folder that is not there holds nothing');
-
-  /* a synchronous walk ends inside one tick: nothing else in Studio gets to run while a slow disk is read */
-  let turns = 0;
-  let walking = true;
-  const turn = () => { if (walking) { turns++; setImmediate(turn); } };
-  setImmediate(turn);
-  await folderSizeAsync(dir);
-  walking = false;
-  assert.ok(turns > 0, 'the event loop turned while the walk waited for the disk');
+  assert.equal(folderSize(dir), 8);
 });
 
 test('a skill named with capitals is found by its name alone', () => {

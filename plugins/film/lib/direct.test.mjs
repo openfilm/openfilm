@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alike, apart, footageOf, layersOf, repeatedPlans, settle, straight, straightGraph, straightPlan, straightRuns, straightStarts } from './direct.mjs';
+import { FRAMES_709 } from 'openfilm/kernel/encoders';
+import { alike, amfGraph, apart, footageOf, layersOf, repeatedPlans, settle, straight, straightGraph, straightPlan, straightRuns, straightStarts } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage } from './host.mjs';
 import { exactRate } from './rate.mjs';
@@ -44,6 +45,30 @@ test('footage read straight is 8-bit 4:2:0 in BT.709 or BT.601, whole frames, sq
 const FOOTAGE = { codec: 'h264', pix: 'yuv420p', w: 1920, h: 1080, range: 'tv', matrix: 'bt709', srgb: false, tone: 'none' };
 const video = (id, track, at, end, more = {}) => ({ id, kind: 'video', track, at, end, from: 0, speed: 1, file: `/f/${id}.mp4`, fit: 'contain', own: { w: 1920, h: 1080 }, footage: { ...FOOTAGE }, ...more });
 const film = (layers, more = {}) => ({ stage: { w: 1920, h: 1080 }, ground: '0x000000', layers, captions: { tracks: [], still: true }, ...more });
+
+test('AMF keeps only native SDR camera frames on the AMD adapter and preserves the verified frame clock', () => {
+  const rate = exactRate(29.97);
+  const cut = film([video('a', 0, 0, 4)]);
+  const plan = straightPlan(cut, 30, 90, rate.fps, 4);
+  const format = { video: ['-c:v', 'h264_amf'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,' + FRAMES_709 };
+  const run = (p = plan, f = format, size = cut.stage, platform = 'win32') => amfGraph(p, size, rate, f, platform);
+  const { inputs, graph } = run();
+  assert.ok(inputs.includes('d3d11va=amd:,vendor_id=0x1002'));
+  assert.equal(inputs[inputs.indexOf('-hwaccel_output_format') + 1], 'd3d11');
+  assert.doesNotMatch(graph, /hwdownload|scale=|format=yuv/);
+  const original = straightGraph(plan, { size: cut.stage, rate, ground: null });
+  assert.equal(graph.split(',setsar=1')[0], original.graph.split(',scale=')[0]);
+  assert.equal(run(plan, format, cut.stage, 'linux'), null);
+  assert.equal(run(plan, format, { w: 1280, h: 720 }), null);
+  assert.equal(run(plan, { ...format, video: ['-c:v', 'h264_nvenc'] }), null);
+  assert.equal(run(plan, { ...format, pix: 'format=p010le' }), null);
+  assert.equal(run({ ...plan, overlays: [{ key: 'logo' }] }), null);
+  assert.equal(run({ ...plan, segments: [...plan.segments, ...plan.segments] }), null);
+  for (const diff of [{ bars: true }, { tone: 'dark' }, { range: 'pc' }, { matrix: 'bt601' }, { source: undefined },
+    { source: { ...FOOTAGE, codec: 'hevc' } }, { source: { ...FOOTAGE, srgb: true } }]) {
+    assert.equal(run({ ...plan, segments: [{ ...plan.segments[0], ...diff }] }), null);
+  }
+});
 
 test('a plan: one plain video filling the stage with nothing over it, cut where its clips are; the bare stage between them', () => {
   /* two clips that touch, the second from 2 s into its file at double speed, then nothing, at 30 fps */

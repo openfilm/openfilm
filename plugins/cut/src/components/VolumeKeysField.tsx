@@ -1,6 +1,6 @@
 /**
  * A clip's Sound section in the inspector, its Volume with its keyframes as the Transform's are (KeyframesSection):
- * ‹ ◇ › at the end of its row, and on the section's head. The number is the volume heard where the playhead is
+ * a mark before its row, and ‹ ◇ › on the section's head. The number is the volume heard where the playhead is
  * (lib/clip-volume: its points' level times its `volume`), following it as it plays.
  *
  * Before it changes, Volume is the clip's own, for all of it; ◇ sets the first point at the playhead at the volume it
@@ -14,8 +14,8 @@ import { clipKeys, keyLevelAt, volumeKeysEdits, volumeOf, volumeText, withKeyAt,
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { dbToVolume, volumeToDb } from '../lib/loudness';
 import { useSteppedPlaybackTime, type PlaybackClock } from './LiveTime';
-import { KeyNav } from './KeyframesSection';
-import { Section } from './inspector-fields';
+import { KeyMark, KeyNav } from './KeyframesSection';
+import { Note, Section } from './inspector-fields';
 
 type T = ReturnType<typeof useT>;
 /** A change of a number as the inspector's fields give it: from what it was (dB here) to what it is now. */
@@ -38,8 +38,8 @@ export interface VolumeKeysFieldProps {
   keys: VolumeKeys | null;
   playhead: PlayheadHost;
   fps: number;
-  /** The Volume slider, at `value` (linear), its change given as a change of dB. */
-  field: (value: number, onCommit: (apply: FieldApply) => void) => React.ReactNode;
+  /** The Volume slider, at `value` (linear), its change given as a change of dB, `nav` its mark before it; `keyed`: it changes over the clip's time. */
+  field: (value: number, onCommit: (apply: FieldApply) => void, nav: React.ReactNode, keyed: boolean) => React.ReactNode;
   /** The clip's Volume without keyframes, as the field writes it. */
   plain: (apply: FieldApply) => ClipEdit[];
   commit: (edits: ClipEdit[]) => void;
@@ -90,19 +90,14 @@ export function VolumeKeysSection({ t, title, block, keys, playhead, fps, field,
     write(withKeyAt(keys, block, local, keyLevelAt(shown, local), frame));
   };
 
-  /* ‹ ◇ ›: the same at the end of Volume's row and on the section's head (its one property) */
-  const nav = (
-    <KeyNav t={t} keys={shown.map((k) => ({ t: k.ms / 1000, v: k.level }))} on={on} at={local / 1000} frame={frame / 1000}
-      onDiamond={() => (keyed ? toggleHere() : stopwatch())} onSeek={(s) => playhead.onSeek(block.startMs + s * 1000)} />
-  );
+  const keysNow = shown.map((k) => ({ t: k.ms / 1000, v: k.level }));
+  const diamond = () => (keyed ? toggleHere() : stopwatch());
+  const nav = <KeyNav t={t} keys={keysNow} on={on} at={local / 1000} frame={frame / 1000} onDiamond={diamond} onSeek={(s) => playhead.onSeek(block.startMs + s * 1000)} />;
   return (
     <Section id="sound" title={title} aside={nav}>
-      <div className="flex flex-col gap-1" data-volume-keys-field={shown.length}>
-        <div className="flex items-start gap-0.5" data-key-row="volume">
-          <div className="min-w-0 flex-1">{field(keyed ? heard : volume, onField)}</div>
-          <span className="flex h-6 items-center">{nav}</span>
-        </div>
-        {keyed && !on ? <p className="text-[10.5px] leading-[15px] text-[var(--text-faint)]">{t('plugin.cut.inspector.keyOutside')}</p> : null}
+      <div className="contents" data-volume-keys-field={shown.length}>
+        {field(keyed ? heard : volume, onField, <KeyMark t={t} keys={keysNow} on={on} at={local / 1000} frame={frame / 1000} onDiamond={diamond} />, keyed)}
+        {keyed && !on ? <Note>{t('plugin.cut.inspector.keyOutside')}</Note> : null}
       </div>
       {children}
     </Section>

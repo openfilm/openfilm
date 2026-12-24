@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "trello",
+  "description": "Boards in Trello: the agent reads your video cards and checklists, and moves them along as work is done.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/trello",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 70,
+      "icon": "plug",
+      "title": {
+        "en": "Trello",
+        "zh-CN": "Trello",
+        "ja": "Trello",
+        "ko": "Trello",
+        "es": "Trello"
+      },
+      "summary": {
+        "en": "Boards in Trello: the agent reads your video cards and checklists, and moves them along as work is done.",
+        "zh-CN": "Trello 看板：智能体读你的视频卡片和清单，做完一项就往前挪一格。",
+        "ja": "Trello のボード：映像のカードとチェックリストを読み、作業が進んだら動かします。",
+        "ko": "Trello 보드: 영상 카드와 체크리스트를 읽고 일이 끝나면 옮깁니다.",
+        "es": "Tableros en Trello: el agente lee tus tarjetas y listas de tareas, y las mueve a medida que avanza el trabajo."
+      },
+      "details": {
+        "en": "When to use it: you plan videos on Trello boards.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What's left on the YouTube board for this week's video?\". The agent asks you before it changes anything in Trello.",
+        "zh-CN": "什么时候用：你用 Trello 看板规划视频。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这周这条视频在 YouTube 看板上还剩什么没做？」。智能体改动 Trello 里的东西前会先问你。",
+        "ja": "使うとき：Trello のボードで映像を計画しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「YouTube ボードで、今週の動画の残りは？」。Trello の中を変える前には確認されます。",
+        "ko": "언제: Trello 보드로 영상을 계획할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"YouTube 보드에서 이번 주 영상에 남은 일은?\". Trello의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: planificas vídeos en tableros de Trello.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué falta en el tablero de YouTube para el vídeo de esta semana?». El agente te pregunta antes de cambiar algo en Trello."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "这周这条视频在 YouTube 看板上还剩什么没做？",
+            "does": "读卡片和清单，告诉你哪些还没完成。"
+          },
+          {
+            "say": "把预告片那张卡挪到“完成”，附上链接",
+            "does": "挪好卡片，把链接加到卡片上。"
+          }
+        ],
+        "en": [
+          {
+            "say": "What's left on the YouTube board for this week's video?",
+            "does": "Reads the cards and checklists and says what is still open."
+          },
+          {
+            "say": "Move the trailer card to Done and add the link",
+            "does": "Moves the card and puts the link on it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "YouTube ボードで、今週の動画の残りは？",
+            "does": "カードとチェックリストを読み、終わっていないものを伝えます。"
+          },
+          {
+            "say": "予告編のカードを「完了」に移して、リンクを付けて",
+            "does": "カードを移し、カードにリンクを付けます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "YouTube 보드에서 이번 주 영상에 남은 일은?",
+            "does": "카드와 체크리스트를 읽고 남은 일을 알려 줍니다."
+          },
+          {
+            "say": "예고편 카드를 '완료'로 옮기고 링크를 달아 줘",
+            "does": "카드를 옮기고 카드에 링크를 답니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué falta en el tablero de YouTube para el vídeo de esta semana?",
+            "does": "Lee las tarjetas y las listas de tareas y dice qué queda pendiente."
+          },
+          {
+            "say": "Mueve la tarjeta del tráiler a Hecho y añade el enlace",
+            "does": "Mueve la tarjeta y le pone el enlace."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "看板",
+              "text": "读看板和列表。"
+            },
+            {
+              "icon": "pen",
+              "title": "卡片",
+              "text": "新建和更新卡片。"
+            },
+            {
+              "icon": "workflow",
+              "title": "往前挪",
+              "text": "做完就挪卡。"
+            },
+            {
+              "icon": "search",
+              "title": "清单",
+              "text": "看还剩什么没做。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Boards",
+              "text": "Reads boards and lists."
+            },
+            {
+              "icon": "pen",
+              "title": "Cards",
+              "text": "Adds and updates cards."
+            },
+            {
+              "icon": "workflow",
+              "title": "Move along",
+              "text": "Cards move as work is done."
+            },
+            {
+              "icon": "search",
+              "title": "Checklists",
+              "text": "Sees what is still open."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "ボード",
+              "text": "ボードとリストを読む。"
+            },
+            {
+              "icon": "pen",
+              "title": "カード",
+              "text": "カードを追加・更新。"
+            },
+            {
+              "icon": "workflow",
+              "title": "進める",
+              "text": "作業に合わせてカードを移動。"
+            },
+            {
+              "icon": "search",
+              "title": "チェックリスト",
+              "text": "残りを確認。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "보드",
+              "text": "보드와 리스트를 읽습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "카드",
+              "text": "카드를 추가하고 고칩니다."
+            },
+            {
+              "icon": "workflow",
+              "title": "진행",
+              "text": "일에 맞춰 카드를 옮깁니다."
+            },
+            {
+              "icon": "search",
+              "title": "체크리스트",
+              "text": "남은 일을 봅니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Tableros",
+              "text": "Lee tableros y listas."
+            },
+            {
+              "icon": "pen",
+              "title": "Tarjetas",
+              "text": "Crea y actualiza tarjetas."
+            },
+            {
+              "icon": "workflow",
+              "title": "Avanza",
+              "text": "Mueve tarjetas según el trabajo."
+            },
+            {
+              "icon": "search",
+              "title": "Listas de tareas",
+              "text": "Ve lo que falta."
+            }
+          ]
+        }
+      },
+      "about": "reads and updates the person's Trello boards, lists, cards and checklists, in the workspace they chose when signing in (Trello's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who plan in Trello",
+        "zh-CN": "用 Trello 做计划的创作者和团队",
+        "ja": "Trello で計画するクリエイターとチーム",
+        "ko": "Trello로 계획하는 크리에이터와 팀",
+        "es": "Creadores y equipos que planifican en Trello"
+      },
+      "on": false
+    }
+  }
+}

@@ -6,7 +6,7 @@
  * (visibleFrame). In crop mode the crop is a rect in the box's own px, unturned, from its top left (cropRect); a drag
  * inside it pans the picture (`object-position`) or the rect (pannedCrop).
  */
-import { cropCss, withDeclarations, type Crop, type MgBox, type MgTransform } from '@openfilm/film/page';
+import { cropCss, flippedCrop, flippedFraming, withDeclarations, type Crop, type Flip, type MgBox, type MgTransform } from '@openfilm/film/page';
 import type { StageFrame } from './stage-gesture.ts';
 
 /** A rect: top left and size. */
@@ -169,25 +169,27 @@ const samePair = (a: readonly [number, number], b: readonly [number, number]) =>
 
 /**
  * The clip's CSS while it is cropped: the whole picture (the crop is drawn over it, what it cuts away darkened), at
- * `position` once the hand has panned it from `position0`.
+ * `position` once the hand has panned it from `position0` (both as seen: `flip`, how the picture is turned over).
  */
-export function cropPreviewCss(css0: string, position0: readonly [number, number], position: readonly [number, number]): string {
-  return withDeclarations(css0, { 'clip-path': 'none', ...(samePair(position0, position) ? {} : { 'object-position': positionCss(position) }) });
+export function cropPreviewCss(css0: string, position0: readonly [number, number], position: readonly [number, number], flip: Flip | null = null): string {
+  return withDeclarations(css0, { 'clip-path': 'none', ...(samePair(position0, position) ? {} : { 'object-position': positionCss(flippedFraming(position, flip)) }) });
 }
 
 /**
  * The clip's CSS with the crop kept: the inset and the position that changed written over its own CSS (the rest as it
- * was), the crop's corners `radius` round; null when neither changed.
+ * was), the crop's corners `radius` round; null when neither changed. Both are as seen: `flip` says how the picture is
+ * turned over.
  */
 export function croppedCss(
   css0: string,
   was: { crop: Crop; position: readonly [number, number] },
   now: { crop: Crop; position: readonly [number, number] },
   radius: number,
+  flip: Flip | null = null,
 ): string | null {
   const set: Record<string, string | null> = {};
-  if (now.crop.some((n, i) => round2(n) !== round2(was.crop[i]!))) set['clip-path'] = cropCss(now.crop, radius);
-  if (!samePair(was.position, now.position)) set['object-position'] = positionCss(now.position);
+  if (now.crop.some((n, i) => round2(n) !== round2(was.crop[i]!))) set['clip-path'] = cropCss(flippedCrop(now.crop, flip), radius);
+  if (!samePair(was.position, now.position)) set['object-position'] = positionCss(flippedFraming(now.position, flip));
   return Object.keys(set).length ? withDeclarations(css0, set) : null;
 }
 
@@ -204,6 +206,14 @@ export function visibleFrame(t: MgTransform, box: MgBox, crop: Crop): StageFrame
   const cx = (box.x ?? 0) + t.x + w / 2 + ox * Math.cos(rad) - oy * Math.sin(rad);
   const cy = (box.y ?? 0) + t.y + h / 2 + ox * Math.sin(rad) + oy * Math.cos(rad);
   return { cx, cy, w: r.w, h: r.h, r: t.rotate || 0 };
+}
+
+/**
+ * A clip's place once it is turned over from `was` to `next`: what its crop (its own, unturned) leaves of it stays
+ * where it was, though its edges change sides.
+ */
+export function flippedInPlace(t: MgTransform, box: MgBox, crop: Crop, was: Flip | null, next: Flip | null): MgTransform {
+  return transformOfVisible(t, box, flippedCrop(crop, next), visibleFrame(t, box, flippedCrop(crop, was)));
 }
 
 /** The box around a frame as it is turned. */

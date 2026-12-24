@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { createExports, framing } from './exports.mjs';
-import { JIANYING_DRAFT_PATH } from './jianying.mjs';
+import { JIANYING_DRAFT_PATH, draftFile } from './jianying.mjs';
 import { draftRasterFilter } from '../scripts/draft-bench-frames.mjs';
 
 const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -88,7 +88,7 @@ test('completed local pages hit the draft cache and editing a dependency invalid
   const warm = dirname(await exported(root, ask, (job) => { last = job; }));
   assert.equal(last.mediaStats[0].cached, true);
   assert.equal(work().pools, 1, 'a cache hit must not start another render process');
-  assert.equal(JSON.parse(readFileSync(join(warm, 'draft_info.json'), 'utf8')).duration, 1_000_000);
+  assert.equal(JSON.parse(readFileSync(join(warm, draftFile()), 'utf8')).duration, 1_000_000);
   assert.deepEqual(pixel(join(warm, 'media', 'page.mov')), [255, 0, 0, 255]);
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [
     { clips: [{ id: 'page', src: 'page.html', time: [0, 1], at: 1 }] },
@@ -114,7 +114,7 @@ test('draft exports keep original audio when video is only scaled, with native p
   ] }] }, '<style>.fill-frame { object-fit: cover; }</style>'));
   for (const format of ['jianying', 'capcut']) {
     const folder = dirname(await exported(root, { kind: 'nle', format, fps: 30, subtitles: false }));
-    const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+    const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
     assert.equal(info.tracks.filter((t) => t.type === 'audio').length, 0, `${format}: scaling must not detach the recorded sound`);
     const clips = info.tracks.find((t) => t.type === 'video').segments;
     assert.deepEqual(clips.map((c) => c.volume), [0.6, 0.5, 0.7]);
@@ -145,7 +145,7 @@ test('a Jianying draft retains untouched sources, full processed video handles, 
     { clips: [{ id: 'voice', src: 'voice.wav', time: [2, 4], speed: 0.5, volume: 0.35, overrides: [{ fade: [0.3, 0.2] }] }] },
   ] }));
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, footage: 'render' }));
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const top = info.tracks.filter((t) => t.type === 'video').at(-1);
   const [processed, slow, disabled, animated] = top.segments;
   assert.deepEqual(processed.source_timerange, { start: 2_000_000, duration: 2_000_000 });
@@ -208,7 +208,7 @@ Second
   const beforeRename = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false }));
   const folder = `${beforeRename} renamed`;
   renameSync(beforeRename, folder);
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const [mask, plain] = info.tracks.find((t) => t.type === 'video').segments;
   const rendered = info.materials.videos.find((m) => m.id === mask.material_id);
   const untouched = info.materials.videos.find((m) => m.id === plain.material_id);
@@ -262,7 +262,7 @@ Caption
   ] }));
   for (const format of ['jianying', 'capcut']) {
     const folder = dirname(await exported(root, { kind: 'nle', format, fps: 30 }));
-    const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+    const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
     const text = info.tracks.find((t) => t.type === 'text');
     assert.equal(text.attribute, 0);
     assert.equal(text.flag, 1);
@@ -302,7 +302,7 @@ test('off-screen clips retain filters from tag and ID selectors in a Jianying dr
   </style>`));
   // Keep the filtered pixels lossless so reading them back tests the CSS without a second YUV conversion.
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link', alpha: 'png' }));
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const [plain, gray, inverse, bar] = info.tracks[0].segments;
   const media = (s) => info.materials.videos.find((m) => m.id === s.material_id).path.replace(JIANYING_DRAFT_PATH, folder);
   assert.equal(media(plain), original);
@@ -330,7 +330,7 @@ test('Jianying exports native controls for opacity, rotation and a hard rectangl
   let last;
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }, (job) => { last = job; }));
   assert.deepEqual(Object.keys(last.draftPictures ?? {}), ['soft'], 'only the soft edge needs a motion probe');
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const [adjust, rectangle, soft] = info.tracks[0].segments;
   assert.equal(adjust.clip.alpha, 0.45);
   assert.equal(adjust.clip.rotation, 25);
@@ -359,7 +359,7 @@ test('a Jianying draft reads footage the browser does not decode through the cop
     { id: 's5', src: 'assets/pour.mov', time: [0, 2], overrides: [{ fade: [0.5, 0.5] }] },
   ] }] }));
   const folder = dirname(await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false, media: 'link' }));
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.equal(info.tracks[0].segments.length, 1);
 });
 
@@ -377,7 +377,7 @@ test('a talking head filling a vertical frame, or styled as CSS does anyway, sta
   assert.deepEqual(last.draftPictures ?? {}, {}, 'neither native placement needs a motion probe');
   assert.equal(last.renderWorkers, 0);
   assert.deepEqual(work(), { pools: 0, recounts: 0, engineScans: 0 });
-  const info = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   assert.deepEqual(info.tracks.map((t) => t.type), ['video'], 'no sound split off its picture');
   const [filled, fitted] = info.tracks[0].segments;
   for (const s of [filled, fitted]) {
@@ -426,4 +426,42 @@ test('a page at a speed is drawn for an editor as the film plays it: all its sec
   assert.deepEqual(pixel(media, 0.8), [0, 255, 0, 255]);
   const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', media]).toString());
   assert.ok(Math.abs(seconds - 1) < 0.05, `${seconds} s`);
+});
+
+test('a clip whose color or finish moves is in an editor\'s project as the film draws it, frame by frame', ffmpeg, async () => {
+  const root = join(scratch, 'moving-numbers'); mkdirSync(root);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x808080:size=160x90:rate=30:duration=3', '-pix_fmt', 'yuv420p', join(root, 'grey.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-i', join(root, 'grey.mp4'), '-frames:v', '1', join(root, 'grey.png')]);
+  const up = (name) => `animation: ${name} 1s linear both`;
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 },
+    keyframes: { brighter: '0% { --color-exposure: 0 } 100% { --color-exposure: 1.5 }', darker: '0% { --of-vignette: 0 } 100% { --of-vignette: 1 }' },
+    tracks: [{ clips: [
+      { id: 'graded', src: 'grey.mp4', time: [1, 2], style: up('brighter') },
+      { id: 'finished', src: 'grey.mp4', at: 1, time: [0, 1], style: up('darker') },
+      { id: 'photo', src: 'grey.png', at: 2, time: [0, 1], style: up('brighter') },
+    ] }] }));
+  for (const format of ['jianying', 'xml']) {
+    const out = await exported(root, { kind: 'nle', format, fps: 30, subtitles: false });
+    const folder = dirname(out);
+    /** The file each clip plays, and the second of it its first frame is. */
+    const played = {};
+    if (format === 'jianying') {
+      const info = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
+      for (const segment of info.tracks.filter((t) => t.type === 'video').flatMap((t) => t.segments)) {
+        const material = info.materials.videos.find((m) => m.id === segment.material_id);
+        played[['graded', 'finished', 'photo'][Math.round(segment.target_timerange.start / 1e6)]] = [material.path.replace(JIANYING_DRAFT_PATH, folder), segment.source_timerange.start / 1e6];
+      }
+    } else for (const id of ['graded', 'finished', 'photo']) played[id] = [join(folder, 'media', readdirSync(join(folder, 'media')).find((f) => f.startsWith(id)) ?? `${id}: none`), 0];
+    const grey = ([file, from], at, [x, y]) => {
+      const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'fps=30', '-ss', String(from + at), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+      const w = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width', '-of', 'json', file], { encoding: 'utf8' })).streams[0].width;
+      return raw[y * w + x];
+    };
+    for (const id of ['graded', 'photo']) {
+      const seen = [0, 0.5, 0.9].map((s) => grey(played[id], s, [80, 45]));
+      assert.ok(Math.abs(seen[0] - 128) < 6 && seen[1] > seen[0] + 20 && seen[2] > seen[1] + 20, `${format}, ${id}: ${seen}`);
+    }
+    const corner = [0, 0.5, 0.9].map((s) => grey(played.finished, s, [2, 2]));
+    assert.ok(Math.abs(corner[0] - 128) < 6 && corner[1] < corner[0] - 8 && corner[2] < corner[1] - 8, `${format}, finished: ${corner}`);
+  }
 });

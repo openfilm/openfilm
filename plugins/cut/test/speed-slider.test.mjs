@@ -66,7 +66,8 @@ test('the speed slider is set by a click as by a drag, one undo step each; its k
 
     await t.test('several clips: a click on the slider sets them all', async () => {
       await videos.first().click({ position: { x: 20, y: 10 } });
-      await page.getByText('2 clips', { exact: true }).waitFor();
+      await page.locator('[role="tab"][id$="-speed"]').click();
+      await page.locator('[data-speed-count]').filter({ hasText: /^2 clips/ }).waitFor();
       await press(5);
       await is({ shot: 5, sound: 5, alone: 1 }, 'clicked at 5×');
       /* between two stops, the speed there */
@@ -81,7 +82,7 @@ test('the speed slider is set by a click as by a drag, one undo step each; its k
 
     await t.test('one clip: a click on the slider sets it, a drag too', async () => {
       await videos.nth(1).click({ position: { x: 20, y: 10 } });
-      await page.getByText('2 clips', { exact: true }).waitFor({ state: 'detached' });
+      await page.locator('[data-speed-count]').filter({ hasText: /^2 clips/ }).waitFor({ state: 'detached' });
       await press(2);
       await is({ alone: 2, shot: 1 }, 'clicked at 2×');
       const from = await placeOf(2), to = await placeOf(10);
@@ -91,6 +92,19 @@ test('the speed slider is set by a click as by a drag, one undo step each; its k
       assert.equal((await speeds()).alone, 2, 'in the hand, nothing is written');
       await page.mouse.up();
       await is({ alone: 10 }, 'dragged to 10×');
+    });
+
+    await t.test('how long it lasts, typed: the speed that takes, one clip and several', async () => {
+      const lasts = page.locator('[data-inspector-workspace]').getByRole('textbox', { name: 'Lasts', exact: true });
+      const type = async (text) => { await lasts.click(); await lasts.fill(text); await lasts.press('Enter'); };
+      const had = await speeds();
+      const clip = readFilmFile(await readFile(path, 'utf8')).value.tracks.flatMap((tr) => tr.clips).find((c) => c.id === 'alone');
+      const source = clip.time[1] - clip.time[0];
+      await type(`${source / 4}s`);
+      await is({ alone: 4, shot: had.shot }, 'a quarter of its source: 4×');
+      await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+      await page.keyboard.press(`${mod}+z`);
+      await is({ alone: 10 }, 'undone once');
     });
 
     await t.test('the knob pressed, a hand that shakes a little on it, moves nothing; a double-click puts it back to 1× in one step', async () => {

@@ -16,19 +16,22 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connectorServers as shippedServers, pluginStates } from './plugins.mjs';
 import { pluginsDir } from './plugins-dir.mjs';
-import { plainLocal } from './local-connector.mjs';
+import { packageOf, plainLocal } from './local-connector.mjs';
 import { asksOf } from './user-config.mjs';
 import { nameFrom } from './plugin-rules.mjs';
 import { keeps, listSkills, mySkillsDir, revocationOf, skillsOff } from './skills.mjs';
 
 /**
  * @typedef {{ id: string, uid: string, title: string, url?: string, headers?: Record<string, string>,
- *   asks?: Record<string, import('./user-config.mjs').Ask>, local?: Local, on: boolean }} Connector   one at its door:
+ *   asks?: Record<string, import('./user-config.mjs').Ask>, open?: true, scopes?: string[], document?: true, here?: true, local?: Local, on: boolean }} Connector   one at its door:
  *   its id there, whose plugin it is, its name, its server's address (remote; what its requests carry, `headers`, and
- *   what of that the person gives, `asks`: a key in place of a sign-in, src/user-config.mjs) or its program (`local`),
- *   and whether it is on
+ *   what of that the person gives, `asks`: a key in place of a sign-in, src/user-config.mjs; `open`: its plugin says it
+ *   asks for no sign-in; `scopes`: the permissions its sign-in asks for, all its server offers when none are said;
+ *   `document`: signed in to by OpenFilm's client document, though its service registers clients too;
+ *   `here`: an app's own on this computer, Figma's) or its program (`local`), and whether it is on
  * @typedef {import('./local-connector.mjs').LocalDecl & { server: { command: string, args?: string[], env?: Record<string, string>, cwd?: string },
- *   folder: string }} Local   a program on this computer: how its app is found and readied, its command, its plugin's folder
+ *   package?: import('./local-connector.mjs').NpmPackage, folder: string }} Local   a program on this computer: how its app
+ *   is found and readied, its command, the npm package that command runs when the app fetches it itself, its plugin's folder
  */
 
 /** A connector's id at the door, from its plugin's uid. @param {string} uid */
@@ -47,16 +50,22 @@ const serverOf = (servers) => remoteOf(servers) ?? Object.entries(servers ?? {})
  * program's command and how its app is found.
  * @param {import('./plugin-manifest.mjs').McpServer} server @param {import('./local-connector.mjs').LocalDecl | undefined} local @param {string} folder
  * @param {Record<string, import('./user-config.mjs').Ask>} [userConfig]
- * @returns {{ url: string, headers?: Record<string, string>, asks?: Record<string, import('./user-config.mjs').Ask> } | { local: Local }}
+ * @returns {{ url: string, here?: true, headers?: Record<string, string>, asks?: Record<string, import('./user-config.mjs').Ask> } | { local: Local }}
  */
-const reachOf = (server, local, folder, userConfig) => (server.type === 'http' ? remoteReach(server, userConfig)
-  : { local: { ...(local ?? plainLocal(server)), server: { command: server.command, ...(server.args ? { args: server.args } : {}), ...(server.env ? { env: server.env } : {}), ...(server.cwd ? { cwd: server.cwd } : {}) }, folder } });
+const reachOf = (server, local, folder, userConfig) => {
+  if (server.type === 'http') return remoteReach(server, userConfig);
+  const its = packageOf(server, local?.integrity);
+  return { local: { ...(local ?? plainLocal(server)), server: { command: server.command, ...(server.args ? { args: server.args } : {}), ...(server.env ? { env: server.env } : {}), ...(server.cwd ? { cwd: server.cwd } : {}) }, ...(its ? { package: its } : {}), folder } };
+};
 
 /** @param {{ url: string, headers?: Record<string, string> }} server @param {Record<string, import('./user-config.mjs').Ask>} [userConfig] */
 const remoteReach = (server, userConfig) => {
   const asks = asksOf(userConfig, server.headers);
-  return { url: server.url, ...(server.headers ? { headers: server.headers } : {}), ...(asks ? { asks } : {}) };
+  return { url: server.url, ...(server.url.startsWith('http://127.0.0.1:') ? { here: /** @type {const} */ (true) } : {}), ...(server.headers ? { headers: server.headers } : {}), ...(asks ? { asks } : {}) };
 };
+
+/** What its plugin says of signing in to it (src/user-config.mjs signInOf). @param {false | import('./user-config.mjs').SignIn | undefined} signIn @returns {{ open?: true, scopes?: string[], document?: true }} */
+const askedOf = (signIn) => (signIn === false ? { open: true } : { ...signIn });
 
 /**
  * Every connector here, on or off, OpenFilm's shipped ones first, an id the first to have it winning.
@@ -73,13 +82,13 @@ export function listConnectors({ home, mine = mySkillsDir() } = {}) {
   const shipped = pluginsDir();
   for (const p of pluginStates(home)) {
     const server = serverOf(p.mcpServers);
-    if (server) add({ id: p.id, uid: `openfilm/${p.id}`, title: p.title?.en ?? p.id, ...reachOf(server[1], p.local, join(shipped, p.id), p.userConfig), on: Boolean(p.on) });
+    if (server) add({ id: p.id, uid: `openfilm/${p.id}`, title: p.title?.en ?? p.id, ...reachOf(server[1], p.local, join(shipped, p.id), p.userConfig), ...askedOf(p.signIn), on: Boolean(p.on) });
   }
   const off = new Set(skillsOff(home));
   for (const k of listSkills({ mine })) {
     const server = serverOf(k.mcpServers);
     if (!server || revocationOf(k)) continue;
-    add({ id: connectorId(k.uid), uid: k.uid, title: k.shown?.title?.en ?? k.name, ...reachOf(server[1], k.local, k.folder, k.userConfig), on: !keeps(off, k) });
+    add({ id: connectorId(k.uid), uid: k.uid, title: k.shown?.title?.en ?? k.name, ...reachOf(server[1], k.local, k.folder, k.userConfig), ...askedOf(k.signIn), on: !keeps(off, k) });
   }
   return out;
 }
@@ -116,8 +125,8 @@ const KEY_HEADERS = Object.freeze({ Authorization: 'Bearer ${user_config.token}'
 const GENERIC = new Set(['mcp', 'api', 'www', 'server', 'app', 'apps', 'remote']);
 
 /**
- * A connector of the person's own, added by its server's address, as Claude's and ChatGPT's custom connectors are: a
- * plugin folder among their own (`mine`) with its name and its mcp.json, on this computer alone, in no catalogue. Its
+ * A connector of the person's own, added by its server's address: a plugin folder among their own (`mine`) with its
+ * name and its mcp.json, on this computer alone, in no catalogue. Its
  * name is the one given, else its host's (`mcp.linear.app` → Linear). Signing in is the door's, as for any other; one
  * whose server takes a key in place of a sign-in (`key`) has its requests carry it, `Authorization: Bearer <key>`, as
  * a custom connector's header is said elsewhere (the key itself is the door's to keep, never written here).

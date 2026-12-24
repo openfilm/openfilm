@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "evernote",
+  "description": "Notes in Evernote: the agent finds your ideas and research for a video, and writes notes and tasks back.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/evernote",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 71,
+      "icon": "plug",
+      "title": {
+        "en": "Evernote",
+        "zh-CN": "Evernote",
+        "ja": "Evernote",
+        "ko": "Evernote",
+        "es": "Evernote"
+      },
+      "summary": {
+        "en": "Notes in Evernote: the agent finds your ideas and research for a video, and writes notes and tasks back.",
+        "zh-CN": "Evernote 笔记：智能体在你的笔记里找视频的点子和资料，再把笔记和待办写回去。",
+        "ja": "Evernote のノート：映像のアイデアや資料をノートから探し、ノートとタスクを書き戻します。",
+        "ko": "Evernote 노트: 노트에서 영상 아이디어와 자료를 찾고 노트와 할 일을 다시 씁니다.",
+        "es": "Notas en Evernote: el agente encuentra tus ideas e investigación para un vídeo, y escribe notas y tareas."
+      },
+      "details": {
+        "en": "When to use it: you keep ideas, research or scripts in Evernote.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find my notes about the Lisbon trip and turn them into a video outline\". The agent asks you before it changes anything in Evernote.",
+        "zh-CN": "什么时候用：你把点子、资料或脚本记在 Evernote 里。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找我关于里斯本旅行的笔记，整理成视频提纲」。智能体改动 Evernote 里的东西前会先问你。",
+        "ja": "使うとき：アイデアや資料、台本を Evernote に書きためているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「リスボン旅行のノートを探して、動画の構成にして」。Evernote の中を変える前には確認されます。",
+        "ko": "언제: 아이디어, 자료, 대본을 Evernote에 모아 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"리스본 여행 노트를 찾아 영상 개요로 만들어 줘\". Evernote의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: guardas ideas, investigación o guiones en Evernote.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca mis notas del viaje a Lisboa y conviértelas en un esquema de vídeo». El agente te pregunta antes de cambiar algo en Evernote."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "找我关于里斯本旅行的笔记，整理成视频提纲",
+            "does": "搜你的笔记，从里面写出提纲。"
+          },
+          {
+            "say": "把这份脚本存成笔记，放进“视频”笔记本",
+            "does": "在那个笔记本里新建这条笔记。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find my notes about the Lisbon trip and turn them into a video outline",
+            "does": "Searches your notes and writes an outline from them."
+          },
+          {
+            "say": "Save this script as a note in my Videos notebook",
+            "does": "Creates the note in that notebook."
+          }
+        ],
+        "ja": [
+          {
+            "say": "リスボン旅行のノートを探して、動画の構成にして",
+            "does": "ノートを検索し、そこから構成を書きます。"
+          },
+          {
+            "say": "この台本を「動画」ノートブックにノートとして保存して",
+            "does": "そのノートブックにノートを作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "리스본 여행 노트를 찾아 영상 개요로 만들어 줘",
+            "does": "노트를 검색해 개요를 씁니다."
+          },
+          {
+            "say": "이 대본을 '영상' 노트북에 노트로 저장해 줘",
+            "does": "그 노트북에 노트를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca mis notas del viaje a Lisboa y conviértelas en un esquema de vídeo",
+            "does": "Busca en tus notas y escribe un esquema con ellas."
+          },
+          {
+            "say": "Guarda este guion como nota en mi libreta Vídeos",
+            "does": "Crea la nota en esa libreta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜索",
+              "text": "找笔记和资料。"
+            },
+            {
+              "icon": "pen",
+              "title": "写笔记",
+              "text": "新建和修改笔记。"
+            },
+            {
+              "icon": "list",
+              "title": "待办",
+              "text": "下一步写成任务。"
+            },
+            {
+              "icon": "folder",
+              "title": "笔记本",
+              "text": "放到该放的地方。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "Finds notes and research."
+            },
+            {
+              "icon": "pen",
+              "title": "Write",
+              "text": "New notes and edits."
+            },
+            {
+              "icon": "list",
+              "title": "Tasks",
+              "text": "Next steps as to-dos."
+            },
+            {
+              "icon": "folder",
+              "title": "Notebooks",
+              "text": "Keeps things in place."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "ノートと資料を探す。"
+            },
+            {
+              "icon": "pen",
+              "title": "書く",
+              "text": "ノートの作成と編集。"
+            },
+            {
+              "icon": "list",
+              "title": "タスク",
+              "text": "次の作業を ToDo に。"
+            },
+            {
+              "icon": "folder",
+              "title": "ノートブック",
+              "text": "あるべき場所へ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "노트와 자료를 찾습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "쓰기",
+              "text": "새 노트와 수정."
+            },
+            {
+              "icon": "list",
+              "title": "할 일",
+              "text": "다음 단계를 할 일로."
+            },
+            {
+              "icon": "folder",
+              "title": "노트북",
+              "text": "제자리에 정리."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Busca",
+              "text": "Notas e investigación."
+            },
+            {
+              "icon": "pen",
+              "title": "Escribe",
+              "text": "Notas nuevas y cambios."
+            },
+            {
+              "icon": "list",
+              "title": "Tareas",
+              "text": "Los siguientes pasos."
+            },
+            {
+              "icon": "folder",
+              "title": "Libretas",
+              "text": "Cada cosa en su sitio."
+            }
+          ]
+        }
+      },
+      "about": "searches, reads and writes the person's Evernote notes, notebooks, tags and tasks (Evernote's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "People who keep their ideas in Evernote",
+        "zh-CN": "把点子记在 Evernote 里的人",
+        "ja": "アイデアを Evernote に残す人",
+        "ko": "아이디어를 Evernote에 적어 두는 사람",
+        "es": "Quien guarda sus ideas en Evernote"
+      },
+      "on": false
+    }
+  }
+}

@@ -1,7 +1,7 @@
 /**
  * A post's cover in its own shape (River, 2026-12-05: covers are not all of one shape, as the cards are not, so no two
  * posts look alike), between the tallest and the widest a cover is shown: 4:5 (the tallest a feed shows a picture
- * whole) to 5:2 (an article's banner on X). A picture past them is framed to one of them as it is put on
+ * whole) to 5:2 (an article's banner). A picture past them is framed to one of them as it is put on
  * (library/ArticleCoverCrop); one already published past them is shown whole over itself blurred.
  */
 import * as React from 'react';

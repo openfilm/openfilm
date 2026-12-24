@@ -10,6 +10,8 @@ import { bringIn } from './files.mjs';
 import { myMediaGet, myMediaVerb } from './media-library-get.mjs';
 import { noteMade } from './media-made.mjs';
 import { createProject } from './projects.mjs';
+import { changeBrand, keepBrand } from './brands.mjs';
+import { changeRole, keepRole } from './roles.mjs';
 
 const KEYS = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY'];
 let before;
@@ -76,4 +78,48 @@ test('a wrong option says what it takes; taking needs the film\'s folder', async
   assert.equal((await myMediaGet({ liked: true }, null)).code, 2);
   assert.match((await myMediaGet({ take: 'abc' }, null)).lines[0], /run it in the project's folder/);
   assert.equal(myMediaVerb().verb, 'my-media');
+});
+
+test('an agent finds whom the person means by a name, and is told how that one is kept the same', async () => {
+  const film = await createProject('New film');
+  const pictures = realpathSync(mkdtempSync(join(tmpdir(), 'of-my-media-roles-')));
+  const face = media(join(pictures, 'face.png'), 5);
+  const role = await keepRole({ name: '小满', about: '二十出头，棕色长发', real: true, paths: [face, media(join(pictures, 'b.jpg'), 6)], voice: { key: 'voice:doubao/zh_female_1', name: '邻家女孩' } });
+  await keepRole({ name: 'Clay speaker', kind: 'object', about: 'terracotta, like a pebble', paths: [face] });
+  const named = await myMediaGet({ prompt: '小满在海边散步' }, film.path);
+  assert.match(named.lines.join('\n'), new RegExp(`小满   a person, 2 pictures\n    id role:${role.id}\n    looks: "二十出头，棕色长发"\n    speaks with: 邻家女孩 \\(--voice zh_female_1 --via doubao\\)`));
+  assert.doesNotMatch(named.lines.join('\n'), /Clay|Nothing/);
+  assert.match((await myMediaGet({ kind: 'role' }, film.path)).lines.join('\n'), /Clay speaker   a thing, 1 picture\n[\s\S]*小满/);
+  assert.match((await myMediaGet({ kind: 'role', prompt: 'nobody' }, film.path)).lines[0], /keeps no role for “nobody”/);
+  assert.doesNotMatch((await myMediaGet({ kind: 'image', prompt: '小满' }, film.path)).lines.join('\n'), /role:/, 'a picture asked for is a picture');
+  const taken = await myMediaGet({ take: `role:${role.id}` }, film.path);
+  assert.equal(taken.code, 0);
+  assert.equal(taken.lines[0], '小满 (a person) is in the project: assets/characters/小满/小满-face.png, assets/characters/小满/小满-other.jpg');
+  assert.ok(existsSync(join(film.path, 'assets/characters/小满/小满-face.png')));
+  assert.match(taken.lines.join('\n'), /someone real/);
+  assert.match(taken.lines.join('\n'), /openfilm media get tts --voice zh_female_1 --via doubao/);
+  /* taken again, it is the same pictures; its own voice is asked for by its name here */
+  await changeRole(role.id, { voice: { key: 'my:abc-1', name: 'Mine' }, real: false });
+  const again = await myMediaGet({ take: `role:${role.id}` }, film.path);
+  assert.equal(again.lines[0], taken.lines[0]);
+  assert.match(again.lines.join('\n'), /tts --voice my:abc-1`/);
+  assert.doesNotMatch(again.lines.join('\n'), /someone real/);
+  assert.equal((await myMediaGet({ take: 'role:../../etc' }, film.path)).code, 1);
+});
+
+test('a brand of theirs is put in a film with all that a film of it keeps to', async () => {
+  const film = await createProject('Opening day');
+  assert.match((await myMediaGet({ kind: 'brand' }, film.path)).lines[0], /keeps no brand yet/);
+  const { brand } = await keepBrand({ name: '山野咖啡' });
+  await keepBrand({ name: 'Northpeak' });
+  await changeBrand(brand.id, { inks: [{ hex: '#1f3b2d' }] });
+  const all = (await myMediaGet({ kind: 'brand' }, film.path)).lines.join('\n');
+  assert.match(all, new RegExp(`- 山野咖啡   \\(new films wear it, unless they say otherwise\\)\n    id brand:${brand.id}\n  - Northpeak\n`));
+  assert.doesNotMatch((await myMediaGet({ kind: 'brand', prompt: '给山野咖啡做一条' }, film.path)).lines.join('\n'), /Northpeak/);
+  const taken = await myMediaGet({ take: `brand:${brand.id}` }, film.path);
+  assert.equal(taken.code, 0);
+  assert.equal(taken.lines[0], 'The brand 山野咖啡 is in the project: assets/brand/山野咖啡/opening.html, assets/brand/山野咖啡/ending.html, assets/brand/山野咖啡/corner.html, assets/brand/山野咖啡/name.html');
+  assert.match(taken.lines.join('\n'), /It opens with `assets\/brand\/山野咖啡\/opening\.html` \(2\.5 s\)/);
+  assert.ok(existsSync(join(film.path, 'assets/brand/山野咖啡/BRAND.md')));
+  assert.equal((await myMediaGet({ take: 'brand:nobody' }, film.path)).code, 1);
 });

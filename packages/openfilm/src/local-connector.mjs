@@ -10,11 +10,16 @@
  *              and the like the system's folders, one `*` in a path's segment any (the highest version wins); a bare
  *              name a program on the PATH. Found, it is `${APP}` in its mcp.json and its setup
  *   `bundle`   macOS: `{ id, program }`, its bundle id and its program inside it, so it is found wherever it was put
- *   `version`  `{ args, min }`: the words that make it print its version, and the least that serves
+ *   `version`  `{ args, min }`: the words that make it print its version, and the least that serves; with no words, what
+ *              its bundle says (macOS), for an app that would open if it were run
  *   `download` where people get it (https)
  *   `needs`    other programs its server runs on, each `{ command, name, download, install }`, looked for on the PATH;
  *              `install`, by system, its maker's own installer (a command and its words), run on Connect after the yes
  *              when it is not there (uv's, for one)
+ *   `integrity`  its server is an npm package (its mcp.json runs `npx -y <name>@<exact version>`, as any agent would):
+ *              that version's checksum, as npm says it (`sha512-…`). The app then fetches the package itself, after the
+ *              yes, keeps it only when it is that one, and runs it on the Node it has, so the person needs no Node.js
+ *              (`packageOf`). For a package that brings all it runs on: no dependencies are fetched
  *   `setup`    what Connect runs first, once, each a command and its words (`${APP}`, `${PLUGIN_ROOT}`): its add-on put
  *              in, for one
  *   `consent`  what the person says yes to on Connect, by language (one string: English): what the agent may then do
@@ -29,7 +34,9 @@
  * @typedef {{ darwin?: string[], win32?: string[], linux?: string[] }} Places
  * @typedef {{ command: string, name: string, download?: string, install?: { darwin?: string[], win32?: string[], linux?: string[] } }} Need
  * @typedef {{ app: string, find: Places, bundle?: { id: string, program: string }, version?: { args: string[], min: string },
- *   download?: string, needs?: Need[], setup?: string[][], consent?: Record<string, string>, allow?: string[] }} LocalDecl
+ *   download?: string, needs?: Need[], integrity?: string, setup?: string[][], consent?: Record<string, string>, allow?: string[] }} LocalDecl
+ * @typedef {{ name: string, version: string, integrity: string, args: string[] }} NpmPackage   an app's server as an npm
+ *   package: its name, its exact version, that version's checksum, and the words it is run with
  */
 
 const SYSTEMS = /** @type {const} */ (['darwin', 'win32', 'linux']);
@@ -38,6 +45,9 @@ const TOOL = /^[A-Za-z0-9_.-]{1,128}$/;
 const LANGUAGE = /^[a-z]{2}(-[A-Z]{2})?$/;
 const BUNDLE = /^[A-Za-z0-9.-]{3,155}$/;
 const MIN = /^\d{1,4}(\.\d{1,4}){0,2}$/;
+const INTEGRITY = /^sha512-[A-Za-z0-9+/]{86}==$/;
+/* an npm package at one exact version, `@scope/name@1.2.3` */
+const PACKAGE = /^((?:@[a-z0-9][a-z0-9._-]{0,99}\/)?[a-z0-9][a-z0-9._-]{0,99})@(\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,60})?)$/;
 
 /** @param {unknown} v @param {number} [n] @param {number} [len] @returns {string[]} */
 const strings = (v, n = 8, len = 300) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string' && s && s.length <= len).slice(0, n) : []);
@@ -74,6 +84,7 @@ export function localOf(raw, folder) {
       ...(https(n.download) ? { download: https(n.download) } : {}), ...(Object.keys(install).length ? { install } : {}) }];
   });
   if (needs.length) out.needs = needs;
+  if (typeof r.integrity === 'string' && INTEGRITY.test(r.integrity)) out.integrity = r.integrity;
   const setup = (Array.isArray(r.setup) ? r.setup : []).slice(0, 4).map((/** @type {unknown} */ c) => strings(c, 24, 400).map(root)).filter((c) => c.length);
   if (setup.length) out.setup = setup;
   const said = typeof r.consent === 'string' ? { en: r.consent } : r.consent && typeof r.consent === 'object' ? r.consent : {};
@@ -83,6 +94,19 @@ export function localOf(raw, folder) {
   const allow = strings(r.allow, 32, 128).filter((t) => TOOL.test(t));
   if (allow.length) out.allow = allow;
   return out;
+}
+
+/**
+ * The npm package a server's command runs, for the app to fetch and run itself: `npx`, its options, then the package at
+ * one exact version, with that version's checksum (`local.integrity`). Undefined: it is run as its command says.
+ * @param {{ command: string, args?: string[] }} server @param {string | undefined} integrity @returns {NpmPackage | undefined}
+ */
+export function packageOf(server, integrity) {
+  if (!integrity || server.command !== 'npx') return undefined;
+  const args = server.args ?? [];
+  const at = args.findIndex((a) => !a.startsWith('-'));
+  const [, name, version] = PACKAGE.exec(args[at] ?? '') ?? [];
+  return name && version ? { name, version, integrity, args: args.slice(at + 1) } : undefined;
 }
 
 /**

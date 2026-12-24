@@ -1,20 +1,23 @@
-/** Version history: a date-ordered list, the selected version as the workbenches show it, and the files it changed. */
+/**
+ * Version history: a date-ordered list, the selected version as the workbenches show it, and the files it changed.
+ *
+ * Going back, to a version or to before the changes, never asks to save first: what the project holds is kept as a
+ * version by itself, and the window offers to take it back. One file can be put back alone. Deleted versions wait on a
+ * page of their own until their time is over, or the person empties them.
+ */
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Bookmark,
   Check,
   ChevronRight,
-  Clock3,
-  File,
   FolderOpen,
   History,
   ListFilter,
   ListChecks,
   Loader2,
+  Pencil,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Undo2,
   Trash2,
@@ -23,28 +26,46 @@ import {
 import { useLanguage, useT } from '@/i18n';
 import { api } from '@/api';
 import {
+  autoFailedText,
+  changeParts,
+  counted,
+  daysLeft,
+  fileNames,
   filterHistoryVersions,
   HISTORY_VERSION_TYPES,
   historyApi,
   historyVersionType,
+  isAutomatic,
+  listed,
+  sentences,
   versionLabel,
   type Change,
   type HistoryProgress,
-  type HistoryVersionType,
+  type HistorySize,
   type HistoryState,
+  type HistoryVersionType,
+  type Restored,
+  type Summary,
   type Version,
 } from '@/lib/project-history';
-import { Card, CardActions, CardButton } from './Card';
-import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE } from './dialog-chrome';
-import { Tooltip } from './Tooltip';
-import { usePart } from '@/studio/parts';
-import type { ProjectHistory } from './use-project-history';
+import { formatBytes } from '@/lib/project-sources';
 import { recycleRefusalOf, recycleWhyWords } from '@/lib/recycle';
-import type { Kept } from '@/lib/project-history';
+import { usePart } from '@/studio/parts';
+import { CardButton } from './Card';
+import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE } from './dialog-chrome';
+import { Ask, FileRow, useKeysKept, VersionRow } from './ProjectHistoryParts';
 import { SettingsSwitch } from './settings/ui';
+import { Tooltip } from './Tooltip';
+import { cannotKeep, type ProjectHistory } from './use-project-history';
 
 type Translate = (key: string) => string;
-type Dialog = { kind: 'save' } | { kind: 'discard' } | { kind: 'restore' | 'copy'; version: Version } | { kind: 'delete'; commits: string[] };
+/* `room`: what the project holds cannot be kept before going back to `to` (null: to before the changes), the disk is full */
+type Dialog = { kind: 'save' } | { kind: 'discard' } | { kind: 'restore' | 'copy' | 'name'; version: Version } | { kind: 'delete'; commits: string[] }
+  | { kind: 'empty' } | { kind: 'room'; to: string | null; needs: number; free: number };
+/** What came of an action, said at the foot of the window, and what can be done about it there. */
+type Notice = { text: string; action?: { label: string; run: () => void } };
+/** Bytes less than this are not worth a line. */
+const WORTH_SAYING = 1024 * 1024;
 
 function progressText(progress: HistoryProgress, t: Translate): string {
   const key = {
@@ -108,7 +129,7 @@ export function ProjectHistoryControls({
   const [selected, setSelected] = React.useState<string | null>(null);
   const [deletedView, setDeletedView] = React.useState(false);
   const [deletedState, setDeletedState] = React.useState<HistoryState | null>(null);
-  const [deletedFailed, setDeletedFailed] = React.useState(false);
+  const [deletedError, setDeletedError] = React.useState<string | null>(null);
   const [deletedLimit, setDeletedLimit] = React.useState(50);
   const [deletedAttempt, setDeletedAttempt] = React.useState(0);
   const [selecting, setSelecting] = React.useState(false);
@@ -124,7 +145,8 @@ export function ProjectHistoryControls({
   const [namedOnly, setNamedOnly] = React.useState(false);
   const [dialog, setDialog] = React.useState<Dialog | null>(null);
   const [input, setInput] = React.useState('');
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<Notice | null>(null);
+  const [size, setSize] = React.useState<HistorySize | null>(null);
   const [files, setFiles] = React.useState<Change[] | null>(null);
   const [filesFailed, setFilesFailed] = React.useState(false);
   const [filesAttempt, setFilesAttempt] = React.useState(0);
@@ -143,7 +165,7 @@ export function ProjectHistoryControls({
   const selectedVersion = all.find((v) => v.commit === selected) ?? null;
   const working = !selectedVersion;
   const isHead = selectedVersion?.commit === status?.head;
-  const shownTypes = typeOverride ?? new Set(HISTORY_VERSION_TYPES.filter((type) => type !== 'auto' || autoVersions));
+  const shownTypes = typeOverride ?? new Set(HISTORY_VERSION_TYPES);
   const filtersActive = shownTypes.size !== HISTORY_VERSION_TYPES.length || namedOnly;
   const dates = React.useMemo(
     () => ({
@@ -167,6 +189,12 @@ export function ProjectHistoryControls({
           .replace('{time}', l.at ? dates.full.format(l.at) : '')
       : l.name ?? '';
   };
+  /* in a sentence, a version with no name is told by when it was saved too: there are many of its kind */
+  const called = (v: Version) => (v.name || !v.at ? label(v) : `${label(v)} · ${dates.full.format(v.at)}`);
+  /* what a version changed, or what is not saved yet: in the film's terms, the first `most` of them */
+  const changed = (summary: Summary | null | undefined, files: number, most = 2) =>
+    listed(language, changeParts(summary, files).slice(0, most).map((part) => counted(t(part.key), part.n)));
+  const named = (list: readonly string[]) => fileNames(language, list, t('versions.moreFiles'));
   const dayOf = (at: number) => {
     const day = new Date(at).toDateString();
     if (day === new Date().toDateString()) return t('versions.today');
@@ -181,7 +209,7 @@ export function ProjectHistoryControls({
     types: shownTypes,
     namedOnly,
     search,
-    textOf: (v) => [label(v), typeLabel(v), v.at > 0 ? dates.full.format(v.at) : '', dayOf(v.at)].join(' '),
+    textOf: (v) => [label(v), typeLabel(v), changed(v.told?.summary, v.told?.files ?? 0, 9), v.at > 0 ? dates.full.format(v.at) : '', dayOf(v.at)].join(' '),
   });
   const selectable = versions.filter((version) => deletedView || version.commit !== status?.head);
   const selectedCommits = [...checked].filter((id) => all.some((version) => version.commit === id) && (deletedView || id !== status?.head));
@@ -193,7 +221,7 @@ export function ProjectHistoryControls({
     setNotice(null);
     setSearch('');
     setNamedOnly(false);
-    setTypeOverride(deleted ? new Set(HISTORY_VERSION_TYPES) : null);
+    setTypeOverride(null);
   };
   const toggleChecked = (id: string) => setChecked((previous) => {
     const next = new Set(previous);
@@ -203,19 +231,27 @@ export function ProjectHistoryControls({
   React.useEffect(() => {
     if (!open || !deletedView) return;
     let live = true;
-    setDeletedFailed(false);
+    setDeletedError(null);
     void historyApi.load(projectId, deletedLimit, true).then((fresh) => {
       if (!live) return;
-      if (fresh) setDeletedState(fresh);
-      setDeletedFailed(!fresh);
+      if (fresh.state) setDeletedState(fresh.state);
+      setDeletedError(fresh.error);
     });
     return () => { live = false; };
   }, [open, projectId, deletedView, deletedLimit, deletedAttempt, state?.deletedCount]);
+  /* the room the versions take: read when the window opens, and as versions come and go, not at every edit */
+  const kept = state ? `${state.versions[0]?.commit} ${state.versions.length} ${state.deletedCount}` : null;
+  React.useEffect(() => {
+    if (!open || kept === null) return;
+    let live = true;
+    void historyApi.size(projectId).then((fresh) => { if (live && fresh) setSize(fresh); });
+    return () => { live = false; };
+  }, [open, projectId, kept]);
   React.useEffect(() => { setChecked(new Set()); }, [search, namedOnly, typeOverride]);
   const resetFilters = () => {
     setSearch('');
     setNamedOnly(false);
-    setTypeOverride(new Set(HISTORY_VERSION_TYPES));
+    setTypeOverride(null);
   };
   React.useEffect(() => {
     if (!filtersOpen) return;
@@ -259,6 +295,7 @@ export function ProjectHistoryControls({
     setNotice(null);
     setAutoVersionsError(false);
   }, [open, projectId]);
+  React.useEffect(() => { setSize(null); }, [projectId]);
   React.useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -296,15 +333,16 @@ export function ProjectHistoryControls({
       previous?.focus();
     };
   }, [open]);
+  useKeysKept(panel, open && !dialog);
   const commit = selectedVersion?.commit ?? null;
   React.useEffect(() => {
     if (!open || !commit || deletedView) return;
     let active = true;
     setFiles(null);
     setFilesFailed(false);
-    void historyApi.versionFiles(projectId, commit).then((result) => {
+    void historyApi.versionChanges(projectId, commit).then((result) => {
       if (active) {
-        setFiles(result);
+        setFiles(result?.files ?? null);
         setFilesFailed(result === null);
       }
     });
@@ -317,103 +355,155 @@ export function ProjectHistoryControls({
   const currentFiles = working ? changes?.files ?? [] : files;
   const currentCount = working ? changes?.count ?? 0 : currentFiles?.length ?? 0;
   const title = selectedVersion ? label(selectedVersion) : t(deletedView ? 'versions.deletedVersions' : 'versions.workingCopy');
+  const counting = (key: string, n: number) => counted(t(key), n);
   const recover = async (commits: string[]) => {
     if (await history.recover(commits)) {
       setChecked(new Set());
       setSelected(null);
-      setNotice(t('versions.recoveredRecords').replace('{n}', String(commits.length)));
+      setNotice({ text: counting('versions.recoveredRecords', commits.length) });
     }
   };
 
   /* files the trash would not take (Windows' Recycle Bin refusing a big one): the version is restored around them,
      each with why, the Recycle Bin's own answer in the person's language when that is what refused */
-  const keptWords = (kept: Kept[] | undefined) => {
-    if (!kept?.length) return null;
-    const files = kept.map((k) => {
+  const keptWords = (list: Restored['kept']) => {
+    if (!list?.length) return null;
+    const said = list.map((k) => {
       const refusal = recycleRefusalOf(k.recycle);
       return `${k.path} (${refusal ? recycleWhyWords(t, refusal) : k.error})`;
     });
-    return t('versions.kept').replace('{n}', String(kept.length)).replace('{files}', () => files.join(', '));
+    return t('versions.kept').replace('{n}', String(list.length)).replace('{files}', () => said.join(', '));
   };
-  /* what a restore has to say besides "restored": media not found, files kept, or both */
-  const restoredWords = (body: { missing?: string[]; kept?: Kept[] }) => {
-    const said = [body.missing?.length ? t('versions.missing') : null, keptWords(body.kept)].filter((w): w is string => !!w);
-    return said.length ? said.join(' ') : t('versions.restored');
-  };
-  const restore = async (v: Version, saveFirst: boolean) => {
+  const about = (key: string, list: readonly string[]) => (list.length ? t(key).replace('{files}', () => named(list)) : null);
+  /* what putting files back has to say: `done`, and every file that is not as it was asked for, with why */
+  const restoredWords = (done: string | null, body: Restored) => sentences(language, [
+    done,
+    about('versions.missing', body.missing ?? []),
+    about('versions.failedLinked', (body.failed ?? []).filter((f) => f.why === 'linked').map((f) => f.path)),
+    about('versions.failedInUse', (body.failed ?? []).filter((f) => f.why !== 'linked').map((f) => f.path)),
+    keptWords(body.kept),
+  ]);
+  /**
+   * The project back to a version (null: the one in use, its changes discarded). What it holds is kept as a
+   * version first; `anyway`: also when that cannot be. `undoing`: it is the last such step taken back.
+   */
+  const goBack = async (to: string | null, { anyway = false, undoing = false } = {}) => {
     setDialog(null);
-    /* a file a plugin needs lost (`lost`): there is nothing to save (a version without it would be empty), and only
-       that file comes back from the version: the other files, an agent's work among them, stay as they are. Back
-       meanwhile ('dirty'): asked again, as a whole version */
-    if (status?.lost?.length) {
-      const result = await history.restoreLost(v.commit);
-      if (result.ok) { setSelected(v.commit); setNotice(t('versions.lostRestored').replace('{files}', status.lost.join(', '))); }
-      else if (result.code === 'dirty') setDialog({ kind: 'restore', version: v });
+    setNotice(null);
+    const was = status?.head ?? null;
+    const result = to ? await history.checkout(to, anyway) : await history.discard(anyway);
+    if (!result.ok) {
+      if (cannotKeep(result)) setDialog({ kind: 'room', to, needs: Number(result.body?.needs) || 0, free: Number(result.body?.free) || 0 });
       return;
     }
-    if (saveFirst && !(await history.save(''))) return;
-    const result = await history.checkout(v.commit);
-    if (result.ok) {
-      setSelected(v.commit);
-      setNotice(restoredWords(result.body));
-    } else if (result.code === 'dirty') setDialog({ kind: 'restore', version: v });
+    /* where it was before: the version made of it, or the one it was at when nothing was unsaved */
+    const before = result.body.before ?? (to && !anyway ? was : null);
+    setSelected(undoing ? null : to);
+    setNotice({
+      text: restoredWords(t(undoing ? 'versions.undone' : to ? 'versions.restored' : 'versions.discarded'), result.body),
+      action: before && before !== to && !undoing ? { label: t('versions.undo'), run: () => void goBack(before, { undoing: true }) } : undefined,
+    });
+  };
+  /** One file alone, as a version has it; `undoing`: as it was before that, gone when it was not there. */
+  const fileBack = async (from: string, path: string, undoing = false) => {
+    setNotice(null);
+    const was = status?.head ?? null;
+    const result = await history.files(from, [path], undoing);
+    if (!result.ok) return;
+    const { body } = result;
+    const done = !body.missing?.length && !body.failed?.length && !body.kept?.length;
+    const before = body.before ?? was;
+    setNotice({
+      text: restoredWords(done ? (undoing ? t('versions.undone') : about('versions.fileRestored', [path])) : null, body),
+      action: done && before && !undoing ? { label: t('versions.undo'), run: () => void fileBack(before, path, true) } : undefined,
+    });
+  };
+  const restore = async (v: Version) => {
+    /* a file a plugin needs lost (`lost`): there is nothing to keep (a version without it would be empty), and only
+       that file comes back from the version: the other files, an agent's work among them, stay as they are. Back
+       meanwhile ('dirty'): asked again, as a whole version */
+    if (!status?.lost?.length) return goBack(v.commit);
+    setDialog(null);
+    const result = await history.restoreLost(v.commit);
+    if (result.ok) { setSelected(v.commit); setNotice({ text: t('versions.lostRestored').replace('{files}', status.lost.join(', ')) }); }
+    else if (result.code === 'dirty') setDialog({ kind: 'restore', version: v });
   };
   const submit = async () => {
     if (!dialog) return;
-    if (dialog.kind === 'delete') {
-      const commits = dialog.commits;
-      setDialog(null);
-      if (await history.delete(commits)) {
-        setChecked(new Set());
-        if (selected && commits.includes(selected)) setSelected(null);
-        setNotice(t('versions.deletedRecords').replace('{n}', String(commits.length)));
-      }
-      return;
-    }
-    if (dialog.kind === 'restore') {
-      await restore(dialog.version, !!changes);
-      return;
-    }
-    if (dialog.kind === 'discard') {
-      setDialog(null);
-      const result = await history.discard();
-      if (result.ok) { setSelected(null); const words = keptWords(result.body.kept); if (words) setNotice(words); }
-      return;
-    }
+    if (dialog.kind === 'restore') return restore(dialog.version);
+    if (dialog.kind === 'discard') return goBack(null);
+    if (dialog.kind === 'room') return goBack(dialog.to, { anyway: true });
     if (dialog.kind === 'save') {
-      if (await history.save(input.trim())) {
-        setDialog(null);
-        setSelected(null);
-      }
-    } else {
+      const result = await history.save(input.trim());
+      if (!result.ok) return;
       setDialog(null);
+      setSelected(null);
+      setNotice({ text: about('versions.savedUnkept', result.body.unkept ?? []) ?? t('versions.saved') });
+      return;
+    }
+    setDialog(null);
+    if (dialog.kind === 'name') {
+      await history.name(dialog.version.commit, input.trim());
+    } else if (dialog.kind === 'delete') {
+      const { commits } = dialog;
+      if (!(await history.delete(commits))) return;
+      setChecked(new Set());
+      if (selected && commits.includes(selected)) setSelected(null);
+      setNotice({ text: counting('versions.deletedRecords', commits.length) });
+    } else if (dialog.kind === 'empty') {
+      const result = await history.empty();
+      if (!result.ok) return;
+      const { versions: gone, bytes } = result.body;
+      setChecked(new Set());
+      setSelected(null);
+      setNotice({ text: sentences(language, [counting('versions.emptied', gone), bytes >= WORTH_SAYING && t('versions.emptiedSize').replace('{size}', formatBytes(bytes))]) });
+    } else {
       const result = await history.copy(dialog.version.commit, input.trim());
-      if (result.ok) onOpenProject(result.body.project.id);
+      if (!result.ok) return;
+      const { project, missing, failed } = result.body;
+      const short = [...(missing ?? []), ...(failed ?? []).map((f) => f.path)];
+      if (!short.length) return onOpenProject(project.id);
+      setNotice({ text: about('versions.copyShort', short) ?? '', action: { label: t('versions.copyOpen'), run: () => onOpenProject(project.id) } });
     }
   };
-  const askTitle = !dialog
-    ? ''
-    : dialog.kind === 'save'
-    ? t('versions.saveTitle')
-    : dialog.kind === 'copy'
-    ? t('versions.copyTitle').replace('{name}', label(dialog.version))
-    : dialog.kind === 'discard'
-    ? t('versions.discardTitle')
-    : dialog.kind === 'delete'
-    ? t('versions.deleteTitle').replace('{n}', String(dialog.commits.length))
-    : t('versions.restoreTitle').replace('{name}', label(dialog.version));
-  const askBody = !dialog
-    ? ''
-    : dialog.kind === 'save'
-    ? t('versions.saveBody')
-    : dialog.kind === 'copy'
-    ? t('versions.copyBody')
-    : dialog.kind === 'discard'
-    ? t('versions.discardBody')
-    : dialog.kind === 'delete'
-    ? t('versions.deleteBody')
-    : status?.lost?.length ? t('versions.restoreLostBody').replace('{files}', status.lost.join(', '))
-    : t(changes ? 'versions.saveRestoreBody' : 'versions.restoreBody');
+  /* how long deleted versions are kept: 30 days unless told; null: until the person empties them */
+  const keepDays = size ? size.keepDays : 30;
+  const deletedCount = state?.deletedCount ?? 0;
+  /** What each question says, and its last, main choice. */
+  const asking = (d: Dialog): { title: string; body: string; main: string; danger?: boolean } => {
+    switch (d.kind) {
+      case 'save': return { title: t('versions.saveTitle'), body: t('versions.saveBody'), main: t('versions.saveVersion') };
+      case 'name': return { title: t('versions.renameTitle'), body: t('versions.saveBody'), main: t('versions.renameConfirm') };
+      case 'copy': return { title: t('versions.copyTitle').replace('{name}', () => called(d.version)), body: t('versions.copyBody'), main: t('versions.copyConfirm') };
+      case 'discard': return { title: t('versions.discardTitle'), body: t('versions.discardBody'), main: t('versions.discardConfirm') };
+      case 'delete': return {
+        title: counting('versions.deleteTitle', d.commits.length),
+        body: keepDays === null ? t('versions.deleteBodyKept') : t('versions.deleteBody').replace('{days}', String(keepDays)),
+        main: t('versions.deleteConfirm'), danger: true,
+      };
+      case 'empty': return {
+        title: counting('versions.emptyTitle', deletedCount),
+        body: sentences(language, [t('versions.emptyBody'), size && size.deleted >= WORTH_SAYING && t('versions.emptyFrees').replace('{size}', formatBytes(size.deleted))]),
+        main: t('versions.emptyConfirm'), danger: true,
+      };
+      case 'room': return {
+        title: t('versions.roomTitle'),
+        body: sentences(language, [d.needs > 0 && t('versions.roomNeeds').replace('{needs}', formatBytes(d.needs)).replace('{free}', formatBytes(d.free)), t('versions.roomBody')]),
+        main: t('versions.roomGoOn'), danger: true,
+      };
+      case 'restore': return {
+        title: t('versions.restoreTitle').replace('{name}', () => called(d.version)),
+        body: status?.lost?.length ? t('versions.restoreLostBody').replace('{files}', status.lost.join(', ')) : t(changes ? 'versions.saveRestoreBody' : 'versions.restoreBody'),
+        main: t(status?.lost?.length ? 'versions.restoreLostOnly' : 'versions.restore'),
+      };
+    }
+  };
+  const ask = dialog ? asking(dialog) : null;
+  /* a file as the version shown has it; among the current edits, as the version in use has it (a new one it has not) */
+  const fileBackOf = (f: Change) => {
+    const from = working ? (f.change === 'added' ? null : status?.head) : commit;
+    return from ? { label: t(working ? 'versions.revertFile' : 'versions.restoreFile'), disabled: !!busy, run: () => void fileBack(from, f.path) } : undefined;
+  };
   let previousDay = '';
   return (
     <>
@@ -429,7 +519,8 @@ export function ProjectHistoryControls({
             role="dialog"
             aria-modal="true"
             aria-label={t('versions.title')}
-            className={LARGE_DIALOG}
+            tabIndex={-1}
+            className={`${LARGE_DIALOG} outline-none`}
             style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
@@ -450,12 +541,16 @@ export function ProjectHistoryControls({
                 <button type="button" disabled={!!busy} aria-pressed={deletedView} onClick={() => switchView(true)} className={`rounded-md px-2 py-1.5 text-[11px] ${deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.deletedVersions')} {state?.deletedCount ? `(${state.deletedCount})` : ''}</button>
               </div>
               {!deletedView && <div className="mx-3 mb-3 shrink-0 px-1">
-                <div className="flex items-center justify-between gap-2" title={t('versions.autoSaveHint')}>
+                <div className="flex items-center justify-between gap-2"
+                  title={sentences(language, [t('versions.autoSaveHint'), keepDays !== null && t('versions.autoSaveKept').replace('{n}', String(keepDays))])}>
                   <span className="text-[12px] text-[var(--text-muted)]">{t('versions.autoSave')}</span>
                   <SettingsSwitch label={t('versions.autoSave')} checked={autoVersions === true} disabled={autoVersions === null || savingAutoVersions}
                     onChange={(enabled) => void changeAutoVersions(enabled)} />
                 </div>
                 {autoVersionsError && <p role="alert" className="mt-1 text-[11px] text-[var(--err)]">{t('versions.autoSaveError')}</p>}
+                {autoVersions && state && state.autoFailed !== null ? (
+                  <p role="alert" className="mt-1 text-[11px] leading-relaxed text-[var(--err)]">{autoFailedText(t, language, state.autoFailed)}</p>
+                ) : null}
               </div>}
               <div ref={filterBox} className="relative z-10 mx-3 mb-4 flex shrink-0 gap-2">
                 <div className="relative min-w-0 flex-1">
@@ -532,7 +627,7 @@ export function ProjectHistoryControls({
                     <button
                       type="button"
                       onClick={() => {
-                        setTypeOverride(new Set(HISTORY_VERSION_TYPES));
+                        setTypeOverride(null);
                         setNamedOnly(false);
                       }}
                       className="mt-1 w-full rounded-[var(--menu-row-radius)] border !border-[var(--menu-line)] py-1 text-[length:var(--menu-font-small)] text-[var(--menu-muted)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-text)]"
@@ -566,7 +661,7 @@ export function ProjectHistoryControls({
                       {!state
                         ? t('versions.working')
                         : changes
-                        ? t('versions.unsavedFiles').replace('{n}', String(changes.count))
+                        ? t('versions.unsaved').replace('{changes}', () => changed(changes.summary, changes.count))
                         : t('versions.matchesSaved')}
                     </span>
                   </span>
@@ -583,74 +678,41 @@ export function ProjectHistoryControls({
                 </button>
               </div>}
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-[var(--border)] px-3 pb-3">
-                {deletedView && !deletedState && !deletedFailed ? <Loader2 size={15} className="mx-auto my-6 animate-spin text-[var(--text-faint)]" /> : null}
-                {deletedView && deletedFailed ? <button type="button" onClick={() => setDeletedAttempt((n) => n + 1)} className="px-2 py-4 text-[12px] text-[var(--text-muted)]">{t('versions.loadFailed')} {t('versions.retry')}</button> : null}
+                {deletedView && !deletedState && !deletedError ? <Loader2 size={15} className="mx-auto my-6 animate-spin text-[var(--text-faint)]" /> : null}
+                {deletedView && deletedError ? <button type="button" onClick={() => setDeletedAttempt((n) => n + 1)} className="px-2 py-4 text-left text-[12px] leading-relaxed text-[var(--text-muted)]">{t(deletedError)} <span className="underline">{t('versions.retry')}</span></button> : null}
                 {versions.map((v) => {
                   const day = dayOf(v.at),
                     showDay = previousDay !== day;
                   previousDay = day;
-                  const chosen = selectedVersion?.commit === v.commit;
-                  const type = historyVersionType(v),
-                    description = typeLabel(v);
-                  const Icon =
-                    v.name && type === 'manual'
-                      ? Bookmark
-                      : { manual: Save, auto: Clock3, restore: RotateCcw, other: History }[type];
+                  const inUse = v.commit === status?.head;
+                  const fixed = inUse && !deletedView;
+                  const left = deletedView ? daysLeft(size?.until[v.commit]) : null;
                   return (
                     <React.Fragment key={v.commit}>
                       {showDay ? (
                         <p className="px-2 pb-2 pt-4 text-[10px] font-medium text-[var(--text-faint)]">{day}</p>
                       ) : null}
-                      <div className="flex items-start gap-1">
-                      {selecting && <input type="checkbox" checked={checked.has(v.commit) && (deletedView || v.commit !== status?.head)} disabled={!!busy || (!deletedView && v.commit === status?.head)}
-                        aria-label={t('versions.selectVersion').replace('{name}', label(v))} title={!deletedView && v.commit === status?.head ? t('versions.errorDeleteCurrent') : undefined}
-                        onChange={() => toggleChecked(v.commit)} className="ml-1 mt-4 h-3.5 w-3.5 shrink-0 accent-[var(--text)] disabled:opacity-30" />}
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <VersionRow
+                        version={v}
+                        type={historyVersionType(v)}
+                        name={label(v)}
+                        time={v.at > 0 ? dates.clock.format(v.at) : ''}
+                        said={left !== null ? (left ? counting('versions.daysLeft', left) : t('versions.lastDay')) : changed(v.told?.summary, v.told?.files ?? 0)}
+                        badge={inUse ? t('versions.inUse') : undefined}
+                        small={isAutomatic(v)}
+                        chosen={selectedVersion?.commit === v.commit}
+                        select={selecting ? {
+                          label: t('versions.selectVersion').replace('{name}', label(v)),
+                          on: checked.has(v.commit) && !fixed,
+                          disabled: !!busy || fixed,
+                          why: fixed ? t('versions.errorDeleteCurrent') : undefined,
+                          onChange: () => toggleChecked(v.commit),
+                        } : undefined}
+                        onOpen={() => {
                           setSelected(v.commit);
                           setNotice(null);
                         }}
-                        aria-pressed={chosen}
-                        className={`relative mb-1 flex min-w-0 flex-1 items-start gap-2.5 rounded-xl px-3 py-3 text-left transition ${
-                          chosen ? 'bg-[var(--bg-raised)] shadow-[var(--shadow-sm)]' : 'hover:bg-[var(--bg-hover)]'
-                        }`}
-                      >
-                        {chosen ? (
-                          <span
-                            aria-hidden
-                            className="absolute bottom-4 left-0 top-4 w-0.5 rounded-full bg-[var(--accent)]"
-                          />
-                        ) : null}
-                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-faint)]">
-                          <Icon size={13} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span
-                            className={`line-clamp-2 break-words text-[12px] font-medium leading-relaxed ${
-                              chosen ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'
-                            }`}
-                            title={label(v)}
-                          >
-                            {label(v)}
-                          </span>
-                          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] leading-relaxed text-[var(--text-faint)]">
-                            <span className="tabular-nums">{v.at > 0 ? dates.clock.format(v.at) : ''}</span>
-                            {label(v) !== description ? (
-                              <>
-                                <span aria-hidden>·</span>
-                                <span>{description}</span>
-                              </>
-                            ) : null}
-                          </span>
-                          {v.commit === status?.head ? (
-                            <span className="mt-1.5 inline-block rounded bg-[var(--bg-field)] px-1.5 text-[9px] leading-[17px] text-[var(--text-muted)]">
-                              {t(changes ? 'versions.lastSaved' : 'versions.inUse')}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                      </div>
+                      />
                     </React.Fragment>
                   );
                 })}
@@ -680,7 +742,29 @@ export function ProjectHistoryControls({
                     {t('versions.showMore')}
                   </button>
                 ) : null}
+                {!deletedView && versions.length && size && size.bytes >= WORTH_SAYING ? (
+                  <p className="px-2 pt-4 text-[10px] text-[var(--text-faint)]">{t('versions.versionsSize').replace('{size}', formatBytes(size.bytes))}</p>
+                ) : null}
               </div>
+              {deletedView && deletedCount > 0 ? (
+                <div className="shrink-0 border-t border-[var(--border)] p-3">
+                  <p className="mb-2.5 px-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    {sentences(language, [
+                      keepDays === null ? t('versions.deletedKeptUntil') : t('versions.deletedKept').replace('{n}', String(keepDays)),
+                      size && size.deleted >= WORTH_SAYING && t('versions.deletedSize').replace('{size}', formatBytes(size.deleted)),
+                    ])}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => setDialog({ kind: 'empty' })}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-raised)] px-2 py-2 text-[12px] text-[var(--err)] hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:opacity-40"
+                  >
+                    <Trash2 size={13} />
+                    {t('versions.emptyDeleted')}
+                  </button>
+                </div>
+              ) : null}
               {working && state && !deletedView ? (
                 <div className="shrink-0 border-t border-[var(--border)] p-3">
                   <button
@@ -702,11 +786,31 @@ export function ProjectHistoryControls({
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="flex shrink-0 items-start gap-3 px-5 py-4">
                 <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-[14px] font-semibold" title={title}>
-                    {title}
-                  </h3>
+                  <div className="flex min-w-0 items-center gap-1">
+                    <h3 className="min-w-0 truncate text-[14px] font-semibold" title={title}>
+                      {title}
+                    </h3>
+                    {selectedVersion && !deletedView ? (
+                      <Tooltip label={t('versions.rename')} side="bottom">
+                        <button
+                          type="button"
+                          disabled={!!busy}
+                          onClick={() => {
+                            setInput(selectedVersion.name);
+                            setDialog({ kind: 'name', version: selectedVersion });
+                          }}
+                          aria-label={t('versions.rename')}
+                          className="shrink-0 rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      </Tooltip>
+                    ) : null}
+                  </div>
                   <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                    {selectedVersion ? dates.full.format(selectedVersion.at) : t('versions.workingCopyHint')}
+                    {selectedVersion
+                      ? [selectedVersion.at > 0 ? dates.full.format(selectedVersion.at) : '', changed(selectedVersion.told?.summary, selectedVersion.told?.files ?? 0, 4)].filter(Boolean).join(' · ')
+                      : t('versions.workingCopyHint')}
                   </p>
                 </div>
                 {busy ? <Loader2 size={15} className="mt-1 animate-spin text-[var(--text-faint)]" /> : null}
@@ -722,9 +826,9 @@ export function ProjectHistoryControls({
               </header>
               {!state ? (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-                  {history.failed ? (
+                  {history.error ? (
                     <>
-                      <p className="text-[12px] text-[var(--text-muted)]">{t('versions.loadFailed')}</p>
+                      <p className="max-w-sm text-[12px] leading-relaxed text-[var(--text-muted)]">{t(history.error)}</p>
                       <CardButton onClick={() => void refresh()}>{t('versions.retry')}</CardButton>
                     </>
                   ) : (
@@ -734,7 +838,7 @@ export function ProjectHistoryControls({
               ) : deletedView ? (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-[var(--text-faint)]">
                   <Trash2 size={28} strokeWidth={1.3} />
-                  <p className="max-w-sm text-[12px] leading-relaxed">{t('versions.deletedPreviewHint')}</p>
+                  {selectedVersion ? <p className="max-w-sm text-[12px] leading-relaxed">{t('versions.deletedPreviewHint')}</p> : null}
                   {selectedVersion && <CardButton disabled={!!busy} onClick={() => void recover([selectedVersion.commit])}><RotateCcw size={12} />{t('versions.recoverRecords')}</CardButton>}
                 </div>
               ) : (
@@ -765,7 +869,7 @@ export function ProjectHistoryControls({
                         </button>
                       </h4>
                       <span className="ml-auto hidden text-[10px] text-[var(--text-faint)] md:inline">
-                        {t(working ? 'versions.sinceSaved' : 'versions.sincePrevious')}
+                        {!working ? t('versions.sincePrevious') : status?.head ? t('versions.sinceSaved') : null}
                       </span>
                       {working && changes && status?.head ? (
                         <Tooltip label={t('versions.discardAll')}>
@@ -797,7 +901,7 @@ export function ProjectHistoryControls({
                       ) : currentFiles.length ? (
                         <ul>
                           {currentFiles.map((f) => (
-                            <FileRow key={f.path} file={f} t={t} />
+                            <FileRow key={f.path} file={f} state={t(`versions.file${f.change[0].toUpperCase()}${f.change.slice(1)}`)} back={fileBackOf(f)} />
                           ))}
                           {currentCount > currentFiles.length ? (
                             <li className="px-2 py-1 text-[11px] text-[var(--text-faint)]">
@@ -819,7 +923,13 @@ export function ProjectHistoryControls({
                 >
                   {progress
                     ? progressText(progress, t)
-                    : notice ?? t(deletedView ? 'versions.deletedPreviewHint' : working ? 'versions.workingCopyHint' : 'versions.previewHint')}
+                    : notice?.text ?? (deletedView ? '' : t(working ? 'versions.workingCopyHint' : 'versions.previewHint'))}
+                  {!progress && notice?.action ? (
+                    <button type="button" disabled={!!busy} onClick={notice.action.run}
+                      className="ml-2 font-medium text-[var(--text)] underline underline-offset-4 disabled:opacity-40">
+                      {notice.action.label}
+                    </button>
+                  ) : null}
                 </div>
                 {selectedVersion && !deletedView ? (
                   <>
@@ -835,8 +945,8 @@ export function ProjectHistoryControls({
                       onClick={() => {
                         setInput(
                           t('versions.copyDefault')
-                            .replace('{project}', projectName)
-                            .replace('{name}', label(selectedVersion))
+                            .replace('{project}', () => projectName)
+                            .replace('{name}', () => selectedVersion.name || (selectedVersion.at > 0 ? dates.day.format(selectedVersion.at) : label(selectedVersion)))
                         );
                         setDialog({ kind: 'copy', version: selectedVersion });
                       }}
@@ -859,39 +969,27 @@ export function ProjectHistoryControls({
         </div>,
         document.body
       )}
-      {dialog ? (
+      {dialog && ask ? (
         <Ask
-          title={askTitle}
-          body={askBody}
+          key={dialog.kind}
+          title={ask.title}
+          body={ask.body}
+          careful={dialog.kind === 'empty' || dialog.kind === 'room'}
           onCancel={() => setDialog(null)}
           input={
-            dialog.kind === 'save' || dialog.kind === 'copy'
+            dialog.kind === 'save' || dialog.kind === 'name' || dialog.kind === 'copy'
               ? {
                   value: input,
                   onChange: setInput,
-                  placeholder: t(dialog.kind === 'save' ? 'versions.namePlaceholder' : 'versions.copyName'),
+                  placeholder: t(dialog.kind === 'copy' ? 'versions.copyName' : 'versions.namePlaceholder'),
                 }
               : undefined
           }
           actions={[
             { label: t('versions.cancel'), weight: 'quiet', onClick: () => setDialog(null) },
             {
-              label: t(
-                dialog.kind === 'save'
-                  ? 'versions.saveVersion'
-                  : dialog.kind === 'copy'
-                  ? 'versions.copyConfirm'
-                  : dialog.kind === 'discard'
-                  ? 'versions.discardConfirm'
-                  : dialog.kind === 'delete'
-                  ? 'versions.deleteConfirm'
-                  : status?.lost?.length
-                  ? 'versions.restoreLostOnly'
-                  : changes
-                  ? 'versions.saveAndRestore'
-                  : 'versions.restore'
-              ),
-              weight: dialog.kind === 'discard' || dialog.kind === 'delete' ? 'danger' : 'primary',
+              label: ask.main,
+              weight: ask.danger ? 'danger' : 'primary',
               disabled: !!busy || (dialog.kind === 'copy' && !input.trim()),
               onClick: () => void submit(),
             },
@@ -899,142 +997,5 @@ export function ProjectHistoryControls({
         />
       ) : null}
     </>
-  );
-}
-
-function FileRow({ file, t }: { file: Change; t: Translate }) {
-  const slash = file.path.lastIndexOf('/');
-  const name = file.path.slice(slash + 1),
-    dir = file.path.slice(0, Math.max(0, slash));
-  const color = { added: 'var(--ok)', modified: 'var(--text-muted)', deleted: 'var(--err)' }[file.change];
-  return (
-    <li className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--bg-hover)]" title={file.path}>
-      <File size={13} className="shrink-0 text-[var(--text-faint)]" />
-      <span
-        className={`min-w-0 shrink truncate text-[12px] ${
-          file.change === 'deleted' ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-muted)]'
-        }`}
-      >
-        {name}
-      </span>
-      {dir ? (
-        <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-faint)]">{dir}</span>
-      ) : (
-        <span className="flex-1" />
-      )}
-      <span className="shrink-0 text-[10px]" style={{ color }}>
-        {t(`versions.file${file.change[0].toUpperCase()}${file.change.slice(1)}`)}
-      </span>
-    </li>
-  );
-}
-
-/** A question in the middle of the window: a few words, maybe a field, and its choices (the last one is the default). */
-function Ask({
-  title,
-  body,
-  input,
-  actions,
-  onCancel,
-}: {
-  title: string;
-  body?: string;
-  input?: { value: string; onChange: (value: string) => void; placeholder: string };
-  actions: Array<{
-    label: string;
-    weight: 'primary' | 'secondary' | 'quiet' | 'danger';
-    disabled?: boolean;
-    onClick: () => void;
-  }>;
-  onCancel: () => void;
-}) {
-  const field = React.useRef<HTMLInputElement>(null);
-  const last = React.useRef<HTMLButtonElement>(null);
-  const root = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    (input ? field.current : last.current)?.focus();
-    if (input) field.current?.select();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onCancel();
-      }
-      if (e.key === 'Tab') {
-        const controls = [...(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input') ?? [])];
-        const first = controls[0],
-          end = controls.at(-1);
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          end?.focus();
-        } else if (!e.shiftKey && document.activeElement === end) {
-          e.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      if (previous?.isConnected && !(previous instanceof HTMLButtonElement && previous.disabled)) previous.focus();
-      else document.querySelector<HTMLButtonElement>('[data-history-close]')?.focus();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const main = actions[actions.length - 1];
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[10100] flex items-center justify-center bg-[var(--dialog-shade)] p-4"
-      style={{ animation: 'openfilm-rise 0.16s ease-out both' }}
-      onClick={onCancel}
-    >
-      <div
-        ref={root}
-        className="w-full max-w-[440px] rounded-[12px] shadow-[var(--dialog-shadow)]"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <Card title={title} body={body} onClose={onCancel}>
-          {input ? (
-            <form
-              className="mt-2.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (main && !main.disabled) main.onClick();
-              }}
-            >
-              <input
-                ref={field}
-                value={input.value}
-                onChange={(e) => input.onChange(e.target.value)}
-                placeholder={input.placeholder}
-                aria-label={input.placeholder}
-                maxLength={200}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Escape') e.stopPropagation();
-                }}
-                className="h-8 w-full rounded-lg bg-[var(--bg-field)] px-2.5 text-[12.5px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--border-strong)]"
-              />
-            </form>
-          ) : null}
-          <CardActions className="flex-wrap">
-            {actions.map((a, i) => (
-              <CardButton
-                key={a.label}
-                ref={i === actions.length - 1 ? last : undefined}
-                weight={a.weight}
-                disabled={a.disabled}
-                onClick={a.onClick}
-              >
-                {a.label}
-              </CardButton>
-            ))}
-          </CardActions>
-        </Card>
-      </div>
-    </div>,
-    document.body
   );
 }

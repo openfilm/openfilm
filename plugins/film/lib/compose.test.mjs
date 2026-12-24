@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync } from 'node:zlib';
-import { blocksEveryRun, composeFrames, COMPOSE_INPUTS, paintedBox, backdropConflicts, composable, compose, composeFilm, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, nv12Footage, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { amfCamera, blocksEveryRun, composeFrames, COMPOSE_INPUTS, paintedBox, backdropConflicts, composable, compose, composeFilm, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, nv12Footage, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { FootageDecodeError } from './encoder-wait.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
@@ -229,7 +229,7 @@ test('moving pages over footage stop planning only after the grid is too expensi
       getAnimations: () => moving ? [{ effect: { getComputedTiming: () => ({ progress: 0 }) } }] : [],
       documentElement: { get outerHTML() { markup++; return f >= 66 && f !== 89 ? 'B' : 'A'; } },
     };
-    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '' }, win: { document: doc } };
+    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '', getAnimations: () => [] }, win: { document: doc } };
     const window = {
       __filmEditor: { stage: { clips: () => [clip] } },
       film: { frame(t) {
@@ -270,7 +270,7 @@ test('new DOM poses can rule out a grid but reuse across planning batches still 
   const read = async (plan) => {
     const calls = [];
     const doc = { querySelector: () => null, documentElement: { outerHTML: '' } };
-    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '' }, win: { document: doc } };
+    const clip = { ...title, el: { style: { visibility: 'visible' }, getAttribute: () => '', getAnimations: () => [] }, win: { document: doc } };
     const window = {
       __filmEditor: { stage: { clips: () => [clip] } },
       film: { frame(t) {
@@ -313,6 +313,31 @@ test('caption motion changes the FFmpeg overlay even while the cue markup stays 
   assert.equal(await opacity(), '1');
   assert.equal(new Set(states.slice(0, 5)).size, 5);
   assert.equal(new Set(states.slice(4)).size, 1, 'the finished fade can still be held');
+});
+
+test('a page clip coming in and going out by its own animation is a new overlay at each frame it moves', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-page-clip-motion-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'sticker.html'), '<!doctype html><body style="margin:0;background:transparent"><div style="width:80px;height:40px;background:#f0c"></div>'
+    + '<script>window.film={duration:2,width:80,height:40,frame(){}}</script></body>');
+  /* as Cut's Animation writes them (clip-motion withPreset): its In filling backwards, its Out timed from its end */
+  const style = 'left: 120px; top: 70px; width: 80px; height: 40px; animation: motion-in-zoom 0.5s linear backwards, '
+    + 'motion-out-fade 0.5s linear calc(var(--clip-length) - 0.5s) forwards';
+  const timeline = filmHtml({ stage: { w: 320, h: 180 }, keyframes: {
+    'motion-in-zoom': 'from { scale: .3; opacity: 0 }', 'motion-out-fade': 'to { opacity: 0 }',
+  }, tracks: [{ clips: [{ id: 'sticker', src: 'sticker.html', at: 1, time: [0, 2], style }] }] });
+  const source = await open(dir, { timeline });
+  t.after(() => source.close());
+  /* four frames a second: off [0, 1), coming in at 1 and 1.25, resting [1.5, 2.5), going out at 2.5 and 2.75 */
+  const states = await pageStates(source.film, 0, 12, 4, 3);
+  const opacity = async (s) => {
+    await source.film.seek(s);
+    return Number(await source.film.page.locator('iframe').evaluate((el) => getComputedStyle(el).opacity));
+  };
+  assert.ok(await opacity(1) < 0.01 && await opacity(2) > 0.99 && await opacity(2.75) < 0.6, 'the clip itself comes in and goes out');
+  const rest = states[6];
+  assert.deepEqual([...states.slice(6, 10)], [rest, rest, rest, rest], 'the pose it rests in is drawn once');
+  assert.equal(new Set([states[4], states[5], rest, states[10], states[11]]).size, 5, `each frame of its way in and out is its own picture: ${[...states]}`);
 });
 
 test('FFmpeg never flattens a caption over a cut in front of its track', ffmpeg, async (t) => {
@@ -511,6 +536,17 @@ test('Upright and inverted Main10 use display axes, exact 2:1 scaling and a post
       assert.match(scaled.graph, /transpose_cuda=reversal,scale_cuda/);
       assert.match(ordinary.graph, /format=yuv420p10le,hflip,vflip,scale=1920:1080/);
     } else assert.doesNotMatch(scaled.graph, /transpose|flip/);
+  }
+});
+
+test('AMF camera selection preserves existing UHD and calibrated non-AVC paths', () => {
+  const shot = layer({ own: { w: 1920, h: 1080 }, regularAVC: true, pixelSizeVerified: true, look: { kind: { codec: 'h264' } } });
+  assert.equal(amfCamera(shot, 'h264_amf', 'win32'), true);
+  assert.equal(amfCamera(shot, 'h264_amf', 'linux'), false);
+  for (const encoder of ['h264_nvenc', 'hevc_amf', 'libx264', 'h264_qsv']) assert.equal(amfCamera(shot, encoder, 'win32'), false);
+  for (const diff of [{ motion: {} }, { nv12: true }, { regularAVC: false }, { pixelSizeVerified: false },
+    { own: { w: 1919, h: 1080 } }, { look: null }, { look: { kind: { codec: 'hevc' } } }]) {
+    assert.equal(amfCamera({ ...shot, ...diff }, 'h264_amf', 'win32'), false);
   }
 });
 

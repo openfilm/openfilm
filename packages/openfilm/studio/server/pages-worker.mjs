@@ -22,7 +22,8 @@ const asked = new Map();
 let asks = 0;
 
 port.on('message', (/** @type {any} */ m) => {
-  if (m.token) roots.set(m.token, m.root);
+  if (m.forget) { roots.delete(m.forget); server.emit('forget', m.forget); }
+  else if (m.token) roots.set(m.token, m.root);
   else if (m.undecoded) markUndecoded(m.undecoded);
   else if (m.sources) sources = m.sources;
   else if (m.found) { asked.get(m.found)?.(m.root ?? null); asked.delete(m.found); }

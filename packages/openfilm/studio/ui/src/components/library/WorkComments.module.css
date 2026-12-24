@@ -1,8 +1,8 @@
-/* A work's comments (library/WorkComments), as YouTube's: "N Comments" at 20/28 bold and Sort by 32 after it; the
+/* A work's comments (library/WorkComments): "N Comments" at 20/28 bold and Sort by 32 after it; the
    box's line beside the person's picture at 40, 16 between; each comment its picture at 40, @name 13 medium and when
    12, its words 14/20 four lines at most, then like, how many and Reply on 32-high pills; ⋮ at its right on pointing.
    Answers one level in (56: the picture and its gap), pictures at 24, behind "▾ n replies" in the link colour. In the
-   window's own shades: the accent stands for YouTube's blue. */
+   window's own shades: the links take the accent. */
 
 .section { --comment-gap: 16px; scroll-margin-top: 24px; }
 .section[data-in-tab] { max-width: 760px; margin-top: 24px; }
@@ -19,7 +19,7 @@ span.translateAll { padding: 0; background: none; color: var(--accent); }
 .translateAll button { margin-left: 4px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
 .translateAll button:hover { color: var(--text); }
 
-/* ---- the box: the person's picture and one line, until pressed; then library/CommentBox in YouTube's form */
+/* ---- the box: the person's picture and one line, until pressed; then library/CommentBox on a line */
 .add { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; margin-bottom: 32px; text-align: left; }
 .me { width: 40px; height: 40px; overflow: hidden; border-radius: 50%; }
 .me img { width: 100%; height: 100%; object-fit: cover; }
@@ -38,7 +38,7 @@ span.translateAll { padding: 0; background: none; color: var(--accent); }
 .main { min-width: 0; }
 .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; margin: 0 0 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .handle { color: var(--text); font-size: 13px; font-weight: 500; line-height: 18px; }
-/* the work's maker, as YouTube marks the channel's owner */
+/* the work's maker, marked */
 .handle[data-maker] { padding: 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--text) 14%, transparent); }
 .removedName { color: var(--text-faint); font-style: italic; }
 

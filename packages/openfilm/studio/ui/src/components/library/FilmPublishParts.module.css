@@ -61,8 +61,8 @@
 /* ---- its chapters in the row of 更多 named 章节: how many and 编辑, the film's length in them, the first few */
 .chaptersLine { display: flex; flex-direction: column; gap: 8px; padding-top: 7px; }
 .lineHead { display: flex; align-items: baseline; gap: 12px; font-size: 13px; }
-.lineHead > b { min-width: 0; color: var(--text); font-weight: 550; }
-.lineEdit { flex: none; color: var(--accent); font-size: 12.5px; font-weight: 550; }
+.lineHead > b { min-width: 0; color: var(--text); font-weight: 600; }
+.lineEdit { flex: none; color: var(--accent); font-size: 12.5px; font-weight: 500; }
 .lineEdit:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .lineEdit:disabled { color: var(--text-faint); cursor: default; }
 .bar { display: flex; gap: 2px; height: 4px; }
@@ -108,7 +108,7 @@
 .chapterTime { display: inline-flex; align-self: flex-start; align-items: baseline; gap: 4px; padding: 0 6px; margin-left: -6px; border-radius: 5px; color: var(--text-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .chapterTime:hover { color: var(--accent); }
 .chapterTime em { color: var(--text-faint); font-size: 11.5px; font-style: normal; }
-.chapterWords input { width: 100%; min-width: 0; height: 30px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 6px; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 550; transition: background .12s ease, box-shadow .12s ease; }
+.chapterWords input { width: 100%; min-width: 0; height: 30px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 6px; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 500; transition: background .12s ease, box-shadow .12s ease; }
 .chapterWords input:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .chapterWords input:focus { background: var(--bg-field); box-shadow: 0 0 0 1.5px var(--accent); }
 .chapterRemove { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 50%; color: var(--text-faint); opacity: 0; transition: opacity .12s ease, background .12s ease, color .12s ease; }
@@ -136,7 +136,7 @@
 
 /* the 说明's large window: how it is written, a page as wide as one reads */
 .modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-.modes button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; font-weight: 550; transition: background .12s ease, color .12s ease; }
+.modes button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; font-weight: 500; transition: background .12s ease, color .12s ease; }
 .modes button:hover:not(:disabled) { color: var(--text); }
 .modes button[aria-checked='true'] { background: var(--dialog-bg, var(--bg-panel)); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .18); }
 .modes button:disabled { opacity: .4; }

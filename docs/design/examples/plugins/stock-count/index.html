@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock count</title>
+<style>
+  :root { font: 15px/1.5 system-ui, sans-serif; color: #1a3129; background: #f4f5f1; font-variant-numeric: tabular-nums }
+  * { box-sizing: border-box }
+  body { max-width: 830px; margin: auto; padding: clamp(12px, 4vw, 34px) }
+  header, nav, footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px }
+  h1, h2, p { margin: 0 }
+  h1 { font-size: 26px; letter-spacing: -1px }
+  h2 { margin: 10px 0 22px; overflow-wrap: anywhere }
+  nav { background: #e2e8e1; border-radius: 10px; padding: 4px; gap: 2px }
+  button, input { border: 1px solid #cbd5ce; border-radius: 7px; font: inherit; color: inherit; background: white; min-height: 38px }
+  button { padding: 6px 13px; font-weight: 550; cursor: pointer }
+  button[aria-pressed] { border-color: transparent }
+  button[aria-pressed=false] { background: transparent }
+  button:hover { border-color: #146145 }
+  button:disabled { opacity: .45; cursor: default }
+  #save { color: white; background: #146145; border-color: #146145 }
+  #summary { margin: 18px 0 8px; font-weight: 500 }
+  progress { display: block; width: 100%; accent-color: #146145; height: 8px }
+  main { margin: 18px 0; background: white; border: 1px solid #dfe4de; border-radius: 14px; overflow: hidden }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed }
+  th, td { padding: 12px clamp(4px, 2vw, 18px); text-align: right; overflow-wrap: anywhere }
+  th:first-child { width: 35%; text-align: left }
+  th { font-weight: 550 }
+  thead { font-size: 12px; color: #52665e; background: #fafbf8 }
+  tbody tr { border-top: 1px solid #e6eae5 }
+  input { width: 100%; max-width: 92px; padding: 4px; text-align: center; font-size: 16px }
+  small, #notice, #position { display: block; font-size: 13px; color: #53695e; font-weight: 400 }
+  [data-mismatch], #notice[data-error] { color: #a43e18; font-weight: 600 }
+  article { padding: clamp(16px, 4vw, 42px); text-align: center }
+  article input { display: block; margin: 10px auto 20px; max-width: 180px; font-size: 40px }
+  #move { margin-top: 32px }
+  #notice { flex: 1 1 160px }
+</style>
+<header>
+  <h1>Stock count</h1>
+  <nav aria-label="View">
+    <button id="list">List</button>
+    <button id="single">One at a time</button>
+  </nav>
+</header>
+<p id="summary" aria-live="polite"></p>
+<progress aria-label="Items counted"></progress>
+<main></main>
+<footer>
+  <p id="notice" role="status"></p>
+  <button id="save">Download JSON</button>
+</footer>
+<template id="sheet">
+  <table>
+    <thead><tr><th>Item</th><th>Expected</th><th>Count</th><th>Diff</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</template>
+<template id="card">
+  <article>
+    <small id="code"></small>
+    <h2></h2>
+    <label>Actual count</label>
+    <button id="match"></button>
+    <footer id="move">
+      <button id="prev">Previous</button>
+      <span id="position"></span>
+      <button id="next">Next</button>
+    </footer>
+  </article>
+</template>
+<script type="module">
+  const $ = selector => document.querySelector(selector);
+  const save = $('#save');
+  const file = 'stock-count.json';
+  const base = new URLSearchParams(location.search).get('project');
+  const project = base && new URL(base).origin === location.origin && location.protocol === 'http:';
+  let etag = null;
+  let items = [
+    { id: 'A01', name: 'Field notebook', expected: 18, count: 18 },
+    { id: 'A02', name: 'Brass clip', expected: 24, count: 22 },
+    { id: 'A03', name: 'Pencil set', expected: 12, count: null },
+    { id: 'A04', name: 'Canvas pouch', expected: 8, count: null }
+  ];
+  let single = false, cursor = 0;
+  const valid = n => Number.isSafeInteger(n) && n >= 0;
+  function notice(message, error = false) {
+    $('#notice').textContent = message;
+    $('#notice').toggleAttribute('data-error', error);
+  }
+  function progress() {
+    const counted = items.filter(item => item.count !== null);
+    const mismatches = counted.filter(item => item.count !== item.expected);
+    $('#summary').textContent = [counted.length, 'of', items.length, 'counted ·', mismatches.length, 'to review'].join(' ');
+    $('progress').max = items.length;
+    $('progress').value = counted.length;
+  }
+  function countField(item, diff) {
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.placeholder = '–';
+    input.setAttribute('aria-label', 'Actual count for ' + item.name);
+    input.value = item.count ?? '';
+    function updateDiff() {
+      if (!diff) return;
+      const n = item.count - item.expected;
+      diff.textContent = item.count === null ? '–' : n > 0 ? '+' + n : String(n);
+      diff.toggleAttribute('data-mismatch', item.count !== null && n !== 0);
+    }
+    input.oninput = () => {
+      if (!input.validity.valid || (input.value && !valid(input.valueAsNumber))) {
+        input.value = item.count ?? '';
+        return notice('Enter a whole number of 0 or more.', true);
+      }
+      item.count = input.value === '' ? null : input.valueAsNumber;
+      updateDiff();
+      progress();
+      notice(project ? 'Unsaved changes' : 'Preview only. Download a copy to keep your changes.');
+    };
+    updateDiff();
+    return input;
+  }
+  function show(one, at = cursor) {
+    single = one;
+    cursor = at;
+    $('#list').setAttribute('aria-pressed', !single);
+    $('#single').setAttribute('aria-pressed', single);
+    $('main').replaceChildren($(single ? '#card' : '#sheet').content.cloneNode(true));
+    progress();
+    if (single) {
+      const item = items[cursor];
+      $('#code').textContent = item.id;
+      $('h2').textContent = item.name;
+      const input = countField(item);
+      $('label').append(input);
+      $('#match').textContent = 'Use expected count (' + item.expected + ')';
+      $('#match').onclick = () => { input.value = item.expected; input.oninput(); };
+      $('#position').textContent = (cursor + 1) + ' / ' + items.length;
+      $('#prev').disabled = !cursor;
+      $('#prev').onclick = () => show(true, cursor - 1);
+      $('#next').textContent = cursor + 1 === items.length ? 'Review' : 'Next';
+      $('#next').onclick = () => cursor + 1 === items.length ? show(false) : show(true, cursor + 1);
+      input.select();
+    } else {
+      for (const [index, item] of items.entries()) {
+        const row = $('tbody').insertRow();
+        const name = document.createElement('th');
+        name.scope = 'row';
+        name.textContent = item.name;
+        name.appendChild(document.createElement('small')).textContent = item.id;
+        row.append(name);
+        row.insertCell().textContent = item.expected;
+        const cell = row.insertCell();
+        const input = countField(item, row.insertCell());
+        input.onfocus = () => { cursor = index; };
+        cell.append(input);
+      }
+    }
+  }
+  $('#list').onclick = () => show(false);
+  $('#single').onclick = () => show(true);
+  save.onclick = async () => {
+    const body = JSON.stringify({ version: 1, items }, null, 2);
+    if (!project) {
+      const link = document.createElement('a');
+      link.download = file;
+      link.href = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      return;
+    }
+    save.disabled = true;
+    $('main').inert = $('nav').inert = true;
+    try {
+      const headers = etag ? { 'If-Match': etag } : { 'If-None-Match': '*' };
+      const res = await fetch(new URL(file, base), { method: 'PUT', headers, body });
+      if (res.status === 412) return notice('The file changed elsewhere. Reopen the latest copy before editing.', true);
+      if (res.status === 403) return notice('Allow this workbench to write to the project first.', true);
+      if (!res.ok) throw new Error();
+      etag = res.headers.get('etag');
+      notice('Saved to ' + file);
+    } catch { notice('Save failed. Check the project and try again.', true); }
+    finally { save.disabled = false; $('main').inert = $('nav').inert = false; }
+  };
+  async function open() {
+    if (project) {
+      save.textContent = 'Save to project';
+      const res = await fetch(new URL(file, base));
+      if (res.status !== 404) {
+        if (!res.ok || !res.headers.has('etag')) throw new Error();
+        const data = await res.json();
+        if (data.version !== 1 || !Array.isArray(data.items) || !data.items.length ||
+          !data.items.every(x => typeof x.id === 'string' && typeof x.name === 'string' &&
+            valid(x.expected) && (x.count === null || valid(x.count)))) throw new Error();
+        items = data.items;
+        etag = res.headers.get('etag');
+      }
+    }
+    notice(etag ? file : project ? 'Sample data. Save to create ' + file : 'Preview only. Download a copy to keep your changes.');
+    show(false, Math.max(0, items.findIndex(item => item.count === null)));
+    save.disabled = false;
+    $('nav').inert = false;
+  }
+  $('nav').inert = save.disabled = true;
+  open().catch(() => notice('Cannot read stock-count.json. Saving is disabled to protect the original.', true));
+</script>
+</html>

@@ -19,7 +19,7 @@ export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = 
   /* docked at the bottom, or above the chat (`top`, sized from its foot): a height; beside the work: a width */
   const bottom=dock==='bottom',top=dock==='top',tall=bottom||top,size=tall?rect.height:rect.width;
   const set=(size:number)=>onResize(tall?{libraryHeight:Math.max(160,size)}:{assetsWidth:Math.max(220,size)});
-  return <aside hidden={!open} inert={!open} data-workspace-library={dock} data-side={side} data-workspace-root={!studioHost?.conversations && rect.top === workspaceOrigin().top ? '' : undefined} aria-label={t('layout.assets')} className={styles.pane} style={rect}>
+  return <aside hidden={!open} inert={!open} data-workspace-library={dock} data-side={side} data-workspace-root={!studioHost?.conversations && rect.top === workspaceOrigin().top ? '' : undefined} aria-label={t('desktopNavigation.library')} className={styles.pane} style={rect}>
     <div className={styles.content}>{open||visited?children:null}</div>
     {!free&&dock!=='chat'?<div role="separator" aria-label={t('layout.resizeLibrary')} aria-orientation={tall?'horizontal':'vertical'} aria-valuenow={Math.round(size)} tabIndex={0}
       className={`workspace-resize-handle ${styles.seam} ${bottom?styles.top:top?styles.bottom:dock==='right'?styles.left:styles.right}`}

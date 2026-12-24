@@ -1,9 +1,9 @@
 /**
- * An article's blocks, written as Notion writes a page and read as they were written: one component for both, the
+ * An article's blocks, written in place on the page and read as they were written: one component for both, the
  * article editor's (library/ArticleWritePage) and the reading page's (library/ArticlePage, `editable` false), so what
  * the author sees is what the reader sees.
  *
- * It is BlockNote (ProseMirror) with Notion's ways: "/" for any block, typed to narrow it; a block's handle at its
+ * It is BlockNote (ProseMirror): "/" for any block, typed to narrow it; a block's handle at its
  * left to drag it or open its menu (turn into, colour, duplicate, delete), "+" to add one; selected words get a bar
  * (bold, italic, underline, strike, code, link, colour, turn into); Markdown as it is typed (# heading, - list, 1.
  * list, [] to-do, > quote, ``` code, ---, **bold**, *italic*, `code`, ~~strike~~); Tab and Shift+Tab nest; pictures, clips and sounds dropped or pasted in;
@@ -70,7 +70,7 @@ export default function ArticleBlockEditor({ initial, editable, onChange, upload
     trailingBlock: editable,
   }, [language]);
   React.useEffect(() => { onEditor?.(editor); }, [editor, onEditor]);
-  /* a box drawn from beside the blocks chooses them, as Notion's does */
+  /* a box drawn from beside the blocks chooses them */
   React.useEffect(() => {
     if (!editable) return undefined;
     const down = (e: PointerEvent) => {

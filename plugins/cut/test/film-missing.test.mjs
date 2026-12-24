@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { renameWithRetry } from 'openfilm/kernel/media-tools';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -168,7 +169,7 @@ test('an outside write refreshes the open timeline and preview even when its fir
   await writeFile(join(root, 'card2.html'), card('After'));
   const replacement = join(root, 'film.html.0123456789ab.tmp');
   await writeFile(replacement, film('card2.html'));
-  await rename(replacement, join(root, 'film.html'));
+  await renameWithRetry(replacement, join(root, 'film.html'));
   await page.locator('[data-block-title="card2"]').waitFor({ timeout: 6000 });
   await shown(page, 'card2.html').getByRole('heading', { name: 'After' }).waitFor({ timeout: 6000 });
   assert.ok(reads >= 2, 'a failed read is retried without another change or reopening');

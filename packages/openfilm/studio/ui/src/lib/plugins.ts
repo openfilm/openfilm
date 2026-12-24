@@ -9,6 +9,7 @@
  */
 import React, { useSyncExternalStore } from 'react';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
+import { studioHost } from './host.ts';
 
 /** A workbench's name: its plugin's (`edit`, `canvas`), or the uid of one someone made, for the surface it brings (components/surfaces). */
 export type Workbench = string;
@@ -40,6 +41,8 @@ export const pluginFileUrl = (id: string, file: string): string => `/api/plugin-
 
 export interface Plugin {
   id: string; title?: Record<string, string>; summary?: Record<string, string>; details?: Record<string, string>; examples?: Record<string, PluginExample[]>; profile?: Profile; icon?: string; appIcon?: string;
+  /** what it needs beyond OpenFilm, by language (a company's own command line, an app) */
+  needs?: Record<string, string>;
   /** its page's highlights by language and the keys it is used with (src/plugins.mjs showcaseOf) */
   showcase?: PluginShowcase;
   workbench?: Workbench; blocks?: string | readonly (BlockDecl | string)[]; tab?: PluginTab;
@@ -50,6 +53,8 @@ export interface Plugin {
    * `fixedLayout`, no layout presets or editing; `history`, the top bar has the project's Version history while it is shown
    */
   start?: boolean; view?: string; kept?: boolean; web?: boolean; fixedLayout?: boolean; history?: boolean;
+  /** its workbench is what Chat shows of a project (lib/app-mode), in no list of Studio's editors and with no switch; on while the libraries it builds on are */
+  chat?: boolean;
   /** the ids it had before (its manifest's `formerly`): one kept somewhere (the person's order, a film's parts) is read as its own */
   formerly?: readonly string[];
   /** The workbenches it adds to (its manifest's `extends`): its module is loaded while it is on and one of them is in the page. */
@@ -59,6 +64,8 @@ export interface Plugin {
   skills: string[]; commands?: string[]; on: boolean; beta?: boolean; soon?: boolean; skill?: string; page?: string; files?: string; runs?: boolean; inApp?: boolean; element?: string;
   /** a connector's MCP servers (src/plugins.mjs readMcpServers): given to the agent while it is on */
   mcpServers?: Record<string, { type: 'http'; url: string } | { type: 'stdio'; command: string }>;
+  /** the company's own command line that a connector with no server works through, by its name; its skill teaches it */
+  commandLine?: string;
   /** a connector's id at the app's door when it is not the plugin's own (one from the Community or the person's: openfilm/src/connector-list.mjs connectorId) */
   connector?: string;
   /** got (one OpenFilm comes with always is); not got, it is only in the Community's store */
@@ -76,11 +83,25 @@ export interface Plugin {
   shortcuts?: import('./keymap.ts').DeclaredKeys;
 }
 
+/**
+ * One that lets the agent work with a service: through the service's own server, which the app connects to
+ * (`mcpServers`), or through the company's own command line on this computer, which leaves the app nothing to connect
+ * (`commandLine`). A person looks for both in one place, so every list has them together.
+ */
+export const isConnector = (p: Pick<Plugin, 'mcpServers' | 'commandLine'>): boolean => Boolean(p.mcpServers || p.commandLine);
+
 /** How a plugin or a skill is listed and rated for people (src/plugins.mjs profileOf). */
 export interface Profile {
   category?: 'material' | 'edit' | 'picture' | 'sound' | 'recipe' | 'tool';
   difficulty?: number; ease?: number; audience?: Record<string, string>; cost?: 'free' | 'generation';
 }
+
+/** The desktop offers every editor. The browser edition has only the shipped editors marked for the web. */
+export const workbenchHere = (p: Pick<Plugin, 'web' | 'skill'>, inApp: boolean = Boolean(studioHost)): boolean =>
+  inApp || Boolean(p.web && !p.skill);
+
+/** Filter before building the launcher, opening links or preloading editors. Keep connectors and extensions. */
+export const pluginHere = (p: Plugin): boolean => !p.workbench || workbenchHere(p);
 
 /* none known until Studio answers (what a browser kept of an earlier answer is used meanwhile): the page names no
    plugin of its own (shell/workbenches waits for the answer before it says none is on) */
@@ -139,7 +160,7 @@ async function read(): Promise<void> {
   try { before = localStorage.getItem(BEFORE); } catch { /* none */ }
   if (before != null) {
     const on = new Set(before.split(','));
-    const differ = plugins.filter((p) => !p.soon && p.workbench && on.has(p.workbench) !== p.on).sort((a, b) => Number(on.has(b.workbench!)) - Number(on.has(a.workbench!)));
+    const differ = plugins.filter((p) => !p.soon && !p.chat && p.workbench && workbenchHere(p) && on.has(p.workbench) !== p.on).sort((a, b) => Number(on.has(b.workbench!)) - Number(on.has(a.workbench!)));
     for (const p of on.size ? differ : []) {
       // eslint-disable-next-line no-await-in-loop
       const answer = await put(p.id, on.has(p.workbench!)).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown } | null;
@@ -264,17 +285,34 @@ export function useStudioPlugins(): readonly Plugin[] | null {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => (start(), answered ? current : null), () => null);
 }
 
-/* the plugins a person turns and sees, the libraries left out: kept for each list read, so a hook gives the same one */
-let listedOf: { from: readonly Plugin[]; list: readonly Plugin[] } | null = null;
+/* Keep each snapshot stable across reads. An embedded host can become available as Studio starts. */
+let listedOf: { from: readonly Plugin[]; inApp: boolean; list: readonly Plugin[] } | null = null;
 const listed = (all: readonly Plugin[]): readonly Plugin[] => {
-  if (listedOf?.from !== all) listedOf = { from: all, list: all.some((p) => p.library) ? all.filter((p) => !p.library) : all };
+  const inApp = Boolean(studioHost);
+  if (listedOf?.from !== all || listedOf.inApp !== inApp) {
+    listedOf = { from: all, inApp, list: all.filter((p) => !p.library && !p.chat && pluginHere(p)) };
+  }
   return listedOf.list;
 };
 
-/** The plugins the person turns and sees (no library: those are what the others build on, src/plugins.mjs `library`). */
+/**
+ * The plugins the person turns and sees (no library: those are what the others build on, src/plugins.mjs `library`;
+ * nor the one Chat shows a project with, useChatWorkbench).
+ */
 export function usePlugins(): readonly Plugin[] {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => listed(readPlugins()), () => DEFAULT);
 }
+
+const chatWorkbench = (): Plugin | null => readPlugins().find((p) => p.chat && p.on && p.workbench) ?? null;
+
+/** The plugin whose workbench Chat shows of a project (lib/app-mode); null while what it builds on is off: there is no Chat then. */
+export function useChatWorkbench(): Plugin | null {
+  return useSyncExternalStore(onPlugins, chatWorkbench, () => null);
+}
+
+const pluginsKnown = (): boolean => readPlugins().length > 0;
+/** Whether the plugins are known at all: as Studio said them, or as this browser kept them of an earlier launch. */
+export const usePluginsKnown = (): boolean => useSyncExternalStore(onPlugins, pluginsKnown, () => false);
 
 /** The libraries, which plugins build on and a plugin's page names. */
 export function useLibraries(): readonly Plugin[] {

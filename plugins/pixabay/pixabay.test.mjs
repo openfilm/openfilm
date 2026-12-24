@@ -83,3 +83,15 @@ test('clips found: footage by default, its Full HD rendition, with its length an
   assert.deepEqual([search.url.searchParams.get('video_type'), search.url.searchParams.get('q')], ['film', 'waves at dusk']);
   assert.deepEqual(result.receipt.clips, [{ src: 'assets/video/sea.mp4', dur: 8, w: 1920, h: 1080, source: 'web', credit: 'Video by Eva on Pixabay', page: 'https://pixabay.com/videos/id-9/' }]);
 });
+
+test('looked at first, in the person\'s language: named by its first tags, then one got by its id', async () => {
+  seen.length = 0;
+  const key = { id: 7, pageURL: 'https://pixabay.com/photos/key-7/', user: 'Dee', tags: 'key, brass, old, door', largeImageURL: `${base}/get/7_1280.png`, webformatURL: `${base}/get/7_640.png`, imageWidth: 4000, imageHeight: 3000 };
+  reply = (call) => (call.url.pathname === '/api/' ? [200, { hits: [key] }] : [200, png(1280, 960), 'image/png']);
+  const { finds, more } = await pixabay.look('image-search', { prompt: '钥匙', page: 1, n: 24, language: 'zh-CN' }, ctx());
+  assert.equal(seen[0].url.searchParams.get('lang'), 'zh');
+  assert.equal(more, false);
+  assert.deepEqual(finds.map((f) => [f.pick, f.title, f.thumb, f.preview, f.w, f.h]), [['7', 'key, brass, old', `${base}/get/7_640.png`, `${base}/get/7_1280.png`, 4000, 3000]]);
+  await pixabay.run('image-search', { out: 'key', prompt: '钥匙', n: 1, pick: '7' }, ctx());
+  assert.equal(seen.filter((c) => c.url.pathname === '/api/').at(-1).url.searchParams.get('id'), '7');
+});

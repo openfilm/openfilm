@@ -1,4 +1,4 @@
-/* A post's marks (PostActs), as X's: the mark in a ring only the pointer tints, the count beside it, both taking the
+/* A post's marks (PostActs): the mark in a ring only the pointer tints, the count beside it, both taking the
    mark's colour; a mark that is on (liked, saved) keeps its colour. */
 .act { --ring: 34px; --tone: var(--accent); position: relative; display: inline-flex; flex: none; align-items: center; height: var(--ring); color: var(--text-faint); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; transition: color .15s ease; }
 .act[data-size='lg'] { --ring: 38px; font-size: 13.5px; }

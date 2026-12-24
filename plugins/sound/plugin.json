@@ -1,0 +1,95 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sound",
+  "description": "Repair noisy dialogue on device and mix it with music in Cut.",
+  "author": { "name": "OpenFilm", "url": "https://openfilm.dev" },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/sound",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 4,
+      "icon": "audio-lines",
+      "title": { "en": "Sound", "zh-CN": "声音", "ja": "サウンド", "ko": "사운드", "es": "Sonido" },
+      "summary": {
+        "en": "Repair dialogue with on-device AI, balance voices and lower music under speech.",
+        "zh-CN": "在剪辑中用本地 AI 修复人声、平衡音量，让配乐在说话时自然降低。",
+        "ja": "端末上の AI で音声を修復し、声の音量をそろえて会話中の音楽を下げます。",
+        "ko": "기기에서 AI로 음성을 복원하고 목소리 크기를 맞추며 대화 중에 음악을 낮춥니다.",
+        "es": "Restaura el diálogo con IA local, equilibra las voces y baja la música cuando alguien habla."
+      },
+      "details": {
+        "en": "Open Mix in Cut to analyse local audio and compare the mix with the original.\nApply once to keep editable clip levels and music keyframes in the film.",
+        "zh-CN": "在剪辑的「混音」面板中本地分析声音，边看画面边对比试听。\n应用后可以在时间线上继续调整人声音量和配乐关键帧。",
+        "ja": "編集のミックスパネルで音声をローカル分析し、原音と比較します。\n適用後も音量と音楽のキーフレームを調整できます。",
+        "ko": "편집의 믹스 패널에서 소리를 로컬로 분석하고 원본과 비교합니다.\n적용 후에도 음량과 음악 키프레임을 수정할 수 있습니다.",
+        "es": "Analiza el sonido localmente y compara la mezcla con el original en Edición.\nPuedes seguir editando los niveles y fotogramas clave de la música."
+      },
+      "about": "the Mix panel in Cut for local AI speech repair, voice balancing and editable music ducking",
+      "category": "sound",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People cutting interviews, narration and video with music",
+        "zh-CN": "剪辑访谈、口播和配乐视频的人",
+        "ja": "インタビューやナレーション、音楽付きの映像を編集する人",
+        "ko": "인터뷰, 내레이션, 음악이 있는 영상을 편집하는 사람",
+        "es": "Quienes editan entrevistas, narraciones y vídeos con música"
+      },
+      "extends": ["cut"],
+      "requires": ["film"],
+      "actions": {
+        "analyze": {
+          "title": { "en": "Measure a recording", "zh-CN": "分析录音", "ja": "録音を分析", "ko": "녹음 분석", "es": "Analizar una grabación" },
+          "description": "Measure a project audio or video file locally. Returns active RMS, peak, estimated noise floor in dBFS and activity ranges in source seconds. With a current transcript, ranges follow speech. Otherwise they describe audible activity. The project stays unchanged.",
+          "effects": "read",
+          "args": ["src"],
+          "input": {
+            "type": "object",
+            "properties": {
+              "src": { "type": "string", "description": "File relative to the project, such as assets/interview.wav." },
+              "stream": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Audio stream number, starting at 1." },
+              "from": { "type": "number", "minimum": 0, "description": "Start in file seconds, default 0." },
+              "to": { "type": "number", "minimum": 0, "description": "End in file seconds, default the end of the recording." }
+            },
+            "required": ["src"], "additionalProperties": false
+          },
+          "run": "actions.mjs#analyze"
+        },
+        "repair": {
+          "title": { "en": "Repair a dialogue clip", "zh-CN": "修复对白片段", "ja": "会話クリップを修復", "ko": "대화 클립 복원", "es": "Restaurar un clip de diálogo" },
+          "description": "Repair one audio or video clip locally using its original recording. Saves a new WAV and attaches it only to that clip. Repeat with different amounts to adjust the repair. The source file, picture, timing, volume and fades stay intact.",
+          "effects": "write",
+          "args": ["clip"],
+          "input": {
+            "type": "object",
+            "properties": {
+              "clip": { "type": "string", "description": "Clip ID in film.html." },
+              "denoise": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Neural speech noise suppression, default 80. May also reduce music or ambience." },
+              "wind": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Low-frequency wind reduction, default 0." },
+              "room": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Late room reflection reduction, default 0." },
+              "declip": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Reconstruction of short clipped peaks, default 50." }
+            },
+            "required": ["clip"], "additionalProperties": false
+          },
+          "run": "actions.mjs#repair"
+        },
+        "restore": {
+          "title": { "en": "Restore original clip audio", "zh-CN": "恢复片段原声", "ja": "クリップの原音に戻す", "ko": "클립 원음 복원", "es": "Restaurar el audio original" },
+          "description": "Remove the repair from one clip in film.html. Keeps the repaired file available to other clips and project history. Existing mix settings stay in place.",
+          "effects": "write",
+          "args": ["clip"],
+          "input": {
+            "type": "object",
+            "properties": { "clip": { "type": "string", "description": "Clip ID in film.html." } },
+            "required": ["clip"], "additionalProperties": false
+          },
+          "run": "actions.mjs#restore"
+        }
+      },
+      "on": true,
+      "web": true
+    }
+  }
+}

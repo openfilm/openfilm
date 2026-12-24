@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sync-so",
+  "description": "Lip sync with sync.so: the agent matches a speaker's lips to a new voice, or dubs the video into another language.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/sync-so",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 148,
+      "icon": "plug",
+      "title": {
+        "en": "sync.so",
+        "zh-CN": "sync.so",
+        "ja": "sync.so",
+        "ko": "sync.so",
+        "es": "sync.so"
+      },
+      "summary": {
+        "en": "Lip sync with sync.so: the agent matches a speaker's lips to a new voice, or dubs the video into another language.",
+        "zh-CN": "用 sync.so 对口型：智能体让画面里的人按新的声音张嘴，或者把视频配成别的语言。",
+        "ja": "sync.so でリップシンク：話し手の口の動きを新しい音声に合わせたり、動画を別の言語に吹き替えたりします。",
+        "ko": "sync.so로 립싱크: 말하는 사람의 입 모양을 새 음성에 맞추거나, 영상을 다른 언어로 더빙합니다.",
+        "es": "Sincroniza los labios con sync.so: el agente ajusta la boca de quien habla a una voz nueva o dobla el vídeo a otro idioma."
+      },
+      "details": {
+        "en": "When to use it: you changed a line or the language and the lips should follow. Each video spends credits or money from your sync.so account, and longer ones take a while. Use it only with the consent of the people on screen.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this talking clip into English and match the lips\". The agent asks you before it makes a video, spends anything or changes anything in sync.so.",
+        "zh-CN": "什么时候用：你改了台词或换了语言，想让嘴型跟上。每条视频都花你 sync.so 账号里的点数或钱，长一点的要多等一会儿。画面里的人要同意才能用。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段口播换成英文，嘴型也对上」。做视频、花钱或改动 sync.so 里的东西前，智能体会先问你。",
+        "ja": "使うとき：セリフや言語を変えて、口の動きも合わせたいとき。1 本ごとに sync.so アカウントのクレジットか料金がかかり、長い動画は時間もかかります。映っている人の同意を得て使ってください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このトーク動画を英語にして、口の動きも合わせて」。動画を作る前、費用がかかる前、sync.so の中を変える前には確認されます。",
+        "ko": "언제: 대사나 언어를 바꿔서 입 모양도 맞추고 싶을 때. 영상마다 sync.so 계정의 크레딧이나 비용이 들고, 길수록 오래 걸립니다. 화면에 나오는 사람의 동의를 받고 쓰세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 말하는 영상을 영어로 바꾸고 입 모양도 맞춰 줘\". 영상을 만들거나 비용을 쓰거나 sync.so의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: cambiaste una frase o el idioma y los labios deben acompañar. Cada vídeo gasta créditos o dinero de tu cuenta de sync.so, y los largos tardan. Úsalo solo con el consentimiento de quien aparece.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pasa este vídeo hablado al inglés y ajusta los labios». El agente te pregunta antes de hacer un vídeo, gastar algo o cambiar algo en sync.so."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这段口播换成英文，嘴型也对上",
+            "does": "上传视频，先告诉你要花多少，你同意后生成。"
+          },
+          {
+            "say": "这句台词我重录了，把画面里的嘴型改过来",
+            "does": "按你的新录音重做口型，把视频拿回来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn this talking clip into English and match the lips",
+            "does": "Uploads it, tells you the price and makes it once you agree."
+          },
+          {
+            "say": "I recorded this line again, make the lips match",
+            "does": "Matches the lips to your new recording and brings the video back."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このトーク動画を英語にして、口の動きも合わせて",
+            "does": "アップロードして費用を伝え、了承後に作ります。"
+          },
+          {
+            "say": "このセリフを録り直したので、口の動きを合わせて",
+            "does": "新しい録音に口を合わせ、動画を持ち帰ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 말하는 영상을 영어로 바꾸고 입 모양도 맞춰 줘",
+            "does": "올리고 비용을 알려 준 뒤, 동의하면 만듭니다."
+          },
+          {
+            "say": "이 대사를 다시 녹음했어, 입 모양을 맞춰 줘",
+            "does": "새 녹음에 입을 맞춰 영상을 가져옵니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Pasa este vídeo hablado al inglés y ajusta los labios",
+            "does": "Lo sube, te dice el precio y lo hace cuando aceptas."
+          },
+          {
+            "say": "He vuelto a grabar esta frase, ajusta los labios",
+            "does": "Ajusta la boca a tu nueva grabación y trae el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "对口型",
+              "text": "嘴型跟着新声音走。"
+            },
+            {
+              "icon": "audio",
+              "title": "配音",
+              "text": "换成别的语言。"
+            },
+            {
+              "icon": "gauge",
+              "title": "先报价",
+              "text": "开始之前就知道花多少。"
+            },
+            {
+              "icon": "upload",
+              "title": "本地文件",
+              "text": "从电脑直接传。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Lip sync",
+              "text": "Lips follow the new voice."
+            },
+            {
+              "icon": "audio",
+              "title": "Dubbing",
+              "text": "Into another language."
+            },
+            {
+              "icon": "gauge",
+              "title": "Price first",
+              "text": "You know it before it starts."
+            },
+            {
+              "icon": "upload",
+              "title": "Your files",
+              "text": "Sent from this computer."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "リップシンク",
+              "text": "口が新しい声に合う。"
+            },
+            {
+              "icon": "audio",
+              "title": "吹き替え",
+              "text": "ほかの言語へ。"
+            },
+            {
+              "icon": "gauge",
+              "title": "先に費用",
+              "text": "始める前に分かる。"
+            },
+            {
+              "icon": "upload",
+              "title": "手元のファイル",
+              "text": "このパソコンから送る。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "립싱크",
+              "text": "입이 새 목소리를 따라갑니다."
+            },
+            {
+              "icon": "audio",
+              "title": "더빙",
+              "text": "다른 언어로."
+            },
+            {
+              "icon": "gauge",
+              "title": "비용 먼저",
+              "text": "시작 전에 알려 줍니다."
+            },
+            {
+              "icon": "upload",
+              "title": "내 파일",
+              "text": "이 컴퓨터에서 바로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Labios en sincronía",
+              "text": "Siguen a la voz nueva."
+            },
+            {
+              "icon": "audio",
+              "title": "Doblaje",
+              "text": "A otro idioma."
+            },
+            {
+              "icon": "gauge",
+              "title": "Precio primero",
+              "text": "Lo sabes antes de empezar."
+            },
+            {
+              "icon": "upload",
+              "title": "Tus archivos",
+              "text": "Desde este ordenador."
+            }
+          ]
+        }
+      },
+      "about": "matches lips to a new voice, dubs videos into other languages and says the price first, in the person's sync.so account (sync.so's own MCP server)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who change lines or make other-language versions",
+        "zh-CN": "要改台词或做多语言版本的创作者",
+        "ja": "セリフの差し替えや多言語版を作る人",
+        "ko": "대사를 바꾸거나 다국어 버전을 만드는 사람",
+        "es": "Quienes cambian frases o hacen versiones en otros idiomas"
+      },
+      "on": false
+    }
+  }
+}

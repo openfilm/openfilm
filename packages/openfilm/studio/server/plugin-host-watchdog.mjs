@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The plugin host's watchdog (plugin-host-main.mjs), as VS Code's "extension host unresponsive": a thread of its own
- * that sees when the host's main thread stops beating (it answers nothing: a plugin computes, or waits on something
+ * The plugin host's watchdog (plugin-host-main.mjs): a thread of its own that sees when the host's main thread stops
+ * beating (it answers nothing: a plugin computes, or waits on something
  * that never comes back, without letting go). Stuck for STUCK_MS, it records a second of what the main thread runs
  * (V8's profiler, through the inspector, which reaches a thread that runs) and tells Studio which plugin it was, by the
  * folder of the code it ran (the first plugin's code in each sample's stack, whatever it called), the plugin's function

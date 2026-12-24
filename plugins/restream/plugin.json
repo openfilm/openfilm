@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "restream",
+  "description": "Go live with Restream: the agent sets up streams to YouTube, Twitch and 30+ places, and makes clips from them.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/restream",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 60,
+      "icon": "plug",
+      "title": {
+        "en": "Restream",
+        "zh-CN": "Restream",
+        "ja": "Restream",
+        "ko": "Restream",
+        "es": "Restream"
+      },
+      "summary": {
+        "en": "Go live with Restream: the agent sets up streams to YouTube, Twitch and 30+ places, and makes clips from them.",
+        "zh-CN": "用 Restream 直播：智能体把直播设到 YouTube、Twitch 等 30 多个平台，再从直播里剪短片。",
+        "ja": "Restream でライブ配信：YouTube や Twitch など 30 以上の配信先を設定し、配信からクリップを作ります。",
+        "ko": "Restream으로 라이브: YouTube, Twitch 등 30곳 이상으로 방송을 설정하고 방송에서 클립을 만듭니다.",
+        "es": "Emite en directo con Restream: el agente prepara emisiones a YouTube, Twitch y más de 30 destinos, y saca clips de ellas."
+      },
+      "details": {
+        "en": "When to use it: you go live on several platforms at once with Restream.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Set up a live stream on YouTube and LinkedIn for Thursday at 7 pm with this title\". The agent asks you before it changes anything in Restream.",
+        "zh-CN": "什么时候用：你用 Restream 同时在几个平台直播。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「周四晚 7 点在 YouTube 和 LinkedIn 开一场直播，用这个标题」。智能体改动 Restream 里的东西前会先问你。",
+        "ja": "使うとき：Restream で複数のプラットフォームに同時配信しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「木曜 19 時に YouTube と LinkedIn でライブ配信を設定して。タイトルはこれで」。Restream の中を変える前には確認されます。",
+        "ko": "언제: Restream으로 여러 플랫폼에 동시에 방송할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"목요일 오후 7시에 YouTube와 LinkedIn 라이브를 이 제목으로 설정해 줘\". Restream의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: emites en directo en varias plataformas a la vez con Restream.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara un directo en YouTube y LinkedIn para el jueves a las 19:00 con este título». El agente te pregunta antes de cambiar algo en Restream."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "周四晚 7 点在 YouTube 和 LinkedIn 开一场直播，用这个标题",
+            "does": "在 Restream 里建好直播，填上标题、时间和平台。"
+          },
+          {
+            "say": "从昨晚的直播里剪短片",
+            "does": "在 Restream 里用那场直播开一个短片项目。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Set up a live stream on YouTube and LinkedIn for Thursday at 7 pm with this title",
+            "does": "Creates the event in Restream with its title, time and destinations."
+          },
+          {
+            "say": "Make clips from last night's stream",
+            "does": "Starts a clips project from that stream in Restream."
+          }
+        ],
+        "ja": [
+          {
+            "say": "木曜 19 時に YouTube と LinkedIn でライブ配信を設定して。タイトルはこれで",
+            "does": "Restream にタイトル・時刻・配信先付きのイベントを作ります。"
+          },
+          {
+            "say": "昨夜の配信からクリップを作って",
+            "does": "その配信から Restream でクリップのプロジェクトを始めます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "목요일 오후 7시에 YouTube와 LinkedIn 라이브를 이 제목으로 설정해 줘",
+            "does": "Restream에 제목·시간·송출처를 넣은 이벤트를 만듭니다."
+          },
+          {
+            "say": "어젯밤 방송으로 클립을 만들어 줘",
+            "does": "그 방송으로 Restream에서 클립 프로젝트를 시작합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Prepara un directo en YouTube y LinkedIn para el jueves a las 19:00 con este título",
+            "does": "Crea el evento en Restream con su título, hora y destinos."
+          },
+          {
+            "say": "Saca clips de la emisión de anoche",
+            "does": "Empieza un proyecto de clips con esa emisión en Restream."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "直播活动",
+              "text": "提前设好直播。"
+            },
+            {
+              "icon": "share",
+              "title": "30 多个平台",
+              "text": "YouTube、Twitch、LinkedIn 等。"
+            },
+            {
+              "icon": "pen",
+              "title": "标题",
+              "text": "每个平台的标题和介绍。"
+            },
+            {
+              "icon": "scissors",
+              "title": "短片",
+              "text": "从直播剪出短片。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Live events",
+              "text": "Streams set up ahead."
+            },
+            {
+              "icon": "share",
+              "title": "30+ places",
+              "text": "YouTube, Twitch, LinkedIn and more."
+            },
+            {
+              "icon": "pen",
+              "title": "Titles",
+              "text": "Title and description for each."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Short clips from your streams."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "ライブイベント",
+              "text": "配信を前もって設定。"
+            },
+            {
+              "icon": "share",
+              "title": "30 以上の配信先",
+              "text": "YouTube・Twitch・LinkedIn など。"
+            },
+            {
+              "icon": "pen",
+              "title": "タイトル",
+              "text": "配信先ごとのタイトルと説明。"
+            },
+            {
+              "icon": "scissors",
+              "title": "クリップ",
+              "text": "配信から短いクリップを。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "라이브 이벤트",
+              "text": "방송을 미리 설정."
+            },
+            {
+              "icon": "share",
+              "title": "30곳 이상",
+              "text": "YouTube, Twitch, LinkedIn 등."
+            },
+            {
+              "icon": "pen",
+              "title": "제목",
+              "text": "곳마다 제목과 설명."
+            },
+            {
+              "icon": "scissors",
+              "title": "클립",
+              "text": "방송에서 짧은 클립을."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Directos",
+              "text": "Emisiones preparadas con tiempo."
+            },
+            {
+              "icon": "share",
+              "title": "Más de 30 destinos",
+              "text": "YouTube, Twitch, LinkedIn y más."
+            },
+            {
+              "icon": "pen",
+              "title": "Títulos",
+              "text": "Título y descripción en cada uno."
+            },
+            {
+              "icon": "scissors",
+              "title": "Clips",
+              "text": "Clips cortos de tus emisiones."
+            }
+          ]
+        }
+      },
+      "about": "creates and edits the person's Restream live events and destinations, and makes clips from their streams (Restream's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Streamers and teams who go live",
+        "zh-CN": "做直播的主播和团队",
+        "ja": "ライブ配信をする配信者とチーム",
+        "ko": "라이브 방송을 하는 스트리머와 팀",
+        "es": "Streamers y equipos que emiten en directo"
+      },
+      "on": false
+    }
+  }
+}

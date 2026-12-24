@@ -1,0 +1,224 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "circleback",
+  "description": "Your Circleback meetings for the agent: transcripts with speakers and times, notes, action items, and a link to download the recording.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/circleback",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 158,
+      "icon": "plug",
+      "title": {
+        "en": "Circleback",
+        "zh-CN": "Circleback",
+        "ja": "Circleback",
+        "ko": "Circleback",
+        "es": "Circleback"
+      },
+      "summary": {
+        "en": "Your Circleback meetings for the agent: transcripts with speakers and times, notes, action items, and a link to download the recording.",
+        "zh-CN": "让智能体用你的 Circleback 会议：带说话人和时间的文字稿、纪要、待办，还有录像的下载链接。",
+        "ja": "Circleback の会議をエージェントに：話者と時刻付きの文字起こし、メモ、やること、録画のダウンロードリンク。",
+        "ko": "에이전트가 내 Circleback 회의를 사용: 화자와 시간이 있는 대본, 메모, 할 일, 녹화 내려받기 링크까지.",
+        "es": "Tus reuniones de Circleback para el agente: transcripciones con hablantes y hora, notas, tareas y un enlace para descargar la grabación."
+      },
+      "details": {
+        "en": "When to use it: your calls are in Circleback and you want to cut a film from one. Every plan can connect; a free one keeps the last 30 days. It can also search the email and calendar you linked there.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Bring yesterday's interview here and cut the small talk\". It asks only for permission to read, so nothing in Circleback changes.",
+        "zh-CN": "什么时候用：你的会议录在 Circleback，想剪一条片子出来。每种套餐都能连，免费版只留最近 30 天。你在那边绑定的邮箱和日历，它也能搜。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把昨天的访谈录像拿过来，剪掉闲聊」。它只要读取权限，不会改 Circleback 里的任何东西。",
+        "ja": "使うとき：通話を Circleback に録っていて、そこから動画を切り出したいとき。どのプランでもつながり、無料プランに残るのは直近 30 日分です。そこに連携したメールやカレンダーも検索できます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「昨日のインタビューを持ってきて、雑談をカットして」。求める権限は読み取りだけなので、Circleback の中は何も変わりません。",
+        "ko": "언제: 통화를 Circleback에 두고 있고 거기서 영상을 잘라 내고 싶을 때. 모든 요금제에서 연결되고, 무료 요금제에는 최근 30일이 남습니다. 거기 연결한 이메일과 캘린더도 검색할 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 인터뷰를 가져와서 잡담은 잘라 줘\". 읽기 권한만 요청하므로 Circleback의 내용은 바뀌지 않습니다.",
+        "es": "Cuándo: tienes tus llamadas en Circleback y quieres sacar un vídeo de una. Todos los planes pueden conectarse; el gratuito guarda los últimos 30 días. También puede buscar en el correo y el calendario que vinculaste allí.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Trae la entrevista de ayer y quita la charla de relleno». Solo pide permiso para leer, así que nada cambia en Circleback."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把昨天的访谈录像拿过来，剪掉闲聊",
+            "does": "下载录像，对着文字稿剪出重点。"
+          },
+          {
+            "say": "这个月客户最常提的三个问题是什么？",
+            "does": "搜这个月的会议，归纳出来，附上原话。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Bring yesterday's interview here and cut the small talk",
+            "does": "Downloads the recording and cuts it to the points, by the transcript."
+          },
+          {
+            "say": "What three things did customers ask most this month?",
+            "does": "Searches this month's meetings and sums them up with quotes."
+          }
+        ],
+        "ja": [
+          {
+            "say": "昨日のインタビューを持ってきて、雑談をカットして",
+            "does": "録画をダウンロードし、文字起こしをもとに要点だけ残します。"
+          },
+          {
+            "say": "今月、お客さんが一番よく聞いた 3 つのことは？",
+            "does": "今月の会議を調べ、発言を添えてまとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "어제 인터뷰를 가져와서 잡담은 잘라 줘",
+            "does": "녹화를 내려받아 대본을 보며 핵심만 남깁니다."
+          },
+          {
+            "say": "이번 달 고객이 가장 많이 물은 세 가지는 뭐야?",
+            "does": "이번 달 회의를 찾아 한 말과 함께 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Trae la entrevista de ayer y quita la charla de relleno",
+            "does": "Descarga la grabación y la corta a lo importante con la transcripción."
+          },
+          {
+            "say": "¿Qué tres cosas preguntaron más los clientes este mes?",
+            "does": "Busca en las reuniones del mes y las resume con citas."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "录像",
+              "text": "拿到下载链接，直接剪。"
+            },
+            {
+              "icon": "message",
+              "title": "谁说的",
+              "text": "说话人和时间都标好。"
+            },
+            {
+              "icon": "search",
+              "title": "搜会议",
+              "text": "按内容、人或标签。"
+            },
+            {
+              "icon": "list",
+              "title": "待办",
+              "text": "会上定下的事。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "The recording",
+              "text": "A link to download and cut."
+            },
+            {
+              "icon": "message",
+              "title": "Who said it",
+              "text": "Speakers and times marked."
+            },
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "By words, people or tags."
+            },
+            {
+              "icon": "list",
+              "title": "Action items",
+              "text": "What was agreed."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "録画",
+              "text": "ダウンロードして編集へ。"
+            },
+            {
+              "icon": "message",
+              "title": "誰の発言か",
+              "text": "話者と時刻付き。"
+            },
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "言葉・人・タグで。"
+            },
+            {
+              "icon": "list",
+              "title": "やること",
+              "text": "会議で決まったこと。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "녹화",
+              "text": "내려받아 바로 편집."
+            },
+            {
+              "icon": "message",
+              "title": "누가 말했는지",
+              "text": "화자와 시간이 표시됩니다."
+            },
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "말, 사람, 태그로."
+            },
+            {
+              "icon": "list",
+              "title": "할 일",
+              "text": "회의에서 정한 것."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "La grabación",
+              "text": "Un enlace para bajarla y cortar."
+            },
+            {
+              "icon": "message",
+              "title": "Quién lo dijo",
+              "text": "Con hablantes y hora."
+            },
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Por palabras, personas o etiquetas."
+            },
+            {
+              "icon": "list",
+              "title": "Tareas",
+              "text": "Lo que se acordó."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Circleback: meetings, transcripts with speakers and times, notes, action items, recording downloads, linked email and calendar; asks for reading alone (Circleback's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who keep their meetings in Circleback",
+        "zh-CN": "用 Circleback 记会议的团队",
+        "ja": "Circleback に会議を残すチーム",
+        "ko": "Circleback에 회의를 남기는 팀",
+        "es": "Equipos que guardan sus reuniones en Circleback"
+      },
+      "signIn": {
+        "scopes": [
+          "user"
+        ],
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "moda",
+  "description": "Design with Moda: the agent makes slides, ads, social posts and motion graphics in your brand, all editable in Moda.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/moda",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 79,
+      "icon": "plug",
+      "title": {
+        "en": "Moda",
+        "zh-CN": "Moda",
+        "ja": "Moda",
+        "ko": "Moda",
+        "es": "Moda"
+      },
+      "summary": {
+        "en": "Design with Moda: the agent makes slides, ads, social posts and motion graphics in your brand, all editable in Moda.",
+        "zh-CN": "用 Moda 做设计：智能体按你的品牌做幻灯片、广告、社媒图和动态图形，都能在 Moda 里接着改。",
+        "ja": "Moda でデザイン：ブランドに沿ってスライド・広告・SNS 画像・モーショングラフィックスを作り、Moda で編集できます。",
+        "ko": "Moda로 디자인: 브랜드에 맞춰 슬라이드, 광고, 소셜 이미지, 모션 그래픽을 만들고 Moda에서 편집할 수 있습니다.",
+        "es": "Diseña con Moda: el agente hace presentaciones, anuncios, publicaciones y motion graphics con tu marca, todo editable en Moda."
+      },
+      "details": {
+        "en": "When to use it: you need slides, ads or social designs that match your brand.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a ten-slide launch deck in our brand\". The agent asks you before it changes anything in Moda.",
+        "zh-CN": "什么时候用：你要做符合品牌的幻灯片、广告或社媒设计。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用我们的品牌做一套十页的发布会幻灯片」。智能体改动 Moda 里的东西前会先问你。",
+        "ja": "使うとき：ブランドに合ったスライドや広告、SNS 用デザインが必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「うちのブランドで 10 枚の発表スライドを作って」。Moda の中を変える前には確認されます。",
+        "ko": "언제: 브랜드에 맞는 슬라이드, 광고, 소셜 디자인이 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 브랜드로 10장짜리 발표 슬라이드를 만들어 줘\". Moda의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: necesitas presentaciones, anuncios o diseños para redes con tu marca.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una presentación de lanzamiento de diez diapositivas con nuestra marca». El agente te pregunta antes de cambiar algo en Moda."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用我们的品牌做一套十页的发布会幻灯片",
+            "does": "按品牌做好十页，可以导出成 PowerPoint。"
+          },
+          {
+            "say": "把这段文案做成三种尺寸的广告图",
+            "does": "做出三种尺寸的广告图。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a ten-slide launch deck in our brand",
+            "does": "Builds ten slides in your brand, ready to export to PowerPoint."
+          },
+          {
+            "say": "Turn this copy into ads in three sizes",
+            "does": "Makes the ad in three sizes."
+          }
+        ],
+        "ja": [
+          {
+            "say": "うちのブランドで 10 枚の発表スライドを作って",
+            "does": "ブランドに沿って 10 枚作り、PowerPoint に書き出せます。"
+          },
+          {
+            "say": "このコピーで 3 サイズの広告を作って",
+            "does": "3 つのサイズで広告を作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "우리 브랜드로 10장짜리 발표 슬라이드를 만들어 줘",
+            "does": "브랜드에 맞춰 10장을 만들고 PowerPoint로 내보낼 수 있습니다."
+          },
+          {
+            "say": "이 문구로 세 가지 크기의 광고를 만들어 줘",
+            "does": "세 가지 크기로 광고를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz una presentación de lanzamiento de diez diapositivas con nuestra marca",
+            "does": "Crea diez diapositivas con tu marca, listas para exportar a PowerPoint."
+          },
+          {
+            "say": "Convierte este texto en anuncios de tres tamaños",
+            "does": "Hace el anuncio en tres tamaños."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "幻灯片",
+              "text": "能导出 PowerPoint。"
+            },
+            {
+              "icon": "image",
+              "title": "广告和社媒",
+              "text": "各平台的尺寸。"
+            },
+            {
+              "icon": "wand",
+              "title": "动态图形",
+              "text": "会动的设计，导出 MP4。"
+            },
+            {
+              "icon": "palette",
+              "title": "品牌套件",
+              "text": "颜色、字体、logo 一起用。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Slides",
+              "text": "Export to PowerPoint."
+            },
+            {
+              "icon": "image",
+              "title": "Ads and social",
+              "text": "Every platform's sizes."
+            },
+            {
+              "icon": "wand",
+              "title": "Motion graphics",
+              "text": "Designs that move, as MP4."
+            },
+            {
+              "icon": "palette",
+              "title": "Brand kit",
+              "text": "Colors, fonts and logo."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "スライド",
+              "text": "PowerPoint に書き出し。"
+            },
+            {
+              "icon": "image",
+              "title": "広告と SNS",
+              "text": "各プラットフォームのサイズ。"
+            },
+            {
+              "icon": "wand",
+              "title": "モーション",
+              "text": "動くデザインを MP4 で。"
+            },
+            {
+              "icon": "palette",
+              "title": "ブランドキット",
+              "text": "色・フォント・ロゴ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "슬라이드",
+              "text": "PowerPoint로 내보내기."
+            },
+            {
+              "icon": "image",
+              "title": "광고와 소셜",
+              "text": "플랫폼별 크기."
+            },
+            {
+              "icon": "wand",
+              "title": "모션 그래픽",
+              "text": "움직이는 디자인을 MP4로."
+            },
+            {
+              "icon": "palette",
+              "title": "브랜드 키트",
+              "text": "색, 글꼴, 로고."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Presentaciones",
+              "text": "Exporta a PowerPoint."
+            },
+            {
+              "icon": "image",
+              "title": "Anuncios y redes",
+              "text": "Los tamaños de cada red."
+            },
+            {
+              "icon": "wand",
+              "title": "Motion graphics",
+              "text": "Diseños que se mueven, en MP4."
+            },
+            {
+              "icon": "palette",
+              "title": "Kit de marca",
+              "text": "Colores, fuentes y logo."
+            }
+          ]
+        }
+      },
+      "about": "creates and edits slides, ads, social designs and motion graphics on canvases in the person's Moda account, keeps brand kits and exports PowerPoint, PDF, pictures or MP4 (Moda's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and marketers who design slides, ads and posts",
+        "zh-CN": "做幻灯片、广告和社媒图的创作者和营销人员",
+        "ja": "スライドや広告、投稿をデザインするクリエイターとマーケター",
+        "ko": "슬라이드, 광고, 게시물을 디자인하는 크리에이터와 마케터",
+        "es": "Creadores y equipos de marketing que diseñan presentaciones, anuncios y publicaciones"
+      },
+      "on": false
+    }
+  }
+}

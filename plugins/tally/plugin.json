@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tally",
+  "description": "Your Tally forms for the agent: it builds sign-up, casting and feedback forms, publishes them when you say so, and reads what comes in.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tally",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 178,
+      "icon": "plug",
+      "title": {
+        "en": "Tally",
+        "zh-CN": "Tally",
+        "ja": "Tally",
+        "ko": "Tally",
+        "es": "Tally"
+      },
+      "summary": {
+        "en": "Your Tally forms for the agent: it builds sign-up, casting and feedback forms, publishes them when you say so, and reads what comes in.",
+        "zh-CN": "让智能体用你的 Tally：做报名、试镜、反馈表单，你说发布才发布，还能读收到的内容。",
+        "ja": "Tally のフォームをエージェントに：申し込み、出演者募集、感想のフォームを作り、合図で公開し、届いた内容も読みます。",
+        "ko": "에이전트가 내 Tally를 사용: 신청, 출연자 모집, 의견 양식을 만들고, 말하면 공개하고, 들어온 내용도 읽습니다.",
+        "es": "Tus formularios de Tally para el agente: crea inscripciones, castings y encuestas, los publica cuando lo dices y lee lo que llega."
+      },
+      "details": {
+        "en": "When to use it: you need a form without paying for one: Tally's free plan can connect too. On it, a file someone uploads may be up to 10 MB.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a sign-up form to find guests for my show\". The agent asks you before it changes anything in Tally. On a form that is already live, new settings and colors show at once.",
+        "zh-CN": "什么时候用：你要做表单又不想花钱：Tally 免费版也能连。免费版里别人上传的单个文件最大 10 MB。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一个找出镜嘉宾的报名表」。智能体改动 Tally 里的东西前会先问你。已经发布的表单，设置和配色一改就生效。",
+        "ja": "使うとき：お金をかけずにフォームがほしいとき。Tally は無料プランでもつながります。無料では、送ってもらうファイルは 1 つ 10 MB までです。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「番組のゲストを募る申し込みフォームを作って」。Tally の中を変える前には確認されます。公開中のフォームでは、設定や配色の変更がすぐに反映されます。",
+        "ko": "언제: 돈을 들이지 않고 양식이 필요할 때. Tally는 무료 요금제에서도 연결됩니다. 무료에서는 올리는 파일이 하나에 10 MB까지입니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 채널 출연자를 찾는 신청서를 만들어 줘\". Tally의 내용을 바꾸기 전에는 먼저 묻습니다. 이미 공개된 양식은 설정과 색을 바꾸면 바로 반영됩니다.",
+        "es": "Cuándo: necesitas un formulario sin pagar: el plan gratuito de Tally también puede conectarse. En él, cada archivo que suban puede tener hasta 10 MB.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un formulario para encontrar invitados para mi canal». El agente te pregunta antes de cambiar algo en Tally. En un formulario ya publicado, los ajustes y colores cambian al momento."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "做一个找出镜嘉宾的报名表",
+            "does": "建好表单，给你看，你点头就发布。"
+          },
+          {
+            "say": "看看这周收到的报名，挑出最合适的五位",
+            "does": "读收到的内容，说明理由。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a sign-up form to find guests for my show",
+            "does": "Builds it, shows it to you and publishes when you agree."
+          },
+          {
+            "say": "Go through this week's sign-ups and pick the best five",
+            "does": "Reads them and says why."
+          }
+        ],
+        "ja": [
+          {
+            "say": "番組のゲストを募る申し込みフォームを作って",
+            "does": "作って見せ、了承を得てから公開します。"
+          },
+          {
+            "say": "今週届いた申し込みから、合いそうな 5 人を選んで",
+            "does": "内容を読み、理由も伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 채널 출연자를 찾는 신청서를 만들어 줘",
+            "does": "만들어 보여 주고, 동의하면 공개합니다."
+          },
+          {
+            "say": "이번 주 신청을 보고 가장 맞는 다섯 명을 골라 줘",
+            "does": "내용을 읽고 이유를 함께 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un formulario para encontrar invitados para mi canal",
+            "does": "Lo crea, te lo enseña y lo publica si estás de acuerdo."
+          },
+          {
+            "say": "Revisa las inscripciones de esta semana y elige las cinco mejores",
+            "does": "Las lee y te dice por qué."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "做表单",
+              "text": "说清用途就能建好。"
+            },
+            {
+              "icon": "eye",
+              "title": "先不公开",
+              "text": "新表单等你点头。"
+            },
+            {
+              "icon": "list",
+              "title": "读回复",
+              "text": "报名和反馈都能看。"
+            },
+            {
+              "icon": "wand",
+              "title": "配你的风格",
+              "text": "颜色字体跟着网站走。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Builds forms",
+              "text": "Say what it is for."
+            },
+            {
+              "icon": "eye",
+              "title": "Private first",
+              "text": "New forms wait for you."
+            },
+            {
+              "icon": "list",
+              "title": "Reads replies",
+              "text": "Sign-ups and feedback."
+            },
+            {
+              "icon": "wand",
+              "title": "Your look",
+              "text": "Colors taken from your site."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "フォーム作り",
+              "text": "用途を伝えるだけ。"
+            },
+            {
+              "icon": "eye",
+              "title": "まずは非公開",
+              "text": "公開は了承してから。"
+            },
+            {
+              "icon": "list",
+              "title": "返信を読む",
+              "text": "申し込みも感想も。"
+            },
+            {
+              "icon": "wand",
+              "title": "自分の見た目",
+              "text": "サイトの色に合わせる。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "양식 만들기",
+              "text": "용도만 말하세요."
+            },
+            {
+              "icon": "eye",
+              "title": "먼저 비공개",
+              "text": "새 양식은 동의를 기다립니다."
+            },
+            {
+              "icon": "list",
+              "title": "답 읽기",
+              "text": "신청도 의견도."
+            },
+            {
+              "icon": "wand",
+              "title": "내 스타일",
+              "text": "사이트 색에 맞춥니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Crea formularios",
+              "text": "Di para qué es."
+            },
+            {
+              "icon": "eye",
+              "title": "Primero en privado",
+              "text": "Los nuevos te esperan."
+            },
+            {
+              "icon": "list",
+              "title": "Lee lo que llega",
+              "text": "Inscripciones y opiniones."
+            },
+            {
+              "icon": "wand",
+              "title": "Tu estilo",
+              "text": "Con los colores de tu web."
+            }
+          ]
+        }
+      },
+      "about": "creates, edits and publishes the person's Tally forms, reads submissions and results; new forms stay private until published (Tally's own MCP server, in beta)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who need a form for free",
+        "zh-CN": "想免费做表单的创作者",
+        "ja": "無料でフォームがほしいクリエイター",
+        "ko": "무료로 양식이 필요한 크리에이터",
+        "es": "Creadores que necesitan un formulario gratis"
+      },
+      "on": false
+    }
+  }
+}

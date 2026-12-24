@@ -3,14 +3,21 @@
 /* the scrollbar's room kept whether or not the page is long enough to scroll: what is shown never moves sideways
    (a tab with fewer works, a page that loads) */
 .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-/* the page filled, as Figma's Community fills its window (River, 2026-12-06: the first page filled too, no wide margins at its sides):
-   32 round it, the shelves' cards growing with it, up to 2260 wide and beyond it in the middle, as Bilibili's home */
+/* the page filled (River, 2026-12-06: the first page filled too, no wide margins at its sides):
+   32 round it, the shelves' cards growing with it, up to 2260 wide and beyond it in the middle */
 .column { width: 100%; max-width: 2260px; margin-inline: auto; padding: 4px 32px 72px; container: community / inline-size; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* what could not be read, under the row of places, clear of it (the row's box ends 12 px over what follows:
+   CommunityFrame .lead); nothing to say, no room taken */
+.notes:not(:empty) { margin-top: 24px; }
 
 /* Each directory opens from its heading. */
 .shelf { margin-top: 40px; }
 .shelf > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
+/* what can be done with what is on it, after its name, quieter */
+.shelf > header:has(> .shelfNote) { gap: 2px 12px; }
+.shelfNote { margin: 0; color: var(--text-faint); font-size: 13px; line-height: 24px; }
 .shelf h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 24px; color: var(--text); }
 .shelfLink { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; border-radius: 4px; }
 .shelfLink svg { color: var(--text-muted); transition: transform .15s ease; }
@@ -40,11 +47,11 @@
 .gridTutorialsWide .coverTile { width: 76px; height: 76px; border-radius: 22px; }
 .gridTutorialsWide .coverRings { width: 140px; height: 140px; }
 .gridFilms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 20px 16px; }
+.gridPosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.gridMakers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
 .gridRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px 36px; }
 .shelf:has(> .gridRows, > .shelfRow > .gridRows) > header { margin-bottom: 6px; }
 .gridCreators { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr)); gap: 14px; }
-/* the featured posts, each one card (ArticlesPage ArticleTile) */
-.gridPosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 /* a shelf of the first page in one row that scrolls sideways (CommunityShelf ShelfRow): as many across as its grid shows,
    the rest past its edge; room kept round the cards so a focus ring or a lifted card is not cut off */
 .shelfRow { position: relative; }
@@ -58,20 +65,14 @@
 .shelfScroll::-webkit-scrollbar { display: none; }
 .shelfScroll > * { scroll-snap-align: start; min-width: 0; }
 .shelfScroll.gridTutorialsRow { --gap-x: 14px; }
-.shelfScroll.gridCreators { --across: 6; --gap-x: 14px; }
-/* the featured posts, as X's article cards, are wider than a film's: three across */
 .shelfScroll.gridPosts { --across: 3; }
-/* plugins and skills: two rows, two across (River, 2026-12-05: 水平两排), the arrows only past four */
-.shelfScroll.gridRows { --across: 2; --gap-x: 36px; grid-template-rows: repeat(2, auto); }
-@container community (max-width: 1000px) { .shelfScroll { --across: 3; } .shelfScroll.gridPosts { --across: 2; } .shelfScroll.gridCreators { --across: 4; } }
-@container community (max-width: 760px) { .shelfScroll { --across: 2; } .shelfScroll.gridCreators { --across: 3; } .shelfScroll.gridRows { --across: 1; } }
-/* a wider window shows more across up to a point, then larger cards, as the video sites do (B站's home: 4 across at
-   1280, 5 from 1600 and never more, its content at most 2260 wide): a film's card about 270–380 wide and at most five
-   across, a post's at most four, a maker's at most eight (River, 2026-12-06: as many as the width takes, then: full
-   screen, too many cards across is too much to take in) */
+@container community (max-width: 1000px) { .shelfScroll { --across: 3; } .shelfScroll.gridPosts { --across: 2; } }
+@container community (max-width: 760px) { .shelfScroll, .shelfScroll.gridPosts { --across: 2; } }
 @container community (min-width: 1250px) { .shelfScroll.gridPosts { --across: 4; } }
-@container community (min-width: 1400px) { .shelfScroll { --across: 5; } .shelfScroll.gridCreators { --across: 7; } }
-@container community (min-width: 1650px) { .shelfScroll.gridCreators { --across: 8; } }
+/* a wider window shows more across up to a point, then larger cards, as video sites do: a film's card about 270–380
+   wide and at most five across (River, 2026-12-06: as many as the width takes, then: full screen, too many cards across
+   is too much to take in) */
+@container community (min-width: 1400px) { .shelfScroll { --across: 5; } }
 .shelfArrow {
   position: absolute; top: var(--arrow-at, 50%); z-index: 3; display: grid; place-items: center; width: 36px; height: 36px;
   transform: translateY(-50%); border-radius: 50%; background: var(--bg-raised, var(--bg-panel)); color: var(--text);
@@ -83,7 +84,8 @@
 .shelfArrow:hover { background: var(--bg-hover); }
 @media (hover: none) { .shelfArrow { opacity: 1; } }
 /* the first page's places while what orders it is read: shown only after a moment */
-.shelfWaiting { animation: waitingShown 0s linear .3s both; }
+.shelfWaiting, .shelfReading { animation: waitingShown 0s linear .3s both; }
+.shelfReading > span { height: 72px; border-radius: 12px; background: var(--bg-field); }
 @keyframes waitingShown { from { visibility: hidden; } to { visibility: visible; } }
 .waitingTitle { display: block; width: 96px; height: 18px; margin-bottom: 16px; border-radius: 6px; background: var(--bg-field); }
 .waitingCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
@@ -99,6 +101,10 @@
 .searchTabs button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
 .searchTabCount { color: var(--text-muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .searchPanel { min-width: 0; }
+.searchElsewhere { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin: 44px 0 0; color: var(--text-muted); font-size: 13px; }
+.searchElsewhere button { height: 30px; padding: 0 14px; border-radius: 99px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); font-weight: 500; }
+.searchElsewhere button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.searchElsewhere button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .searchPanel:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 .searchCreators { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 14px; }
 .categoryCapsules { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 18px; }
@@ -112,52 +118,60 @@
 .filmCard:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .filmCardInfo { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 11px 12px; border-top: 1px solid var(--frame-line); }
 .filmCardMark { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-field)); color: var(--accent); }
-.filmCardTitle { display: block; color: var(--text); font-size: 13.5px; line-height: 19px; font-weight: 550; }
+.filmCardTitle { display: block; color: var(--text); font-size: 13.5px; line-height: 19px; font-weight: 600; }
 .filmCardMeta { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 17px; }
 
-/* A single full-bleed banner. The lead cover fades into the copy, with no separate shelf below the images. */
+/* The first page's banner: a turn at a time. */
+.banner { position: relative; height: 204px; margin-top: 18px; }
+
+/* One turn: the words stand on the lead cover's own ground, which the cover fades into, as on one poster. `--ground` is
+   read from the cover (lib/cover-tone); without one, a quiet violet. The words are dark on a light ground. */
 .hero {
-  --tint: #20374b;
-  --accent-hero: #bcdcff;
+  --ground: #342c55;
+  --words: #fff;
+  --quiet: rgb(255 255 255 / .74);
+  --act: #fff;
+  --act-hover: #e3e4e7;
+  --act-words: #111;
+  --also: rgb(255 255 255 / .16);
+  --also-hover: rgb(255 255 255 / .26);
+  --line: rgb(255 255 255 / .09);
   --inset: clamp(20px, 2.3cqw, 38px);
   position: relative;
   isolation: isolate;
   overflow: clip;
   display: grid;
   grid-template: 1fr auto / max(37%, min(50%, 400px)) 1fr;
-  height: 204px;
-  margin-top: 18px;
+  height: 100%;
   border-radius: 16px;
-  background: linear-gradient(115deg, #15181e, var(--tint) 48%, #171b25);
-  color: white;
+  background: var(--ground);
+  color: var(--words);
 }
-.hero[data-hero-section='posts'] { --tint: #214c47; --accent-hero: #9fe5cf; }
-.hero[data-hero-section='plugins'] { --tint: #1e3458; --accent-hero: #abceff; }
-.hero[data-hero-section='skills'] { --tint: #403369; --accent-hero: #d3c0ff; }
-.hero[data-hero-section='assets'] { --tint: #283f52; --accent-hero: #acdfee; }
-.hero[aria-busy] { background: var(--bg-field); }
+.hero[data-tone='light'] {
+  --words: #16171a;
+  --quiet: rgb(0 0 0 / .62);
+  --act: #16171a;
+  --act-hover: #34363c;
+  --act-words: #fff;
+  --also: rgb(0 0 0 / .08);
+  --also-hover: rgb(0 0 0 / .14);
+  --line: rgb(0 0 0 / .07);
+}
+.banner[aria-busy] .hero { background: var(--bg-field); }
 .hero::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .09);
+  box-shadow: inset 0 0 0 1px var(--line);
   pointer-events: none;
 }
-.hero button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.heroBackdrop {
-  position: absolute;
-  inset: -50px;
-  z-index: -1;
-  background: center / cover;
-  filter: blur(40px) saturate(1.35);
-  mask-image: linear-gradient(100deg, rgb(0 0 0 / .18), rgb(0 0 0 / .38) 42%, rgb(0 0 0 / .55));
-}
+.hero button:focus-visible { outline: 2px solid var(--words); outline-offset: 3px; }
+.heroLeaving { position: absolute; inset: 0; pointer-events: none; animation: hero-leave .32s ease both; }
+@keyframes hero-leave { to { opacity: 0; } }
 .heroStory, .heroActions { position: relative; z-index: 1; margin-inline: var(--inset) 8px; min-width: 0; }
 .heroStory { display: flex; flex-direction: column; justify-content: center; grid-area: 1 / 1; padding-top: 6px; }
-.heroMeta { display: flex; align-items: center; gap: 7px; color: var(--accent-hero); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
-.heroMeta > span { color: rgb(255 255 255 / .7); font-weight: 400; }
-.heroMeta > span::before { content: '·'; margin-inline: 3px 10px; color: rgb(255 255 255 / .52); }
+.heroMeta { display: flex; align-items: center; gap: 7px; color: var(--quiet); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
 .heroStory h1 { margin: 8px 0 0; font-size: clamp(20px, 1.63cqw, 27px); line-height: 1.22; font-weight: 650; letter-spacing: -.022em; }
 .heroStory h1 button {
   display: -webkit-box;
@@ -169,45 +183,51 @@
   text-wrap: balance;
 }
 .heroStory h1 button:hover { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
-.heroStory p { margin: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(255 255 255 / .76); font-size: 13px; line-height: 19px; }
-.heroByline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 9px; font-size: 12px; line-height: 18px; color: rgb(255 255 255 / .75); }
+.heroByline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 9px; font-size: 12px; line-height: 18px; color: var(--quiet); }
 .heroByline > span + span::before { content: '·'; margin-inline-end: 8px; }
 
-/* Previous, next and pause stay put even when the action or its translation changes width. */
-.heroActions, .heroSteps, .heroOpen { display: flex; align-items: center; }
-.heroActions { grid-area: 2 / 1; gap: 20px; padding-bottom: 23px; }
-.heroSteps { gap: 8px; }
+/* What to do with it, then its page, whose words give way where there is no room. The first is the one to press. */
+.heroActions { display: flex; align-items: center; gap: 8px; grid-area: 2 / 1; padding-bottom: 23px; }
+.heroActions > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 15px;
+  border-radius: 999px;
+  background: var(--also);
+  font-size: 13px;
+  font-weight: 620;
+  white-space: nowrap;
+  transition: background .15s ease;
+}
+.heroActions > button:has(> svg) { padding-inline-start: 12px; }
+.heroActions > button:hover { background: var(--also-hover); }
+.heroActions > button:first-child { background: var(--act); color: var(--act-words); }
+.heroActions > button:first-child:hover { background: var(--act-hover); }
+.heroActions > [data-hero-open] { flex: 0 1 auto; min-width: 0; }
+
+/* Back, on, and stop, whose ring runs out as the turn does. */
+.heroSteps { display: flex; flex: none; gap: 8px; margin-inline-start: 12px; }
 .heroSteps button {
   position: relative;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid rgb(255 255 255 / .25);
+  border: 1px solid color-mix(in srgb, var(--words) 25%, transparent);
   border-radius: 50%;
-  background: rgb(16 19 26 / .38);
+  transition: background .15s ease, border-color .15s ease;
 }
-.heroSteps button:hover { background: rgb(255 255 255 / .13); border-color: rgb(255 255 255 / .52); }
-.heroSteps button:active { background: rgb(255 255 255 / .22); }
+.heroSteps button:hover { background: var(--also); border-color: color-mix(in srgb, var(--words) 50%, transparent); }
+.heroSteps button:active { background: var(--also-hover); }
 .heroProgress { position: absolute; inset: -1px; width: 32px; height: 32px; transform: rotate(-90deg); pointer-events: none; }
-.heroProgress circle { fill: none; stroke: #85e4e8; stroke-width: 1.55; stroke-dasharray: 1; }
+.heroProgress circle { fill: none; stroke: currentColor; stroke-width: 1.55; stroke-dasharray: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .heroProgress circle { animation: hero-progress linear forwards; }
 }
 @keyframes hero-progress { to { stroke-dashoffset: -1; } }
-.heroOpen {
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding-inline: 15px 12px;
-  border-radius: 999px;
-  background: #fff;
-  color: #15161a;
-  font-size: 13px;
-  font-weight: 620;
-  white-space: nowrap;
-}
-.heroOpen:hover { background: #e4e5e7; }
 
 /* The stills meet at a single diagonal. Clipping the buttons keeps the hit areas on the same seam. */
 .heroArt {
@@ -227,21 +247,23 @@
   background: rgb(255 255 255 / .45);
 }
 .heroArtwork { position: absolute; inset: 0; overflow: clip; isolation: isolate; background: #18191d; pointer-events: none; }
-.heroFrame:first-child .heroArtwork { mask-image: linear-gradient(to right, transparent, #000 34%); }
+.heroFrame:first-child .heroArtwork { background: transparent; mask-image: linear-gradient(to right, transparent, #000 15%); }
 .heroFrame + .heroFrame .heroArtwork { clip-path: polygon(calc(var(--cut) + 1px) 0, 100% 0, 100% 100%, 1px 100%); }
 .heroArtwork > img, .heroArtwork > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .heroArtwork > .heroBlur { filter: blur(24px) saturate(1.2); opacity: .85; transform: scale(1.22); }
 .heroArtwork[data-contain] > img:not(.heroBlur), .heroFrame:only-child .heroArtwork > img:not(.heroBlur) { object-fit: contain; }
 .heroCaption {
+  --quiet: rgb(255 255 255 / .75);
   position: absolute;
   inset: auto 0 0;
   display: flex;
   flex-direction: column;
   padding: 44px calc(var(--cut) + 10px) 17px 24px;
   background: linear-gradient(transparent, rgb(0 0 0 / .8));
+  color: #fff;
   text-align: start;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 600;
   opacity: 0;
   transition: opacity .18s;
 }
@@ -252,78 +274,35 @@
   .heroFrame:hover .heroArtwork > img:not(.heroBlur) { transform: scale(1.025); }
 }
 .heroMark { position: absolute; inset: 0; display: grid; place-items: center; isolation: isolate; color: rgb(255 255 255 / .8); }
-.heroGlow { position: absolute; z-index: -1; opacity: .5; filter: blur(30px) saturate(1.35); transform: scale(1.6); }
-.heroMark > [data-app-icon] { box-shadow: 0 8px 22px rgb(0 0 0 / .24); }
 @container reel (max-width: 1180px) { .heroFrame:nth-child(n+5) { display: none; } }
 @container reel (max-width: 935px) { .heroFrame:nth-child(n+4) { display: none; } }
 @container reel (max-width: 675px) { .heroFrame:nth-child(n+3) { display: none; } }
 @container reel (max-width: 446px) { .heroFrame:nth-child(n+2) { display: none; } }
 
-/* Keep lettering inside the visible part of each post or skill cover. */
-.heroArt[data-layout='print'] { --cut: 28px; margin-inline-start: 1cqw; }
-.heroArt[data-layout='print'] .heroFrame:first-child { flex: 1.15; }
-.heroArt[data-layout='print'] .heroFrame:first-child .heroArtwork { mask-image: linear-gradient(to right, transparent, #000 16%); }
-.heroFrame[data-hero-kind='post'] .heroBlur { object-fit: fill; opacity: 1; filter: blur(10px); transform: scale(1.13); }
-.heroArt[data-layout='print'] .heroArtwork > img:not(.heroBlur) {
-  width: calc(100% - 30px);
-  height: auto;
-  max-height: 100%;
-  margin: auto;
-  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent), linear-gradient(transparent, black 10%, black 90%, transparent);
-  mask-composite: intersect;
+@container community (max-width: 760px) {
+  .heroActions, .heroSteps { gap: 6px; }
+  .heroSteps { margin-inline-start: 6px; }
 }
-.heroArt[data-layout='print'] .heroFrame:nth-child(n+5) { display: none; }
-@container reel (max-width: 1050px) { .heroArt[data-layout='print'] .heroFrame:nth-child(n+4) { display: none; } }
-@container reel (max-width: 780px) { .heroArt[data-layout='print'] .heroFrame:nth-child(n+3) { display: none; } }
-@container reel (max-width: 510px) { .heroArt[data-layout='print'] .heroFrame:nth-child(n+2) { display: none; } }
-
-/* Tools without covers share one backdrop lit by the icons themselves. */
-.heroArt[data-layout='icons'] { --cut: 0px; margin-inline: -5cqw 2cqw; isolation: isolate; }
-.heroArt[data-layout='icons'] .heroFrame:first-child { flex: 1; }
-.heroArt[data-layout='icons']::before {
-  content: '';
-  position: absolute;
-  inset: -50% -6% -50% -13%;
-  z-index: -1;
-  transform: rotate(-5deg);
-  background: repeating-radial-gradient(ellipse 64% 74% at 54% 165%, transparent 0 calc(11% - 2px), rgb(196 217 255 / .1) calc(11% - 1px), transparent 11%);
-  mask-image: linear-gradient(to right, transparent, black 36%);
-}
-.heroArt[data-layout='icons'] :is(.heroFrame, .heroArtwork) { clip-path: none; mask-image: none; overflow: visible; background: transparent; }
-.heroArt[data-layout='icons'] .heroCaption { background: none; padding: 0 8px 17px; align-items: center; }
-.heroArt[data-layout='icons'] .heroCaption > span { max-width: 100%; }
-.heroArt[data-layout='icons'] .heroFrame:first-child .heroMark::before {
-  content: '';
-  width: 130px;
-  height: 130px;
-  position: absolute;
-  border-radius: 32%;
-  border: 1px solid rgb(228 242 255 / .22);
-  box-shadow: 0 0 0 24px rgb(255 255 255 / .04), 0 0 0 25px rgb(255 255 255 / .09);
-  transform: rotate(-12deg);
-}
-
 @container community (max-width: 650px) {
   .hero { grid-template-columns: 56% 1fr; --inset: 16px; }
   .heroStory h1 { font-size: 18px; }
   .heroStory h1 button { -webkit-line-clamp: 3; }
-  .heroStory p, .heroArt[data-layout='icons'] .heroFrame:first-child .heroMark::before { display: none; }
-  .heroActions { grid-column: 1 / -1; gap: 14px; padding-bottom: 16px; }
+  .heroActions { grid-column: 1 / -1; padding-bottom: 16px; }
 }
 @container community (max-width: 480px) {
   .heroStory { grid-column: 1 / -1; pointer-events: none; }
   .heroStory h1 button { pointer-events: auto; }
   .hero .heroArt { grid-column: 1 / -1; margin-inline: 0; opacity: .25; }
-  .heroFrame:nth-child(n+2), .heroFrame[data-hero-kind='post'] .heroArtwork > img:not(.heroBlur) { display: none; }
-  .heroArt[data-layout='icons'] .heroMark { padding-inline-start: 55%; }
-  .heroOpen { font-size: 12px; padding-inline: 10px; }
+  .heroFrame:nth-child(n+2) { display: none; }
 }
-@container community (max-width: 325px) {
-  .hero { --inset: 12px; }
-  .heroActions { gap: 10px; }
-  .heroSteps { gap: 5px; }
-  .heroOpen svg { display: none; }
-}
+
+/* the other kinds, named at the page's foot: a quiet line in the middle, nothing over it (River, 2026-12-22) */
+.homeMore { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 48px; }
+.homeMore button { display: inline-flex; align-items: center; gap: 3px; height: 34px; padding: 0 11px 0 14px; border-radius: 999px; color: var(--text-muted); font-size: 13px; transition: background .12s ease, color .12s ease; }
+.homeMore svg { color: var(--text-faint); transition: transform .15s ease; }
+.homeMore button:hover { background: var(--bg-hover); color: var(--text); }
+.homeMore button:hover svg { transform: translateX(2px); }
+.homeMore button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Tutorial covers */
 .tutorial { display: flex; flex-direction: column; gap: 10px; min-width: 0; text-align: start; color: inherit; text-decoration: none; }
@@ -409,29 +388,14 @@
 .creator { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 68px; padding: 12px; border: 1px solid var(--frame-line); border-radius: 10px; text-align: start; transition: background .15s ease, border-color .15s ease; }
 .creator:hover { background: var(--bg-hover); border-color: var(--border-strong); }
 .creator:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* a band in their colour, their mark over its edge */
 .creatorIdentity { display: grid; gap: 2px; min-width: 0; }
 .creatorName { display: block; min-width: 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
 .creatorHandle { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.featuredCreator { position: relative; flex-direction: column; gap: 8px; overflow: hidden; min-height: 148px; padding: 0 12px 15px; background: color-mix(in srgb, var(--text) 3%, var(--bg-panel)); text-align: center; }
-.creatorBanner { align-self: stretch; height: 53px; margin: 0 -12px; }
-.creatorAvatar { display: grid; place-items: center; margin-top: -32px; padding: 3px; border-radius: 50%; background: var(--bg-panel); }
-.featuredCreator .creatorName { max-width: 100%; font-size: 14px; line-height: 19px; }
-.creatorStats { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px 7px; max-width: 100%; color: var(--text-muted); font-size: 11.5px; line-height: 16px; }
 
 /* buttons of these pages */
 .ghost { height: 30px; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; color: var(--text); font-size: 12.5px; white-space: nowrap; }
 .ghost:hover { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); }
-.primary { height: 36px; padding: 0 16px; border-radius: 9px; background: var(--text); color: var(--bg-panel); font-size: 13px; font-weight: 600; }
-.primary:hover { opacity: .9; }
-.ghost:focus-visible, .primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* the way to publish */
-.publish { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; margin-top: 44px; padding: 22px 24px; border-radius: 16px; background: color-mix(in srgb, var(--text) 5%, var(--bg-panel)); }
-.publishMark { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bg-field); color: var(--text-muted); }
-.publishText { display: flex; flex: 1 1 320px; flex-direction: column; gap: 3px; }
-.publishText b { color: var(--text); font-size: 14px; font-weight: 600; }
-.publishText small { color: var(--text-muted); font-size: 12.5px; }
+.ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* a maker's page, as a social profile: a band, their picture over its edge and what one does there at the right, who they
    are, their counts, then tabs over their works; one column down the middle of the page */
@@ -440,7 +404,7 @@
    buttons at the top right) */
 .profileBlank { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-faint); }
 .makerTick { flex: none; color: var(--accent); }
-/* X's header: the background 3:1 (no taller than 280), the picture over its lower edge at the left with a ring of the
+/* the header: the background 3:1 (no taller than 280), the picture over its lower edge at the left with a ring of the
    page's colour, what one does there at the right of the row under it */
 .profileTop { position: relative; }
 .profileBand { position: relative; width: 100%; aspect-ratio: 3 / 1; max-height: 280px; min-height: 132px; overflow: hidden; border-radius: 16px; }
@@ -459,7 +423,7 @@
 .profileHandle a { color: inherit; }
 .profileHandle a:hover { color: var(--text); }
 .profileBio { max-width: 680px; margin: 12px 0 0; color: var(--text); font-size: 15px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; }
-/* where they are and their accounts elsewhere, one quiet line as X's */
+/* where they are and their accounts elsewhere, one quiet line */
 .profileFacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 12px 0 0; padding: 0; color: var(--text-muted); font-size: 15px; line-height: 20px; list-style: none; }
 .profileFacts li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .profileFacts a, .profileFacts li > button { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
@@ -511,7 +475,7 @@
 .profileFill { display: inline-flex; align-items: center; gap: 5px; margin: 12px 0 0; color: var(--text-muted); font-size: 13.5px; }
 .profileFill:hover { color: var(--text); }
 .socialChips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
-.socialChip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border: 1px solid var(--frame-line); border-radius: 999px; color: var(--text); font-size: 13px; font-weight: 550; transition: background .15s ease, border-color .15s ease; }
+.socialChip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border: 1px solid var(--frame-line); border-radius: 999px; color: var(--text); font-size: 13px; font-weight: 500; transition: background .15s ease, border-color .15s ease; }
 .socialChip:hover { border-color: color-mix(in srgb, var(--text) 28%, transparent); background: var(--bg-hover); }
 .socialChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* followers and following open who they are */
@@ -553,7 +517,7 @@
 .peopleRetry { display: block; height: 30px; margin: 12px auto 0; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--text) 32%, transparent); border-radius: 999px; color: var(--text); font-size: 13px; font-weight: 600; }
 .peopleRetry:hover { background: var(--bg-hover); }
 .makerActions { display: flex; align-items: center; gap: 8px; }
-/* X's buttons: Follow filled in the text's colour, the rest outlined; Following turns to Unfollow, in red, while pointed at */
+/* the buttons: Follow filled in the text's colour, the rest outlined; Following turns to Unfollow, in red, while pointed at */
 .makerFollow, .makerFollowing, .makerEdit { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 14.5px; font-weight: 700; white-space: nowrap; transition: background .15s ease, color .15s ease, border-color .15s ease; }
 .makerFollow { background: var(--text); color: var(--bg-panel); }
 .makerFollow:hover { opacity: .9; }
@@ -569,7 +533,7 @@
 .makerFollow:focus-visible, .makerFollowing:focus-visible, .makerEdit:focus-visible, .makerMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .makerSaid { margin: 10px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
 /* the tabs under who they are: their works, and one's own submissions */
-/* X's tabs: the word quiet, the one shown bold with a short bar of the accent under it (as wide as the word); the
+/* the tabs: the word quiet, the one shown bold with a short bar of the accent under it (as wide as the word); the
    order at the row's right */
 .profileTabs { display: flex; align-items: stretch; gap: 12px; margin: 18px 0 0; padding-right: 4px; border-bottom: 1px solid var(--frame-line); }
 .profileTabList { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -594,7 +558,7 @@
 .makerKinds button:hover { color: var(--text); background: var(--bg-hover); }
 .makerKinds button[aria-selected='true'] { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .resources { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
-/* a profile's works, as Figma's Community shows them: films and assets in picture cards, plugins and skills in rows */
+/* a profile's works: films and assets in picture cards, plugins and skills in rows */
 .vcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--frame-line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); color: inherit; text-align: start; transition: border-color .15s ease; }
 .vcard:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); }
 .vcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -657,7 +621,7 @@
   .profileWho { padding: 8px 12px 0; }
 }
 
-/* the tick OpenFilm gives: pointed at, its word; pressed, a card saying what it means (X's) */
+/* the tick OpenFilm gives: pointed at, its word; pressed, a card saying what it means */
 .verified { position: relative; display: inline-flex; align-items: center; }
 .verifiedButton { display: inline-grid; place-items: center; border-radius: 50%; color: inherit; }
 .verifiedButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

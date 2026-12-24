@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Minus, Plus, Scan, Undo2 } from 'lucide-react';
-import { filmApi, type CutoutKey, type CutoutResult, type TimelineBlock } from '@openfilm/film/page';
+import { filmApi, partEndMs, sourceMsAt, speedRange, type CutoutKey, type CutoutResult, type TimelineBlock } from '@openfilm/film/page';
 import type { MediaSources, ProjectFile } from 'openfilm/studio';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import { Card, CardActions, CardButton } from 'openfilm/studio/ui';
@@ -28,16 +28,15 @@ export function TrackDialog({ selection, sources, projectId, fps, onClose }: {
   const { file, block } = selection;
   const video = useVideoPlayback(file, sources);
   const player = React.useRef<HTMLVideoElement>(null);
-  const speed = block.speed ?? 1;
   const from = (block.inMs ?? 0) / 1000;
-  const to = from + (block.endMs - block.startMs) * speed / 1000;
-  const rate = Math.min(240, fps / speed);
+  const to = partEndMs(block) / 1000;
+  /* a mask for each picture of the file the film shows; along a curve as close together as its slowest part needs them,
+     and no closer than footage is mostly shot */
+  const rate = Math.min(block.curve ? 60 : 240, fps / speedRange(block)[0]);
   const count = Math.max(1, Math.ceil((to - from) * rate - 1e-7));
   const clamp = (i: number) => Math.max(0, Math.min(count - 1, i));
-  const [frame, setFrame] = React.useState(() => {
-    const i = clamp(Math.round((selection.timeMs - block.startMs) * speed * rate / 1000));
-    return block.reverse ? count - 1 - i : i;
-  });
+  const [frame, setFrame] = React.useState(() =>
+    clamp(Math.round((sourceMsAt(block, selection.timeMs - block.startMs) / 1000 - from) * rate) - (block.reverse ? 1 : 0)));
   const [keys, setKeys] = React.useState<CutoutKey[]>([]);
   const [undo, setUndo] = React.useState<CutoutKey[][]>([]);
   const [tool, setTool] = React.useState<Tool>('include');

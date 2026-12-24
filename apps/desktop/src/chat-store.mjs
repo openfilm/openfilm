@@ -176,7 +176,7 @@ export function readSessions(project) {
 }
 
 /** A conversation's title made from what was said in its first turn, as the chat makes one (App.tsx) */
-const titleFrom = (prompt) => String(prompt ?? '').replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
+const titleFrom = (prompt) => String(prompt ?? '').replace(/\[\d+: ([^\]]*)\](?:\([^()]*\))?/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
 /** a turn the conversation shows: not undone, nor one the agent started by itself that ended with nothing (unprompted.ts) */
 const shownTurn = ({ turn, items }) => turn.undone !== true
   && !(turn.origin === 'background' && (turn.status === 'ready' || turn.status === 'cancelled') && !turn.error && items.length === 0);

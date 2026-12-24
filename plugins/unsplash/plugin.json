@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unsplash",
+  "description": "Find photos on Unsplash: the agent searches free, high-quality photos and illustrations for your film and keeps the picks in your collections.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/unsplash",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 83,
+      "icon": "plug",
+      "title": {
+        "en": "Unsplash",
+        "zh-CN": "Unsplash",
+        "ja": "Unsplash",
+        "ko": "Unsplash",
+        "es": "Unsplash"
+      },
+      "summary": {
+        "en": "Find photos on Unsplash: the agent searches free, high-quality photos and illustrations for your film and keeps the picks in your collections.",
+        "zh-CN": "在 Unsplash 找图：智能体给你的片子搜免费的高清照片和插画，挑中的存进你的收藏集。",
+        "ja": "Unsplash で写真探し：作品に使える無料の高画質写真やイラストを探し、選んだものをコレクションに保存します。",
+        "ko": "Unsplash에서 사진 찾기: 영상에 쓸 무료 고화질 사진과 일러스트를 찾고, 고른 것을 컬렉션에 모아 둡니다.",
+        "es": "Busca fotos en Unsplash: el agente encuentra fotos e ilustraciones gratis y de calidad para tu vídeo y guarda las elegidas en tus colecciones."
+      },
+      "details": {
+        "en": "When to use it: your film needs photos or illustrations you are free to use.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find a few photos of a foggy forest at dawn\". Photos under the Unsplash License are free to use, and a credit to the photographer is welcome. The agent asks you before it changes anything in Unsplash.",
+        "zh-CN": "什么时候用：你的片子要用可以免费使用的照片或插画。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找几张清晨雾中森林的照片」。Unsplash 许可下的照片可以免费使用，注明摄影师更好。智能体改动 Unsplash 里的东西前会先问你。",
+        "ja": "使うとき：自由に使える写真やイラストが作品に必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「夜明けの霧の森の写真を何枚か探して」。Unsplash ライセンスの写真は無料で使え、撮影者のクレジットを入れると喜ばれます。Unsplash の中を変える前には確認されます。",
+        "ko": "언제: 자유롭게 쓸 수 있는 사진이나 일러스트가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"새벽 안개 낀 숲 사진을 몇 장 찾아 줘\". Unsplash 라이선스의 사진은 무료로 쓸 수 있고, 사진가를 밝혀 주면 좋습니다. Unsplash의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo necesita fotos o ilustraciones de uso libre.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca unas fotos de un bosque con niebla al amanecer». Las fotos con la Licencia Unsplash son de uso gratuito, y se agradece citar al fotógrafo. El agente te pregunta antes de cambiar algo en Unsplash."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "找几张清晨雾中森林的照片",
+            "does": "在 Unsplash 上搜，给你看最合适的几张和摄影师。"
+          },
+          {
+            "say": "找几张和这张相似的，存到一个收藏集里",
+            "does": "按这张图找相似的，把挑中的放进新的收藏集。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find a few photos of a foggy forest at dawn",
+            "does": "Searches Unsplash and shows you the best matches with their photographers."
+          },
+          {
+            "say": "Find more like this one and save them to a collection",
+            "does": "Finds related photos and adds the picks to a new collection."
+          }
+        ],
+        "ja": [
+          {
+            "say": "夜明けの霧の森の写真を何枚か探して",
+            "does": "Unsplash で検索し、合うものを撮影者名と一緒に見せます。"
+          },
+          {
+            "say": "これに似た写真を探してコレクションに保存して",
+            "does": "似た写真を探し、選んだものを新しいコレクションに入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "새벽 안개 낀 숲 사진을 몇 장 찾아 줘",
+            "does": "Unsplash에서 검색해 잘 맞는 사진을 사진가와 함께 보여 줍니다."
+          },
+          {
+            "say": "이것과 비슷한 사진을 찾아 컬렉션에 저장해 줘",
+            "does": "비슷한 사진을 찾아 고른 것을 새 컬렉션에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca unas fotos de un bosque con niebla al amanecer",
+            "does": "Busca en Unsplash y te muestra las mejores con su fotógrafo."
+          },
+          {
+            "say": "Busca más como esta y guárdalas en una colección",
+            "does": "Encuentra fotos parecidas y añade las elegidas a una colección nueva."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "照片",
+              "text": "数百万张高清照片。"
+            },
+            {
+              "icon": "pen",
+              "title": "插画",
+              "text": "也能搜插画。"
+            },
+            {
+              "icon": "search",
+              "title": "找相似的",
+              "text": "按一张图找同类。"
+            },
+            {
+              "icon": "folder",
+              "title": "收藏集",
+              "text": "挑中的存起来。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Photos",
+              "text": "Millions of high-resolution shots."
+            },
+            {
+              "icon": "pen",
+              "title": "Illustrations",
+              "text": "Drawn work too."
+            },
+            {
+              "icon": "search",
+              "title": "More like this",
+              "text": "Search by an example."
+            },
+            {
+              "icon": "folder",
+              "title": "Collections",
+              "text": "Keep your picks."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "写真",
+              "text": "数百万枚の高画質写真。"
+            },
+            {
+              "icon": "pen",
+              "title": "イラスト",
+              "text": "イラストも検索。"
+            },
+            {
+              "icon": "search",
+              "title": "似たものを探す",
+              "text": "1 枚を手がかりに。"
+            },
+            {
+              "icon": "folder",
+              "title": "コレクション",
+              "text": "選んだものを保存。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "사진",
+              "text": "수백만 장의 고화질 사진."
+            },
+            {
+              "icon": "pen",
+              "title": "일러스트",
+              "text": "일러스트도 검색."
+            },
+            {
+              "icon": "search",
+              "title": "비슷한 것 찾기",
+              "text": "한 장으로 찾기."
+            },
+            {
+              "icon": "folder",
+              "title": "컬렉션",
+              "text": "고른 것을 보관."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Fotos",
+              "text": "Millones en alta resolución."
+            },
+            {
+              "icon": "pen",
+              "title": "Ilustraciones",
+              "text": "También dibujos."
+            },
+            {
+              "icon": "search",
+              "title": "Más como esta",
+              "text": "Busca con un ejemplo."
+            },
+            {
+              "icon": "folder",
+              "title": "Colecciones",
+              "text": "Guarda lo que eliges."
+            }
+          ]
+        }
+      },
+      "about": "searches Unsplash's free photos and illustrations and keeps picks in the person's collections; downloads nothing (Unsplash's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who need free photos and illustrations",
+        "zh-CN": "需要免费照片和插画的创作者",
+        "ja": "無料の写真やイラストが必要なクリエイター",
+        "ko": "무료 사진과 일러스트가 필요한 크리에이터",
+        "es": "Creadores que necesitan fotos e ilustraciones gratis"
+      },
+      "on": false
+    }
+  }
+}

@@ -6,10 +6,9 @@
  * All is a card a board, its first five and its best value, and a card on where the figures come from and how the
  * picks are made. A board: how it scores, where from and as of when; its picks (the strongest, the best value, the
  * cheapest worth having), each saying in a line why it was picked and taking the person to its row; its first models
- * side by side in bars, as Arena draws them (CompareChart); then every model in a table that is searched, narrowed to a
+ * side by side in bars (CompareChart); then every model in a table that is searched, narrowed to a
  * maker (an agent, on the agents board), and ordered by any figure it shows, its head staying in view; the agents board
- * also compares the agents alone (one model in each); last, how the picks are made. On the Community's first page, a
- * shelf of the first boards' cards.
+ * also compares the agents alone (one model in each); last, how the picks are made.
  *
  * A maker is its mark or its logo (BrandIcon, lib/maker-logos) and its name, never a colour of its own or an initial;
  * the picks are words, not badges of colour (only the chart's bars take the strongest's and the best value's).
@@ -26,7 +25,6 @@ import { showPluginsLine, usePluginsWindow } from '@/lib/plugins-window';
 import { agentMark } from '@/lib/provider-marks';
 import { SidePageMenuButton } from '../SidePage';
 import { BrandIcon } from './BrandIcon';
-import home from './CommunityHome.module.css';
 import styles from './ModelBenchmark.module.css';
 
 type Ranked = BoardRow & { rank: number };
@@ -121,10 +119,10 @@ function Source({ board, view }: { board: Board; view: BoardView }) {
 }
 
 /** A board on the first view: its first rows and its best value, the whole of it a way in (its name's ::after). */
-function BoardCard({ board, top = 5 }: { board: Board; top?: number }) {
+function BoardCard({ board }: { board: Board }) {
   const words = useWords();
   const view = board.views[0]!;
-  const rows = ranked(board.metric, view.rows).slice(0, top);
+  const rows = ranked(board.metric, view.rows).slice(0, 5);
   const picks = picksOf(board.metric, view.rows);
   return (
     <article className={styles.card} data-board-card={board.key}>
@@ -265,7 +263,7 @@ function stepOf(span: number, parts: number): number {
   return [1, 2, 2.5, 5, 10].map(m => m * power).find(step => step >= rough)!;
 }
 
-/** The board's first models side by side, as Arena draws its own: a bar each up from a floor under them all, its score
+/** The board's first models side by side: a bar each up from a floor under them all, its score
  * on top and its 95% interval a whisker, an estimate hatched, the strongest and the best value in their colours; below
  * each, its mark, name and setting. Pressed, its row in the table. As many as the width holds, fifteen at most. */
 function CompareChart({ board, rows, picks, onPick }: { board: Board; rows: readonly Ranked[]; picks: Picks; onPick: (key: string) => void }) {
@@ -286,7 +284,7 @@ function CompareChart({ board, rows, picks, onPick }: { board: Board; rows: read
   const high = (row: BoardRow) => row.score + (row.ci ?? 0);
   const lo = Math.min(...shown.map(low));
   const hi = Math.max(...shown.map(high));
-  /* the floor is under them all by as much again as they span (Arena's: 1600 under 1723–1829), so the last bar still
+  /* the floor is under them all by as much again as they span (1600 under 1723–1829), so the last bar still
      stands tall enough to be read against the first; never under nothing */
   const step = stepOf(hi - Math.max(0, lo - (hi - lo)), 3);
   const floor = Math.max(0, Math.floor((lo - (hi - lo)) / step) * step);
@@ -457,7 +455,7 @@ function BoardTable({ board, rows, picks, focus, onFocused }: {
               {row.ci ? <small title={words.w('ci', { n: row.ci })}>±{row.ci}</small> : <small />}
               <span className={styles.meter} data-estimate={row.estimate || undefined} aria-hidden>
                 <i style={{ width: pct(reach(row.score)) }} />
-                {/* its 95% interval, as Arena's table draws it */}
+                {/* its 95% interval */}
                 {row.ci ? <b style={{ left: pct(reach(row.score - row.ci)), width: pct(reach(row.score + row.ci) - reach(row.score - row.ci)) }} /> : null}
               </span>
             </span>
@@ -604,21 +602,5 @@ export function BenchmarkPage() {
         {board ? <BoardPage key={board.key} board={board} /> : <Overview />}
       </div>
     </div>
-  );
-}
-
-/** The first boards' cards on the Community's first page, a few of each board's first; its name the way to all. */
-export function BenchmarkPanel({ top = 3, onAll }: { /** how many of each board's first (three at most here) */ top?: number; onAll: () => void }) {
-  const words = useWords();
-  const title = words.t('communityHome.benchmark');
-  return (
-    <section className={`${home.shelf} ${styles.shelf}`} data-community-shelf={title} data-model-benchmark="">
-      <header>
-        <h2><button type="button" className={home.shelfLink ?? styles.shelfLink} onClick={onAll}>{title}<ChevronRight size={17} aria-hidden /></button></h2>
-      </header>
-      <div className={styles.shelfCards}>
-        {BOARDS.slice(0, 4).map(board => <BoardCard key={board.key} board={board} top={Math.min(top, 3)} />)}
-      </div>
-    </section>
   );
 }

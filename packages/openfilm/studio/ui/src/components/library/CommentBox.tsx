@@ -1,9 +1,9 @@
 /**
- * The box a comment is written in. A comment (`comment`), as Reddit's box: words first; under them, at the left, emoji
+ * The box a comment is written in. A comment (`comment`), in a box: words first; under them, at the left, emoji
  * (lib/emoji, the ones used last first) and Aa, which opens the formatting bar over the words (bold, italic,
  * strikethrough, a link, lists, a quote, code: Markdown, written as it is typed, shown as it reads); Cancel and Comment
- * at the right. A reply (`reply`), as YouTube's: the person's picture, one line underlined that grows as it is written,
- * the name answered already in it (@name), emoji under it, Cancel and Reply. `line`: a first comment in YouTube's form
+ * at the right. A reply (`reply`), on a line: the person's picture, one line underlined that grows as it is written,
+ * the name answered already in it (@name), emoji under it, Cancel and Reply. `line`: a first comment on such a line
  * too (a work's comments, library/WorkComments): the picture at 40, the line, Cancel and Comment; `formatting` gives a
  * line Aa beside its emoji, the formatting bar over the line when on. Words and emoji only for now: no pictures, no
  * clips (River, 2026-11-30). ⌘↵ sends it; Esc with nothing more in it puts it away.
@@ -58,11 +58,11 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
   onPost: (body: string) => Promise<boolean>;
   onCancel: () => void;
   autoFocus?: boolean;
-  /** a reply, as YouTube's: the name answered, written at its start ('' answers with no name first) */
+  /** a reply: the name answered, written at its start ('' answers with no name first) */
   reply?: string | null;
-  /** a first comment in YouTube's form (the picture at 40, one line underlined), not Reddit's box */
+  /** a first comment on a line (the picture at 40, one line underlined), not in the box */
   line?: boolean;
-  /** in YouTube's form, Aa beside the emoji too (Reddit's box always has it) */
+  /** on a line, Aa beside the emoji too (the box always has it) */
   formatting?: boolean;
 }) {
   const t = useT();
@@ -156,7 +156,7 @@ export function CommentBox({ placeholder, onPost, onCancel, autoFocus = true, re
     </div>
   );
 
-  /* a reply, or a first comment, as YouTube's: the person's picture (24 for a reply, 40 else), one line */
+  /* a reply, or a first comment on a line: the person's picture (24 for a reply, 40 else), one line */
   if (lineForm) {
     const size = answering ? 24 : 40;
     return (

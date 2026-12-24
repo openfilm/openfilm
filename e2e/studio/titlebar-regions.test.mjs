@@ -67,6 +67,8 @@ test('the way on a page beside the docked sidebar takes its clicks, on Windows a
       page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
       await page.addInitScript((bar) => {
         localStorage.setItem('openfilm.language', 'en');
+        /* Studio's windows: someone new starts in Chat, whose sidebar is docked from the start (studio/ui lib/app-mode) */
+        if (!localStorage.getItem('openfilm.mode')) localStorage.setItem('openfilm.mode', 'studio');
         window.openfilmHost = {
           version: 1,
           titlebar: bar,

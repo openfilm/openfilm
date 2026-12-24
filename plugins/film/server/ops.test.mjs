@@ -291,3 +291,12 @@ test("a clip's color label is its data-label, one of the timeline's colors, kept
     assert.throws(() => applyOps(film(), [{ op: 'props', edits: [{ clip: 'v', prop: 'label', value }] }]), EditError, String(value));
   }
 });
+
+test('stage: a wall of screens, lying or standing, up to 16384 a side and an 8192 square\'s pixels (#723)', () => {
+  assert.deepEqual(applyOps(film(), [{ op: 'stage', w: 10800, h: 1080 }]).stage, { w: 10800, h: 1080 });
+  assert.deepEqual(applyOps(film(), [{ op: 'stage', w: 1080, h: 10800 }]).stage, { w: 1080, h: 10800 });
+  assert.deepEqual(applyOps(film(), [{ op: 'stage', w: 8192, h: 8192 }]).stage, { w: 8192, h: 8192 });
+  assert.throws(() => applyOps(film(), [{ op: 'stage', w: 16386, h: 1080 }]), EditError);
+  assert.throws(() => applyOps(film(), [{ op: 'stage', w: 16384, h: 8192 }]), EditError);
+  assert.throws(() => applyOps(film(), [{ op: 'stage', w: 1920.5, h: 1080 }]), EditError);
+});

@@ -658,8 +658,8 @@ function noteOne(root, agent) {
   for (const [id, note] of notes) if (now - note.at > NOTE_MS) notes.delete(id);
   const due = [...s.said].filter(([key]) => !s.told.get(key)?.has(agent));
   const wrote = [...s.studio].filter(([, w]) => !w.told.has(agent) && ((asked !== undefined && asked < w.clock) || now - w.at < STUDIO_NOTE_MS));
-  /* what else the person changed since the agent last had their edits, as Claude Code tells its model of a file changed
-     on disk since it read it, so it takes the project as it is now (one asking for the first time reads it as it is) */
+  /* what else the person changed since the agent last had their edits, so it takes the project as it is now (one
+     asking for the first time reads it as it is) */
   const from = s.seen.get(agent) ?? asked;
   const named = new Set(due.map(([key]) => key));
   const since = from === undefined ? [] : [
@@ -680,8 +680,8 @@ function noteOne(root, agent) {
     lines.push([
       said.length ? `The person changed these in Studio while you worked, and they stand over what you wrote: ${listed(said)}.` : '',
       changed.length ? `The person changed these in Studio since you last looked: ${listed(changed)}.` : '',
-      /* Claude Code's rule for a change made outside its tools (its edited_text_file note), which ends a fight over them */
-      /* and as its older one (take it into account as you proceed): what the agent made may need to follow, and what it
+      /* on purpose, not to be undone: said so, it ends a fight over them */
+      /* and to be taken into account: what the agent made may need to follow, and what it
          looked at before is not the project now (bench, 2026-12-07: told the person had deleted a shot, an agent said
          its end card might be left after a gap rather than look, and left its music running six seconds past the end).
          A write that puts one back as it was is an older copy's (person-merge.mjs mergeWrite): the person undoes their
@@ -769,8 +769,8 @@ function clipWords(/** @type {{ clip: any, track: number }} */ { clip, track }) 
 }
 
 /**
- * What a unit the person changed is now, said after its words in a note, as Claude Code shows its model the change
- * made to a file on disk rather than only its name: a clip added (where it is) or removed (where it was), a clip's
+ * What a unit the person changed is now, said after its words in a note, for the change
+ * itself to be known and not only its name: a clip added (where it is) or removed (where it was), a clip's
  * field as it is now, the track a clip is on now, an @keyframes' body now. Nothing for the rest (their words say where
  * to look in film.html).
  * @param {{ film: Kept }} s @param {string} key
@@ -801,13 +801,13 @@ function asNow(s, key) {
 function words(/** @type {string} */ key) {
   const [kind, id, name, more] = key.split('\0');
   const at = (/** @type {string} */ n) => (n ? `overrides at ${JSON.parse(n)[0]}` : 'fade');
-  /* the clip's own entry (no `at`): its fades and its volume over time */
-  const own = (/** @type {string} */ prop) => (prop === 'volume' ? 'volume over time' : prop === 'fade' ? 'fades' : prop);
+  /* the clip's own entry (no `at`): its fades, its volume over time and how its sound is changed */
+  const own = (/** @type {string} */ prop) => (prop === 'volume' ? 'volume over time' : prop === 'fade' ? 'fades' : prop === 'audio' ? 'sound (its audio)' : prop);
   switch (kind) {
     case 'clip': return `clip ${id}`;
     case 'field': return `clip ${id} ${name}`;
     case 'box': case 'attrs': return `clip ${id} ${kind}.${name}`;
-    case 'entry': return name ? `clip ${id} ${at(name)}` : `clip ${id} fades and volume over time`;
+    case 'entry': return name ? `clip ${id} ${at(name)}` : `clip ${id} fades, volume over time and audio`;
     case 'prop': return name ? `clip ${id} ${at(name)} ${more}` : `clip ${id} ${own(more)}`;
     case 'style': return `clip ${id} ${at(name)} style.${more}`;
     case 'track': return `clip ${id} track`;

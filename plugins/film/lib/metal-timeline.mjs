@@ -8,7 +8,7 @@ import { kindOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { metalLayers, metalWindows } from './metal-layers.mjs';
 import { metalPlan } from './metal.mjs';
 import { EMPTY_PAGE_FRAME } from './metal-pages.mjs';
-import { CHUNK_SECONDS } from './render-resume.mjs';
+import { CHUNK_SECONDS, chunkFrames } from './render-resume.mjs';
 import { watchPagePlanning } from './host.mjs';
 
 /** @typedef {import('./metal-layers.mjs').MetalWindow & { file?:string }} Clip
@@ -81,7 +81,9 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0) {
   /** @type {Window[]} */
   const chunks = [];
   const second = Math.max(1, Math.round(fps));
-  let cuts = 0;
+  /** @type {{start:number,end:number,mode:Window['mode'],files:string[],pages:boolean}[]} */
+  const intervals = [];
+  let browserFrames = 0;
   for (let i = 0; i + 1 < ticks.length; i++) {
     const start = ticks[i], end = ticks[i+1];
     const event = at(start);
@@ -92,13 +94,22 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0) {
     const moving = pages.some(p => p.moving);
     const browser = !layers.length || video.length > 3 || behind || layers.some(c => c.blocked) || (!video.length && moving);
     const mode = browser ? 'browser' : moving ? 'motion' : 'metal';
+    if (browser) browserFrames += end - start;
+    intervals.push({ start, end, mode, files: video.flatMap(c => c.file ? [c.file] : []), pages: !!pages.length });
+  }
+  // A single native cut can sit inside thousands of browser shots. Size the browser jobs as in a regular
+  // render to avoid restarting both encoders and capturing two warm-up frames every two seconds. Keep
+  // short effects parallel even in a long film made mostly of footage.
+  const browserMax = Math.min(600, chunkFrames(browserFrames, fps, 2));
+  let cuts = 0;
+  for (const { start, end, mode, files, pages } of intervals) {
     // Dynamic pages need a PNG per changed frame. A fixed drawing costs the
     // same whether it covers one or hundreds of frames.
     // A WebGPU job pays for a decoder and an encoder at each cut. Batch
     // two seconds of verified CSS, bounded by the transparent PNG budget.
     const motionLimit = gpuLimit ? Math.min(2 * second, 64) : Math.min(second, 32);
-    const max = Math.min(gpuLimit || Infinity, browser ? Math.min(2 * second, 120)
-      : moving ? motionLimit : Math.min(600, CHUNK_SECONDS * second));
+    const max = Math.min(gpuLimit || Infinity, mode === 'browser' ? browserMax
+      : mode === 'motion' ? motionLimit : Math.min(600, CHUNK_SECONDS * second));
     for (let a = start; a < end;) {
       let c = chunks.at(-1);
       if (!c || c.mode !== mode || a - c.a >= max || cuts >= 40) {
@@ -107,8 +118,8 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0) {
         cuts = 0;
       }
       c.b = Math.min(end, c.a + max);
-      for (const v of video) if (v.file) c.files.add(v.file);
-      c.pages ||= pages.length > 0;
+      for (const file of files) c.files.add(file);
+      c.pages ||= pages;
       cuts++;
       a = c.b;
     }

@@ -111,11 +111,12 @@ test('v2: the editor\'s own as packs: a fade, a text and a clip animation each o
   assert.deepEqual(read.bundles.get(cover.id), [`${cover.id}/files/look.html`]);
 });
 
-/** A server of the Community's library: v1 and v2 under one root, as openfilm.dev/library/community. */
-async function serving(/** @type {import('node:test').TestContext} */ t, /** @type {{ pub: ReturnType<typeof published> | null, files: Record<string, string>, down: boolean }} */ state) {
-  const server = createServer((req, res) => {
+/** A server of the Community's library: v1 and v2 under one root, as openfilm.dev/library/community. `before`: what an answer waits for. */
+async function serving(/** @type {import('node:test').TestContext} */ t, /** @type {{ pub: ReturnType<typeof published> | null, files: Record<string, string>, down: boolean, before?: (url: string) => Promise<unknown> | void }} */ state) {
+  const server = createServer(async (req, res) => {
     if (state.down) return res.destroy();
     const url = req.url ?? '';
+    await state.before?.(url);
     if (url === '/v2/catalog.json' && state.pub) return res.end(state.pub.catalog);
     const shard = /^\/v2\/shards\/([a-f0-9]{64})\.json$/.exec(url)?.[1];
     if (shard && state.pub?.shards.has(shard)) return res.end(state.pub.shards.get(shard));
@@ -198,14 +199,76 @@ test('v2 read, kept on disk and read from there offline; a new OpenFilm offline 
   await fresh.refreshCommunity();
   await fresh.communityRead();
   assert.deepEqual(fresh.communityCatalog().packs, []);
-  /* online: a newer catalog read, its newer version fetched */
+  assert.equal(fresh.communityHere(), false, 'and it says that nothing is here');
+  /* online: a newer catalog read, its newer version fetched; with nothing here it is asked for again within seconds, not a minute */
   state.down = false;
   state.pub = published([{ id: 'openfilm/basics', items: [thing('transition/glitch', { src: 'glitch.html', place: 'cut', version: 2, revision: hex('v2') }, PAGE)] }], ['openfilm/basics']);
-  now += 61_000;
+  now += 5_001;
   await fresh.refreshCommunity();
+  assert.equal(fresh.communityHere(), true);
   const newer = fresh.communityCatalog().items[0].id;
   assert.match(newer, /glitch-v2-/);
   assert.equal(await fresh.fetchCommunity(join(home, 'empty-cache'), newer), join(home, 'empty-cache', newer));
+});
+
+test('v2: its parts are read side by side; one that is not whole leaves the catalog as it was, and only that one is asked for again', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const pub = published(Array.from({ length: 20 }, (_, i) => ({ id: `openfilm/pack-${i}`, items: [thing(`transition/glitch-${i}`, { src: 'glitch.html', place: 'cut' }, PAGE)] })), []);
+  const [bad] = pub.shards.keys();
+  const whole = /** @type {string} */ (pub.shards.get(bad));
+  pub.shards.set(bad, whole.replace('glitch', 'GLITCH'));
+  /** @type {string[]} */ const asked = [];
+  /** @type {() => void} */ let all = () => {};
+  const every = new Promise((resolve) => { all = () => resolve(null); });
+  /* no part is answered before every one has been asked for */
+  const state = { pub, files: {}, down: false, before: (/** @type {string} */ url) => {
+    if (!url.startsWith('/v2/shards/')) return undefined;
+    asked.push(url);
+    if (asked.length === 20) all();
+    return every;
+  } };
+  const url = await serving(t, state);
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url });
+  let now = Date.UTC(2033, 0, 1);
+  t.mock.method(Date, 'now', () => now);
+  const library = await import('../../../packages/openfilm/studio/server/community-library.mjs?parts');
+  library.useCommunityCache(() => join(home, 'cache'));
+  await library.refreshCommunity();
+  assert.equal(asked.length, 20);
+  assert.deepEqual(library.communityCatalog().items, [], 'not a catalog with a part missing');
+  asked.length = 0;
+  pub.shards.set(bad, whole);
+  now += 61_000;
+  await library.refreshCommunity();
+  assert.equal(library.communityCatalog().items.length, 20);
+  assert.deepEqual(asked, [`/v2/shards/${bad}.json`], 'the others were kept');
+});
+
+test('what asks for the library as it is now has it as it was read before, at once, while it is read again behind', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-v2-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const at = (/** @type {string} */ id) => published([{ id: 'openfilm/basics', items: [thing(id, { src: 'glitch.html', place: 'cut' }, PAGE)] }], []);
+  /** @type {Parameters<typeof serving>[1]} */ const state = { pub: at('transition/first'), files: {}, down: false };
+  const url = await serving(t, state);
+  environment(t, { OPENFILM_COMMUNITY_LIBRARY_URL: url });
+  let now = Date.UTC(2034, 0, 1);
+  t.mock.method(Date, 'now', () => now);
+  const library = await import('../../../packages/openfilm/studio/server/community-library.mjs?now');
+  library.useCommunityCache(() => join(home, 'cache'));
+  const cids = () => library.communityCatalog().items.map((/** @type {any} */ i) => i.cid);
+  await library.catalogNow();
+  assert.deepEqual(cids(), ['transition/first'], 'nothing read yet: waited for');
+  /** @type {() => void} */ let answer = () => {};
+  const held = new Promise((resolve) => { answer = () => resolve(null); });
+  state.before = () => held;
+  state.pub = at('transition/second');
+  now += 61_000;
+  await library.catalogNow();
+  assert.deepEqual(cids(), ['transition/first']);
+  answer();
+  await library.communityRead();
+  assert.deepEqual(cids(), ['transition/second']);
 });
 
 test('the starter packs go in once each, as they are known (one started later too, unasked); one taken out stays out', async (t) => {

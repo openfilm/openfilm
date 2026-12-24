@@ -1,4 +1,4 @@
-/* Choosing a cover (ArticleCoverPicker.tsx): Notion's panel, tabs over the gallery, upload or a link; drawn as the app's menus are. */
+/* Choosing a cover (ArticleCoverPicker.tsx): a panel, tabs over the gallery, upload or a link; drawn as the app's menus are. */
 .picker { position: fixed; z-index: 10060; display: flex; flex-direction: column; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 24px)); overflow: hidden; border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--menu-bg, var(--bg-raised)); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); animation: rise .14s ease-out; }
 .tabs { display: flex; flex: none; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); }
 .tabs button { position: relative; height: 34px; padding: 0 10px; color: var(--text-muted); font-size: 13px; }

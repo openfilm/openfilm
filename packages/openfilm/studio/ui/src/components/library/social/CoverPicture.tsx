@@ -4,8 +4,7 @@ import { keptCrop, largestCrop, leastCropWidth } from 'openfilm/kernel/cover-cro
 import { useLanguage, useT } from '@/i18n';
 import { composeWords } from '@/i18n/social-compose';
 import { socialCoverWords } from '@/i18n/social-cover';
-import { frameUrl } from '@/lib/file-refs';
-import { pluginApi } from '@/lib/plugin-api';
+import { loadFilmExports, type CoverDesign, type FilmExports } from './projectDeliveries';
 import { PublishDialog } from '../PublishDialog';
 import { allRatios, coverJPEG, coverRatios, outputSize, zoomCrop, type Crop, type Ratio, type Size } from './coverImage';
 import styles from './Composer.module.css';
@@ -135,14 +134,7 @@ export function CoverPicture({ input, initial, shared, existing, onPick, onClose
   );
 }
 
-interface Design {
-  folder: string;
-  name: string;
-  stage: Size;
-  changed: number;
-}
-type Library = { covers: Design[]; main: string | null };
-const film = pluginApi('film');
+type Library = { covers: CoverDesign[]; main: string | null; page: FilmExports };
 
 /** Read saved designs through the local Film plugin and render the chosen cover at export quality. */
 export function ProjectCovers({ projectId, onClose, onPick }: Result & { projectId: string }) {
@@ -150,22 +142,22 @@ export function ProjectCovers({ projectId, onClose, onPick }: Result & { project
   const [library, setLibrary] = React.useState<Library>();
   const [busy, setBusy] = React.useState('');
   const [failed, setFailed] = React.useState(false);
-  const path = 'projects/' + encodeURIComponent(projectId) + '/covers';
   const mounted = React.useRef(false);
   React.useEffect(() => {
     mounted.current = true;
     let live = true;
-    void film.get<Library>(path).then(result => {
-      if (live) setLibrary(result);
+    void loadFilmExports().then(async page => {
+      const result = await page.coversApi.list(projectId);
+      if (live) setLibrary({ ...result, page });
     }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; mounted.current = false; };
-  }, [path]);
+  }, [projectId]);
   const pick = async (folder: string) => {
-    if (busy) return;
+    if (busy || !library) return;
     setBusy(folder);
     setFailed(false);
     try {
-      const { url } = await film.post<{ url: string }>(path + '/still', { folder });
+      const { url } = await library.page.coversApi.still(projectId, folder);
       if (mounted.current) onPick(url);
     } catch {
       if (mounted.current) { setFailed(true); setBusy(''); }
@@ -176,14 +168,16 @@ export function ProjectCovers({ projectId, onClose, onPick }: Result & { project
     {failed && <p className={styles.error} role="alert">{c.loadError}</p>}
     {!library && !failed && <LoaderCircle size={18} className={styles.spinner} aria-hidden />}
     {library && (library.covers.length ? <div className={ui.designs}>
-      {library.covers.map(({ folder, name, changed, stage }) =>
-        <button key={folder} type="button" disabled={!!busy} aria-busy={busy === folder}
+      {library.covers.map(cover => {
+        const { folder, name, stage } = cover;
+        return <button key={folder} type="button" disabled={!!busy} aria-busy={busy === folder}
           data-social-cover-design={folder} onClick={() => void pick(folder)}>
-          <img loading="lazy" alt="" src={frameUrl(projectId, folder + '/film.html', 0, 250) + '&v=' + changed} />
+          <img loading="lazy" alt="" src={library.page.coverThumb(projectId, cover, 250)} />
           <bdi>{name}</bdi>
           <small>{busy === folder && <LoaderCircle size={14} className={styles.spinner} aria-hidden />}
             {stage.w} × {stage.h}{library.main === folder && ' · ' + c.main}</small>
-        </button>)}
+        </button>;
+      })}
     </div> : <p className={styles.note}>{c.empty}</p>)}
   </PublishDialog>;
 }
