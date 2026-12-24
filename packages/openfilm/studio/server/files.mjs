@@ -132,6 +132,26 @@ export function kindOf(/** @type {string} */ name) {
 /** Where Studio puts what a project took from Saved (saved.mjs takeSaved: `saved/<its place in the library>/…`). */
 const TAKEN = 'saved';
 
+/** Reuse the numeric collation rules for a whole listing, including its pages and other files. */
+const natural = new Intl.Collator(undefined, { numeric: true });
+export const byPath = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => natural.compare(a.path, b.path);
+
+/**
+ * Read ordinary file sizes and dates a few at a time. Finish a batch before descending, so nesting
+ * can't multiply the number of reads. Keep directory order even for equal names like 1 and 01.
+ * Links still go through their own access checks. Outside assets only pages need a stat here.
+ * @param {string} dir @param {import('node:fs').Dirent[]} entries @param {boolean} [pagesOnly]
+ */
+export async function* listingEntries(dir, entries, pagesOnly = false) {
+  const batch = 8;
+  for (let i = 0; i < entries.length; i += batch) {
+    const group = entries.slice(i, i + batch);
+    const info = await Promise.all(group.map(entry => entry.isFile() && !entry.name.startsWith('.')
+      && (!pagesOnly || /\.html?$/i.test(entry.name)) ? stat(join(dir, entry.name)).catch(() => null) : null));
+    for (let j = 0; j < group.length; j++) yield { entry: group[j], info: info[j] };
+  }
+}
+
 /**
  * The project's media (everything under assets/, any depth) and its web pages (.html outside assets/, three folders
  * deep at most, film.html not among them; under saved/ as deep as assets/ goes), with sizes and times. `folders` lists every folder under assets/, empty ones included; `made` the ones
@@ -150,12 +170,20 @@ export async function listFiles(root) {
   const pages = [];
   /** @type {Record<string, { to: string, missing?: true }>} */
   const links = {};
-  const references = mediaReferences(root);
+  // A share without reparse points keeps aliases in one file for the whole project.
+  // Group them once instead of resolving every alias in every subdirectory.
+  /** @type {Map<string, ReturnType<typeof mediaReferences>>} */
+  const references = new Map();
+  for (const ref of mediaReferences(root)) {
+    const dir = dirname(join(root, ...ref.name.split('/')));
+    const group = references.get(dir);
+    if (group) group.push(ref); else references.set(dir, [ref]);
+  }
 
   async function walk(/** @type {string} */ dir, /** @type {number} */ depth, /** @type {boolean} */ media, logical = dir) {
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
+    for await (const { entry, info } of listingEntries(dir, entries, !media)) {
       if (media && logical === dir && entry.name === KEEP && entry.isFile()) made.push(posix(relative(root, dir)));
       if (entry.name.startsWith('.')) continue;
       const abs = join(dir, entry.name);
@@ -182,8 +210,6 @@ export async function listFiles(root) {
         else if (!SKIP.has(entry.name) && (depth < 3 || ((rel === TAKEN || rel.startsWith(`${TAKEN}/`)) && depth < 8))) await walk(abs, depth + 1, false);
         continue;
       }
-      if (!entry.isFile()) continue;
-      const info = await stat(abs).catch(() => null);
       if (!info) continue;
       if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
       /* what a plugin opens (film.html, the edit's) is the project's own, not one of its pages; one in a part of the
@@ -193,9 +219,9 @@ export async function listFiles(root) {
         pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs), ...(part ? { part: true } : {}) });
       }
     }
-    if (media && logical === dir) for (const ref of references) {
+    if (media && logical === dir) for (const ref of references.get(dir) ?? []) {
       const alias = join(root, ...ref.name.split('/'));
-      if (dirname(alias) !== dir || lstatSync(alias, { throwIfNoEntry: false })) continue;
+      if (lstatSync(alias, { throwIfNoEntry: false })) continue;
       const source = referenceSource(root, alias);
       const info = source ? await stat(source).catch(() => null) : null;
       links[ref.name] = { to: ref.to, ...(info ? {} : { missing: true }) };
@@ -208,8 +234,7 @@ export async function listFiles(root) {
   await walk(join(root, ASSETS), 0, true);
   await walk(root, 0, false);
   const { others, otherFolders } = await otherFilesOf(root);
-  const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path, undefined, { numeric: true });
-  return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links, others: others.sort(sort), otherFolders: otherFolders.sort() };
+  return { files: files.sort(byPath), folders: folders.sort(), made: made.sort(), pages: pages.sort(byPath), links, others: others.sort(byPath), otherFolders: otherFolders.sort() };
 }
 
 /** How deep, and how many, the project's other files are listed (a folder of code or of thousands of frames is cut). */

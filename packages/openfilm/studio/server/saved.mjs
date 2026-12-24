@@ -28,7 +28,7 @@ import { chosenFolder, savedRoot } from '../../src/locations.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { HttpError } from './http.mjs';
 import { addCredits } from './credits.mjs';
-import { bringIn, cleanName, importFile, inProject, inside, kindOf, readable } from './files.mjs';
+import { bringIn, byPath, cleanName, importFile, inProject, inside, kindOf, listingEntries, readable } from './files.mjs';
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
 
@@ -104,13 +104,15 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
   /** @type {string[]} */ const folders = [];
   /** @type {Record<string, { to: string, missing?: true }>} */ const links = {};
   const knownFolders = new Set(known?.folders ?? []);
-  const knownFiles = new Map((known?.files ?? []).map(file => [file.path, file]));
+  // Only a symbolic link needs its previous file entry. Most local walks see none.
+  /** @type {Map<string, typeof files[number]> | undefined} */
+  let knownFiles;
   let missing = false;
   const external = Object.keys(known?.links ?? {}).some(path => knownFolders.has(path) && (libraryPath(rel) === path || libraryPath(rel).startsWith(`${path}/`)));
   async function walk(/** @type {string} */ here) {
     const absDir = here ? join(root, here) : root;
     const entries = await readdir(absDir, { withFileTypes: true });
-    const visit = async (/** @type {import('node:fs').Dirent} */ entry) => {
+    const visit = async (/** @type {import('node:fs').Dirent} */ entry, /** @type {import('node:fs').Stats | null | undefined} */ found = undefined) => {
       if (entry.name.startsWith('.')) return;
       const path = here ? `${here}/${entry.name}` : entry.name;
       const key = libraryPath(path);
@@ -118,6 +120,7 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
       if (entry.isSymbolicLink()) {
         const to = await readlink(abs).catch(() => '');
         const target = isAbsolute(to) ? to : join(dirname(abs), to);
+        knownFiles ??= new Map((known?.files ?? []).map(file => [file.path, file]));
         const oldFile = knownFiles.get(key);
         const oldLink = known?.links[key];
         // App-created connections are registered at creation. Legacy unclassified links need one kind lookup.
@@ -136,12 +139,16 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
         return;
       }
       if (!entry.isFile()) return;
-      const info = await stat(abs).catch(() => null);
+      const info = found === undefined ? await stat(abs).catch(() => null) : found;
       if (info) files.push({ path: key, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.birthtimeMs || info.mtimeMs) });
     };
+    if (recursive) {
+      for await (const { entry, info } of listingEntries(absDir, entries)) await visit(entry, info);
+      return;
+    }
     let next = 0;
     const worker = async () => { while (next < entries.length) await visit(entries[next++]); };
-    await Promise.all(Array.from({ length: Math.min(recursive ? 1 : 8, entries.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(8, entries.length) }, worker));
   }
   try { if (rel) await stat(readable(root, rel)); await walk(rel); }
   catch (error) {
@@ -149,7 +156,7 @@ export async function listLibrary({ at = '', recursive = false, known = null } =
     if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EIO', 'ENOTCONN', 'ESTALE'].includes(code ?? '') && !Object.keys(known?.links ?? {}).some(path => libraryPath(rel) === path || libraryPath(rel).startsWith(`${path}/`))) throw error;
     missing = true;
   }
-  files.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+  files.sort(byPath);
   folders.sort();
   return { files, folders, made: folders, pages: [], links, at: libraryPath(rel), missing };
 }
