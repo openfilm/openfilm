@@ -509,7 +509,12 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
       index >= 0
   );
   let table = cache.get(of);
-  if (!table || table.identity !== identity) {
+  if (table?.identity === identity) {
+    // All live cameras touch their entries before the first cold fetch
+    // completes. Replacing a single track must not evict the other five.
+    cache.delete(of);
+    cache.set(of, table);
+  } else {
     const url = new URL("__film/hevc-index", base);
     url.searchParams.set("of", of);
     table = JSON.parse(Buffer.concat(await body(url, signal, 2 << 20)).toString());

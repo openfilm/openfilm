@@ -1787,3 +1787,39 @@ for (const [code, published] of [['80004005:decode', true], ['80004005:fence', f
     assert.equal(h.imports.length, Number(published));
   });
 }
+
+test('a six-camera cut evicts only the replaced camera and rechecks each hot revision', async t => {
+  const h = fixture(t);
+  const tracks = cameras(4, [], 7).map((tr, i) => ({ ...tr, identity: String(i + 1).repeat(64) }));
+  const scene = Array.from({length: 6}, (_, i) => {
+    const row = Array(64).fill(0);
+    row[60] = i;
+    return row;
+  });
+  h.table.bytes = 128;
+  h.table.packets.forEach((packet, i) => { packet.offset = i * 7; });
+  const id = path => tracks.find(tr => tr.of === path).identity;
+  h.head = url => new Response(null, { headers: { 'x-openfilm-media-id': id(url.pathname) } });
+  h.index = url => ({ ...h.table, identity: id(url.searchParams.get('of')) });
+  let serial = 0;
+  async function batch(camera) {
+    h.decoding = Promise.withResolvers();
+    const pending = h.request([...tracks.slice(0, 5), tracks[camera]], ++serial, scene);
+    await Promise.race([h.decoding.promise, pending]);
+    h.answer(reply(serial, [pts[4]]));
+    await pending;
+    h.imports.at(-1).allReferencesReleased();
+  }
+  await batch(5);
+  await batch(5);
+  const start = h.fetches.length;
+  for (let i = 0; i < 7; i++) await batch(6);
+  const requests = h.fetches.slice(start);
+  const indexes = requests.filter(u => u.pathname.endsWith('/hevc-index'))
+    .map(u => tracks.findIndex(tr => tr.of === u.searchParams.get('of')));
+  const cold = requests.filter(u => u.pathname.endsWith('/hevc-packets') && !u.searchParams.has('skip')).length;
+  const heads = requests.filter(u => u.pathname.endsWith('.mov')).length;
+  assert.deepEqual(indexes, [6]);
+  assert.equal(cold, 1);
+  assert.equal(heads + cold, 42);
+});
