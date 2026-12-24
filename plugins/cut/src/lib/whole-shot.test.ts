@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { averageSpeed, curveAverage, readMotion, volumeKeysWithin, writeMotion, type Motion } from '@openfilm/film/page';
 import type { VolumeKey } from './clip-volume.ts';
-import { keyedBoxes, pieceMotion, stretchOf, wholeMotion, wholeShot, wholeVolumeKeys, type BoxChange, type ShotPiece } from './whole-shot.ts';
+import { keyedBoxes, pieceMotion, piecesOf, saidInPage, shotInHand, stretchOf, wholeMotion, wholeShot, wholeVolumeKeys, type BoxChange, type ShotPiece } from './whole-shot.ts';
 
 const piece = (over: Partial<ShotPiece>): ShotPiece => ({ src: 'media/people.mp4', startMs: 0, endMs: 1000, inMs: 0, loc: 'film.html#0.0', ...over });
 
@@ -130,4 +130,24 @@ test('a box moved while it moves by keyframes: a keyframe there, the shot’s wh
   /* with another clip beside them, which is moved as it is */
   const other = change({ src: 'media/room.mp4', loc: 'film.html#1.0' });
   assert.deepEqual(keyedBoxes([head, other, rest], 2000, frame).map(Boolean), [true, false, true]);
+});
+
+test('halves put apart, or saying other words, stay two clips', () => {
+  const wide = { x: 0, y: 0, w: 640, h: 360 }, close = { x: -64, y: -36, w: 768 };
+  const halves = (a: Partial<ShotPiece>, b: Partial<ShotPiece>) => [piece(a), piece({ startMs: 1000, endMs: 2000, inMs: 1000, ...b })];
+  assert.equal(shotInHand(halves({ box: wide }, { box: close })), null, 'a punch-in');
+  assert.equal(shotInHand(halves({}, { box: close })), null);
+  assert.ok(shotInHand(halves({ box: close }, { box: { ...close } })));
+  assert.ok(shotInHand(halves({}, { box: null })));
+  assert.equal(shotInHand(halves({ box: wide }, { box: { ...wide, x: 40 } })), null, 'moved');
+  assert.equal(shotInHand(halves({ box: wide }, { box: { ...wide, r: 10 } })), null, 'turned');
+  assert.ok(shotInHand(halves({ box: wide }, { box: { ...wide, r: 0 } })));
+  assert.ok(wholeShot(halves({ box: wide }, { box: close })), 'heard as one all the same');
+  assert.equal(piecesOf(...((p) => [p[0]!, p] as const)(halves({ box: wide }, { box: close }))).length, 1);
+  const words = (b: ShotPiece) => (b.startMs ? ['two'] : ['one']);
+  assert.equal(shotInHand(halves({}, {}), words), null);
+  assert.ok(shotInHand(halves({}, {}), () => ['one']));
+  assert.ok(shotInHand(halves({ loc: 'film.html#4.0' }, {}), words), 'a transition’s head is of the same shot');
+  assert.deepEqual(saidInPage([{ fade: [0.2, 0] }, { at: 'h1', text: 'two' }]), [{ at: 'h1', text: 'two' }]);
+  assert.deepEqual([saidInPage(null), saidInPage(undefined)], [[], []]);
 });
