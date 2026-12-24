@@ -79,13 +79,18 @@ export function scanMarkdownBlocks(
     if (!trimmed) { i += 1; continue; }
     // blank lines belong to no block: a block starts on this line
     start = i;
-    if (trimmed.startsWith('```')) {
-      const language = trimmed.slice(3).trim();
+    // the opening backticks: a fence of four or more can hold ``` lines
+    const fence = /^`{3,}/.exec(trimmed)?.[0];
+    if (fence) {
+      const language = trimmed.slice(fence.length).trim();
       const code: string[] = [];
       i += 1;
       // an unclosed fence runs to the end: normal while streaming
-      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
-        code.push(lines[i] ?? '');
+      while (i < lines.length) {
+        const line = lines[i] ?? '';
+        const closing = line.trim();
+        if (closing.length >= fence.length && /^`+$/.test(closing)) break;
+        code.push(line);
         i += 1;
       }
       i += 1;
