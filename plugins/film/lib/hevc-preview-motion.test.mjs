@@ -152,3 +152,22 @@ test("a preferred picture cannot exceed the incremental packet budget on a singl
   assert.ok(keep.length >= 3 && keep.length <= 5);
   assert.ok(!keep.includes(19 * 33333));
 });
+
+test("only a live change of direction interrupts prediction", () => {
+  let time = 0;
+  const turns = [];
+  const clock = motionClock(
+    () => time,
+    (...args) => turns.push(args)
+  );
+  for (const t of [0.1, 0.2, 0.2, 0.15, 0.1, 0.3]) {
+    time += 12;
+    clock.sample(t);
+  }
+  time += 100;
+  clock.sample(0.1);
+  assert.deepEqual(turns, [
+    [0.15, -1],
+    [0.3, 1],
+  ]);
+});

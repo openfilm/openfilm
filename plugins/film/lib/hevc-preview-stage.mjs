@@ -2,13 +2,17 @@
 // only after matching every camera by PTS. Never fan it out to six writers.
 import { scenePlan as layersFor } from "./hevc-preview-scene.mjs";
 import { priorities, crossed, wallNow } from "./hevc-preview-motion.mjs";
-import { nearFrames, nextAccess } from "./hevc-preview-near.mjs";
+import {
+  displayPosition,
+  nearFrames,
+  nextAccess,
+} from "./hevc-preview-near.mjs";
 import { planMotion } from "./hevc-preview-surfaces.mjs";
 
 // The host's automatic mode only accepts the verified display transform.
 // Re-evaluate on reuse so dragging a window across displays invalidates it.
-function scenePlan(batch, on) {
-  const layers = layersFor(batch, on);
+function scenePlan(batch, on, complete) {
+  const layers = layersFor(batch, on, complete);
   if (
     layers &&
     typeof matchMedia === "function" &&
@@ -120,7 +124,7 @@ export function motionWindow(
   // Limit new forward work to the closest four presentation neighbours.
   const braking =
     direction > 0 && stride > 0 && distance > stride * 12 && !targets?.size;
-  const anchor = first.order.indexOf(packetFor(first, goal));
+  const anchor = displayPosition(first, goal);
   const steady = !!targets?.size && stride <= 66667;
   // At short delivery times keep the lookahead close to the pointer.
   // Leave up to four more inputs for real pictures between exact targets.
@@ -267,6 +271,8 @@ export function stagePreview({
   openTrack,
   disposeTrack,
   cuePlayer,
+  warmPlayer,
+  parkSource,
   activate,
   deactivate,
   leave,
@@ -280,10 +286,13 @@ export function stagePreview({
     sequence = 0;
   const stats = {
     sceneShared: 0,
+    sceneSwitches: 0,
     sceneHistory: 0,
     sceneRevisited: 0,
     sceneQueued: 0,
     sceneOverlap: 0,
+    sceneRetargeted: 0,
+    sceneRetargetHits: 0,
     sceneReleaseAdopted: 0,
     sceneReleaseDelivered: 0,
     sceneReleaseResident: 0,
@@ -295,7 +304,9 @@ export function stagePreview({
     sceneQueuedEarlyComplete: 0,
     sceneQueuedEarlyLeadMs: 0,
     sceneSkippedQueue: 0,
+    sceneDirectionCancels: 0,
     scenePressureRetries: 0,
+    scenePressureLimited: 0,
     sceneEarlyTargets: 0,
     sceneEarlyComplete: 0,
     sceneEarlyLeadMs: 0,
@@ -303,6 +314,7 @@ export function stagePreview({
     scenePromoted: 0,
     sceneHeld: 0,
     sceneDropped: 0,
+    scenePrewarmed: 0,
     sceneErrors: 0,
     sceneDecodeMs: 0,
     scenePresentMs: 0,
@@ -387,11 +399,37 @@ export function stagePreview({
       cancel();
       return;
     }
+    tail.claimed = true;
     signal.addEventListener("abort", cancel, { once: true });
     try {
       await tail.done;
     } finally {
       signal.removeEventListener("abort", cancel);
+    }
+  }
+  // prepareScrub sees a turn even while a previous write is awaiting
+  // presentation. Stop unclaimed work entirely behind the new pointer,
+  // without touching a verification, a release, or a matching VFR slot.
+  function reverse(time, direction) {
+    const s = stage;
+    const work = s?.next ?? s?.tail;
+    if (
+      !work ||
+      work.claimed ||
+      work.release != null ||
+      candidate?.waiting === work
+    )
+      return;
+    const { index, c } = s.members[0];
+    if (!c.span || !index) return;
+    const t = Math.round((time + c.span.from - c.at + work.nudge) * 1e6);
+    if (!Number.isSafeInteger(t)) return;
+    const goal = index.packets[packetFor(index, t)]?.pts;
+    const times = work.pts ?? work.times;
+    if (goal != null && times.every((pts) => (pts - goal) * direction < 0)) {
+      if (s.next) discardNext(s);
+      else discardTail(s);
+      stats.sceneDirectionCancels++;
     }
   }
   function invalidate(lane) {
@@ -415,6 +453,9 @@ export function stagePreview({
     if (!p) return;
     s.playing = null;
     clearTimeout(p.firstTick);
+    // A stop, seek or edit cancels speculative file opens. Only resumePlayer
+    // can claim these cues before invalidating the stream.
+    if (p.warmed) for (const l of p.warmed.keys()) parkSource(l);
     p.controller.abort();
     closeAll(p.queue);
     if (p.callback) s.video.cancelVideoFrameCallback(p.callback);
@@ -527,6 +568,7 @@ export function stagePreview({
     trim(s, 16 - frames.length - s.bank.size - pts.length);
     const queued = submit(tracks, scene, pts, true);
     if (!queued) return;
+    queued.nudge = nudge;
     s.next = queued;
     stats.sceneQueued++;
   }
@@ -572,7 +614,9 @@ export function stagePreview({
     );
     return queued;
   }
-  function reserveRelease(targets, nudge) {
+  // A moving draw may also supersede a seek while its exact frame is
+  // already in flight. Only a final release may raid the resident bank.
+  function reserveRelease(targets, nudge, moving = false) {
     const request = candidate?.waiting ?? stage?.next;
     if (
       !candidate ||
@@ -603,8 +647,16 @@ export function stagePreview({
       if (t == null || (i && t !== goal)) return;
       goal = t;
     }
-    if (!same(stage.scene, scenePlan(candidate.batch, candidate.on)))
+    if (moving && (!request?.pts.includes(goal) || goal === stage.shown))
       return;
+    if (!same(stage.scene, scenePlan(candidate.batch, candidate.on))) return;
+    if (moving) {
+      stage.next = request;
+      request.retargeted = goal;
+      candidate.reserved = request;
+      stats.sceneRetargeted++;
+      return;
+    }
     // Save just the requested complete picture across cancellation.
     // Its new owner will recheck all camera sources before promotion.
     for (const cache of [stage.bank, stage.history]) {
@@ -642,6 +694,7 @@ export function stagePreview({
     // has and this one has not. One that joins would be lost behind it.
     const leaves = !!other?.members.some((l) => !batch.some(([b]) => b === l));
     const joins = !!other && batch.some(([l]) => !other.members.includes(l));
+    const replacing = leaves && joins;
     if (previous) stopStream(previous);
     quiet(other);
     const decline = () => {
@@ -654,7 +707,8 @@ export function stagePreview({
     if (
       signal.aborted ||
       !current() ||
-      (leaves && joins) ||
+      (replacing &&
+        (!on || other.invalid || other.members.length !== batch.length)) ||
       (!previous?.tail && !previous?.next && !textures.canCompose()) ||
       batch.some(
         ([l]) =>
@@ -665,8 +719,19 @@ export function stagePreview({
       )
     )
       return decline();
-    const scene = scenePlan(batch, on);
+    const planScene = () => scenePlan(batch, on, replacing);
+    const scene = planScene();
     if (!scene) return decline();
+    // The new stack can replace the old one in a single turn if every
+    // visible slot is filled exactly as before. Slot 60 identifies the
+    // source, which can change as a camera enters or leaves.
+    if (
+      replacing &&
+      !other.scene.every((row, i) =>
+        row.every((v, j) => j === 60 || v === scene[i][j])
+      )
+    )
+      return decline();
     const goals = batch.map(
       ([l, t]) =>
         l.index.packets[packetFor(l.index, Math.round((t + nudge) * 1e6))]
@@ -750,6 +815,7 @@ export function stagePreview({
     });
     const valid = () =>
       candidate === attempt &&
+      (!replacing || (stage === other && !other.invalid)) &&
       !attempt.invalid &&
       !signal.aborted &&
       current() &&
@@ -823,7 +889,12 @@ export function stagePreview({
         : Number.isFinite(prevTime)
         ? Math.round((prevTime + nudge) * 1e6)
         : null);
+    // A released texture can stay fenced through the next presentation.
+    // After a pool refusal, give the compositor two successful exact
+    // submissions to drain it before requesting another burst or clone.
+    const limited = s.recovery > 0;
     const keep =
+      !limited &&
       !queued &&
       fresh &&
       allow &&
@@ -981,6 +1052,7 @@ export function stagePreview({
             (from == null || !hint?.steady || Math.abs(goal - from) > 500000);
           request = submit(tracks, scene, pts, progressive);
           if (!request) return false;
+          request.nudge = nudge;
         }
         const began = wallNow();
         const i = request.pts.indexOf(goal);
@@ -1027,10 +1099,11 @@ export function stagePreview({
           await pending;
           closeAll(s.bank);
           trim(s);
-          if (!valid() || !same(scene, scenePlan(batch, on))) return false;
+          if (!valid() || !same(scene, planScene())) return false;
           const tracks = tracksFor(batch, [goal]);
           if (!tracks) return false;
           pressured = true;
+          s.recovery = 2;
           stats.scenePressureRetries++;
           frames = await textures.compose(tracks, scene, [goal], signal);
           if (!frames?.length || !valid()) return false;
@@ -1074,6 +1147,7 @@ export function stagePreview({
               controller: request.controller,
               result: request.result,
               times: request.pts.slice(1),
+              nudge,
               goal,
             };
           }
@@ -1093,14 +1167,14 @@ export function stagePreview({
             s.bank.delete(pts);
           }
       }
-      if (!frames || !valid()) return false;
-      if (!valid() || !same(scene, scenePlan(batch, on))) return false;
+      if (!frames || !valid() || !same(scene, planScene())) return false;
       const submitted = wallNow();
-      if (allow && pointerClock) remember(s, frames[0]);
+      const predict = allow && !limited && !pressured;
+      if (predict && pointerClock) remember(s, frames[0]);
       const showing = present(s, frames.shift());
       attempt.presenting = frames;
       try {
-        if (allow && !tail && !pressured && valid())
+        if (predict && !tail && valid())
           queueNext(s, batch, scene, goal, frames, allow, nudge);
       } finally {
         await showing;
@@ -1108,6 +1182,7 @@ export function stagePreview({
       }
       stats.sceneTargets++;
       if (!allow && queued?.release === goal) stats.sceneReleaseDelivered++;
+      if (!pressured && queued?.retargeted === goal) stats.sceneRetargetHits++;
       stats.scenePresentMs += Math.round(wallNow() - submitted);
       // Cancelling an accepted write loses the shown timestamp, not the
       // verified cut. Its new owner still has to validate every original.
@@ -1115,9 +1190,13 @@ export function stagePreview({
         s.shown = null;
         return false;
       }
-      if (!valid() || !same(scene, scenePlan(batch, on))) {
+      if (!valid() || !same(scene, planScene())) {
         s.invalid = true;
         return false;
+      }
+      if (limited && !pressured && plan?.exact == null) {
+        s.recovery--;
+        stats.scenePressureLimited++;
       }
       if (!reuse) s.arrivalMs = undefined;
       else if (allow && plan?.exact == null && (keep.length >= 3 || queued)) {
@@ -1131,7 +1210,8 @@ export function stagePreview({
       const left = stage === s ? null : stage;
       stage = s;
       if (!previous) enter(s);
-      if (left) disband(left, leaves ? "over" : undefined);
+      if (left) disband(left, leaves && !joins ? "over" : undefined);
+      if (replacing) stats.sceneSwitches++;
       for (const [l] of batch) {
         if (!l.stage) activate(l);
         l.stage = s;
@@ -1311,7 +1391,7 @@ export function stagePreview({
       id: (sequence = (sequence % 0x7fffffff) + 1),
       controller: new AbortController(),
       queue: new Map(),
-      at: first.order.indexOf(packetFor(first, s.shown)) + 1,
+      at: displayPosition(first, s.shown) + 1,
       end: Math.min(...s.members.map((l) => Math.round(l.c.span.to * 1e6))),
       submitted: s.shown,
     });
@@ -1329,6 +1409,40 @@ export function stagePreview({
       return true;
     });
     return p.ready;
+  }
+  // A composite stops at its first exclusive out point. Bring back only
+  // the continuing players, still concealed behind it. Stagger the opens
+  // across advancing ticks so they do not contend with one native batch.
+  function prepareCut(s, p, time, nudge) {
+    if (
+      s.planar ||
+      !warmPlayer ||
+      time <= p.clock ||
+      p.end - time > 300000 ||
+      p.prepared
+    )
+      return;
+    const first = s.members[0].c;
+    const offset = first.span.from - first.at;
+    p.warmed ??= new Map();
+    for (const l of s.members) {
+      const { c } = l;
+      if (
+        p.warmed.has(l) ||
+        c.span.from - c.at !== offset ||
+        c.span.speed !== 1 ||
+        c.row.reverse ||
+        c.span.to * 1e6 <= p.end + 2000
+      )
+        continue;
+      const want = p.end / 1e6;
+      if (warmPlayer(l, want)) {
+        p.warmed.set(l, { want, nudge });
+        stats.scenePrewarmed++;
+        return;
+      }
+    }
+    p.prepared = true;
   }
   function tick(choose, nudge, on) {
     const s = stage ?? planar;
@@ -1370,6 +1484,7 @@ export function stagePreview({
       Math.abs(time - p.clock - period) <= Math.min(6000, period / 5) &&
       time >= two &&
       time - two <= Math.min(4500, period / 6);
+    prepareCut(s, p, time, nudge);
     p.clock = time;
     let frame;
     for (const [pts, f] of p.queue) {
@@ -1423,6 +1538,7 @@ export function stagePreview({
   }
   return {
     seek,
+    reverse,
     reserveRelease,
     cue,
     tick,

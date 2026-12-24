@@ -1283,3 +1283,121 @@ for (const cancel of [false, true]) {
     }
   );
 }
+
+test("a live turn cancels an unclaimed queue before presentation completes", async (t) => {
+  const { stage, current, display, queued } = await queuedDelivery(t);
+  queued.part();
+  stage.reverse(pts(11) / 1e6, -1);
+  assert.equal(queued.signal.aborted, false, "pointer still covers the target");
+  stage.reverse(pts(2) / 1e6, -1);
+  assert.equal(queued.signal.aborted, true);
+  assert.equal(stage.stats.sceneDirectionCancels, 1);
+  assert.equal(stage.active.next, null);
+  queued.finish();
+  display.resolve();
+  assert.ok(await current);
+  assert.equal(stage.active.shown, pts(3));
+});
+
+test("a turn never revokes a queued picture claimed by an exact draw", async (t) => {
+  const { stage, current, display, queued, seek } = await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  const next = seek(queued.frames[0].timestamp, undefined, false);
+  await turn();
+  stage.reverse(pts(2) / 1e6, -1);
+  assert.equal(queued.signal.aborted, false);
+  queued.finish();
+  assert.ok(await next);
+});
+
+for (const edit of [false, true]) {
+  test(
+    "a newer motion can claim its pending exact slot, edit=" + edit,
+    async (t) => {
+      const {
+        stage,
+        members,
+        current,
+        display,
+        queued,
+        seek,
+        verified,
+        writes,
+        submitted,
+        point,
+      } = await queuedDelivery(t);
+      display.resolve();
+      assert.ok(await current);
+      const stop = new AbortController();
+      const old = seek(queued.frames[0].timestamp, stop.signal);
+      await turn();
+      const goal = queued.frames[1];
+      stage.reserveRelease(releaseTargets(members, goal.timestamp), 0, true);
+      stop.abort();
+      assert.equal(await old, false);
+      assert.equal(queued.signal.aborted, false);
+      assert.equal(stage.stats.sceneRetargeted, 1);
+      assert.equal(stage.stats.sceneReleaseAdopted, 0);
+      if (edit) members[1].c.el.style.opacity = "0.5";
+      point(goal.timestamp);
+      const newer = seek(goal.timestamp);
+      await turn();
+      assert.equal(queued.signal.aborted, edit);
+      queued.finish();
+      assert.ok(await newer);
+      assert.equal(writes.at(-1).timestamp, goal.timestamp);
+      assert.equal(stage.stats.sceneRetargetHits, edit ? 0 : 1);
+      assert.equal(submitted.length, edit ? 4 : 3);
+      if (!edit) {
+        assert.equal(writes.at(-1), goal);
+        assert.deepEqual(
+          verified.slice(-6),
+          members.map((l) => [l, goal.timestamp])
+        );
+      }
+    }
+  );
+}
+
+test("pool pressure drains speculative leases before resuming bounded predictions", async (t) => {
+  const { stage, current, display, queued, seek, point, submitted } =
+    await queuedDelivery(t);
+  display.resolve();
+  assert.ok(await current);
+  point(pts(11));
+  queued.refuse();
+  assert.ok(await seek(pts(11)));
+  for (const n of [5, 9]) {
+    point(pts(n));
+    assert.ok(await seek(pts(n)));
+    assert.deepEqual(
+      submitted.at(-1).frames.map((f) => f.timestamp),
+      [pts(n)]
+    );
+    assert.equal(stage.active.bank.size, 0);
+    assert.ok(!stage.active.next);
+  }
+  assert.equal(stage.stats.scenePressureLimited, 2);
+  point(pts(12));
+  assert.ok(await seek(pts(12)));
+  assert.ok(submitted.at(-1).frames.length > 1);
+});
+
+for (const claimed of [false, true])
+  test(
+    "a turn only retires unclaimed tail textures, claimed=" + claimed,
+    async (t) => {
+      const { stage, members, refs, seek, tail } = await delivery(t);
+      for (const lane of members)
+        Object.assign(lane.c, { at: 0, span: { from: 0 } });
+      const waiting = claimed && seek(refs[0].timestamp);
+      stage.reverse(pts(1) / 1e6, -1);
+      assert.equal(tail.signal.aborted, !claimed);
+      tail.finish();
+      if (waiting) assert.ok(await waiting);
+      await turn();
+      assert.equal(stage.stats.sceneDirectionCancels, Number(!claimed));
+      if (!claimed) assert.ok(refs.every((f) => f.closes === 1));
+    }
+  );

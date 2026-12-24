@@ -3,7 +3,7 @@
 // Film can freeze performance.now() for effects or move it backwards.
 export const wallNow = () => globalThis.filmHost?.now?.() ?? performance.now();
 
-export function motionClock(now = wallNow) {
+export function motionClock(now = wallNow, onReverse) {
   let last,
     step,
     period,
@@ -27,6 +27,8 @@ export function motionClock(now = wallNow) {
       if (elapsed >= 2)
         period = period == null ? elapsed : period * 0.75 + elapsed * 0.25;
       const delta = t - last;
+      if (step != null && Math.sign(delta) !== Math.sign(step))
+        onReverse?.(t, Math.sign(delta));
       if (
         step == null ||
         Math.sign(delta) !== Math.sign(step) ||

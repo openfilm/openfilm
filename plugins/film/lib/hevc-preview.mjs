@@ -11,6 +11,7 @@ import {
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
 import { textureReceiver } from "./hevc-preview-native.mjs";
+import { displayPosition } from "./hevc-preview-near.mjs";
 import { motionClock } from "./hevc-preview-motion.mjs";
 import { canRejoin, stagePreview } from "./hevc-preview-stage.mjs";
 import {
@@ -39,7 +40,9 @@ const {
   previewStats: surfaceStats,
 } = surfacePool({ packetFor, validPicture, present });
 const textures = textureReceiver({ packetFor, validPicture, captureReference });
-export const pointerClock = motionClock();
+export const pointerClock = motionClock(undefined, (time, direction) =>
+  composition.reverse(time, direction)
+);
 const composition = stagePreview({
   pointerClock,
   textures,
@@ -48,6 +51,8 @@ const composition = stagePreview({
   openTrack,
   disposeTrack,
   cuePlayer,
+  warmPlayer,
+  parkSource,
   activate(lane) {
     stopDecoder(lane);
     if (lane.video) disposeTrack(lane);
@@ -94,6 +99,7 @@ const transferStats = {
   verified: 0,
   preemptions: 0,
   heldTicks: 0,
+  sceneWarmHits: 0,
   interruptibleGroups: 0,
   swaps: 0,
 };
@@ -111,15 +117,8 @@ function check(ok) {
 }
 
 export function packetFor(index, time) {
-  const { order, packets } = index;
-  let lo = 0,
-    hi = order.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (packets[order[mid]].pts <= time) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo ? order[lo - 1] : -1;
+  const at = displayPosition(index, time);
+  return at < 0 ? -1 : index.order[at];
 }
 
 // Decode order and presentation order diverge around open GOPs. The index
@@ -357,7 +356,12 @@ export const previewKept = () => kept.size > 0;
 export function settlePreviews(c, now) {
   if (!kept.size) return;
   for (const owner of c ? [lanes.get(c)] : [...kept.keys()])
-    if (!owner?.c?.shown || !outdated(owner.c)) drop(owner, now);
+    if (
+      !owner?.c?.shown ||
+      !outdated(owner.c) ||
+      owner.c.el.hasAttribute?.("data-film-scrub-source")
+    )
+      drop(owner, now);
   retire();
 }
 /** A frame is drawn exactly: nothing of what was there before lies over it. */
@@ -390,6 +394,59 @@ function restore(lane) {
   lane.parked = false;
   v.preload = "auto";
   v.src = lane.src;
+}
+
+// The stream still owns presentation. Never call cuePlayer here: a
+// completed seek must not release the composite before the cut.
+function warmPlayer(lane, want) {
+  const v = lane.c.el;
+  if (
+    !lane.parked ||
+    !lane.visible ||
+    !lane.concealed ||
+    lane.busy ||
+    lane.signal.aborted ||
+    !v.muted ||
+    !v.paused
+  )
+    return false;
+  try {
+    restore(lane);
+    v.currentTime = want;
+    return true;
+  } catch {
+    parkSource(lane);
+    return false;
+  }
+}
+
+function sameCue(lane, cue, want) {
+  const v = lane.c.el;
+  if (
+    !cue ||
+    lane.parked ||
+    lane.src !== v.src ||
+    !v.paused ||
+    v.error ||
+    Math.abs(v.currentTime - cue.want) > 0.002
+  )
+    return false;
+  const at = (t) => packetFor(lane.index, Math.round((t + cue.nudge) * 1e6));
+  const goal = at(want);
+  if (goal < 0 || goal !== at(cue.want)) return false;
+  // An in-flight seek already has the correct destination. A completed
+  // one can have landed on another picture at an open GOP boundary.
+  if (v.seeking || v.readyState < 2) return true;
+  try {
+    const f = new VideoFrame(v);
+    try {
+      return validPicture(f, lane.index, lane.index.packets[goal].pts);
+    } finally {
+      f.close();
+    }
+  } catch {
+    return false;
+  }
 }
 
 function stopDecoder(lane) {
@@ -490,6 +547,12 @@ export function resumePlayer(c, want, on = shown) {
   if (lane?.stage) {
     const s = lane.stage;
     if (!s.resuming) {
+      const warmed = s.playing?.warmed;
+      if (warmed) {
+        s.playing.warmed = null;
+        for (const member of warmed.keys())
+          if (!on(member.c)) parkSource(member);
+      }
       composition.invalidate(lane);
       s.resuming = true;
       // Keep the last complete picture until the underlying HTML players
@@ -505,8 +568,15 @@ export function resumePlayer(c, want, on = shown) {
         // The seek given up took each camera's own time with it. They share
         // one picture, so the first one's does for all: a file opened with
         // none would show its first picture at the handover.
-        const start = member === lane ? want : member.c.lastWant ?? want;
-        if (Number.isFinite(start)) member.c.el.currentTime = start;
+        const cue = warmed?.get(member);
+        const shared =
+          cue && member.c.span.from - member.c.at === c.span.from - c.at;
+        const start =
+          member === lane || shared ? want : member.c.lastWant ?? want;
+        if (Number.isFinite(start)) {
+          if (sameCue(member, cue, start)) transferStats.sceneWarmHits++;
+          else member.c.el.currentTime = start;
+        }
       }
     }
     if (
@@ -1277,7 +1347,7 @@ async function runBatch(targets, current, nudge, moving, share, on) {
       if (moving)
         preempt = (next, nextMoving, nextNudge) => {
           if (!current() && valid() && !signal.aborted) {
-            if (!nextMoving) composition.reserveRelease(next, nextNudge);
+            composition.reserveRelease(next, nextNudge, nextMoving);
             transferStats.preemptions++;
             work.abort();
           }
