@@ -225,6 +225,8 @@ test('the aggregate packet budget evicts a file before the source count limit', 
 
 test('six parallel lanes have independent buffers, and a group given up hands its slots to the next one', async (t) => {
   const { file, index } = fixture(t);
+  /* How long a group waits for slots is the next test's. Here it may take as long as a busy computer needs. */
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const queue = previewPackets();
   queue.remember(file, index, 'id');
   const read = (signal) => queue.read(file, 'id', 31, signal);
