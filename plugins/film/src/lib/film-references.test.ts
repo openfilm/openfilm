@@ -2,12 +2,15 @@
  * The film's things as references (film-references.ts): what the agent is told of each, its pill, its card, its link
  * and its id are what the app's chat made of them itself when Studio made them (lib/own-references then).
  */
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { addPluginWords, lookup } from 'openfilm/studio';
 import { FILM_OWNER, filmCommandOfRef, filmFactsOf, filmReference, filmRefOf, filmSelection, type FilmRef } from './film-references.ts';
 import { filmCommandOf } from './film-links.ts';
+
+// These card snapshots use English regardless of the OS language.
+beforeEach(t => { if (typeof navigator !== 'undefined') t.mock.getter(navigator, 'languages', () => ['en']); });
 
 /* the film library's words, as its page module brings them */
 const i18n = new URL('../../i18n/', import.meta.url);
