@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cudaProxyGraph, deferOptionalProxies, dragProxy, proxyScan, scrubWindow, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, proxyVideoOptions, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 import { proxyQueue } from './proxy-queue.mjs';
-import { regularProxyClock } from './proxies.mjs';
+import { encodeProxyGaps, previewPlaying, regularProxyClock, reusableProxyStorage, windowPlan } from './proxies.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -133,6 +133,113 @@ function proxyFixture() {
   return { add, drain, control, runs };
 }
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test('the first drag window probes only a bounded interval and only after CUDA is available', async () => {
+  const reads = [];
+  const inspect = async (file, signal, range) => { reads.push(range); return null; };
+  const plan = device => windowPlan('video.mp4', { w: 960, h: 540 }, [10, 18],
+    { path: 'video.mp4', from: 11, to: 17 }, new AbortController().signal, device, inspect);
+  for (const encoder of ['h264_amf', 'h264_qsv', null]) await plan([encoder, true]);
+  await plan(['h264_nvenc', false]);
+  assert.deepEqual(reads, []);
+  await plan(['h264_nvenc', true]);
+  assert.deepEqual(reads, [[10, 18]]);
+});
+
+test('window reuse requires two known local SSD volumes and follows the cache device', t => {
+  const key = mkdtempSync(join(tmpdir(), 'of-storage-'));
+  t.after(() => rmSync(key, { recursive: true, force: true }));
+  const cacheDev = statSync(key).dev;
+  const source = 'D:/source.mp4';
+  const canReuse = (input, cache) => reusableProxyStorage(source, 123, key, (file, dev) => ({
+    kind: file === source && dev === 123 ? input : file === key && dev === cacheDev ? cache : 'unknown',
+  }));
+  assert.equal(canReuse('ssd', 'ssd'), true);
+  for (const kind of ['hdd', 'unknown', 'network']) {
+    assert.equal(canReuse(kind, 'ssd'), false);
+    assert.equal(canReuse('ssd', kind), false);
+  }
+});
+
+test('playback and export interrupt the spare gap, then resume serially after both writers close', async t => {
+  for (const playback of [true, false]) {
+    const runs = [];
+    const work = encodeProxyGaps(['a', 'b'], (piece, signal) => new Promise((resolve, reject) => {
+      runs.push({ piece, signal, resolve, reject });
+    }), new AbortController().signal, true);
+    assert.equal(runs.length, 2);
+    if (playback) previewPlaying('gap-test', true);
+    const release = playback ? () => previewPlaying('gap-test', false) : deferOptionalProxies();
+    t.after(release);
+    assert.equal(runs[0].signal.aborted, false);
+    assert.equal(runs[1].signal.aborted, true);
+    runs[1].reject(runs[1].signal.reason);
+    await nextTurn();
+    assert.equal(runs.length, 2);
+    runs[0].resolve();
+    await nextTurn();
+    if (!playback) {
+      assert.equal(runs.length, 2);
+      release();
+      await nextTurn();
+    }
+    assert.deepEqual(runs.map(r => r.piece), ['a', 'b', 'b']);
+    assert.equal(runs[2].signal.aborted, false);
+    runs[2].resolve();
+    await work;
+    release();
+  }
+});
+
+test('a failed gap cancels its sibling immediately and waits for close before fallback', async () => {
+  for (const failed of [0, 1]) {
+    const runs = [];
+    let finished = false;
+    const work = encodeProxyGaps([0, 1], (i, signal) => new Promise((_, reject) => {
+      runs[i] = { signal, reject };
+    }), new AbortController().signal, true).finally(() => { finished = true; });
+    const failure = assert.rejects(work, /bad timestamp/);
+    runs[failed].reject(new Error('bad timestamp'));
+    await nextTurn();
+    const sibling = runs[1 - failed];
+    assert.equal(sibling.signal.aborted, true);
+    assert.equal(finished, false);
+    sibling.reject(new Error('closed'));
+    await failure;
+  }
+});
+
+test('a job held before encoding starts stays serial and cancellation prevents any retry', async t => {
+  const stop = new AbortController();
+  const runs = [];
+  previewPlaying('held-test', true);
+  t.after(() => previewPlaying('held-test', false));
+  const work = encodeProxyGaps(['a', 'b'], piece => new Promise(resolve => runs.push({ piece, resolve })), stop.signal, true);
+  await nextTurn();
+  assert.equal(runs.length, 1);
+  stop.abort();
+  runs[0].resolve();
+  await assert.rejects(work, { name: 'AbortError' });
+  assert.equal(runs.length, 1);
+});
+
+test('only generated proxy gap files older than 24 hours are swept', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-sweep-gaps-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, '.openfilm/cache/proxies');
+  mkdirSync(dir, { recursive: true });
+  const base = '1234567890abcdef1234.mp4';
+  const token = base + '-8ee355c3-f1c6-4bb0-9675-5918ae8d675a';
+  const parts = ['-a.mp4', '-b.mp4', '-a.mp4.part.mp4', '-b.mp4.part.mp4', '.mp4', '.txt'].map(suffix => token + suffix);
+  parts.push(base + '.part.mp4');
+  const other = [token + '-c.mp4', token + '.txt.bak', token + '-a.mp4.part.webm',
+    token.slice(1) + '.txt', token.replace('-4bb0-', '-7bb0-') + '.txt', base + '-notes.txt'];
+  for (const name of [...parts, ...other]) writeFileSync(join(dir, name), 'x');
+  const day = Date.now() + 864e5;
+  assert.equal((await sweepProxies(root, { force: true, now: day - 1000 })).files, 0);
+  assert.deepEqual(await sweepProxies(root, { force: true, now: day + 1000 }), { files: parts.length, bytes: parts.length });
+  assert.deepEqual(readdirSync(dir).filter(f => f !== '.swept').sort(), other.sort());
+});
 
 test('only two eligible CUDA proxies of equal priority can overlap and the budget is checked again for each refill', async () => {
   const { add, drain, control, runs } = proxyFixture();

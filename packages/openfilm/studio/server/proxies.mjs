@@ -224,8 +224,8 @@ export function dragProxy(root, rel, height, from, to) {
 
 const KEPT = {
   copy: /^[0-9a-f]{20}(?:-[pw][0-9a-f]{8})?\.(?:mp4|webm)$/,
-  /* a proxy while it is written (make, makeParts) */
-  part: /^[0-9a-f]{20}(?:-[pw][0-9a-f]{8})?\.(?:mp4|webm)\.part\.(?:mp4|webm)$/,
+  /* A proxy being written, or completeWindow's UUID-scoped gaps, manifest and remux. */
+  part: /^[0-9a-f]{20}(?:(?:-[pw][0-9a-f]{8})?\.(?:mp4|webm)\.part\.(?:mp4|webm)|\.mp4-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:-[ab]\.mp4(?:\.part\.mp4)?|\.mp4|\.txt))$/,
   /* made by an older way of making proxies, or of a file that is there and no longer the one it was made from (gone,
      it may only be on a disk that is not plugged in: not told from a file removed); one of some parts is for the film
      as it was, and goes once a day passes unused */
@@ -266,7 +266,7 @@ export function previewPlaying(/** @type {string} */ id, /** @type {boolean} */ 
   if (playing) {
     const wasIdle = !viewers.size;
     viewers.set(id, setTimeout(() => previewPlaying(id, false), 15_000).unref());
-    if (wasIdle) drain();
+    if (wasIdle) holdProxies();
   }
   else if (viewers.delete(id) && !viewers.size) void drain();
 }
@@ -275,10 +275,17 @@ export function previewPlaying(/** @type {string} */ id, /** @type {boolean} */ 
 // Defer optional work at file and segment boundaries, keeping finished parts.
 // Compatibility copies required for playback still take priority.
 let exportsActive = 0;
+// The queue keeps one ordinary job. That job may itself be writing two gaps.
+/** @type {Set<AbortController>} */
+const spareParts = new Set();
+function holdProxies() {
+  for (const part of spareParts) part.abort();
+  drain();
+}
 /** @type {Set<() => void>} */
 const resumeParts = new Set();
 export function deferOptionalProxies() {
-  if (++exportsActive === 1) drain();
+  if (++exportsActive === 1) holdProxies();
   let released = false;
   return () => {
     if (released) return;
@@ -562,9 +569,12 @@ async function queueProxies(root, rels, height, on, told, played, checks, builde
       const progress = (/** @type {number} */ ratio) => { fresh.ratio = ratio; };
       fresh.make = async (signal, run) => {
         const reuse = !parts && !fresh.needed && !run.extra && windowsFor.get(fresh);
+        windowsFor.delete(fresh);
         if (parts) await partsProxyOf(abs, target, size, fps, seconds, String(facts.codec), parts, progress, signal);
-        else if (!reuse || !await completeWindow(abs, out, size, fps, seconds, progress, signal, reuse))
+        else if (!reuse || !await completeWindow(abs, out, size, fps, seconds, progress, signal, reuse)) {
+          if (reuse) await beforeProxyPart(signal);
           await proxy(abs, out, size, fps, seconds, String(facts.codec), alpha, progress, signal, fresh.source && run);
+        }
         markUsed(target, said);
         partsSeen.delete(base);
       };
@@ -606,15 +616,15 @@ async function queueProxies(root, rels, height, on, told, played, checks, builde
           const reuse = shareableFormat(facts) && target === out && seconds <= 90 &&
             height <= 720 && Number.isInteger(fps) && fps >= 15 && fps <= 60;
           const source = reuse ? windowStamp(abs) : '';
-          if (reuse && roomForTwo()) void warmWindowsStorage();
+          if (reuse) void warmWindowsStorage();
           // On the dedicated path the real window exercises scale_cuda.
           // Both device checks still have to pass and an unsupported filter
           // falls through locally without invalidating the shared driver cache.
-          const direct = process.platform === 'win32' && await Promise.all([
+          const device = process.platform === 'win32' && await Promise.all([
             encoders().then(have => hardwareEncoder('h264', have)),
             reuse && !run.extra ? hardwareDecoding().then(args => args[1] === 'cuda') : cudaScale(),
-            windowPlan(abs, size, parts[0], hint, signal, reuse),
-          ]).then(([encoder, scaled, plan]) => encoder === 'h264_nvenc' && scaled && plan);
+          ]);
+          const direct = device && await windowPlan(abs, size, parts[0], hint, signal, device);
           let written = false;
           if (direct) {
             try {
@@ -635,7 +645,8 @@ async function queueProxies(root, rels, height, on, told, played, checks, builde
             await partsProxyOf(abs, key, size, fps, seconds, codec, parts, () => {}, signal);
           }
           if (!valid()) { rmSync(key, { force: true }); throw new Error('Preview source changed'); }
-          if (written && direct && source && source === windowStamp(abs) && job && !job.needed && job.state === 'waiting') {
+          if (written && direct && source && source === windowStamp(abs) && job && !job.needed && job.state === 'waiting' &&
+              reusableProxyStorage(abs, file.dev, key)) {
             windowsFor.set(job, { key, plan: direct, valid, source, stamp: windowStamp(key) });
           }
           markUsed(key, { ...note, parts });
@@ -784,12 +795,13 @@ function cudaProxy(abs, size, signal) {
 /** The provisional copy is never used outside a single padded interval.
  * Keep the source clock without encoding the head, the tail and a concat
  * separately. Read one second beyond the end for reordered packets.
- * @param {string} file @param {AbortSignal} signal @param {[number,number]} [range]
- * @returns {Promise<{stream:Record<string,any>, times:number[], ordered:boolean, keys:boolean[], ticks:number[]} | null>} */
+ * @param {string} file @param {AbortSignal} signal @param {[number,number]} [range] */
 function windowPackets(file, signal, range, proof = false) {
   signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    execFile('ffprobe', ['-v', 'error', '-select_streams', 'v',
+  let closed = Promise.resolve();
+  /** @type {Promise<{stream:Record<string,any>, times:number[], ordered:boolean, keys:boolean[], ticks:number[]} | null>} */
+  const result = new Promise((resolve, reject) => {
+    const probe = execFile('ffprobe', ['-v', 'error', '-select_streams', 'v',
       ...(range ? ['-read_intervals', range[0] + '%' + (range[1] + 1)] : []),
       ...(proof ? ['-show_data_hash', 'sha256'] : []), '-show_entries', CUDA_STREAM.replace(':stream_tags', ',extradata_hash:stream_tags') +
         ':format=start_time:packet=pts,pts_time,flags', '-of', 'json', file],
@@ -806,12 +818,19 @@ function windowPackets(file, signal, range, proof = false) {
           keys: packets.map((/** @type {{flags:string}} */ p) => p.flags?.includes('K')) });
       } catch (e) { reject(e); }
     });
+    // An abort callback can precede close. Windows must release the inspected
+    // part before a retry can write to the same path or clean it up.
+    if (probe.pid) closed = new Promise(resolve => probe.once('close', () => resolve()));
   });
+  return result.finally(() => closed);
 }
 
-/** @param {string} file @param {{w:number,h:number}} size @param {[number,number]} range @param {WindowHint} hint @param {AbortSignal} signal */
-async function windowPlan(file, size, range, hint, signal, whole = false) {
-  const info = await windowPackets(file, signal, whole ? undefined : range).catch(() => { signal.throwIfAborted(); return null; });
+/** Bound the first read even on fast disks. Only the full job may inspect all packets.
+ * @param {string} file @param {{w:number,h:number}} size @param {[number,number]} range
+ * @param {WindowHint} hint @param {AbortSignal} signal @param {[string|null, boolean]} device */
+export async function windowPlan(file, size, range, hint, signal, [encoder, scaled], read = windowPackets) {
+  if (encoder !== 'h264_nvenc' || !scaled) return null;
+  const info = await read(file, signal, range).catch(() => { signal.throwIfAborted(); return null; });
   if (!info) return null;
   const graph = cudaProxyGraph(info.stream, size);
   if (!graph) return null;
@@ -824,7 +843,14 @@ async function windowPlan(file, size, range, hint, signal, whole = false) {
   // The first preroll frame doubles as the zero-time anchor. Every visible
   // frame, including VFR holds, must still have the source's own timestamp.
   times[0] = 0;
-  return { graph, tags: info.stream, from, to, times, visibleEnd: hint.to, source: whole ? info : null };
+  return { graph, tags: info.stream, from, to, times, visibleEnd: hint.to };
+}
+
+/** Never wait for disk detection. Check both actual volumes, including junction targets.
+ * @param {string} source @param {number} dev @param {string} key */
+export function reusableProxyStorage(source, dev, key, lookup = windowsStorage) {
+  try { return lookup(source, dev).kind === 'ssd' && lookup(key, statSync(key).dev).kind === 'ssd'; }
+  catch { return false; }
 }
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof windowPlan>>> & {match?:Record<string,any>}} WindowPlan */
@@ -878,6 +904,41 @@ function sameStream(a, b) {
     .every(k => a[k] === b[k]);
 }
 
+/** Under pressure keep one writer. Retry an interrupted spare only after both
+ * processes closed. On failure stop its sibling before falling back or deleting files.
+ * @template T
+ * @param {T[]} pieces @param {(piece:T,signal:AbortSignal)=>Promise<void>} encode
+ * @param {AbortSignal} signal */
+export async function encodeProxyGaps(pieces, encode, signal, parallel = roomForTwo()) {
+  if (!parallel || pieces.length !== 2 || viewers.size || exportsActive) {
+    for (const piece of pieces) {
+      await beforeProxyPart(signal);
+      await encode(piece, signal);
+    }
+    return;
+  }
+  const spare = new AbortController();
+  const failure = new AbortController();
+  spareParts.add(spare);
+  let retry = false;
+  try {
+    await Promise.all(pieces.map(async (piece, i) => {
+      const stop = AbortSignal.any(i ? [signal, failure.signal, spare.signal] : [signal, failure.signal]);
+      try { await encode(piece, stop); }
+      catch (error) {
+        if (i && spare.signal.aborted) retry = true;
+        else failure.abort(error);
+      }
+    }));
+  } finally { spareParts.delete(spare); }
+  signal.throwIfAborted();
+  failure.signal.throwIfAborted();
+  if (retry) {
+    await beforeProxyPart(signal);
+    await encode(pieces[1], signal);
+  }
+}
+
 /** @param {string} abs @param {string} out @param {{w:number,h:number}} size
  * @param {number} fps @param {number} seconds @param {(ratio:number)=>void} progress
  * @param {AbortSignal} signal @param {FreshWindow} window */
@@ -887,8 +948,9 @@ async function completeWindow(abs, out, size, fps, seconds, progress, signal, wi
   const head = token + '-a.mp4', tail = token + '-b.mp4', list = token + '.txt', joined = token + '.mp4';
   try {
     if (!valid() || !stamp || windowStamp(key) !== stamp) return false;
-    const src = plan.source;
-    const [mid, copy] = await Promise.all([windowPackets(key, signal, undefined, true), copyStereoAac(abs, signal)]);
+    const [src, mid, copy] = await Promise.all([
+      windowPackets(abs, signal), windowPackets(key, signal, undefined, true), copyStereoAac(abs, signal),
+    ]);
     if (!src || !mid || !mid.ordered || !mid.keys[0] || !mid.stream.extradata_hash ||
         mid.stream.width !== size.w || mid.stream.height !== size.h ||
         ['color_range','color_space','color_transfer','color_primaries'].some(k => src.stream[k] && src.stream[k] !== mid.stream[k]) ||
@@ -904,20 +966,15 @@ async function completeWindow(abs, out, size, fps, seconds, progress, signal, wi
     ];
     const lengths = new Map();
     const match = mid.stream;
-    const encode = async (/** @type {typeof pieces[number]} */ { file, a, b }) => {
-      await beforeProxyPart(signal);
+    await encodeProxyGaps(pieces, async ({ file, a, b }, stop) => {
       const times = src.times.slice(a, b);
       times[0] = 0;
       const request = { ...plan, from: a / fps, to: b / fps, times, visibleEnd: (b - 1) / fps, match };
       await make(abs, file, size, fps, seconds, ratio => {
         lengths.set(file, Math.max(0, ratio * seconds - request.from));
         progress(Math.min(0.95, (mid.times.length / fps + [...lengths.values()].reduce((x, y) => x + y, 0)) / seconds));
-      }, 'h264_nvenc', ['-hwaccel', 'cuda'], signal, false, true, undefined, request);
-    };
-    if (roomForTwo() && windowsStorage(abs).kind === 'ssd' && windowsStorage(out).kind === 'ssd') {
-      const attempts = await Promise.allSettled(pieces.map(encode));
-      if (attempts.some(p => p.status === 'rejected')) return false;
-    } else for (const piece of pieces) await encode(piece);
+      }, 'h264_nvenc', ['-hwaccel', 'cuda'], stop, false, true, undefined, request);
+    }, signal);
     if (!valid() || windowStamp(key) !== stamp) return false;
     const files = [...(first ? [head] : []), key, ...(last < src.times.length ? [tail] : [])];
     // All paths in this manifest are generated ASCII basenames. Keep the
