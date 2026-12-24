@@ -4,9 +4,9 @@ import { useLanguage } from '@/i18n';
 import { analyticsWords } from '@/i18n/social-analytics';
 import { studioHost, type CreatorRequest, type CreatorResult } from '@/lib/host';
 import { useOwner } from './store';
-import { socialWords } from '@/i18n/social';
+import { creatorLabels, socialWords } from '@/i18n/social';
 import { copyFor, creatorRoute, postLink, platformLabel, supportsCreator, type Draft, type Platform, type Target } from './model';
-import { linkedPostId, linkedReport, type PlatformReport, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type Scope } from './metrics';
+import { linkedPostId, linkedReport, savedPostsFor, type PlatformReport, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type ReadingProblem, type Scope } from './metrics';
 import { guessColumn, identityColumn, maxFileBytes, previewReport, readReport, type Column, type Report } from './report';
 import styles from './Analytics.module.css';
 
@@ -22,6 +22,11 @@ interface Props {
 }
 
 const displayTime = (at: string) => at.replace('T', ' ');
+
+function reportWords(lang: keyof typeof analyticsWords, platform: Platform) {
+  const words = analyticsWords[lang];
+  return platform === 'xiaohongshu' ? { ...words, views: words.redNote.views } : words;
+}
 
 export function Analytics({ draft, reports, onReports, saving, onLink, onObservations, onOpen, onTimeline }: Props) {
   const lang = useLanguage();
@@ -45,11 +50,10 @@ export function Analytics({ draft, reports, onReports, saving, onLink, onObserva
               <div><h3>{name}</h3><p>{title}</p></div>
               <button type="button" onClick={() => onOpen(platform)}>{w.open}<ArrowUpRight size={14} aria-hidden /></button>
             </header>
-            {platform === 'xiaohongshu' ? <p>{w.restricted}</p> :
-              <Readings key={target.link} target={target} draft={draft} saving={saving} onLink={onLink}
-                shared={shared} appendShared={rows => onReports(reports.map(r =>
-                  r === shared ? { ...r, observations: [...r.observations, ...rows] } : r))}
-                onChange={rows => onObservations(id, rows)} />}
+            <Readings key={target.link} target={target} draft={draft} saving={saving} onLink={onLink} reports={reports}
+              shared={shared} appendShared={rows => onReports(reports.map(r =>
+                r === shared ? { ...r, observations: [...r.observations, ...rows] } : r))}
+              onChange={rows => onObservations(id, rows)} />
           </section>
         );
       })}
@@ -61,7 +65,7 @@ type ReadingHistory = Pick<Target, 'account' | 'observations'>;
 
 export function ReadingSummary({ account, observations }: ReadingHistory) {
   const lang = useLanguage();
-  const w = analyticsWords[lang];
+  const w = reportWords(lang, account.platform);
   const point = latestReadings(observations);
   const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 4 });
   const metrics = metricsFor(account.platform);
@@ -98,16 +102,17 @@ interface RecordProps {
   onChange: (rows: Observation[]) => void;
 }
 
-function Readings({ target, onChange, draft, saving, onLink, shared, appendShared }: RecordProps &
-  Pick<Props, 'draft' | 'saving' | 'onLink'> & { shared?: PlatformReport; appendShared: RecordProps['onChange'] }) {
+function Readings({ target, onChange, draft, saving, onLink, reports, shared, appendShared }: RecordProps &
+  Pick<Props, 'draft' | 'saving' | 'onLink' | 'reports'> & { shared?: PlatformReport; appendShared: RecordProps['onChange'] }) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const { observations, account } = target;
   const [mode, setMode] = React.useState<'manual' | 'csv' | 'studio' | 'link'>();
   const [input, setInput] = React.useState('');
-  const douyin = account.platform === 'douyin';
-  const link = postLink(account.platform, input);
-  const enteredId = linkedPostId(account.platform, link);
+  const { platform } = account;
+  const choices = mode === 'link' && !observations.length ? savedPostsFor(reports, account) : [];
+  const link = postLink(platform, input);
+  const enteredId = linkedPostId(platform, link);
   const s = socialWords(lang);
   const canRead = studioHost?.social?.bilibili && supportsCreator(account.platform) &&
     (target.status === 'submitted' || target.status === 'live');
@@ -130,8 +135,17 @@ function Readings({ target, onChange, draft, saving, onLink, shared, appendShare
           event.preventDefault();
           if (canLink && enteredId && !saving) onLink(account.id, link);
         }}>
-          <label>{s(douyin ? 'douyinLink' : 'biliLink')}
-            <input autoFocus data-social-bv={douyin ? undefined : ''} data-social-douyin-id={douyin ? '' : undefined} value={input} aria-invalid={!!input && !enteredId}
+          {!!choices.length && <label>{w.savedPosts}
+            <select data-social-bind-saved="" value={choices.some(item => item.id === enteredId) ? enteredId : ''}
+              onChange={e => setInput(e.target.value)}>
+              <option value="">—</option>
+              {choices.map(({ id, report }) => <option key={id} value={id}>{[report.title, id].filter(Boolean).join(' · ')}</option>)}
+            </select>
+          </label>}
+          <label>{s(supportsCreator(platform) ? creatorLabels[platform].link : 'link')}
+            <input autoFocus={!choices.length} data-social-bv={platform === 'bilibili' ? '' : undefined}
+              data-social-douyin-id={platform === 'douyin' ? '' : undefined} data-social-xiaohongshu-id={platform === 'xiaohongshu' ? '' : undefined}
+              value={input} aria-invalid={!!input && !enteredId}
               onChange={e => setInput(e.target.value)} />
           </label>
           <div className={styles.actions}>
@@ -149,8 +163,9 @@ function Readings({ target, onChange, draft, saving, onLink, shared, appendShare
           {linked && <button type="button" disabled={saving} className={styles.primary} onClick={() => setMode('studio')} data-social-read-studio="">
             <ChartColumn size={14} aria-hidden />{w.readStudio}
           </button>}
-          {canLink && <button type="button" className={styles.primary} data-social-bind-bv={douyin ? undefined : ''}
-            data-social-bind-douyin={douyin ? '' : undefined} onClick={() => setMode('link')}>{douyin ? w.bindDouyin : w.bind}</button>}
+          {canLink && <button type="button" className={styles.primary} data-social-bind-bv={platform === 'bilibili' ? '' : undefined}
+            data-social-bind-douyin={platform === 'douyin' ? '' : undefined} data-social-bind-xiaohongshu={platform === 'xiaohongshu' ? '' : undefined}
+            onClick={() => setMode('link')}>{platform === 'xiaohongshu' ? w.redNote.bind : platform === 'douyin' ? w.bindDouyin : w.bind}</button>}
           <button type="button" className={linked || canLink ? undefined : styles.primary} onClick={() => setMode('manual')} data-social-add-reading="">
             <Plus size={14} aria-hidden />{w.add}
           </button>
@@ -213,18 +228,17 @@ interface ReaderProps {
 export function StudioReader({ draft, target, saving, onChange, onCancel }: ReaderProps) {
   const owner = useOwner();
   const { platform } = target.account;
-  const douyin = platform === 'douyin';
   const id = linkedPostId(platform, target.link);
   const [request] = React.useState<ReadRequest & { op: 'lookup' | 'report' }>(() => {
     const common = { owner, accountId: target.account.id, requestId: crypto.randomUUID() };
     if (draft) return { op: 'report' as const, ...creatorRoute(platform), ...common, draftId: draft.id, revision: draft.revision };
-    return douyin
+    return supportsCreator(platform) && platform !== 'bilibili'
       ? { op: 'lookup' as const, platform, ...common, postId: id ?? '' }
       : { op: 'lookup' as const, ...common, bvid: id ?? '' };
   });
   const changed = !id || owner !== request.owner || target.account.id !== request.accountId ||
     platform !== (request.platform ?? 'bilibili') || (request.op === 'lookup'
-      ? (request.platform === 'douyin' ? request.postId : request.bvid) !== id
+      ? (request.platform ? request.postId : request.bvid) !== id
       : draft?.id !== request.draftId || draft.revision !== request.revision);
   const { reply, focus } = useStudioRead(changed ? undefined : request);
   const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now(), platform) : null;
@@ -244,8 +258,7 @@ interface PreviewProps extends Pick<ReaderProps, 'onChange' | 'onCancel' | 'savi
 
 export function ReadingPreview({ platform, id, standalone, changed, reply, checked, saving, focus, onChange, onCancel }: PreviewProps) {
   const lang = useLanguage();
-  const w = analyticsWords[lang];
-  const douyin = platform === 'douyin';
+  const w = reportWords(lang, platform);
   const record = checked?.status === 'ready' ? checked.record : null;
   const status = changed ? 'changed' : checked?.status ?? reply?.status;
   const problem = standalone && (status === 'unavailable' || status === 'unverified') ? w.lookupRetry :
@@ -259,7 +272,8 @@ export function ReadingPreview({ platform, id, standalone, changed, reply, check
         <button type="button" onClick={onCancel}>{w.cancel}</button>
       </div>
       {record ? (
-        <div className={styles.stack} data-social-preview-id={id} data-social-bili-preview={douyin ? undefined : ''} data-social-douyin-preview={douyin ? '' : undefined}>
+        <div className={styles.stack} data-social-preview-id={id} data-social-bili-preview={platform === 'bilibili' ? '' : undefined}
+          data-social-douyin-preview={platform === 'douyin' ? '' : undefined} data-social-xiaohongshu-preview={platform === 'xiaohongshu' ? '' : undefined}>
           <p>{w.preview} · {w.observed} {displayTime(record.asOf)} (UTC+8) · {w.lifetime} · {w.unknown}</p>
           <dl className={styles.numbers}>
             {metricsFor(platform).map(key => record.values[key] !== undefined &&
@@ -268,7 +282,8 @@ export function ReadingPreview({ platform, id, standalone, changed, reply, check
           <p>{w.verify}</p>
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={saving}
-              data-social-bili-save={douyin ? undefined : ''} data-social-douyin-save={douyin ? '' : undefined}
+              data-social-bili-save={platform === 'bilibili' ? '' : undefined} data-social-douyin-save={platform === 'douyin' ? '' : undefined}
+              data-social-xiaohongshu-save={platform === 'xiaohongshu' ? '' : undefined}
               onClick={() => onChange([{ ...record, recordedAt: Date.now() }])}>{w.save}</button>
           </div>
         </div>
@@ -284,7 +299,7 @@ export function ReadingPreview({ platform, id, standalone, changed, reply, check
 
 export function HistoryList({ target, onChange }: { target: ReadingHistory; onChange?: RecordProps['onChange'] }) {
   const lang = useLanguage();
-  const w = analyticsWords[lang];
+  const w = reportWords(lang, target.account.platform);
   const [open, setOpen] = React.useState(false);
   const [remove, setRemove] = React.useState<{ row: Observation; batch?: string }>();
   const [page, setPage] = React.useState(0);
@@ -345,11 +360,11 @@ interface EditorProps extends RecordProps {
 }
 
 function Editor({ target, mode, onChange, onCancel }: EditorProps) {
-  const w = analyticsWords[useLanguage()];
+  const w = reportWords(useLanguage(), target.account.platform);
   const [scope, setScope] = React.useState<Scope>({ period: 'lifetime', traffic: 'unknown' });
   const [asOf, setAsOf] = React.useState(() => reportTime(Date.now()));
   const [fields, setFields] = React.useState<Partial<Record<Metric, string>>>({});
-  const [error, setError] = React.useState<keyof typeof w>();
+  const [error, setError] = React.useState<ReadingProblem>();
   const daily = scope.period === 'daily';
   const metrics = metricsFor(target.account.platform);
   const save = (event: React.FormEvent) => {
@@ -401,7 +416,7 @@ function Editor({ target, mode, onChange, onCancel }: EditorProps) {
 
 function ImportReport({ target, scope, onChange }: RecordProps & { scope: Scope }) {
   const lang = useLanguage();
-  const w = analyticsWords[lang];
+  const w = reportWords(lang, target.account.platform);
   const { platform } = target.account;
   const file = React.useRef<HTMLInputElement>(null);
   const [report, setReport] = React.useState<Report | null>();

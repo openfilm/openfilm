@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { PanelTopOpen } from 'lucide-react';
 import { useLanguage } from '@/i18n';
-import { socialWords } from '@/i18n/social';
+import { creatorLabels, socialWords } from '@/i18n/social';
 import { studioHost, type CreatorResult } from '@/lib/host';
 import { useOwner } from './store';
 import { creatorRoute, supportsCreator, type Account, type CreatorPlatform, type Draft } from './model';
@@ -34,6 +34,7 @@ export function CreatorLogin({ accountId, platform, onRemove }: { accountId: str
       {onRemove && <button className={styles.button} disabled={working} onClick={() => setConfirm('remove')}>{s('remove')}</button>}
       <button className={styles.button} disabled={working} onClick={() => setConfirm('clear')}>{s('clearLogin')}</button>
       <button className={styles.button} disabled={working} data-social-bili-login={platform === 'bilibili' ? '' : undefined}
+        data-social-xiaohongshu-login={platform === 'xiaohongshu' ? '' : undefined}
         data-social-douyin-login={platform === 'douyin' ? '' : undefined} onClick={() => void run('login')}>{s('internal')}</button>
     </>}
   </>;
@@ -73,7 +74,8 @@ export function useCreatorUpload(draft: Draft, account: Account, refresh: () => 
       : { op: 'review', owner, accountId, ...creatorRoute(platform), draftId: draft.id }).catch(() => null);
     if (response?.status !== 'opened') setResult({ status: response?.status === 'busy' ? 'busy' : 'closed' });
   };
-  const resume = <button type="button" className={styles.button} onClick={focus}><PanelTopOpen size={14} />{s(platform === 'douyin' ? 'resumeDouyin' : 'resumeSite')}</button>;
+  const resume = supportsCreator(platform) && <button type="button" className={styles.button} onClick={focus}>
+    <PanelTopOpen size={14} />{s(creatorLabels[platform].resume)}</button>;
   const target = draft.targets.find(t => t.account.id === accountId);
   const saved = target?.status === 'checking' ? target.handoff : undefined;
   const status = result && result.status !== 'cancelled' ? result.status : saved?.status;
@@ -89,6 +91,7 @@ export function useCreatorUpload(draft: Draft, account: Account, refresh: () => 
       status === 'prepared' || status === 'partial' ?
         <p role="status" className={status === 'partial' || checkPending ? styles.warning : undefined}
           data-social-bili-result={platform === 'bilibili' ? status : undefined}
+          data-social-xiaohongshu-result={platform === 'xiaohongshu' ? status : undefined}
           data-social-douyin-result={platform === 'douyin' ? status : undefined}>{[s(status), ...needs].join(' · ')}{checkPending && <><br />{s('siteCheck')}</>}</p> : null,
     actions: <>{resume}<button className={styles.button} type="button" onClick={stop}>{s('cancel')}</button></>,
   };

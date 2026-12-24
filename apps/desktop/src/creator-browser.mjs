@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const sites = new Map([
   ['bilibili', { hosts: ['member.bilibili.com', 'passport.bilibili.com'], frames: /(^|\.)(bilibili\.com|geetest\.com|geevisit\.com)$/ }],
   ['douyin', { hosts: ['creator.douyin.com'], frames: /(^|\.)(douyin\.com|bytedance\.com|zijieapi\.com)$/ }],
+  ['xiaohongshu', { hosts: ['creator.xiaohongshu.com'], frames: /(^|\.)xiaohongshu\.com$/ }],
 ]);
 const stripHeight = 46;
 const progressHeight = 42;
@@ -183,7 +184,8 @@ export function createCreatorBrowser({ parent, owner, accountId, platform = 'bil
     const win = new BaseWindow({
       width, height, x: area.x + area.width - width, y: area.y + Math.round((area.height - height) / 2),
       minWidth: Math.min(680, width), minHeight: Math.min(420, height), show: false, autoHideMenuBar: true,
-      title: platform === 'douyin' ? 'OpenFilm · Douyin' : 'OpenFilm · Bilibili', backgroundColor: '#ffffff',
+      title: 'OpenFilm · ' + ({ douyin: 'Douyin', bilibili: 'Bilibili', xiaohongshu: '小红书' })[platform],
+      backgroundColor: '#ffffff',
     });
     win.setMenuBarVisibility?.(false);
     const site = profile();

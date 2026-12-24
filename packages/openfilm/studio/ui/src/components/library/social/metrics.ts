@@ -1,5 +1,5 @@
-import { postLink, validPostId, type Account, type CreatorPlatform, type Draft, type Platform, type Target } from './model.ts';
-import type { CreatorPost, CreatorResult, DouyinCard } from '../../../lib/host.ts';
+import { noteId, postLink, supportsCreator, validPostId, type Account, type CreatorPlatform, type Draft, type Platform, type Target } from './model.ts';
+import type { CreatorPost, CreatorResult, CreatorCard } from '../../../lib/host.ts';
 
 const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
 export type Metric = typeof common[number] | 'coins' | 'danmaku';
@@ -21,12 +21,12 @@ export type Observation = Scope & {
 export type PlatformReport = CreatorPost & { account: Account; title?: string; observations: Observation[] };
 
 function postKey(platform: Platform, id: string): CreatorPost {
-  return platform === 'douyin' ? { postId: id } : { bvid: id };
+  return platform === 'bilibili' ? { bvid: id } : { postId: id };
 }
 
 // Reject a cross-platform response even if the title or account label matches.
 export function postIdFor(platform: Platform, item: CreatorPost) {
-  const id = platform === 'douyin' ? item.postId : item.bvid;
+  const id = platform === 'bilibili' ? item.bvid : item.postId;
   return validPostId(platform, id) && !(item.postId !== undefined && item.bvid !== undefined) ? id : undefined;
 }
 
@@ -41,16 +41,24 @@ export function replacePlatformReport(reports: PlatformReport[], account: Accoun
   return [{ account, ...postKey(account.platform, id), ...(title ? { title } : {}), observations }, ...others];
 }
 
+// A linked export and its saved work must refer to exactly the same account and platform.
+export function savedPostsFor(reports: PlatformReport[], account: Account) {
+  const posts = new Map<string, PlatformReport | null>();
+  for (const report of reports) {
+    if (report.account.platform !== account.platform || report.account.id !== account.id || !report.observations.length) continue;
+    const id = postIdFor(account.platform, report);
+    if (id) posts.set(id, posts.has(id) ? null : report);
+  }
+  return [...posts].flatMap(([id, report]) => report ? [{ id, report }] : []);
+}
+
 /** Show a previously saved work on its linked export without copying the record.
  * A version that already has its own measurements keeps its separate history. */
 export function linkedReport(reports: PlatformReport[], target: Target) {
   if (!target.selected || target.observations.length || !['submitted', 'live'].includes(target.status)) return;
-  const { platform, id } = target.account;
-  const postId = linkedPostId(platform, target.link);
+  const postId = linkedPostId(target.account.platform, target.link);
   if (!postId) return;
-  const matches = reports.filter(r => r.account.platform === platform && r.account.id === id &&
-    postIdFor(platform, r) === postId && r.observations.length > 0);
-  return matches.length === 1 ? matches[0] : undefined;
+  return savedPostsFor(reports, target.account).find(item => item.id === postId)?.report;
 }
 
 export function matchingExports(drafts: Draft[], platform: CreatorPlatform, accountId: string, id: string) {
@@ -59,7 +67,6 @@ export function matchingExports(drafts: Draft[], platform: CreatorPlatform, acco
 }
 
 export function metricsFor(platform: Platform): readonly Metric[] {
-  if (platform === 'xiaohongshu') return [];
   return platform === 'bilibili' ? [...common, 'coins', 'danmaku'] : common;
 }
 
@@ -73,6 +80,7 @@ export function biliPostId(link: string) {
 
 export function linkedPostId(platform: Platform, link: string) {
   if (platform === 'bilibili') return biliPostId(link);
+  if (platform === 'xiaohongshu') return noteId(link);
   if (platform === 'douyin') return /^https:\/\/(?:www\.)?douyin\.com\/video\/([0-9]{15,20})\/?(?:[?#].*)?$/.exec(link)?.[1];
   return undefined;
 }
@@ -96,9 +104,9 @@ export function listedPosts(reply: CreatorResult | undefined, platform: CreatorP
 const cardKey = (key: unknown) => typeof key === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(key);
 
 /** Cards never carry counts or a trusted video ID. Duplicate titles are allowed, duplicate keys are ambiguous. */
-export function listedCards(reply: CreatorResult | undefined, platform: CreatorPlatform): DouyinCard[] {
-  if (platform !== 'douyin' || reply?.status !== 'listed' || !Array.isArray(reply.cards)) return [];
-  const cards = new Map<string, DouyinCard | null>();
+export function listedCards(reply: CreatorResult | undefined, platform: CreatorPlatform): CreatorCard[] {
+  if (platform === 'bilibili' || reply?.status !== 'listed' || !Array.isArray(reply.cards)) return [];
+  const cards = new Map<string, CreatorCard | null>();
   for (const item of reply.cards) {
     if (!cardKey(item?.key)) continue;
     const { key, title, publishedAt, pending } = item;
@@ -109,18 +117,20 @@ export function listedCards(reply: CreatorResult | undefined, platform: CreatorP
       cards.set(key, { key, title: title.trim(), publishedAt: publishedAt.trim(), pending });
     }
   }
-  return [...cards.values()].filter((card): card is DouyinCard => !!card);
+  return [...cards.values()].filter((card): card is CreatorCard => !!card);
 }
 
 /** Resolve the permanent identity only after the person selects a card and the site confirms it. */
-export function cardReading(card: DouyinCard, account: Account, reports: PlatformReport[],
+export function cardReading(card: CreatorCard, account: Account, reports: PlatformReport[],
   reply: Extract<CreatorResult, { status: 'read' }>, now: number) {
-  if (account.platform !== 'douyin' || card.pending !== false || !cardKey(card.key) || reply.cardKey !== card.key) return;
-  const id = postIdFor('douyin', reply);
+  const { platform } = account;
+  if (!supportsCreator(platform) || platform === 'bilibili' || card.pending !== false ||
+      !cardKey(card.key) || reply.cardKey !== card.key) return;
+  const id = postIdFor(platform, reply);
   if (!id) return;
-  const history = reports.find(r => r.account.platform === 'douyin' && r.account.id === account.id &&
-    postIdFor('douyin', r) === id)?.observations ?? [];
-  const checked = studioReading(postLink('douyin', id), reply, history, now, 'douyin', card.key);
+  const history = reports.find(r => r.account.platform === platform && r.account.id === account.id &&
+    postIdFor(platform, r) === id)?.observations ?? [];
+  const checked = studioReading(postLink(platform, id), reply, history, now, platform, card.key);
   return { id, history, checked };
 }
 
@@ -136,7 +146,7 @@ export function studioReading(link: string, reply: Extract<CreatorResult, { stat
   }
   const values: Values = {};
   for (const key of ['views', 'likes', 'comments', 'shares', 'saves', 'coins', 'danmaku'] as const) {
-    if (platform === 'douyin' && (key === 'coins' || key === 'danmaku')) continue;
+    if (platform !== 'bilibili' && (key === 'coins' || key === 'danmaku')) continue;
     const value = reply.values?.[key];
     if (Number.isSafeInteger(value) && value >= 0) values[key] = value;
   }
@@ -173,9 +183,9 @@ function readValue(key: Metric, value: string): number | null {
   return Number.isSafeInteger(count) ? count : null;
 }
 
-type Problem = 'invalidDate' | 'invalidValue' | 'missingValues' | 'mismatch' | 'duplicate' | 'conflict';
+export type ReadingProblem = 'invalidDate' | 'invalidValue' | 'missingValues' | 'mismatch' | 'duplicate' | 'conflict';
 type Candidate = Pick<Observation, 'asOf' | 'values'>;
-type Result = { status: 'ready'; record: Candidate } | { status: Problem };
+type Result = { status: 'ready'; record: Candidate } | { status: ReadingProblem };
 
 export function readMetrics(fields: Partial<Record<Metric | 'asOf', string>>, keys: readonly Metric[], period: Scope['period'], now: number): Result {
   const asOf = parseDate(fields.asOf || '', period, now);

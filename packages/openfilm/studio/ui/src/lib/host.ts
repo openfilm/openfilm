@@ -105,10 +105,11 @@ export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: strin
 /** A completed primary video export. The desktop checks its own receipt before granting access. */
 export type HostSocialExport = { projectId: string; jobId: string; path: string; name: string; finishedAt: number };
 
-/** The original Bilibili channel also carries Douyin requests. IDs must stay as strings. */
+// The original Bilibili channel carries the other creator sites. IDs must stay as strings.
+type CreatorSite = 'douyin' | 'xiaohongshu';
 export type CreatorPost = { bvid: string; postId?: never } | { postId: string; bvid?: never };
 /** A work without a visible permalink. The temporary key expires with the manager page. */
-export type DouyinCard = { key: string; title: string; publishedAt: string; pending: boolean };
+export type CreatorCard = { key: string; title: string; publishedAt: string; pending: boolean };
 
 type CreatorCommand =
   | { op: 'leave'; owner: string }
@@ -119,13 +120,13 @@ type CreatorCommand =
   | { op: 'prepare' | 'report'; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
 
 export type CreatorRequest =
-  | (CreatorCommand & { platform?: 'douyin' })
+  | (CreatorCommand & { platform?: CreatorSite })
   | ({ op: 'lookup'; owner: string; accountId: string; requestId: string } &
-      ({ platform?: never; bvid: string } | { platform: 'douyin'; postId: string; cardKey?: never }
-       | { platform: 'douyin'; cardKey: string; postId?: never }));
+      ({ platform?: never; bvid: string } | { platform: CreatorSite; postId: string; cardKey?: never }
+       | { platform: CreatorSite; cardKey: string; postId?: never }));
 
 export type CreatorResult =
-  | { status: 'listed'; posts: (CreatorPost & { title: string })[]; cards?: DouyinCard[] }
+  | { status: 'listed'; posts: (CreatorPost & { title: string })[]; cards?: CreatorCard[] }
   | ({ status: 'read'; observedAt: number; values: Record<string, number>; cardKey?: string } & CreatorPost)
   | { status: 'partial' | 'prepared'; fields: Record<string, string> }
   | { status: 'cancelled' | 'busy' | 'changed' | 'unavailable' | 'unverified' | 'closed' | 'opened' | 'cleared' };

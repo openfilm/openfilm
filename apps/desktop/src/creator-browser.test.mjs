@@ -59,6 +59,31 @@ test('creator: Douyin navigation, verification frames and resource permissions s
   assert.equal(allows('https://127.0.0.1/', 'xhr'), false);
 });
 
+test('creator: Xiaohongshu login and editor stay in the selected creator partition', () => {
+  const platform = 'xiaohongshu';
+  const key = creatorPartition('owner', 'acct', platform);
+  assert.match(key, /^persist:openfilm-creator-xiaohongshu-[a-f0-9]{64}$/);
+  for (const other of ['douyin', 'bilibili']) assert.notEqual(key, creatorPartition('owner', 'acct', other));
+  assert.notEqual(key, creatorPartition('owner', 'other', platform));
+  assert.notEqual(key, creatorPartition('other', 'acct', platform));
+  const allowed = (url, type) => creatorRequest(url, type, [], platform);
+  for (const path of ['login', 'publish/publish', 'new/note-manager']) {
+    const address = 'https://creator.xiaohongshu.com/' + path;
+    assert.equal(allowed(address, 'mainFrame'), true);
+    assert.equal(creatorPage(address, 'douyin'), false);
+    assert.equal(creatorPage(address, 'bilibili'), false);
+  }
+  for (const address of [upload, douyin, 'https://creator.xiaohongshu.com.evil.test/',
+    'https://notxiaohongshu.com/', 'http://creator.xiaohongshu.com/', 'https://creator.xiaohongshu.com:8090/',
+    'https://user@creator.xiaohongshu.com/', 'http://127.0.0.1/']) {
+    assert.equal(allowed(address, 'mainFrame'), false);
+    assert.equal(allowed(address, 'subFrame'), false);
+  }
+  assert.equal(allowed('https://www.xiaohongshu.com/', 'mainFrame'), false);
+  assert.equal(allowed('https://verify.xiaohongshu.com/', 'subFrame'), true);
+  assert.equal(allowed('https://localhost/', 'xhr'), false);
+});
+
 test('creator: uploads and login may navigate, but permission to fetch a resource does not let it own the page', () => {
   for (const address of [home, upload, login + '?gourl=' + encodeURIComponent(upload)]) {
     assert.equal(creatorPage(address), true);

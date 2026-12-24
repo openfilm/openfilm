@@ -30,8 +30,9 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
   const w = analyticsWords[lang];
   const s = socialWords(lang);
   const [platform, setPlatform] = React.useState<CreatorPlatform>('bilibili');
-  const douyin = platform === 'douyin';
-  const choosePost = douyin ? w.chooseDouyin : w.choosePost;
+  const bili = platform === 'bilibili';
+  const note = platform === 'xiaohongshu' ? w.redNote : undefined;
+  const choosePost = note?.choose ?? (bili ? w.choosePost : w.chooseDouyin);
   const available = accounts.filter(a => a.platform === platform);
   const [accountId, setAccountId] = React.useState(available[0]?.id ?? '');
   const [input, setInput] = React.useState('');
@@ -65,7 +66,7 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
   const listMessage = changed || reply?.status === 'changed' ? w.changed :
     reply?.status === 'busy' ? w.busy : reply?.status === 'cancelled' || reply?.status === 'closed' ? w.cancelled :
     reply?.status !== 'listed' ? w.listRetry :
-    douyin && reply.posts?.length === 0 && !reply.cards?.length ? w.emptyDouyin : w.noPosts;
+    !bili && reply.posts?.length === 0 && !reply.cards?.length ? note?.empty ?? w.emptyDouyin : w.noPosts;
   function selectAccount(next: CreatorPlatform, id?: string, post = '') {
     setPage(undefined);
     setPlatform(next);
@@ -116,16 +117,16 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
             {!busy && <button type="button" className={hasChoices ? undefined : styles.primary}
               data-social-lookup-list="" disabled={saving || !account}
               onClick={() => setPage({ revision, request: { op: 'list', ...creatorRoute(platform), owner, accountId, requestId: crypto.randomUUID() } })}>
-              {hasChoices ? <><RefreshCw size={14} aria-hidden />{w.refreshPosts}</> : <><ListVideo size={15} aria-hidden />{choosePost}</>}
+              {hasChoices ? <><RefreshCw size={14} aria-hidden />{note?.refresh ?? w.refreshPosts}</> : <><ListVideo size={15} aria-hidden />{choosePost}</>}
             </button>}
           </div>
           {listing && <div className={styles.actions}>
-            <p role="status">{w.listHint}</p>
+            <p role="status">{note?.listHint ?? w.listHint}</p>
             <button type="button" onClick={focus}>{w.focus}</button>
             <button type="button" data-social-lookup-cancel="" onClick={() => setPage(undefined)}>{w.cancel}</button>
           </div>}
           {page && !busy && (hasChoices ? <>
-            <p role="status">{!posts.length && cards.every(item => item.pending) ? w.pendingList : w.pickHint}</p>
+            <p role="status">{!posts.length && cards.every(item => item.pending) ? note?.pending ?? w.pendingList : w.pickHint}</p>
             <ul className={styles.postList} aria-label={choosePost}>
               {posts.map(post => (
                 <li key={post.id}>
@@ -140,8 +141,9 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
                 <li key={item.key}>
                   <button type="button" disabled={saving || !account || item.pending} data-social-lookup-card={item.key}
                     onClick={() => {
+                      if (platform === 'bilibili') return;
                       setInput('');
-                      setReading({ revision, cardRequest: { op: 'lookup', platform: 'douyin', owner, accountId,
+                      setReading({ revision, cardRequest: { op: 'lookup', platform, owner, accountId,
                         requestId: crypto.randomUUID(), cardKey: item.key } });
                     }}>
                     <span><bdi>{item.title}</bdi><small>{item.publishedAt}</small></span>
@@ -155,15 +157,15 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
             event.preventDefault();
             if (!saving && account && postId) setReading({ revision });
           }}>
-            <label>{douyin ? w.idOrUrl : w.bvOrUrl}
-              <input data-social-lookup-bv={douyin ? undefined : ''} data-social-lookup-id={douyin ? '' : undefined} disabled={!account} value={input} aria-invalid={invalid}
+            <label>{note?.idOrUrl ?? (bili ? w.bvOrUrl : w.idOrUrl)}
+              <input data-social-lookup-bv={bili ? '' : undefined} data-social-lookup-id={bili ? undefined : ''} disabled={!account} value={input} aria-invalid={invalid}
                 onChange={event => setInput(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
             </label>
             <button type="submit" data-social-lookup-read="" disabled={saving || !account || !postId}>
               <ChartColumn size={14} aria-hidden />{w.readStudio}
             </button>
           </form>}
-          {!busy && invalid && <p role="alert" className={styles.warn}>{douyin ? w.invalidDouyin : w.invalidBv}</p>}
+          {!busy && invalid && <p role="alert" className={styles.warn}>{note?.invalid ?? (bili ? w.invalidBv : w.invalidDouyin)}</p>}
           {!busy && linked.length > 0 && <div className={styles.actions}>
             {linked.map(draft => (
               <button type="button" key={draft.id} data-social-lookup-export={draft.id} onClick={() => onExport(draft)}>
@@ -174,7 +176,7 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
           {reading && <bdi>{card ? [card.title, card.publishedAt].join(' · ') : selectedTitle || saved?.title || postId}</bdi>}
         </div>
         {reading && (request ? (
-          <ReadingPreview platform="douyin" standalone id={resolved?.id} changed={!cardActive}
+          <ReadingPreview platform={platform} standalone id={resolved?.id} changed={!cardActive}
             reply={cardRead.reply} focus={cardRead.focus} saving={saving} onCancel={() => setReading(undefined)}
             checked={resolved?.checked ?? (cardRead.reply?.status === 'read' ? { status: 'unverified' } : null)}
             onChange={rows => {

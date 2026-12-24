@@ -26,7 +26,7 @@ export function trackBrowserOwner() {
     const prior = browserOwner;
     browserOwner = next ? 'user:' + next : 'local';
     if (prior && prior !== browserOwner) {
-      void studioHost?.social?.bilibili({ op: 'leave', owner: prior, platform: 'douyin' }).catch(() => {});
+      // The unscoped leave command closes every site and its picker for the previous owner.
       void studioHost?.social?.bilibili({ op: 'leave', owner: prior }).catch(() => {});
     }
   });

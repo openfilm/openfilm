@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,15 +9,17 @@ import { registerBilibili } from './bilibili.mjs';
 import { uploadUrl } from './bilibili-page.mjs';
 import { managementUrl } from './bilibili-report.mjs';
 import * as douyin from './douyin-page.mjs';
+import * as xiaohongshu from './xiaohongshu-page.mjs';
 import { wordsFor } from './i18n/bilibili.mjs';
 import { socialStore } from './social-store.mjs';
 
 const postId = '7123456789123456789';
 const douyinAccount = { platform: 'douyin', accountId: 'douyin' };
+const noteId = '0123456789abcdef11223344';
 
 async function fixture(t, submitted = false, platform = 'bilibili') {
   const dir = await mkdtemp(join(tmpdir(), 'post-'));
-  const app = new EventEmitter();
+  const app = Object.assign(new EventEmitter(), { getPath: () => dir });
   t.after(async () => {
     app.emit('will-quit');
     await rm(dir, { recursive: true, force: true });
@@ -26,7 +28,11 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   const source = { path: join(dir, 'film.mp4'), modified: 88, bytes: 123 };
   const draftId = randomUUID();
   const bvid = 'BV1ab411c7XY';
-  const link = platform === 'douyin' ? 'https://www.douyin.com/video/' + postId : 'https://www.bilibili.com/video/' + bvid;
+  const link = {
+    bilibili: 'https://www.bilibili.com/video/' + bvid,
+    douyin: 'https://www.douyin.com/video/' + postId,
+    xiaohongshu: 'https://www.xiaohongshu.com/explore/' + noteId,
+  }[platform];
   const draft = { id: draftId, revision: 1, source, common: { title: 'Film', body: 'Description', tags: '#ride', cover: '' },
     targets: [{ account: { id: platform, platform, label: 'Travel' }, selected: true,
       status: submitted ? 'submitted' : 'draft', link: submitted ? link : '',
@@ -46,6 +52,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
   const otherStudio = { sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }) };
   registerBilibili({
     app, store, ipcMain: { handle(_name, fn) { handle = fn; } },
+    nativeImage: { createFromBuffer: () => ({ isEmpty: () => false, getSize: () => ({ width: 16, height: 16 }) }) },
     media: { allowed: async path => path === source.path ? state.file : null },
     fromPage: input => input === event || input === otherStudio, language: () => 'en', windowOf: () => ({ focus() { state.parentFocused = true; } }),
     createBrowser({ owner, accountId, platform, onClose }) {
@@ -81,9 +88,10 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
       if (state.listHold) await state.listHold.promise;
       return { status: state.listStatus ?? 'listed', posts: state.posts, cards: state.cards };
     },
-    async fill({ input, videoPath, beforeVideo, awaitVerification }) {
+    async fill({ input, videoPath, coverPath, beforeVideo, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
       state.calls.push({ input, videoPath });
+      if (coverPath) state.cover = { path: coverPath, bytes: await readFile(coverPath) };
       if (state.verify) state.resumed = await awaitVerification();
       if (state.hold) await state.hold.promise;
       return { status: 'partial', fields: { video: 'pending' } };
@@ -108,7 +116,7 @@ async function fixture(t, submitted = false, platform = 'bilibili') {
     },
   });
   const args = { owner: 'local', accountId: platform, requestId: randomUUID(), draftId, revision: 1,
-    ...(platform === 'douyin' ? douyinAccount : {}) };
+    ...(platform === 'bilibili' ? {} : { platform }) };
   const run = (op, extra = {}, input = event) => handle(input, { ...args, op, ...extra });
   const start = async () => {
     const ready = once(state, 'action');
@@ -453,6 +461,123 @@ test('Douyin toolbar copy covers each supported language without referring to an
     for (const text of Object.values(messages)) {
       assert.ok(text.trim());
       assert.doesNotMatch(text, /bilibili|\bBV\b|B 站|빌리빌리/i);
+    }
+  }
+});
+
+test('Xiaohongshu sign-in grants no upload and only the saved video, copy and cover can be handed off once', async t => {
+  const f = await fixture(t, false, 'xiaohongshu');
+  assert.equal((await f.run('login', { accountId: 'douyin' })).status, 'unavailable');
+  assert.equal((await f.run('login', { url: douyin.homeUrl })).status, 'opened');
+  assert.equal(f.state.url, xiaohongshu.homeUrl);
+  // 16×16 JPEG header. The native decoder is stubbed by the fixture.
+  const bytes = Buffer.from('ffd8ffc00011080010001003012200021101031101ffd9', 'hex');
+  const common = { ...f.draft.common, cover: 'data:image/jpeg;base64,' + bytes.toString('base64') };
+  assert.equal(await f.save({ ...f.draft, revision: 2, common }, 1), true);
+  f.state.redirect = 'https://creator.xiaohongshu.com/login?redirect=upload';
+  const login = once(f.state, 'action');
+  const pending = f.run('prepare', { revision: 2, file: '/other.mp4', title: 'Other', coverPath: '/other.jpg' });
+  const [returnToUpload] = await login;
+  assert.match(f.state.text, /Sign in to RedNote/);
+  delete f.state.redirect;
+  const upload = once(f.state, 'action');
+  await returnToUpload();
+  const [approve] = await upload;
+  assert.match(f.state.text, /RedNote/);
+  assert.equal(f.state.url, xiaohongshu.uploadUrl);
+  assert.equal(f.state.calls.length, 0);
+  assert.equal(f.state.cover, undefined);
+  await approve();
+  await approve();
+  assert.equal((await pending).status, 'partial');
+  assert.deepEqual(f.state.calls, [{ videoPath: f.draft.source.path,
+    input: { title: 'Ride', body: 'Description', tags: '#ride', filename: 'film.mp4', cover: true } }]);
+  assert.deepEqual(f.state.cover.bytes, bytes);
+  const saved = await f.record();
+  assert.equal(saved.targets[0].status, 'checking');
+  assert.equal((await f.run('publish')).status, 'unavailable');
+  f.state.posts = [];
+  assert.deepEqual(await approveTask(f, 'list'), { status: 'listed', posts: [] });
+  const [uploader, manager] = f.state.windows;
+  assert.equal(uploader.platform, 'xiaohongshu');
+  assert.equal(uploader.protected, true);
+  assert.equal(uploader.url, xiaohongshu.uploadUrl);
+  assert.equal(manager.url, xiaohongshu.managementUrl);
+  assert.equal(f.state.text, wordsFor('en', 'xiaohongshu').emptyList);
+  assert.deepEqual(await f.record(), saved);
+  uploader.close();
+  await assert.rejects(readFile(f.state.cover.path), { code: 'ENOENT' });
+  assert.equal((await f.run('review')).status, 'opened');
+  assert.equal(f.state.url, xiaohongshu.managementUrl);
+  assert.equal(f.state.calls.length, 1);
+});
+
+test('Xiaohongshu lists note choices without counts, then confirms the selected note ID before returning a reading', async t => {
+  const f = await fixture(t, false, 'xiaohongshu');
+  const ready = once(f.state, 'action');
+  const listing = f.run('list', { url: douyin.managementUrl });
+  const [list] = await ready;
+  assert.equal(f.state.url, xiaohongshu.managementUrl);
+  assert.deepEqual(f.state.listCalls, []);
+  f.state.posts = [];
+  f.state.listStatus = 'unverified';
+  const retry = once(f.state, 'action');
+  await list();
+  const [again] = await retry;
+  assert.equal(f.state.parentFocused, undefined);
+  delete f.state.listStatus;
+  const title = 'Sunset';
+  const selected = card(title), reviewing = card(title, true);
+  f.state.posts = [{ title, postId: noteId, values: { saves: 1 } }, { title, postId }, { title, bvid: f.bvid }];
+  f.state.cards = [{ ...selected, values: { likes: 2 } }, reviewing];
+  await again();
+  assert.deepEqual(await listing, { status: 'listed', posts: [{ title, postId: noteId }], cards: [selected, reviewing] });
+  assert.equal((await f.run('lookup', { cardKey: reviewing.key })).status, 'changed');
+  assert.equal((await f.run('lookup', { cardKey: selected.key, ...douyinAccount })).status, 'changed');
+  assert.equal((await f.run('lookup', { cardKey: selected.key, postId: noteId })).status, 'unavailable');
+  const read = once(f.state, 'action');
+  const pending = f.run('lookup', { cardKey: selected.key });
+  const [approve] = await read;
+  assert.ok(f.state.text.includes(title));
+  assert.deepEqual(f.state.calls, []);
+  f.state.cardResult = { postId };
+  const mismatch = once(f.state, 'action');
+  await approve();
+  const [confirm] = await mismatch;
+  assert.ok(f.state.text.includes(wordsFor('en', 'xiaohongshu').noMatch));
+  f.state.cardResult = { postId: noteId, observedAt: 123 };
+  await confirm();
+  assert.deepEqual(await pending, { status: 'read', cardKey: selected.key, postId: noteId,
+    values: { views: 0, likes: 2 }, observedAt: 123 });
+  f.page.emit('did-navigate-in-page');
+  assert.equal((await f.run('lookup', { cardKey: selected.key })).status, 'changed');
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('Xiaohongshu reads only complete note IDs, and a linked reading uses the saved link even when sent other IDs', async t => {
+  const f = await fixture(t, true, 'xiaohongshu');
+  for (const invalid of [postId, f.bvid, noteId.slice(1), noteId + '0', noteId + '?x=1', 123, [noteId], undefined]) {
+    assert.equal((await f.run('lookup', { postId: invalid })).status, 'unavailable');
+  }
+  assert.equal((await f.run('lookup', { ...douyinAccount, postId: noteId })).status, 'unavailable');
+  assert.equal(f.state.windows.length, 0);
+  assert.equal((await approveTask(f, 'lookup', { postId: noteId })).postId, noteId);
+  const preview = await approveTask(f, 'report', { postId: '0123456789abcdef11223345', bvid: f.bvid });
+  assert.equal(f.state.url, xiaohongshu.managementUrl);
+  assert.equal(preview.postId, noteId);
+  assert.deepEqual(preview.values, { views: 0, saves: 1 });
+  assert.deepEqual(f.state.calls, Array(2).fill({ postId: noteId, bvid: undefined }));
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('Xiaohongshu toolbar words identify the right site in every supported language', () => {
+  for (const language of ['en', 'zh-CN', 'ja', 'ko', 'es']) {
+    const messages = wordsFor(language, 'xiaohongshu');
+    assert.deepEqual(Object.keys(messages), Object.keys(wordsFor(language)));
+    assert.match(messages.prepare, /RedNote|小红书|샤오홍슈/);
+    for (const text of Object.values(messages)) {
+      assert.ok(text.trim());
+      assert.doesNotMatch(text, /bilibili|\bBV\b|B 站|빌리빌리|douyin|抖音|더우인/i);
     }
   }
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createDraft, creatorRoute, postLink, supportsCreator, validPostId, type Account } from './library/social/model.ts';
 import {
   biliPostId, cardReading, checkReadings, latestReadings, linkedPostId, linkedReport, listedCards, listedPosts, matchingExports, metricsFor, postIdFor,
-  readMetrics, replacePlatformReport, reportTime, studioReading, type Observation, type Scope,
+  readMetrics, replacePlatformReport, reportTime, savedPostsFor, studioReading, type Observation, type Scope,
 } from './library/social/metrics.ts';
 import { guessColumn, previewReport, readReport } from './library/social/report.ts';
 
@@ -19,12 +19,110 @@ const dyPost = { postId: '7420000000000000001', title: 'Ride' };
 const dyOther = { ...dyPost, postId: '7420000000000000002' };
 const dyLink = 'https://www.douyin.com/video/' + dyPost.postId;
 
-test('creator browser routes Douyin explicitly, keeps legacy Bilibili requests and excludes other platforms', () => {
+test('creator browser routes Douyin and RedNote explicitly, keeps legacy Bilibili requests and excludes other platforms', () => {
   assert.equal(supportsCreator('douyin'), true);
   assert.equal(supportsCreator('bilibili'), true);
+  assert.equal(supportsCreator('xiaohongshu'), true);
   assert.equal(supportsCreator('weixin'), false);
+  assert.deepEqual(creatorRoute('xiaohongshu'), { platform: 'xiaohongshu' });
   assert.deepEqual(creatorRoute('douyin'), { platform: 'douyin' });
   assert.deepEqual(creatorRoute('bilibili'), {});
+});
+
+const red = 'xiaohongshu';
+const note = { postId: '66abcdef000000000000001a', title: 'Ride' };
+const anotherNote = { ...note, postId: '66abcdef000000000000001b' };
+const noteLink = 'https://www.xiaohongshu.com/explore/' + note.postId;
+const noteAccount: Account = { id: 'one', platform: red, label: 'Rides' };
+
+test('RedNote recognizes full note links and stores the ID without transient query or fragment data', () => {
+  const { postId } = note;
+  const shared = 'https://www.xiaohongshu.com/discovery/item/' + postId + '/?from=share#section';
+  for (const value of [postId, noteLink, shared]) assert.equal(postLink(red, '  ' + value + '  '), noteLink);
+  assert.equal(linkedPostId(red, shared), postId);
+  assert.equal(linkedPostId('douyin', noteLink), undefined);
+  assert.equal(validPostId(red, Number(postId)), false);
+  for (const input of [postId.slice(1), postId + '0', postId.toUpperCase(), postId.slice(0, -1) + 'g', dyPost.postId,
+    'https://xhslink.com/' + postId, 'https://www.xiaohongshu.com/user/profile/' + postId, noteLink + '/more',
+    'https://www.xiaohongshu.com.evil.test/explore/' + postId, 'http://www.xiaohongshu.com/explore/' + postId,
+    'https://user@www.xiaohongshu.com/explore/' + postId, reading.bvid, dyLink]) {
+    assert.equal(linkedPostId(red, postLink(red, input)), undefined);
+  }
+});
+
+test('RedNote titles are transient, duplicate names keep separate IDs and only the selected note supplies counts', () => {
+  const page = { status: 'listed' as const, posts: [dyPost, { ...note, values: { likes: 42 } }, anotherNote] };
+  assert.deepEqual(listedPosts(page, red), [note, anotherNote]);
+  assert.deepEqual(listedPosts(page, 'douyin'), [dyPost]);
+  assert.deepEqual(listedPosts({ ...page, posts: [...page.posts, { ...note, title: 'Other' }] }, red), [anotherNote]);
+  const values = { views: 0, likes: 8, comments: 3, shares: 1, saves: 4 };
+  const reply = { status: 'read' as const, postId: note.postId, observedAt: now, values: { ...values, coins: 9, watch: 7, danmaku: 0 } };
+  const checked = studioReading(noteLink, reply, [], now, red);
+  assert.equal(checked.status, 'ready');
+  assert.deepEqual(checked.record.values, values);
+  assert.equal(studioReading(noteLink, reply, [checked.record], now, red).status, 'duplicate');
+  for (const postId of [anotherNote.postId, dyPost.postId, reading.bvid]) {
+    assert.equal(studioReading(noteLink, { ...reply, postId }, [], now, red).status, 'unverified');
+  }
+  assert.equal(studioReading(noteLink, { ...reply, values: { views: -1, likes: 1.5, coins: 1 } }, [], now, red).status, 'unverified');
+});
+
+test('only unambiguous saved works from the selected account can be offered to link an export', () => {
+  const first = replacePlatformReport([], noteAccount, note.postId, [saved], note.title);
+  const other = replacePlatformReport(first, { ...noteAccount, id: 'two' }, note.postId, [saved], note.title);
+  const mixed = replacePlatformReport(other, { ...noteAccount, platform: 'douyin' }, dyPost.postId, [saved], dyPost.title);
+  const loaded = JSON.parse(JSON.stringify(mixed));
+  assert.deepEqual(savedPostsFor(loaded, noteAccount), [{ id: note.postId, report: first[0] }]);
+  assert.deepEqual(savedPostsFor([...loaded, ...first], noteAccount), []);
+  const draft = createDraft({ path: '/movies/ride.mp4', name: 'Ride', bytes: 2000, duration: 2, modified: 1 }, [noteAccount]);
+  const target = { ...draft.targets[0], selected: true, status: 'submitted' as const, link: noteLink };
+  const submitted = { ...draft, targets: [target] };
+  assert.deepEqual(linkedReport(loaded, target), first[0]);
+  assert.deepEqual(matchingExports([draft, submitted], red, noteAccount.id, note.postId), [submitted]);
+  assert.deepEqual(matchingExports([submitted], red, noteAccount.id, anotherNote.postId), []);
+  assert.equal(linkedReport(loaded, { ...target, observations: [saved] }), undefined);
+  assert.equal(linkedReport(loaded, { ...target, status: 'checking' }), undefined);
+  assert.deepEqual(target.observations, []);
+});
+
+test('refreshing a linked RedNote post compares successive readings and preserves missing counts', () => {
+  const first = studioReading(noteLink, {
+    status: 'read', postId: note.postId, observedAt: now - 60_000, values: { views: 0, saves: 2 },
+  }, [], now, red);
+  assert.equal(first.status, 'ready');
+  const reports = replacePlatformReport([], noteAccount, note.postId, [first.record], note.title);
+  const original = createDraft({ path: '/movies/ride.mp4', name: 'Ride', bytes: 2000, duration: 2, modified: 1 }, [noteAccount]);
+  const target = { ...original.targets[0], selected: true, status: 'submitted' as const, link: noteLink };
+  const history = linkedReport(reports, target)!.observations;
+  const next = studioReading(noteLink, {
+    status: 'read', postId: note.postId, observedAt: now, values: { views: 12, likes: 0 },
+  }, history, now, red);
+  assert.equal(next.status, 'ready');
+  const updated = replacePlatformReport(reports, noteAccount, note.postId, [...history, next.record]);
+  const reloaded = linkedReport(JSON.parse(JSON.stringify(updated)), target)!;
+  assert.equal(reloaded.title, note.title);
+  assert.equal(reloaded.observations.length, 2);
+  const point = latestReadings(reloaded.observations)!;
+  assert.deepEqual(point.before, { views: 0, saves: 2 });
+  assert.deepEqual(point.values, { views: 12, likes: 0 });
+  assert.deepEqual(target.observations, []);
+});
+
+test('RedNote CSV column matching binds note IDs and full links even when the titles are identical', () => {
+  assert.equal(guessColumn('观看量', red), 'views');
+  assert.equal(guessColumn('曝光量', red), '');
+  const file = readReport(['日期,笔记标题,笔记ID,笔记链接,点赞,收藏',
+    ['2026-04-01', note.title, note.postId, noteLink + '?from=share', '0', '1'],
+    ['2026-04-02', note.title, anotherNote.postId, noteLink, '2', '3'],
+    ['2026-04-03', note.title, note.postId, postLink(red, anotherNote.postId), '3', '1'],
+  ].map(line => typeof line === 'string' ? line : line.join(',')).join('\n'))!;
+  const columns = file.headers.map(key => guessColumn(key, red));
+  assert.deepEqual(columns, ['asOf', 'title', 'postId', 'link', 'likes', 'saves']);
+  const { rows } = previewReport(file, columns, { platform: red, link: noteLink }, scope, [], now);
+  assert.deepEqual(rows, [
+    { status: 'ready', record: { asOf: '2026-04-01', values: { likes: 0, saves: 1 } } },
+    { status: 'mismatch' }, { status: 'mismatch' },
+  ]);
 });
 
 test('a Douyin lookup requires an exact string ID or full video permalink', () => {
@@ -64,6 +162,21 @@ test('Douyin keeps exact IDs despite duplicate titles, rejects mixed identities 
 
 const dyCard = { key: crypto.randomUUID(), title: 'Ride', publishedAt: '2026-04-11 00:01', pending: false };
 const cardReply = { status: 'read' as const, postId: dyPost.postId, cardKey: dyCard.key, values: { views: 36, likes: 0 }, observedAt: now };
+
+test('a temporary RedNote card key never substitutes for a note ID or resolves to a Douyin video', () => {
+  const card = { ...dyCard, key: crypto.randomUUID() };
+  const reply = { ...cardReply, cardKey: card.key, postId: note.postId };
+  assert.deepEqual(listedCards({ status: 'listed', posts: [], cards: [card] }, red), [card]);
+  assert.equal(cardReading(card, noteAccount, [], cardReply, now), undefined);
+  assert.equal(cardReading(card, noteAccount, [], { ...reply, postId: dyPost.postId }, now), undefined);
+  assert.equal(cardReading({ ...card, pending: true }, noteAccount, [], reply, now), undefined);
+  const result = cardReading(card, noteAccount, [], reply, now);
+  assert.equal(result?.id, note.postId);
+  assert.equal(result?.checked.status, 'ready');
+  const reports = replacePlatformReport([], noteAccount, result.id, [result.checked.record], card.title);
+  assert.ok(!JSON.stringify(reports).includes(card.key));
+  assert.equal(cardReading(card, noteAccount, reports, reply, now)?.checked.status, 'duplicate');
+});
 
 test('Douyin cards retain title, time and pending status without borrowing IDs or counts from the list', () => {
   const pending = { ...dyCard, key: crypto.randomUUID(), pending: true };
@@ -251,7 +364,7 @@ test('a real zero survives and a missing or unsupported metric stays absent', ()
     metricsFor('weixin'), scope.period, now), {
     status: 'ready', record: { asOf: '2026-04-01', values: { likes: 0, completion: 48.6, watch: 12.2 } },
   });
-  assert.equal(readMetrics({ asOf: '2026-04-01', views: '0' }, metricsFor('xiaohongshu'), scope.period, now).status, 'missingValues');
+  assert.equal(readMetrics({ asOf: '2026-04-01', coins: '0' }, metricsFor('xiaohongshu'), scope.period, now).status, 'missingValues');
   for (const views of ['1.5', '-1', '=1+2', '1,02', '0xA', '1e3', '9007199254740992']) {
     assert.equal(readMetrics({ asOf: '2026-04-01', views }, keys, scope.period, now).status, 'invalidValue');
   }

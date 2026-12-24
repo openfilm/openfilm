@@ -1,5 +1,5 @@
 import { reportHeaders } from '../../../i18n/social-analytics.ts';
-import type { Platform } from './model.ts';
+import { noteId, type Platform } from './model.ts';
 import { checkReadings, metricsFor, readMetrics, type Metric, type Observation, type Scope } from './metrics.ts';
 
 export type Report = { headers: string[]; rows: string[][] };
@@ -53,6 +53,7 @@ export function identityColumn(key: Column) {
 
 // Only strip tracking data when a known URL structure carries a stable post ID in the path.
 function postKey(platform: Platform, link: string): string {
+  if (platform === 'xiaohongshu') return noteId(link) ?? '';
   try {
     const url = new URL(link);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
@@ -62,7 +63,6 @@ function postKey(platform: Platform, link: string): string {
       douyin: host === 'douyin.com' && /^\/video\/(\d+)\/?$/.exec(url.pathname),
       kuaishou: host === 'kuaishou.com' && /^\/short-video\/([\w-]+)\/?$/.exec(url.pathname),
       weixin: false,
-      xiaohongshu: false,
     };
     const id = ids[platform];
     return Array.isArray(id) ? id[1] : url.href;

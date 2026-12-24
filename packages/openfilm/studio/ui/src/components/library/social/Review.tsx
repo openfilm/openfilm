@@ -4,7 +4,7 @@ import { formatBytes } from '@/lib/project-sources';
 import { useCreatorUpload } from './CreatorBrowser';
 import { downloadKit } from './kit';
 import { useLanguage } from '@/i18n';
-import { socialWords } from '@/i18n/social';
+import { creatorLabels, socialWords } from '@/i18n/social';
 import { studioHost } from '@/lib/host';
 import { changeStatus, copyFor, reviewable, postLink, sameFile, sites, supportsCreator, validLink, type Draft, type Platform, type Target } from './model';
 import styles from './Social.module.css';
@@ -69,11 +69,12 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
   React.useEffect(() => setLink(target.link), [draft.id, target.link, target.status]);
   const permalink = postLink(platform, link);
   const invalid = Boolean(permalink && !validLink(platform, permalink));
-  const hint = s(platform === 'bilibili' ? 'biliLink' : platform === 'douyin' ? 'douyinLink' : 'link');
+  const labels = supportsCreator(platform) ? creatorLabels[platform] : null;
+  const hint = s(labels?.link ?? 'link');
   const [failed, setFailed] = React.useState(false);
   const [launching, setBusy] = React.useState(false);
   const upload = useCreatorUpload(draft, target.account, onRefresh);
-  const internal = supportsCreator(platform) && Boolean(studioHost?.social?.bilibili);
+  const internal = labels && Boolean(studioHost?.social?.bilibili);
   const busy = launching || upload.waiting;
   const started = React.useRef(false);
   const mounted = React.useRef(true);
@@ -128,7 +129,7 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
     </div>
     {failed && <p className={styles.warning} role="alert">{s('failedOpen')}</p>}
     {edit && !reviewable(copy) && <p className={styles.warning}>{s('missing')}</p>}
-    {internal && edit && <p>{s(platform === 'douyin' ? 'douyinHint' : 'assistHint')}</p>}
+    {internal && edit && <p>{s(labels.hint)}</p>}
     {internal && (checking || edit) && upload.notice}
     {checking && (!target.assisted || !upload.notice) && <p className={styles.warning}>{s('checkFirst')}</p>}
     {!edit && <div className={styles.row}>
@@ -148,7 +149,8 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
         <button type="button" className={internal ? styles.button : styles.primary} data-social-launch="" disabled={busy || !ready || !reviewable(copy)} onClick={launch}>{s(internal ? 'manualSite' : 'next')}<ArrowUpRight size={14} /></button>
         {internal && <button type="button" className={styles.primary}
           data-social-bili={platform === 'bilibili' ? '' : undefined} data-social-douyin={platform === 'douyin' ? '' : undefined}
-          disabled={busy || !ready || !reviewable(copy)} onClick={upload.prepare}>{s(platform === 'douyin' ? 'assistDouyin' : 'assist')}</button>}
+          data-social-xiaohongshu={platform === 'xiaohongshu' ? '' : undefined}
+          disabled={busy || !ready || !reviewable(copy)} onClick={upload.prepare}>{s(labels.assist)}</button>}
       </> : <>
         <button type="button" className={styles.button} onClick={() => onOpen(platform)}>{s('open')}<ArrowUpRight size={14} /></button>
         {internal && checking && target.assisted && upload.resume}

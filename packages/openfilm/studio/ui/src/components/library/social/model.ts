@@ -5,22 +5,23 @@ export { platformLabel }
 export const platforms = ['douyin', 'xiaohongshu', 'bilibili', 'weixin', 'kuaishou'] as const
 export type Platform = typeof platforms[number]
 
-export const creatorPlatforms = ['bilibili', 'douyin'] as const
+export const creatorPlatforms = ['bilibili', 'douyin', 'xiaohongshu'] as const
 export type CreatorPlatform = typeof creatorPlatforms[number]
 
 export function supportsCreator(platform: Platform): platform is CreatorPlatform {
-  return platform === 'bilibili' || platform === 'douyin'
+  return creatorPlatforms.some(p => p === platform)
 }
 
 // Older hosts use the absence of a platform selector for Bilibili.
 export function creatorRoute(platform: Platform) {
-  return platform === 'douyin' ? { platform } as const : {}
+  return supportsCreator(platform) && platform !== 'bilibili' ? { platform } as const : {}
 }
 
 export function validPostId(platform: Platform, id: unknown): id is string {
   if (typeof id !== 'string') return false
-  return platform === 'douyin' ? /^[0-9]{15,20}$/.test(id) :
-    platform === 'bilibili' && /^BV[0-9A-Za-z]{10}$/.test(id)
+  if (platform === 'xiaohongshu') return /^[0-9a-f]{24}$/.test(id)
+  if (platform === 'douyin') return /^[0-9]{15,20}$/.test(id)
+  return platform === 'bilibili' && /^BV[0-9A-Za-z]{10}$/.test(id)
 }
 
 export interface Account {
@@ -83,9 +84,18 @@ export const sites = {
   kuaishou: ['https://cp.kuaishou.com/', 'article/publish/video', 'kuaishou.com'],
 } as const
 
+export function noteId(link: string) {
+  return /^https:\/\/(?:www\.)?xiaohongshu\.com\/(?:explore|discovery\/item)\/([0-9a-f]{24})\/?(?:[?#].*)?$/.exec(link)?.[1]
+}
+
 /** Let the creator paste the ID shown in the dashboard without looking up a public URL. */
 export function postLink(platform: Platform, input: string) {
   const value = input.trim()
+  if (platform === 'xiaohongshu') {
+    // A shared note URL may include transient access and attribution parameters.
+    const id = validPostId(platform, value) ? value : noteId(value)
+    return id ? 'https://www.xiaohongshu.com/explore/' + id : value
+  }
   if (!validPostId(platform, value)) return value
   return platform === 'douyin' ? 'https://www.douyin.com/video/' + value : 'https://www.bilibili.com/video/' + value + '/'
 }

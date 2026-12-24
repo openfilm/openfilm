@@ -1,4 +1,4 @@
-import type { Platform } from '../components/library/social/model.ts';
+import type { CreatorPlatform, Platform } from '../components/library/social/model.ts';
 
 const labels = {
   douyin: ['Douyin', '抖音', 'Douyin', '더우인', 'Douyin'],
@@ -55,6 +55,10 @@ const labels = {
   cleared: ['Session cleared', '已清除本机登录', 'ログインを消去しました', '세션을 지웠습니다', 'Sesión borrada'],
   assist: ['Prepare on Bilibili','在 B 站自动填稿','Bilibili で自動入力','빌리빌리 자동 입력','Rellenar en Bilibili'],
   assistDouyin: ['Prepare on Douyin', '在抖音自动填稿', 'Douyin で自動入力', '더우인 자동 입력', 'Rellenar en Douyin'],
+  assistRedNote: ['Prepare on RedNote', '在小红书自动填稿', 'RedNote で自動入力', '샤오홍슈 자동 입력', 'Rellenar en RedNote'],
+  redNoteHint: ['Check the account before choosing Upload & fill. Review the note, cover and visibility on RedNote, then publish it yourself.', '核对账号后点「上传并填稿」。请在小红书检查笔记内容、封面和可见范围，亲自发布。', 'アカウントを確認してアップロードします。RedNote で投稿内容、カバー、公開範囲を確認し、ご自身で投稿してください。', '계정을 확인하고 업로드하세요. 샤오홍슈에서 노트 내용, 표지, 공개 범위를 확인한 후 직접 게시하세요.', 'Verifica la cuenta antes de subir. Revisa la nota, la portada y la visibilidad en RedNote y publica personalmente.'],
+  resumeRedNote: ['Return to RedNote', '回到小红书', 'RedNote に戻る', '샤오홍슈로 돌아가기', 'Volver a RedNote'],
+  redNoteLink: ['Paste a RedNote note ID or link for analytics', '粘贴小红书笔记 ID 或笔记链接，供后续读取数据', '分析用の RedNote ノート ID またはリンク', '분석용 샤오홍슈 노트 ID 또는 링크', 'ID o enlace de la nota de RedNote para el análisis'],
   douyinHint: ['Check the account before choosing Upload & fill. Your cover will fit the 4:3 frame with padding as needed. Review the vertical crop and visibility, then publish yourself.', '核对账号后点「上传并填稿」。横封面按 4:3 等比补边。请检查竖封面裁切和可见范围，亲自发布。', 'アカウントを確認してアップロードします。横カバーは余白で 4:3 に調整されます。縦の表示と公開範囲を確認し、ご自身で投稿してください。', '계정을 확인한 뒤 업로드하세요. 가로 표지는 여백을 넣어 4:3으로 맞춥니다. 세로 표지와 공개 범위를 확인한 후 직접 게시하세요.', 'Verifica la cuenta antes de subir. La portada horizontal se ajusta a 4:3 con márgenes. Revisa el recorte vertical y la visibilidad y publica personalmente.'],
   siteCheck: ['Douyin could not finish its video check. Check again on the site before publishing.', '抖音未完成作品检测。请在原站重新检查后再决定是否发布。', 'Douyin の作品チェックは未完了です。公開前にサイトで再確認してください。', '더우인 작품 검사가 완료되지 않았습니다. 게시 전에 사이트에서 다시 확인하세요.', 'Douyin no pudo completar la revisión. Vuelve a comprobarla en el sitio antes de publicar.'],
   resumeDouyin: ['Return to Douyin', '回到抖音', 'Douyin に戻る', '더우인으로 돌아가기', 'Volver a Douyin'],
@@ -104,6 +108,12 @@ const labels = {
   planned: ['Planned time · set on site', '计划时间 · 需在原站设置', '予定時刻 · 投稿先で設定', '계획 시간 · 사이트에서 설정', 'Hora prevista · programar en el sitio'],
   save: ['Save', '保存', '保存', '저장', 'Guardar'],
 } satisfies Record<string, [string, string, string, string, string]>;
+
+export const creatorLabels = {
+  bilibili: { assist: 'assist', hint: 'assistHint', resume: 'resumeSite', link: 'biliLink' },
+  douyin: { assist: 'assistDouyin', hint: 'douyinHint', resume: 'resumeDouyin', link: 'douyinLink' },
+  xiaohongshu: { assist: 'assistRedNote', hint: 'redNoteHint', resume: 'resumeRedNote', link: 'redNoteLink' },
+} as const satisfies Record<CreatorPlatform, Record<'assist' | 'hint' | 'resume' | 'link', keyof typeof labels>>;
 
 export function socialWords(language: string) {
   const i = ['en', 'zh-CN', 'ja', 'ko', 'es'].indexOf(language);

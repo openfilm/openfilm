@@ -32,17 +32,19 @@ const messages = {
   noMatch: ['No verified data. Bring the matching video and its counts into view.','未能核对，请将对应作品和数据滚动到可见区域再试。','確認できません。該当する動画と数値を表示してください。','확인하지 못했습니다. 해당 동영상과 수치를 화면에 표시하세요.','Sin datos verificados. Muestra el vídeo y sus recuentos.'],
   preview: ['Review metrics in Studio before saving.','请回创作者中心核对并保存数据。','スタジオで数値を確認し保存してください。','스튜디오에서 지표를 확인하고 저장하세요.','Revisa y guarda las métricas en el estudio.'],
 };
+const video = {
+  goUpload: ['Go to video upload', '进入视频上传页', '動画のアップロードへ', '동영상 업로드로 이동', 'Ir a subir vídeo'],
+  partial: ['Check the upload and complete any missing fields. Nothing was published.', '请核对视频上传进度并手动补全缺项。尚未发布。', 'アップロードを確認し、不足分を入力してください。未公開です。', '업로드를 확인하고 빈칸을 채우세요. 아직 게시되지 않았습니다.', 'Comprueba la subida y completa los campos pendientes. No se ha publicado nada.'],
+  occupied: ['Open a blank upload form. Your existing work is unchanged.', '检测到已有内容，请先打开空白视频上传页。', '空の動画アップロード画面を開いてください。既存の作品は変更していません。', '빈 동영상 업로드 화면을 여세요. 기존 내용은 유지됩니다.', 'Abre un formulario de subida vacío. Tu trabajo no se ha modificado.'],
+};
 const douyin = {
   verify: ['Check your works and drafts before retrying. No file was re-sent.', '请先检查抖音作品管理和草稿箱，未重复发送文件。', '再試行前に作品と下書きをご確認ください。ファイルの再送はしていません。', '다시 시도하기 전에 게시물과 초안을 확인하세요. 파일을 다시 보내지 않았습니다.', 'Comprueba tus publicaciones y borradores antes de reintentar. El archivo no se ha reenviado.'],
   verifyFirst: ['Complete verification on Douyin before uploading.', '请先在抖音完成验证，再上传。', 'Douyin で認証を済ませてからアップロードしてください。', '더우인에서 인증한 후 업로드하세요.', 'Completa la verificación en Douyin antes de subir el vídeo.'],
   verifyAccount: ['Complete verification on Douyin, then continue without resending the video.', '已暂停填稿。请在抖音完成验证后继续，不会重新发送视频。', '入力を一時停止しました。Douyin で認証後に再開してください。動画は再送しません。', '입력을 멈췄습니다. 더우인에서 인증 후 계속하세요. 영상을 다시 보내지 않습니다.', 'Completa la verificación en Douyin y continúa sin reenviar el vídeo.'],
   signIn: ['Sign in to Douyin to continue. No files will be sent during sign-in.', '请先登录抖音。登录期间不会发送文件。', 'Douyin にログインしてください。ログイン中はファイルを送信しません。', '더우인에 로그인하세요. 로그인 중에는 파일을 보내지 않습니다.', 'Inicia sesión en Douyin. No se enviarán archivos durante el inicio de sesión.'],
-  goUpload: ['Go to video upload', '进入视频上传页', '動画のアップロードへ', '동영상 업로드로 이동', 'Ir a subir vídeo'],
   goReport: ['Go to your videos', '进入作品管理', '作品管理へ', '게시물 관리로 이동', 'Ir a tus vídeos'],
   prepare: ['Check the account. This sends files to Douyin. Only you can publish.', '请核对账号。点击后会上传文件到抖音，最后由你发布。', 'アカウントをご確認ください。Douyin にファイルを送信し、公開はご自身で行います。', '계정을 확인하세요. 파일을 더우인에 전송한 후 직접 게시하세요.', 'Verifica la cuenta. Los archivos se enviarán a Douyin. Solo tú puedes publicar.'],
   prepared: ['Check the upload, caption, cover and visibility. Publish manually on Douyin.', '已填稿。请核对上传进度、文案、封面和可见范围，最后在抖音亲自发布。', '入力済みです。アップロード、説明文、カバー、公開範囲を確認し、Douyin でご自身で公開してください。', '업로드 상태, 설명, 표지와 공개 범위를 확인하고 더우인에서 직접 게시하세요.', 'Revisa la subida, la descripción, la portada y la visibilidad. Publica tú en Douyin.'],
-  partial: ['Check the upload and complete any missing fields. Nothing was published.', '请核对视频上传进度并手动补全缺项。尚未发布。', 'アップロードを確認し、不足分を入力してください。未公開です。', '업로드를 확인하고 빈칸을 채우세요. 아직 게시되지 않았습니다.', 'Comprueba la subida y completa los campos pendientes. No se ha publicado nada.'],
-  occupied: ['Open a blank upload form. Your existing work is unchanged.', '检测到已有内容，请先打开空白视频上传页。', '空の動画アップロード画面を開いてください。既存の作品は変更していません。', '빈 동영상 업로드 화면을 여세요. 기존 내용은 유지됩니다.', 'Abre un formulario de subida vacío. Tu trabajo no se ha modificado.'],
   unavailable: ['Sign in and open a blank upload page before trying again.', '请登录抖音并打开空白视频上传页，再试一次。', 'Douyin にログインし、空のアップロード画面を開いて再試行してください。', '더우인에 로그인하고 빈 동영상 업로드 화면에서 다시 시도하세요.', 'Inicia sesión en Douyin y abre una página de subida vacía antes de reintentar.'],
   report: ['Find this video in your posts. Only its visible counts will be read.', '请在作品管理中找到该作品，仅读取对应作品的可见数据。', '作品管理でこの動画を表示してください。この作品に表示中の数値だけを読み取ります。', '게시물 관리에서 이 영상을 찾으세요. 해당 영상에 표시된 수치만 읽습니다.', 'Busca este vídeo entre tus publicaciones. Solo se leerán sus cifras visibles.'],
   reportUnavailable: ['Could not read your videos. Return to Studio and try again.', '无法读取作品，请回创作者中心重试。', '作品を読み取れません。スタジオに戻って再度お試しください。', '게시물을 읽지 못했습니다. 스튜디오에서 다시 시도하세요.', 'No se pudieron leer los vídeos. Vuelve al estudio e inténtalo de nuevo.'],
@@ -50,8 +52,35 @@ const douyin = {
   noMatch: ['Search by title to show only this video. Check that the counts are visible and try again.', '请搜索标题，只保留目标作品，确认数据可见后重试。', 'タイトルで検索し、対象の動画だけを表示してください。数値が見える状態で再試行してください。', '제목으로 검색하여 이 영상만 남기세요. 수치가 보이면 다시 시도하세요.', 'Busca por título para mostrar solo este vídeo. Comprueba que las cifras sean visibles y vuelve a intentarlo.'],
 };
 
+const xiaohongshu = {
+  verify: ['Check your RedNote notes and drafts before retrying. No file has been re-sent.', '请先检查小红书笔记管理和草稿箱，未重复发送文件。', '再試行前に RedNote のノートと下書きをご確認ください。ファイルは再送していません。', '다시 시도하기 전에 샤오홍슈의 노트와 초안을 확인하세요. 파일을 다시 보내지 않았습니다.', 'Comprueba tus notas y borradores en RedNote antes de reintentar. El archivo no se ha reenviado.'],
+  verifyFirst: ['Complete verification on RedNote before uploading.', '请先在小红书完成验证，再上传。', 'RedNote で認証を済ませてからアップロードしてください。', '샤오홍슈에서 인증한 후 업로드하세요.', 'Completa la verificación en RedNote antes de subir el vídeo.'],
+  verifyAccount: ['Complete verification on RedNote, then continue without resending the video.', '已暂停填稿。请在小红书完成验证后继续，不会重新发送视频。', '入力を一時停止しました。 RedNote で認証後に再開してください。動画は再送しません。', '입력을 멈췄습니다. 샤오홍슈에서 인증 후 계속하세요. 영상을 다시 보내지 않습니다.', 'Completa la verificación en RedNote y continúa sin reenviar el vídeo.'],
+  signIn: ['Sign in to RedNote to continue. No files will be sent during sign-in.', '请先登录小红书。登录期间不会发送文件。', 'RedNote にログインしてください。ログイン中はファイルを送信しません。', '샤오홍슈에 로그인하세요. 로그인 중에는 파일을 보내지 않습니다.', 'Inicia sesión en RedNote. No se enviarán archivos durante el inicio de sesión.'],
+  goReport: ['Go to your notes', '进入笔记管理', 'ノート管理へ', '노트 관리로 이동', 'Ir a tus notas'],
+  prepare: ['Check the account. This sends files to RedNote. Only you can publish.', '请核对账号。点击后会上传文件到小红书，最后由你发布。', 'アカウントをご確認ください。 RedNote にファイルを送信し、公開はご自身で行います。', '계정을 확인하세요. 파일을 샤오홍슈에 전송한 후 직접 게시하세요.', 'Verifica la cuenta. Los archivos se enviarán a RedNote. Solo tú puedes publicar.'],
+  prepared: ['Check the upload, caption, cover and visibility. Publish manually on RedNote.', '已填稿。请核对上传进度、文案、封面和可见范围，最后在小红书亲自发布。', '入力済みです。アップロード、説明文、カバー、公開範囲を確認し、 RedNote でご自身で公開してください。', '업로드 상태, 설명, 표지와 공개 범위를 확인하고 샤오홍슈에서 직접 게시하세요.', 'Revisa la subida, la descripción, la portada y la visibilidad. Publica tú en RedNote.'],
+  unavailable: ['Sign in to RedNote and open a blank video upload page before trying again.', '请登录小红书并打开空白视频上传页，再试一次。', 'RedNote にログインし、空の動画アップロード画面を開いて再試行してください。', '샤오홍슈에 로그인하고 빈 동영상 업로드 화면에서 다시 시도하세요.', 'Inicia sesión en RedNote y abre una página de subida de vídeo vacía antes de reintentar.'],
+  report: ['Find this note. Only its visible counts will be read.', '请在笔记管理中找到该笔记，仅读取这篇笔记的可见数据。', 'ノート管理で対象のノートを表示してください。このノートに表示中の数値だけを読み取ります。', '노트 관리에서 이 노트를 찾으세요. 해당 노트에 표시된 수치만 읽습니다.', 'Busca esta nota. Solo se leerán sus cifras visibles.'],
+  reportUnavailable: ['Could not read your notes. Return to Studio and try again.', '无法读取笔记，请回创作者中心重试。', 'ノートを読み取れません。スタジオに戻って再度お試しください。', '노트를 읽지 못했습니다. 스튜디오에서 다시 시도하세요.', 'No se pudieron leer las notas. Vuelve al estudio e inténtalo de nuevo.'],
+  list: ['Check the account. Read only visible note titles, publication times, review status and available IDs.', '请核对账号。仅读取当前页可见的笔记标题、发布时间、审核状态和笔记 ID。', 'アカウントを確認してください。このページに表示されたノートのタイトル、公開日時、審査状況、ID のみを読み取ります。', '계정을 확인하세요. 현재 페이지에 표시된 노트 제목, 게시 시각, 검토 상태 및 ID만 읽습니다.', 'Verifica la cuenta. Solo se leerán los títulos, fechas de publicación, estados de revisión e identificadores visibles de las notas.'],
+  listAction: ['Read note list', '读取笔记列表', 'ノート一覧を読み取る', '노트 목록 읽기', 'Leer lista de notas'],
+  emptyList: ['The current list has no notes.', '当前列表暂无笔记。', '現在の一覧にはノートがありません。', '현재 목록에 노트가 없습니다.', 'La lista actual no contiene notas.'],
+  pendingList: ['These notes are under review. Refresh the list once review is complete.', '这些笔记正在审核，请在审核完成后刷新列表。', 'これらのノートは審査中です。審査後に一覧を更新してください。', '이 노트들은 검토 중입니다. 검토가 끝나면 목록을 새로 고치세요.', 'Estas notas están en revisión. Actualiza la lista cuando termine la revisión.'],
+  refreshList: ['The list changed. Refresh it in Studio and select your note again.', '列表已变更，请回创作者中心刷新列表并重新选择笔记。', '一覧が変わりました。スタジオで一覧を更新してノートを選び直してください。', '목록이 변경되었습니다. 스튜디오에서 목록을 새로 고친 후 노트를 다시 선택하세요.', 'La lista ha cambiado. Actualízala en el estudio y vuelve a elegir la nota.'],
+  noPosts: ['No notes identified. Scroll or switch pages and try again.', '未识别到笔记，请滚动或翻页后重试。', 'ノートを確認できません。スクロールするかページを切り替えて再度お試しください。', '노트를 찾을 수 없습니다. 스크롤하거나 페이지를 바꾼 후 다시 시도하세요.', 'No se encontraron notas. Desplázate o cambia de página e inténtalo de nuevo.'],
+  choosePost: ['Choose a note in Studio to read its metrics.', '请回创作者中心选择一篇笔记，再读取数据。', 'スタジオに戻り、数値を読み取るノートを選んでください。', '스튜디오로 돌아가 지표를 읽을 노트를 선택하세요.', 'Vuelve al estudio y elige una nota para leer sus métricas.'],
+  read: ['Read metrics', '读取当前笔记', '数値を読む', '지표 읽기', 'Leer métricas'],
+  noMatch: ['No verified data. Bring the matching note and its counts into view.', '未能核对，请将对应笔记和数据滚动到可见区域再试。', '確認できません。該当するノートと数値を表示してください。', '확인하지 못했습니다. 해당 노트와 수치를 화면에 표시하세요.', 'Sin datos verificados. Muestra la nota y sus recuentos.'],
+};
+
+const toolbars = new Map([
+  ['douyin', { ...messages, ...video, ...douyin }],
+  ['xiaohongshu', { ...messages, ...video, ...xiaohongshu }],
+]);
+
 export function wordsFor(language, platform = 'bilibili') {
   const index = ['en', 'zh-CN', 'ja', 'ko', 'es'].indexOf(language);
-  const labels = platform === 'douyin' ? { ...messages, ...douyin } : messages;
+  const labels = toolbars.get(platform) ?? messages;
   return Object.fromEntries(Object.entries(labels).map(([key, values]) => [key, values[index] ?? values[0]]));
 }

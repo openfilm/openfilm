@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { createCreatorBrowser } from './creator-browser.mjs';
 import * as bilibili from './bilibili-page.mjs';
 import * as douyin from './douyin-page.mjs';
+import * as xiaohongshu from './xiaohongshu-page.mjs';
 import { douyinCover } from './douyin-cover.mjs';
 import { bvidOf, managementUrl, reportUrl } from './bilibili-report.mjs';
 import { coverOf } from './social-media.mjs';
@@ -22,8 +23,12 @@ const sites = new Map([
     validId: id => Boolean(reportUrl(id)), login: url => url.startsWith('https://passport.bilibili.com/'),
   }],
   ['douyin', {
-    ...douyin, idKey: 'postId',
+    ...douyin, idKey: 'postId', cardPicker: true, confirmsEmpty: true,
     login: url => /^https:\/\/creator\.douyin\.com\/(?:login\/?)?(?:[?#]|$)/.test(url),
+  }],
+  ['xiaohongshu', {
+    ...xiaohongshu, idKey: 'postId', cardPicker: true, confirmsEmpty: true,
+    login: url => /^https:\/\/creator\.xiaohongshu\.com\/login\/?(?:[?#]|$)/.test(url),
   }],
 ]);
 
@@ -64,7 +69,7 @@ async function lookupAccount(store, owner, accountId, platform) {
   return accounts.find(account => account.platform === platform && account.id === accountId);
 }
 
-// A Douyin work card can have a title and publication time but no permalink.
+// A work card can have a title and publication time but no permalink.
 // Never turn those labels (or the temporary handle) into an assumed video ID.
 function listedCards(items) {
   if (!Array.isArray(items) || items.length > 50) return null;
@@ -237,10 +242,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
         page.once('did-navigate', cancel);
         browser.toolbar({
           text: words.verifyAccount, action: words.resume,
-          // Douyin can change to its editor after accepting the file. That route is
+          // Some sites transition to an editor after accepting the file. That route is
           // valid only for continuing this reserved handoff, never for a fresh upload.
           onAction: () => finish(active() && !event.sender.isDestroyed() && fromPage(event) &&
-            (ready() || (platform === 'douyin' && !page.isDestroyed() && canOperate(page.getURL(), 'compose')))),
+            (ready() || (!page.isDestroyed() && canOperate(page.getURL(), 'compose')))),
         });
       });
     }
@@ -286,10 +291,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             if (listing) {
               if (result.status === 'cancelled') return task.resolve(cancelled);
               if (result.status !== 'listed' || !Array.isArray(result.posts)) return prompt(words.noPosts);
-              const cards = platform === 'douyin' && result.cards !== undefined ? listedCards(result.cards) : [];
+              const cards = site.cardPicker && result.cards !== undefined ? listedCards(result.cards) : [];
               if (!cards || result.posts.length + cards.length > 50) return prompt(words.noPosts);
-              // Only Douyin currently distinguishes a confirmed empty page from a failed read.
-              const empty = platform === 'douyin' && !result.posts.length && !cards.length;
+              // Accept an empty page only when the adapter explicitly recognizes that state.
+              const empty = site.confirmsEmpty && !result.posts.length && !cards.length;
               // Titles and IDs are transient choices. Even an over-inclusive adapter cannot pass
               // counts through this operation. Reading a selection requires another toolbar action.
               const posts = result.posts.filter(post => site.validId(post?.[idKey]) && typeof post.title === 'string' && post.title.trim())
@@ -370,7 +375,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const { op, owner, accountId, requestId, cardKey, platform = 'bilibili' } = args;
     const site = sites.get(platform);
     if (!site || !fromPage(event) || typeof owner !== 'string' || !owner || owner.length > 1024) return unavailable;
-    if (cardKey !== undefined && (platform !== 'douyin' || op !== 'lookup' || !uuid(cardKey) ||
+    if (cardKey !== undefined && (!site.cardPicker || op !== 'lookup' || !uuid(cardKey) ||
         'postId' in args || 'bvid' in args)) return unavailable;
     if (op === 'leave') {
       // A legacy owner change must also dispose of any newly supported site windows.
@@ -445,7 +450,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       for (const session of sessions.values()) {
         if (session.picker?.sender === event.sender && (op === 'list' || session !== entry)) session.picker.clear();
       }
-      if (op === 'list' && platform === 'douyin') task.picker = startPicker(entry, event.sender);
+      if (op === 'list' && site.cardPicker) task.picker = startPicker(entry, event.sender);
       else if (cardKey) task.picker = entry.picker;
     }
     entry.task = task;

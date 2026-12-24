@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Xiaohongshu video editor fixture</title>
+<style>
+  body { max-width: 680px; margin: 24px auto; font: 15px/1.6 system-ui; }
+  .upload-wrapper, .upload-cover, .tiptap, input, button { padding: 12px; border: 1px solid #aaa; margin: 8px 0; font: inherit; }
+  input { width: 70%; }
+  img { display: block; width: 180px; height: 128px; object-fit: contain; background: #eee; }
+  .tiptap { min-height: 60px; white-space: pre-wrap; }
+  .cover-dialog { position: fixed; inset: 10%; padding: 24px; background: white; border: 1px solid #aaa; }
+</style>
+<body data-fixture="/publish/publish">
+<div class="upload-wrapper">
+  <input class="upload-input" id="video" type="file" accept=".mp4,.mov" hidden>
+  点击上传视频
+</div>
+<section id="editor" hidden>
+  <div class="upload-status">上传中</div>
+  <div class="d-input"><input id="title" type="text" placeholder="填写标题" maxlength="20"></div>
+  <div id="body" class="tiptap ProseMirror" contenteditable="true"><p><br></p></div>
+  <div class="video-cover">
+    <img id="preview" alt="">
+    <button id="edit" type="button">编辑封面</button>
+  </div>
+  <form id="post">
+    <button type="button" id="outside">完成</button>
+    <button type="button" id="draft">存草稿</button>
+    <button type="submit" id="publish">发布</button>
+  </form>
+</section>
+<div class="cover-dialog" role="dialog" hidden>
+  <h2>编辑封面</h2>
+  <div class="upload-cover">上传封面<input id="cover" type="file" accept="image/jpeg,image/png" hidden></div>
+  <img class="cover-preview" alt="">
+  <button type="button" id="done">完成</button>
+</div>
+<script>
+const one = selector => document.querySelector(selector);
+window.fixtureEvents = [];
+async function send(path, file) {
+  const data = new FormData();
+  data.append('file', file);
+  const response = await fetch(path, { method: 'POST', body: data });
+  if (!response.ok) throw new Error('Fixture upload failed');
+}
+one('#video').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  window.fixtureVideo = event.target;
+  one('.upload-wrapper').remove();
+  one('#editor').hidden = false;
+  await send('/video', file);
+  one('.upload-status').textContent = '上传成功';
+};
+one('#edit').onclick = () => { one('.cover-dialog').hidden = false; };
+one('#cover').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  window.fixtureCover = event.target;
+  await send('/cover', file);
+  one('.cover-preview').src = URL.createObjectURL(file);
+};
+one('#done').onclick = () => {
+  if (!one('.cover-preview').naturalWidth) return;
+  one('#preview').src = one('.cover-preview').src;
+  one('.cover-dialog').hidden = true;
+};
+one('#post').onclick = event => window.fixtureEvents.push(event.target.id);
+one('#post').onsubmit = event => { event.preventDefault(); window.fixtureEvents.push('submit'); };
+document.onkeydown = event => { if (event.key === 'Enter') window.fixtureEvents.push('Enter'); };
+</script>
+</body>
+</html>
