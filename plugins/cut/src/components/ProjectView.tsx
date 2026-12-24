@@ -2242,11 +2242,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    * one, else its clip deleted; null, it could not be put there.
    */
   const placePart = React.useCallback(async (file: WorkspaceResource, range: SourceRange): Promise<(() => Promise<void>) | null> => {
+    // The Library may cover Cut before the first frame is drawn. Commit the
+    // loaded film and its track layout together before measuring the end.
+    if (!filmRef.current) ReactDOM.flushSync(showUndrawn);
+    if (!filmRef.current) return null;
     const clips = () => (filmRef.current?.tracks ?? []).flatMap((track) => track.clips.map((clip) => clip.id));
     const before = new Set(clips());
     const plan = placeMedia(editModel(), { file, range, target: null, at: 'end', ...switchesOf(readTimelinePrefs()), stage: stageRef.current });
     if ('error' in plan || await edit(plan.ops, 'plugin.cut.history.stepDrop')) return null;
     const put = clips().filter((id) => !before.has(id));
+    if (!put.length) return null;
     const step = personSteps.current.at(-1);
     return async () => {
       if (step && personSteps.current.at(-1) === step) film.undo();
@@ -2259,7 +2264,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       await new Promise((done) => window.setTimeout(done, 0));
       await film.settled();
     };
-  }, [editModel, edit, film.undo, film.settled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editModel, edit, film.undo, film.settled, showUndrawn]); // eslint-disable-line react-hooks/exhaustive-deps
   /* a cut on the canvas: its files at the timeline's end, one after the other, then the edit shown */
   const sendFromCanvas = React.useCallback(async (list: WorkspaceResource[]) => {
     for (const file of list) if (!(await addMedia(file))) return;

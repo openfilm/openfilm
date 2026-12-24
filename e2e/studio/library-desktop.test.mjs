@@ -516,14 +516,24 @@ test('a part of a clip is taken where it is seen large, and that is what goes in
   });
 });
 
-test('the film that is open here takes the part by its own editor: back in it, ⌘Z takes it off as it does any edit', { skip, timeout: 120_000 }, async () => {
+for (const holdPreview of [false, true]) test('the film that is open here takes the part by its own editor: back in it, ⌘Z takes it off as it does any edit' + (holdPreview ? ' (first preview still loading)' : ''), { skip, timeout: 120_000 }, async () => {
   await withLibrary({ before: sail }, async ({ page, at, films, thing, said }) => {
-    await page.goto(new URL(`/projects/${films['Sea film'].id}`, page.url()).href);
-    await page.locator('[data-navigation-page="library"]').click();
-    await takePart(page, thing);
-    await page.locator('[data-viewer-put]').click();
-    await said.getByText('added at the end of “Sea film”').waitFor();
-    assert.deepEqual(await onFilm(at, 'Sea film'), ['page.html#t=0,4 at 0', 'assets/sail.mp4#t=5,9 at 4']);
+    const preview = Promise.withResolvers();
+    let blocked = false;
+    if (holdPreview) await page.route('**/p/*/page.html*', async route => {
+      blocked = true;
+      await preview.promise;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await page.goto(new URL(`/projects/${films['Sea film'].id}`, page.url()).href);
+      await page.locator('[data-navigation-page="library"]').click();
+      await takePart(page, thing);
+      await page.locator('[data-viewer-put]').click();
+      await said.getByText('added at the end of “Sea film”').waitFor();
+      if (holdPreview) assert.ok(blocked, 'the first page has not drawn yet');
+      assert.deepEqual(await onFilm(at, 'Sea film'), ['page.html#t=0,4 at 0', 'assets/sail.mp4#t=5,9 at 4']);
+    } finally { preview.resolve(); }
     await said.getByRole('button', { name: 'Back to it' }).click();
     await page.locator('[data-library-body]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('[data-viewer-clip]').count(), 0);
