@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, serve } from './host.mjs';
+import { render } from './render.mjs';
 import { filmHtml } from './film-doc.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -15,7 +16,7 @@ const only = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 180_000 };
  * A film of a page clip (the packaging, id `panel`) over what is under it, opened as Studio's preview shows it.
  * `tracks`: one clip each, the first on top; `files`: the pages; `seconds`: the footage's length.
  */
-async function preview(tracks, files, seconds = 2) {
+async function preview(tracks, files, seconds = 2, videoStyle = '') {
   const dir = mkdtempSync(join(tmpdir(), 'of-backdrop-'));
   mkdirSync(join(dir, 'assets'));
   /* footage of hard black and white bars: under a blur both come out grey */
@@ -25,7 +26,7 @@ async function preview(tracks, files, seconds = 2) {
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
     /* the first track is the one drawn on top */
     ...tracks.map((clip) => ({ clips: [clip] })),
-    { clips: [{ src: 'assets/bars.mp4', id: 'bars' }] },
+    { clips: [{ src: 'assets/bars.mp4', id: 'bars', style: videoStyle }] },
   ] }));
   const site = await serve(dir, { film: 'film.html' });
   const browser = await launch();
@@ -63,7 +64,7 @@ async function preview(tracks, files, seconds = 2) {
     stripes: !!document.querySelector('#stripes') && getComputedStyle(document.querySelector('#stripes')).visibility === 'visible',
   }));
   const update = (value) => tab.evaluate((v) => window.__filmEditor.update(v), value);
-  return { watch, read, state, update, close: async () => { await browser.close(); await site.close?.(); rmSync(dir, { recursive: true, force: true }); } };
+  return { dir, watch, read, state, update, close: async () => { await browser.close(); await site.close?.(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
 const page = (body, extra = '') => `<!doctype html><meta charset="utf-8">
@@ -189,5 +190,55 @@ test('an edit at the same moment moves a page under the clip and away again', on
     await film.watch(1);
     await barsSharp(film, 'after moving it away again');
     assert.equal((await film.state()).willChange, 'transform, opacity', 'after the second edit: opacity is on again');
+  } finally { await film.close(); }
+});
+
+const glass = { src: 'panel.html', id: 'panel' };
+const pattern = { src: 'stripes.html', id: 'stripes' };
+const pages = { 'panel.html': panel('backdrop-filter:blur(20px);background:rgba(255,255,255,.1)'), 'stripes.html': stripes };
+const stack = (...clips) => ({ stage: { w: 320, h: 180 }, tracks: [...clips, { src: 'assets/bars.mp4', id: 'bars' }].map((clip) => ({ clips: [clip] })) });
+
+test('moving a page to another track updates the blur without reloading its iframe', only, async () => {
+  const film = await preview([pattern, glass], pages);
+  try {
+    await film.watch(1, { stripes: true });
+    assert.equal(await film.update(stack(glass, pattern)), true);
+    await film.watch(1, { stripes: true });
+    await stripesBlurred(film, 'the page now beneath the panel');
+    assert.equal((await film.state()).willChange, '');
+    assert.equal(await film.update(stack(pattern, glass)), true);
+    await film.watch(1, { stripes: true });
+    assert.equal((await film.state()).willChange, 'opacity');
+  } finally { await film.close(); }
+});
+
+test('will-change auto is restored and a newly authored opacity is kept across edits', only, async () => {
+  const clip = { ...glass, style: 'will-change: auto' };
+  const film = await preview([clip], pages);
+  try {
+    await film.watch(1);
+    await barsSharp(film, 'auto is a standalone value');
+    assert.equal(await film.update(stack(clip, pattern)), true);
+    await film.watch(1, { stripes: true });
+    assert.equal((await film.state()).willChange, 'auto');
+    assert.equal(await film.update(stack(clip)), true);
+    await film.watch(1);
+    assert.equal(await film.update(stack({ ...glass, style: 'will-change: opacity' }, pattern)), true);
+    await film.watch(1, { stripes: true });
+    assert.equal((await film.state()).willChange, 'opacity');
+  } finally { await film.close(); }
+});
+
+test('a rounded video drawn by the browser stays sharp under the panel in the exported frame', only, async () => {
+  const film = await preview([{ ...glass, time: [0, 2] }], pages, 2, 'border-radius: 16px');
+  try {
+    await film.watch(1);
+    await barsSharp(film, 'preview');
+    const result = await render([film.dir], { out: join(film.dir, 'rounded.mp4'), fps: 10, workers: 1, hardware: false, silent: true, onProgress() {} });
+    assert.ok(!result.composed, 'this export draws the whole frame in the browser');
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', result.out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    assert.equal(rgb.length, 320 * 180 * 3);
+    const at = (x) => luma(rgb.subarray((90 * 320 + x) * 3, (90 * 320 + x + 1) * 3));
+    assert.ok(at(152) < 60 && at(168) > 195, `exported edge: ${at(152)}, ${at(168)}`);
   } finally { await film.close(); }
 });

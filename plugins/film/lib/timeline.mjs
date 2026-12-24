@@ -71,73 +71,58 @@ const url = (src) => new URL(srcHref(src), location.href);
 /* an editor's preview (`?film-missing=skip`) plays on past a clip whose file is not there: the clip keeps its time,
    but is neither loaded, drawn nor heard. Video exports have a narrower exception for timed audio below. */
 const SKIP_MISSING = new URL(location.href).searchParams.get('film-missing') === 'skip';
-/**
- * Whether an element of `doc` blurs what is behind it (a backdrop-filter): the first one found, else none.
- */
+
+/* A composed export lays the pages alone over the footage (compose.mjs pagesAlone). Keep the same backdrop
+   for Studio and for a frame drawn whole in the browser, e.g. when a video has rounded corners. Read after
+   the page draws its first frame and again on edits. A closed iframe must not be kept alive by this cache. */
+const pageBlur = new WeakMap();
+let blurEpoch = 0, hasFootage = false;
 function blursBehind(doc) {
-  const view = doc.defaultView;
-  if (!view) return false;
+  if (!doc?.defaultView) return false;
+  const cached = pageBlur.get(doc);
+  if (cached?.epoch === blurEpoch) return cached.blurs;
+  let blurs = false;
   for (const el of doc.querySelectorAll('*')) {
-    const cs = view.getComputedStyle(el);
-    if ((cs.backdropFilter && cs.backdropFilter !== 'none') || (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none')) return true;
+    const cs = doc.defaultView.getComputedStyle(el);
+    const filter = cs.backdropFilter || cs.webkitBackdropFilter;
+    if (filter && filter !== 'none') { blurs = true; break; }
   }
-  return false;
+  pageBlur.set(doc, { epoch: blurEpoch, blurs });
+  return blurs;
 }
-/* what each page clip's backdrop-filter may reach (keepBlurToItsOwnPicture), by its element: the document it was
-   read in, the film's state it was read in, the clips painted under it, and whether this put `opacity` on its
-   will-change. Read again when the page opens again or the film's clips change; which of them are on screen is
-   asked at every frame. */
-const blurKept = new WeakMap();
-let blurEpoch = 0;
-/**
- * An editor's preview draws a page clip over the footage it is on, as the film plays; a composed export lays the
- * pages over the footage as a picture of the pages alone (compose.mjs pagesAlone: every video and still off). A
- * page's backdrop-filter reached through the clip to the footage in the preview, so a frosted panel over a clip
- * blurred the footage there and showed a patch no composed export has. In the preview such a clip is made a backdrop
- * root (`will-change: opacity`): its pages blur their own picture and what is in it, never what is behind the clip.
- *
- * Only while it is that, at the moment `t`: a page that blurs what is behind it at all, with footage on screen
- * under it and no other page on screen under it. A page under it is another page's picture, which a composed export
- * draws in the same picture and blurs as well: cutting that one off would take a look the export keeps. So it is
- * put on and taken off as the film plays (a cut, a drag back, an edit), and only what this put on is taken off: the
- * clip's own will-change stays. A clip's own backdrop-filter is untouched, and an export is drawn as it always was
- * (this runs in the preview only).
- */
+
+/* Reordering a track changes its z-index (dress), but keeps its iframe in the original section to avoid a
+   reload. Only clips on the same track are stacked in DOM order. Do not isolate a page from a lower page:
+   the two are drawn together by pagesAlone. */
+function overFootage(c, t) {
+  let footage = false;
+  for (const o of clips) {
+    if (o === c || !o.el || o.ti < c.ti || !activeAt(o, t)) continue;
+    if (o.ti === c.ti && !(c.el.compareDocumentPosition(o.el) & Node.DOCUMENT_POSITION_PRECEDING)) continue;
+    if (o.kind === 'page') return false;
+    if (o.kind === 'video' || o.kind === 'still') footage = true;
+  }
+  return footage;
+}
+
+/* Restore the exact declaration, including an explicit auto or a value inherited from a class. Do this
+   before applying edits, so an opacity newly written by the author is never mistaken for ours. */
+function restoreBackdrop(c) {
+  const saved = c.backdrop;
+  if (!saved) return;
+  c.el.style.setProperty('will-change', saved.value, saved.priority);
+  c.backdrop = null;
+}
+
 function keepBlurToItsOwnPicture(c, t) {
-  const doc = c.win?.document;
-  if (!SKIP_MISSING || !doc || !c.el) return;
-  let read = blurKept.get(c.el);
-  const added = read?.added ?? false;
-  if (!read || read.doc !== doc || read.epoch !== blurEpoch) {
-    /* where each clip is painted, as the film page has them: a later track is under an earlier one, and in one track
-       the earlier clip is under the later one */
-    const tracks = [...document.body.children].filter((el) => el.localName === 'section');
-    const at = (el) => { const ti = tracks.indexOf(el.parentElement); return ti < 0 ? null : { ti, order: [...tracks[ti].children].indexOf(el) }; };
-    const mine = at(c.el);
-    const below = [];
-    if (mine) for (const o of clips) {
-      if (o === c || !o.el) continue;
-      const where = at(o.el);
-      if (where && (where.ti > mine.ti || (where.ti === mine.ti && where.order < mine.order))) below.push(o);
-    }
-    read = { doc, epoch: blurEpoch, blurs: blursBehind(doc), below, added };
-    blurKept.set(c.el, read);
-  }
-  /* what is under it now: the clips painted under it that are on screen at t (activeAt, as the film itself asks) */
-  let footage = false, page = false;
-  if (read.blurs) for (const o of read.below) {
-    if (!activeAt(o, t)) continue;
-    if (o.kind === 'page') page = true; else if (o.kind === 'video' || o.kind === 'still') footage = true;
-  }
-  const kept = read.blurs && footage && !page;
-  const now = c.el.style.willChange;
-  const has = /(^|[\s,])opacity([\s,]|$)/.test(now);
-  if (!has) read.added = false;
-  if (kept && !has) { c.el.style.willChange = now ? `${now}, opacity` : 'opacity'; read.added = true; }
-  else if (!kept && read.added) {
-    c.el.style.willChange = now.split(',').map((s) => s.trim()).filter((s) => s && s !== 'opacity').join(', ');
-    read.added = false;
-  }
+  if (!hasFootage || !blursBehind(c.win?.document) || !overFootage(c, t)) return restoreBackdrop(c);
+  if (c.backdrop) return;
+  const style = c.el.style;
+  const current = getComputedStyle(c.el).willChange;
+  if (current.split(',').some((s) => s.trim() === 'opacity')) return;
+  c.backdrop = { value: style.willChange, priority: style.getPropertyPriority('will-change') };
+  /* auto is only valid on its own. Keep any existing hints while making the clip a backdrop root. */
+  style.setProperty('will-change', !current || current === 'auto' ? 'opacity' : `${current}, opacity`, c.backdrop.priority);
 }
 
 const renderRanges = window.filmHost?.renderRanges;
@@ -428,6 +413,7 @@ function moving(c) {
  */
 function wear(c, css) {
   if (c.css === css) return;
+  restoreBackdrop(c);
   /* its own opacity may change: the fade is taken off, its base read again, and put back at once (a frame between
      showed the clip whole where its fade has it faint, as an inspector's value is dragged) */
   unfade(c);
@@ -455,6 +441,7 @@ function show(c, on) {
 /** A clip's look, as the file says it (its class and its own CSS), then its place and whether it shows. */
 function dress(c, row) {
   if (!c.el) return;
+  restoreBackdrop(c);
   if ((c.el.getAttribute('class') ?? '') !== (row.class ?? '')) { unfade(c); c.base = undefined; c.el.setAttribute('class', row.class ?? ''); forget(); refade(c); }
   wear(c, row.style ?? '');
   /* how long it is on the film, for an animation timed from its end */
@@ -2006,6 +1993,7 @@ function wakePage(c) {
  * its own files are in: a request cut short is a failed one, which a host reports.
  */
 function restPage(c, interrupt = false) {
+  restoreBackdrop(c);
   pagesAwake.delete(c);
   const waking = c.waking;
   c.awake = c.waking = null;
@@ -2752,6 +2740,7 @@ function replaceClips(records) {
   clips.splice(0, clips.length, ...records);
   /* what a page clip's backdrop-filter may reach is read again (keepBlurToItsOwnPicture) */
   blurEpoch++;
+  hasFootage = records.some((c) => c.kind === 'video' || c.kind === 'still');
   videoClips = records.filter((c) => c.kind === 'video');
   pageClips = records.filter((c) => c.kind === 'page');
   lengthNow = null;
@@ -3310,7 +3299,6 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (appears && [...c.win.document.querySelectorAll('video')].some((v) => v.videoWidth && inPicture(v))) await frames(2);
   }
   const { child, win } = c;
-  keepBlurToItsOwnPicture(c, t);
   const stale = () => live && (turn !== watched || !c.shown || c.child !== child);
   const local = sourceAt(c.span, t - c.at, c.row, c.native);
   win.filmHost?.time?.(local, sampling.sample);
@@ -3336,6 +3324,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     c.win.filmHost?.settle?.(local);
     held(c, local);
   }
+  keepBlurToItsOwnPicture(c, t);
   if (!live) {
     const image = visibleBrokenImage(c);
     if (image) throw new Error(`clip "${c.id}" (${c.src}): its visible image could not load: ${image}`);
