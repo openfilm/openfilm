@@ -1,0 +1,172 @@
+{
+  "date": "2026-12-25",
+  "baseline": "3f66f73d",
+  "platform": "Windows 11 26200 x64",
+  "cpu": "Ryzen 9 9900X",
+  "node": "24.14.1",
+  "electron": "45.4.1",
+  "ffmpeg": "9.0.2",
+  "runs": 9,
+  "summary": "median",
+  "startup": [
+    {
+      "stage": "main",
+      "version": "base",
+      "ms": 227,
+      "modules": 498,
+      "rssMiB": 43.5,
+      "trials": [
+        { "ms": 230, "modules": 498, "rssMiB": 44.8 },
+        { "ms": 228, "modules": 498, "rssMiB": 43.7 },
+        { "ms": 224, "modules": 498, "rssMiB": 43.5 },
+        { "ms": 226, "modules": 498, "rssMiB": 43.4 },
+        { "ms": 225, "modules": 498, "rssMiB": 43.5 },
+        { "ms": 234, "modules": 498, "rssMiB": 43.4 },
+        { "ms": 225, "modules": 498, "rssMiB": 43.1 },
+        { "ms": 233, "modules": 498, "rssMiB": 43.7 },
+        { "ms": 227, "modules": 498, "rssMiB": 42.8 }
+      ]
+    },
+    {
+      "stage": "main",
+      "version": "current",
+      "ms": 78,
+      "modules": 163,
+      "rssMiB": 22.8,
+      "trials": [
+        { "ms": 76, "modules": 163, "rssMiB": 24.9 },
+        { "ms": 76, "modules": 163, "rssMiB": 23.1 },
+        { "ms": 78, "modules": 163, "rssMiB": 22.8 },
+        { "ms": 78, "modules": 163, "rssMiB": 23 },
+        { "ms": 80, "modules": 163, "rssMiB": 22.7 },
+        { "ms": 79, "modules": 163, "rssMiB": 22.8 },
+        { "ms": 79, "modules": 163, "rssMiB": 23.1 },
+        { "ms": 79, "modules": 163, "rssMiB": 22.7 },
+        { "ms": 77, "modules": 163, "rssMiB": 22.8 }
+      ]
+    },
+    {
+      "stage": "studio",
+      "version": "base",
+      "ms": 691,
+      "modules": 749,
+      "rssMiB": 150.5,
+      "ffmpegMs": 64,
+      "trials": [
+        { "ms": 677, "modules": 749, "rssMiB": 161.4, "ffmpegMs": 60 },
+        { "ms": 654, "modules": 749, "rssMiB": 159.7, "ffmpegMs": 59 },
+        { "ms": 655, "modules": 749, "rssMiB": 157.8, "ffmpegMs": 59 },
+        { "ms": 922, "modules": 749, "rssMiB": 148.4, "ffmpegMs": 68 },
+        { "ms": 711, "modules": 749, "rssMiB": 151.5, "ffmpegMs": 67 },
+        { "ms": 685, "modules": 749, "rssMiB": 148.8, "ffmpegMs": 66 },
+        { "ms": 692, "modules": 749, "rssMiB": 148.5, "ffmpegMs": 63 },
+        { "ms": 691, "modules": 749, "rssMiB": 150.5, "ffmpegMs": 64 },
+        { "ms": 717, "modules": 749, "rssMiB": 149.5, "ffmpegMs": 64 }
+      ]
+    },
+    {
+      "stage": "studio",
+      "version": "current",
+      "ms": 434,
+      "modules": 343,
+      "rssMiB": 90.7,
+      "ffmpegMs": 37,
+      "trials": [
+        { "ms": 421, "modules": 343, "rssMiB": 101.4, "ffmpegMs": 34 },
+        { "ms": 411, "modules": 343, "rssMiB": 101.5, "ffmpegMs": 34 },
+        { "ms": 428, "modules": 343, "rssMiB": 101.8, "ffmpegMs": 36 },
+        { "ms": 454, "modules": 343, "rssMiB": 89.7, "ffmpegMs": 40 },
+        { "ms": 434, "modules": 343, "rssMiB": 90.5, "ffmpegMs": 38 },
+        { "ms": 434, "modules": 343, "rssMiB": 89.9, "ffmpegMs": 35 },
+        { "ms": 435, "modules": 343, "rssMiB": 90.7, "ffmpegMs": 37 },
+        { "ms": 441, "modules": 343, "rssMiB": 91, "ffmpegMs": 37 },
+        { "ms": 426, "modules": 343, "rssMiB": 90, "ffmpegMs": 37 }
+      ]
+    }
+  ],
+  "installedPackageVersion": "0.5.7",
+  "installedUnpackedDependencies": {
+    "before": {
+      "files": 15106,
+      "bytes": 402452752
+    },
+    "after": {
+      "files": 9536,
+      "bytes": 341087162
+    },
+    "removed": {
+      "files": 5570,
+      "bytes": 61365590
+    }
+  },
+  "window": [
+    {
+      "stage": "window",
+      "version": "base",
+      "ms": 422,
+      "trials": [
+        {
+          "ms": 2073
+        },
+        {
+          "ms": 414
+        },
+        {
+          "ms": 409
+        },
+        {
+          "ms": 415
+        },
+        {
+          "ms": 453
+        },
+        {
+          "ms": 422
+        },
+        {
+          "ms": 414
+        },
+        {
+          "ms": 425
+        },
+        {
+          "ms": 423
+        }
+      ]
+    },
+    {
+      "stage": "window",
+      "version": "current",
+      "ms": 216,
+      "trials": [
+        {
+          "ms": 544
+        },
+        {
+          "ms": 216
+        },
+        {
+          "ms": 219
+        },
+        {
+          "ms": 216
+        },
+        {
+          "ms": 224
+        },
+        {
+          "ms": 214
+        },
+        {
+          "ms": 212
+        },
+        {
+          "ms": 225
+        },
+        {
+          "ms": 210
+        }
+      ]
+    }
+  ]
+}

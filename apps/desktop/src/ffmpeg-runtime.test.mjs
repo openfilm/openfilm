@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractTarXz, fetchFfmpeg, ffmpegIn, ffmpegInstallation, ffmpegOnPath, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
+import { extractTarXz, fetchFfmpeg, ffmpegIn, ffmpegInstallation, ffmpegOnPath, probeFfmpeg, sourceNote, unzipEntry } from './ffmpeg-runtime.mjs';
 import { zipFiles } from '../../../packages/openfilm/studio/server/zip.mjs';
 
 /** A response whose body comes in one piece. */
@@ -113,17 +114,47 @@ test('installation signals completion and preserves the download error for late 
   await assert.rejects(failed.wait(signal), { message: 'ffprobe did not match its checksum' });
 });
 
-test('a tool that exists but exits unsuccessfully is unavailable', { skip: process.platform === 'win32' }, (t) => {
+test('both startup probes run together and a hung tool is stopped at the deadline', async () => {
+  const started = [], killed = [];
+  const spawnImpl = (bin, args, options) => {
+    started.push(bin);
+    assert.deepEqual(args, ['-version']);
+    assert.equal(options.windowsHide, true);
+    const child = new EventEmitter();
+    child.kill = signal => { killed.push([bin, signal]); };
+    if (bin === 'ffmpeg') queueMicrotask(() => child.emit('exit', 0));
+    return child;
+  };
+  const probing = probeFfmpeg('fixture', { spawnImpl, timeoutMs: 20 });
+  assert.deepEqual(started, ['ffmpeg', 'ffprobe']);
+  assert.equal(await probing, false);
+  assert.deepEqual(killed, [['ffprobe', 'SIGKILL']]);
+});
+
+test('synchronous spawn errors do not reject a startup probe', async () => {
+  assert.equal(await probeFfmpeg('fixture', { spawnImpl: () => { throw new Error('invalid application'); } }), false);
+});
+
+test('missing tools fail the asynchronous startup check without rejecting it', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-missing-tools-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(await probeFfmpeg(dir), false);
+});
+
+test('a tool that exists but exits unsuccessfully is unavailable', { skip: process.platform === 'win32' }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-probe-exit-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const binary = (name, code) => writeFileSync(join(dir, name), '#!/bin/sh\nexit ' + code + '\n', { mode: 0o755 });
   binary('ffmpeg', 0);
   binary('ffprobe', 1);
   assert.equal(ffmpegOnPath(dir), false);
+  assert.equal(await probeFfmpeg(dir), false);
   binary('ffprobe', 0);
   assert.equal(ffmpegOnPath(dir), true);
+  assert.equal(await probeFfmpeg(dir), true);
   binary('ffmpeg', 1);
   assert.equal(ffmpegOnPath(dir), false);
+  assert.equal(await probeFfmpeg(dir), false);
 });
 
 test('only a new request after an installation failure checks for a manual repair', async () => {

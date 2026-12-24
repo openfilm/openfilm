@@ -6,7 +6,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { chromium } from 'playwright-core';
 import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
 
@@ -52,6 +51,9 @@ export async function waitForHeadlessInstallation(signal) {
  * memory (browser-memory.mjs): a page whose drawing takes more ends it.
  */
 export async function launch({ headed = false, channel = headed ? 'chromium' : null, args: extra = [], env } = {}) {
+  /* Studio registers the installation gate before it starts listening. Load
+     Playwright only when the browser probe or another caller needs Chromium. */
+  const { chromium } = await import('playwright-core');
   /* The engine's switches, the desktop preview's too (engine.mjs): HTML-in-Canvas, pages rastered on the GPU, and on a
      Mac Skia Graphite with a 2D canvas flushed in small batches. Playwright starts the browser with
      `--enable-features=CDPScreenshotNewSurface` (screenshots from a new surface) ahead of these, and Chromium keeps
