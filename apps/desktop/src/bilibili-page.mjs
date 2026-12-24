@@ -247,9 +247,16 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
         await pause(650, undefined, { signal });
         const status = await action('verify');
         if (status?.status !== 'form') return result('partial');
+        const previous = verification;
         verification = checked(status);
-      } while (operationTime() < verifyBy && !Object.values(verification).includes('conflict') &&
-          (verification.video === 'pending' || (coverConfirmed && verification.cover === 'missing')));
+        if (Object.values(verification).includes('conflict')) break;
+        // The editor can close before the new preview appears. Automatic tags can
+        // also replace the selected ones just after the file row says "complete".
+        if (verification.video === 'pending') continue;
+        if (coverConfirmed && ['missing', 'pending'].includes(verification.cover)) continue;
+        if (verification.tags === 'matched' && previous?.video !== 'matched') continue;
+        break;
+      } while (operationTime() < verifyBy);
       if (input.cover && !coverSent) verification.cover = 'missing';
       if (!coverConfirmed && verification.cover === 'matched') verification.cover = 'pending';
       return result(keys.every(key => ['matched', 'skip'].includes(verification[key])) ? 'prepared' : 'partial', verification);

@@ -28,7 +28,7 @@ test('page operations accept only the exact member origin and the appropriate pa
   assert.equal(canOperate(site + 'upload/video', 'upload'), true);
 });
 
-test('native file handoff in an offline Chromium session', { timeout: 45_000 }, async t => {
+test('native file handoff in an offline Chromium session', { timeout: 60_000 }, async t => {
   const html = await readFile(new URL('../bench/fixtures/bilibili-upload.html', import.meta.url), 'utf8');
   const dir = await mkdtemp(join(tmpdir(), 'bilibili-fixture-'));
   const input = { filename: 'clip.mp4', title: 'A test title', body: 'A caption', tags: '#summer', cover: true };
@@ -368,6 +368,36 @@ test('native file handoff in an offline Chromium session', { timeout: 45_000 }, 
     });
     assert.equal(result.status, 'partial');
     assert.deepEqual(dispatched, []);
+  });
+  await t.test('wait for a delayed preview in the same cover slot without dispatching again', async () => {
+    const result = await run(async () => true, undefined, () => page.evaluate(() => {
+      const done = document.querySelector('.button.submit');
+      const confirm = done.onclick;
+      done.onclick = () => {
+        const slot = document.querySelector('.cover-slot');
+        slot.innerHTML = '<div class="cover-img"></div>';
+        document.querySelector('.cover-editor').hidden = true;
+        setTimeout(() => confirm(), 1100);
+      };
+    }));
+    assert.equal(result.status, 'prepared', JSON.stringify(result));
+    assert.equal(result.fields.cover, 'matched');
+    assert.deepEqual(requests, ['/video', '/cover']);
+    assert.deepEqual(dispatched, [videoPath, coverPath]);
+  });
+  await t.test('a late site tag after cover confirmation leaves the confirmed fields intact and needs review', async () => {
+    const result = await run(async () => true, undefined, () => page.evaluate(() => {
+      document.querySelector('.button.submit').addEventListener('click', () => {
+        setTimeout(() => {
+          document.querySelector('#tags').insertAdjacentHTML('beforebegin', '<span class="tag-item">自动推荐</span>');
+        }, 1000);
+      });
+    }));
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(result.fields, { video: 'matched', title: 'matched', body: 'matched', tags: 'pending', cover: 'matched' });
+    assert.deepEqual(await page.locator('.tag-item').allTextContents(), ['summer', '自动推荐']);
+    assert.deepEqual(requests, ['/video', '/cover']);
+    assert.deepEqual(dispatched, [videoPath, coverPath]);
   });
   await t.test('confirming without a new cover preview never counts as a successful replacement', async () => {
     const result = await run(async () => {

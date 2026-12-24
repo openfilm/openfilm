@@ -117,6 +117,37 @@ test('reject ambiguous inputs, edit mode, an existing video and verification gat
   assert.deepEqual(posted, []);
 });
 
+test('a parent SMS overlay pauses the iframe without resending the video or bypassing other overlays', async () => {
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.width = 700;
+    frame.height = 600;
+    frame.src = location.href;
+    document.body.replaceChildren(frame);
+  });
+  const uploader = page.frameLocator('iframe');
+  await uploader.locator('#video').setInputFiles(video);
+  await uploader.getByText('上传完成', { exact: true }).waitFor();
+  const { frameTree } = await session.send('Page.getFrameTree');
+  ({ executionContextId: contextId } = await session.send('Page.createIsolatedWorld', {
+    frameId: frameTree.childFrames[0].frame.id, worldName: 'test-upload',
+  }));
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+    '<div id="mask" class="base-verify-bg" style="position:fixed;inset:0;z-index:10">短信验证</div>'));
+  assert.deepEqual(await invoke('fields'), { status: 'verification' });
+  assert.deepEqual(await invoke('cover'), { status: 'verification' });
+  await page.locator('#mask').evaluate(mask => { mask.className = ''; });
+  assert.deepEqual(await invoke('fields'), { status: 'blocked' });
+  assert.equal(await uploader.locator('#title').inputValue(), '夏日');
+  assert.equal(await uploader.locator('.cover-editor').isVisible(), false);
+  await page.locator('#mask').evaluate(mask => mask.remove());
+  assert.equal((await invoke('fields')).status, 'form');
+  assert.equal(await uploader.locator('#title').inputValue(), input.title);
+  assert.deepEqual(posted.map(post => post.path), ['/video']);
+  assert.equal(await uploader.locator('body').getAttribute('data-published'), null);
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
 test('only the active file row proves upload completion, never a global hint or rounded byte counts', async () => {
   await attachVideo();
   await page.evaluate(() => {

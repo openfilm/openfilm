@@ -32,14 +32,16 @@ export function uploadPage(action, input = {}, receipt) {
   const verifyGate = '.base-verify, .base-verify-bg, .risk-captcha, .sms-verify';
   const gates = '.geetest_panel, .geetest_panel_box, .bili-mini-login, .bili-login, .login-panel, .captcha-container, ' +
     'iframe[src*="captcha"], iframe[src*="passport.bilibili.com"], input[type="password"]';
+  let childObscured = false;
   for (let view = window; ; view = view.parent) {
     const params = new URLSearchParams(view.location.search);
     for (const [key, value] of new URLSearchParams(view.location.hash.slice(1).replace(/^.*?\?/, ''))) params.append(key, value);
     for (const [key, value] of params) {
       if (/^(?:bvid|aid|archive_?id|draft_?id)$/i.test(key) || (/^type$/i.test(key) && /^edit$/i.test(value))) return blocked;
     }
+    // A parent verification dialog itself obscures the iframe. Classify it before rejecting the obstruction.
     if (shown(verifyGate, view.document).length) return { status: 'verification' };
-    if (shown(gates, view.document).length) return blocked;
+    if (childObscured || shown(gates, view.document).length) return blocked;
     if (view === view.top) break;
     const frame = view.frameElement;
     const parent = view.parent;
@@ -47,7 +49,8 @@ export function uploadPage(action, input = {}, receipt) {
     const rect = frame.getBoundingClientRect();
     const left = Math.max(0, rect.left), right = Math.min(parent.innerWidth, rect.right);
     const top = Math.max(0, rect.top), bottom = Math.min(parent.innerHeight, rect.bottom);
-    if (right <= left || bottom <= top || parent.document.elementFromPoint((left + right) / 2, (top + bottom) / 2) !== frame) return blocked;
+    if (right <= left || bottom <= top) return blocked;
+    childObscured = parent.document.elementFromPoint((left + right) / 2, (top + bottom) / 2) !== frame;
   }
 
   const titles = shown('input[placeholder="请输入稿件标题"]').filter(node => node.type === 'text');
