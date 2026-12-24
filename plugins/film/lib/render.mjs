@@ -24,7 +24,7 @@ import { burned } from './burn.mjs';
 import { ranOutOfMemory } from './render-retry.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
-import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
+import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, checkedParts, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
 import { alike, asShown, captionsAlone, framesIn, layersOf, repeatedPlans, settle, straight, straightPlan, straightRuns, straightStarts } from './direct.mjs';
 import { COMPOSE_INPUTS, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
@@ -93,6 +93,13 @@ export async function encodeHighAac(encode, signal) {
 const CHIP_BPP = 0.165;
 const mp4Delivery = (encoder, size, fps, quality) => mp4ChipDelivery(encoder,
   Math.min(120e6, Math.max(2e6, size.w * size.h * fps * CHIP_BPP)), { gop: fps * 2, quality });
+
+/** Match the actual even-sized delivery when starting a driver check before Chromium opens.
+ * @param {number} w @param {number} h @param {number} scale */
+function outputSize(w, h, scale) {
+  const even = (/** @type {number} */ n) => n - (n % 2);
+  return { w: even(Math.round(w * scale)), h: even(Math.round(h * scale)) };
+}
 
 /**
  * The container's picture through the graphics chip, when it has an encoder that works and takes the picture's size:
@@ -323,10 +330,22 @@ async function renderPass(args, opts, requestSurface) {
     },
   });
   let earlyGrades;
-  const onTimeline = (text, snapshot) => {
+  const onTimeline = (text, snapshot, stage) => {
     const pages = /<iframe\b/i.test(text);
     const footage = /<video\b/i.test(text);
     const canWarm = opts.compose !== false && opts.straight !== false && !opts.alpha && !opts.fine && !opts.signal?.aborted;
+    // A frozen film has already passed validation. Overlap the encoder trial
+    // and the decoder's pixel comparison with browser startup. Only their
+    // normal, shared caches survive. Recheck the actual size and any later
+    // driver failure when choosing the encoder below.
+    if (stage && !opts.format && opts.hardware !== false && !opts.alpha && !opts.signal?.aborted &&
+        (!opts.out || extname(opts.out).toLowerCase() === '.mp4')) {
+      const scale = opts.scale ?? (opts['4k'] ? 3840 / stage.w : 1);
+      const size = outputSize(stage.w, stage.h, scale);
+      if (Number.isFinite(size.w) && Number.isFinite(size.h)) void chipFormat('.mp4', size, fps).catch(() => {});
+    }
+    if (snapshot && canWarm && footage && !pages && samples === 1 && !opts.ranges)
+      void hardwareDecoding().catch(() => {});
     effects = /(?:clip-path|mask-image|mix-blend-mode|filter)\s*:/i.test(text);
     windowsGPU = canWarm && opts.metal !== false && (effects || (pages && footage && /\.mp4(?:[?#"'])/i.test(text)));
     // Use Dawn's built-in compiler and paint CSS on the seek thread.
@@ -491,9 +510,8 @@ async function renderPass(args, opts, requestSurface) {
      The result says which (`clear`) */
   const clearFormat = alpha && opts.clear ? { ...container, ...opts.clear } : null;
   let clear = false;
-  const evenSize = (/** @type {number} */ n) => n - (n % 2);
   /* the size as it will be written, not as the maths says: the chip is asked about this one, and the summary names it */
-  const size = { w: evenSize(Math.round(meta.width * scale)), h: evenSize(Math.round(meta.height * scale)) };
+  const size = outputSize(meta.width, meta.height, scale);
   const chip = opts.format || opts.hardware === false ? null : await chipFormat(extname(out).toLowerCase(), size, fps);
   let format = chip ? { ...own, ...chip.format } : own;
   let encoder = chip?.encoder ?? encoderOf(own.video);
@@ -1425,14 +1443,18 @@ async function renderPass(args, opts, requestSurface) {
     const encodeAll = async (f, opaque) => {
       await store.start(settingsFor(f), planned);
       opts.onChunkRoute?.(null);
-      /** @type {typeof chunks} */
-      const left = [];
-      for (const c of chunks) {
-        // Mac checkpoints already validate each finalized file's identity in store.done.
-        if (!store.done(c) || (process.platform !== 'darwin' && await unlessCancelled(framesIn(store.file(c), opts.signal)) !== c.b - c.a)) {
-          left.push(c);
-          continue;
-        }
+      const lanes = () => {
+        if (process.platform !== 'win32') return 1;
+        const { cores, available } = budget();
+        return Math.max(1, Math.min(sourceBudget([store.folder]).limit, Math.floor(cores / 2), Math.floor(available / 2 ** 30)));
+      };
+      const saved = chunks.filter(store.done);
+      const valid = new Set();
+      // Mac checkpoints already validate each finalized file's identity in store.done.
+      const check = async c => process.platform === 'darwin' ||
+        await unlessCancelled(framesIn(store.file(c), opts.signal)) === c.b - c.a;
+      for await (const { chunk: c, result } of checkedParts(saved, saved.length > 1 ? lanes() : 1, check)) {
+        if (!result) continue;
         if (cudaComposite || main10) {
           try { acceptStream(await checkedCompositeHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal, hlg })); }
           catch (cause) { throw new CompositeError('unverified CUDA checkpoint', { cause }); }
@@ -1440,8 +1462,10 @@ async function renderPass(args, opts, requestSurface) {
           try { acceptStream(await checkedSurfaceHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal })); }
           catch { throw new SurfaceError('unverified AVC checkpoint'); }
         }
+        valid.add(c);
         opts.onChunkRoute?.({ from: c.a, to: c.b, route: 'checkpoint', reason: 'completed-chunk', state: 'reused', at: Date.now() });
       }
+      const left = chunks.filter(c => !valid.has(c));
       reused = chunks.length - left.length;
       done = total - left.reduce((n, c) => n + c.b - c.a, 0);
       drawn = 0;
@@ -1501,8 +1525,8 @@ async function renderPass(args, opts, requestSurface) {
         // it across independently encoded shots, including resumed chunks.
         if (parts.length > 1) {
           try {
-            for (const c of chunks) acceptStream(await checkedSurfaceHash(store.file(c),
-              { size, rate, count: c.b - c.a, signal: opts.signal }));
+            for await (const { result } of checkedParts(chunks, lanes(), c => checkedSurfaceHash(store.file(c),
+              { size, rate, count: c.b - c.a, signal: opts.signal }))) acceptStream(result);
           } catch (error) {
             opts.signal?.throwIfAborted();
             throw new GradeDeliveryError('grade stream mismatch', { cause: error });

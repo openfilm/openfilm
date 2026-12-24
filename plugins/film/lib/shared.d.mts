@@ -31,7 +31,7 @@ export declare function open(target: string, opts?: {
   /** Freeze a file-backed film for this render, after resolving its entry and checking access. */
   freezeTimeline?: boolean;
   /** Called with the already validated edit before the browser launches. */
-  onTimeline?: (text: string, snapshot?: { root: string, entry: string }) => { pageObserver?: () => void } | void;
+  onTimeline?: (text: string, snapshot?: { root: string, entry: string }, stage?: { w: number, h: number }) => { pageObserver?: () => void } | void;
   launch?: import('./host.mjs').LaunchOptions;
   pageObserver?: () => void; prepare?: import('./host.mjs').PrepareMedia; browser?: OpenFilm['browser']; root?: string; timeline?: string; renderRanges?: [number, number][]; skipMissingAudio?: boolean; pictureOnly?: boolean; playable?: boolean | string[]; signal?: AbortSignal
 }): Promise<OpenFilm>;

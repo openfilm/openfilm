@@ -4,9 +4,34 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alignRateWindows, chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
+import { alignRateWindows, checkedParts, chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'of-resume-'));
+
+test('checkpoint probes are bounded, publish in order and drain active checks on error', async () => {
+  const first = Promise.withResolvers();
+  const order = [], completed = [];
+  const parts = checkedParts([1, 2, 3], 2, async n => {
+    order.push(n);
+    if (n === 1) await first.promise;
+    if (n === 2) first.resolve();
+    return n !== 2;
+  });
+  for await (const item of parts) {
+    if (item.chunk === 1) assert.deepEqual(order, [1, 2]);
+    completed.push(item);
+  }
+  assert.deepEqual(completed, [{ chunk: 1, result: true }, { chunk: 2, result: false }, { chunk: 3, result: true }]);
+  const closed = [];
+  const failed = checkedParts([1, 2, 3], 2, async n => {
+    if (n === 1) throw new Error('bad stream');
+    await new Promise(resolve => setImmediate(resolve));
+    closed.push(n);
+  });
+  await assert.rejects(failed.next(), /bad stream/);
+  assert.deepEqual(closed, [2]);
+  await assert.rejects(checkedParts([], 0, async () => true).next(), /concurrency/);
+});
 
 test('draft staging never sweeps siblings or leaves a failed layer in the export', async () => {
   const dir = scratch();

@@ -145,7 +145,7 @@ test('a file render freezes the validated edit before opening the tab and still 
   const root = mkdtempSync(join(tmpdir(), 'of-file-snapshot-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, 'film.html'), title = join(root, 'title.html');
-  const original = '<section><iframe src="title.html#t=0,1"></iframe></section>';
+  const original = '<meta name="viewport" content="width=854, height=480"><section><iframe src="title.html#t=0,1"></iframe></section>';
   const edited = original.replace('0,1', '0,2');
   writeFileSync(file, original);
   writeFileSync(title, 'title');
@@ -154,9 +154,10 @@ test('a file render freezes the validated edit before opening the tab and still 
     observer: options.pageObserver, async close() {},
   }));
   const options = { browser: {}, onSource: asked => used.add(asked) };
-  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot) {
+  const frozen = await open(file, { ...options, freezeTimeline: true, onTimeline(text, snapshot, stage) {
     assert.equal(text, original);
     assert.deepEqual(snapshot, { root, entry: 'film.html' });
+    assert.deepEqual(stage, { w: 854, h: 480 });
     writeFileSync(file, edited);
     return { pageObserver: observer };
   } });
@@ -171,9 +172,10 @@ test('a file render freezes the validated edit before opening the tab and still 
   assert.equal(await read(frozen), original);
   assert.equal(await read(frozen, 'title.html'), 'title');
   assert.deepEqual([...used], [title]);
-  const live = await open(root, { ...options, onTimeline(text, snapshot) {
+  const live = await open(root, { ...options, onTimeline(text, snapshot, stage) {
     assert.equal(text, edited);
     assert.equal(snapshot, undefined);
+    assert.equal(stage, undefined);
   } });
   t.after(() => live.close());
   assert.equal(live.frozenTimeline, undefined);

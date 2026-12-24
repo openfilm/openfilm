@@ -418,8 +418,10 @@ export async function exportCapabilities() {
     hevcEncoderChoice: process.platform === 'darwin' && have.has('hevc_videotoolbox') && have.has('libx265'),
     proresEncoderChoice: process.platform === 'darwin' && Boolean(proresChip) && have.has('prores_ks'),
     hevc: Boolean(hevc),
+    // Only the CUDA compositor can deliver HLG. A failed NVIDIA trial must
+    // not open Intel, AMD and Media Foundation sessions just to say no.
     hevcHlg: gradeDevice('h264_nvenc') === 'cuda' && have.has('hevc_nvenc')
-      && await hardwareEncoder('hevc', have) === 'hevc_nvenc',
+      && await hardwareEncoder('hevc', new Set(['hevc_nvenc'])) === 'hevc_nvenc',
     /* Target bitrate needs a working software encoder for fallback. */
     hevcBitrate: have.has('libx265'),
     hevcAlpha: have.has('hevc_videotoolbox'),

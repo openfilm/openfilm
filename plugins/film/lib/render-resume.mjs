@@ -17,6 +17,25 @@ export const CHUNK_SECONDS = 10;
 
 /** A graceful Studio shutdown can keep verified chunks for a resubmission to the same output. */
 export const STUDIO_SHUTDOWN = 'studio-shutdown';
+
+/** Verify independent files in small batches. Keep stream comparisons and
+ * progress in timeline order, and drain the batch on failure before cleanup
+ * can try to remove files still held open by ffprobe on Windows.
+ * @template T, R
+ * @param {T[]} chunks @param {number} lanes
+ * @param {(chunk:T) => Promise<R>} check */
+export async function* checkedParts(chunks, lanes, check) {
+  if (!Number.isInteger(lanes) || lanes < 1) throw new RangeError('Invalid verification concurrency');
+  for (let i = 0; i < chunks.length; i += lanes) {
+    const batch = chunks.slice(i, i + lanes);
+    const results = await Promise.allSettled(batch.map(async chunk => check(chunk)));
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'rejected') throw result.reason;
+      yield { chunk: batch[index], result: result.value };
+    }
+  }
+}
+
 /** A film is cut in at least this many chunks (none shorter than a second), so the browsers sharing a short one each
  * have their share to draw. The cut depends on the frames alone, never on how many browsers draw them: a render resumed
  * with fewer browsers (less memory free than before) finds the chunks it left. Composing (compose.mjs) does weigh how
