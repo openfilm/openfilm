@@ -19,6 +19,7 @@
  * The door itself (door.mjs) is not here: the kernel opens it with the person's key and gives it to each run.
  */
 export * from './common.mjs';
+export { wordSeparator } from '../../../src/webvtt.mjs';
 export * from './web.mjs';
 export { service, withDoor } from './door.mjs';
 

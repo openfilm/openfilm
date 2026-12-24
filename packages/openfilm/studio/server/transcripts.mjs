@@ -15,7 +15,7 @@
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { stripAudioTagParts, voiceTranscriptText } from '../../src/webvtt.mjs';
+import { stripAudioTagParts, voiceTranscriptText, wordSeparator } from '../../src/webvtt.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { inProject, inside, trashFile } from './files.mjs';
 import { alignTranslation, replacePiece, segmentLine } from './subtitle-segments.mjs';
@@ -159,15 +159,6 @@ export async function readTranscript(root, src, language) {
   return !read.cut && wordCues(read.lines) ? { ...read, lines: linesOfWords(read.lines) } : read;
 }
 
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-
-/** Pieces of text joined as they are written: a space between words, none next to CJK. @param {readonly string[]} parts */
-function joinParts(parts) {
-  let out = '';
-  for (const part of parts) out += out && !CJK.test(out.slice(-1)) && !CJK.test(part.slice(0, 1)) ? ` ${part}` : part;
-  return out;
-}
-
 /** Whether a transcript's cues are its words, one each (as some tools time speech), rather than its lines. @param {readonly SpokenLine[]} lines */
 function wordCues(lines) {
   if (lines.length < 3) return false;
@@ -184,8 +175,10 @@ function linesOfWords(cues) {
   const words = cues.map((c) => ({ token: c.text, startSec: c.startMs / 1000, endSec: c.endMs / 1000 }));
   let text = '';
   cues.forEach((c, i) => {
-    const letters = c.text.length === 1 && cues[i - 1]?.text.length === 1;
-    text = letters ? text + c.text : joinParts([text, c.text].filter(Boolean));
+    /* A Hangul syllable can be a whole word. Only collapse runs of individual letters spelling a word. */
+    const prev = cues[i - 1]?.text ?? '';
+    const spelled = prev.length === 1 && c.text.length === 1 && !/\p{Script=Hangul}/u.test(prev + c.text);
+    text += (spelled ? '' : wordSeparator(prev, c.text)) + c.text;
   });
   return spokenLines(text, words, cues.at(-1)?.endMs);
 }

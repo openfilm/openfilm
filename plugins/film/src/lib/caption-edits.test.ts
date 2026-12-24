@@ -101,6 +101,7 @@ test('texts are cut at a word, or between characters, never before a closing mar
   assert.equal(cutIndex('你好', 0.9), 1);
   assert.equal(joinText('one two', 'three'), 'one two three');
   assert.equal(joinText('你好，', '世界'), '你好，世界');
+  assert.equal(joinText('안녕하세요', '여러분'), '안녕하세요 여러분', 'Korean is written with spaces');
   assert.equal(joinText('', 'x'), 'x');
 });
 
@@ -315,4 +316,31 @@ test('two cues merged: the second one\'s own look goes, so a cue later given its
   const merged = mergeCues(v, 'a', 'b');
   assert.deepEqual(cueRule(merged, '::cue(#b)'), {});
   assert.deepEqual(cueRule(merged, '::cue'), { color: '#fff' });
+});
+
+test('Korean words keep their spaces, except at a cut inside one word, even after saving', () => {
+  const v = readVtt('WEBVTT\n\nNOTE keep\n\na\n00:00:00.000 --> 00:00:02.000\n<b>대한민국</b>\n');
+  const again = (file: typeof v) => readVtt(writeVtt(file));
+  for (const cut of [splitCue(v, 'a', 1), splitCueAtWords(v, 'a', '대한민국', 2)]) {
+    assert.deepEqual(cut.vtt.cues.map((c) => cuePlain(c.text)), ['대한', '민국']);
+    const saved = again(cut.vtt);
+    const joined = joinCue(saved, cut.id!, 'previous');
+    assert.equal(cuePlain(joined.vtt.cues[0]!.text), '대한민국');
+    assert.equal(joined.at, 2);
+    assert.deepEqual(joined.vtt.notes, ['NOTE keep']);
+    assert.deepEqual(removeCues(saved, new Set([cut.id!])).notes, ['NOTE keep']);
+    const rewritten = setCueText(saved, cut.id!, '뉴스');
+    assert.equal(cuePlain(mergeCues(rewritten, 'a', cut.id!).cues[0]!.text), '대한 뉴스');
+  }
+  const spaced = splitCueAtWords(v, 'a', '대한 민국', 2);
+  assert.equal(cuePlain(joinCue(again(spaced.vtt), 'a', 'next').vtt.cues[0]!.text), '대한 민국');
+  assert.deepEqual(spaced.vtt.notes, ['NOTE keep']);
+});
+
+test('a punctuation cue closes the Korean word before it without a space', () => {
+  const v = readVtt('WEBVTT\n\na\n00:00:00.000 --> 00:00:01.000\n<b>안녕하세요</b>\n\nb\n00:00:01.000 --> 00:00:02.000\n!\n');
+  assert.equal(joinCue(v, 'a', 'next').vtt.cues[0]!.text, '<b>안녕하세요</b>!');
+  assert.equal(joinText('안녕하세요', ', 여러분'), '안녕하세요, 여러분');
+  assert.equal(joinText('안녕!', '여러분'), '안녕! 여러분');
+  assert.equal(joinText('오늘 (', '월요일)'), '오늘 (월요일)');
 });

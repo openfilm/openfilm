@@ -12,7 +12,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { applyOps, cuePlain, cueRule, keepApart, regionSettings, setCueRule, shifted, splitCue, withSettings, type TimelineBlock, type TimelineTrack, type Vtt, type VttCue } from '@openfilm/film/page';
+import { applyOps, cuePlain, cueRule, editWordCuts, keepApart, regionSettings, setCueRule, shifted, splitCue, splitNotes, withSettings, type TimelineBlock, type TimelineTrack, type Vtt, type VttCue } from '@openfilm/film/page';
 import { type Op } from '@openfilm/film/page';
 
 const PREFIX = 'cue:';
@@ -166,6 +166,9 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
     });
     /* each keeps its id where it stays in its file; a half, a copy or one come from another file takes a free one */
     const used = new Set(standIns.filter((x) => x.itself && x.from.src === src).map((x) => x.cue.id));
+    const track = next.get(src)!;
+    const gone = new Set(track.cues.filter((c) => !used.has(c.id)).map((c) => c.id));
+    if (gone.size) next.set(src, { ...track, notes: editWordCuts(track, gone) });
     let n = 0;
     const free = () => { do n += 1; while (used.has(`c${n}`)); used.add(`c${n}`); return `c${n}`; };
     for (const { c, from, cue, itself } of standIns) {
@@ -174,6 +177,10 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
       const half = halves.get(cueClipId(from.src, from.id));
       const words = half ? (itself ? half.left : half.right) : cue.text;
       const id = itself && from.src === src ? cue.id : free();
+      if (half && !itself && from.src === src) {
+        const file = next.get(src)!;
+        next.set(src, { ...file, notes: splitNotes(file, cue.id, id, cuePlain(cue.text), half.left, half.right) });
+      }
       /* its words move by as much as it did from where it was: a right half was at the cut */
       const was = half && !itself ? half.at : cue.start;
       let settings = cue.settings;

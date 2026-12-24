@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planRippleTrimTo, readVtt, writeVtt } from '@openfilm/film/page';
+import { joinCue, planRippleTrimTo, readVtt, writeVtt } from '@openfilm/film/page';
 import type { Op } from '@openfilm/film/page';
 import { withIds, type Vtt } from '@openfilm/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, withCueBlocks } from './caption-blocks.ts';
@@ -101,4 +101,13 @@ test('a cross-track drag carries its region without moving the destination capti
   assert.match(b.regions[1]!, /id:main-2\nwidth:80%\nviewportanchor:10%,70%/);
   assert.deepEqual(b.cues.map((c) => [c.id, c.settings]), [['c2', 'region:main-2 align:center'], ['c3', 'region:main-2'], ['c1', 'region:main']]);
   assert.deepEqual(edit.moved, [{ from: id(A, 'c1'), src: B, id: 'c2' }, { from: id(A, 'c2'), src: B, id: 'c3' }]);
+});
+
+test('a timeline cut within a Korean word can be joined after reopening the file', () => {
+  const original = readVtt('WEBVTT\n\nx\n00:00:01.000 --> 00:00:02.000\n대한민국\n');
+  const cut = cueEditOf(film, [{ op: 'split', clip: id(A, 'x'), left: { end: 0.5 }, right: { at: 1.5, end: 0.5 } }],
+    (src) => src === A ? original : vttOf(src))!;
+  const saved = readVtt(writeVtt(cut.files[0]!.next));
+  assert.deepEqual(saved.cues.map((c) => c.text), ['대한', '민국']);
+  assert.equal(joinCue(saved, 'x', 'next').vtt.cues[0]!.text, '대한민국');
 });
