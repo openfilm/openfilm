@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
+import { renameWithRetry } from '../../packages/openfilm/src/media-tools.mjs';
 import { catalogListing } from '../../packages/openfilm/studio/server/asset-library.mjs';
 import { throwAway } from '../../packages/openfilm/studio/server/library-bin.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
@@ -1400,7 +1401,8 @@ test('the library is not where it was: said, with nothing shown as if it were em
     await thing('Kitchen/bread.jpg').waitFor();
     const away = page.locator('[data-library-point]');
     const again = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await rename(at('saved'), at('elsewhere'));
+    // Windows may still hold a thumbnail open as the simulated disk moves.
+    await renameWithRetry(at('saved'), at('elsewhere'));
     await again();
     await away.waitFor();
     assert.equal(await page.locator('[data-library-body] [data-thing]').count(), 0);
@@ -1416,10 +1418,10 @@ test('the library is not where it was: said, with nothing shown as if it were em
       document.querySelector('[data-library-body]').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
     });
     await said.getByText('“notes.txt” could not be added: The folder with your media isn’t where it was').waitFor();
-    await rename(at('elsewhere'), at('saved'));
+    await renameWithRetry(at('elsewhere'), at('saved'));
     await thing('Kitchen/bread.jpg').waitFor();
 
-    await rename(at('saved'), at('My media'));
+    await renameWithRetry(at('saved'), at('My media'));
     await again();
     await away.waitFor();
     const point = async (folder) => { await page.evaluate((path) => { window.openfilmHost.folders.pick = async () => path; }, folder); await away.click(); };

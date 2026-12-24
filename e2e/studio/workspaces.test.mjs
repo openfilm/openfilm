@@ -212,7 +212,9 @@ test('the browser switches directly between Cut and Canvas and leaves the deskto
       .map(item => new URL(item.name).pathname).filter(path => path.includes('/workbench-avatar-'))), []);
     const prefs = await page.evaluate(async () => (await fetch('/api/plugins')).json());
     assert.equal(prefs.start, 'avatar');
-    assert.deepEqual(prefs.plugins.filter((p) => p.on && p.workbench).map((p) => p.workbench).sort(), ['avatar', 'browser', 'canvas', 'cut']);
+    const enabled = prefs.plugins.filter((p) => p.on && p.workbench);
+    assert.deepEqual(enabled.filter((p) => !p.chat).map((p) => p.workbench).sort(), ['avatar', 'browser', 'canvas', 'cut']);
+    assert.deepEqual(enabled.filter((p) => p.chat).map((p) => p.workbench), ['screening']);
     await page.locator('[data-project-title-arrow]').click();
     await page.getByRole('button', { name: 'All projects…' }).click();
     const starts = page.locator('[data-projects-start]');
