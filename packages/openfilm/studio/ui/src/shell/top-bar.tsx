@@ -431,7 +431,9 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
   /* a page over the editor makes it inert (shell/ProjectFrame): its workbench's keys are not the page's */
   /* this header's own say (another going away takes nothing from it) */
   const [pageToken] = React.useState(() => ({}));
-  React.useEffect(() => { setSidePageShown(page !== null, pageToken); return () => setSidePageShown(false, pageToken); }, [page, pageToken]);
+  // Update inert before paint so the first shortcut after returning from
+  // the Library reaches the editor, and none reach it while it is covered.
+  React.useLayoutEffect(() => { setSidePageShown(page !== null, pageToken); return () => setSidePageShown(false, pageToken); }, [page, pageToken]);
   const pageHostRef = React.useMemo(sidePageHostRef, []);
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomePage(false); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomePage(false); setHomeChat?.(false); } }, [frame.projectsOpen]);
