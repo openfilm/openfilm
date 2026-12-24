@@ -52,7 +52,9 @@ export function Cover({ source, cover, platform, locked, onChange, onGenerate }:
   const [busy, setBusy] = React.useState(false);
   const [crop, setCrop] = React.useState('');
   const canPick = Boolean(studioHost?.social && source.duration > 0 && !locked);
-  const shapes = platform === 'bilibili' ? ['4:3', '16:9'] : ['3:4', '16:9'];
+  const shapes = platform === 'douyin' ? ['4:3', '3:4'] : platform === 'bilibili' ? ['4:3', '16:9'] : ['3:4', '16:9'];
+  const shape = shapes.includes(crop) ? crop : '';
+  const fitted = platform === 'douyin' && Boolean(shape);
   const pickFile = async (file: File) => {
     setFailed(false);
     setBusy(true);
@@ -67,15 +69,20 @@ export function Cover({ source, cover, platform, locked, onChange, onGenerate }:
     <div className={styles.cover}>
       {cover ? (
         <>
-          <div className={styles.preview} style={{ aspectRatio: crop ? crop.replace(':', '/') : '16/9' }}>
-            <img src={cover} alt={w.cover} style={{ objectFit: crop ? 'cover' : 'contain' }} data-social-cover="" />
+          <div className={styles.preview} style={{ aspectRatio: shape ? shape.replace(':', '/') : '16/9' }}>
+            <img src={cover} alt={w.cover} style={fitted ? {
+              // Douyin first fits the whole JPEG into 4:3, then derives the optional
+              // portrait crop from that padded frame. Leave the common image untouched.
+              objectFit: 'contain', background: '#0e2324', position: 'absolute', top: 0, left: '50%',
+              transform: 'translateX(-50%)', width: shape === '3:4' ? (16 / 9 * 100) + '%' : '100%', maxWidth: 'none',
+            } : { objectFit: shape ? 'cover' : 'contain' }} data-social-cover="" />
             {!locked && <button type="button" title={w.remove} aria-label={w.remove} onClick={() => { setCrop(''); onChange(''); }}><X size={14} aria-hidden /></button>}
           </div>
           <div className={styles.shapes} role="group" aria-label={w.crop}>
             {['', ...shapes].map((ratio) => (
-              <button type="button" key={ratio} aria-pressed={crop === ratio} onClick={() => setCrop(ratio)}>{ratio || w.original}</button>
+              <button type="button" key={ratio} aria-pressed={shape === ratio} onClick={() => setCrop(ratio)}>{ratio || w.original}</button>
             ))}
-            {crop && <small>{w.crop}</small>}
+            {shape && <small>{w.crop}</small>}
           </div>
         </>
       ) : locked ? <p className={styles.note}>{t('filmPublish.coverNone')}</p> : null}

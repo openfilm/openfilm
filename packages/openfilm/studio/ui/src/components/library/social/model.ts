@@ -5,6 +5,24 @@ export { platformLabel }
 export const platforms = ['douyin', 'xiaohongshu', 'bilibili', 'weixin', 'kuaishou'] as const
 export type Platform = typeof platforms[number]
 
+export const creatorPlatforms = ['bilibili', 'douyin'] as const
+export type CreatorPlatform = typeof creatorPlatforms[number]
+
+export function supportsCreator(platform: Platform): platform is CreatorPlatform {
+  return platform === 'bilibili' || platform === 'douyin'
+}
+
+// Older hosts use the absence of a platform selector for Bilibili.
+export function creatorRoute(platform: Platform) {
+  return platform === 'douyin' ? { platform } as const : {}
+}
+
+export function validPostId(platform: Platform, id: unknown): id is string {
+  if (typeof id !== 'string') return false
+  return platform === 'douyin' ? /^[0-9]{15,20}$/.test(id) :
+    platform === 'bilibili' && /^BV[0-9A-Za-z]{10}$/.test(id)
+}
+
 export interface Account {
   id: string
   platform: Platform
@@ -68,8 +86,8 @@ export const sites = {
 /** Let the creator paste the ID shown in the dashboard without looking up a public URL. */
 export function postLink(platform: Platform, input: string) {
   const value = input.trim()
-  return platform === 'bilibili' && /^BV[0-9A-Za-z]{10}$/.test(value)
-    ? 'https://www.bilibili.com/video/' + value + '/' : value
+  if (!validPostId(platform, value)) return value
+  return platform === 'douyin' ? 'https://www.douyin.com/video/' + value : 'https://www.bilibili.com/video/' + value + '/'
 }
 
 export function validLink(platform: Platform, link: string) {

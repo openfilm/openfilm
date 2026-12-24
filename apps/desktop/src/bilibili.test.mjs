@@ -8,9 +8,14 @@ import test from 'node:test';
 import { registerBilibili } from './bilibili.mjs';
 import { uploadUrl } from './bilibili-page.mjs';
 import { managementUrl } from './bilibili-report.mjs';
+import * as douyin from './douyin-page.mjs';
+import { wordsFor } from './i18n/bilibili.mjs';
 import { socialStore } from './social-store.mjs';
 
-async function fixture(t, submitted = false) {
+const postId = '7123456789123456789';
+const douyinAccount = { platform: 'douyin', accountId: 'douyin' };
+
+async function fixture(t, submitted = false, platform = 'bilibili') {
   const dir = await mkdtemp(join(tmpdir(), 'post-'));
   const app = new EventEmitter();
   t.after(async () => {
@@ -21,9 +26,10 @@ async function fixture(t, submitted = false) {
   const source = { path: join(dir, 'film.mp4'), modified: 88, bytes: 123 };
   const draftId = randomUUID();
   const bvid = 'BV1ab411c7XY';
+  const link = platform === 'douyin' ? 'https://www.douyin.com/video/' + postId : 'https://www.bilibili.com/video/' + bvid;
   const draft = { id: draftId, revision: 1, source, common: { title: 'Film', body: 'Description', tags: '#ride', cover: '' },
-    targets: [{ account: { id: 'bilibili', platform: 'bilibili', label: 'Travel' }, selected: true,
-      status: submitted ? 'submitted' : 'draft', link: submitted ? 'https://www.bilibili.com/video/' + bvid : '',
+    targets: [{ account: { id: platform, platform, label: 'Travel' }, selected: true,
+      status: submitted ? 'submitted' : 'draft', link: submitted ? link : '',
       overrides: { title: 'Ride' }, observations: [] }] };
   const save = (row, previous) => store.save({ owner: 'local', key: draftId, previous, json: JSON.stringify(row) });
   await save(draft, 0);
@@ -41,11 +47,11 @@ async function fixture(t, submitted = false) {
     app, store, ipcMain: { handle(_name, fn) { handle = fn; } },
     media: { allowed: async path => path === source.path ? state.file : null },
     fromPage: input => input === event, language: () => 'en', windowOf: () => ({ focus() { state.parentFocused = true; } }),
-    createBrowser({ owner, accountId, onClose }) {
+    createBrowser({ owner, accountId, platform, onClose }) {
       let open = false;
       const page = Object.assign(new EventEmitter(), { getURL: () => view.url, isDestroyed: () => !open });
       const view = {
-        owner, accountId, page,
+        owner, accountId, platform, page,
         async open(url, options) {
           if (!open || url !== this.target || options?.force) this.url = state.redirect || url;
           this.target = url;
@@ -72,7 +78,7 @@ async function fixture(t, submitted = false) {
       state.listCalls.push(page.getURL());
       state.emit('listing');
       if (state.listHold) await state.listHold.promise;
-      return { status: 'listed', posts: state.posts };
+      return { status: state.listStatus ?? 'listed', posts: state.posts };
     },
     async fill({ input, videoPath, beforeVideo, awaitVerification }) {
       if (!await beforeVideo()) return { status: 'changed' };
@@ -81,17 +87,22 @@ async function fixture(t, submitted = false) {
       if (state.hold) await state.hold.promise;
       return { status: 'partial', fields: { video: 'pending' } };
     },
-    async read({ bvid }) {
+    async read({ bvid, postId }) {
+      if (postId !== undefined) {
+        state.calls.push({ postId, bvid });
+        return { status: 'read', postId: state.returnedId ?? postId, values: { views: 0, saves: 1 }, observedAt: Date.now() };
+      }
       state.calls.push(bvid);
       if (state.calls.length === 1) return { status: 'unverified' };
       return { status: 'read', bvid, values: { views: 0 }, observedAt: Date.now() };
     },
   });
-  const args = { owner: 'local', accountId: 'bilibili', requestId: randomUUID(), draftId, revision: 1 };
+  const args = { owner: 'local', accountId: platform, requestId: randomUUID(), draftId, revision: 1,
+    ...(platform === 'douyin' ? douyinAccount : {}) };
   const run = (op, extra = {}, input = event) => handle(input, { ...args, op, ...extra });
   const start = async () => {
     const ready = once(state, 'action');
-    const pending = run(submitted ? 'report' : 'prepare', { file: '/elsewhere.mp4', bvid: 'BV1ZZZZZZZZZ' });
+    const pending = run(submitted ? 'report' : 'prepare', { file: '/elsewhere.mp4', bvid: 'BV1ZZZZZZZZZ', postId: '7999999999999999999' });
     const [click] = await ready;
     return { pending, click };
   };
@@ -100,6 +111,212 @@ async function fixture(t, submitted = false) {
       json: JSON.stringify({ accounts, revision: previous + 1 }) }),
     record: () => store.read('local', draftId), update: () => save({ ...draft, revision: 2 }, 1) };
 }
+
+test('only supported sites and their own account IDs can open the fixed creator pages', async t => {
+  const f = await fixture(t);
+  for (const platform of ['tiktok', '__proto__', 'constructor', '', null, 1, ['douyin']]) {
+    assert.equal((await f.run('login', { platform })).status, 'unavailable');
+  }
+  assert.equal((await f.run('login', { platform: 'douyin' })).status, 'unavailable');
+  assert.equal((await f.run('login', { accountId: 'douyin' })).status, 'unavailable');
+  assert.equal(f.state.windows.length, 0);
+  assert.equal((await f.run('login', { ...douyinAccount, url: 'https://attacker.test/' })).status, 'opened');
+  assert.equal(f.state.windows[0].platform, 'douyin');
+  assert.equal(f.state.url, douyin.homeUrl);
+  assert.equal((await f.run('login')).status, 'opened');
+  assert.equal(f.state.windows[1].platform, 'bilibili');
+  assert.equal(f.state.url, 'https://member.bilibili.com/');
+  assert.equal((await f.run('leave', { platform: 'douyin' })).status, 'closed');
+  assert.deepEqual(f.state.windows.map(w => w.isOpen()), [false, true]);
+  await f.run('login', douyinAccount);
+  await f.run('leave');
+  assert.ok(f.state.windows.every(w => !w.isOpen()));
+});
+
+test('a shared UUID never shares windows, stop requests or clear actions across sites', async t => {
+  const f = await fixture(t);
+  const accountId = randomUUID();
+  const owner = 'local';
+  await f.accounts([{ id: accountId, platform: 'douyin', label: 'Second' }], 0);
+  const bilibili = { owner, platform: 'bilibili', accountId };
+  const dy = { owner, platform: 'douyin', accountId };
+  const ready = once(f.state, 'action');
+  const listing = f.run('list', dy);
+  const [click] = await ready;
+  const [manager] = f.state.windows;
+  assert.equal(manager.url, douyin.managementUrl);
+  assert.equal((await f.run('login', bilibili)).status, 'opened');
+  const second = f.state.windows[1];
+  assert.equal(second.platform, 'bilibili');
+  assert.equal(manager.platform, 'douyin');
+  await f.run('stop', bilibili);
+  await f.run('clear', bilibili);
+  assert.equal(second.isOpen(), false);
+  assert.equal(manager.isOpen(), true);
+  assert.equal((await f.run('list', dy)).status, 'busy');
+  f.state.posts = [{ title: 'My post', postId }];
+  await click();
+  assert.equal((await listing).status, 'listed');
+  assert.equal((await f.run('list', bilibili)).status, 'changed');
+  assert.equal((await f.run('clear', dy)).status, 'cleared');
+  assert.equal(manager.isOpen(), false);
+});
+
+test('Douyin preserves an unfinished upload while listing works and reading one exact string ID', async t => {
+  const f = await fixture(t, false, 'douyin');
+  const { pending, click } = await f.start();
+  assert.equal(f.state.url, douyin.uploadUrl);
+  assert.match(f.state.text, /Douyin/);
+  assert.equal(f.state.calls.length, 0);
+  await click();
+  await click();
+  assert.equal((await pending).status, 'partial');
+  assert.equal(f.state.calls.length, 1);
+  assert.equal(f.state.calls[0].videoPath, f.draft.source.path);
+  assert.deepEqual(f.state.calls[0].input, { title: 'Ride', body: 'Description', tags: '#ride', filename: 'film.mp4', cover: false });
+  const saved = await f.record();
+  assert.equal(saved.targets[0].status, 'checking');
+  assert.equal(saved.targets[0].handoff.status, 'partial');
+  const [uploader] = f.state.windows;
+  assert.equal(uploader.protected, true);
+  const first = once(f.state, 'action');
+  const listing = f.run('list');
+  const [approve] = await first;
+  assert.equal(f.state.url, douyin.managementUrl);
+  const secondId = '7123456789123456790';
+  assert.equal(Number(secondId), Number(postId));
+  f.state.posts = [
+    { title: 'Film', postId, values: { likes: 3 } }, { title: 'Film', postId: secondId },
+    { title: 'Wrong site', bvid: f.bvid }, { title: 'Lossy', postId: Number(postId) },
+  ];
+  assert.deepEqual(f.state.listCalls, []);
+  await approve();
+  assert.deepEqual(await listing, { status: 'listed', posts: [{ title: 'Film', postId }, { title: 'Film', postId: secondId }] });
+  assert.equal(f.state.calls.length, 1);
+  const selection = once(f.state, 'action');
+  const reading = f.run('lookup', { postId, requestId: randomUUID() });
+  const [read] = await selection;
+  assert.equal(f.state.windows.length, 2);
+  assert.ok(f.state.text.includes(postId));
+  f.state.returnedId = secondId;
+  const mismatch = once(f.state, 'action');
+  await read();
+  const [retry] = await mismatch;
+  delete f.state.returnedId;
+  await retry();
+  const preview = await reading;
+  assert.equal(preview.postId, postId);
+  assert.equal('bvid' in preview, false);
+  assert.deepEqual(preview.values, { views: 0, saves: 1 });
+  assert.equal((await f.run('review')).status, 'opened');
+  assert.equal(f.state.focused, uploader);
+  assert.equal(uploader.url, douyin.uploadUrl);
+  assert.deepEqual(await f.record(), saved);
+  uploader.close();
+  assert.equal((await f.run('review')).status, 'opened');
+  assert.equal(f.state.url, douyin.managementUrl);
+  assert.equal(f.state.calls.filter(call => call.videoPath).length, 1);
+});
+
+test('only a verified empty Douyin list can return to Studio without a selection', async t => {
+  const f = await fixture(t, false, 'douyin');
+  const initial = once(f.state, 'action');
+  const listing = f.run('list');
+  let [approve] = await initial;
+  for (const [status, posts] of [['unverified', []], ['listed', [{ title: 'Unknown', postId: 'invalid' }]]]) {
+    f.state.listStatus = status;
+    f.state.posts = posts;
+    const retry = once(f.state, 'action');
+    await approve();
+    [approve] = await retry;
+    assert.equal(f.state.parentFocused, undefined);
+  }
+  f.state.posts = [];
+  await approve();
+  assert.deepEqual(await listing, { status: 'listed', posts: [] });
+  assert.ok(f.state.parentFocused);
+  assert.equal(f.state.text, wordsFor('en', 'douyin').emptyList);
+  assert.equal(f.state.title, undefined);
+  assert.deepEqual(f.state.calls, []);
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('Douyin lookup rejects numeric, malformed and BV IDs, and a linked reading uses the saved permalink', async t => {
+  const f = await fixture(t, true, 'douyin');
+  for (const invalid of [f.bvid, Number(postId), '12345678901234', '123456789012345678901', postId + '?x=1', undefined]) {
+    assert.equal((await f.run('lookup', { postId: invalid, bvid: f.bvid })).status, 'unavailable');
+  }
+  assert.equal(f.state.windows.length, 0);
+  assert.equal((await f.run('prepare', { platform: undefined, accountId: 'bilibili' })).status, 'changed');
+  const { pending, click } = await f.start();
+  assert.equal(f.state.url, douyin.managementUrl);
+  await click();
+  assert.equal((await pending).postId, postId);
+  assert.deepEqual(f.state.calls, [{ postId, bvid: undefined }]);
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('a Douyin login return cannot grant an upload or release a file to another site', async t => {
+  const f = await fixture(t, false, 'douyin');
+  f.state.redirect = douyin.homeUrl;
+  const { pending, click } = await f.start();
+  assert.match(f.state.text, /Sign in to Douyin/);
+  delete f.state.redirect;
+  const dashboard = once(f.state, 'action');
+  f.state.visit(douyin.homeUrl + 'creator-micro/home');
+  const [goUpload] = await dashboard;
+  await click();
+  assert.equal(f.state.calls.length, 0);
+  const returned = once(f.state, 'action');
+  await goUpload();
+  const [approve] = await returned;
+  assert.equal(f.state.url, douyin.uploadUrl);
+  assert.equal(f.state.calls.length, 0);
+  f.state.visit(uploadUrl);
+  await approve();
+  assert.equal(f.state.calls.length, 0);
+  f.close();
+  assert.equal((await pending).status, 'cancelled');
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('only a reserved Douyin upload can continue into the new post editor after verification', async t => {
+  const editor = douyin.homeUrl + 'creator-micro/content/publish';
+  for (const [destination, allowed] of [[editor, true], [editor + '?draft_id=123', false], [uploadUrl, false]]) {
+    const f = await fixture(t, false, 'douyin');
+    f.state.redirect = editor;
+    const { pending, click } = await f.start();
+    delete f.state.redirect;
+    const ready = once(f.state, 'action');
+    await click();
+    const [approve] = await ready;
+    assert.equal(f.state.calls.length, 0);
+    assert.equal(f.state.url, douyin.uploadUrl);
+    f.state.verify = true;
+    const challenge = once(f.state, 'action');
+    const filling = approve();
+    const [resume] = await challenge;
+    f.state.windows[0].url = destination;
+    f.page.emit('did-navigate-in-page');
+    assert.equal(f.state.resumed, undefined);
+    await resume();
+    await filling;
+    await pending;
+    assert.equal(f.state.resumed, allowed);
+    assert.equal(f.state.calls.length, 1);
+  }
+});
+
+test('Douyin toolbar copy covers each supported language without referring to another site', () => {
+  for (const language of ['en', 'zh-CN', 'ja', 'ko', 'es']) {
+    const messages = wordsFor(language, 'douyin');
+    assert.deepEqual(Object.keys(messages), Object.keys(wordsFor(language)));
+    for (const text of Object.values(messages)) {
+      assert.ok(text.trim());
+      assert.doesNotMatch(text, /bilibili|\bBV\b|B 站|빌리빌리/i);
+    }
+  }
+});
 
 test('an explicit toolbar action reserves the saved revision and only its granted file', async t => {
   const f = await fixture(t);

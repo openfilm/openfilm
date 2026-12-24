@@ -6,6 +6,9 @@ import { createCreatorBrowser, creatorPage, creatorPartition, creatorRequest } f
 const upload = 'https://member.bilibili.com/platform/upload/video/frame';
 const login = 'https://passport.bilibili.com/login';
 const home = 'https://member.bilibili.com/platform/home';
+const douyin = 'https://creator.douyin.com/';
+const douyinUpload = douyin + 'creator-micro/content/upload';
+const douyinManage = douyin + 'creator-micro/content/manage';
 
 test('creator: persistent partitions separate owners and accounts from each other and from the general browser', () => {
   const key = creatorPartition('owner', 'acct');
@@ -15,6 +18,45 @@ test('creator: persistent partitions separate owners and accounts from each othe
   assert.notEqual(key, creatorPartition('other', 'acct'));
   assert.notEqual(creatorPartition('a:b', 'c'), creatorPartition('a', 'b:c'));
   for (const bad of ['', ' ', undefined, {}, 123]) assert.throws(() => creatorPartition('owner', bad));
+});
+
+test('creator: Douyin partitions are persistent and distinct, while existing Bilibili sessions retain their keys', () => {
+  const key = creatorPartition('owner', 'acct', 'douyin');
+  assert.match(key, /^persist:openfilm-creator-douyin-[a-f0-9]{64}$/);
+  assert.equal(key, creatorPartition('owner', 'acct', 'douyin'));
+  assert.notEqual(key, creatorPartition('owner', 'acct'));
+  assert.notEqual(key, creatorPartition('other', 'acct', 'douyin'));
+  assert.notEqual(key, creatorPartition('owner', 'other', 'douyin'));
+  assert.equal(creatorPartition('owner', 'acct'), creatorPartition('owner', 'acct', 'bilibili'));
+  for (const unknown of ['tiktok', '__proto__', '', null]) {
+    assert.throws(() => creatorPartition('owner', 'acct', unknown));
+    assert.equal(creatorPage(douyin, unknown), false);
+    assert.equal(creatorRequest(douyin, 'script', [], unknown), false);
+  }
+});
+
+test('creator: Douyin navigation, verification frames and resource permissions stay separate', () => {
+  const allows = (address, type) => creatorRequest(address, type, [], 'douyin');
+  for (const address of [douyin, douyinUpload, douyinManage, douyin + 'creator-micro/home']) {
+    assert.equal(creatorPage(address, 'douyin'), true);
+    assert.equal(allows(address, 'mainFrame'), true);
+    assert.equal(creatorPage(address), false);
+    assert.equal(creatorRequest(address, 'mainFrame'), false);
+  }
+  for (const address of ['https://verify.douyin.com/', 'https://verify.bytedance.com/', 'https://verify.zijieapi.com/']) {
+    assert.equal(allows(address, 'subFrame'), true);
+    assert.equal(allows(address, 'mainFrame'), false);
+    assert.equal(creatorRequest(address, 'subFrame'), false);
+  }
+  for (const address of [upload, login, 'https://api.geetest.com/', 'https://creator.douyin.com.other.test/',
+    'https://notdouyin.com/', 'https://user@creator.douyin.com/', 'https://creator.douyin.com:8080/', 'http://creator.douyin.com/']) {
+    assert.equal(creatorPage(address, 'douyin'), false, address);
+    assert.equal(allows(address, 'mainFrame'), false, address);
+    assert.equal(allows(address, 'subFrame'), false, address);
+  }
+  assert.equal(allows('blob:' + douyinUpload, 'media'), true);
+  assert.equal(allows('blob:' + douyinUpload, 'mainFrame'), false);
+  assert.equal(allows('https://127.0.0.1/', 'xhr'), false);
 });
 
 test('creator: uploads and login may navigate, but permission to fetch a resource does not let it own the page', () => {
@@ -97,7 +139,7 @@ function fixture() {
     return reply.promise;
   } };
   let closed = 0;
-  const create = accountId => createCreatorBrowser({ owner: 'creator', accountId, parent, onClose: () => { closed++; } },
+  const create = (accountId, platform) => createCreatorBrowser({ owner: 'creator', accountId, platform, parent, onClose: () => { closed++; } },
     { BaseWindow, WebContentsView, screen, session: { fromPartition }, app, dialog });
   return { create, parent, app, questions, views, closed: () => closed };
 }
@@ -158,6 +200,37 @@ test('creator: sandboxed site cannot escape to a popup, download, device, auth p
   parent.destroy();
   assert.ok(page.closed && controls.closed && !b.isOpen());
   assert.equal(closed(), 1);
+});
+
+test('creator: Douyin windows share only their own sign-in, navigation checks and account cleanup', async () => {
+  const { create } = fixture();
+  const uploader = create('acct', 'douyin'), manager = create('acct', 'douyin'), bilibili = create('acct');
+  const [post, list, other] = await Promise.all([uploader.open(douyinUpload), manager.open(douyinManage), bilibili.open(upload)]);
+  const session = post.prefs.session;
+  assert.equal(session.key, creatorPartition('creator', 'acct', 'douyin'));
+  assert.equal(session, list.prefs.session);
+  assert.notEqual(post, list);
+  assert.notEqual(session, other.prefs.session);
+  assert.notEqual(session, strip(uploader).prefs.session);
+  assert.notEqual(strip(uploader).prefs.session, strip(manager).prefs.session);
+  for (const [page, allowed, denied] of [[post, douyinManage, login], [list, douyinUpload, upload], [other, login, douyinUpload]]) {
+    for (const [url, blocked] of [[allowed, false], [denied, true]]) {
+      assert.equal(prevented(page, 'will-navigate', url), blocked);
+      assert.equal(prevented(page, 'will-redirect', url, false, true), blocked);
+      const decision = await new Promise(resolve => page.prefs.session.before({ url, resourceType: 'mainFrame' }, resolve));
+      assert.equal(decision.cancel, blocked);
+    }
+  }
+  await assert.rejects(uploader.open(upload, { force: true }));
+  await assert.rejects(bilibili.open(douyin, { force: true }));
+  assert.deepEqual(post.history, [douyinUpload]);
+  assert.deepEqual(list.history, [douyinManage]);
+  manager.close();
+  await uploader.clear();
+  assert.deepEqual(session.cleared, ['connections', 'data', 'auth']);
+  assert.deepEqual(other.prefs.session.cleared, []);
+  assert.ok(!other.isDestroyed());
+  bilibili.close();
 });
 
 test('creator: a failed load can be retried without replacing the private window', async () => {

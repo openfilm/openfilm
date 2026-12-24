@@ -2,7 +2,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createCreatorBrowser } from './creator-browser.mjs';
-import { canOperate, fillPost, listPosts, readPost, uploadUrl } from './bilibili-page.mjs';
+import * as bilibili from './bilibili-page.mjs';
+import * as douyin from './douyin-page.mjs';
+import { douyinCover } from './douyin-cover.mjs';
 import { bvidOf, managementUrl, reportUrl } from './bilibili-report.mjs';
 import { coverOf } from './social-media.mjs';
 import { wordsFor } from './i18n/bilibili.mjs';
@@ -13,8 +15,20 @@ const unavailable = { status: 'unavailable' };
 const changed = { status: 'changed' };
 const cancelled = { status: 'cancelled' };
 
-function accountTarget(draft, accountId) {
-  const selected = draft.targets.filter(t => t.account.id === accountId && t.selected && t.account.platform === 'bilibili');
+// The caller can name a platform, never its URLs, adapter, or identity format.
+const sites = new Map([
+  ['bilibili', {
+    ...bilibili, homeUrl: 'https://member.bilibili.com/', managementUrl, idKey: 'bvid', postIdOf: bvidOf,
+    validId: id => Boolean(reportUrl(id)), login: url => url.startsWith('https://passport.bilibili.com/'),
+  }],
+  ['douyin', {
+    ...douyin, idKey: 'postId',
+    login: url => /^https:\/\/creator\.douyin\.com\/(?:login\/?)?(?:[?#]|$)/.test(url),
+  }],
+]);
+
+function accountTarget(draft, accountId, platform) {
+  const selected = draft.targets.filter(t => t.account.id === accountId && t.selected && t.account.platform === platform);
   return selected.length === 1 ? selected[0] : null;
 }
 
@@ -33,9 +47,9 @@ async function reserve(store, owner, draft, target, copy, requestId) {
 }
 
 // Store only verified field states. A late result may never revive a reset, submitted or deleted task.
-async function recordOutcome(store, { owner, draftId, accountId, requestId }, result) {
+async function recordOutcome(store, { owner, draftId, accountId, requestId, platform = 'bilibili' }, result) {
   const draft = await store.read(owner, draftId);
-  const target = accountTarget(draft, accountId);
+  const target = accountTarget(draft, accountId, platform);
   if (target?.status !== 'checking' || target.handoff?.id !== requestId) return;
   const status = result.status === 'prepared' ? 'prepared' : 'partial';
   const handoff = { ...target.handoff, status, fields: result.fields ?? {} };
@@ -44,14 +58,14 @@ async function recordOutcome(store, { owner, draftId, accountId, requestId }, re
     json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
 }
 
-async function lookupAccount(store, owner, accountId) {
-  if (accountId === 'bilibili') return { platform: 'bilibili', id: accountId, label: '' };
+async function lookupAccount(store, owner, accountId, platform) {
+  if (accountId === platform) return { platform, id: accountId, label: '' };
   const { accounts } = await store.read(owner, 'accounts');
-  return accounts.find(account => account.platform === 'bilibili' && account.id === accountId);
+  return accounts.find(account => account.platform === platform && account.id === accountId);
 }
 
 export function registerBilibili({ ipcMain, app, nativeImage, store, media, fromPage, windowOf, language, ownOrigins,
-  createBrowser = createCreatorBrowser, fill = fillPost, list = listPosts, read = readPost }) {
+  createBrowser = createCreatorBrowser, fill, list, read }) {
   const sessions = new Map();
   function discard(entry) {
     if (entry.folder) {
@@ -73,9 +87,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
   }
   app.once('will-quit', () => { for (const entry of sessions.values()) close(entry); });
 
-  function sessionFor(event, key, owner, accountId) {
-    const entry = { owner, parent: windowOf(event) };
-    entry.browser = createBrowser({ parent: () => entry.parent, owner, accountId, ownOrigins, language,
+  function sessionFor(event, key, owner, accountId, platform) {
+    const entry = { owner, platform, parent: windowOf(event) };
+    entry.browser = createBrowser({ parent: () => entry.parent, owner, accountId, platform, ownOrigins, language,
       onClose: () => {
         stop(entry);
         discard(entry);
@@ -88,19 +102,21 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
 
   async function operate(event, args, entry, task) {
     const { owner, accountId, op, draftId, revision } = args;
-    const { browser } = entry;
+    const { browser, platform } = entry;
+    const site = sites.get(platform);
+    const { idKey, canOperate } = site;
     const { signal } = task.controller;
     const listing = op === 'list';
     const lookup = op === 'lookup' || listing;
     const reporting = op === 'report' || lookup;
     const draft = lookup ? null : await store.read(owner, draftId);
-    const target = draft && accountTarget(draft, accountId);
+    const target = draft && accountTarget(draft, accountId, platform);
     if (!lookup && (!target || draft.id !== draftId || draft.revision !== revision)) return changed;
-    const account = lookup ? await lookupAccount(store, owner, accountId) : target.account;
+    const account = lookup ? await lookupAccount(store, owner, accountId, platform) : target.account;
     if (!account) return changed;
-    const bvid = listing ? null : lookup ? args.bvid : bvidOf(target.link);
-    const url = listing ? managementUrl : reporting ? reportUrl(bvid) : uploadUrl;
-    if (!url) return unavailable;
+    const postId = !reporting || listing ? null : lookup ? args[idKey] : site.postIdOf(target.link);
+    if (reporting && !listing && !site.validId(postId)) return unavailable;
+    const url = reporting ? site.managementUrl : site.uploadUrl;
     const copy = reporting ? null : { ...draft.common, ...target.overrides };
     const source = draft?.source;
     let cover;
@@ -119,7 +135,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       const previous = entry.post === draftId && draft ? draft : await store.read(owner, entry.post).catch(() => null);
       if (signal.aborted) return cancelled;
       // Don't replace an unconfirmed upload with a new task, even on the same URL.
-      if (!reporting || !previous || accountTarget(previous, accountId)?.status === 'checking') {
+      if (!reporting || !previous || accountTarget(previous, accountId, platform)?.status === 'checking') {
         browser.window()?.focus();
         return { status: 'busy' };
       }
@@ -127,9 +143,9 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       delete entry.post;
     }
     delete entry.review;
-    const words = wordsFor(language());
+    const words = wordsFor(language(), platform);
     const file = reporting ? null : basename(source.path);
-    const subject = [clean(account.label), reporting ? bvid : clean(file)].filter(Boolean);
+    const subject = [clean(account.label), reporting ? postId : clean(file)].filter(Boolean);
     const progress = name => { if (!signal.aborted) browser.toolbar({ text: words[name] }); };
     progress('loading');
     // Closing the window or leaving the editor also ends the request during a slow initial load.
@@ -141,7 +157,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const ready = () => !page.isDestroyed() && canOperate(page.getURL(), mode);
     const active = () => !signal.aborted && entry.task === task;
     const sameAccount = async () => {
-      const current = await lookupAccount(store, owner, accountId);
+      const current = await lookupAccount(store, owner, accountId, platform);
       return current && current.label === account.label;
     };
     function awaitVerification() {
@@ -159,7 +175,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
         page.once('did-navigate', cancel);
         browser.toolbar({
           text: words.verifyAccount, action: words.resume,
-          onAction: () => finish(active() && ready() && !event.sender.isDestroyed() && fromPage(event)),
+          // Douyin can change to its editor after accepting the file. That route is
+          // valid only for continuing this reserved handoff, never for a fresh upload.
+          onAction: () => finish(active() && !event.sender.isDestroyed() && fromPage(event) &&
+            (ready() || (platform === 'douyin' && !page.isDestroyed() && canOperate(page.getURL(), 'compose')))),
         });
       });
     }
@@ -169,7 +188,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       if (!active() || page.isDestroyed()) return;
       const current = ++version;
       const allowed = ready();
-      const login = page.getURL().startsWith('https://passport.bilibili.com/');
+      const login = site.login(page.getURL());
       const description = allowed ? message : login ? words.signIn : words.wrongPage;
       const action = allowed ? command : (reporting ? words.goReport : words.goUpload);
       browser.toolbar({ text: [...subject, description].join(' · '), action, onAction: async () => {
@@ -192,7 +211,8 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             if (!valid) { progress('changed'); return task.resolve(changed); }
             if (!active()) return;
             if (current !== version || !ready()) return prompt();
-            const result = listing ? await list({ page, signal }) : await read({ page, signal, bvid });
+            const result = listing ? await (list ?? site.listPosts)({ page, signal }) :
+              await (read ?? site.readPost)({ page, signal, [idKey]: postId });
             if (!active()) return;
             if (lookup && !await sameAccount()) {
               progress('changed');
@@ -203,19 +223,24 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             if (current !== version || !ready()) return prompt();
             if (listing) {
               if (result.status === 'cancelled') return task.resolve(cancelled);
-              if (result.status !== 'listed' || !result.posts.length) return prompt(words.noPosts);
+              if (result.status !== 'listed' || !Array.isArray(result.posts)) return prompt(words.noPosts);
+              // Only Douyin currently distinguishes a confirmed empty page from a failed read.
+              const empty = platform === 'douyin' && result.posts.length === 0;
               // Titles and IDs are transient choices. Even an over-inclusive adapter cannot pass
               // counts through this operation. Reading a selection requires another toolbar action.
-              const posts = result.posts.map(({ title, bvid }) => ({ title, bvid }));
-              progress('choosePost');
+              const posts = result.posts.filter(post => site.validId(post?.[idKey]) && typeof post.title === 'string' && post.title.trim())
+                .map(post => ({ title: post.title, [idKey]: post[idKey] }));
+              if (!empty && !posts.length) return prompt(words.noPosts);
+              progress(empty ? 'emptyList' : 'choosePost');
               entry.parent?.focus();
               return task.resolve({ status: 'listed', posts });
             }
             if (result.status === 'unverified') return prompt(words.noMatch);
             if (result.status === 'read') {
-              if (result.bvid !== bvid) return prompt(words.noMatch);
+              if (result[idKey] !== postId) return prompt(words.noMatch);
               progress('preview');
               entry.parent?.focus();
+              return task.resolve({ status: 'read', [idKey]: postId, values: result.values, observedAt: result.observedAt });
             }
             return task.resolve(result);
           }
@@ -223,9 +248,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
             discard(entry);
             entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
             coverPath = join(entry.folder, 'cover.jpg');
-            writeFileSync(coverPath, cover.bytes, { mode: 0o600, flag: 'wx' });
+            const bytes = platform === 'douyin' ? douyinCover(cover.bytes, nativeImage) : cover.bytes;
+            writeFileSync(coverPath, bytes, { mode: 0o600, flag: 'wx' });
           }
-          const result = await fill({
+          const result = await (fill ?? site.fillPost)({
             page, signal, videoPath: source.path, coverPath, progress, awaitVerification,
             input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
             beforeVideo: async () => {
@@ -242,7 +268,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
           if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) {
             return prompt(result.verification ? words.verifyFirst : words[result.status]);
           }
-          progress(result.status);
+          progress(result.status === 'prepared' && result.fields?.siteCheck === 'pending' ? 'siteCheck' : result.status);
           task.resolve(result);
         } catch {
           if (!active()) return;
@@ -267,16 +293,20 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
   }
 
   async function handle(event, args) {
-    const { op, owner, accountId, requestId } = args;
-    if (!fromPage(event) || typeof owner !== 'string' || !owner || owner.length > 1024) return unavailable;
+    const { op, owner, accountId, requestId, platform = 'bilibili' } = args;
+    const site = sites.get(platform);
+    if (!site || !fromPage(event) || typeof owner !== 'string' || !owner || owner.length > 1024) return unavailable;
     if (op === 'leave') {
-      for (const entry of sessions.values()) if (entry.owner === owner) close(entry);
+      // A legacy owner change must also dispose of any newly supported site windows.
+      for (const entry of sessions.values()) {
+        if (entry.owner === owner && (args.platform === undefined || entry.platform === platform)) close(entry);
+      }
       return { status: 'closed' };
     }
-    if (accountId !== 'bilibili' && !uuid(accountId)) return unavailable;
-    // The picker and its subsequent BV lookup share one page, including the user's scroll
+    if (accountId !== platform && !uuid(accountId)) return unavailable;
+    // The picker and its subsequent lookup share one page, including the user's scroll
     // position. They share the account's partition with the uploader but never its document.
-    const primaryKey = JSON.stringify([owner, accountId]);
+    const primaryKey = JSON.stringify([owner, platform, accountId]);
     const managerKey = primaryKey + ':manager';
     const key = op === 'list' || op === 'lookup' ? managerKey : primaryKey;
     const existing = sessions.get(key);
@@ -298,7 +328,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     if (op === 'review') {
       if (!uuid(args.draftId)) return unavailable;
       const current = await store.read(owner, args.draftId);
-      if (accountTarget(current, accountId)?.status !== 'checking') return changed;
+      if (accountTarget(current, accountId, platform)?.status !== 'checking') return changed;
       if (existing !== sessions.get(key) || existing?.clearing) return cancelled;
       if (existing?.browser.isOpen()) {
         const win = existing.browser.window();
@@ -309,10 +339,10 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       }
     }
     if ((op === 'lookup' || op === 'list') && !uuid(requestId)) return unavailable;
-    if (op === 'lookup' && !reportUrl(args.bvid)) return unavailable;
+    if (op === 'lookup' && !site.validId(args[site.idKey])) return unavailable;
     if (primary?.clearing || sessions.get(primaryKey)?.task || sessions.get(managerKey)?.task) return { status: 'busy' };
     if (['prepare', 'report'].includes(op) && (!uuid(args.draftId) || !uuid(requestId) || !Number.isSafeInteger(args.revision))) return unavailable;
-    const entry = existing ?? sessionFor(event, key, owner, accountId);
+    const entry = existing ?? sessionFor(event, key, owner, accountId, platform);
     entry.parent = windowOf(event);
     if (op === 'clear') {
       entry.clearing = true;
@@ -325,12 +355,12 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     if (op === 'review') {
       // A missing window must never recreate a blank form or dispatch the file a second time.
       entry.review = args.draftId;
-      entry.browser.toolbar({ text: wordsFor(language()).verify });
-      await entry.browser.open(managementUrl);
+      entry.browser.toolbar({ text: wordsFor(language(), platform).verify });
+      await entry.browser.open(site.managementUrl);
       return { status: 'opened' };
     }
     if (op === 'login') {
-      await entry.browser.open('https://member.bilibili.com/');
+      await entry.browser.open(site.homeUrl);
       return { status: 'opened' };
     }
     const task = { ...Promise.withResolvers(), id: requestId, sender: event.sender, controller: new AbortController() };
@@ -341,7 +371,7 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     try { return await operate(event, args, entry, task); }
     catch {
       if (task.controller.signal.aborted) return cancelled;
-      const words = wordsFor(language());
+      const words = wordsFor(language(), platform);
       entry.browser.toolbar({ text: op === 'prepare' ? words.unavailable : words.reportUnavailable });
       return unavailable;
     } finally {

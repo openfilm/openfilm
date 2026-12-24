@@ -1,12 +1,12 @@
 import * as React from 'react';
 import { ArrowUpRight, Check, Copy as CopyIcon, Download, GripVertical, FolderOpen, Pencil } from 'lucide-react';
 import { formatBytes } from '@/lib/project-sources';
-import { useBilibili } from './Bilibili';
+import { useCreatorUpload } from './CreatorBrowser';
 import { downloadKit } from './kit';
 import { useLanguage } from '@/i18n';
 import { socialWords } from '@/i18n/social';
 import { studioHost } from '@/lib/host';
-import { changeStatus, copyFor, reviewable, postLink, sameFile, sites, validLink, type Draft, type Platform, type Target } from './model';
+import { changeStatus, copyFor, reviewable, postLink, sameFile, sites, supportsCreator, validLink, type Draft, type Platform, type Target } from './model';
 import styles from './Social.module.css';
 
 export function SourceBar({ draft, ready }: { draft: Draft; ready: boolean }) {
@@ -65,15 +65,16 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
   const { id, platform, label } = target.account;
   const [link, setLink] = React.useState(target.link);
   React.useEffect(() => { if (focus === id) row.current?.scrollIntoView({ block: 'nearest' }); }, [focus, id]);
-  React.useEffect(() => setLink(target.link), [target.link]);
+  // Reset any unsaved URL too, even when the persisted link was already empty.
+  React.useEffect(() => setLink(target.link), [draft.id, target.link, target.status]);
   const permalink = postLink(platform, link);
   const invalid = Boolean(permalink && !validLink(platform, permalink));
-  const hint = s(platform === 'bilibili' ? 'biliLink' : 'link');
+  const hint = s(platform === 'bilibili' ? 'biliLink' : platform === 'douyin' ? 'douyinLink' : 'link');
   const [failed, setFailed] = React.useState(false);
   const [launching, setBusy] = React.useState(false);
-  const bili = useBilibili(draft, id, onRefresh);
-  const internal = platform === 'bilibili' && Boolean(studioHost?.social?.bilibili);
-  const busy = launching || bili.waiting;
+  const upload = useCreatorUpload(draft, target.account, onRefresh);
+  const internal = supportsCreator(platform) && Boolean(studioHost?.social?.bilibili);
+  const busy = launching || upload.waiting;
   const started = React.useRef(false);
   const mounted = React.useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -127,30 +128,32 @@ function ReviewRow({ draft, target, ready, focus, onRefresh, onSave, onOpen, onE
     </div>
     {failed && <p className={styles.warning} role="alert">{s('failedOpen')}</p>}
     {edit && !reviewable(copy) && <p className={styles.warning}>{s('missing')}</p>}
-    {internal && edit && <p>{s('assistHint')}</p>}
-    {internal && (checking || edit) && bili.notice}
-    {checking && (!target.assisted || !bili.notice) && <p className={styles.warning}>{s('checkFirst')}</p>}
+    {internal && edit && <p>{s(platform === 'douyin' ? 'douyinHint' : 'assistHint')}</p>}
+    {internal && (checking || edit) && upload.notice}
+    {checking && (!target.assisted || !upload.notice) && <p className={styles.warning}>{s('checkFirst')}</p>}
     {!edit && <div className={styles.row}>
-      <input type={platform === 'bilibili' ? 'text' : 'url'} aria-label={hint} placeholder={hint} value={link} data-social-link="" readOnly={locked}
+      <input type={supportsCreator(platform) ? 'text' : 'url'} aria-label={hint} placeholder={hint} value={link} data-social-link="" readOnly={locked}
         aria-invalid={invalid} onChange={e => setLink(e.target.value)} />
       {!checking && target.link !== permalink && !locked && <button type="button" disabled={invalid} className={styles.button}
         onClick={() => void record(target.status)}>{s('save')}</button>}
       {invalid && <span className={styles.warning}>{s('invalid')}</span>}
     </div>}
     <div className={styles.row}>
-      {bili.waiting ? bili.actions : edit ? <>
+      {upload.waiting ? upload.actions : edit ? <>
         <button type="button" className={styles.textButton} data-social-existing="" disabled={busy} onClick={() => {
           void onSave({ ...draft, targets: draft.targets.map(t => t === target ?
             { ...t, status: 'checking', beforeCheck: t.overrides, overrides: copy } : t) });
         }}>{s('later')}</button>
         <button type="button" className={styles.button} onClick={() => onEdit(id)}><Pencil size={14} />{s('prepare')}</button>
         <button type="button" className={internal ? styles.button : styles.primary} data-social-launch="" disabled={busy || !ready || !reviewable(copy)} onClick={launch}>{s(internal ? 'manualSite' : 'next')}<ArrowUpRight size={14} /></button>
-        {internal && <button type="button" className={styles.primary} data-social-bili="" disabled={busy || !ready || !reviewable(copy)} onClick={bili.prepare}>{s('assist')}</button>}
+        {internal && <button type="button" className={styles.primary}
+          data-social-bili={platform === 'bilibili' ? '' : undefined} data-social-douyin={platform === 'douyin' ? '' : undefined}
+          disabled={busy || !ready || !reviewable(copy)} onClick={upload.prepare}>{s(platform === 'douyin' ? 'assistDouyin' : 'assist')}</button>}
       </> : <>
         <button type="button" className={styles.button} onClick={() => onOpen(platform)}>{s('open')}<ArrowUpRight size={14} /></button>
-        {internal && checking && target.assisted && bili.resume}
+        {internal && checking && target.assisted && upload.resume}
         {checking && <>
-          <button type="button" disabled={busy} className={styles.button} data-social-reset-task="" onClick={() => { bili.reset(); void record('draft'); }}>{s('restart')}</button>
+          <button type="button" disabled={busy} className={styles.button} data-social-reset-task="" onClick={() => { upload.reset(); void record('draft'); }}>{s('restart')}</button>
           {copy.time && <button type="button" disabled={invalid || busy} className={styles.button} onClick={() => void record('scheduled')}>{s('plan')}</button>}
         </>}
         {(checking || target.status === 'scheduled') ?
@@ -166,7 +169,7 @@ export function Review(props: ReviewProps) {
   const targets = props.draft.targets.filter(t => t.selected);
   return <div className={styles.stack} data-social-checklist="">
     <div className={styles.row}>
-      <p style={{ flex: '1 1 240px' }}>{s(targets.some(t => t.account.platform === 'bilibili') ? 'mixedHint' : 'checkHint')}</p>
+      <p style={{ flex: '1 1 240px' }}>{s(targets.some(t => supportsCreator(t.account.platform)) ? 'mixedHint' : 'checkHint')}</p>
       <button type="button" className={styles.button} data-social-kit="" onClick={() => downloadKit(props.draft)}><Download size={14} />{s('kit')}</button>
     </div>
 

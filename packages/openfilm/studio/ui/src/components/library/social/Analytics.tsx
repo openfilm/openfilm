@@ -2,11 +2,11 @@ import * as React from 'react';
 import { ArrowUpRight, ChartColumn, ChevronLeft, ChevronRight, FileSpreadsheet, History, Plus, Scissors } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { analyticsWords } from '@/i18n/social-analytics';
-import { studioHost, type BilibiliRequest, type BilibiliResult } from '@/lib/host';
+import { studioHost, type CreatorRequest, type CreatorResult } from '@/lib/host';
 import { useOwner } from './store';
 import { socialWords } from '@/i18n/social';
-import { copyFor, postLink, platformLabel, type Draft, type Platform, type Target } from './model';
-import { biliPostId, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type Scope } from './metrics';
+import { copyFor, creatorRoute, postLink, platformLabel, supportsCreator, type Draft, type Platform, type Target } from './model';
+import { linkedPostId, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Metric, type Observation, type Scope } from './metrics';
 import { guessColumn, identityColumn, maxFileBytes, previewReport, readReport, type Column, type Report } from './report';
 import styles from './Analytics.module.css';
 
@@ -98,11 +98,13 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
   const { observations, account } = target;
   const [mode, setMode] = React.useState<'manual' | 'csv' | 'studio' | 'link'>();
   const [input, setInput] = React.useState('');
-  const link = postLink('bilibili', input);
+  const douyin = account.platform === 'douyin';
+  const link = postLink(account.platform, input);
+  const enteredId = linkedPostId(account.platform, link);
   const s = socialWords(lang);
-  const canRead = studioHost?.social?.bilibili && account.platform === 'bilibili' &&
+  const canRead = studioHost?.social?.bilibili && supportsCreator(account.platform) &&
     (target.status === 'submitted' || target.status === 'live');
-  const linked = canRead && biliPostId(target.link);
+  const linked = canRead && linkedPostId(account.platform, target.link);
   const canLink = canRead && !linked && target.status === 'submitted' && !(target.link && observations.length);
   const apply = (rows: Observation[]) => {
     onChange([...observations, ...rows]);
@@ -115,14 +117,14 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
       {mode === 'link' ? (
         <form className={styles.editor} onSubmit={event => {
           event.preventDefault();
-          if (canLink && biliPostId(link) && !saving) onLink(account.id, link);
+          if (canLink && enteredId && !saving) onLink(account.id, link);
         }}>
-          <label>{s('biliLink')}
-            <input autoFocus data-social-bv="" value={input} aria-invalid={!!input && !biliPostId(link)}
+          <label>{s(douyin ? 'douyinLink' : 'biliLink')}
+            <input autoFocus data-social-bv={douyin ? undefined : ''} data-social-douyin-id={douyin ? '' : undefined} value={input} aria-invalid={!!input && !enteredId}
               onChange={e => setInput(e.target.value)} />
           </label>
           <div className={styles.actions}>
-            <button type="submit" disabled={saving || !biliPostId(link)} className={styles.primary}>{s('save')}</button>
+            <button type="submit" disabled={saving || !enteredId} className={styles.primary}>{s('save')}</button>
             <button type="button" onClick={() => setMode(undefined)}>{w.cancel}</button>
           </div>
         </form>
@@ -135,7 +137,8 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
           {linked && <button type="button" disabled={saving} className={styles.primary} onClick={() => setMode('studio')} data-social-read-studio="">
             <ChartColumn size={14} aria-hidden />{w.readStudio}
           </button>}
-          {canLink && <button type="button" className={styles.primary} data-social-bind-bv="" onClick={() => setMode('link')}>{w.bind}</button>}
+          {canLink && <button type="button" className={styles.primary} data-social-bind-bv={douyin ? undefined : ''}
+            data-social-bind-douyin={douyin ? '' : undefined} onClick={() => setMode('link')}>{douyin ? w.bindDouyin : w.bind}</button>}
           <button type="button" className={linked || canLink ? undefined : styles.primary} onClick={() => setMode('manual')} data-social-add-reading="">
             <Plus size={14} aria-hidden />{w.add}
           </button>
@@ -150,20 +153,21 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
   );
 }
 
-type ReadRequest = BilibiliRequest & { op: 'list' | 'lookup' | 'report' };
+type ReadRequest = CreatorRequest & { op: 'list' | 'lookup' | 'report' };
 
 /** One toolbar confirmation per request. Dropping the request cancels the native task. */
 export function useStudioRead(request?: ReadRequest) {
   const api = studioHost!.social!;
-  const [result, setResult] = React.useState<{ request: ReadRequest; reply: BilibiliResult }>();
+  const [result, setResult] = React.useState<{ request: ReadRequest; reply: CreatorResult }>();
   const reply = request && request === result?.request ? result.reply : undefined;
   const show = React.useRef<() => void>(() => {});
   React.useEffect(() => {
     if (!request) { setResult(undefined); return; }
     if (reply) return;
     const { owner, accountId, requestId } = request;
+    const route = creatorRoute(request.platform ?? 'bilibili');
     let closed = false, pending = false;
-    const complete = (response: BilibiliResult) => {
+    const complete = (response: CreatorResult) => {
       if (!closed) setResult({ request, reply: response });
     };
     const failed = () => complete({ status: 'unavailable' });
@@ -173,14 +177,14 @@ export function useStudioRead(request?: ReadRequest) {
       catch { failed(); }
       finally { pending = false; }
     }, 0);
-    show.current = () => void api.bilibili({ op: 'focus', owner, accountId })
+    show.current = () => void api.bilibili({ op: 'focus', ...route, owner, accountId })
       .then(response => { if (pending && response.status !== 'opened') complete(response); })
       .catch(() => { if (pending) failed(); });
     return () => {
       closed = true;
       show.current = () => {};
       clearTimeout(timer);
-      if (pending) void api.bilibili({ op: 'stop', owner, accountId, requestId }).catch(() => {});
+      if (pending) void api.bilibili({ op: 'stop', ...route, owner, accountId, requestId }).catch(() => {});
     };
   }, [api, request, reply]);
   return { reply, focus: () => show.current() };
@@ -198,16 +202,22 @@ export function StudioReader({ draft, target, saving, onChange, onCancel }: Read
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const owner = useOwner();
-  const bvid = biliPostId(target.link);
-  const [request] = React.useState(() => {
+  const { platform } = target.account;
+  const douyin = platform === 'douyin';
+  const id = linkedPostId(platform, target.link);
+  const [request] = React.useState<ReadRequest & { op: 'lookup' | 'report' }>(() => {
     const common = { owner, accountId: target.account.id, requestId: crypto.randomUUID() };
-    return draft ? { op: 'report' as const, ...common, draftId: draft.id, revision: draft.revision } :
-      { op: 'lookup' as const, ...common, bvid: bvid ?? '' };
+    if (draft) return { op: 'report' as const, ...creatorRoute(platform), ...common, draftId: draft.id, revision: draft.revision };
+    return douyin
+      ? { op: 'lookup' as const, platform, ...common, postId: id ?? '' }
+      : { op: 'lookup' as const, ...common, bvid: id ?? '' };
   });
-  const changed = !bvid || owner !== request.owner || target.account.id !== request.accountId ||
-    (request.op === 'lookup' ? request.bvid !== bvid : draft?.id !== request.draftId || draft.revision !== request.revision);
+  const changed = !id || owner !== request.owner || target.account.id !== request.accountId ||
+    platform !== (request.platform ?? 'bilibili') || (request.op === 'lookup'
+      ? (request.platform === 'douyin' ? request.postId : request.bvid) !== id
+      : draft?.id !== request.draftId || draft.revision !== request.revision);
   const { reply, focus } = useStudioRead(changed ? undefined : request);
-  const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now()) : null;
+  const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now(), platform) : null;
   const record = checked?.status === 'ready' ? checked.record : null;
   const status = changed ? 'changed' : checked?.status ?? reply?.status;
   const problem = !draft && (status === 'unavailable' || status === 'unverified') ? w.lookupRetry :
@@ -217,19 +227,20 @@ export function StudioReader({ draft, target, saving, onChange, onCancel }: Read
   return (
     <div className={styles.editor}>
       <div className={styles.head}>
-        <h4>{w.readStudio} · {bvid}</h4>
+        <h4>{w.readStudio} · {id}</h4>
         <button type="button" onClick={onCancel}>{w.cancel}</button>
       </div>
       {record ? (
-        <div className={styles.stack} data-social-bili-preview="">
+        <div className={styles.stack} data-social-bili-preview={douyin ? undefined : ''} data-social-douyin-preview={douyin ? '' : undefined}>
           <p>{w.preview} · {w.observed} {displayTime(record.asOf)} (UTC+8) · {w.lifetime} · {w.unknown}</p>
           <dl className={styles.numbers}>
-            {metricsFor('bilibili').map(key => record.values[key] !== undefined &&
+            {metricsFor(platform).map(key => record.values[key] !== undefined &&
               <div key={key}><dt>{w[key]}</dt><dd>{record.values[key]!.toLocaleString(lang)}</dd></div>)}
           </dl>
           <p>{w.verify}</p>
           <div className={styles.actions}>
-            <button type="button" className={styles.primary} disabled={saving} data-social-bili-save=""
+            <button type="button" className={styles.primary} disabled={saving}
+              data-social-bili-save={douyin ? undefined : ''} data-social-douyin-save={douyin ? '' : undefined}
               onClick={() => onChange([{ ...record, recordedAt: Date.now() }])}>{w.save}</button>
           </div>
         </div>

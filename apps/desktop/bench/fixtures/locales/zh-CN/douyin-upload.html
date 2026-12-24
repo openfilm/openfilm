@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Douyin upload fixture</title>
+<style>
+  body { max-width: 720px; margin: 24px auto; font: 15px/1.6 system-ui; }
+  input, button, .zone-container, .container-drag-test, .container-test {
+    font: inherit; padding: 10px; border: 1px solid #aaa; border-radius: 5px; margin: 8px 0;
+  }
+  #title { width: 70%; }
+  .zone-container { min-height: 64px; white-space: pre-wrap; }
+  [data-topic] { color: #146acc; }
+  .dy-creator-content-modal { position: fixed; inset: 10%; background: white; padding: 24px; border: 1px solid #aaa; }
+  .container-test { position: relative; }
+  .bg-test { position: absolute; inset: 0; background-size: contain; background-repeat: no-repeat; }
+  .semi-upload { position: absolute; inset: 0; opacity: 0; }
+  .coverControl-test { display: inline-block; margin: 12px; text-align: center; }
+  .cover-test { position: relative; cursor: pointer; }
+  .filter-test { position: absolute; inset: 0; display: grid; place-items: center; }
+  img { display: block; width: 160px; height: 120px; background: #eee; object-fit: contain; }
+  #portrait img { width: 120px; height: 160px; }
+</style>
+<body data-fixture="/creator-micro/content/upload">
+<section class="semi-tabs-pane-active">
+  <div class="container-drag-test">
+    上传视频，点击上传或拖拽文件到此处
+    <input id="video" type="file" accept="video/mp4,.mp4,.mov" hidden>
+  </div>
+</section>
+<section hidden>
+  <div class="container-drag-other">
+    上传视频，点击上传
+    <input id="other" type="file" accept="video/mp4" hidden>
+  </div>
+</section>
+<section id="info" hidden>
+  <div class="long-card-test">上传中</div>
+  <input id="title" placeholder="填写作品标题，为作品获得更多流量" maxlength="30">
+  <div class="zone-container" id="body" contenteditable="true"><div class="ace-line">&#8203;</div></div>
+  <div class="coverControl-test" id="landscape">
+    <div class="cover-test"><img alt=""><div class="filter-test"><div class="title-test">选择封面</div></div></div>
+    <div class="cover-tip-test">横封面4:3</div>
+  </div>
+  <div class="coverControl-test" id="portrait">
+    <div class="cover-test"><img alt=""><div class="filter-test"><div class="title-test">选择封面</div></div></div>
+    <div class="cover-tip-test">竖封面3:4</div>
+  </div>
+  <form id="post">
+    <button type="button" id="outside">完成</button>
+    <button type="button" id="draft">保存草稿</button>
+    <button type="submit" id="publish">发布</button>
+  </form>
+</section>
+<div class="dy-creator-content-modal" role="dialog" hidden>
+  <h2>设置横封面 设置竖封面</h2>
+  <div class="container-test">
+    <div>上传封面</div>
+    <div class="bg-test"></div>
+    <div class="semi-upload">
+      <span class="semi-upload-drag-area-main-text">点击或拖拽文件到此处上传</span>
+      <input id="cover" class="semi-upload-hidden-input" type="file" accept="image/jpeg,image/png" hidden>
+    </div>
+  </div>
+  <div>横封面预览（4:3）</div>
+  <div class="semi-spin semi-spin-hidden"></div>
+  <button type="button" id="done">完成</button>
+</div>
+<script>
+const one = selector => document.querySelector(selector);
+async function send(path, file) {
+  const data = new FormData();
+  data.append('file', file);
+  const response = await fetch(path, { method: 'POST', body: data });
+  if (!response.ok) throw new Error('Fixture upload failed');
+}
+one('#video').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  history.pushState({}, '', '/creator-micro/content/post/video?enter_from=publish_page');
+  document.body.dataset.fixture = location.pathname + location.search;
+  window.fixtureVideo = event.target;
+  one('.semi-tabs-pane-active').remove();
+  one('#info').hidden = false;
+  one('#title').value = file.name.replace(/\.[^.]+$/, '');
+  await send('/video', file);
+  one('.long-card-test').textContent = '重新上传';
+};
+one('#body').onblur = event => {
+  const editor = event.target;
+  const parts = editor.innerText.split(/(#[^\s#]+)/u);
+  editor.replaceChildren(...parts.map(part => {
+    if (!part.startsWith('#')) return part;
+    const tag = document.createElement('span');
+    tag.dataset.topic = part.slice(1);
+    tag.textContent = part;
+    return tag;
+  }));
+};
+const panel = one('.dy-creator-content-modal');
+for (const entry of document.querySelectorAll('.cover-test')) {
+  entry.onclick = () => { panel.dataset.target = entry.parentElement.id; panel.hidden = false; };
+}
+one('#cover').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  window.fixtureCover = event.target;
+  const replacement = event.target.cloneNode();
+  replacement.value = '';
+  event.target.replaceWith(replacement);
+  await send('/cover', file);
+  const reader = new FileReader();
+  reader.onload = () => { one('.bg-test').style.backgroundImage = 'url("' + reader.result + '")'; };
+  reader.readAsDataURL(file);
+};
+one('#done').onclick = () => {
+  if (!one('.bg-test').style.backgroundImage) return;
+  const image = new Image();
+  image.src = URL.createObjectURL(window.fixtureCover.files[0]);
+  image.className = 'cover-img';
+  one('#' + panel.dataset.target + ' .cover-test img').replaceWith(image);
+  panel.hidden = true;
+};
+one('#outside').onclick = () => { document.body.dataset.completed = 'yes'; };
+one('#draft').onclick = () => { document.body.dataset.drafted = 'yes'; };
+one('#publish').onclick = () => { document.body.dataset.published = 'yes'; };
+one('#post').onsubmit = event => { event.preventDefault(); document.body.dataset.submitted = 'yes'; };
+document.onkeydown = event => { if (event.key === 'Enter') document.body.dataset.entered = 'yes'; };
+</script>
+</body>
+</html>

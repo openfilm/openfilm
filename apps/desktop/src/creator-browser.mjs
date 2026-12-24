@@ -8,7 +8,10 @@ import { CREATOR_WORDS, LEAVE_UPLOAD } from './i18n/creator-browser.mjs';
 import { isLocalHost, navigation, request, shownAddress } from './browser-policy.mjs';
 
 const require = createRequire(import.meta.url);
-const topHosts = new Set(['member.bilibili.com', 'passport.bilibili.com']);
+const sites = new Map([
+  ['bilibili', { hosts: ['member.bilibili.com', 'passport.bilibili.com'], frames: /(^|\.)(bilibili\.com|geetest\.com|geevisit\.com)$/ }],
+  ['douyin', { hosts: ['creator.douyin.com'], frames: /(^|\.)(douyin\.com|bytedance\.com|zijieapi\.com)$/ }],
+]);
 const stripHeight = 46;
 const progressHeight = 42;
 const prefs = {
@@ -18,20 +21,22 @@ const prefs = {
   autoplayPolicy: 'document-user-activation-required',
 };
 
-export function creatorPartition(owner, accountId) {
+export function creatorPartition(owner, accountId, platform = 'bilibili') {
+  if (!sites.has(platform)) throw new Error('Unknown platform');
   if (![owner, accountId].every(v => typeof v === 'string' && v.trim() && v.length <= 1024)) throw new Error('Invalid creator account');
   const key = createHash('sha256').update(JSON.stringify([owner, accountId])).digest('hex');
-  return 'persist:openfilm-creator-bilibili-' + key;
+  return 'persist:openfilm-creator-' + platform + '-' + key;
 }
 
-export function creatorPage(address) {
+export function creatorPage(address, platform = 'bilibili') {
   if (typeof address !== 'string' || navigation(address) !== 'load') return false;
   const url = new URL(address);
-  return url.protocol === 'https:' && topHosts.has(url.hostname) && !url.username && !url.password && !url.port;
+  return url.protocol === 'https:' && sites.get(platform)?.hosts.includes(url.hostname) === true && !url.username && !url.password && !url.port;
 }
 
-export function creatorRequest(address, type, own = []) {
-  if (type === 'mainFrame') return creatorPage(address);
+export function creatorRequest(address, type, own = [], platform = 'bilibili') {
+  if (!sites.has(platform)) return false;
+  if (type === 'mainFrame') return creatorPage(address, platform);
   if (request({ url: address, type, own }) !== 'allow') return false;
   const url = new URL(address);
   if (type === 'subFrame' && ['about:blank', 'about:srcdoc'].includes(address)) return true;
@@ -39,7 +44,7 @@ export function creatorRequest(address, type, own = []) {
   if (url.protocol !== 'https:' && !(type !== 'subFrame' && url.protocol === 'wss:')) return false;
   if (url.username || url.password || isLocalHost(url.hostname)) return false;
   // The site's verification challenge may be embedded but cannot take over the window.
-  return type !== 'subFrame' || (!url.port && /(^|\.)(bilibili\.com|geetest\.com|geevisit\.com)$/.test(url.hostname));
+  return type !== 'subFrame' || (!url.port && sites.get(platform).frames.test(url.hostname));
 }
 
 const secured = new WeakSet();
@@ -52,18 +57,18 @@ function lock(session) {
   session.on('will-download', event => event.preventDefault());
 }
 
-function restrictPage(page) {
+function restrictPage(page, platform) {
   page.setWebRTCIPHandlingPolicy('default_public_interface_only');
   page.on('certificate-error', (e, _url, _error, _cert, callback) => { e.preventDefault(); callback(false); });
   page.on('select-client-certificate', (e, _url, _list, callback) => { e.preventDefault(); callback(); });
   page.on('login', (e, _details, _auth, callback) => { e.preventDefault(); callback(); });
   page.on('select-bluetooth-device', (e, _list, callback) => { e.preventDefault(); callback(''); });
-  page.on('will-navigate', (e, url) => { if (!creatorPage(url)) e.preventDefault(); });
+  page.on('will-navigate', (e, url) => { if (!creatorPage(url, platform)) e.preventDefault(); });
   page.on('will-redirect', (e, url, _inPlace, main) => {
-    if (!creatorRequest(url, main ? 'mainFrame' : 'subFrame')) e.preventDefault();
+    if (!creatorRequest(url, main ? 'mainFrame' : 'subFrame', [], platform)) e.preventDefault();
   });
   page.on('will-frame-navigate', e => {
-    if (!creatorRequest(e.url, e.isMainFrame ? 'mainFrame' : 'subFrame')) e.preventDefault();
+    if (!creatorRequest(e.url, e.isMainFrame ? 'mainFrame' : 'subFrame', [], platform)) e.preventDefault();
   });
 }
 
@@ -153,9 +158,9 @@ function focus(win) {
   win.focus();
 }
 
-export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocusCenter, language = 'zh-CN', ownOrigins = () => [] }, electron = require('electron')) {
+export function createCreatorBrowser({ parent, owner, accountId, platform = 'bilibili', onClose, onFocusCenter, language = 'zh-CN', ownOrigins = () => [] }, electron = require('electron')) {
   const { session, BaseWindow, WebContentsView, screen, app, dialog } = electron;
-  const partition = creatorPartition(owner, accountId);
+  const partition = creatorPartition(owner, accountId, platform);
   const ownerWindow = () => typeof parent === 'function' ? parent() : parent;
   const profile = () => session.fromPartition(partition);
   let current = null;
@@ -178,14 +183,14 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
     const win = new BaseWindow({
       width, height, x: area.x + area.width - width, y: area.y + Math.round((area.height - height) / 2),
       minWidth: Math.min(680, width), minHeight: Math.min(420, height), show: false, autoHideMenuBar: true,
-      title: 'OpenFilm · Bilibili', backgroundColor: '#ffffff',
+      title: platform === 'douyin' ? 'OpenFilm · Douyin' : 'OpenFilm · Bilibili', backgroundColor: '#ffffff',
     });
     win.setMenuBarVisibility?.(false);
     const site = profile();
     const chrome = session.fromPartition('openfilm-creator-strip-' + randomUUID());
     lock(site);
     lock(chrome);
-    site.webRequest.onBeforeRequest((d, reply) => reply({ cancel: !creatorRequest(d.url, d.resourceType, ownOrigins()) }));
+    site.webRequest.onBeforeRequest((d, reply) => reply({ cancel: !creatorRequest(d.url, d.resourceType, ownOrigins(), platform) }));
     chrome.webRequest.onBeforeRequest((d, reply) => reply({ cancel: !d.url.startsWith('data:text/html') }));
     const body = new WebContentsView({ webPreferences: { ...prefs, session: site } });
     const bar = new WebContentsView({ webPreferences: { ...prefs, session: chrome } });
@@ -318,10 +323,10 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
     controls.on('did-finish-load', update);
     void controls.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(stripHTML(CREATOR_WORDS[lang] ?? CREATOR_WORDS.en))).catch(dispose);
 
-    restrictPage(page);
+    restrictPage(page, platform);
     page.on('did-start-navigation', e => {
       // An attempted exit to the public site is blocked above, so it cannot replace this document.
-      if (!e.isMainFrame || !creatorPage(e.url)) return;
+      if (!e.isMainFrame || !creatorPage(e.url, platform)) return;
       state.stopReturn();
       state.failed = false;
       update();
@@ -357,7 +362,7 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
       current?.refresh();
     },
     async open(url, { force = false } = {}) {
-      if (!creatorPage(url)) throw new Error('Invalid Bilibili creator address');
+      if (!creatorPage(url, platform)) throw new Error('Invalid creator address');
       if (clearing) {
         const version = closed;
         await clearing;

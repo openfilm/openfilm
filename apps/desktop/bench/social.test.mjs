@@ -93,9 +93,16 @@ async function realExport({ run, home, pageAt, dir, id }) {
 const videoLink = 'https://www.bilibili.com/video/BV1ab411c7XY/';
 const uploadPath = '/platform/upload/video/frame';
 const reportPath = '/platform/upload-manager/article';
+const dyUpload = '/creator-micro/content/upload';
+const dyForm = '/creator-micro/content/post/video?enter_from=publish_page';
+const dyManager = '/creator-micro/content/manage';
+const dyId = '7420000000000000001';
+const dyNeighbor = '7420000000000000002';
+const dyLink = 'https://www.douyin.com/video/' + dyId;
+const dyValues = { views: 3456, likes: 93, comments: 0, shares: 11, saves: 29 };
 
 /** Serve every HTTPS request in the dedicated profile in memory, including the two multipart POSTs.
- * The membership site is a fixture. Its two isolated views, uploader and DOM reader are the desktop's own. */
+ * The actual creator windows, uploader, picker and DOM readers remain in use. */
 async function installMemberSite(app) {
   const form = await readFile(new URL('fixtures/bilibili-upload.html', import.meta.url), 'utf8');
   // Test both the simple text layout and the manager's icon tooltips without network assets.
@@ -108,9 +115,43 @@ async function installMemberSite(app) {
           ${stat('弹幕', 8)}${stat('硬币', 7)}${stat('分享', 2)}${stat('收藏', 12)}</div>
       </div>
     </div></section>`;
-  await app.evaluate(({ session, BaseWindow }, { partition, pages }) => {
+  await installFixture(app, {
+    name: 'memberFixture', origin: 'https://member.bilibili.com',
+    partition: creatorPartition('local', 'bilibili'),
+    pages: {
+      [uploadPath]: `<!doctype html><body data-fixture="${uploadPath}" style="margin:0">
+        <iframe src="/form" style="width:100%;height:95vh;border:0"></iframe>`,
+      '/form': form,
+      '/platform/home': '<!doctype html><body data-fixture="/platform/home">Member home</body>',
+      [reportPath]: `<!doctype html><body data-fixture="${reportPath}">${list}`,
+    },
+  });
+}
+
+async function installDouyinSite(app, alias) {
+  // These two IDs would compare equal as Numbers. Give the second account a confirmed empty page.
+  const count = (label, value) => `<div class="video-card-stat">${label} ${value}</div>`;
+  const list = alias ? `<div class="manage-v2-card-test"><div class="manage-v2-list-test"><div class="list-scroll-test">
+    <div><div class="content-body-test"></div><div class="load-more-test"><div class="loading-text-test">没有更多作品</div></div></div>
+  </div></div></div>` : `
+    <article><a href="https://www.douyin.com/video/${dyNeighbor}">Unselected ride</a><div>播放量 98765</div></article>
+    <article><a class="video-title" href="${dyLink}">After the rain</a>
+      ${count('播放量', '3,456')}${count('点赞', 93)}${count('评论', 0)}${count('分享', 11)}${count('收藏', 29)}
+    </article>`;
+  await installFixture(app, {
+    name: alias ? 'aliasFixture' : 'douyinFixture', origin: 'https://creator.douyin.com',
+    partition: creatorPartition('local', alias ?? 'douyin', 'douyin'),
+    pages: {
+      '/': '<!doctype html><body data-fixture="/"><script>localStorage.setItem("benchProfile","main")</script>',
+      [dyUpload]: await readFile(new URL('fixtures/locales/zh-CN/douyin-upload.html', import.meta.url), 'utf8'),
+      [dyManager]: `<!doctype html><body data-fixture="${dyManager}">${list}`,
+    },
+  });
+}
+
+async function installFixture(app, site) {
+  await app.evaluate(({ session, BaseWindow }, { partition, pages, name, origin }) => {
     const profile = session.fromPartition(partition);
-    const origin = 'https://member.bilibili.com';
     const posts = [];
     profile.protocol.handle('https', req => {
       const url = new URL(req.url);
@@ -122,7 +163,7 @@ async function installMemberSite(app) {
       if (!Object.hasOwn(pages, url.pathname)) return new Response(null, { status: 404 });
       return new Response(pages[url.pathname], { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     });
-    globalThis.memberFixture = {
+    globalThis[name] = {
       posts,
       async view(path) {
         for (const win of BaseWindow.getAllWindows()) {
@@ -135,27 +176,18 @@ async function installMemberSite(app) {
         }
       },
     };
-  }, {
-    partition: creatorPartition('local', 'bilibili'),
-    pages: {
-      [uploadPath]: `<!doctype html><body data-fixture="${uploadPath}" style="margin:0">
-        <iframe src="/form" style="width:100%;height:95vh;border:0"></iframe>`,
-      '/form': form,
-      '/platform/home': '<!doctype html><body data-fixture="/platform/home">Member home</body>',
-      [reportPath]: `<!doctype html><body data-fixture="${reportPath}">${list}`,
-    },
-  });
+  }, site);
 }
 
 // Only click the local strip attached to our in-memory fixture.
-async function pressStrip(app, path, id) {
-  const params = { path, id };
-  await until(() => app.evaluate(async (_, { path, id }) => {
-    const view = await globalThis.memberFixture.view(path);
+async function pressStrip(app, path, id, fixture = 'memberFixture') {
+  const params = { path, id, fixture };
+  await until(() => app.evaluate(async (_, { path, id, fixture }) => {
+    const view = await globalThis[fixture].view(path);
     return view?.toolbar.executeJavaScript(`document.getElementById('${id}')?.getBoundingClientRect().width > 0`);
   }, params), 12_000);
-  await app.evaluate(async (_, { path, id }) => {
-    const { win, toolbar } = await globalThis.memberFixture.view(path);
+  await app.evaluate(async (_, { path, id, fixture }) => {
+    const { win, toolbar } = await globalThis[fixture].view(path);
     win.focus();
     toolbar.focus();
     const [x, y] = await toolbar.executeJavaScript(`(() => {
@@ -164,6 +196,57 @@ async function pressStrip(app, path, id) {
     })()`);
     for (const type of ['mouseDown', 'mouseUp']) toolbar.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
   }, params);
+}
+
+async function prepareDouyin({ app, page, first, job, capture }) {
+  const cover = await first.locator('img').getAttribute('src');
+  assert.match(cover, /^data:image\/jpeg;base64,/);
+  await first.locator('[data-social-douyin]').click();
+  await until(() => app.evaluate(async (_, path) => !!await globalThis.douyinFixture.view(path), dyUpload));
+  assert.equal(await first.getAttribute('data-status'), 'draft');
+  assert.deepEqual(await app.evaluate(() => globalThis.douyinFixture.posts), []);
+  await pressStrip(app, dyUpload, 'action', 'douyinFixture');
+  await first.locator('[data-social-douyin-result="prepared"]').waitFor({ timeout: 30_000 });
+  await first.locator('[data-social-submit]').waitFor();
+  assert.equal(await first.locator('[data-social-link]').inputValue(), '');
+  assert.equal(await first.getAttribute('data-status'), 'checking');
+  const form = await app.evaluate(async (_, path) => {
+    const { site } = await globalThis.douyinFixture.view(path);
+    return site.executeJavaScript(`(async () => {
+      const one = selector => document.querySelector(selector);
+      async function file(input) {
+        const [file] = input.files;
+        const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        return { name: file.name, type: file.type, hash: new Uint8Array(digest).toHex() };
+      }
+      return {
+        video: await file(window.fixtureVideo), cover: await file(window.fixtureCover),
+        title: one('#title').value, caption: one('#body').innerText.trim(),
+        topics: Array.from(document.querySelectorAll('[data-topic]'), el => el.textContent),
+        preview: !!one('#landscape .cover-img')?.naturalWidth,
+        publishAvailable: !!one('#publish').getClientRects().length,
+        events: ['published', 'submitted', 'completed', 'drafted', 'entered'].filter(key => document.body.dataset[key]),
+        bridge: typeof window.openfilmNative, profile: localStorage.getItem('benchProfile'),
+      };
+    })()`);
+  }, dyForm);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const adapted = await app.evaluate(({ nativeImage, app }, base64) => {
+    const local = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/src/main.mjs');
+    const bytes = local('./douyin-cover.mjs').douyinCover(Buffer.from(base64, 'base64'), nativeImage);
+    return { size: nativeImage.createFromBuffer(bytes).getSize(), data: bytes.toString('base64') };
+  }, cover.split(',')[1]);
+  assert.deepEqual(adapted.size, { width: 1440, height: 1080 });
+  assert.deepEqual(form, {
+    video: { name: basename(job.outputs[0]), type: 'video/mp4', hash: hash(await readFile(job.outputs[0])) },
+    cover: { name: 'cover.jpg', type: 'image/jpeg', hash: hash(Buffer.from(adapted.data, 'base64')) },
+    title: 'After the rain', caption: 'An evening ride along the coast. #cycling #sunset', topics: ['#cycling', '#sunset'],
+    preview: true, publishAvailable: true, events: [], bridge: 'undefined', profile: 'main',
+  });
+  assert.deepEqual(await app.evaluate(() => globalThis.douyinFixture.posts), ['/video', '/cover']);
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), []);
+  await pressStrip(app, dyForm, 'center', 'douyinFixture');
+  await capture(page, 'douyin-review');
 }
 
 async function prepareBilibili({ app, page, second, job, cover, capture }) {
@@ -229,7 +312,127 @@ async function prepareBilibili({ app, page, second, job, cover, capture }) {
   // Keep this window and its frozen handoff intact through the reporting step.
 }
 
-test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 210_000 }, async t => {
+async function readDouyin({ app, page, saved, capture }) {
+  const before = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  const { accounts, reports } = JSON.parse(before.accounts);
+  const alias = accounts.find(a => a.platform === 'douyin' && a.label === 'Second account');
+  assert.ok(alias);
+  await installDouyinSite(app, alias.id);
+  await page.locator('[data-social-lookup-open]').click();
+  await page.locator('[data-social-lookup-platform]').selectOption('douyin');
+  const account = page.locator('[data-social-lookup-account]');
+  const input = page.locator('[data-social-lookup-id]');
+  const list = page.locator('[data-social-lookup-list]');
+  const posts = page.locator('[data-social-lookup-post]');
+  const preview = page.locator('[data-social-douyin-preview]');
+  await input.fill('BV1ab411c7XY');
+  assert.ok(await page.locator('[data-social-lookup-read]').isDisabled());
+  await account.selectOption(alias.id);
+  assert.equal(await input.inputValue(), '');
+  await list.click();
+  await pressStrip(app, dyManager, 'action', 'aliasFixture');
+  await page.locator('[data-social-lookup-message="listed"]').waitFor();
+  assert.equal(await posts.count(), 0);
+  assert.equal(await preview.count(), 0);
+  assert.equal(await app.evaluate(async (_, path) => {
+    const { site } = await globalThis.aliasFixture.view(path);
+    return site.executeJavaScript("localStorage.getItem('benchProfile')");
+  }, dyManager), null);
+  await pressStrip(app, dyManager, 'close', 'aliasFixture');
+  await account.selectOption('douyin');
+  await list.click();
+  await pressStrip(app, dyManager, 'action', 'douyinFixture');
+  await posts.first().waitFor();
+  assert.equal(await posts.count(), 2);
+  assert.equal(await posts.first().getAttribute('data-social-lookup-post'), dyNeighbor);
+  assert.equal(await posts.last().getAttribute('data-social-lookup-post'), dyId);
+  assert.doesNotMatch((await posts.allInnerTexts()).join(' '), /98765|3,456/);
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await preview.count(), 0);
+  await capture(page, 'douyin-picker');
+
+  await page.locator('[data-social-lookup-post="' + dyId + '"]').click();
+  assert.equal(await preview.count(), 0);
+  await pressStrip(app, dyManager, 'action', 'douyinFixture');
+  await preview.waitFor();
+  assert.deepEqual(await preview.locator('dd').allTextContents(), ['3,456', '93', '0', '11', '29']);
+  assert.deepEqual(await page.evaluate(() => window.openfilmNative.social.load('local')), before);
+  await pressStrip(app, dyManager, 'close', 'douyinFixture');
+  await capture(page, 'douyin-preview');
+  await page.locator('[data-social-douyin-save]').click();
+  await page.locator('[data-social-lookup-result="' + dyId + '"]').waitFor();
+  await page.locator('[data-social-lookup-export="' + saved.id + '"]').waitFor();
+  await page.locator('[data-social-saved="true"]').waitFor();
+  const after = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  assert.equal(after[saved.id], before[saved.id]);
+  assert.doesNotMatch(after.accounts, /Unselected ride|98765/);
+  const [result, ...prior] = JSON.parse(after.accounts).reports;
+  assert.deepEqual(prior, reports);
+  assert.equal(result.account.platform, 'douyin');
+  assert.equal(result.account.id, 'douyin');
+  assert.equal(result.postId, dyId);
+  assert.equal(result.bvid, undefined);
+  assert.equal(result.title, 'After the rain');
+  assert.equal(result.observations.length, 1);
+  assert.equal(result.observations[0].source, 'studio');
+  assert.deepEqual(result.observations[0].values, dyValues);
+  await account.selectOption(alias.id);
+  assert.equal(await page.locator('[data-social-lookup-result]').count(), 0);
+  assert.equal(await page.locator('[data-social-lookup-export]').count(), 0);
+  return after;
+}
+
+async function revisitDouyin({ app, home, studio, saved, after, capture }) {
+  // Reload the other Studio renderer to exclude prior picker state and a stale in-memory store.
+  // A hidden project-browser view can evaluate JS but cannot be captured. Return
+  // to it through the same tab lifecycle as a person closing the exported project.
+  await home.evaluate(async () => {
+    const { tabs } = await window.openfilmNative.tabs.list();
+    if (tabs.length !== 1) throw new Error('Expected only the isolated export project');
+    await window.openfilmNative.tabs.close(tabs[0].id);
+  });
+  await home.waitForFunction(() => document.visibilityState === 'visible');
+  await home.reload();
+  await home.locator('[data-project-browser]').waitFor();
+  if (!await home.locator('[data-creator-studio]').isVisible()) {
+    if (!await home.locator('[data-project-sidebar][data-docked]').isVisible()) await home.locator('[data-project-sidebar-trigger]').first().click();
+    await studio(home);
+  }
+  await home.locator('[data-social-section="accounts"]').click();
+  await home.locator('[data-social-lookup-open]').click();
+  await home.locator('[data-social-lookup-recent]').selectOption('0');
+  const result = home.locator('[data-social-lookup-result="' + dyId + '"]');
+  await result.waitFor();
+  assert.equal(await home.locator('[data-social-lookup-platform]').inputValue(), 'douyin');
+  assert.equal(await home.locator('[data-social-lookup-account]').inputValue(), 'douyin');
+  assert.equal(await result.locator('h3').innerText(), 'After the rain');
+  assert.match(await result.innerText(), /3,456/);
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), after);
+  await capture(home, 'douyin-saved');
+
+  // Reading from the linked export requires a separate confirmation and only appends to its history.
+  await home.locator('[data-social-lookup-export="' + saved.id + '"]').click();
+  const row = home.locator('[data-social-readings="douyin"]');
+  await row.locator('[data-social-read-studio]').click();
+  await pressStrip(app, dyManager, 'action', 'douyinFixture');
+  await row.locator('[data-social-douyin-preview]').waitFor();
+  await pressStrip(app, dyManager, 'close', 'douyinFixture');
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), after);
+  await row.locator('[data-social-douyin-save]').click();
+  await row.locator('[data-social-douyin-preview]').waitFor({ state: 'detached' });
+  await home.locator('[data-social-saved="true"]').waitFor();
+  const final = await home.evaluate(() => window.openfilmNative.social.load('local'));
+  assert.equal(final.accounts, after.accounts);
+  const target = JSON.parse(final[saved.id]).targets.find(t => t.account.id === 'douyin');
+  assert.deepEqual(target.observations.map(r => r.source), ['manual', 'csv', 'studio']);
+  assert.deepEqual(target.observations[2].values, dyValues);
+  assert.deepEqual(await app.evaluate(() => globalThis.aliasFixture.posts), []);
+  assert.deepEqual(await app.evaluate(() => globalThis.douyinFixture.posts), ['/video', '/cover']);
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
+  assert.equal(await app.evaluate(() => globalThis.testOpened.length), 2);
+}
+
+test('Creator Studio: real timeline and export, manual and assisted handoffs, analytics, original timeline', { timeout: 270_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-social-'));
   prepare(dir);
   const shots = process.env.OPENFILM_WORKSPACE_SCREENSHOTS;
@@ -245,7 +448,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     await symlink(process.env.OPENFILM_BENCH_FFMPEG, ffmpegDir(join(dir, 'data')), 'dir');
   }
   const { PATH } = await loginShellEnvironment();
-  const app = await electron.launch({ executablePath, args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND'], env: {
+  const app = await electron.launch({ executablePath, args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP *.bilibili.com ~NOTFOUND, MAP *.douyin.com ~NOTFOUND'], env: {
     ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir,
   } });
   let current;
@@ -259,6 +462,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   });
   assert.equal(await realpath(await app.evaluate(({app}) => app.getPath('userData'))), await realpath(join(dir, 'data')));
   await installMemberSite(app);
+  await installDouyinSite(app);
   await app.evaluate(({ shell }) => {
     globalThis.testOpened = [];
     shell.openExternal = async url => { globalThis.testOpened.push(url); };
@@ -324,6 +528,10 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   assert.match(await home.locator('[data-social-lookup-result] h3').innerText(), /Another film/);
   assert.deepEqual(standaloneReport.observations[0].values, { views: 761 });
   await capture(home, 'standalone-saved');
+  // The fixture sets a non-sensitive marker on its own login origin. Only this account may see it again.
+  await home.locator('[data-social-section="accounts"]').click();
+  await home.locator('[data-social-douyin-login]').click();
+  await pressStrip(app, '/', 'close', 'douyinFixture');
   await home.locator('[data-creator-studio] [data-community-publish]').click();
   await home.locator('#ctxmenu-social').waitFor();
   await home.keyboard.press('Escape');
@@ -342,7 +550,21 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   const dialog = page.locator('[data-social-frame-dialog]');
   await dialog.locator('img').waitFor();
   await dialog.locator('button').last().click();
-  await draft.locator('[data-social-cover]').waitFor();
+  const coverImage = draft.locator('[data-social-cover]');
+  await coverImage.waitFor();
+  const originalCover = await coverImage.getAttribute('src');
+  await draft.locator('[data-social-target="douyin"] button').click();
+  for (const ratio of ['4:3', '3:4']) {
+    await draft.getByRole('button', { name: ratio, exact: true }).click();
+    const layout = await coverImage.evaluate(el => ({
+      fit: getComputedStyle(el).objectFit,
+      aspect: el.clientWidth / el.clientHeight, frame: el.parentElement.clientWidth / el.parentElement.clientHeight,
+    }));
+    assert.equal(layout.fit, 'contain');
+    assert.ok(Math.abs(layout.aspect - 4 / 3) < 0.02);
+    assert.ok(Math.abs(layout.frame - (ratio === '4:3' ? 4 / 3 : 3 / 4)) < 0.02);
+    assert.equal(await coverImage.getAttribute('src'), originalCover);
+  }
   await draft.locator('[data-social-target="bilibili"] button').click();
   await draft.locator('[data-social-title]').fill('After the rain · Full ride');
   await draft.locator('[data-social-common]').click();
@@ -376,9 +598,16 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('[data-notification="social"]').click();
   await first.locator('[data-social-link]').fill('https://b23.tv/not-douyin');
   assert.ok(await first.locator('[data-social-submit]').isDisabled());
-  await first.locator('[data-social-link]').fill('https://www.douyin.com/video/1234567');
+  // Return the manual handoff to draft, then exercise the real native Douyin uploader on this export.
+  await first.locator('[data-social-reset-task]').click();
+  await first.locator('[data-social-douyin]:enabled').waitFor();
+  await prepareDouyin({ app, page, first, job, capture });
+  await first.locator('[data-social-link]').fill(dyId);
   assert.equal(await first.locator('[data-social-launch]').count(), 0);
+  // This is only Studio's local submission record. The platform's publish button stays untouched.
   await first.locator('[data-social-submit]').click();
+  await first.locator('[data-social-view-results]').waitFor();
+  assert.equal(await first.locator('[data-social-link]').inputValue(), dyLink);
   await second.locator('[data-social-launch]').click();
   await second.locator('[data-social-reset-task]').click();
   await second.locator('[data-social-launch]').waitFor();
@@ -387,11 +616,12 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   ]);
   await page.locator('[data-social-section="analytics"]').click();
   await page.locator('[data-social-add-reading]').click();
+  await page.locator('[data-social-analytics] input[type="datetime-local"]').fill('2025-11-29T12:34');
   await page.locator('[data-social-metric="views"]').fill('1250');
   await page.locator('[data-social-metric="likes"]').fill('0');
   await page.locator('[data-social-analytics] button[type="submit"]').click();
   await page.locator('[data-social-saved="true"]').waitFor();
-  const report = { name: 'report.csv', mimeType: 'text/csv', buffer: Buffer.from('date,url,views,likes\n2025-11-28,https://www.douyin.com/video/1234567,875,0') };
+  const report = { name: 'report.csv', mimeType: 'text/csv', buffer: Buffer.from(`date,url,views,likes\n2025-11-28,${dyLink},875,0`) };
   const dataPage = page.locator('[data-social-analytics]');
   await dataPage.locator('[data-social-import-report]').click();
   await dataPage.locator('input[type=file]').setInputFiles(report);
@@ -434,7 +664,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('#ctxmenu-social').click();
   await page.locator('[data-social-export="' + job.id + '"]').click();
   await second.locator('[data-social-launch]').waitFor();
-  assert.equal(await first.locator('[data-social-link]').inputValue(), 'https://www.douyin.com/video/1234567');
+  assert.equal(await first.locator('[data-social-link]').inputValue(), dyLink);
   assert.equal(Object.keys(await page.evaluate(() => window.openfilmNative.social.load('local'))).filter(k => k !== 'accounts').length, 1);
   await second.locator('[data-social-launch]:enabled').waitFor();
   await prepareBilibili({ app, page, second, job, cover: saved.common.cover, capture });
@@ -459,7 +689,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     return JSON.parse(records[saved.id]).targets.find(t => t.account.id === 'bilibili').observations;
   };
   await page.locator('[data-social-section="analytics"]').click();
-  await page.locator('[data-social-read-studio]').click();
+  await page.locator('[data-social-readings="bilibili"] [data-social-read-studio]').click();
   await pressStrip(app, reportPath, 'action');
   const preview = page.locator('[data-social-bili-preview]');
   await preview.waitFor();
@@ -515,4 +745,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('[data-social-analytics] button[type="submit"]').click();
   await page.locator('[data-social-read-studio]:enabled').waitFor();
   assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
+  const after = await readDouyin({ app, page, saved, capture });
+  current = home;
+  await revisitDouyin({ app, home, studio, saved, after, capture });
 });

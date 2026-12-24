@@ -3,10 +3,10 @@ import { ChartColumn, ChevronRight, ListVideo, RefreshCw } from 'lucide-react';
 import { useLanguage } from '@/i18n';
 import { socialWords } from '@/i18n/social';
 import { analyticsWords } from '@/i18n/social-analytics';
-import type { BilibiliRequest } from '@/lib/host';
+import type { CreatorRequest } from '@/lib/host';
 import { HistoryList, ReadingSummary, StudioReader, useStudioRead } from './Analytics';
-import { postLink, type Account, type Draft } from './model';
-import { biliPostId, listedPosts, matchingBiliExports, replacePlatformReport, type Observation, type PlatformReport } from './metrics';
+import { creatorPlatforms, creatorRoute, postLink, supportsCreator, type Account, type CreatorPlatform, type Draft } from './model';
+import { linkedPostId, listedPosts, matchingExports, postIdFor, replacePlatformReport, type Observation, type PlatformReport } from './metrics';
 import { useOwner } from './store';
 import styles from './Analytics.module.css';
 
@@ -20,39 +20,46 @@ interface Props {
   onExport: (draft: Draft) => void;
 }
 
-type ListPage = { request: Extract<BilibiliRequest, { op: 'list' }>; revision: number };
+type ListPage = { request: Extract<CreatorRequest, { op: 'list' }>; revision: number };
 
-/** A direct lookup is keyed by account and BV. Never manufacture an export or a submission. */
+/** A direct lookup is keyed by platform, account and post. Never manufacture an export or a submission. */
 export function PlatformLookup({ accounts, drafts, reports, saving, revision, onChange, onExport }: Props) {
   const lang = useLanguage();
   const owner = useOwner();
   const w = analyticsWords[lang];
   const s = socialWords(lang);
-  const available = accounts.filter(a => a.platform === 'bilibili');
+  const [platform, setPlatform] = React.useState<CreatorPlatform>('bilibili');
+  const douyin = platform === 'douyin';
+  const choosePost = douyin ? w.chooseDouyin : w.choosePost;
+  const available = accounts.filter(a => a.platform === platform);
   const [accountId, setAccountId] = React.useState(available[0]?.id ?? '');
   const [input, setInput] = React.useState('');
   const [reading, setReading] = React.useState<number>();
   const [page, setPage] = React.useState<ListPage>();
   const account = available.find(a => a.id === accountId);
-  const changed = page && (!account || page.revision !== revision || page.request.owner !== owner || page.request.accountId !== accountId);
+  const changed = page && (!account || page.revision !== revision || page.request.owner !== owner ||
+    (page.request.platform ?? 'bilibili') !== platform || page.request.accountId !== accountId);
   const { reply, focus } = useStudioRead(changed ? undefined : page?.request);
-  const posts = listedPosts(reply);
+  const posts = listedPosts(reply, platform).map(item => ({ id: item.postId ?? item.bvid, title: item.title }));
   const listing = !!page && !changed && !reply;
   const busy = reading !== undefined || listing;
-  const link = postLink('bilibili', input);
-  const bvid = biliPostId(link);
-  const selectedTitle = posts.find(post => post.bvid === bvid)?.title;
-  const saved = reports.find(r => r.account.id === accountId && r.bvid === bvid);
-  const linked = bvid ? matchingBiliExports(drafts, accountId, bvid) : [];
+  const link = postLink(platform, input);
+  const postId = linkedPostId(platform, link);
+  const selectedTitle = posts.find(post => post.id === postId)?.title;
+  const saved = postId ? reports.find(r => r.account.platform === platform && r.account.id === accountId &&
+    postIdFor(platform, r) === postId) : undefined;
+  const linked = postId ? matchingExports(drafts, platform, accountId, postId) : [];
   const observations = saved?.observations ?? [];
-  const invalid = input.trim() !== '' && !bvid;
-  const label = (a: Account) => [s('bilibili'), a.label].filter(Boolean).join(' · ');
+  const invalid = input.trim() !== '' && !postId;
+  const label = (a: Account) => [s(a.platform), a.label].filter(Boolean).join(' · ');
   const listMessage = changed || reply?.status === 'changed' ? w.changed :
     reply?.status === 'busy' ? w.busy : reply?.status === 'cancelled' || reply?.status === 'closed' ? w.cancelled :
-    reply?.status === 'listed' ? w.noPosts : w.listRetry;
-  function selectAccount(id: string, post = '') {
+    reply?.status !== 'listed' ? w.listRetry :
+    douyin && reply.posts?.length === 0 ? w.emptyDouyin : w.noPosts;
+  function selectAccount(next: CreatorPlatform, id?: string, post = '') {
     setPage(undefined);
-    setAccountId(id);
+    setPlatform(next);
+    setAccountId(id ?? accounts.find(a => a.platform === next)?.id ?? '');
     setInput(post);
   }
   function persist(item: Account, id: string, rows: Observation[], title?: string) {
@@ -69,26 +76,37 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
           {reports.length > 0 && <select data-social-lookup-recent="" className={styles.recent} aria-label={w.savedPosts}
             disabled={busy} value={saved ? reports.indexOf(saved) : ''} onChange={event => {
               const item = event.target.value ? reports[Number(event.target.value)] : undefined;
-              selectAccount(item?.account.id ?? available[0]?.id ?? '', item?.bvid);
+              if (item && supportsCreator(item.account.platform)) {
+                selectAccount(item.account.platform, item.account.id, postIdFor(item.account.platform, item));
+              } else {
+                selectAccount(platform);
+              }
             }}>
             <option value="">{w.savedPosts}</option>
-            {reports.map((r, index) => <option value={index} key={r.account.id + r.bvid}>{[r.title, r.bvid, label(r.account)].filter(Boolean).join(' · ')}</option>)}
+            {reports.map((r, index) => <option value={index} key={r.account.platform + r.account.id + (r.bvid ?? r.postId)}>
+              {[r.title, r.bvid ?? r.postId, label(r.account)].filter(Boolean).join(' · ')}</option>)}
           </select>}
         </header>
         <p>{w.lookupNote}</p>
         <div className={styles.editor}>
           <div className={styles.lookupRow}>
+            <label>{w.platform}
+              <select data-social-lookup-platform="" value={platform} disabled={busy}
+                onChange={event => selectAccount(event.target.value as CreatorPlatform)}>
+                {creatorPlatforms.map(item => <option key={item} value={item}>{s(item)}</option>)}
+              </select>
+            </label>
             <label>{w.account}
               <select data-social-lookup-account="" value={accountId} disabled={busy}
-                onChange={event => selectAccount(event.target.value)}>
+                onChange={event => selectAccount(platform, event.target.value)}>
                 {!account && <option disabled value={accountId}>{w.removedAccount}</option>}
                 {available.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
               </select>
             </label>
             {!busy && <button type="button" className={posts.length ? undefined : styles.primary}
               data-social-lookup-list="" disabled={saving || !account}
-              onClick={() => setPage({ revision, request: { op: 'list', owner, accountId, requestId: crypto.randomUUID() } })}>
-              {posts.length ? <><RefreshCw size={14} aria-hidden />{w.refreshPosts}</> : <><ListVideo size={15} aria-hidden />{w.choosePost}</>}
+              onClick={() => setPage({ revision, request: { op: 'list', ...creatorRoute(platform), owner, accountId, requestId: crypto.randomUUID() } })}>
+              {posts.length ? <><RefreshCw size={14} aria-hidden />{w.refreshPosts}</> : <><ListVideo size={15} aria-hidden />{choosePost}</>}
             </button>}
           </div>
           {listing && <div className={styles.actions}>
@@ -98,31 +116,31 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
           </div>}
           {page && !busy && (posts.length ? <>
             <p role="status">{w.pickHint}</p>
-            <ul className={styles.postList} aria-label={w.choosePost}>
+            <ul className={styles.postList} aria-label={choosePost}>
               {posts.map(post => (
-                <li key={post.bvid}>
-                  <button type="button" disabled={saving || !account} data-social-lookup-post={post.bvid}
-                    onClick={() => { setInput(post.bvid); setReading(revision); }}>
-                    <span><bdi>{post.title}</bdi><small>{post.bvid}</small></span>
+                <li key={post.id}>
+                  <button type="button" disabled={saving || !account} data-social-lookup-post={post.id}
+                    onClick={() => { setInput(post.id); setReading(revision); }}>
+                    <span><bdi>{post.title}</bdi><small>{post.id}</small></span>
                     <ChevronRight size={15} aria-hidden />
                   </button>
                 </li>
               ))}
             </ul>
-          </> : <p role="status">{listMessage}</p>)}
+          </> : <p role="status" data-social-lookup-message={reply?.status}>{listMessage}</p>)}
           {!busy && <form className={styles.lookupRow} onSubmit={event => {
             event.preventDefault();
-            if (!saving && account && bvid) setReading(revision);
+            if (!saving && account && postId) setReading(revision);
           }}>
-            <label>{w.bvOrUrl}
-              <input data-social-lookup-bv="" disabled={!account} value={input} aria-invalid={invalid}
+            <label>{douyin ? w.idOrUrl : w.bvOrUrl}
+              <input data-social-lookup-bv={douyin ? undefined : ''} data-social-lookup-id={douyin ? '' : undefined} disabled={!account} value={input} aria-invalid={invalid}
                 onChange={event => setInput(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
             </label>
-            <button type="submit" data-social-lookup-read="" disabled={saving || !account || !bvid}>
+            <button type="submit" data-social-lookup-read="" disabled={saving || !account || !postId}>
               <ChartColumn size={14} aria-hidden />{w.readStudio}
             </button>
           </form>}
-          {!busy && invalid && <p role="alert" className={styles.warn}>{w.invalidBv}</p>}
+          {!busy && invalid && <p role="alert" className={styles.warn}>{douyin ? w.invalidDouyin : w.invalidBv}</p>}
           {!busy && linked.length > 0 && <div className={styles.actions}>
             {linked.map(draft => (
               <button type="button" key={draft.id} data-social-lookup-export={draft.id} onClick={() => onExport(draft)}>
@@ -130,22 +148,22 @@ export function PlatformLookup({ accounts, drafts, reports, saving, revision, on
               </button>
             ))}
           </div>}
-          {reading !== undefined && <bdi>{selectedTitle || saved?.title || bvid}</bdi>}
+          {reading !== undefined && <bdi>{selectedTitle || saved?.title || postId}</bdi>}
         </div>
-        {reading !== undefined && (reading !== revision || !account || !bvid ?
+        {reading !== undefined && (reading !== revision || !account || !postId ?
           <div className={styles.actions}><p role="status">{w.changed}</p>
             <button type="button" onClick={() => setReading(undefined)}>{w.cancel}</button></div> :
           <StudioReader target={{ account, observations, link }} saving={saving}
-            onChange={rows => persist(account, bvid, [...observations, ...rows], selectedTitle)} onCancel={() => setReading(undefined)} />)}
+            onChange={rows => persist(account, postId, [...observations, ...rows], selectedTitle)} onCancel={() => setReading(undefined)} />)}
       </section>
-      {!busy && saved && (
-        <section className={styles.card} key={saved.account.id + saved.bvid} data-social-lookup-result={saved.bvid}>
+      {!busy && saved && postId && (
+        <section className={styles.card} key={saved.account.id + postId} data-social-lookup-result={postId}>
           <header>
             {saved.title && <h3><bdi>{saved.title}</bdi></h3>}
-            <p>{saved.bvid} · {label(saved.account)}</p>
+            <p>{postId} · {label(saved.account)}</p>
           </header>
           <ReadingSummary account={saved.account} observations={saved.observations} />
-          <HistoryList target={saved} onChange={rows => persist(saved.account, saved.bvid, rows)} />
+          <HistoryList target={saved} onChange={rows => persist(saved.account, postId, rows)} />
         </section>
       )}
     </div>

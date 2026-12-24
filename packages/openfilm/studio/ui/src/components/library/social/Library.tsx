@@ -5,8 +5,8 @@ import { socialWords } from '@/i18n/social';
 import { api as studio } from '@/api';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { studioHost, type HostSocialExport } from '@/lib/host';
-import { BilibiliLogin } from './Bilibili';
-import { counts, platforms, type Account, type Draft, type Platform } from './model';
+import { CreatorLogin } from './CreatorBrowser';
+import { counts, platforms, supportsCreator, type Account, type Draft, type Platform } from './model';
 import base from '../CreatorStudio.module.css';
 import styles from './Social.module.css';
 
@@ -82,8 +82,8 @@ export function Accounts({ accounts, onChange, onOpen }: {
       {platforms.flatMap(p => accounts.filter(a => a.platform === p).map(a =>
         <div className={styles.row} key={a.id}>
           <b className={styles.flex}>{s(p)} <small>{a.label || s('verify')}</small></b>
-          {p === 'bilibili' && studioHost?.social?.bilibili
-            ? <BilibiliLogin accountId={a.id} onRemove={a.label ? () => onChange(accounts.filter(item => a !== item)) : undefined} />
+          {supportsCreator(p) && studioHost?.social?.bilibili
+            ? <CreatorLogin accountId={a.id} platform={p} onRemove={a.label ? () => onChange(accounts.filter(item => a !== item)) : undefined} />
             : a.label && <button className={styles.button} onClick={() => onChange(accounts.filter(item => a !== item))}>{s('remove')}</button>}
           <button className={styles.button} onClick={() => onOpen(p)}>{s('open')}<ArrowUpRight size={14} /></button>
         </div>))}

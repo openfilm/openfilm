@@ -25,7 +25,10 @@ export function trackBrowserOwner() {
   onAccountChange(next => {
     const prior = browserOwner;
     browserOwner = next ? 'user:' + next : 'local';
-    if (prior && prior !== browserOwner) void studioHost?.social?.bilibili({ op: 'leave', owner: prior }).catch(() => {});
+    if (prior && prior !== browserOwner) {
+      void studioHost?.social?.bilibili({ op: 'leave', owner: prior, platform: 'douyin' }).catch(() => {});
+      void studioHost?.social?.bilibili({ op: 'leave', owner: prior }).catch(() => {});
+    }
   });
 }
 

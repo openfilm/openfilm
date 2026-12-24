@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraft, postLink, type Account } from './library/social/model.ts';
-import { biliPostId, checkReadings, latestReadings, listedPosts, matchingBiliExports, replacePlatformReport, metricsFor, readMetrics, reportTime, studioReading, type Observation, type Scope } from './library/social/metrics.ts';
+import { createDraft, creatorRoute, postLink, supportsCreator, validPostId, type Account } from './library/social/model.ts';
+import {
+  biliPostId, checkReadings, latestReadings, linkedPostId, listedPosts, matchingExports, metricsFor, postIdFor,
+  readMetrics, replacePlatformReport, reportTime, studioReading, type Observation, type Scope,
+} from './library/social/metrics.ts';
 import { guessColumn, previewReport, readReport } from './library/social/report.ts';
 
 const now = Date.parse('2026-04-10T16:03:10Z');
@@ -11,6 +14,73 @@ const keys = metricsFor(target.platform);
 const saved: Observation = { ...scope, asOf: '2026-04-08', source: 'manual', values: { views: 0 }, recordedAt: now };
 const studioLink = 'https://www.bilibili.com/video/BV1ab411c7XY/?p=2';
 const reading = { status: 'read' as const, observedAt: now - 60_000, bvid: 'BV1ab411c7XY', values: { likes: 15, comments: 0 } };
+
+const dyPost = { postId: '7420000000000000001', title: 'Ride' };
+const dyOther = { ...dyPost, postId: '7420000000000000002' };
+const dyLink = 'https://www.douyin.com/video/' + dyPost.postId;
+
+test('creator browser routes Douyin explicitly, keeps legacy Bilibili requests and excludes other platforms', () => {
+  assert.equal(supportsCreator('douyin'), true);
+  assert.equal(supportsCreator('bilibili'), true);
+  assert.equal(supportsCreator('weixin'), false);
+  assert.deepEqual(creatorRoute('douyin'), { platform: 'douyin' });
+  assert.deepEqual(creatorRoute('bilibili'), {});
+});
+
+test('a Douyin lookup requires an exact string ID or full video permalink', () => {
+  const { postId } = dyPost;
+  assert.equal(postLink('douyin', '  ' + postId + '  '), dyLink);
+  assert.equal(linkedPostId('douyin', dyLink + '/?from=share'), postId);
+  assert.equal(linkedPostId('bilibili', dyLink), undefined);
+  assert.equal(validPostId('douyin', Number(postId)), false);
+  assert.equal(validPostId('douyin', '1'.repeat(15)), true);
+  assert.equal(validPostId('douyin', '1'.repeat(20)), true);
+  for (const input of ['1'.repeat(14), '1'.repeat(21), postId + 'x', '1e19', 'https://v.douyin.com/' + postId,
+    'https://www.douyin.com.evil.test/video/' + postId, 'http://www.douyin.com/video/' + postId,
+    'https://www.douyin.com/note/' + postId, dyLink + '/other', studioLink, reading.bvid]) {
+    assert.equal(linkedPostId('douyin', postLink('douyin', input)), undefined);
+  }
+});
+
+test('Douyin keeps exact IDs despite duplicate titles, rejects mixed identities and reads only the five exact counts', () => {
+  const { postId } = dyPost;
+  const bili = { bvid: reading.bvid, title: dyPost.title };
+  const page = { status: 'listed' as const, posts: [bili, dyPost, dyOther, { ...dyPost, values: { views: 1 } }] };
+  assert.deepEqual(listedPosts(page, 'douyin'), [dyPost, dyOther]);
+  assert.deepEqual(listedPosts(page, 'bilibili'), [bili]);
+  assert.deepEqual(listedPosts({ ...page, posts: [...page.posts, { ...dyOther, title: 'Other' }] }, 'douyin'), [dyPost]);
+  assert.equal(postIdFor('douyin', JSON.parse(JSON.stringify({ ...bili, postId }))), undefined);
+  const values = { views: 0, likes: 3, shares: 1, saves: 2, comments: 0 };
+  const reply = { status: 'read' as const, postId, observedAt: now, values: { ...values, danmaku: 1, coins: 2, watch: 3 } };
+  const checked = studioReading(dyLink, reply, [], now, 'douyin');
+  assert.equal(checked.status, 'ready');
+  assert.deepEqual(checked.record.values, values);
+  assert.equal(studioReading(dyLink, reply, [checked.record], now, 'douyin').status, 'duplicate');
+  assert.equal(studioReading(dyLink, { ...reply, postId: dyOther.postId }, [], now, 'douyin').status, 'unverified');
+  assert.equal(studioReading(dyLink, { ...reply, values: { coins: 1, views: -1 } }, [], now, 'douyin').status, 'unverified');
+  assert.equal(studioReading(dyLink, reading, [], now, 'douyin').status, 'unverified');
+  assert.equal(studioReading(studioLink, reply, [], now, 'bilibili').status, 'unverified');
+});
+
+test('Douyin reports keep the selected title and link only the correct account, platform and published export', () => {
+  const account: Account = { id: 'one', platform: 'douyin', label: 'Travel' };
+  const alias = { ...account, id: 'two' };
+  const legacy = replacePlatformReport([], { ...account, platform: 'bilibili' }, reading.bvid, [saved]);
+  const first = replacePlatformReport(legacy, account, dyPost.postId, [saved], dyPost.title);
+  const second = replacePlatformReport(first, alias, dyPost.postId, [saved]);
+  const edited = replacePlatformReport(second, account, dyPost.postId, [saved]);
+  assert.deepEqual(edited, [{ account, postId: dyPost.postId, observations: [saved], title: dyPost.title },
+    { account: alias, postId: dyPost.postId, observations: [saved] }, ...legacy]);
+  assert.deepEqual(replacePlatformReport(edited, account, dyPost.postId, []), [edited[1], ...legacy]);
+  assert.equal(replacePlatformReport(edited, account, reading.bvid, [saved]), edited);
+  const draft = createDraft({ path: '/movies/Ride.mp4', name: 'Ride', bytes: 2000, duration: 2, modified: 1234 }, [account]);
+  const completed = { ...draft, targets: [{ ...draft.targets[0], selected: true, link: dyLink, status: 'submitted' as const }] };
+  const rows = [draft, completed];
+  assert.deepEqual(matchingExports(rows, 'douyin', account.id, dyPost.postId), [completed]);
+  assert.deepEqual(matchingExports(rows, 'douyin', alias.id, dyPost.postId), []);
+  assert.deepEqual(matchingExports(rows, 'douyin', account.id, dyOther.postId), []);
+  assert.deepEqual(matchingExports(rows, 'bilibili', account.id, dyPost.postId), []);
+});
 
 test('lookup accepts only a full post ID or permalink and isolates saved reports by account and post', () => {
   const account: Account = { id: 'bilibili', platform: 'bilibili', label: '' };
@@ -82,8 +152,8 @@ test('lookup offers links to matching submitted exports only and leaves local ta
     submitted,
   ];
   const before = structuredClone(rows);
-  assert.deepEqual(matchingBiliExports(rows, account.id, reading.bvid), [submitted]);
-  assert.deepEqual(matchingBiliExports(rows, account.id, 'BV1ab411c7XX'), []);
+  assert.deepEqual(matchingExports(rows, 'bilibili', account.id, reading.bvid), [submitted]);
+  assert.deepEqual(matchingExports(rows, 'bilibili', account.id, 'BV1ab411c7XX'), []);
   assert.deepEqual(rows, before);
 });
 

@@ -1,5 +1,5 @@
-import type { Account, Draft, Platform } from './model.ts';
-import type { BilibiliResult } from '../../../lib/host.ts';
+import { validPostId, type Account, type CreatorPlatform, type Draft, type Platform } from './model.ts';
+import type { CreatorPost, CreatorResult } from '../../../lib/host.ts';
 
 const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
 export type Metric = typeof common[number] | 'coins' | 'danmaku';
@@ -18,21 +18,32 @@ export type Observation = Scope & {
 };
 
 /** Existing online work need not have a local export or a submission event. */
-export type PlatformReport = { account: Account; bvid: string; title?: string; observations: Observation[] };
+export type PlatformReport = CreatorPost & { account: Account; title?: string; observations: Observation[] };
 
-/** Account labels and post titles can change. Match only a saved account ID and a full BV ID. */
-export function replacePlatformReport(reports: PlatformReport[], account: Account, bvid: string, observations: Observation[], selectedTitle?: string) {
-  if (account.platform !== 'bilibili' || !/^BV[A-Za-z0-9]{10}$/.test(bvid)) return reports;
-  const others = reports.filter(r => r.account.id !== account.id || r.bvid !== bvid);
-  if (!observations.length) return others;
-  // A saved reading can keep its own display title. Never persist the rest of a picker page.
-  const title = selectedTitle?.trim() || reports.find(r => r.account.id === account.id && r.bvid === bvid)?.title;
-  return [{ account, bvid, ...(title ? { title } : {}), observations }, ...others];
+function postKey(platform: Platform, id: string): CreatorPost {
+  return platform === 'douyin' ? { postId: id } : { bvid: id };
 }
 
-export function matchingBiliExports(drafts: Draft[], accountId: string, bvid: string) {
+// Reject a cross-platform response even if the title or account label matches.
+export function postIdFor(platform: Platform, item: CreatorPost) {
+  const id = platform === 'douyin' ? item.postId : item.bvid;
+  return validPostId(platform, id) && !(item.postId !== undefined && item.bvid !== undefined) ? id : undefined;
+}
+
+export function replacePlatformReport(reports: PlatformReport[], account: Account, id: string, observations: Observation[], selectedTitle?: string) {
+  if (!validPostId(account.platform, id)) return reports;
+  const same = (r: PlatformReport) => r.account.platform === account.platform && r.account.id === account.id &&
+    postIdFor(account.platform, r) === id;
+  const others = reports.filter(r => !same(r));
+  if (!observations.length) return others;
+  // A saved reading can keep its own display title. Never persist the rest of a picker page.
+  const title = selectedTitle?.trim() || reports.find(same)?.title;
+  return [{ account, ...postKey(account.platform, id), ...(title ? { title } : {}), observations }, ...others];
+}
+
+export function matchingExports(drafts: Draft[], platform: CreatorPlatform, accountId: string, id: string) {
   return drafts.filter(draft => draft.targets.some(t => t.selected && t.account.id === accountId &&
-    t.account.platform === 'bilibili' && (t.status === 'submitted' || t.status === 'live') && biliPostId(t.link) === bvid));
+    t.account.platform === platform && (t.status === 'submitted' || t.status === 'live') && linkedPostId(platform, t.link) === id));
 }
 
 export function metricsFor(platform: Platform): readonly Metric[] {
@@ -48,29 +59,40 @@ export function biliPostId(link: string) {
   return /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/(BV[A-Za-z0-9]{10})\/?(?:[?#].*)?$/.exec(link)?.[1];
 }
 
+export function linkedPostId(platform: Platform, link: string) {
+  if (platform === 'bilibili') return biliPostId(link);
+  if (platform === 'douyin') return /^https:\/\/(?:www\.)?douyin\.com\/video\/([0-9]{15,20})\/?(?:[?#].*)?$/.exec(link)?.[1];
+  return undefined;
+}
+
 /** The picker receives a temporary page of titles only. Never use a title as the post ID. */
-export function listedPosts(reply: BilibiliResult | undefined) {
+export function listedPosts(reply: CreatorResult | undefined, platform: CreatorPlatform = 'bilibili') {
   if (reply?.status !== 'listed' || !Array.isArray(reply.posts)) return [];
   const titles = new Map<string, string>();
   for (const item of reply.posts) {
-    if (typeof item?.bvid !== 'string' || !/^BV[A-Za-z0-9]{10}$/.test(item.bvid) || typeof item.title !== 'string') continue;
+    if (typeof item?.title !== 'string') continue;
+    const id = postIdFor(platform, item);
+    if (!id) continue;
     const title = item.title.trim();
     if (!title) continue;
     // Suppress inconsistent duplicates instead of choosing a title for the user.
-    titles.set(item.bvid, titles.has(item.bvid) && titles.get(item.bvid) !== title ? '' : title);
+    titles.set(id, titles.has(id) && titles.get(id) !== title ? '' : title);
   }
-  return [...titles].filter(([, title]) => title).map(([bvid, title]) => ({ bvid, title }));
+  return [...titles].filter(([, title]) => title).map(([id, title]) => ({ ...postKey(platform, id), title }));
 }
 
 /** Check the returned identity again and reuse the same conflict rules as manual / CSV readings.
  * This timestamp describes what the person saw, not the platform's last refresh. */
-export function studioReading(link: string, reply: Extract<BilibiliResult, { status: 'read' }>, history: Observation[], now: number) {
-  const { bvid, observedAt } = reply;
-  if (!bvid || bvid !== biliPostId(link) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) {
+export function studioReading(link: string, reply: Extract<CreatorResult, { status: 'read' }>, history: Observation[], now: number,
+  platform: Platform = 'bilibili') {
+  const { observedAt } = reply;
+  const id = postIdFor(platform, reply);
+  if (!id || id !== linkedPostId(platform, link) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) {
     return { status: 'unverified' } as const;
   }
   const values: Values = {};
   for (const key of ['views', 'likes', 'comments', 'shares', 'saves', 'coins', 'danmaku'] as const) {
+    if (platform === 'douyin' && (key === 'coins' || key === 'danmaku')) continue;
     const value = reply.values?.[key];
     if (Number.isSafeInteger(value) && value >= 0) values[key] = value;
   }

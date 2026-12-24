@@ -105,18 +105,25 @@ export type HostSkillKept = { ok: true; skills: Array<{ uid: string; name: strin
 /** A completed primary video export. The desktop checks its own receipt before granting access. */
 export type HostSocialExport = { projectId: string; jobId: string; path: string; name: string; finishedAt: number };
 
-export type BilibiliRequest =
+/** The original Bilibili channel also carries Douyin requests. IDs must stay as strings. */
+export type CreatorPost = { bvid: string; postId?: never } | { postId: string; bvid?: never };
+
+type CreatorCommand =
   | { op: 'leave'; owner: string }
   | { op: 'login' | 'clear' | 'focus'; owner: string; accountId: string }
   | { op: 'review'; owner: string; accountId: string; draftId: string }
   | { op: 'list'; owner: string; accountId: string; requestId: string }
-  | { op: 'lookup'; owner: string; accountId: string; requestId: string; bvid: string }
   | { op: 'stop'; owner: string; accountId: string; requestId: string }
   | { op: 'prepare' | 'report'; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
 
-export type BilibiliResult =
-  | { status: 'listed'; posts: { bvid: string; title: string }[] }
-  | { status: 'read'; observedAt: number; bvid: string; values: Record<string, number> }
+export type CreatorRequest =
+  | (CreatorCommand & { platform?: 'douyin' })
+  | ({ op: 'lookup'; owner: string; accountId: string; requestId: string } &
+      ({ platform?: never; bvid: string } | { platform: 'douyin'; postId: string }));
+
+export type CreatorResult =
+  | { status: 'listed'; posts: (CreatorPost & { title: string })[] }
+  | ({ status: 'read'; observedAt: number; values: Record<string, number> } & CreatorPost)
   | { status: 'partial' | 'prepared'; fields: Record<string, string> }
   | { status: 'cancelled' | 'busy' | 'changed' | 'unavailable' | 'unverified' | 'closed' | 'opened' | 'cleared' };
 
@@ -125,7 +132,7 @@ export interface StudioHost {
   version: 1;
   /** Local video preparation in Creator Studio. An export receipt or the system picker grants access to one file. */
   social?: {
-    bilibili: (request: BilibiliRequest) => Promise<BilibiliResult>;
+    bilibili: (request: CreatorRequest) => Promise<CreatorResult>;
     load: (owner: string) => Promise<Record<string, string>>;
     save: (owner: string, key: string, previous: number, json: string | null) => Promise<boolean>;
     open: (url: string) => Promise<void>;
