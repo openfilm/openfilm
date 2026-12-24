@@ -1,6 +1,7 @@
 // Only the desktop host can select the helper, the destination process or
 // a texture handle. The project frame supplies local track IDs and ordinals.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { Agent, get } from "node:http";
 import { freemem } from "node:os";
@@ -313,9 +314,9 @@ async function indexedRead(info, base, table, signal, samples, hits, ids) {
     const plan = packedWindow(table.packets, ids, hits, span - (split ? gap : threshold));
     if (plan) {
       const { index, through, skip, positions, length } = plan;
-      const route = packetRoute(base, { ...info, index });
+      const route = packetRoute(base, { ...info, index: index + table.first });
       if (skip) route.searchParams.set("skip", String(skip));
-      if (through !== undefined) route.searchParams.set("through", String(through));
+      if (through !== undefined) route.searchParams.set("through", String(through + table.first));
       const append = await packedRead(route, signal, length, true);
       if (append) return (buffers, offset, size) => append(buffers, positions.get(offset), size);
     }
@@ -424,7 +425,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
       next - start <= 120 && (previous || Math.min(...requested) >= start));
     samples = packets.slice(start, next);
     if (!previous) samples = startupSamples(table, samples, start, info.index, at);
-    cursor = { of: info.of, identity, next, display: at + requested.length };
+    cursor = { of: info.of, identity, first: table.first, next, display: at + requested.length };
   } else {
     // Adjacent drag targets may run backwards. Decode the union of their
     // proven dependencies once, retaining requested presentation order.
@@ -459,7 +460,7 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
     if (/^[0-9a-f]{64}$/.test(identity)) {
       if (forward && pictures.length > 3) lookahead(packets, sorted, pictures.at(-1).pts, boundary);
       sparse = Buffer.alloc(32 + 3 * sorted.length);
-      sparse.write(identity, 0, 32, "hex");
+      sparse.write(table.source, 0, 32, "hex");
       // A bit per output records the complete dependency union in decode
       // order, even on reversal. Only unrequested lookahead has no owner.
       sorted.forEach((id, i) => {
@@ -497,19 +498,32 @@ async function rangePackets(info, base, table, requested, previous, signal, stre
   return { buffers, pictures, cursor, indexed: !!sparse };
 }
 
+function covers(table, { identity, index, refs = [] }) {
+  return table?.identity === identity && (!table.segment ||
+    (Array.isArray(refs) && refs.length <= 7 &&
+      [index, ...refs].every(i => table.packets[i - table.first]?.seek)));
+}
+
 async function packets(info, base, cache, signal, stream, previous, drag, budget) {
-  const { of, identity, index } = info;
+  const { of, identity, index: frame } = info;
   check(
     typeof of === "string" &&
       of.length <= 4096 &&
       typeof identity === "string" &&
       identity.length > 0 &&
       identity.length <= 128 &&
-      Number.isInteger(index) &&
-      index >= 0
+      Number.isInteger(frame) &&
+      frame >= 0 && frame < 65536
+  );
+  const refs = info.refs ?? [];
+  check(
+    Array.isArray(refs) &&
+      refs.length <= (drag ? 7 : 2) &&
+      new Set(refs).size === refs.length &&
+      refs.every(i => Number.isInteger(i) && i >= 0 && i < 65536 && i !== frame)
   );
   let table = cache.get(of);
-  if (table?.identity === identity) {
+  if (covers(table, info)) {
     // All live cameras touch their entries before the first cold fetch
     // completes. Replacing a single track must not evict the other five.
     cache.delete(of);
@@ -517,6 +531,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
   } else {
     const url = new URL("__film/hevc-index", base);
     url.searchParams.set("of", of);
+    url.searchParams.set("frame", String(frame));
     table = JSON.parse(Buffer.concat(await body(url, signal, 2 << 20)).toString());
     signal.throwIfAborted();
     check(
@@ -527,6 +542,19 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
         [0, 90, 180, 270].includes(table.rotation) &&
         table.packets?.length <= 4096
     );
+    // Only HTTP uses global packet IDs. The v1 Windows helper accepts
+    // ordinals 0..4095. Scope its retained sparse state to this exact
+    // revision and decode origin, never to the local number alone.
+    table.first = table.segment?.first ?? 0;
+    if (table.segment) {
+      const { first, total } = table.segment;
+      check(Number.isInteger(first) && first >= 0 && Number.isInteger(total) &&
+        total > 4096 && total <= 65536 && first + table.packets.length <= total &&
+        first <= frame && frame < first + table.packets.length);
+    }
+    table.source = table.segment
+      ? createHash("sha256").update(identity + "\0" + table.first).digest("hex")
+      : identity;
     table.config = Buffer.from(table.description, "base64");
     check(table.config.length >= 23 && table.config.length <= 65536);
     table.window = new Map();
@@ -536,6 +564,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
     cache.set(of, table);
   }
   table.budget = budget;
+  const index = frame - table.first;
   let list = table.packets[index]?.seek;
   check(
     Array.isArray(list) &&
@@ -545,15 +574,13 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
       table.packets[list[0]].key
   );
   const { config } = table;
-  const refs = info.refs ?? [];
-  check(
-    Array.isArray(refs) &&
-      refs.length <= (drag ? 7 : 2) &&
-      new Set(refs).size === refs.length
-  );
-  const requested = [index, ...refs];
-  check(refs.every((i) => Number.isInteger(i) && i >= 0 && i !== index));
-  if (stream || drag) return rangePackets(info, base, table, requested, previous, signal, stream);
+  const requested = [index, ...refs.map(i => i - table.first)];
+  if (stream || drag) {
+    // Never continue an MFT cursor at the same local ordinal of a
+    // different page. A new page starts with its own verified RAP.
+    check(!previous || previous.first === table.first);
+    return rangePackets({ ...info, index }, base, table, requested, previous, signal, stream);
+  }
   const through = Math.max(...requested);
   if (through !== index) {
     const extra = table.packets[through]?.seek;
@@ -593,7 +620,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
   // bypass that queue without transferring any additional bytes.
   const hits = samples.map(p => table.window.get(p));
   let skip = 0;
-  if (through !== index) route.searchParams.set("through", String(through));
+  if (through !== index) route.searchParams.set("through", String(through + table.first));
   else {
     while (skip < list.length - 1 && hits[skip]) {
       length -= samples[skip].size;
@@ -869,7 +896,7 @@ export function createNativePreview({ sharedTexture }) {
         base.href.startsWith(folder) &&
         folder.endsWith("/")
     );
-    const previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
+    let previous = cursor && cursor.id === stream && cursor.composite === !!scene ? cursor.lanes : null;
     cursor = null;
     check(validScene(tracks, scene, stream));
     // A release or short reversal can use a subset of an earlier burst.
@@ -883,12 +910,12 @@ export function createNativePreview({ sharedTexture }) {
         if (t.identity !== burst[i] || t.refs?.length > 2) return false;
         const table = tables.get(t.of);
         if (table?.identity !== t.identity) return false;
-        const target = table.packets[t.index];
+        const target = table.packets[t.index - table.first];
         const first = table.packets[target?.seek?.[0]];
         if (!first) return false;
         let end = target.offset + target.size;
         for (const ref of t.refs ?? []) {
-          const p = table.packets[ref];
+          const p = table.packets[ref - table.first];
           if (!p?.seek || p.seek[0] !== target.seek[0] || ref > t.index + 12) return false;
           end = Math.max(end, p.offset + p.size);
         }
@@ -900,6 +927,12 @@ export function createNativePreview({ sharedTexture }) {
     if (stream || drag) {
       if (previous) check(previous.length === tracks.length && tracks.every((t, i) =>
         t.of === previous[i].of && t.identity === previous[i].identity));
+      // Clock::plan requires the same stream-start flag from every lane.
+      // Cameras can cross their page boundaries at different timestamps.
+      if (previous && tracks.some((t, i) => {
+        const table = tables.get(t.of);
+        return !covers(table, t) || table.first !== previous[i].first;
+      })) previous = null;
     }
     clearTimeout(idle);
     const controller = (active = new AbortController());

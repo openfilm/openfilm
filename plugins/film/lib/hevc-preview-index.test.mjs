@@ -15,7 +15,7 @@ const skip = !x265.stdout?.includes('yuv420p10le') && 'requires 10-bit libx265';
 const ff = (args, input) =>
   execFileSync('ffmpeg', ['-v', 'error', '-threads', '2', '-filter_threads', '1', ...args], { input, windowsHide: true });
 
-function fixture(t, size = '256x144') {
+function fixture(t, size = '256x144', frames = 30) {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-hevc-index-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'open.mp4');
@@ -23,10 +23,10 @@ function fixture(t, size = '256x144') {
     '-f',
     'lavfi',
     '-i',
-    `testsrc2=size=${size}:rate=30:duration=1,format=yuv420p10le,` +
+    `testsrc2=size=${size}:rate=30:duration=${Math.ceil(frames / 30)},format=yuv420p10le,` +
       'setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc',
     '-frames:v',
-    '30',
+    String(frames),
     '-c:v',
     'libx265',
     '-preset',
@@ -287,4 +287,50 @@ if (process.env.OPENFILM_SIX_HDR_PROJECT) test('six original HDR cameras have id
     if (reference) assert.deepEqual(graphs, reference);
     else reference = graphs;
   }
+});
+
+test('long open GOP pages retain global packet reads and the original 10-bit pixels across POC wraps', { skip, timeout: 60000 }, async (t) => {
+  const { file, data } = fixture(t, '96x64', 4200);
+  const site = await serve(dirname(file));
+  t.after(() => site.close());
+  const query = (endpoint, args) => fetch(site.url + '/__film/hevc-' + endpoint + '?' +
+    new URLSearchParams({ of: '/open.mp4', ...args }));
+  const catalog = await (await query('index')).json();
+  assert.equal(catalog.paged, true);
+  assert.equal(catalog.selective, false);
+  const { packets, identity, order } = catalog;
+  assert.equal(packets.length, 4200);
+  const expected = hashes(['-noautorotate', '-i', file]);
+  assert.equal(expected.length, packets.length);
+  const prefix = hevcPrefix(Buffer.from(catalog.description, 'base64'));
+  const leading = packets.findIndex((p, i) => i > 4096 &&
+    packets.slice(p.start + 1, i).some(q => q.key && q.pts > p.pts));
+  assert.ok(leading > 4096);
+  assert.equal((await query('packets', { frame: leading, identity })).status, 204);
+  for (const frame of [0, 511, 512, 4095, 4096, leading, 4199]) {
+    const page = await (await query('index', { frame })).json();
+    assert.equal(page?.selective, true, 'frame ' + frame);
+    assert.equal(page.identity, identity);
+    assert.ok(page.packets.length < 1024);
+    const { first } = page.segment;
+    const target = page.packets[frame - first];
+    const seek = target.seek.map(i => i + first);
+    assert.equal(seek[0], packets[frame].start);
+    assert.equal(seek.at(-1), frame);
+    const response = await query('packets', { frame, identity });
+    assert.equal(response.status, 200);
+    const raw = Buffer.concat(seek.map(i => data.subarray(packets[i].offset, packets[i].offset + packets[i].size)));
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), raw);
+    const compressed = Buffer.concat([prefix, ...seek.map(i => annexB(data, packets[i]))]);
+    assert.deepEqual(hashes(['-f', 'hevc', '-i', 'pipe:0'], compressed),
+      order.filter(i => seek.includes(i)).map(i => expected[order.indexOf(i)]));
+  }
+  for (const frame of [-1, 4200, 65536, '1.0']) assert.equal(await (await query('index', { frame })).json(), null);
+  // Damage a non-RAP slice on the selected page. Decline sparse proof
+  // while preserving the old full-GOP fallback and rejecting stale reads.
+  data[packets[leading].offset + 4] |= 128;
+  writeFileSync(file, data);
+  assert.equal(await (await query('index', { frame: leading })).json(), null);
+  assert.equal((await query('packets', { frame: leading, identity })).status, 204);
+  assert.equal((await (await query('index')).json()).selective, false);
 });

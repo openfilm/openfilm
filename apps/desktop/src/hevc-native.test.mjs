@@ -233,7 +233,9 @@ for (const refs of [[2], [1, 1], [4], [1, 0, 3]]) {
   test('reject unverified or ambiguous references before reading samples ' + JSON.stringify(refs), async t => {
     const h = fixture(t);
     await assert.rejects(h.request([{ ...track, refs }]));
-    assert.equal(h.fetches.length, 1);
+    // Only the unique but unsupported reference requires a table read.
+    assert.equal(h.fetches.length, refs[0] === 2 ? 1 : 0);
+    assert.ok(h.fetches.every(u => u.pathname.endsWith('/hevc-index')));
     assert.equal(h.writes.length, 0);
   });
 }
@@ -1822,4 +1824,72 @@ test('a six-camera cut evicts only the replaced camera and rechecks each hot rev
   assert.deepEqual(indexes, [6]);
   assert.equal(cold, 1);
   assert.equal(heads + cold, 42);
+});
+
+test('long-file packets use source ordinals over HTTP and page-local OFP1 identities on reversals', async t => {
+  const h = sparseMovie(t, 8);
+  const ids = [0, 4, 6, 10, 12];
+  h.table.packets[12].seek = ids;
+  let first, serial = 0;
+  h.index = url => {
+    assert.equal(+url.searchParams.get('frame'), first + 12);
+    return { ...h.table, segment: { first, total: 8500 } };
+  };
+  h.packets = url => {
+    assert.equal(+url.searchParams.get('frame'), first + 12);
+    assert.equal(url.searchParams.get('identity'), track.identity);
+    const body = Buffer.concat(ids.map(i => Buffer.alloc(7, i)));
+    return new Response(body, { headers: { 'content-length': String(body.length) } });
+  };
+  const sources = [];
+  for (first of [4096, 8192, 4096]) {
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const pending = h.request(cameras(first + 12, [first + 10, first + 6, first + 4]), ++serial, scene);
+    await Promise.race([h.decoding.promise, pending]);
+    const wire = Buffer.concat(h.writes);
+    const pos = 12 + 3 * 64 * 4 + 12 + 4 * 8;
+    sources.push(wire.subarray(pos, pos + 32).toString('hex'));
+    assert.deepEqual(ids.map((_, i) => wire.readUInt16LE(pos + 32 + 2 * i)), ids);
+    h.answer(reply(serial, [12000, 10000, 6000, 3000]));
+    await pending;
+  }
+  assert.notEqual(sources[0], sources[1]);
+  assert.equal(sources[0], sources[2]);
+  assert.notEqual(sources[0], track.identity);
+});
+
+test('an out-of-range segment is refused before any sample or native read', async t => {
+  const h = fixture(t);
+  h.table.segment = { first: 4096, total: 4099 };
+  await assert.rejects(h.request([{ ...track, index: 4098 }]));
+  assert.equal(h.fetches.length, 1);
+  assert.equal(h.writes.length, 0);
+});
+
+test('a single camera crossing its page restarts all stream cursors as required by Clock::plan', async t => {
+  const h = streaming(t);
+  h.index = url => {
+    const lane = url.searchParams.get('of');
+    const frame = +url.searchParams.get('frame');
+    if (lane === '/p/test/0.mov' && frame === 4096)
+      return { ...h.table, segment: { first: 4096, total: 8500 }, packets: [h.table.packets[0]], order: [0] };
+    return { ...h.table, segment: { first: 4096, total: 8500 } };
+  };
+  for (const [i, frame] of [4096, 4098].entries()) {
+    h.decoding = Promise.withResolvers();
+    h.writes.length = 0;
+    const pending = h.request(cameras(frame), i + 1, undefined, undefined, 401);
+    await Promise.race([h.decoding.promise, pending]);
+    const bytes = Buffer.concat(h.writes);
+    let pos = 12;
+    for (let lane = 0; lane < 3; lane++) {
+      assert.ok(bytes.readUInt32LE(pos) & 1, 'every camera starts at a verified RAP');
+      const count = bytes.readUInt32LE(pos + 20);
+      pos += 24 + config.length + count * 19;
+    }
+    assert.equal(pos, bytes.length);
+    h.answer(reply(i + 1, Array(3).fill(i * 1000)));
+    await pending;
+  }
 });

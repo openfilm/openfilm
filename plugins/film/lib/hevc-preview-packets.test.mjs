@@ -444,11 +444,31 @@ test('large index JSON stays out of the cache while compact packet reads still w
   let builds = 0;
   const queue = previewPackets(async () => {
     builds++;
-    return { ...index, description: 'x'.repeat(512 * 1024) };
+    return { ...index, description: 'x'.repeat(2 * 1024 ** 2) };
   });
   const { identity, selective } = JSON.parse(await queue.describe(file));
   assert.equal(selective, true);
   assert.ok(await queue.read(file, identity, 0));
   assert.equal(JSON.parse(await queue.describe(file)).identity, identity);
   assert.equal(builds, 2);
+});
+
+test('the folder shares 6 MiB of index JSON by recency without dropping its compact read tables', async (t) => {
+  const { dir, bytes, index } = fixture(t);
+  const files = Array.from({ length: 6 }, (_, i) => join(dir, i + '.mov'));
+  for (const file of files) writeFileSync(file, bytes);
+  const builds = [];
+  const queue = previewPackets(async path => {
+    builds.push(files.indexOf(path));
+    return { ...index, revision: sampleRevision(statSync(path)), metadata: 'x'.repeat(1200 * 1024) };
+  });
+  const documents = [];
+  for (const file of files.slice(0, 5)) documents.push(await queue.describe(file));
+  assert.equal(await queue.describe(files[0], undefined, 1), documents[0]);
+  await queue.describe(files[5]);
+  assert.deepEqual(builds, [0, 1, 2, 3, 4, 5]);
+  assert.ok(await queue.read(files[1], JSON.parse(documents[1]).identity, 0));
+  assert.equal(await queue.describe(files[0]), documents[0]);
+  assert.equal(await queue.describe(files[1]), documents[1]);
+  assert.deepEqual(builds, [0, 1, 2, 3, 4, 5, 1]);
 });

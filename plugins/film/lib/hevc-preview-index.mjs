@@ -395,6 +395,80 @@ async function slice(readAt, { pps, pocBits, dolby }, { offset, size, key }) {
   check(false);
 }
 
+async function inspectSlices(read, info, inspect) {
+  const headers = [];
+  for (let a = 0; a < inspect.length; a += 8) {
+    const group = await Promise.allSettled(inspect.slice(a, a + 8).map((p) => slice(read, info, p)));
+    for (const result of group) {
+      if (result.status === 'rejected') throw result.reason;
+      headers.push(result.value);
+    }
+  }
+  return headers;
+}
+
+// Page keys refer to source decode ordinals. Extend a page to whole display
+// GOPs so that leading B pictures can still depend on the following CRA.
+export const SEEK_PAGE = 512;
+async function segment(read, info, { packets, order }, frame) {
+  const total = packets.length;
+  check(Number.isInteger(frame) && frame >= 0 && frame < total);
+  const bucket = frame - frame % SEEK_PAGE;
+  const lo = Math.max(0, bucket - 24), hi = Math.min(total, bucket + SEEK_PAGE + 24);
+  let first = lo, next = hi;
+  for (let i = lo; i < hi; i++) first = Math.min(first, packets[i].start);
+  while (next < total && !packets[next].key) next++;
+  const begin = order.indexOf(first);
+  const stop = next === total ? total : order.indexOf(next) + 1;
+  check(packets[first].key && begin >= 0 && stop > begin && stop - begin <= 4096);
+  const display = order.slice(begin, stop);
+  const ids = display.slice().sort((a, b) => a - b);
+  const length = ids.at(-1) + 1 - first;
+  check(ids[0] === first && length <= 4096);
+  // The decode interval may also contain leading pictures of the previous
+  // GOP. Keep their offsets for continuous decode, but grant them no seek.
+  const rows = packets.slice(first, first + length).map(p => ({ ...p, start: p.start - first }));
+  const positions = new Int32Array(length).fill(-1);
+  ids.forEach((id, i) => { positions[id - first] = i; });
+  for (let i = lo; i < hi; i++) check(positions[i - first] >= 0);
+  const local = display.map(i => positions[i - first]);
+  const proof = ids.map(i => ({ ...rows[i - first], start: positions[packets[i].start - first] }));
+  const headers = await inspectSlices(read, info, proof);
+
+  // The bounded v1 kernel starts its POC clock at zero. Validate the CRA
+  // against the source's preceding IDR *before* translating its origin.
+  // A real IDR within the page resets the clock, including across wrap.
+  const modulus = 2 ** info.pocBits;
+  let shift = headers[0].poc;
+  if (!headers[0].idr) {
+    const keys = [];
+    for (let i = 0; i < first; i++) if (packets[i].key) keys.push(i);
+    check(keys.length <= 4096);
+    const before = await inspectSlices(read, info, keys.map(i => packets[i]));
+    const idr = before.findLastIndex(h => h.idr);
+    const origin = idr < 0 ? 0 : order.indexOf(keys[idr]);
+    check(shift === (begin - origin) % modulus);
+  }
+  for (const i of local) {
+    const h = headers[i];
+    if (h.idr) shift = 0;
+    h.poc = (h.poc + modulus - shift) % modulus;
+  }
+  const graph = hevcDependencies(proof, local, headers, info.pocBits);
+  check(graph);
+  const shared = new Array(length).fill(Object.freeze([]));
+  const ordinal = i => ids[i] - first;
+  for (let i = 0; i < ids.length; i++) {
+    rows[ordinal(i)].seek = graph.seek[i].map(ordinal);
+    shared[ordinal(i)] = graph.shared[i].map(ordinal);
+  }
+  return {
+    packets: rows, shared, engine: graph.engine,
+    order: order.filter(i => i >= first && i < first + length).map(i => i - first),
+    segment: { first, total, bucket },
+  };
+}
+
 // For a random target, even a reference B picture is unnecessary when it
 // belongs only to a different dependency subtree. Use the *transitive* set
 // of the target's references, in decode order. Bound both I/O and JSON size.
@@ -406,17 +480,10 @@ async function dependencies(read, info, { packets, order }) {
   const sparse = count <= 4096;
   const inspect = sparse ? packets : packets.filter((p) => p.key);
   check(inspect.length <= 4096);
-  const headers = [];
-  for (let a = 0; a < inspect.length; a += 8) {
-    const group = await Promise.allSettled(inspect.slice(a, a + 8).map((p) => slice(read, info, p)));
-    for (const result of group) {
-      if (result.status === 'rejected') throw result.reason;
-      headers.push(result.value);
-    }
-  }
+  const headers = await inspectSlices(read, info, inspect);
   if (!sparse) {
     for (const p of packets) p.discardable = false;
-    return { engine: 'js', shared: new Array(count).fill(Object.freeze([])) };
+    return { paged: true, engine: 'js', shared: new Array(count).fill(Object.freeze([])) };
   }
   const graph = hevcDependencies(packets, order, headers, info.pocBits);
   check(graph);
@@ -424,7 +491,7 @@ async function dependencies(read, info, { packets, order }) {
   return { engine: graph.engine, shared: graph.shared };
 }
 
-async function build(file, signal) {
+async function build(file, signal, frame) {
   check(isAbsolute(file) && /\.(mov|mp4|m4v)$/i.test(file) && !/^[\\/]{2}[?.][\\/]/.test(file));
   const before = await stat(file);
   check(before.isFile() && before.size <= 16 * 1024 ** 3);
@@ -460,7 +527,10 @@ async function build(file, signal) {
     check(moov && media.length);
     const info = camera(moov);
     const samples = sampleTable(info, media);
-    const graph = await dependencies(read, info, samples);
+    if (frame !== undefined) check(Number.isInteger(frame) && frame >= 0 && frame < samples.packets.length);
+    const graph = samples.packets.length > 4096 && frame !== undefined
+      ? await segment(read, info, samples, frame)
+      : await dependencies(read, info, samples);
     const [opened, current] = await Promise.all([fd.stat(), stat(file)]);
     check(sampleRevision(opened) === revision && sampleRevision(current) === revision);
     signal?.throwIfAborted();
@@ -471,11 +541,12 @@ async function build(file, signal) {
 }
 
 /** @param {string} file Local media path already resolved by the film host.
- * @param {AbortSignal} [signal] */
-export async function hevcPreviewIndex(file, signal) {
+ * @param {AbortSignal} [signal]
+ * @param {number} [frame] Source packet to prove when the full graph exceeds the v1 kernel. */
+export async function hevcPreviewIndex(file, signal, frame) {
   signal?.throwIfAborted();
   try {
-    return await build(file, signal);
+    return await build(file, signal, frame);
   } catch {
     signal?.throwIfAborted();
     return null;
