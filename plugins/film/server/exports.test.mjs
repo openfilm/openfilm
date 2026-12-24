@@ -801,10 +801,13 @@ const im=c.createImageData(320,180);for(let i=0;i<im.data.length;i+=4){s=(s*1664
       .trim().split('\n').reduce((n, size) => n + Number(size), 0);
     return (bytes * 8) / Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }));
   };
-  const average = await exported({ kind: 'video', bitrate: 400_000, audio: false }, 'Rate', folder);
-  assert.equal(average.encoder, 'libx264', 'never the chip: its encoders do not hold a rate');
+  /* Windows can select a constrained-VBR hardware encoder by default. Exercise the processor explicitly. */
+  const cpu = { kind: 'video', bitrate: 400_000, hardware: false, audio: false };
+  const average = await exported(cpu, 'Rate', folder);
+  assert.equal(average.encoder, 'libx264');
   assert.ok(Math.abs(rate(average.out) / 400_000 - 1) < 0.1, `near the rate: ${Math.round(rate(average.out) / 1000)}k`);
-  const capped = await exported({ kind: 'video', bitrate: 400_000, maxrate: 400_000, audio: false }, 'Rate', folder);
+  const capped = await exported({ ...cpu, maxrate: 400_000 }, 'Rate', folder);
+  assert.equal(capped.encoder, 'libx264');
   /* within the twentieth a file size leaves (export-spec.ts): the encoder's buffer of a second can start full */
   assert.ok(rate(capped.out) <= 400_000 * 1.05, `its peaks held to it: ${Math.round(rate(capped.out) / 1000)}k`);
 });
