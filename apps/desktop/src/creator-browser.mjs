@@ -4,7 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { CREATOR_WORDS } from './i18n/creator-browser.mjs';
+import { CREATOR_WORDS, LEAVE_UPLOAD } from './i18n/creator-browser.mjs';
 import { isLocalHost, navigation, request, shownAddress } from './browser-policy.mjs';
 
 const require = createRequire(import.meta.url);
@@ -82,18 +82,23 @@ function focus(win) {
 }
 
 export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocusCenter, language = 'zh-CN', ownOrigins = () => [] }, electron = require('electron')) {
-  const { session, BaseWindow, WebContentsView, screen } = electron;
+  const { session, BaseWindow, WebContentsView, screen, app, dialog } = electron;
   const partition = creatorPartition(owner, accountId);
   const ownerWindow = () => typeof parent === 'function' ? parent() : parent;
   const profile = () => session.fromPartition(partition);
   let current = null;
   let clearing = null;
   let progress = null;
-  const close = () => { if (current && !current.win.isDestroyed()) current.win.destroy(); };
+  let closed = 0;
+  const close = () => {
+    closed++;
+    if (current && !current.win.isDestroyed()) current.win.destroy();
+  };
 
   function make() {
     const root = ownerWindow();
-    const display = root && !root.isDestroyed() ? screen.getDisplayMatching(root.getBounds()) : screen.getPrimaryDisplay();
+    if (root?.isDestroyed()) throw new Error('Studio window closed');
+    const display = root ? screen.getDisplayMatching(root.getBounds()) : screen.getPrimaryDisplay();
     const area = display.workArea;
     const width = Math.min(area.width, Math.max(1060, Math.round(area.width * 0.62)));
     const height = Math.min(area.height, 940);
@@ -129,18 +134,51 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
     fit();
     win.on('resize', fit);
     win.contentView.on('bounds-changed', fit);
-    const state = { win, page, url: '', loading: null, failed: false, refresh: () => { fit(); update(); } };
+    const lang = typeof language === 'function' ? language() : language;
+    const state = { win, page, url: '', loading: null, failed: false, protected: false, question: null, refresh: () => { fit(); update(); } };
     current = state;
-    root?.once('closed', close);
+    const dispose = () => { if (state === current) close(); };
+    // Studio handles its own quit confirmation. If that was cancelled, keep the draft open.
+    const quit = event => { if (!event.defaultPrevented) dispose(); };
+    app?.on('before-quit', quit);
+    root?.once('closed', dispose);
+    page.once('destroyed', dispose);
+    controls.once('destroyed', dispose);
+    win.on('close', event => {
+      if (!state.protected) return;
+      event.preventDefault();
+      void leave(dispose);
+    });
     win.once('closed', () => {
-      root?.removeListener('closed', close);
+      app?.removeListener('before-quit', quit);
+      root?.removeListener('closed', dispose);
       if (current === state) { current = null; progress = null; }
+      state.question?.abort();
+      state.loading?.reject(new Error('Creator window closed'));
       for (const wc of [controls, page]) if (!wc.isDestroyed()) wc.close({ waitForBeforeUnload: false });
       onClose?.();
     });
 
+    // Native controls can discard an in-flight upload without the website seeing beforeunload.
+    // The choice belongs to this window and this handoff, never to whichever page opens next.
+    async function leave(action) {
+      if (state !== current || state.question) return;
+      if (state.protected) {
+        const [message, detail, stay, leave] = LEAVE_UPLOAD[lang] ?? LEAVE_UPLOAD.en;
+        const question = state.question = new AbortController();
+        try {
+          const { response } = await dialog.showMessageBox(win, {
+            type: 'warning', message, detail, buttons: [stay, leave], defaultId: 0, cancelId: 0, signal: question.signal,
+          });
+          if (response !== 1 || question.signal.aborted || state !== current) return;
+        } catch { return; }
+        finally { if (state.question === question) state.question = null; }
+      }
+      if (!win.isDestroyed() && !page.isDestroyed()) action();
+    }
+
     function update() {
-      if (controls.isDestroyed() || page.isDestroyed()) return;
+      if (state !== current || controls.isDestroyed() || page.isDestroyed()) return;
       // Never put OAuth codes, QR keys or other query data on the address strip.
       const address = shownAddress(page.getURL() || state.url).text.split(/[?#]/)[0];
       void controls.executeJavaScript(`
@@ -164,16 +202,17 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
         const act = progress.onAction;
         progress = { text: progress.text };
         update();
-        void Promise.resolve().then(act).catch(() => {});
+        void Promise.resolve().then(() => { if (state === current) return act(); }).catch(() => {});
       }
-      else if (url === command + 'close') close();
+      else if (url === command + 'close') void leave(dispose);
       else if (url === command + 'center') { focus(ownerWindow()); onFocusCenter?.(); }
-      else if (url === command + 'back' && page.navigationHistory.canGoBack()) page.navigationHistory.goBack();
-      else if (url === command + 'reload') page.reload();
+      else if (url === command + 'back' && page.navigationHistory.canGoBack()) void leave(() => {
+        if (page.navigationHistory.canGoBack()) page.navigationHistory.goBack();
+      });
+      else if (url === command + 'reload') void leave(() => page.reload());
     });
     controls.on('did-finish-load', update);
-    const lang = typeof language === 'function' ? language() : language;
-    void controls.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(stripHTML(CREATOR_WORDS[lang] ?? CREATOR_WORDS.en))).catch(() => {});
+    void controls.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(stripHTML(CREATOR_WORDS[lang] ?? CREATOR_WORDS.en))).catch(dispose);
 
     page.setWebRTCIPHandlingPolicy('default_public_interface_only');
     page.on('certificate-error', (e, _url, _error, _cert, callback) => { e.preventDefault(); callback(false); });
@@ -188,15 +227,24 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
       if (!creatorRequest(e.url, e.isMainFrame ? 'mainFrame' : 'subFrame')) e.preventDefault();
     });
     page.on('did-start-navigation', e => { if (e.isMainFrame) { state.failed = false; update(); } });
-    page.on('did-navigate', update);
+    page.on('did-navigate', () => { state.question?.abort(); update(); });
     page.on('did-navigate-in-page', update);
     page.on('did-fail-load', (_event, code, _error, _url, main) => { if (main && code !== -3) { state.failed = true; update(); } });
-    page.on('render-process-gone', () => { state.failed = true; update(); });
+    page.on('render-process-gone', () => {
+      state.failed = true;
+      state.loading?.reject(new Error('Creator page unavailable'));
+      update();
+    });
     return state;
   }
 
   return {
     window: () => current?.win ?? null,
+    protect(enabled) {
+      if (!current) return;
+      current.protected = Boolean(enabled);
+      if (!enabled) current.question?.abort();
+    },
     toolbar({ text = '', action, onAction } = {}) {
       const enabled = action && typeof onAction === 'function';
       progress = text || enabled ? {
@@ -205,23 +253,41 @@ export function createCreatorBrowser({ parent, owner, accountId, onClose, onFocu
       } : null;
       current?.refresh();
     },
-    async open(url) {
+    async open(url, { force = false } = {}) {
       if (!creatorPage(url)) throw new Error('Invalid Bilibili creator address');
-      if (clearing) await clearing;
+      if (clearing) {
+        const version = closed;
+        await clearing;
+        if (version !== closed) throw new Error('Creator window closed');
+      }
       const state = current ?? make();
       focus(state.win);
       const address = new URL(url).href;
-      if (state.url !== address || state.failed || state.page.isCrashed()) {
-        state.url = address;
-        state.failed = false;
-        state.loading = state.page.loadURL(address);
+      if (!force && state.url === address && !state.failed && !state.page.isCrashed()) {
+        if (state.loading) return state.loading.promise;
+        return state.page;
       }
-      const loading = state.loading;
-      try { await loading; }
-      catch (error) {
-        if (state.loading === loading) state.failed = true;
+      // A login redirect can end on the dashboard. A user-requested retry must revisit the fixed
+      // entry point even when our previous requested URL was identical. Never replay a file here.
+      state.loading?.reject(new Error('Creator navigation replaced'));
+      const loading = state.loading = Promise.withResolvers();
+      state.url = address;
+      state.failed = false;
+      const timer = setTimeout(() => {
+        if (state !== current || state.loading !== loading) return;
+        loading.reject(new Error('Creator navigation timed out'));
+        state.page.stop();
+      }, 30_000);
+      timer.unref?.();
+      try {
+        const page = state.page;
+        page.loadURL(address).then(() => loading.resolve(page), loading.reject);
+        await loading.promise;
+      } catch (error) {
+        if (state.loading === loading) { state.failed = true; state.refresh(); }
         throw error;
       } finally {
+        clearTimeout(timer);
         if (state.loading === loading) state.loading = null;
       }
       if (state !== current || state.page.isDestroyed()) throw new Error('Creator window closed');

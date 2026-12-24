@@ -108,6 +108,8 @@ export type HostSocialExport = { projectId: string; jobId: string; path: string;
 export type BilibiliRequest =
   | { op: 'leave'; owner: string }
   | { op: 'login' | 'clear' | 'focus'; owner: string; accountId: string }
+  | { op: 'review'; owner: string; accountId: string; draftId: string }
+  | { op: 'lookup'; owner: string; accountId: string; requestId: string; bvid: string }
   | { op: 'stop'; owner: string; accountId: string; requestId: string }
   | { op: 'prepare' | 'report'; owner: string; accountId: string; requestId: string; draftId: string; revision: number };
 

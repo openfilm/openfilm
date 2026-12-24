@@ -36,6 +36,7 @@ export interface Target {
   overrides: Partial<Copy>
   beforeCheck?: Partial<Copy>
   assisted?: boolean
+  handoff?: { id: string; startedAt: number; status: 'checking' | 'partial' | 'prepared'; fields?: Record<string, string> }
   recordedAt?: number
   status: 'draft' | 'checking' | 'submitted' | 'live' | 'scheduled'
   link: string
@@ -121,7 +122,10 @@ export function changeStatus(draft: Draft, id: string, status: Target['status'],
     (target.observations.length && target.link && link !== target.link)) return draft
   const overrides = status === 'draft' ? target.beforeCheck ?? {} : copy
   const changed: Target = { ...target, overrides, status, link }
-  if (status === 'draft') delete changed.assisted
+  if (status === 'draft') {
+    delete changed.assisted
+    delete changed.handoff
+  }
   if (status === 'checking') changed.beforeCheck = target.overrides
   else delete changed.beforeCheck
   if (status === 'submitted' || status === 'scheduled') changed.recordedAt = from === status ? target.recordedAt : Date.now()

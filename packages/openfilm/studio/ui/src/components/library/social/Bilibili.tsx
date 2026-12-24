@@ -66,15 +66,20 @@ export function useBilibili(draft: Draft, accountId: string, refresh: () => Prom
     }
   };
   const focus = async () => {
-    const response = await api.bilibili({ op: 'focus', owner, accountId }).catch(() => null);
-    if (response?.status !== 'opened') setResult({ status: 'closed' });
+    const response = await api.bilibili(active.current
+      ? { op: 'focus', owner, accountId }
+      : { op: 'review', owner, accountId, draftId: draft.id }).catch(() => null);
+    if (response?.status !== 'opened') setResult({ status: response?.status === 'busy' ? 'busy' : 'closed' });
   };
   const resume = <button type="button" className={styles.button} onClick={focus}><PanelTopOpen size={14} />{s('resumeSite')}</button>;
-  const status = result?.status;
+  const target = draft.targets.find(t => t.account.id === accountId);
+  const saved = target?.status === 'checking' ? target.handoff : undefined;
+  const status = result && result.status !== 'cancelled' ? result.status : saved?.status;
   const message = status === 'busy' ? s('siteBusy') : status === 'changed' ? s('siteChanged') :
-    status === 'closed' ? s('siteClosed') : status === 'unavailable' ? s('failedOpen') : '';
-  const needs = result?.status === 'partial' ? (['video', 'title', 'body', 'tags', 'cover'] as const)
-    .filter(key => !['matched', 'skip'].includes(result.fields[key] ?? '')).map(key => s(key)) : [];
+    status === 'checking' ? s('checkUpload') : status === 'closed' ? s('siteClosed') : status === 'unavailable' ? s('failedOpen') : '';
+  const fields = result?.status === 'partial' ? result.fields : saved?.fields;
+  const needs = status === 'partial' ? (['video', 'title', 'body', 'tags', 'cover'] as const)
+    .filter(key => !['matched', 'skip'].includes(fields?.[key] ?? '')).map(key => s(key)) : [];
   return {
     waiting, prepare, resume, reset: () => setResult(undefined),
     notice: message ? <p role="alert" className={styles.warning}>{message}</p> :

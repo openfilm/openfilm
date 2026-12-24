@@ -2,6 +2,7 @@ import * as React from 'react';
 import { ArrowLeft, Loader2, Scissors, Plus } from 'lucide-react';
 import { api as studio } from '@/api';
 import { useLanguage, useT } from '@/i18n';
+import { analyticsWords } from '@/i18n/social-analytics';
 import { socialWords } from '@/i18n/social';
 import type { CommunityProfile } from '@/lib/community-share';
 import { studioHost } from '@/lib/host';
@@ -9,6 +10,7 @@ import { closePlugins, showPluginsLine } from '@/lib/plugins-window';
 import { finishImport, requestedExport } from '@/lib/social-open';
 import { openProject } from '@/lib/navigate';
 import { CreatorStudio } from '../CreatorStudio';
+import { PlatformLookup } from './PlatformLookup';
 import { Analytics } from './Analytics';
 import { Composer } from './Composer';
 import { Accounts, go, Library, Picker, resume } from './Library';
@@ -101,8 +103,11 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
 
   if (!records) return <div role="status" className="grid flex-1 place-items-center">{error ?
     <button onClick={() => void store.reload()}>{s(error)} · {s('reload')}</button> : <Loader2 className="animate-spin" size={20} />}</div>;
-  const { drafts, accounts } = records;
-  const first = !drafts.length && !accounts.some(a => a.label);
+  const { drafts, accounts, reports } = records;
+  const first = !drafts.length && !reports.length && !accounts.some(a => a.label);
+  const lookup = typeof api.bilibili === 'function';
+  const openLookup = (from: string) => lookup && <button className={styles.button} data-social-lookup-open=""
+    onClick={() => go('analytics', 'lookup', from)}>{analyticsWords[lang].lookup}</button>;
   if (!sub && profile && first && !error) return <>{children}</>;
   const onOpen = (platform: Platform) => {
     setIssue(null);
@@ -128,22 +133,30 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
   if (step === 'accounts') {
     active = 'accounts';
     title = s('accounts');
-    if (found) actions = back(() => go('edit', found.id), s('prepare'));
+    actions = found ? back(() => go('edit', found.id), s('prepare')) : openLookup('accounts');
     body = <Accounts accounts={accounts} onChange={rows => void store.accounts(rows)} onOpen={onOpen} />;
   } else if (step === 'analytics') {
     active = 'analytics';
     title = s('analytics');
     const rows = drafts.filter(d => d.targets.some(x => x.selected && (x.status === 'submitted' || x.status === 'live' || x.link)));
     const draft = rows.find(d => d.id === id) ?? rows[0];
-    actions = back(() => go('works'), t('studio.works'));
-    body = draft ? <>
-      <select className={styles.version} value={draft.id} aria-label={s('videos')} onChange={e => go('analytics', e.target.value)}>
-        {rows.map(d => <option value={d.id} key={d.id}>{d.common.title || d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</option>)}
-      </select>
-      <Analytics key={draft.id} draft={draft} saving={saving} onOpen={onOpen}
-        onLink={(accountId, link) => void store.save(changeStatus(draft, accountId, 'submitted', link))} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
-        onObservations={(accountId, observations) => void store.save({ ...draft, targets: draft.targets.map(x => x.account.id === accountId ? { ...x, observations } : x) })} />
-    </> : <p>{s('noData')}</p>;
+    const standalone = lookup && (id === 'lookup' || !draft);
+    if (standalone) {
+      actions = target === 'accounts' || target === 'choose' ? back(() => go(target)) :
+        draft ? back(() => go('analytics', target || draft.id), s('videos')) : choose;
+      body = <PlatformLookup key={owner} accounts={accounts} drafts={drafts} reports={reports} revision={records.revision}
+        saving={saving || !!error} onChange={next => void store.reports(next)} onExport={item => go('analytics', item.id)} />;
+    } else {
+      actions = <>{draft && openLookup(draft.id)}{back(() => go('works'), t('studio.works'))}</>;
+      body = draft ? <>
+        <select className={styles.version} value={draft.id} aria-label={s('videos')} onChange={e => go('analytics', e.target.value)}>
+          {rows.map(d => <option value={d.id} key={d.id}>{d.common.title || d.source.name} · {new Date(d.source.finishedAt || d.createdAt).toLocaleString(lang)}</option>)}
+        </select>
+        <Analytics key={draft.id} draft={draft} saving={saving} onOpen={onOpen}
+          onLink={(accountId, link) => void store.save(changeStatus(draft, accountId, 'submitted', link))} onTimeline={draft.source.projectId ? () => editProject(draft) : undefined}
+          onObservations={(accountId, observations) => void store.save({ ...draft, targets: draft.targets.map(x => x.account.id === accountId ? { ...x, observations } : x) })} />
+      </> : <p>{s('noData')}</p>;
+    }
   } else if ((step === 'edit' || step === 'review') && found) {
     active = 'works';
     const draft = withAccounts(found, accounts);
@@ -162,8 +175,8 @@ export function StudioHome({ profile, projectId, sub, children }: Props) {
     </>;
   } else if (step === 'choose' || step === 'import' || (!step && first)) {
     title = s('choose');
-    if (step) actions = back(() => showPluginsLine('studio'));
-    else actions = <button className={styles.button} onClick={() => go('accounts')}>{s('accounts')}</button>;
+    actions = <>{openLookup('choose')}{step ? back(() => showPluginsLine('studio')) :
+      <button className={styles.button} onClick={() => go('accounts')}>{s('accounts')}</button>}</>;
     body = busy ? <Loader2 size={18} className="animate-spin" /> :
       <Picker projectId={projectId} busy={busy} onPick={path => void pick({ path, name: path.split(/[\\/]/).pop() || path })} onError={() => setIssue('noFile')} />;
   } else {

@@ -3,7 +3,7 @@
  * self-contained. Return only status codes and fixed selectors, never page text or a local path.
  * The native caller grants file access separately and at most once per file.
  */
-export function uploadPage(action, input = {}) {
+export function uploadPage(action, input = {}, receipt) {
   const blocked = { status: 'blocked' };
   const waiting = { status: 'waiting' };
   const videoSelector = '.upload-wrp input[type="file"][accept*="mp4" i]';
@@ -28,9 +28,25 @@ export function uploadPage(action, input = {}) {
   const title = string(input.title), body = string(input.body);
   const tags = [...new Set(string(input.tags).split(/[\s,，、#＃]+/).filter(Boolean))];
 
-  // Don't operate on existing submissions or while a login / challenge is in front of the form.
-  if (/[?&#](?:type=edit|(?:bvid|aid|archive_id|draft_id)=)/i.test(location.search + location.hash) ||
-      shown('.geetest_panel, .geetest_panel_box, .bili-mini-login, .bili-login, .login-panel, .captcha-container, iframe[src*="captcha"]').length) return blocked;
+  // A child frame can stay interactive under a login gate or a verification prompt on its parent.
+  const gates = '.geetest_panel, .geetest_panel_box, .bili-mini-login, .bili-login, .login-panel, .captcha-container, ' +
+    'iframe[src*="captcha"], iframe[src*="passport.bilibili.com"], input[type="password"]';
+  for (let view = window; ; view = view.parent) {
+    const params = new URLSearchParams(view.location.search);
+    for (const [key, value] of new URLSearchParams(view.location.hash.slice(1).replace(/^.*?\?/, ''))) params.append(key, value);
+    for (const [key, value] of params) {
+      if (/^(?:bvid|aid|archive_?id|draft_?id)$/i.test(key) || (/^type$/i.test(key) && /^edit$/i.test(value))) return blocked;
+    }
+    if (shown(gates, view.document).length) return blocked;
+    if (view === view.top) break;
+    const frame = view.frameElement;
+    const parent = view.parent;
+    if (!frame || !visible(frame)) return blocked;
+    const rect = frame.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(parent.innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(parent.innerHeight, rect.bottom);
+    if (right <= left || bottom <= top || parent.document.elementFromPoint((left + right) / 2, (top + bottom) / 2) !== frame) return blocked;
+  }
 
   const titles = shown('input[placeholder="请输入稿件标题"]').filter(node => node.type === 'text');
   const descriptions = shown('.desc-container div.ql-editor[contenteditable="true"], .desc-container textarea');
@@ -55,15 +71,23 @@ export function uploadPage(action, input = {}) {
     if (!types.some(t => t === '.mp4' || t === 'video/mp4') ||
         types.some(t => !/^(\.[a-z0-9]+|video\/[\w.*+-]+)$/.test(t) || /^\.(?:jpe?g|png|gif|webp|txt|srt)$/.test(t))) return blocked;
     if (action === 'probe') return { status: 'ready' };
+    if (!unobstructed(target.closest('.upload-wrp'))) return blocked;
     const extension = filename.match(/\.[a-z0-9]+$/i)?.[0].toLowerCase();
     if (!extension || /[\\/]/.test(filename) ||
         !(types.includes(extension) || types.includes('video/*') || (extension === '.mp4' && types.includes('video/mp4')))) return blocked;
     return { status: 'file', selector: videoSelector };
   }
 
-  if (!form) return waiting;
+  const names = rows.flatMap(row => shown('.file-name', row)).map(text).filter(Boolean);
   if (!filename || !stem || /[\\/]/.test(filename) || files.length > 1 || files.some(file => file.name !== filename) ||
-      rows.length > 1 || rows.some(row => shown('.file-name', row).some(node => ![filename, stem].includes(text(node))))) return blocked;
+      rows.length > 1 || names.some(name => ![filename, stem].includes(name)) ||
+      rows.some(row => shown('.file-status, .upload-status', row).some(el => /上传失败|已取消|上传出错/.test(text(el))))) return blocked;
+  if (!form) return waiting;
+  // Frameworks may clear a file input after taking it. A matching visible row is then required.
+  if (!files.length && !names.length) return blocked;
+  if (receipt && files.length && files[0] !== receipt.video) return blocked;
+  const previews = () => shown('.cover-main .cover-img').map(el => getComputedStyle(el).backgroundImage)
+    .filter(image => image.includes('url('));
 
   if (action === 'cover') {
     if (!input.cover) return blocked;
@@ -76,9 +100,11 @@ export function uploadPage(action, input = {}) {
       const entry = entries[0];
       if (entries.length !== 1 || !entry.matches('span, div') || !enabled(entry) ||
           entry.closest('a, button, form, .submit-add') || !/^(添加|更换|编辑|修改|设置)封面$/.test(text(entry)) || !unobstructed(entry)) return blocked;
+      if (receipt) receipt.previousCovers = new Set(previews());
       entry.click();
       return { status: 'opened' };
     }
+    if (input.coverOpened === false) return blocked;
     // The right-hand preview tabs do not prove which aspect ratio is being edited.
     const slots = shown('.cover-editor-panel-canvas > div.active:not(.inactive) :is(#editor_4_3, #editor_16_9)', panel);
     const controls = all(coverSelector);
@@ -91,6 +117,7 @@ export function uploadPage(action, input = {}) {
       if (target.files.length || !enabled(target)) return blocked;
       return { status: 'file', selector: coverSelector };
     }
+    if (receipt && (!receipt.cover || target.files[0] !== receipt.cover)) return blocked;
     // Only the cover editor's own completion control. Never accept a generic OK, button or submit.
     const done = shown('div.button.submit', panel);
     if (done.length > 1) return blocked;
@@ -104,13 +131,16 @@ export function uploadPage(action, input = {}) {
   }
 
   if (action !== 'fields' && action !== 'verify') return blocked;
-  if (action === 'fields' && panels.length) return waiting;
-  const write = action === 'fields';
+  if (action === 'fields' && panels.length) return blocked;
+  if (action === 'fields' && input.waitForControls &&
+      ((body && !descriptions.length) || (tags.length && !tagBoxes.length))) return { status: 'mounting' };
+  let write = false;
   const change = (node, value) => {
     if (!write || !enabled(node) || !visible(node) || document.activeElement === node) return;
     const prior = node.value ?? node.innerHTML;
     const before = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: value });
-    if (!node.dispatchEvent(before) || !enabled(node) || (node.value ?? node.innerHTML) !== prior) return;
+    if (!node.dispatchEvent(before) || !enabled(node) || !visible(node) || document.activeElement === node ||
+        (node.value ?? node.innerHTML) !== prior) return;
     if (node.matches('input, textarea')) {
       if (node.maxLength >= 0 && value.length > node.maxLength) return;
       const proto = node.matches('textarea') ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -174,10 +204,17 @@ export function uploadPage(action, input = {}) {
     return 'pending';
   }
   const complete = rows.some(row => shown('span, div', row).some(el => !el.children.length && text(el) === '上传完成'));
-  const preview = shown('.cover-main .cover-img').some(el => getComputedStyle(el).backgroundImage !== 'none');
-  return {
+  const images = previews();
+  const preview = images.some(image => !receipt?.previousCovers?.has(image));
+  const inspect = () => ({
     status: 'form', title: titleState(), body: bodyState(), tags: tagState(),
     video: complete ? 'matched' : 'pending',
-    cover: !input.cover ? 'skip' : panels.length ? 'pending' : preview && input.coverSent ? 'matched' : 'missing',
-  };
+    cover: !input.cover ? 'skip' : panels.length ? 'pending' : preview && input.coverSent ? 'matched' :
+      input.coverSent && shown('.cover-main .cover-img').length ? 'pending' : 'missing',
+  });
+  const current = inspect();
+  // Don't fill other parts of a form which already contains somebody's edits.
+  if (action === 'verify' || Object.values(current).includes('conflict')) return current;
+  write = true;
+  return inspect();
 }

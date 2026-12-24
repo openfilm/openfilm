@@ -19,6 +19,11 @@ export const reportHeaders = {
 };
 
 const en = {
+  lookup: 'Read an existing Bilibili post', savedPosts: 'Saved posts',
+  lookupRetry: 'Could not verify the counts. Check your sign-in, then try again with the full post row visible.',
+  lookupNote: 'Choose an account and a published video. Save readings separately on this device without linking an export.',
+  bvOrUrl: 'BV ID or video URL', invalidBv: 'Enter the full BV ID or a bilibili.com video URL.',
+  removedAccount: 'Removed account', linkedExport: 'View linked export',
   observed: 'Observed', focus: 'Show Bilibili window',
   readHint: 'Sign in to the correct Bilibili account, bring the post into view and choose Read in the toolbar.',
   verify: 'Check the account, BV ID and counts before saving. The time is when you read the page. Bilibili may update later.',
@@ -53,6 +58,11 @@ const en = {
 export const analyticsWords: Record<Language, typeof en> = {
   en,
   'zh-CN': {
+    lookup: '读取 B 站已有作品', savedPosts: '已保存的作品',
+    lookupRetry: '未能核实读数。请检查 B 站登录状态，完整显示对应作品及数据后重试。',
+    lookupNote: '选择账号，输入已投稿作品的 BV 号。读数单独保存在本机，无需关联导出记录。',
+    bvOrUrl: 'BV 号或作品链接', invalidBv: '请输入完整的 BV 号或 bilibili.com 视频链接。',
+    removedAccount: '已移除的账号', linkedExport: '查看已关联的成片',
     observed: '观察时间', focus: '切回哔哩哔哩窗口',
     readHint: '请在哔哩哔哩窗口登录对应账号，找到这条稿件并滚动到可见区域，再点工具栏的读取按钮。',
     verify: '保存前请核对账号、BV 号和读数。观察时间为你读取页面的时刻，平台数据可能延迟更新。',
@@ -84,6 +94,11 @@ export const analyticsWords: Record<Language, typeof en> = {
     confirm: '我已核对，待导入的行属于该作品版本和账号',
   },
   ja: {
+    lookup: 'Bilibili の投稿を読み取る', savedPosts: '保存済みの投稿',
+    lookupRetry: '数値を確認できませんでした。ログインを確認し、投稿と数値を画面内に表示して再試行してください。',
+    lookupNote: 'アカウントと投稿を選択します。書き出した動画と関連付けずに、この端末に数値を保存できます。',
+    bvOrUrl: 'BV 番号または動画 URL', invalidBv: '完全な BV 番号か bilibili.com の動画 URL を入力してください。',
+    removedAccount: '削除済みのアカウント', linkedExport: '関連する書き出しを表示',
     observed: '確認日時', focus: 'Bilibili のウィンドウを表示',
     readHint: 'Bilibili で対象のアカウントにログインし、投稿を画面に表示してツールバーの読み取りを選択してください。',
     verify: '保存前にアカウント、BV 番号、数値を確認してください。日時はページの読み取り時点です。更新が遅れる場合があります。',
@@ -115,6 +130,11 @@ export const analyticsWords: Record<Language, typeof en> = {
     confirm: '取り込む行がこのバージョンとアカウントのものであることを確認しました',
   },
   ko: {
+    lookup: '빌리빌리 기존 게시물 읽기', savedPosts: '저장된 게시물',
+    lookupRetry: '수치를 확인할 수 없습니다. 로그인 상태를 확인하고 게시물과 수치 전체가 보이도록 한 후 다시 시도하세요.',
+    lookupNote: '계정을 선택하고 게시한 동영상의 BV 번호를 입력하세요. 내보낸 파일에 연결하지 않고 이 기기에 지표를 따로 저장합니다.',
+    bvOrUrl: 'BV 번호 또는 동영상 링크', invalidBv: '전체 BV 번호 또는 bilibili.com 동영상 링크를 입력하세요.',
+    removedAccount: '삭제된 계정', linkedExport: '연결된 동영상 보기',
     observed: '확인 시각', focus: 'Bilibili 창 표시',
     readHint: 'Bilibili에서 해당 계정에 로그인하고 게시물이 보이도록 스크롤한 다음 도구 모음에서 읽기를 선택하세요.',
     verify: '저장 전에 계정, BV 번호 및 수치를 확인하세요. 시각은 페이지를 읽은 시점이며 플랫폼 업데이트는 지연될 수 있습니다.',
@@ -146,6 +166,11 @@ export const analyticsWords: Record<Language, typeof en> = {
     confirm: '가져올 행이 이 버전 및 계정에 속하는지 확인했습니다',
   },
   es: {
+    lookup: 'Leer un vídeo de Bilibili', savedPosts: 'Vídeos guardados',
+    lookupRetry: 'No se verificaron los datos. Revisa la sesión y vuelve a intentarlo con la fila completa del vídeo a la vista.',
+    lookupNote: 'Elige una cuenta e indica un vídeo publicado. Las lecturas se guardan en este equipo sin vincular una exportación.',
+    bvOrUrl: 'ID BV o enlace del vídeo', invalidBv: 'Introduce el ID BV completo o un enlace de vídeo de bilibili.com.',
+    removedAccount: 'Cuenta eliminada', linkedExport: 'Ver exportación vinculada',
     observed: 'Lectura', focus: 'Mostrar ventana de Bilibili',
     readHint: 'Inicia sesión en la cuenta de Bilibili correspondiente, muestra la publicación y pulsa Leer en la barra de herramientas.',
     verify: 'Revisa la cuenta, el código BV y las cifras antes de guardar. La hora indica cuándo leíste la página. Bilibili puede actualizar los datos con retraso.',

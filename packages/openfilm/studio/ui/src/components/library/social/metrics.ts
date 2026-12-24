@@ -1,4 +1,4 @@
-import type { Platform } from './model.ts';
+import type { Account, Draft, Platform } from './model.ts';
 import type { BilibiliResult } from '../../../lib/host.ts';
 
 const common = ['views', 'likes', 'comments', 'shares', 'saves', 'completion', 'watch'] as const;
@@ -6,7 +6,7 @@ export type Metric = typeof common[number] | 'coins' | 'danmaku';
 export type Values = Partial<Record<Metric, number>>;
 export type Scope = { period: 'lifetime' | 'daily'; traffic: 'unknown' | 'organic' | 'all' };
 
-/** Nested in one version's platform/account task. A date without time keeps the report's precision.
+/** A reading belongs to one local export task or to a standalone platform report. A date without time keeps the report's precision.
  * All supported report days and times are in China standard time (UTC+8). Never infer missing values. */
 export type Observation = Scope & {
   asOf: string;
@@ -16,6 +16,21 @@ export type Observation = Scope & {
   observedAt?: number;
   batch?: string;
 };
+
+/** Existing online work need not have a local export or a submission event. */
+export type PlatformReport = { account: Account; bvid: string; observations: Observation[] };
+
+/** Account labels and post titles can change. Match only a saved account ID and a full BV ID. */
+export function replacePlatformReport(reports: PlatformReport[], account: Account, bvid: string, observations: Observation[]) {
+  if (account.platform !== 'bilibili' || !/^BV[A-Za-z0-9]{10}$/.test(bvid)) return reports;
+  const others = reports.filter(r => r.account.id !== account.id || r.bvid !== bvid);
+  return observations.length ? [{ account, bvid, observations }, ...others] : others;
+}
+
+export function matchingBiliExports(drafts: Draft[], accountId: string, bvid: string) {
+  return drafts.filter(draft => draft.targets.some(t => t.selected && t.account.id === accountId &&
+    t.account.platform === 'bilibili' && (t.status === 'submitted' || t.status === 'live') && biliPostId(t.link) === bvid));
+}
 
 export function metricsFor(platform: Platform): readonly Metric[] {
   if (platform === 'xiaohongshu') return [];

@@ -136,6 +136,7 @@ async function installMemberSite(app) {
       [uploadPath]: `<!doctype html><body data-fixture="${uploadPath}" style="margin:0">
         <iframe src="/form" style="width:100%;height:95vh;border:0"></iframe>`,
       '/form': form,
+      '/platform/home': '<!doctype html><body data-fixture="/platform/home">Member home</body>',
       [reportPath]: `<!doctype html><body data-fixture="${reportPath}">${list}`,
     },
   });
@@ -174,6 +175,16 @@ async function prepareBilibili({ app, page, second, job, cover, capture }) {
       return true;
     })()`);
   }, uploadPath), 12_000);
+  assert.equal(await second.getAttribute('data-status'), 'draft');
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), []);
+  // A redirect after signing in may leave the user on another page. The first trusted action only
+  // restores the correct form. Attaching the file requires a separate action on that form.
+  await app.evaluate(async (_, path) => {
+    const view = await globalThis.memberFixture.view(path);
+    await view.site.loadURL('https://member.bilibili.com/platform/home');
+  }, uploadPath);
+  await pressStrip(app, '/platform/home', 'action');
+  await until(() => app.evaluate(async (_, path) => !!await globalThis.memberFixture.view(path), uploadPath));
   assert.equal(await second.getAttribute('data-status'), 'draft');
   assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), []);
   await pressStrip(app, uploadPath, 'action');
@@ -268,6 +279,30 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await studio(home);
   await home.locator('[data-social-picker]').waitFor();
   await capture(home, 'start');
+  // A previously published BV can be read without importing a file or recording a fake submission.
+  await home.locator('[data-social-lookup-open]').click();
+  const lookup = home.locator('[data-social-lookup-bv]');
+  await lookup.fill('https://not-bilibili.test/video/BV1ab411c7XY/');
+  assert.ok(await home.locator('[data-social-lookup-read]').isDisabled());
+  await lookup.fill('BV1ab411c7XZ');
+  await home.locator('[data-social-lookup-read]').click();
+  await pressStrip(app, reportPath, 'action');
+  const sample = home.locator('[data-social-bili-preview]');
+  await sample.waitFor();
+  assert.match(await sample.innerText(), /761/);
+  assert.doesNotMatch(await sample.innerText(), /1,?234/);
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), {});
+  await capture(home, 'standalone-preview');
+  await pressStrip(app, reportPath, 'close');
+  await home.locator('[data-social-bili-save]').click();
+  await home.locator('[data-social-lookup-result="BV1ab411c7XZ"]').waitFor();
+  await home.locator('[data-social-saved="true"]').waitFor();
+  const initialRecords = await home.evaluate(() => window.openfilmNative.social.load('local'));
+  assert.deepEqual(Object.keys(initialRecords), ['accounts']);
+  const [standaloneReport] = JSON.parse(initialRecords.accounts).reports;
+  assert.equal(standaloneReport.bvid, 'BV1ab411c7XZ');
+  assert.deepEqual(standaloneReport.observations[0].values, { views: 761 });
+  await capture(home, 'standalone-saved');
   await home.locator('[data-creator-studio] [data-community-publish]').click();
   await home.locator('#ctxmenu-social').waitFor();
   await home.keyboard.press('Escape');
@@ -363,6 +398,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     await copyFile(job.outputs[0], join(shots, 'openfilm-test.mp4'));
     await writeFile(join(shots, 'openfilm-test.jpg'), Buffer.from(saved.common.cover.split(',')[1], 'base64'));
   }
+  assert.deepEqual(JSON.parse(data.accounts).reports, [standaloneReport]);
   assert.equal(saved.targets[0].observations.length, 2);
   assert.deepEqual(saved.targets[0].observations.map(x => x.source), ['manual', 'csv']);
   assert.equal(saved.targets[0].status, 'submitted');
@@ -381,6 +417,11 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   assert.equal(Object.keys(await page.evaluate(() => window.openfilmNative.social.load('local'))).filter(k => k !== 'accounts').length, 1);
   await second.locator('[data-social-launch]:enabled').waitFor();
   await prepareBilibili({ app, page, second, job, cover: saved.common.cover, capture });
+  // Remount a fresh review from disk. Do not send either file a second time.
+  await page.locator('[data-social-section="works"]').click();
+  await page.locator('[data-social-video]').first().click();
+  await page.locator('[data-social-bili-result="prepared"]').waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.memberFixture.posts), ['/video', '/cover']);
   const local = join(dir, 'another.mp4');
   await copyFile(job.outputs[0], local);
   await second.locator('[data-social-link]').fill('BV1ab411c7XY');

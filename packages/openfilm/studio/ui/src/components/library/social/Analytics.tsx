@@ -51,6 +51,42 @@ export function Analytics({ draft, saving, onLink, onObservations, onOpen, onTim
   );
 }
 
+type ReadingHistory = Pick<Target, 'account' | 'observations'>;
+
+export function ReadingSummary({ account, observations }: ReadingHistory) {
+  const lang = useLanguage();
+  const w = analyticsWords[lang];
+  const point = latestReadings(observations);
+  const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 4 });
+  const metrics = metricsFor(account.platform);
+  if (!point) return null;
+  return (
+    <div>
+      <p className={styles.scope}>
+        {point.sources.includes('studio') ? w.observed : w.asOf} {displayTime(point.latest.asOf)} (UTC+8) · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
+        {point.previous && <span>{w.compare} {displayTime(point.previous)}</span>}
+      </p>
+      <dl className={styles.numbers}>
+        {metrics.map(key => {
+          const value = point.values[key];
+          const before = point.before?.[key];
+          if (value === undefined && before === undefined) return null;
+          const delta = before !== undefined && value !== undefined ? value - before : undefined;
+          return (
+            <div key={key}>
+              <dt>{w[key]}</dt>
+              <dd>{value === undefined ? '—' : format.format(value)}</dd>
+              {delta !== undefined && <dd className={styles.delta} data-positive={delta > 0}>
+                {delta > 0 ? '+' : ''}{format.format(delta)}{key === 'completion' ? ' ' + w.points : ''}
+              </dd>}
+            </div>
+          );
+        })}
+      </dl>
+    </div>
+  );
+}
+
 interface RecordProps {
   target: Target;
   onChange: (rows: Observation[]) => void;
@@ -68,40 +104,14 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
     (target.status === 'submitted' || target.status === 'live');
   const linked = canRead && biliPostId(target.link);
   const canLink = canRead && !linked && target.status === 'submitted' && !(target.link && observations.length);
-  const point = latestReadings(observations);
-  const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 4 });
-  const metrics = metricsFor(account.platform);
   const apply = (rows: Observation[]) => {
     onChange([...observations, ...rows]);
     setMode(undefined);
   };
   return (
     <>
-      {point ? (
-        <div>
-          <p className={styles.scope}>
-            {point.sources.includes('studio') ? w.observed : w.asOf} {displayTime(point.latest.asOf)} (UTC+8) · {w[point.latest.period]} · {w[point.latest.traffic]} · {point.sources.map(s => w[s]).join(' + ')}
-            {point.previous && <span>{w.compare} {displayTime(point.previous)}</span>}
-          </p>
-          <dl className={styles.numbers}>
-            {metrics.map(key => {
-              const value = point.values[key];
-              const before = point.before?.[key];
-              if (value === undefined && before === undefined) return null;
-              const delta = before !== undefined && value !== undefined ? value - before : undefined;
-              return (
-                <div key={key}>
-                  <dt>{w[key]}</dt>
-                  <dd>{value === undefined ? '—' : format.format(value)}</dd>
-                  {delta !== undefined && <dd className={styles.delta} data-positive={delta > 0}>
-                    {delta > 0 ? '+' : ''}{format.format(delta)}{key === 'completion' ? ' ' + w.points : ''}
-                  </dd>}
-                </div>
-              );
-            })}
-          </dl>
-        </div>
-      ) : !mode && <p>{w.empty}</p>}
+      {observations.length ? <ReadingSummary account={account} observations={observations} /> :
+        !mode && <p>{w.empty}</p>}
       {mode === 'link' ? (
         <form className={styles.editor} onSubmit={event => {
           event.preventDefault();
@@ -117,7 +127,7 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
           </div>
         </form>
       ) : mode === 'studio' ? (
-        <StudioReader draft={draft} target={target} onChange={apply} onCancel={() => setMode(undefined)} />
+        <StudioReader draft={draft} target={target} saving={saving} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : mode ? (
         <Editor target={target} mode={mode} onChange={apply} onCancel={() => setMode(undefined)} />
       ) : (
@@ -140,17 +150,28 @@ function Readings({ target, onChange, draft, saving, onLink }: RecordProps & Pic
   );
 }
 
-function StudioReader({ draft, target, onChange, onCancel }: RecordProps & { draft: Draft; onCancel: () => void }) {
+interface ReaderProps {
+  target: ReadingHistory & Pick<Target, 'link'>;
+  draft?: Draft;
+  saving: boolean;
+  onChange: RecordProps['onChange'];
+  onCancel: () => void;
+}
+
+export function StudioReader({ draft, target, saving, onChange, onCancel }: ReaderProps) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const owner = useOwner();
   const api = studioHost!.social!;
-  const [request] = React.useState(() => ({
-    owner, accountId: target.account.id, draftId: draft.id, revision: draft.revision, requestId: crypto.randomUUID(),
-  }));
+  const bvid = biliPostId(target.link);
+  const [request] = React.useState(() => {
+    const common = { owner, accountId: target.account.id, requestId: crypto.randomUUID() };
+    return draft ? { op: 'report' as const, ...common, draftId: draft.id, revision: draft.revision } :
+      { op: 'lookup' as const, ...common, bvid: bvid ?? '' };
+  });
   const [reply, setReply] = React.useState<BilibiliResult>();
-  const changed = owner !== request.owner || draft.id !== request.draftId || draft.revision !== request.revision ||
-    target.account.id !== request.accountId;
+  const changed = !bvid || owner !== request.owner || target.account.id !== request.accountId ||
+    (request.op === 'lookup' ? request.bvid !== bvid : draft?.id !== request.draftId || draft.revision !== request.revision);
   React.useEffect(() => {
     if (changed) return;
     let closed = false, pending = false;
@@ -158,7 +179,7 @@ function StudioReader({ draft, target, onChange, onCancel }: RecordProps & { dra
     const timer = setTimeout(async () => {
       pending = true;
       try {
-        const result = await api.bilibili({ op: 'report', ...request });
+        const result = await api.bilibili(request);
         if (!closed) setReply(result);
       } catch {
         if (!closed) setReply({ status: 'unavailable' });
@@ -173,13 +194,15 @@ function StudioReader({ draft, target, onChange, onCancel }: RecordProps & { dra
   }, [api, request, changed]);
   const checked = !changed && reply?.status === 'read' ? studioReading(target.link, reply, target.observations, Date.now()) : null;
   const record = checked?.status === 'ready' ? checked.record : null;
-  const issue = changed ? w.changed : checked ? w[checked.status] :
-    reply?.status === 'busy' || reply?.status === 'unverified' || reply?.status === 'changed' ? w[reply.status] :
-    reply?.status === 'cancelled' || reply?.status === 'closed' ? w.cancelled : w.unavailable;
+  const status = changed ? 'changed' : checked?.status ?? reply?.status;
+  const problem = !draft && (status === 'unavailable' || status === 'unverified') ? w.lookupRetry :
+    status === 'cancelled' || status === 'closed' ? w.cancelled :
+    status === 'busy' || status === 'unverified' || status === 'changed' ? w[status] :
+    checked ? w[checked.status] : w.unavailable;
   return (
     <div className={styles.editor}>
       <div className={styles.head}>
-        <h4>{w.readStudio} · {biliPostId(target.link)}</h4>
+        <h4>{w.readStudio} · {bvid}</h4>
         <button type="button" onClick={onCancel}>{w.cancel}</button>
       </div>
       {record ? (
@@ -191,22 +214,24 @@ function StudioReader({ draft, target, onChange, onCancel }: RecordProps & { dra
           </dl>
           <p>{w.verify}</p>
           <div className={styles.actions}>
-            <button type="button" className={styles.primary} data-social-bili-save=""
+            <button type="button" className={styles.primary} disabled={saving} data-social-bili-save=""
               onClick={() => onChange([{ ...record, recordedAt: Date.now() }])}>{w.save}</button>
           </div>
         </div>
-      ) : changed || reply ? <p role="status">{issue}</p> : (
+      ) : changed || reply ? <p role="status">{problem}</p> : (
         <div className={styles.actions}>
           <p role="status">{w.readHint}</p>
           <button type="button" onClick={() => void api.bilibili({ op: 'focus', owner, accountId: target.account.id })
-            .catch(() => setReply({ status: 'unavailable' }))}>{w.focus}</button>
+            .then(response => {
+              if (response.status !== 'opened') setReply(current => current ?? response);
+            }).catch(() => setReply(current => current ?? { status: 'unavailable' }))}>{w.focus}</button>
         </div>
       )}
     </div>
   );
 }
 
-function HistoryList({ target, onChange }: RecordProps) {
+export function HistoryList({ target, onChange }: { target: ReadingHistory; onChange: RecordProps['onChange'] }) {
   const lang = useLanguage();
   const w = analyticsWords[lang];
   const [open, setOpen] = React.useState(false);

@@ -30,6 +30,8 @@ async function fixture(t, submitted = false) {
   state.calls = [];
   state.file = source;
   let handle, browser;
+  const page = Object.assign(new EventEmitter(), { getURL: () => state.url, isDestroyed: () => false });
+  state.visit = address => { state.url = address; page.emit('did-navigate'); };
   const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
   const event = { sender };
   registerBilibili({
@@ -39,17 +41,28 @@ async function fixture(t, submitted = false) {
     createBrowser({ onClose }) {
       let open = false;
       browser = {
-        async open(url) { state.url = url; open = true; return {}; },
+        async open(url, options) {
+          state.url = state.redirect || url;
+          state.force = options?.force;
+          open = true;
+          return page;
+        },
+        protect(on) { state.protected = on; },
         close() { if (open) { open = false; onClose(); } },
         async clear() { this.close(); state.cleared = true; },
         isOpen: () => open, window: () => null,
-        toolbar({ onAction }) { if (onAction) state.emit('action', onAction); },
+        toolbar({ onAction, action, text }) {
+          state.title = action;
+          state.text = text;
+          if (onAction) state.emit('action', onAction);
+        },
       };
       return browser;
     },
     async fill({ input, videoPath, beforeVideo }) {
       if (!await beforeVideo()) return { status: 'changed' };
       state.calls.push({ input, videoPath });
+      if (state.hold) await state.hold.promise;
       return { status: 'partial', fields: { video: 'pending' } };
     },
     async read({ bvid }) {
@@ -66,7 +79,7 @@ async function fixture(t, submitted = false) {
     const [click] = await ready;
     return { pending, click };
   };
-  return { run, start, state, draft, bvid, sender, close: () => browser.close(),
+  return { run, start, state, draft, bvid, sender, page, save, close: () => browser.close(),
     record: () => store.read('local', draftId), update: () => save({ ...draft, revision: 2 }, 1) };
 }
 
@@ -83,7 +96,10 @@ test('an explicit toolbar action reserves the saved revision and only its grante
   await click();
   assert.equal((await pending).status, 'partial');
   const saved = await f.record();
-  assert.equal(saved.revision, 2);
+  assert.equal(saved.revision, 3);
+  assert.equal(f.state.protected, true);
+  assert.equal(saved.targets[0].handoff.status, 'partial');
+  assert.deepEqual(saved.targets[0].handoff.fields, { video: 'pending' });
   assert.equal(saved.targets[0].status, 'checking');
   assert.equal(saved.targets[0].assisted, true);
   assert.deepEqual(saved.targets[0].beforeCheck, { title: 'Ride' });
@@ -91,7 +107,7 @@ test('an explicit toolbar action reserves the saved revision and only its grante
   assert.equal(f.state.calls[0].input.title, 'Ride');
   assert.equal(f.state.calls[0].input.filename, 'film.mp4');
   assert.equal(f.state.calls[0].videoPath, f.draft.source.path);
-  assert.equal((await f.run('prepare', { revision: 2 })).status, 'changed');
+  assert.equal((await f.run('prepare', { revision: 3 })).status, 'changed');
   await click(); // Even a stale action cannot be replayed after handoff.
   assert.equal(f.state.calls.length, 1);
   assert.equal((await f.run('clear')).status, 'cleared');
@@ -128,4 +144,106 @@ test('read requires the recorded BV, a distinct click after a mismatch, and leav
   assert.equal(preview.bvid, f.bvid);
   assert.deepEqual(preview.values, { views: 0 });
   assert.deepEqual(await f.record(), f.draft);
+});
+
+test('a login redirect returns to the upload location without granting file access', async t => {
+  const f = await fixture(t);
+  f.state.redirect = 'https://passport.bilibili.com/login';
+  const { pending, click } = await f.start();
+  assert.equal(f.state.title, 'Go to video upload');
+  assert.match(f.state.text, /Sign in/);
+  const moved = once(f.state, 'action');
+  f.state.visit('https://member.bilibili.com/platform/home');
+  const [back] = await moved;
+  delete f.state.redirect;
+  await click();
+  assert.equal(f.state.force, undefined);
+  const ready = once(f.state, 'action');
+  await back();
+  assert.equal(f.state.force, true);
+  assert.equal(f.state.url, uploadUrl);
+  assert.equal(f.state.title, 'Upload & fill');
+  assert.deepEqual(f.state.calls, []);
+  assert.equal((await f.record()).revision, 1);
+  const [approve] = await ready;
+  await approve();
+  assert.equal((await pending).status, 'partial');
+  assert.equal(f.state.calls.length, 1);
+  assert.equal(f.page.listenerCount('did-navigate'), 0);
+});
+
+test('login expires between opening the form and clicking upload', async t => {
+  const f = await fixture(t);
+  const { pending, click } = await f.start();
+  f.state.visit('https://passport.bilibili.com/login');
+  await click();
+  assert.deepEqual(f.state.calls, []);
+  f.close();
+  assert.equal((await pending).status, 'cancelled');
+  assert.equal((await f.record()).revision, 1);
+});
+
+test('looking up an existing BV never creates or mutates a local film', async t => {
+  const f = await fixture(t);
+  const invalid = ['BV', 'av123', 'BV1ab411c7XY?x=1', 'https://other.test'];
+  for (const bvid of invalid) assert.equal((await f.run('lookup', { bvid })).status, 'unavailable');
+  const ready = once(f.state, 'action');
+  const pending = f.run('lookup', { draftId: undefined, revision: undefined, bvid: f.bvid });
+  const [click] = await ready;
+  assert.equal(f.state.title, 'Read metrics');
+  assert.match(f.state.text, /BV1ab411c7XY/);
+  const retry = once(f.state, 'action');
+  await click();
+  const [again] = await retry;
+  await again();
+  const preview = await pending;
+  assert.equal(preview.status, 'read');
+  assert.deepEqual(f.state.calls, [f.bvid, f.bvid]);
+  assert.deepEqual(await f.record(), f.draft);
+});
+
+test('a different task cannot navigate a page with a pending handoff', async t => {
+  const f = await fixture(t);
+  const { pending, click } = await f.start();
+  await click();
+  await pending;
+  assert.equal((await f.run('lookup', { bvid: f.bvid, requestId: randomUUID() })).status, 'busy');
+  assert.equal(f.state.url, uploadUrl);
+  assert.equal(f.state.protected, true);
+  assert.equal(f.state.calls.length, 1);
+});
+
+test('late verification cannot overwrite a manual submission while preparing', async t => {
+  const f = await fixture(t);
+  const { pending, click } = await f.start();
+  f.state.hold = Promise.withResolvers();
+  const inFlight = click();
+  const row = await (async () => {
+    for (let i = 0; i < 30; i++) {
+      const row = await f.record();
+      if (row.revision === 2) return row;
+    }
+    throw new Error('No handoff');
+  })();
+  row.revision = 3;
+  row.targets[0].status = 'submitted';
+  assert.equal(await f.save(row, 2), true);
+  f.state.hold.resolve();
+  await inFlight;
+  await pending;
+  assert.deepEqual(await f.record(), row);
+});
+
+test('reopening an interrupted handoff opens management without starting an upload', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.run('review')).status, 'changed');
+  const { pending, click } = await f.start();
+  await click();
+  await pending;
+  f.close();
+  assert.equal((await f.run('review')).status, 'opened');
+  assert.equal(f.state.url, 'https://member.bilibili.com/platform/upload-manager/article');
+  assert.equal(f.state.title, undefined);
+  assert.equal(f.state.calls.length, 1);
+  assert.equal((await f.record()).targets[0].status, 'checking');
 });

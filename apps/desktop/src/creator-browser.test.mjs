@@ -77,17 +77,26 @@ function fixture() {
         async executeJavaScript(script) { this.script = script; },
         isCrashed() { return false; },
         isDestroyed() { return !!this.closed; },
-        close() { this.closed = true; },
+        close(options) { this.closeOptions = options; this.closed = true; this.emit('destroyed'); },
+        reload() { this.reloaded = true; },
+        stop() { this.stopped = true; },
       });
     }
     setBounds(bounds) { this.bounds = bounds; }
   }
   const parent = new BaseWindow();
   const screen = { getDisplayMatching: () => ({ workArea: parent.getBounds() }) };
+  const app = new EventEmitter();
+  const questions = [];
+  const dialog = { showMessageBox(win, options) {
+    const reply = Promise.withResolvers();
+    questions.push({ win, options, ...reply });
+    return reply.promise;
+  } };
   let closed = 0;
   const create = accountId => createCreatorBrowser({ owner: 'creator', accountId, parent, onClose: () => { closed++; } },
-    { BaseWindow, WebContentsView, screen, session: { fromPartition } });
-  return { create, parent, closed: () => closed };
+    { BaseWindow, WebContentsView, screen, session: { fromPartition }, app, dialog });
+  return { create, parent, app, questions, closed: () => closed };
 }
 
 function prevented(emitter, name, ...args) {
@@ -178,4 +187,157 @@ test('creator: clearing closes the account once, forgets only its own data and c
   assert.equal(fresh.prefs.session.listenerCount('will-download'), 1);
   a.close(); a.close(); b.close();
   assert.equal(closed(), 3);
+});
+
+const strip = b => b.window().contentView.children[1].webContents;
+const press = (b, key) => prevented(strip(b), 'will-navigate', 'https://openfilm.invalid/' + key);
+
+test('creator: focus preserves the login redirect, a user retry revisits only an allowed address', async () => {
+  const { create } = fixture();
+  const b = create('one');
+  const page = await b.open(upload);
+  await page.loadURL(login + '?gourl=secret');
+  assert.doesNotMatch(strip(b).script, /secret/);
+  await page.loadURL(home);
+  assert.equal(await b.open(upload), page);
+  assert.equal(page.getURL(), home);
+  await assert.rejects(b.open('https://example.com/', { force: true }));
+  assert.equal(page.getURL(), home);
+  assert.equal(await b.open(upload, { force: true }), page);
+  assert.equal(page.getURL(), upload);
+  await b.open(upload, { force: true });
+  assert.equal(page.history.filter(x => x === upload).length, 3);
+  b.close();
+});
+
+test('creator: retry replaces a hung load, ignores its old error, and closes pending navigation immediately', async () => {
+  const { create, closed, app } = fixture();
+  const b = create('one');
+  const page = await b.open(login), controls = strip(b);
+  const load = page.loadURL.bind(page);
+  const stuck = Promise.withResolvers();
+  page.loadURL = () => stuck.promise;
+  const first = b.open(upload), second = b.open(upload);
+  const replaced = Promise.all([first, second].map(p => assert.rejects(p, /replaced/)));
+  page.loadURL = load;
+  assert.equal(await b.open(upload, { force: true }), page);
+  await replaced;
+  stuck.reject(new Error('superseded'));
+  await b.open(upload);
+  assert.deepEqual(page.history, [login, upload]);
+  page.loadURL = () => new Promise(() => {});
+  const pending = b.open(home);
+  b.close();
+  await assert.rejects(pending, /closed/);
+  assert.equal(closed(), 1);
+  assert.equal(app.listenerCount('before-quit'), 0);
+  for (const wc of [page, controls]) {
+    assert.ok(wc.isDestroyed());
+    assert.deepEqual(wc.closeOptions, { waitForBeforeUnload: false });
+  }
+});
+
+test('creator: an unresponsive server or crashed renderer releases the request and permits a retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { create } = fixture();
+  const b = create('one');
+  const page = await b.open(login);
+  const load = page.loadURL.bind(page);
+  page.loadURL = () => new Promise(() => {});
+  const timedOut = b.open(upload);
+  t.mock.timers.tick(30_001);
+  await assert.rejects(timedOut, /timed out/);
+  assert.ok(page.stopped);
+  const pending = b.open(upload);
+  page.emit('render-process-gone');
+  await assert.rejects(pending, /unavailable/);
+  page.loadURL = load;
+  await b.open(upload);
+  assert.equal(page.getURL(), upload);
+  strip(b).close();
+  assert.ok(page.isDestroyed());
+  assert.equal(b.window(), null);
+});
+
+test('creator: closing, reloading or going back during upload requires a per-window choice', async () => {
+  const { create, closed, questions, parent } = fixture();
+  const b = create('one');
+  const page = await b.open(upload);
+  let backs = 0;
+  page.navigationHistory = { canGoBack: () => true, goBack: () => { backs++; } };
+  b.protect(true);
+  press(b, 'center');
+  assert.equal(questions.length, 0);
+  assert.ok(parent.focused);
+  assert.ok(prevented(b.window(), 'close'));
+  press(b, 'close');
+  assert.equal(questions.length, 1);
+  const [question] = questions;
+  assert.equal(question.win, b.window());
+  assert.equal(question.options.cancelId, 0);
+  assert.equal(question.options.defaultId, 0);
+  question.resolve({ response: 0 });
+  await Promise.resolve();
+  assert.ok(b.isOpen());
+  press(b, 'reload');
+  assert.ok(!page.reloaded);
+  questions[1].resolve({ response: 1 });
+  await Promise.resolve();
+  assert.ok(page.reloaded);
+  press(b, 'back');
+  questions[2].resolve({ response: 0 });
+  await Promise.resolve();
+  assert.equal(backs, 0);
+  press(b, 'back');
+  questions[3].resolve({ response: 1 });
+  await Promise.resolve();
+  assert.equal(backs, 1);
+  press(b, 'close');
+  questions[4].resolve({ response: 1 });
+  await Promise.resolve();
+  assert.equal(closed(), 1);
+  assert.ok(!b.isOpen());
+});
+
+test('creator: a stale question cannot close a later page or delay application quit', async () => {
+  const { create, app, closed, questions } = fixture();
+  const b = create('one');
+  await b.open(upload);
+  b.protect(true);
+  press(b, 'close');
+  b.protect(false);
+  assert.ok(questions[0].options.signal.aborted);
+  await b.open(home);
+  questions[0].resolve({ response: 1 });
+  await Promise.resolve();
+  assert.ok(b.isOpen());
+  b.protect(true);
+  app.emit('before-quit', { defaultPrevented: true });
+  assert.ok(b.isOpen());
+  press(b, 'close');
+  app.emit('before-quit', { defaultPrevented: false });
+  assert.ok(questions[1].options.signal.aborted);
+  await b.open(login);
+  questions[1].resolve({ response: 1 });
+  await Promise.resolve();
+  assert.ok(b.isOpen());
+  press(b, 'close');
+  assert.equal(questions.length, 2);
+  assert.equal(closed(), 2);
+  assert.equal(app.listenerCount('before-quit'), 0);
+});
+
+test('creator: closing during account cleanup cannot reopen a signed-out window', async () => {
+  const { create, parent, closed } = fixture();
+  const b = create('one');
+  await b.open(login);
+  const clearing = b.clear();
+  const pending = b.open(upload);
+  b.close();
+  await clearing;
+  await assert.rejects(pending, /closed/);
+  assert.ok(!b.isOpen());
+  parent.destroy();
+  await assert.rejects(b.open(upload), /Studio window closed/);
+  assert.equal(closed(), 1);
 });

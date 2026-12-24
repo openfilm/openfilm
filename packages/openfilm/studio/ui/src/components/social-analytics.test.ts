@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { biliPostId, checkReadings, latestReadings, metricsFor, readMetrics, reportTime, studioReading, type Observation, type Scope } from './library/social/metrics.ts';
+import { createDraft, postLink, type Account } from './library/social/model.ts';
+import { biliPostId, checkReadings, latestReadings, matchingBiliExports, replacePlatformReport, metricsFor, readMetrics, reportTime, studioReading, type Observation, type Scope } from './library/social/metrics.ts';
 import { guessColumn, previewReport, readReport } from './library/social/report.ts';
 
 const now = Date.parse('2026-04-10T16:03:10Z');
@@ -10,6 +11,53 @@ const keys = metricsFor(target.platform);
 const saved: Observation = { ...scope, asOf: '2026-04-08', source: 'manual', values: { views: 0 }, recordedAt: now };
 const studioLink = 'https://www.bilibili.com/video/BV1ab411c7XY/?p=2';
 const reading = { status: 'read' as const, observedAt: now - 60_000, bvid: 'BV1ab411c7XY', values: { likes: 15, comments: 0 } };
+
+test('lookup accepts only a full post ID or permalink and isolates saved reports by account and post', () => {
+  const account: Account = { id: 'bilibili', platform: 'bilibili', label: '' };
+  const other: Account = { ...account, id: 'b', label: 'Travel' };
+  const id = biliPostId(postLink('bilibili', '  BV1ab411c7XY  '));
+  assert.equal(id, reading.bvid);
+  assert.equal(id, biliPostId(studioLink));
+  for (const bad of ['BV1', 'https://b23.tv/' + id, 'https://www.bilibili.com.evil.test/video/' + id, 'BV1ab411c7XY/../']) {
+    assert.equal(biliPostId(postLink('bilibili', bad)), undefined);
+  }
+  const preview = studioReading(studioLink, reading, [], now);
+  assert.equal(preview.status, 'ready');
+  const first = replacePlatformReport([], account, id, [preview.record]);
+  const second = replacePlatformReport(first, other, id, [preview.record]);
+  const third = replacePlatformReport(second, account, 'BV1ab411c7XZ', [preview.record]);
+  assert.equal(first.length, 1);
+  assert.equal(second.length, 2);
+  assert.equal(third.length, 3);
+  assert.equal(replacePlatformReport(third, account, '../', [preview.record]), third);
+  assert.equal(replacePlatformReport(third, { ...account, platform: 'weixin' }, id, [preview.record]), third);
+  assert.deepEqual(replacePlatformReport(third, account, id, []).map(r => [r.account.id, r.bvid]),
+    [['bilibili', 'BV1ab411c7XZ'], ['b', id]]);
+  const later = { ...preview.record, asOf: reportTime(now), observedAt: now };
+  assert.deepEqual(replacePlatformReport(third, other, id, [preview.record, later]).map(r => r.observations.length),
+    [2, 1, 1]);
+  assert.equal(studioReading(studioLink, reading, first[0].observations, now).status, 'duplicate');
+});
+
+test('lookup offers links to matching submitted exports only and leaves local tasks unchanged', () => {
+  const account: Account = { id: 'bilibili', platform: 'bilibili', label: '' };
+  const source = { path: '/movies/Ride.mp4', name: 'Ride', bytes: 2000, duration: 2, modified: 1234 };
+  const draft = createDraft(source, [account]);
+  const target = { ...draft.targets[0], selected: true, link: studioLink, status: 'submitted' as const };
+  const submitted = { ...draft, targets: [target] };
+  const rows = [
+    draft,
+    { ...submitted, targets: [{ ...target, account: { ...account, id: 'different' } }] },
+    { ...submitted, targets: [{ ...target, link: postLink('bilibili', 'BV1ab411c7XZ') }] },
+    { ...submitted, targets: [{ ...target, status: 'checking' as const }] },
+    { ...submitted, targets: [{ ...target, selected: false }] },
+    submitted,
+  ];
+  const before = structuredClone(rows);
+  assert.deepEqual(matchingBiliExports(rows, account.id, reading.bvid), [submitted]);
+  assert.deepEqual(matchingBiliExports(rows, account.id, 'BV1ab411c7XX'), []);
+  assert.deepEqual(rows, before);
+});
 
 test('studio readings require the selected post and retain only exact platform counts', () => {
   assert.equal(biliPostId(studioLink), reading.bvid);

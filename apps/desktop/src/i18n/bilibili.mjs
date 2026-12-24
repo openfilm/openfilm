@@ -1,4 +1,9 @@
 const messages = {
+  verify: ['Check submissions and drafts before retrying. No file has been re-sent.', '请核对已投稿件和草稿箱。没有重新发送文件。', '投稿と下書きを確認してください。ファイルは再送していません。', '게시물과 초안을 확인하세요. 파일은 다시 보내지 않았습니다.', 'Revisa envíos y borradores. No se ha reenviado el archivo.'],
+  signIn: ['Sign in on Bilibili to continue. No file will be sent during login.', '请在 B 站完成登录。登录期间不会发送文件。','Bilibili にログインしてください。ログイン中にファイルは送信されません。','빌리빌리에 로그인하세요. 로그인 중에는 파일을 보내지 않습니다.','Inicia sesión en Bilibili. No se enviarán archivos al iniciar sesión.'],
+  wrongPage: ['Return to the requested page, then confirm the action separately.', '请先返回目标页面，再单独确认操作。','目的のページに戻ってから操作を確認してください。','해당 페이지로 돌아가 작업을 확인하세요.','Vuelve a la página indicada y confirma la acción por separado.'],
+  goUpload: ['Go to video upload', '进入视频投稿', '動画投稿に移動', '동영상 업로드로 이동', 'Ir a subir vídeo'],
+  goReport: ['Go to submissions', '进入稿件管理', '投稿管理に移動', '게시물 관리로 이동', 'Ir a envíos'],
   loading: ['Opening Creator Center…','正在打开创作中心…','クリエイターセンターを開いています…','크리에이터 센터 여는 중…','Abriendo el centro de creación…'],
   prepare: ['Check the account. This sends files to Bilibili. You publish manually.','请核对账号。点击后会上传文件到 B 站，最后由你投稿。','アカウントを確認。ファイルを送信後、投稿はご自身で行います。','계정을 확인하세요. 파일 전송 후 직접 게시하세요.','Verifica la cuenta. Se enviarán los archivos. Tú publicas.'],
   upload: ['Upload & fill','上传并填稿','アップロードして入力','업로드 및 입력','Subir y rellenar'],

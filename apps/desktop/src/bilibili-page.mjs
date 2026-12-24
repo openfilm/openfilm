@@ -20,7 +20,9 @@ export function canOperate(address, mode) {
   if (!url) return false;
   if (mode === 'report') return /^\/platform\/(?:upload-manager\/article|data-up\/video(?:\/dataCenter\/video)?)\/?$/.test(url.pathname);
   if (mode !== 'upload' || !/^\/platform\/upload\/video(?:\/frame)?\/?$/.test(url.pathname)) return false;
-  for (const [key, value] of url.searchParams) {
+  const params = new URLSearchParams(url.searchParams);
+  for (const [key, value] of new URLSearchParams(url.hash.slice(1).replace(/^.*?\?/, ''))) params.append(key, value);
+  for (const [key, value] of params) {
     if (/^(?:bvid|aid|archive_?id|draft_?id)$/i.test(key) || (/^type$/i.test(key) && /^edit$/i.test(value))) return false;
   }
   return true;
@@ -28,28 +30,45 @@ export function canOperate(address, mode) {
 
 async function scoped(page, mode, signal, run) {
   const address = page.getURL();
+  let navigated = false;
+  const navigation = (event, _url, _inPlace, main) => {
+    if (event.isMainFrame ?? main) navigated = true;
+  };
   const check = () => {
     signal.throwIfAborted();
+    if (navigated) throw new Error('Navigation during operation');
     if (page.isDestroyed() || page.getURL() !== address || !canOperate(address, mode)) throw new Error('Unexpected page');
   };
   check();
   const debug = page.debugger;
   if (debug.isAttached()) throw new Error('View in use');
   debug.attach('1.3');
+  page.on?.('did-start-navigation', navigation);
   async function command(name, params) {
     check();
     let timer;
     try {
-      return await Promise.race([
+      const reply = await Promise.race([
         debug.sendCommand(name, params),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Page timeout')), 5000); }),
       ]);
+      check();
+      return reply;
     } finally { clearTimeout(timer); }
   }
   try {
-    const { frameTree } = await command('Page.getFrameTree', {});
-    const frames = [];
-    async function visit({ frame, childFrames = [] }) {
+    let documentId;
+    // The uploader can be mounted as a same-origin iframe after the initial page load.
+    // Recheck the frame tree after reservation, but never switch to a different form.
+    async function discover() {
+      const { frameTree } = await command('Page.getFrameTree', {});
+      documentId ??= frameTree.frame.loaderId;
+      if (frameTree.frame.loaderId !== documentId) throw new Error('Document changed');
+      const frames = [];
+      await visit(frameTree, frames);
+      return frames;
+    }
+    async function visit({ frame, childFrames = [] }, frames) {
       if (!member(frame.url)) return;
       if (frames.length >= 8) throw new Error('Ambiguous frame tree');
       const href = frame.url + (frame.urlFragment ?? '');
@@ -57,7 +76,7 @@ async function scoped(page, mode, signal, run) {
         frameId: frame.id, worldName: 'OpenFilm.Creator.' + mode,
       });
       // Bind each operation to the original document and visible, same-origin iframe chain.
-      const evaluate = async (expression, byValue = true) => {
+      const evaluate = async (expression, byValue = true, receiver) => {
         const program = `(() => {
           if (location.href !== ${JSON.stringify(href)} || location.origin !== 'https://member.bilibili.com') return null;
           let w = window;
@@ -69,9 +88,10 @@ async function scoped(page, mode, signal, run) {
           }
           return (${expression});
         })()`;
-        const { result, exceptionDetails } = await command('Runtime.evaluate', {
-          expression: program, contextId, returnByValue: byValue, awaitPromise: true, userGesture: false,
-        });
+        const options = { returnByValue: byValue, awaitPromise: true, userGesture: false };
+        const { result, exceptionDetails } = receiver
+          ? await command('Runtime.callFunctionOn', { objectId: receiver, functionDeclaration: 'function() { return ' + program + '; }', ...options })
+          : await command('Runtime.evaluate', { expression: program, contextId, ...options });
         if (exceptionDetails) throw new Error('Document changed');
         return byValue ? result.value : result.objectId;
       };
@@ -96,12 +116,28 @@ async function scoped(page, mode, signal, run) {
         });
         return result?.value === true;
       };
-      frames.push({ invoke, inputOf, sameInput });
-      for (const child of childFrames) await visit(child);
+      // Keep the File objects and cover preview identity in this one isolated world. Nothing
+      // is attached to the page or sent back to the host, even for two files with the same name.
+      let receipt;
+      const upload = async (name, input) => {
+        receipt ??= await evaluate('({})', false);
+        if (!receipt) throw new Error('No upload document');
+        return evaluate('(' + uploadPage + ')(' + JSON.stringify(name) + ',' + JSON.stringify(input) + ',this)', true, receipt);
+      };
+      const attach = async (node, file, kind) => {
+        await command('DOM.setFileInputFiles', { objectId: node, files: [file] });
+        const { exceptionDetails } = await command('Runtime.callFunctionOn', {
+          objectId: receipt, functionDeclaration: 'function(node, kind) { this[kind] = node.files[0] ?? null; }',
+          arguments: [{ objectId: node }, { value: kind }], userGesture: false,
+        });
+        if (exceptionDetails) throw new Error('File control changed');
+      };
+      frames.push({ id: frame.id, invoke, inputOf, sameInput, upload, attach });
+      for (const child of childFrames) await visit(child, frames);
     }
-    await visit(frameTree);
-    return await run(frames, (objectId, file) => command('DOM.setFileInputFiles', { objectId, files: [file] }));
+    return await run(discover);
   } finally {
+    page.removeListener?.('did-start-navigation', navigation);
     if (debug.isAttached()) debug.detach();
   }
 }
@@ -119,17 +155,27 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
   let coverConfirmed = false;
   const result = (status, fields) => ({ status, committed, sent, coverSent, fields: checked(fields) });
   try {
-    return await scoped(page, 'upload', signal, async (frames, attach) => {
-      const matches = [];
-      for (const frame of frames) {
-        const state = await frame.invoke(uploadPage, 'probe', { filename: input.filename });
-        if (!state || state.status === 'waiting') continue;
-        if (state.status !== 'ready') return result('occupied');
-        matches.push(frame);
+    return await scoped(page, 'upload', signal, async discover => {
+      const probe = async () => {
+        let found;
+        for (const frame of await discover()) {
+          const state = await frame.invoke(uploadPage, 'probe', { filename: input.filename });
+          if (!state || state.status === 'waiting') continue;
+          if (state.status === 'blocked') return { status: 'unavailable' };
+          if (state.status !== 'ready' || found) return { status: 'occupied' };
+          found = frame;
+        }
+        return found ? { status: 'ready', form: found } : { status: 'waiting' };
+      };
+      const startBy = Date.now() + 3500;
+      let surface = await probe();
+      while (surface.status === 'waiting' && Date.now() < startBy) {
+        await pause(250, undefined, { signal });
+        surface = await probe();
       }
-      if (matches.length !== 1) return result('unavailable');
-      const form = matches[0];
-      const action = (name) => form.invoke(uploadPage, name, { ...input, coverSent, coverOpened });
+      if (!surface.form) return result(surface.status === 'occupied' ? 'occupied' : 'unavailable');
+      const { form } = surface;
+      const action = (name, options) => form.upload(name, { ...input, coverSent, coverOpened, ...options });
       const video = await action('video');
       if (video?.status !== 'file') return result('unavailable');
       const node = await form.inputOf(video.selector);
@@ -138,22 +184,24 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
       committed = true;
       // Never retry a committed operation, even if no file has left yet. Don't replace a manual
       // selection or attach to a new input that appeared while the handoff was being saved.
+      if ((await probe()).form?.id !== form.id) return result('partial');
       const current = await action('video');
       if (current?.status !== 'file' || current.selector !== video.selector ||
           !await form.sameInput(node, await form.inputOf(current.selector))) return result('partial');
       signal.throwIfAborted();
       sent = true;
-      await attach(node, videoPath);
+      await form.attach(node, videoPath, 'video');
       progress('filling');
       const until = Date.now() + 45_000;
-      let state;
+      let state, controlsBy;
       while (Date.now() < until) {
         await pause(400, undefined, { signal });
-        state = await action('fields');
+        state = await action('fields', { waitForControls: !controlsBy || Date.now() < controlsBy });
+        if (state?.status === 'mounting') controlsBy ??= Date.now() + 2500;
         if (!state || state.status === 'blocked') return result('partial', state);
         if (state.status === 'form') break;
       }
-      if (state?.status !== 'form') return result('partial', state);
+      if (state?.status !== 'form' || Object.values(state).includes('conflict')) return result('partial', state);
       if (coverPath) {
         progress('cover');
         const coverUntil = Date.now() + 22_000;
@@ -166,13 +214,25 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
           if (cover.status === 'file') {
             if (coverSent) break;
             const node = await form.inputOf(cover.selector);
+            const current = await action('cover');
+            if (current?.status !== 'file' || current.selector !== cover.selector ||
+                !await form.sameInput(node, await form.inputOf(current.selector))) return result('partial');
             coverSent = true;
-            await attach(node, coverPath);
+            await form.attach(node, coverPath, 'cover');
           }
         }
       }
-      await pause(650, undefined, { signal });
-      const verification = checked(await action('verify'));
+      // Some upload progress and preview updates lag behind the form's own events.
+      // Allow them to settle without replaying a single write or retrying an upload.
+      const verifyBy = Date.now() + 5000;
+      let verification;
+      do {
+        await pause(650, undefined, { signal });
+        const status = await action('verify');
+        if (status?.status !== 'form') return result('partial');
+        verification = checked(status);
+      } while (Date.now() < verifyBy && !Object.values(verification).includes('conflict') &&
+          (verification.video === 'pending' || (coverConfirmed && verification.cover === 'missing')));
       if (input.cover && !coverSent) verification.cover = 'missing';
       if (!coverConfirmed && verification.cover === 'matched') verification.cover = 'pending';
       return result(keys.every(key => ['matched', 'skip'].includes(verification[key])) ? 'prepared' : 'partial', verification);
@@ -184,9 +244,9 @@ export async function fillPost({ page, signal, input, videoPath, coverPath, befo
 
 export async function readPost({ page, bvid, signal }) {
   try {
-    return await scoped(page, 'report', signal, async frames => {
+    return await scoped(page, 'report', signal, async discover => {
       const found = [];
-      for (const frame of frames) {
+      for (const frame of await discover()) {
         const row = await frame.invoke(reportPage, bvid);
         if (row?.status === 'ambiguous') return { status: 'unverified' };
         if (row?.status === 'ok' && row.bvid === bvid) found.push(row);

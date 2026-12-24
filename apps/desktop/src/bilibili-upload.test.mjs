@@ -14,7 +14,7 @@ const posted = [];
 
 before(async () => {
   browser = await chromium.launch({ headless: true });
-  page = await browser.newPage();
+  page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
   page.setDefaultTimeout(5000);
   session = await page.context().newCDPSession(page);
   // An in-memory fixture. All requests, including both multipart file changes, stay inside this test.
@@ -128,6 +128,42 @@ test('never overwrite user copy or return its contents; block a different video'
   assert.equal(await page.locator('.desc-container .ql-editor').textContent(), '我的私有正文');
   assert.equal(await page.inputValue('#tags'), '未确认标签');
   assert.equal((await invoke('fields', { filename: '别的视频.mp4' })).status, 'blocked');
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
+test('a single conflicting field preserves the entire copy and unconfirmed tags', async () => {
+  await attachVideo();
+  await page.locator('.desc-container .ql-editor').fill('Handwritten caption');
+  const fields = await invoke('fields');
+  assert.equal(fields.body, 'conflict');
+  assert.equal(await page.inputValue('#title'), '夏日');
+  assert.equal(await page.locator('.tag-item').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
+test('reject a failed upload or a form whose selected video can no longer be identified', async () => {
+  await attachVideo();
+  await page.locator('.file-status').evaluate(el => { el.textContent = '上传失败'; });
+  assert.equal((await invoke('fields')).status, 'blocked');
+  await page.evaluate(() => {
+    document.querySelector('.file-item').remove();
+    document.querySelector('#video').value = '';
+  });
+  assert.equal((await invoke('fields')).status, 'blocked');
+  assert.equal(await page.inputValue('#title'), '夏日');
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+});
+
+test('the user’s open cover editor and encoded edit links are never touched', async () => {
+  await attachVideo();
+  await page.evaluate(() => { document.querySelector('.cover-editor').hidden = false; });
+  assert.equal((await invoke('cover', { coverOpened: false })).status, 'blocked');
+  await page.evaluate(() => {
+    document.querySelector('.cover-editor').hidden = true;
+    history.replaceState(null, '', '#/upload?%74ype=edit');
+  });
+  assert.equal((await invoke('fields')).status, 'blocked');
+  assert.equal(await page.inputValue('#title'), '夏日');
   assert.deepEqual(await page.evaluate(() => window.actions), []);
 });
 

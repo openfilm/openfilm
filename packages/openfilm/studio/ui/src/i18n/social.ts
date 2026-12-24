@@ -57,6 +57,7 @@ const labels = {
   assistHint: ['Sign in and check the account in the built-in browser. Upload only when ready. You submit the post.','在内置浏览器登录，核对账号后点击「上传并填稿」。请在原站检查双封面、分区与声明，亲自投稿。','内蔵ブラウザでアカウントを確認しアップロードします。カバーやカテゴリと権利を確認し、ご自身で投稿してください。','내장 브라우저에서 계정 확인 후 업로드하세요. 표지와 분류, 권리를 확인하고 직접 게시하세요.','Comprueba la cuenta en el navegador integrado antes de subir. Revisa portadas, categoría y derechos. Tú publicas.'],
   manualSite: ['Open externally', '外部浏览器手动投稿', '外部ブラウザで投稿', '외부 브라우저에서 게시', 'Subir manualmente'],
   resumeSite: ['Return to Bilibili', '回到 B 站', 'Bilibili に戻る', '빌리빌리로 돌아가기', 'Volver a Bilibili'],
+  checkUpload: ['Upload interrupted or still in progress. Check Bilibili submissions and drafts before retrying.', '上传可能仍在进行或已中断。请先核对 B 站稿件和草稿箱，避免重复上传。', 'アップロード中または中断の可能性があります。再試行前に投稿と下書きを確認してください。', '업로드가 진행 중이거나 중단되었습니다. 게시물과 초안을 먼저 확인하세요.', 'La subida podría seguir en curso o haberse interrumpido. Revisa envíos y borradores antes de reintentar.'],
   siteBusy: ['Finish or close the existing Bilibili window first.', '请先处理或关闭此账号已打开的 B 站窗口。','先に Bilibili の作業を終えるかウィンドウを閉じてください。','기존 빌리빌리 창에서 작업을 완료하거나 닫으세요.','Termina o cierra la ventana de Bilibili abierta.'],
   siteClosed: ['Window closed. Check your post before retrying.', '原窗口已关闭，请先在 B 站核对稿件再决定是否重试。','画面を閉じました。再試行前に投稿を確認してください。','창이 닫혔습니다. 재시도 전 게시물을 확인하세요.','Ventana cerrada. Comprueba el envío antes de reintentar.'],
   siteChanged: ['File or copy changed. Check your draft.', '文件或备稿已变更，请重新核对。','ファイルか原稿に変更があります。確認してください。','파일이나 초안이 변경되었습니다. 다시 확인하세요.','Cambió el archivo o borrador. Revísalo.'],

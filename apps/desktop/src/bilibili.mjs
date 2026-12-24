@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createCreatorBrowser } from './creator-browser.mjs';
-import { fillPost, readPost, uploadUrl } from './bilibili-page.mjs';
+import { canOperate, fillPost, readPost, uploadUrl } from './bilibili-page.mjs';
 import { bvidOf, reportUrl } from './bilibili-report.mjs';
 import { coverOf } from './social-media.mjs';
 import { wordsFor } from './i18n/bilibili.mjs';
@@ -24,11 +24,30 @@ async function matches(media, source) {
 }
 
 // Freeze the same per-account copy as a manual check. Even a crash during dispatch must not invite a retry.
-async function reserve(store, owner, draft, target, copy) {
+async function reserve(store, owner, draft, target, copy, requestId) {
+  const handoff = { id: requestId, status: 'checking', startedAt: Date.now() };
   const targets = draft.targets.map(t => t === target
-    ? { ...t, beforeCheck: t.overrides, overrides: copy, status: 'checking', assisted: true } : t);
+    ? { ...t, beforeCheck: t.overrides, overrides: copy, status: 'checking', assisted: true, handoff } : t);
   return store.save({ owner, key: draft.id, previous: draft.revision,
     json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
+}
+
+// Store only verified field states. A late result may never revive a reset, submitted or deleted task.
+async function recordOutcome(store, { owner, draftId, accountId, requestId }, result) {
+  const draft = await store.read(owner, draftId);
+  const target = accountTarget(draft, accountId);
+  if (target?.status !== 'checking' || target.handoff?.id !== requestId) return;
+  const status = result.status === 'prepared' ? 'prepared' : 'partial';
+  const handoff = { ...target.handoff, status, fields: result.fields ?? {} };
+  const targets = draft.targets.map(t => t === target ? { ...t, handoff } : t);
+  await store.save({ owner, key: draftId, previous: draft.revision,
+    json: JSON.stringify({ ...draft, targets, revision: draft.revision + 1, updatedAt: Date.now() }) });
+}
+
+async function lookupAccount(store, owner, accountId) {
+  if (accountId === 'bilibili') return { platform: 'bilibili', id: accountId, label: '' };
+  const { accounts } = await store.read(owner, 'accounts');
+  return accounts.find(account => account.platform === 'bilibili' && account.id === accountId);
 }
 
 export function registerBilibili({ ipcMain, app, nativeImage, store, media, fromPage, windowOf, language, ownOrigins,
@@ -71,16 +90,21 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     const { owner, accountId, op, draftId, revision } = args;
     const { browser } = entry;
     const { signal } = task.controller;
-    const draft = await store.read(owner, draftId);
-    const target = accountTarget(draft, accountId);
-    if (!target || draft.id !== draftId || draft.revision !== revision) return changed;
-    const reporting = op === 'report';
-    const bvid = bvidOf(target.link);
-    const copy = { ...draft.common, ...target.overrides };
-    const source = draft.source;
+    const lookup = op === 'lookup';
+    const reporting = op === 'report' || lookup;
+    const draft = lookup ? null : await store.read(owner, draftId);
+    const target = draft && accountTarget(draft, accountId);
+    if (!lookup && (!target || draft.id !== draftId || draft.revision !== revision)) return changed;
+    const account = lookup ? await lookupAccount(store, owner, accountId) : target.account;
+    if (!account) return changed;
+    const bvid = lookup ? args.bvid : bvidOf(target.link);
+    const url = reporting ? reportUrl(bvid) : uploadUrl;
+    if (!url) return unavailable;
+    const copy = reporting ? null : { ...draft.common, ...target.overrides };
+    const source = draft?.source;
     let cover;
     if (reporting) {
-      if (!bvid || !['submitted', 'live'].includes(target.status)) return unavailable;
+      if (!lookup && !['submitted', 'live'].includes(target.status)) return unavailable;
     } else {
       if (target.status !== 'draft' || (!copy.title.trim() && !copy.body.trim()) ||
           (copy.time && !(Date.parse(copy.time) > Date.now())) || !await matches(media, source)) return changed;
@@ -91,79 +115,109 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
     }
     if (signal.aborted) return cancelled;
     if (entry.post) {
-      const previous = entry.post === draftId ? draft : await store.read(owner, entry.post).catch(() => null);
+      const previous = entry.post === draftId && draft ? draft : await store.read(owner, entry.post).catch(() => null);
       if (signal.aborted) return cancelled;
-      if (previous && accountTarget(previous, accountId)?.status === 'checking') {
+      // Don't replace an unconfirmed upload with a new task, even on the same URL.
+      if (!reporting || !previous || accountTarget(previous, accountId)?.status === 'checking') {
         browser.window()?.focus();
         return { status: 'busy' };
       }
-      // A new post must not reuse an old form, even on the same URL.
-      if (!reporting) {
-        browser.window()?.focus();
-        return { status: 'busy' };
-      }
+      browser.protect?.(false);
       delete entry.post;
     }
+    delete entry.review;
     const words = wordsFor(language());
-    const label = clean(target.account.label);
-    const file = basename(source.path);
-    browser.toolbar({ text: words.loading });
-    // Closing the window or leaving the editor also ends the request during a slow initial load.
-    const page = await Promise.race([
-      browser.open(reporting ? reportUrl(bvid) : uploadUrl),
-      task.promise.then(() => null),
-    ]);
-    if (!page || signal.aborted) return cancelled;
+    const file = reporting ? null : basename(source.path);
+    const subject = [clean(account.label), reporting ? bvid : clean(file)].filter(Boolean);
     const progress = name => { if (!signal.aborted) browser.toolbar({ text: words[name] }); };
+    progress('loading');
+    // Closing the window or leaving the editor also ends the request during a slow initial load.
+    const page = await Promise.race([browser.open(url), task.promise.then(() => null)]);
+    if (!page || signal.aborted) return cancelled;
     let coverPath;
-    const prompt = (message) => {
-      if (signal.aborted) return;
-      const subject = reporting ? bvid : clean(file);
-      browser.toolbar({ text: [label, subject, message].filter(Boolean).join(' · '),
-        action: reporting ? words.read : words.upload, onAction: async () => {
-          if (signal.aborted || task.running || entry.task !== task) return;
-          task.running = true;
-          try {
-            if (event.sender.isDestroyed() || !fromPage(event)) return stop(entry);
-            progress('checking');
-            if (reporting) {
-              const current = await store.read(owner, draftId);
-              if (current.revision !== revision) { progress('changed'); return task.resolve(changed); }
-              const result = await read({ page, signal, bvid });
-              if (result.status === 'unverified') return prompt(words.noMatch);
-              if (result.status === 'read') {
-                progress('preview');
-                if (!signal.aborted) entry.parent?.focus();
-              }
-              return task.resolve(result);
+    let version = 0;
+    const ready = () => !page.isDestroyed() && canOperate(page.getURL(), reporting ? 'report' : 'upload');
+    const active = () => !signal.aborted && entry.task === task;
+    function prompt(message = reporting ? words.report : words.prepare) {
+      if (!active() || page.isDestroyed()) return;
+      const current = ++version;
+      const allowed = ready();
+      const login = page.getURL().startsWith('https://passport.bilibili.com/');
+      const description = allowed ? message : login ? words.signIn : words.wrongPage;
+      const action = allowed ? (reporting ? words.read : words.upload) : (reporting ? words.goReport : words.goUpload);
+      browser.toolbar({ text: [...subject, description].join(' · '), action, onAction: async () => {
+        if (!active() || task.running || current !== version) return;
+        if (event.sender.isDestroyed() || !fromPage(event)) return stop(entry);
+        task.running = true;
+        try {
+          // A return from login/navigation is never treated as consent to attach or read.
+          if (!allowed) {
+            if (!ready()) {
+              progress('loading');
+              await browser.open(url, { force: true });
             }
-            if (cover && !coverPath) {
-              discard(entry);
-              entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
-              coverPath = join(entry.folder, 'cover.jpg');
-              writeFileSync(coverPath, cover.bytes, { mode: 0o600, flag: 'wx' });
+            return prompt();
+          }
+          if (!ready()) return prompt();
+          progress('checking');
+          if (reporting) {
+            const valid = lookup
+              ? Boolean(await lookupAccount(store, owner, accountId))
+              : (await store.read(owner, draftId)).revision === revision;
+            if (!valid) { progress('changed'); return task.resolve(changed); }
+            if (!active()) return;
+            const result = await read({ page, signal, bvid });
+            if (!active()) return;
+            if (result.status === 'unverified') return prompt(words.noMatch);
+            if (result.status === 'read') {
+              if (result.bvid !== bvid) return prompt(words.noMatch);
+              progress('preview');
+              entry.parent?.focus();
             }
-            const result = await fill({
-              page, signal, videoPath: source.path, coverPath, progress,
-              input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
-              beforeVideo: async () => {
-                if (!await matches(media, source) || signal.aborted || !fromPage(event)) return false;
-                if (!await reserve(store, owner, draft, target, copy)) return false;
-                entry.post = draftId;
-                return true;
-              },
-            });
-            if (result.status === 'unavailable' || result.status === 'occupied') return prompt(words[result.status]);
-            progress(result.status);
-            task.resolve(result);
-          } catch {
-            progress('unavailable');
-            task.resolve(unavailable);
-          } finally { task.running = false; }
-        } });
-    };
-    prompt(reporting ? words.report : words.prepare);
-    return task.promise;
+            return task.resolve(result);
+          }
+          if (cover && !coverPath) {
+            discard(entry);
+            entry.folder = mkdtempSync(join(app.getPath('temp'), 'openfilm-post-'));
+            coverPath = join(entry.folder, 'cover.jpg');
+            writeFileSync(coverPath, cover.bytes, { mode: 0o600, flag: 'wx' });
+          }
+          const result = await fill({
+            page, signal, videoPath: source.path, coverPath, progress,
+            input: { title: copy.title, body: copy.body, tags: copy.tags, filename: file, cover: Boolean(cover) },
+            beforeVideo: async () => {
+              if (!await matches(media, source) || !active() || !fromPage(event) || !ready()) return false;
+              if (!await reserve(store, owner, draft, target, copy, task.id)) return false;
+              task.reserved = true;
+              entry.post = draftId;
+              if (active()) browser.protect?.(true);
+              return true;
+            },
+          });
+          if (task.reserved) await recordOutcome(store, args, result).catch(() => {});
+          if (!active()) return;
+          if (!task.reserved && ['unavailable', 'occupied'].includes(result.status)) return prompt(words[result.status]);
+          progress(result.status);
+          task.resolve(result);
+        } catch {
+          if (!active()) return;
+          progress(task.reserved ? 'partial' : 'unavailable');
+          task.resolve(task.reserved ? { status: 'partial', fields: {} } : unavailable);
+        } finally { task.running = false; }
+      } });
+    }
+    function navigated() {
+      if (!task.running && !task.reserved) prompt();
+    }
+    page.on('did-navigate', navigated);
+    page.on('did-navigate-in-page', navigated);
+    try {
+      prompt();
+      return await task.promise;
+    } finally {
+      page.removeListener('did-navigate', navigated);
+      page.removeListener('did-navigate-in-page', navigated);
+    }
   }
 
   async function handle(event, args) {
@@ -186,7 +240,21 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       win?.focus();
       return { status: win ? 'opened' : 'closed' };
     }
-    if (!['login', 'clear', 'prepare', 'report'].includes(op)) return unavailable;
+    if (!['login', 'clear', 'prepare', 'report', 'lookup', 'review'].includes(op)) return unavailable;
+    if (op === 'review') {
+      if (!uuid(args.draftId)) return unavailable;
+      const current = await store.read(owner, args.draftId);
+      if (accountTarget(current, accountId)?.status !== 'checking') return changed;
+      if (existing !== sessions.get(key) || existing?.clearing) return cancelled;
+      if (existing?.browser.isOpen()) {
+        const win = existing.browser.window();
+        if (win?.isMinimized()) win.restore();
+        win?.focus();
+        if (existing.post === args.draftId || existing.review === args.draftId) return { status: 'opened' };
+        return { status: 'busy' };
+      }
+    }
+    if (op === 'lookup' && (!uuid(requestId) || !reportUrl(args.bvid))) return unavailable;
     if (existing?.task || existing?.clearing) return { status: 'busy' };
     if (['prepare', 'report'].includes(op) && (!uuid(args.draftId) || !uuid(requestId) || !Number.isSafeInteger(args.revision))) return unavailable;
     const entry = existing ?? sessionFor(event, key, owner, accountId);
@@ -195,6 +263,13 @@ export function registerBilibili({ ipcMain, app, nativeImage, store, media, from
       entry.clearing = true;
       try { await entry.browser.clear(); return { status: 'cleared' }; }
       finally { sessions.delete(key); }
+    }
+    if (op === 'review') {
+      // A missing window must never recreate a blank form or dispatch the file a second time.
+      entry.review = args.draftId;
+      entry.browser.toolbar({ text: wordsFor(language()).verify });
+      await entry.browser.open('https://member.bilibili.com/platform/upload-manager/article');
+      return { status: 'opened' };
     }
     if (op === 'login') {
       await entry.browser.open('https://member.bilibili.com/');
