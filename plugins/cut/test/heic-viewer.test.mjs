@@ -45,7 +45,7 @@ test('a HEIC photo is drawn small and opens large in the project, another projec
     });
     await page.goto(`${studio.origin}/projects/${open.id}?key=${studio.key}`);
     const drawer = page.locator('[data-studio-library]');
-    const line = (key) => drawer.locator(`[data-rail-line="${key}"]`);
+    const tab = (key) => drawer.locator(`[data-library-tab="${key}"]`);
     /* the photo's tile drawn, then the photo opened, and the size it is drawn at in the viewer (none: the viewer could not draw it) */
     const opens = async (name, viewer) => {
       const tile = `[data-studio-library] [data-media-path$="${name}.HEIC"]`;
@@ -56,17 +56,17 @@ test('a HEIC photo is drawn small and opens large in the project, another projec
     };
     const inCut = 'img[data-asset-preview-control]';
 
-    await line('project').waitFor();
+    await tab('project').waitFor();
     await opens('Open', inCut);
     const bytes = await (await page.request.get(await page.locator('a[download="Open.HEIC"]').getAttribute('href'))).body();
     assert.deepEqual(bytes, await readFile(photo));
 
-    await drawer.locator('[data-rail-section="other-projects"] > button[aria-expanded]').click();
-    await line(`other:${other.id}`).click();
-    await opens('Other', '[data-asset-viewer] main img');
-    await page.locator('[data-viewer-bar] button').click();
+    // The Project tab is scoped to the open film. Open the other film to inspect its media.
+    await page.goto(`${studio.origin}/projects/${other.id}?key=${studio.key}`);
+    await tab('project').waitFor();
+    await opens('Other', inCut);
 
-    await line('library:all').click();
+    await tab('files').click();
     await opens('Kept', inCut);
   } finally {
     await browser?.close();
