@@ -54,8 +54,9 @@ export function vttTime(/** @type {number} */ seconds) {
 export function readVtt(text) {
   const lines = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
-  while (i < lines.length && lines[i].trim() !== '') i++;
-  const header = lines[0]?.startsWith('WEBVTT') ? lines.slice(0, i).join('\n') : 'WEBVTT';
+  /* the header ends at a blank line, or at the times of a cue written straight after it, as browsers read it */
+  if (lines[0].startsWith('WEBVTT')) while (i < lines.length && lines[i].trim() !== '' && !lines[i].includes('-->')) i++;
+  const header = lines.slice(0, i).join('\n') || 'WEBVTT';
   /** @type {Vtt} */
   const out = { header, notes: [], regions: [], styles: [], cues: [] };
   while (i < lines.length) {

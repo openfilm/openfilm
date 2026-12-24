@@ -1,12 +1,97 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import child, { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alignRateWindows, chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
+import { alignRateWindows, checkedParts, chunkFolder, chunkStore, chunksOf, removeLetGo, settingsOf, signature, sweep } from './render-resume.mjs';
+import { framesIn } from './direct.mjs';
+import { checkedSurfaceHash } from './surface-check.mjs';
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'of-resume-'));
+
+test('checkpoint probes are bounded, publish in order and drain active checks on error', async () => {
+  const first = Promise.withResolvers();
+  const order = [];
+  const completed = await checkedParts([1, 2, 3], 2, async n => {
+    order.push(n);
+    if (n === 1) await first.promise;
+    if (n === 2) first.resolve();
+    if (n === 1) assert.deepEqual(order, [1, 2]);
+    return n !== 2;
+  });
+  assert.deepEqual(completed, [{ chunk: 1, result: true }, { chunk: 2, result: false }, { chunk: 3, result: true }]);
+  const closed = [];
+  const failed = checkedParts([1, 2, 3], 2, async n => {
+    if (n === 1) throw new Error('bad stream');
+    await new Promise(resolve => setImmediate(resolve));
+    closed.push(n);
+  });
+  await assert.rejects(failed, /bad stream/);
+  assert.deepEqual(closed, [2]);
+  await assert.rejects(checkedParts([], 0, async () => true), /concurrency/);
+});
+
+test('a late external request or color failure invalidates even previously checked parts', async t => {
+  const dir = scratch();
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  let external = false, colorFailed = false;
+  const store = chunkStore(dir, join(dir, 'out.mp4'), '.mp4', { canReuse: () => !external && !colorFailed });
+  t.after(() => store.close(true));
+  await store.start('resume');
+  const chunks = chunksOf(0, 6 * 30, 30);
+  for (const chunk of chunks) {
+    writeFileSync(store.drawing(chunk), 'checkpoint');
+    await store.finished(chunk, new Map());
+  }
+  for (const invalidAt of [0, 2]) {
+    external = colorFailed = false;
+    const probes = [];
+    const saved = await checkedParts(chunks, 2, async chunk => {
+      probes.push(chunk);
+      await new Promise(resolve => setImmediate(resolve));
+      if (chunk === chunks[invalidAt]) {
+        if (invalidAt === 0) external = true;
+        else colorFailed = true;
+      }
+      return 'verified stream';
+    }, { ready: store.done });
+    assert.deepEqual(saved, []);
+    assert.deepEqual(probes, chunks.slice(0, invalidAt + 2), 'no further files were opened');
+  }
+});
+
+test('checkpoint cancellation drains packet and surface probes through child close', { timeout: 5000 }, async t => {
+  const active = [];
+  t.mock.method(child, 'execFile', (tool, args, options, done) => {
+    assert.equal(tool, 'ffprobe');
+    // The process has exited. Its file and stdio handles have not closed.
+    const proc = Object.assign(new EventEmitter(), { pid: 1, exitCode: 0 });
+    active.push({ proc, done });
+    return proc;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const control = new AbortController(), { signal } = control;
+  const reason = new Error('browser closed');
+  let finished = false;
+  const checking = checkedParts([1, 2, 3], 2, n => n === 1 ? framesIn('a.mp4', signal)
+    : checkedSurfaceHash('b.mp4', { size: { w: 128, h: 72 }, rate: { num: 30, den: 1 }, count: 8, signal }),
+  { signal }).finally(() => { finished = true; });
+  const failure = assert.rejects(checking, error => error === reason);
+  control.abort(reason);
+  for (const { done } of active) done(new Error('cancelled'), '', '');
+  assert.equal(active.length, 2);
+  for (const { proc } of active) {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false, 'cleanup is still blocked');
+    proc.emit('close');
+  }
+  await failure;
+  assert.equal(active.length, 2, 'no probes launched after cancellation');
+});
 
 test('draft staging never sweeps siblings or leaves a failed layer in the export', async () => {
   const dir = scratch();

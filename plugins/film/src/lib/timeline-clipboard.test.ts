@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '../../server/ops.mjs';
-import { clipboardItemsOf, clipboardNow, copyLinks, pasteEdit, pasteLane, planCopies } from './timeline-clipboard.ts';
+import { clipboardItemsOf, clipboardNow, clipboardTracksOf, copyLinks, pasteEdit, pasteLane, planCopies, type PasteTarget } from './timeline-clipboard.ts';
 import { editModelOf } from './timeline-edit.ts';
 import type { TimelineBlock, TimelineTrack } from './timeline-layout';
 
@@ -17,7 +17,7 @@ const track = (docIndex: number, blocks: TimelineBlock[], extra: Partial<Timelin
 type Film = { tracks: { locked?: boolean; clips: { id: string; src: string; at?: number; time?: number[]; attrs?: Record<string, string> }[] }[] };
 const filmClip = (id: string, at: number, len: number, link?: string) => ({ id, src: `${id}.mp4`, ...(at ? { at } : {}), time: [0, len], ...(link ? { attrs: { 'data-link': link } } : {}) });
 const blockOf = (id: string, track: number, clip: number, startMs: number, endMs: number) => ({
-  ...block(id, track, clip, startMs, endMs), anchor: { move: 'at', resize: 'end', trimFrom: 0, parentStartMs: 0 }, sourceDurMs: 60_000,
+  ...block(id, track, clip, startMs, endMs), src: `${id}.mp4`, anchor: { move: 'at', resize: 'end', trimFrom: 0, parentStartMs: 0 }, sourceDurMs: 60_000,
 } as unknown as TimelineBlock);
 const spans = (film: Film) => film.tracks.map((t) => t.clips.map((c) => [c.id, c.at ?? 0, c.attrs?.['data-link'] ?? null] as const)
   .sort((x, y) => x[1] - y[1]));
@@ -57,6 +57,38 @@ test('a copied clip that is gone is counted, not swapped for whatever sits at it
   assert.deepEqual(now.items.map((i) => i.clipId), ['a']);
 });
 
+test('bulk clipboard lookup agrees with independent edits across duplicate, missing and moved blocks', () => {
+  const clips = Array.from({ length: 40 }, (_, i) => block(String(i), 0, i, 200 * i, 200 * i + 100));
+  const before = [track(0, clips.slice(0, 24)), track(1, clips.slice(22))];
+  const selection = [...clips.toReversed(), clips[3]!, block('absent', 3, 1, 1100, 1101)];
+  const copied = clipboardItemsOf(selection, before);
+  const individually = selection.flatMap((clip) => clipboardItemsOf([clip], before)).sort((a, b) => a.startMs - b.startMs);
+  assert.deepEqual(copied, individually);
+  const after = [
+    track(1, [block('3', 1, 0, 200, 333), ...clips.slice(32)]),
+    track(2, clips.slice(2, 34)),
+  ];
+  const current = clipboardNow(copied, after);
+  const expected = individually.flatMap((item) => clipboardNow([item], after).items);
+  assert.deepEqual(current, { items: expected, missing: 3 });
+  assert.equal(current.items.find((item) => item.clipId === '3')?.durMs, 133);
+});
+
+test('large placements respect the one millisecond tolerance, even for unsorted selections', () => {
+  const clips = Array.from({ length: 32 }, (_, i) => blockOf(String(i), 0, i, i * 200, i * 200 + 100));
+  const before = [track(0, clips)];
+  const copied = clipboardItemsOf(clips, before).reverse();
+  const plan = (start: number, selection = copied) => {
+    const target = [track(0, [blockOf('there', 0, 0, start, start + 40), ...clips])];
+    return pasteEdit(selection, target, editModelOf(target), 10000, null, { mode: 'place', magnet: false })!;
+  };
+  const moved = (ops: ReturnType<typeof plan>) => ops.some((op) => op.op === 'insert' && typeof op.track === 'object');
+  assert.equal(moved(plan(16099)), false);
+  assert.equal(moved(plan(16098)), true);
+  assert.equal(moved(plan(16099, [...copied, { ...copied[0]!, startMs: 6198 }])), true);
+  assert.equal(moved(plan(16099, copied.map((item) => ({ ...item, durMs: 1 })))), false);
+});
+
 test('the length pasted is the clip as it is now, not as copied', () => {
   const tracks = [track(0, [block('a', 0, 0, 0, 2000)])];
   const copied = clipboardItemsOf(tracks[0]!.blocks, tracks);
@@ -74,21 +106,141 @@ test('clips copied from several tracks go back to their own tracks, even onto a 
   }
 });
 
-test('⌘V goes onto the row under the pointer, else the selected clip\'s row, else each copy\'s own', () => {
+/* As in ProjectView: refresh the live clips, keep the cut clips, and plan both at the playhead. */
+function pasteLocal(before: TimelineTrack[], rows: TimelineTrack[], blocks: TimelineBlock[], atMs: number, target: PasteTarget, magnet = false) {
+  const copied = clipboardItemsOf(blocks, before);
+  const { items } = clipboardNow(copied, rows);
+  const all = copied.map((item) => items.find((i) => i.clipId === item.clipId) ?? item);
+  const { lane, pointed, sourceTracks } = pasteLane(rows, target, clipboardTracksOf(before));
+  return pasteEdit(all, rows, editModelOf(rows), atMs, lane, { mode: 'place', pointed, sourceTracks, magnet });
+}
+
+test('⌘V in the timeline or preview ignores other hovered and selected tracks, including locked ones', () => {
+  const a = blockOf('a', 0, 0, 0, 2000);
+  const rows = [track(0, [a]), track(1, [blockOf('b', 1, 0, 0, 1000)]), track(2, [], { locked: true })];
+  for (const hovered of ['doc-1', 'doc-2', null]) {
+    assert.deepEqual(pasteLocal(rows, rows, [a], 6000, { hovered, selected: 'b-b' }),
+      [{ op: 'insert', from: 'a', at: 6, track: 0 }]);
+  }
+  assert.equal(pasteLocal(rows, [{ ...rows[0]!, locked: true }, ...rows.slice(1)], [a], 6000, { hovered: 'doc-1', selected: null }), null);
+  /* A deliberate menu choice still wins. */
+  assert.deepEqual(pasteLocal(rows, rows, [a], 6000, { lane: 'doc-1', pointed: true }),
+    [{ op: 'insert', from: 'a', at: 6, track: 1 }]);
+});
+
+test('⌘V checks the entire gap on the original track and opens a neighbor only if it cannot fit', () => {
+  const a = blockOf('a', 0, 0, 0, 2000);
+  const rows = [track(0, [a, blockOf('b', 0, 1, 8000, 9000)]), track(1, [blockOf('c', 1, 0, 0, 1000)])];
+  const key = { hovered: 'doc-1', selected: null };
+  for (const at of [6000, 6500, 8100]) {
+    const ops = pasteLocal(rows, rows, [a], at, key)!;
+    const film = applyOps(filmOfRows(rows) as never, ops as never) as unknown as Film;
+    const result = spans(film).map((t) => t.map(([id, start]) => [id, start]));
+    assert.deepEqual(result, at === 6000
+      ? [[['a', 0], ['a-2', 6], ['b', 8]], [['c', 0]]]
+      : [[['a-2', at / 1000]], [['a', 0], ['b', 8]], [['c', 0]]]);
+  }
+});
+
+test('⌘V keeps the original row after a copied clip moves and checks its current length', () => {
+  const a = blockOf('a', 0, 0, 0, 1000);
+  const b = blockOf('b', 0, 1, 8000, 9000);
+  const before = [track(0, [a, b]), track(1, [blockOf('c', 1, 0, 0, 1000)])];
+  const rows = [track(0, [b]), track(1, [...before[1]!.blocks, blockOf('a', 1, 1, 1000, 3000)])];
+  const key = { hovered: null, selected: 'b-a' };
+  assert.deepEqual(pasteLocal(before, rows, [a], 6000, key), [{ op: 'insert', from: 'a', at: 6, track: 0 }]);
+  assert.deepEqual(pasteLocal(before, rows, [a], 6500, key), [{ op: 'insert', from: 'a', at: 6.5, track: { insert: 0 } }]);
+});
+
+test('moving a neighbor onto a locked track does not redirect the copied clip there', () => {
+  const a = blockOf('a', 0, 0, 0, 1000);
+  const b = blockOf('b', 0, 1, 1000, 2000);
+  const c = blockOf('c', 1, 0, 2000, 3000);
+  const before = [track(0, [a, b]), track(1, [c])];
+  const rows = [track(0, [a]), track(1, [b, c], { locked: true })];
+  assert.deepEqual(pasteLocal(before, rows, [a], 3000, { hovered: 'doc-1', selected: 'b-b' }),
+    [{ op: 'insert', from: 'a', at: 3, track: 0 }]);
+});
+
+test('the main track still snaps a single-track paste, but a multi-track paste keeps its timing together', () => {
+  const main = blockOf('v', 1, 0, 0, 2000);
+  for (const start of [0, 500]) {
+    const title = blockOf('t', 0, 0, start, start + 1000);
+    const rows = [track(0, [title], { role: 'mg' }), track(1, [main], { role: 'video' })];
+    const key = { hovered: 'doc-0', selected: null };
+    assert.deepEqual(pasteLocal(rows, rows, [main], 5000, key, true), [{ op: 'insert', from: 'v', at: 2, track: 1 }]);
+    const ops = pasteLocal(rows, rows, [title, main], 5000, key, true)!;
+    const result = applyOps(filmOfRows(rows) as never, ops as never) as unknown as Film;
+    assert.deepEqual(spans(result), [
+      [['t', start / 1000, null], ['t-2', 5 + start / 1000, null]],
+      [['v', 0, null], ['v-2', 5, null]],
+    ]);
+  }
+});
+
+test('⌘X then ⌘V restores a removed middle track above a locked neighbor, and reuses it on the next paste', () => {
+  const a = blockOf('a', 1, 0, 0, 2000);
+  const top = track(0, [blockOf('top', 0, 0, 0, 1000)]);
+  const bottom = track(2, [blockOf('bottom', 2, 0, 0, 1000)], { locked: true });
+  const before = [top, track(1, [a]), bottom];
+  const rows = [top, track(1, [blockOf('bottom', 1, 0, 0, 1000)], { locked: true })];
+  const key = { hovered: 'doc-1', selected: 'b-top' };
+  assert.deepEqual(pasteLocal(before, rows, [a], 5000, key), [{ op: 'insert', from: 'a', at: 5, track: { insert: 1 } }]);
+  const after = [top, track(1, [{ ...blockOf('restored', 1, 0, 5000, 7000), src: 'a.mp4' }]), bottom];
+  assert.deepEqual(pasteLocal(before, after, [a], 8000, key), [{ op: 'insert', from: 'a', at: 8, track: 1 }]);
+});
+
+test('a cut from the final row can be pasted back even beside a newly added track', () => {
+  const a = blockOf('a', 1, 0, 0, 2000);
+  const top = track(0, [blockOf('top', 0, 0, 0, 1000)]);
+  const before = [top, track(1, [a])];
+  const key = { hovered: 'doc-0', selected: null };
+  assert.deepEqual(pasteLocal(before, [top], [a], 5000, key), [{ op: 'insert', from: 'a', at: 5, track: { insert: 1 } }]);
+  const caption = track(1, [], { captions: { src: 'captions.vtt' } });
+  assert.deepEqual(pasteLocal(before, [top, caption], [a], 5000, key), [{ op: 'insert', from: 'a', at: 5, track: { insert: 2 } }]);
+});
+
+test('multi-track ⌘V keeps spacing and row order after a partial cut or a cut leaving no tracks', () => {
+  const a = blockOf('a', 0, 0, 0, 1000);
+  const b = blockOf('b', 1, 0, 500, 1500);
+  const key = { hovered: 'doc-1', selected: null };
+  const before = [track(0, [a]), track(1, [b])];
+  const ops = pasteLocal(before, [], [a, b], 5000, key)!;
+  const restored = applyOps({ tracks: [] } as never, ops.map((op) => op.op === 'insert'
+    ? { ...op, from: undefined, clip: filmClip(op.from!, 0, 1) } : op) as never) as unknown as Film;
+  assert.deepEqual(spans(restored), [[['a', 5, null]], [['b', 5.5, null]]]);
+  const partial = [track(0, [a]), track(1, [b, blockOf('c', 1, 1, 2000, 3000)])];
+  const rows = [track(0, [blockOf('c', 0, 0, 2000, 3000)])];
+  assert.deepEqual(pasteLocal(partial, rows, [a, b], 5000, key), [
+    { op: 'insert', from: 'b', at: 5.5, track: 0 },
+    { op: 'insert', from: 'a', at: 5, track: { insert: 0 } },
+  ]);
+});
+
+test('a restored row and a busy neighbor opening at the same index keep their original stacking order', () => {
+  const a = blockOf('a', 0, 0, 0, 1000);
+  const b = blockOf('b', 1, 0, 0, 1000);
+  const before = [track(0, [a]), track(1, [b, blockOf('c', 1, 1, 5000, 6000)])];
+  const rows = [track(0, [blockOf('c', 0, 0, 5000, 6000)])];
+  const ops = pasteLocal(before, rows, [a, b], 5000, { hovered: null, selected: null })!;
+  const restored = applyOps(filmOfRows(rows) as never, ops.map((op) => op.op === 'insert'
+    ? { ...op, from: undefined, clip: filmClip(op.from!, 0, 1) } : op) as never) as unknown as Film;
+  assert.deepEqual(spans(restored), [[['a', 5, null]], [['b', 5, null]], [['c', 5, null]]]);
+});
+
+test('⌘V for layers and clips from another timeline still uses the hovered row or selection', () => {
   const tracks = [
     track(0, [block('a', 0, 0, 0, 2000)]),
     track(1, [block('b', 1, 0, 0, 2000)]),
     track(1, [block('c', 1, 1, 1000, 3000)], { lane: 'doc-1#2' }),
   ];
-  assert.deepEqual(pasteLane(tracks, 'doc-1#2', 'b-a'), { lane: 'doc-1#2', pointed: true });
-  assert.deepEqual(pasteLane(tracks, null, 'b-b'), { lane: 'doc-1', pointed: false });
-  /* the row pointed at is gone (an undo took its track away), or holds no film.html track: the selection decides */
-  assert.deepEqual(pasteLane(tracks, 'doc-7', 'b-a'), { lane: 'doc-0', pointed: false });
-  assert.deepEqual(pasteLane([...tracks, { lane: 'captions', blocks: [] } as unknown as TimelineTrack], 'captions', 'b-a'), { lane: 'doc-0', pointed: false });
-  assert.deepEqual(pasteLane(tracks, null, null), { lane: null, pointed: false });
+  assert.deepEqual(pasteLane(tracks, { hovered: 'doc-1#2', selected: 'b-a' }), { lane: 'doc-1#2', pointed: true });
+  assert.deepEqual(pasteLane(tracks, { hovered: null, selected: 'b-b' }), { lane: 'doc-1', pointed: false });
+  assert.deepEqual(pasteLane(tracks, { hovered: 'doc-7', selected: 'b-a' }), { lane: 'doc-0', pointed: false });
+  assert.deepEqual(pasteLane(tracks, { hovered: null, selected: null }), { lane: null, pointed: false });
 });
 
-test('a clip copied from the first track and pasted with the pointer on the third lands there at the playhead', () => {
+test('a clip explicitly pasted onto the third track lands there at the chosen time', () => {
   const tracks = [
     track(0, [blockOf('a', 0, 0, 0, 2000)]),
     track(1, [blockOf('b', 1, 0, 0, 6000)]),

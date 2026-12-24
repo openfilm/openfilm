@@ -2,6 +2,7 @@
 //! until the renderer fences its GPU reads. Never fall back to CPU pixels.
 mod planar;
 pub(super) mod seek;
+use crate::composite::DecoderViews;
 use crate::control::Cancel;
 use std::mem::ManuallyDrop;
 use std::ptr::{copy_nonoverlapping, null_mut};
@@ -108,6 +109,7 @@ struct Rolling {
     last: Option<i64>,
 }
 pub struct Decoder {
+    views: Option<DecoderViews>,
     cancel: Cancel,
     planar: planar::History,
     retain: bool,
@@ -162,6 +164,15 @@ fn select_p010(mft: &IMFTransform) -> Result<()> {
 }
 
 impl Decoder {
+    pub fn views(&mut self, composed: bool) -> Option<DecoderViews> {
+        if !composed {
+            self.views = None;
+        } else {
+            self.views.get_or_insert_default();
+        }
+        self.views.clone()
+    }
+
     pub fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self> {
         init()?;
         let mut token = 0;
@@ -192,6 +203,7 @@ impl Decoder {
             match attempt {
                 Ok(mft) => {
                     return Ok(Self {
+                        views: None,
                         cancel: Cancel::default(),
                         planar: Default::default(),
                         retain: false,
@@ -472,7 +484,7 @@ impl Decoder {
         unsafe { self.mft.ProcessInput(0, sample, 0) }
     }
 
-    fn output(&self) -> Result<Option<IMFSample>> {
+    fn output(&mut self) -> Result<Option<IMFSample>> {
         unsafe {
             for _ in 0..256 {
                 self.cancel.check()?;
@@ -489,6 +501,9 @@ impl Decoder {
                 match status {
                     Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                     Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                        if let Some(views) = self.views.take() {
+                            views.invalidate();
+                        }
                         select_p010(&self.mft)?;
                         continue;
                     }
@@ -540,6 +555,7 @@ impl Decoder {
 }
 impl Drop for Decoder {
     fn drop(&mut self) {
+        self.views = None;
         self.held = Default::default();
         self.sparse = Default::default();
         self.planar = Default::default();

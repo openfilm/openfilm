@@ -21,8 +21,7 @@ import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { ProjectsPopover } from '@/components/ProjectsLibrary';
-import { SettingsModal } from '@/components/settings/SettingsModal';
-import { useSettings } from '@/components/settings/use-settings';
+import { SettingsModal, useSettings } from '@/components/settings/use-settings';
 import { Toast, useToast } from '@/components/Toast';
 import { useWindowSize } from '@/lib/window-size';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
@@ -81,7 +80,7 @@ export function DesktopHome() {
       </div>
       {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(!inChat)} />, host) : null}
       <CommunityBoundary><PluginsWindow projectId={null} /></CommunityBoundary>
-      <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
+      {settingsOpen !== null && <React.Suspense fallback={null}><SettingsModal open section={settingsOpen} onClose={() => setSettingsOpen(null)} /></React.Suspense>}
       <div className="fixed"><Toast toast={toast.current} /></div>
     </>
   );

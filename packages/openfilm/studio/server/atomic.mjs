@@ -15,7 +15,7 @@ const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 export const tempPath = (/** @type {string} */ path) => `${path}.${randomBytes(6).toString('hex')}.tmp`;
 
 /** A file operation retried for about five seconds while a Windows sharing violation is transient. */
-async function whenFree(/** @type {() => Promise<void>} */ operation) {
+export async function whenFree(/** @type {() => Promise<void> | void} */ operation) {
   for (let attempt = 0; ; attempt++) {
     try { return await operation(); }
     catch (e) {
@@ -79,12 +79,13 @@ export function noteWrites(each) { watchers.add(each); return () => { watchers.d
 /**
  * Rename `from` over `to`, trying again while Windows says the file is busy. `follows`: this write finishes someone
  * else's (see `writes`).
- * @param {string} from @param {string} to @param {{ follows?: boolean }} [o]
+ * Set metadataOnly for streamed binary files. The journal needs their paths, not a copy of the bytes.
+ * @param {string} from @param {string} to @param {{ follows?: boolean, metadataOnly?: boolean }} [o]
  */
-export async function replaceFile(from, to, { follows = false } = {}) {
+export async function replaceFile(from, to, { follows = false, metadataOnly = false } = {}) {
   const told = writes?.wants(to) ? writes : null;
   const session = writer.getStore()?.session;
-  if (told) await told.wrote(to, await readFile(from).catch(() => null), { follows, ...(session ? { session } : {}) });
+  if (told) await told.wrote(to, metadataOnly ? null : await readFile(from).catch(() => null), { follows, ...(session ? { session } : {}) });
   await whenFree(() => rename(from, to));
   for (const each of watchers) each(to);
   await told?.placed?.(to);

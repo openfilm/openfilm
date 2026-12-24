@@ -9,6 +9,7 @@
  */
 import React, { useSyncExternalStore } from 'react';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
+import { studioHost } from './host.ts';
 
 /** A workbench's name: its plugin's (`edit`, `canvas`), or the uid of one someone made, for the surface it brings (components/surfaces). */
 export type Workbench = string;
@@ -95,6 +96,13 @@ export interface Profile {
   difficulty?: number; ease?: number; audience?: Record<string, string>; cost?: 'free' | 'generation';
 }
 
+/** The desktop offers every editor. The browser edition has only the shipped editors marked for the web. */
+export const workbenchHere = (p: Pick<Plugin, 'web' | 'skill'>, inApp: boolean = Boolean(studioHost)): boolean =>
+  inApp || Boolean(p.web && !p.skill);
+
+/** Filter before building the launcher, opening links or preloading editors. Keep connectors and extensions. */
+export const pluginHere = (p: Plugin): boolean => !p.workbench || workbenchHere(p);
+
 /* none known until Studio answers (what a browser kept of an earlier answer is used meanwhile): the page names no
    plugin of its own (shell/workbenches waits for the answer before it says none is on) */
 const DEFAULT: readonly Plugin[] = [];
@@ -152,7 +160,7 @@ async function read(): Promise<void> {
   try { before = localStorage.getItem(BEFORE); } catch { /* none */ }
   if (before != null) {
     const on = new Set(before.split(','));
-    const differ = plugins.filter((p) => !p.soon && !p.chat && p.workbench && on.has(p.workbench) !== p.on).sort((a, b) => Number(on.has(b.workbench!)) - Number(on.has(a.workbench!)));
+    const differ = plugins.filter((p) => !p.soon && !p.chat && p.workbench && workbenchHere(p) && on.has(p.workbench) !== p.on).sort((a, b) => Number(on.has(b.workbench!)) - Number(on.has(a.workbench!)));
     for (const p of on.size ? differ : []) {
       // eslint-disable-next-line no-await-in-loop
       const answer = await put(p.id, on.has(p.workbench!)).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown } | null;
@@ -277,10 +285,13 @@ export function useStudioPlugins(): readonly Plugin[] | null {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => (start(), answered ? current : null), () => null);
 }
 
-/* the plugins a person turns and sees, the libraries and Chat's own left out: kept for each list read, so a hook gives the same one */
-let listedOf: { from: readonly Plugin[]; list: readonly Plugin[] } | null = null;
+/* Keep each snapshot stable across reads. An embedded host can become available as Studio starts. */
+let listedOf: { from: readonly Plugin[]; inApp: boolean; list: readonly Plugin[] } | null = null;
 const listed = (all: readonly Plugin[]): readonly Plugin[] => {
-  if (listedOf?.from !== all) listedOf = { from: all, list: all.some((p) => p.library || p.chat) ? all.filter((p) => !p.library && !p.chat) : all };
+  const inApp = Boolean(studioHost);
+  if (listedOf?.from !== all || listedOf.inApp !== inApp) {
+    listedOf = { from: all, inApp, list: all.filter((p) => !p.library && !p.chat && pluginHere(p)) };
+  }
   return listedOf.list;
 };
 

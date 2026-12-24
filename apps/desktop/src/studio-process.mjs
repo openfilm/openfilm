@@ -36,7 +36,7 @@ import { startStudio, vaultSealer } from 'openfilm/server';
 import { desktopAccount } from 'openfilm/desktop-account';
 import { beginHeadlessInstallation, launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
-import { ffmpegInstallation, ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { ffmpegInstallation, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { nodeProgram } from 'openfilm/node-program';
 import { watchExportActivity } from './keep-awake.mjs';
 
@@ -166,10 +166,11 @@ try {
   process.exit(1);
 }
 
-send({ type: 'ffmpeg', found: ffmpegOnPath(process.env.PATH) });
+const found = await probeFfmpeg(process.env.PATH);
+if (!stopping) send({ type: 'ffmpeg', found });
 
 /* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
-try {
+if (!stopping) try {
   const browser = await launch();
   finish?.(null);
   // The verified launch already released the exports.

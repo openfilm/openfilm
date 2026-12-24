@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { startPages } from 'openfilm/kernel/server/pages';
-import { hevcPreviewIndex } from './hevc-preview-index.mjs';
+import { hevcPreviewIndex, hevcPreviewIndexes } from './hevc-preview-index.mjs';
 import { hevcPrefix } from './hdr-compositor.mjs';
 import { seekPage } from './hevc-preview-playback.mjs';
 import { serve } from './host.mjs';
@@ -345,4 +346,87 @@ test('long open GOP pages retain global packet reads and the original 10-bit pix
   assert.equal(await (await query('index', { frame: leading })).json(), null);
   assert.equal((await query('packets', { frame: leading, identity })).status, 204);
   assert.equal((await (await query('index')).json()).selective, false);
+});
+
+test('long-file page proofs reuse only the six most recent verified source tables per folder', { skip }, async t => {
+  const { file, data } = fixture(t, '96x64', 4200);
+  const build = hevcPreviewIndexes();
+  const reference = await hevcPreviewIndex(file, undefined, 4096);
+  const folder = dirname(file);
+  const more = Array.from({ length: 6 }, (_, i) => join(folder, i + '.mov'));
+  for (const name of more) writeFileSync(name, data);
+  const catalog = await build(file);
+  const sync = catalog.packets.findLast(p => p.key).offset;
+  // The published catalog must not alias either the sample table or the
+  // flags used to prove an inter picture on a subsequent cold page.
+  catalog.packets.at(-1).offset = 0;
+  catalog.order.reverse();
+  for (const name of more.slice(0, 5)) assert.ok((await build(name))?.paged);
+  const fd = await open(file);
+  const prototype = Object.getPrototypeOf(fd);
+  await fd.close();
+  const reads = t.mock.method(prototype, 'read');
+  const offsets = () => reads.mock.calls.map(c => c.arguments[3]);
+  const inter = reference.packets.filter(p => p.seek && !p.key).map(p => p.offset);
+  assert.deepEqual(await build(file, undefined, 4096), reference);
+  assert.deepEqual(offsets(), inter, 'only the unverified inter headers in this page');
+  assert.ok(reads.mock.calls.every(c => c.this.fd === -1));
+  assert.ok((await build(more[5])).paged);
+  reads.mock.resetCalls();
+  assert.ok((await build(file, undefined, 511)).segment);
+  assert.ok(!offsets().includes(0), 'the hot camera survived a cut');
+  reads.mock.resetCalls();
+  assert.ok((await build(more[0], undefined, 4096)).segment);
+  assert.ok(offsets().includes(0), 'the oldest source rereads the container');
+  reads.mock.resetCalls();
+  assert.deepEqual(await hevcPreviewIndexes()(file, undefined, 4096), reference);
+  assert.ok(offsets().includes(0), 'a second folder owns a separate cache');
+  reads.mock.restore();
+  data[sync + 4] |= 128;
+  writeFileSync(file, data);
+  assert.equal(await build(file, undefined, 4096), null, 'a changed key cannot use an old proof');
+  assert.equal(await build(file), null, 'a changed key also invalidates the catalog');
+});
+
+test('a slow header does not hold the other seven reads and a failed page drains every slot', { skip, timeout: 15000 }, async t => {
+  const { file } = fixture(t);
+  const { packets } = await hevcPreviewIndex(file);
+  const handle = await open(file);
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  const ninth = Promise.withResolvers();
+  const offsets = new Set(packets.map(p => p.offset));
+  let first, active = 0, peak = 0;
+  const read = prototype.read;
+  t.mock.method(prototype, 'read', async function (...args) {
+    const offset = args[3];
+    if (!offsets.has(offset)) return read.apply(this, args);
+    peak = Math.max(peak, ++active);
+    try {
+      if (offset === packets[0].offset) {
+        first = this;
+        await gate.promise;
+      }
+      if (offset === packets[8].offset) {
+        ninth.resolve();
+        throw Error('interrupted disk read');
+      }
+      return await read.apply(this, args);
+    } finally {
+      active--;
+    }
+  });
+  const index = hevcPreviewIndex(file);
+  try {
+    await Promise.race([ninth.promise, index]);
+    assert.equal(peak, 8);
+    assert.ok(first.fd >= 0);
+  } finally {
+    gate.resolve();
+  }
+  assert.equal(await index, null);
+  assert.equal(active, 0);
+  assert.equal(first.fd, -1);
 });

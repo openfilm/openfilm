@@ -48,7 +48,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { modelWeights } from '../../../scripts/model-weights.mjs';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
-import { PACKAGE_FILTER, PACKAGE_RECORD, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
+import { PACKAGE_FILTER, PACKAGE_RECORD, WINDOWS_DEPENDENCY_EXCLUDE, countPackageFiles, programFiles, undecodableFiles, unlistedProgramFiles, writePackageRecord } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
@@ -286,7 +286,8 @@ await builder.build({
     /* what the app's own Node runs (2b): the CLI the agents run, the agents' adapters, OpenFilm's own agent, what Studio
        starts, and every package they need. The rest (the main process's own code, the updater) stays in the archive */
     asarUnpack: unpackPatterns(unpacked),
-    files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...(linux ? ['build/icon.png'] : []), ...(win ? ['build/icon.ico'] : [])],
+    files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*',
+      ...(linux ? ['build/icon.png'] : []), ...(win ? ['build/icon.ico', WINDOWS_DEPENDENCY_EXCLUDE] : [])],
     /* The runtime programs (2b) run as files of their own beside the archive. */
     extraResources: [{ from: runtime, to: 'runtime' }],
     directories: { output: out, buildResources: join(desktop, 'build') },

@@ -66,7 +66,7 @@ window.film = { duration: 2, width: 640, height: 360, ready: new Promise((r) => 
  * (of a page's own video the one it holds: a page has it put on screen itself), `asked` every address asked for, `lost`
  * the pictures sought while the seek before was still under way, which gives that one up.
  */
-async function preview(t, browser, src, { windows = false } = {}) {
+async function preview(t, browser, src, { windows } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'of-open-gop-'));
   const listen = async (answer) => { const server = createServer(answer), port = await listenLocal(server); t.after(() => { server.closeAllConnections(); server.close(); }); return `http://127.0.0.1:${port}`; };
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -89,7 +89,8 @@ async function preview(t, browser, src, { windows = false } = {}) {
     const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
     Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { ...own, set(s) { void window.soughtTo(s, this.seeking); own.set.call(this, s); } });
     let host;
-    if (windows) Object.defineProperty(window, 'filmHost', { configurable: true, get: () => host, set(v) { host = Object.assign(v, { reuseWakeFrame: true, pictureClock: false }); } });
+    // Simulate both hosts explicitly, even when running on Windows itself.
+    if (windows !== undefined) Object.defineProperty(window, 'filmHost', { configurable: true, get: () => host, set(v) { host = Object.assign(v, { reuseWakeFrame: windows, pictureClock: false }); } });
   }, windows);
   await page.goto(top);
   await page.waitForFunction(() => window.events.some((e) => e.type === 'ready'), null, { timeout: 20_000 });

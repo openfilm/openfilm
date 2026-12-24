@@ -31,8 +31,15 @@ const groups = {
     'packages/openfilm/studio/server/community-search.test.mjs',
     'packages/openfilm/studio/server/providers/web.test.mjs',
   ],
+  'plugins/avatar/': ['plugins/avatar/src/lib/*.test.ts'],
   'plugins/canvas/': ['plugins/canvas/add.test.mjs', 'plugins/canvas/save-library.test.mjs', 'plugins/canvas/src/lib/*.test.ts'],
-  'plugins/cut/': ['plugins/cut/src/lib/*.test.ts'],
+  'plugins/cut/': ['plugins/cut/src/lib/*.test.ts', 'plugins/cut/src/extend/*.test.ts'],
+  'plugins/sound/': [
+    'plugins/sound/src/lib/*.test.ts',
+    'plugins/sound/server/analysis.test.mjs',
+    'plugins/sound/server/restoration.test.mjs',
+    'packages/openfilm/src/sound-engine.test.mjs',
+  ],
   'plugins/film/': [
     'plugins/film/src/lib/*.test.ts',
     'plugins/film/lib/film-doc.test.mjs',
@@ -42,6 +49,7 @@ const groups = {
     'plugins/film/lib/clip-motion.test.mjs',
     'plugins/film/server/nle-fractional-cut.test.mjs',
     'plugins/film/server/nle-markers.test.mjs',
+    'plugins/film/server/audio-repair.test.mjs',
   ],
 };
 

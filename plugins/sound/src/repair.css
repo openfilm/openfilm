@@ -1,0 +1,51 @@
+.sm-modes {display:grid;grid-template-columns:1fr 1fr;gap:3px;margin:13px 15px 0;padding:3px;border-radius:9px;background:var(--bg-field);color:var(--text-muted)}
+.sm-modes button {display:flex;align-items:center;justify-content:center;min-width:0;gap:6px;font-size:12px;line-height:1.4;padding:7px 3px;border-radius:6px;cursor:pointer;color:inherit;transition:color .16s,background-color .16s}
+.sm-modes svg {width:14px;height:14px;flex:none}
+.sm-modes button[aria-pressed=true] {background:var(--bg-raised);color:var(--text);font-weight:600;box-shadow:var(--shadow-sm)}
+.sm-modes button[aria-pressed=true] svg,.sm-modes button:hover {color:var(--accent)}
+.sm-modes button:focus-visible {outline:2px solid var(--accent)}
+.sm-panel.sr-panel {padding-top:15px}
+.sr-panel .sm-header {margin-bottom:7px}
+.sr-panel .sr-cover {margin:11px 0;padding:10px 12px 11px;border-radius:10px;text-align:center;overflow:hidden;background:linear-gradient(110deg,color-mix(in srgb,var(--sm-music) 7%,var(--bg-panel)),color-mix(in srgb,var(--accent) 6%,var(--bg-panel)))}
+.sr-panel svg.sr-art {display:block;width:100%;height:78px;margin:0 auto 4px;mask-image:linear-gradient(to right,transparent,#000 15%,#000 85%,transparent)}
+.sr-panel .sr-art[data-busy=true] {animation:sm-listen 1s ease-in-out infinite alternate}
+.sr-panel .sm-player {margin-top:12px;padding:10px 11px 7px}
+.sr-panel .sm-monitor {height:69px;color:var(--sm-voice)}
+.sr-panel [data-monitor=originalSound] .sm-monitor {color:var(--text-muted)}
+.sr-panel [data-monitor=residual] .sm-monitor {color:var(--sm-music)}
+.sr-panel .sr-origin {color:var(--text-muted);font-size:10.5px}
+.sr-panel .sr-loop {color:var(--text-muted);padding:5px}
+.sr-panel .sr-loop[aria-pressed=true],.sr-panel .sr-loop:hover {background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent)}
+.sr-panel .sr-listen {display:contents}
+.sr-panel .sr-listen .sm-ab {grid-template-columns:.9fr 1fr 1.25fr;position:sticky;top:4px;z-index:1}
+.sr-panel .sr-listen .sm-ab[data-compact=true] {grid-template-columns:29px .9fr 1fr 1.25fr;background:color-mix(in srgb,var(--bg-panel) 91%,var(--text));box-shadow:0 0 0 4px var(--bg-panel),0 4px 9px var(--bg-panel)}
+.sr-panel .sr-listen .sm-ab .sr-mini {background:var(--primary);color:var(--on-primary);padding:0;align-self:center;width:26px;height:26px;border-radius:50%}
+.sr-panel .sr-mini svg {fill:currentColor;width:12px;height:12px}
+.sr-panel .sr-listen .sm-ab button {min-width:0;overflow-wrap:anywhere}
+.sr-panel .sm-ab [data-repair-channel=cleanedSound][aria-pressed=true] {color:var(--sm-voice)}
+.sr-panel .sm-ab [data-repair-channel=residual][aria-pressed=true] {color:var(--sm-music)}
+.sr-panel .sr-saved {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;margin-top:6px}
+.sr-panel .sr-saved span,.sr-panel .sr-saved button {display:flex;align-items:center;gap:5px;color:var(--accent);font-size:11.5px}
+.sr-panel .sr-saved button {color:var(--text-muted);padding:4px}
+.sr-panel .sr-saved button:hover {color:var(--text);background:var(--bg-pressed)}
+.sr-panel .sr-jump {margin-top:5px;color:var(--accent)}
+.sr-panel .sr-presets {display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:3px 0 15px}
+.sr-panel .sr-presets button {background:var(--bg-field);border:1px solid transparent;padding:8px 3px;font-size:11.5px;line-height:1.4;flex-wrap:wrap}
+.sr-panel .sr-presets button:hover {background:var(--bg-pressed)}
+.sr-panel .sr-presets button[aria-pressed=true] {background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 42%,transparent);font-weight:600}
+.sr-panel .sm-heading {min-height:44px;padding:10px 0 6px}
+.sr-panel .sm-heading .sm-reset {padding-inline:4px}
+.sr-panel .sm-heading h4 {font-size:12px}
+.sr-panel fieldset.sr-controls {margin-top:13px;border-top:1px solid var(--border)}
+.sr-panel .sr-controls>p {margin-top:4px;font-size:11px}
+.sr-panel .sm-slider {gap:6px}
+.sr-panel .sm-slider input {height:18px}
+.sr-panel .sm-slider input::-webkit-slider-thumb {height:12px;width:12px;margin-top:-4.5px}
+.sr-panel .sm-slider input:hover::-webkit-slider-thumb {box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}
+.sr-panel .sm-status svg {flex:none}
+.sr-panel .sr-spin {animation:sr-spin .9s linear infinite}
+@keyframes sr-spin {to{transform:rotate(360deg)}}
+@container(max-width:270px) {
+  .sr-panel .sr-origin {display:none}
+  .sr-panel .sr-presets button {flex-direction:column}
+}

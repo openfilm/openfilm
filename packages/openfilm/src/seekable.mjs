@@ -592,19 +592,10 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       /* with an alpha to keep: VP9, which every Chromium decodes with its alpha; else H.264 */
       const named = need.parts && ofParts ? ofParts : base;
       const out = need.alpha ? `${base}.webm` : fine ? `${named}${FINE}` : `${named}.mp4`;
-      /* one copy of a file at a time in this process (pages drawn at once may share a source): a render asking for one
-         being made waits for it, and makes it itself when the render making it was cancelled */
-      const shared = () => {
-        let job = making.get(out);
-        if (!job) {
-          job = makeCopy(file, out, need, signal, fine && !need.alpha).finally(() => making.delete(out));
-          making.set(out, job);
-        }
-        return job;
-      };
+      /* A new reader arriving while the previous writer closes retries after cleanup. */
       let waiting = making.has(out);
       const finish = startMediaCopy(need.why === 'slow' ? 'seekable' : 'compatibility', !!need.parts);
-      const wait = () => waiting && signal && process.platform === 'win32' ? waitSharedCopy(shared(), signal) : shared();
+      const wait = () => sharePlaybackCopy(out, stop => makeCopy(file, out, need, stop, fine && !need.alpha), signal);
       let result = await wait();
       if (result === 'cancelled' && !signal?.aborted) {
         waiting = making.has(out);
@@ -643,8 +634,37 @@ const FINE = '-fine.mp4';
     was made for, never by the preview. @param {string} copy */
 export const partialCopy = (copy) => /-p[0-9a-f]{8}(?:-fine)?(?:-srgb)?\.mp4$/.test(copy);
 
-/** @type {Map<string, Promise<'made' | 'failed' | 'cancelled' | 'disk-full'>>} the copies being made in this process, by their path */
+/** @typedef {'made' | 'failed' | 'cancelled' | 'disk-full'} CopyResult */
+/** @type {Map<string, {done: Promise<CopyResult>, stop: AbortController, readers: number}>} */
 const making = new Map();
+
+/** No single render owns a shared writer. A cancelled reader may leave immediately
+ * while another still needs it. The last one waits for the writer to close and clean up.
+ * @param {string} out @param {(stop:AbortSignal) => Promise<CopyResult>} write
+ * @param {AbortSignal} [signal] @returns {Promise<CopyResult>} */
+async function sharePlaybackCopy(out, write, signal) {
+  if (signal?.aborted) return 'cancelled';
+  let current = making.get(out);
+  if (!current) {
+    const stop = new AbortController();
+    const done = write(stop.signal).finally(() => making.delete(out));
+    current = { done, stop, readers: 0 };
+    making.set(out, current);
+  }
+  const job = current;
+  job.readers++;
+  if (!signal) return job.done;
+  const left = Promise.withResolvers();
+  const cancel = () => {
+    if (--job.readers === 0) job.stop.abort(signal.reason);
+    else left.resolve('cancelled');
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const result = await Promise.race([job.done, left.promise]);
+    return signal.aborted ? 'cancelled' : result;
+  } finally { signal.removeEventListener('abort', cancel); }
+}
 
 /** Leave another render's copy running when only this waiter was cancelled.
  * The owner still waits for complete shutdown before it drops its part file.
@@ -829,7 +849,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     if (cause.code === 'ENOSPC' || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(cause.message)) return 'disk-full';
     return 'failed';
   }
-  return putInPlace(part, out);
+  return putInPlace(part, out, signal);
 }
 
 /**
@@ -837,13 +857,15 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
  * (Windows, while a browser reads it) leaves that copy, the same picture. A file a virus scanner or the indexer holds
  * for a moment refuses to move on Windows (EPERM, EACCES, EBUSY): tried again for a few seconds before the copy counts
  * as not made.
- * @param {string} part @param {string} out @returns {Promise<'made' | 'failed'>}
+ * @param {string} part @param {string} out @param {AbortSignal} [signal] @returns {Promise<'made' | 'failed' | 'cancelled'>}
  */
-async function putInPlace(part, out) {
+async function putInPlace(part, out, signal) {
   /* a part that cannot be removed (Windows, a moment after its encoder ends) stays in the cache folder */
   const drop = () => { try { rmSync(part, { force: true }); } catch { /* left */ } };
   try {
-    await renameWithRetry(part, out, undefined, {
+    // On Windows ffmpeg may finish successfully before taskkill reaches it.
+    // Recheck cancellation also between retries of an indexer-locked rename.
+    await renameWithRetry(part, out, signal, {
       rename: (from, to) => {
         try { renameSync(from, to); } catch (e) { if (existsSync(to)) { drop(); return; } throw e; }
       },
@@ -851,7 +873,7 @@ async function putInPlace(part, out) {
     return 'made';
   } catch {
     drop();
-    return 'failed';
+    return signal?.aborted ? 'cancelled' : 'failed';
   }
 }
 

@@ -801,10 +801,13 @@ const im=c.createImageData(320,180);for(let i=0;i<im.data.length;i+=4){s=(s*1664
       .trim().split('\n').reduce((n, size) => n + Number(size), 0);
     return (bytes * 8) / Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }));
   };
-  const average = await exported({ kind: 'video', bitrate: 400_000, audio: false }, 'Rate', folder);
-  assert.equal(average.encoder, 'libx264', 'never the chip: its encoders do not hold a rate');
+  /* Windows can select a constrained-VBR hardware encoder by default. Exercise the processor explicitly. */
+  const cpu = { kind: 'video', bitrate: 400_000, hardware: false, audio: false };
+  const average = await exported(cpu, 'Rate', folder);
+  assert.equal(average.encoder, 'libx264');
   assert.ok(Math.abs(rate(average.out) / 400_000 - 1) < 0.1, `near the rate: ${Math.round(rate(average.out) / 1000)}k`);
-  const capped = await exported({ kind: 'video', bitrate: 400_000, maxrate: 400_000, audio: false }, 'Rate', folder);
+  const capped = await exported({ ...cpu, maxrate: 400_000 }, 'Rate', folder);
+  assert.equal(capped.encoder, 'libx264');
   /* within the twentieth a file size leaves (export-spec.ts): the encoder's buffer of a second can start full */
   assert.ok(rate(capped.out) <= 400_000 * 1.05, `its peaks held to it: ${Math.round(rate(capped.out) / 1000)}k`);
 });
@@ -815,6 +818,46 @@ test('a video exported at a loudness has its sound there, true peaks under -1 dB
   const { lufs, peak } = await loudnessOf(/** @type {string} */ (done.out));
   assert.ok(Math.abs(lufs - -23) <= 0.5, `integrated loudness ${lufs}`);
   assert.ok(peak <= -1, `true peak ${peak}`);
+});
+
+test('repaired audio follows trim, speed and reversal into the mix, stems and movie, with original streams as fallback', ffmpeg, async () => {
+  const dir = join(scratch, 'Repair');
+  mkdirSync(join(dir, 'assets', 'repairs'), { recursive: true });
+  const run = (...args) => execFileSync('ffmpeg', ['-v', 'error', ...args], { windowsHide: true });
+  const src = 'assets/video.mp4', first = 'assets/repairs/one.wav', second = 'assets/repairs/two.wav';
+  const silent = 'anullsrc=cl=mono:r=48000:d=3', tone = 'sine=f=660:d=3:r=48000';
+  run('-f', 'lavfi', '-i', 'color=red:size=160x90:rate=10:duration=3', '-f', 'lavfi', '-i', silent, '-f', 'lavfi', '-i', tone,
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a', 'aac', join(dir, src));
+  run('-f', 'lavfi', '-i', tone, '-af', "volume=0:enable='gte(t,1.5)'", join(dir, first));
+  run('-f', 'lavfi', '-i', silent, join(dir, second));
+  const clip = { id: 'v', src, time: [0.5, 2.5], speed: 2, reverse: true };
+  const doc = { stage: { w: 160, h: 90 }, tracks: [
+    { clips: [{ ...clip, overrides: [{ audioRepair: { src: first, source: src, stream: 1 } }] }] },
+    { clips: [{ ...clip, id: 'a', sound: true, stream: 2, attrs: { 'data-sound-role': 'voice' },
+      overrides: [{ audioRepair: { src: second, source: src, stream: 2 } }] }] },
+  ] };
+  writeFileSync(join(dir, 'film.html'), filmHtml(doc));
+  const audible = file => {
+    const pcm = new Float32Array(Uint8Array.from(run('-i', file, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-')).buffer);
+    return [.2, .7].map(at => pcm.subarray(at * 48000, (at + .1) * 48000).some(v => Math.abs(v) > .02));
+  };
+  const audio = { kind: 'audio', format: 'wav', mix: true, stems: true };
+  const stems = async name => Object.fromEntries((await exported(audio, name, dir)).outputs.map(file =>
+    [basename(file, '.wav').split(' - ').pop(), audible(file)]));
+  assert.deepEqual(await stems('Fixed'), { mix: [false, true], footage: [false, true], voice: [false, false] });
+  const movie = await exported({ kind: 'video', codec: 'h264', fps: 10, hardware: false }, 'Fixed movie', dir);
+  assert.deepEqual(audible(movie.out), [false, true]);
+  assert.ok(near(firstFrame(movie.out).at(20, 20), [255, 0, 0], 48), 'the original picture is retained');
+  const source = doc.tracks[0].clips[0];
+  const file = join(dir, 'film.html');
+  writeFileSync(file, filmHtml({ ...doc, tracks: [{ clips: [{ ...source, reverse: undefined, speed: 1 }] }] }));
+  const nle = await exported({ kind: 'nle', format: 'xml', fps: 10, audio: 'clips', subtitles: false }, 'Fixed NLE', dir);
+  assert.deepEqual(readdirSync(join(dirname(nle.out), 'media')).sort(), ['one.wav', 'video.mp4']);
+  assert.match(readFileSync(nle.out, 'utf8'), /one\.wav/);
+  writeFileSync(file, filmHtml(doc));
+  rmSync(join(dir, first));
+  rmSync(join(dir, second));
+  assert.deepEqual(await stems('Fallback'), { mix: [true, true], footage: [false, false], voice: [true, true] });
 });
 
 test('the sound exported at a loudness: the mix brought there, the stems as they are', ffmpeg, async () => {

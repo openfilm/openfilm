@@ -273,8 +273,9 @@ export const FilmPlayer = React.forwardRef<FilmPlayerHandle, {
     keepHabits({ volume: vol, muted: mute });
   };
 
-  /* the keys, while it is on the page and nothing else has them */
-  React.useEffect(() => {
+  /* Install before the first visible frame. Space pressed as the dialog opens
+     must reach this player before the timeline underneath can take it. */
+  React.useLayoutEffect(() => {
     if (!src) return undefined;
     const key = (e: KeyboardEvent) => {
       const player = root.current;

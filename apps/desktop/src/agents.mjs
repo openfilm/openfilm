@@ -37,7 +37,6 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, posix, win32 } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import * as acp from '@agentclientprotocol/sdk';
 import { PATH_SEP, childEnvironment, lastPathSource, loginShellEnvironment, loginShellVariables, shellSubset } from './environment.mjs';
 import { AGENT_PROGRAMS, HOME_BIN_CANDIDATES, antigravityVersion, chosenProgram, claudeUpdate, claudeVersion, codexAppCopies, codexVersion, desktopApp, detectAgentInstallation, executableFile, installCommand, laterVersion, notTheAgent, searchReport } from './agent-installation.mjs';
 import { logSwitches } from './agent-logs.mjs';
@@ -51,6 +50,9 @@ import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
 import { systemPrompt } from 'openfilm/system-prompt';
 
 const require = createRequire(import.meta.url);
+/* The agent catalogue is used before the window opens. Only an actual connection
+   needs the SDK and its schema validators. Load them before spawning a child. */
+const acpSdk = () => require('@agentclientprotocol/sdk');
 
 /**
  * Each agent: through an adapter the app carries (`adapter`, told where the person's program is by `env`), or the
@@ -835,6 +837,7 @@ export async function agentSignInMethods(id) {
   const shell = agentShell(id, await loginShellVariables());
   const cli = await findAgentCli(id, { pathDirs: shell.PATH.split(PATH_SEP) });
   if (!cli) return [];
+  const acp = acpSdk();
   const launch = adapterLaunch(id, cli.path);
   const child = spawn(launch.cmd, launch.args, { ...OWN_GROUP, env: childEnvironment({ shell, extra: launch.env }), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   child.once('error', () => {});
@@ -1599,6 +1602,7 @@ export class AgentSession {
     if (cli && this.spec.authenticate && this.spec.auth && (await agentStatus(this.opts.agent, cli.path)).signedIn === false) {
       throw signInError(this.spec.label, { code: AUTH_REQUIRED });
     }
+    const acp = acpSdk();
     const node = nodeRuntime();
     const path = [this.opts.binDir, shell.PATH, this.opts.fallbackDir].filter(Boolean).join(PATH_SEP);
     /* the app's `openfilm` as this agent types it (PATH_KEPT): its name, or its whole path; the CLI prints it so too */
@@ -1878,7 +1882,7 @@ export class AgentSession {
       graceTimer.unref?.();
     }, Math.min(15_000, Math.max(50, stallMs / 4)));
     watch?.unref?.();
-    const asking = this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
+    const asking = this.conn.agent.request(acpSdk().methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
       .catch(async (e) => {
         /* the app's own agent: a service with no balance left is said the same for every service, with its page */
         const own = this.opts.harness?.models?.find((m) => m.id === this.modelNow) ?? this.opts.harness?.models?.[0];
@@ -1921,14 +1925,14 @@ export class AgentSession {
 
   /** Stop this turn (it ends with stopReason 'cancelled'). */
   async cancel() {
-    if (this.sessionId) await this.conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
+    if (this.sessionId) await this.conn.agent.notify(acpSdk().methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
   }
 
   /** An option the adapter reports in configOptions: the model, the reasoning effort, the mode. */
   async setConfigOption(configId, value) {
     if (this.legacy && configId === 'mode') return this.setMode(value);
     if (this.legacy && configId === 'model') return this.conn.agent.request('session/set_model', { sessionId: this.sessionId, modelId: value });
-    const r = await this.conn.agent.request(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value }).catch((e) => { throw errorCause(e); });
+    const r = await this.conn.agent.request(acpSdk().methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value }).catch((e) => { throw errorCause(e); });
     this.noteModel(r?.configOptions);
     return r?.configOptions ? { ...r, configOptions: distinctOptions(r.configOptions) } : r;
   }
@@ -1940,7 +1944,7 @@ export class AgentSession {
   }
 
   async setMode(modeId) {
-    return this.conn.agent.request(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
+    return this.conn.agent.request(acpSdk().methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
   }
 
   /** Resolves once its process has ended (after `close`), or `ms` later. */
@@ -1965,7 +1969,7 @@ export class AgentSession {
     if (!id || now) return end();
     this.sessionId = null;
     const waited = new Promise((done) => { setTimeout(done, FORGET_MS).unref?.(); });
-    void Promise.race([this.conn.agent.request(acp.methods.agent.session.delete, { sessionId: id }).catch(() => {}), waited]).finally(end);
+    void Promise.race([this.conn.agent.request(acpSdk().methods.agent.session.delete, { sessionId: id }).catch(() => {}), waited]).finally(end);
   }
 }
 

@@ -198,6 +198,31 @@ test('the clip inspector scrolls within its pane while its tabs stay in place', 
   }, { hasChat: false, clips: [{ id: 'shot', src: 'assets/sample.svg', time: [0, 4] }] });
 });
 
+test('the browser switches directly between Cut and Canvas and leaves the desktop editors alone', { timeout: 60_000 }, async () => {
+  await withWorkspace(async (page) => {
+    /* An old browser preference must never turn off desktop editors in the shared preferences. */
+    await page.evaluate(() => localStorage.setItem('openfilm.workModes', 'cut,canvas'));
+    await page.reload();
+    await page.waitForFunction(() => localStorage.getItem('openfilm.workModes') === null);
+    await page.locator('[data-work-mode="cut"]').click();
+    await page.locator('[data-work-mode="canvas"]').click();
+    await page.locator('[data-work-mode="cut"]').waitFor();
+    assert.equal(await page.locator('[data-workspace-kept="avatar"]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => performance.getEntriesByType('resource')
+      .map(item => new URL(item.name).pathname).filter(path => path.includes('/workbench-avatar-'))), []);
+    const prefs = await page.evaluate(async () => (await fetch('/api/plugins')).json());
+    assert.equal(prefs.start, 'avatar');
+    const enabled = prefs.plugins.filter((p) => p.on && p.workbench);
+    assert.deepEqual(enabled.filter((p) => !p.chat).map((p) => p.workbench).sort(), ['avatar', 'browser', 'canvas', 'cut']);
+    assert.deepEqual(enabled.filter((p) => p.chat).map((p) => p.workbench), ['screening']);
+    await page.locator('[data-project-title-arrow]').click();
+    await page.getByRole('button', { name: 'All projects…' }).click();
+    const starts = page.locator('[data-projects-start]');
+    await starts.first().waitFor();
+    assert.deepEqual(await starts.evaluateAll(items => items.map(el => el.dataset.projectsStart).sort()), ['canvas', 'cut']);
+  }, { hasChat: false, start: 'avatar', plugins: { browser: true } });
+});
+
 test('the desktop launcher opens editors and URLs, and keeps the startup editor and card order', { timeout: 60_000 }, async () => {
   await withWorkspace(async (page) => {
     const add = page.locator('[data-add-workbench]');
@@ -212,7 +237,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     await add.click();
     await launcher.waitFor();
     assert.equal(await history.count(), 0);
-    assert.deepEqual(await modes(), ['cut', 'canvas', 'browser']);
+    assert.deepEqual(await modes(), ['cut', 'canvas', 'avatar', 'browser']);
     await search.fill('can');
     assert.deepEqual(await modes(), ['canvas']);
     await search.press('Enter');
@@ -249,7 +274,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     const orderSaved = page.waitForResponse((res) => res.url().endsWith('/api/plugin-order'));
     await prefs.getByRole('button', { name: 'Reorder Canvas' }).press('ArrowUp');
     assert.ok((await orderSaved).ok());
-    assert.deepEqual(await modes(), ['canvas', 'cut', 'browser']);
+    assert.deepEqual(await modes(), ['canvas', 'cut', 'avatar', 'browser']);
     await page.keyboard.press('Escape');
     await launcher.waitFor();
 
@@ -266,7 +291,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     assert.equal(await page.locator('[data-workbench-tab]').count(), 1);
     await add.click();
     await launcher.waitFor();
-    assert.deepEqual(await modes(), ['canvas', 'cut', 'browser']);
+    assert.deepEqual(await modes(), ['canvas', 'cut', 'avatar', 'browser']);
     await launcher.locator('[data-mode-option="cut"]').click();
     await history.waitFor();
   }, { launcher: true, plugins: { browser: true } });

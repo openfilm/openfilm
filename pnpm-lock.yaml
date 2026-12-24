@@ -155,6 +155,9 @@ importers:
       '@mediapipe/tasks-vision':
         specifier: 1.2.2
         version: 1.2.2
+      '@shiguredo/rnnoise-wasm':
+        specifier: 2025.1.5
+        version: 2025.1.5
       onnxruntime-web:
         specifier: 1.31.1
         version: 1.31.1
@@ -316,6 +319,27 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
+
+  plugins/avatar:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      lucide-react:
+        specifier: ^0.469.0
+        version: 0.469.0(react@19.3.0)
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
 
   plugins/azure:
     devDependencies:
@@ -715,6 +739,27 @@ importers:
       react-dom:
         specifier: ^19.3.0
         version: 19.3.0(react@19.3.0)
+
+  plugins/sound:
+    devDependencies:
+      '@openfilm/film':
+        specifier: workspace:*
+        version: link:../film
+      '@shiguredo/rnnoise-wasm':
+        specifier: 2025.1.5
+        version: 2025.1.5
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      lucide-react:
+        specifier: ^0.469.0
+        version: 0.469.0(react@19.3.0)
+      openfilm:
+        specifier: workspace:*
+        version: link:../../packages/openfilm
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
 
   plugins/tavily:
     devDependencies:
@@ -1898,6 +1943,10 @@ packages:
     resolution: {integrity: sha512-YYcodNoko0rmfbnCZIy5m9TXIHNy1c5AxtQBANLZqvUQCVY5EmV4rZNQes15IIk/xJg9ISV0FVie4IzdWTOe8Q==}
     cpu: [x64]
     os: [win32]
+
+  '@shiguredo/rnnoise-wasm@2025.1.5':
+    resolution: {integrity: sha512-9YJxzzHftlW936E5z9aEKK2CrPfUgc3HgZ2keyQ5e2Pb5bx+6tykYQ2Gyudvxd7Sxmlnar7SemDMFfx0OuVuGA==}
+    engines: {node: '>=20', pnpm: '>=10'}
 
   '@shikijs/core@4.6.0':
     resolution: {integrity: sha512-bfd4OKgvoyXYiYmMRuleA656P4V7M/Du9lcTl38Ngm6KszMj7bq4J1IGZwSYR4c95Tv5UQALtYNWUwaI9UT3xw==}
@@ -6521,6 +6570,8 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.71.1':
     optional: true
+
+  '@shiguredo/rnnoise-wasm@2025.1.5': {}
 
   '@shikijs/core@4.6.0':
     dependencies:

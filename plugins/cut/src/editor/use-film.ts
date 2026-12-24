@@ -251,9 +251,9 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
      `one`: the step an undo or redo takes, moved to the other list once applied here */
   const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'plugin.cut.history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep): Promise<string | null> => {
     const current = ref.current;
-    if (!current || !ops.length) return Promise.resolve(null);
+    if (!ops.length) return Promise.resolve(null);
     /* Keep the last good film and pause edits while its source is being updated or cannot be read. */
-    if (brokenRev.current) {
+    if (!current || brokenRev.current) {
       if (!quiet) setError(editUnavailable);
       return Promise.resolve(editUnavailable);
     }

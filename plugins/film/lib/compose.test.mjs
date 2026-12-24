@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync } from 'node:zlib';
-import { blocksEveryRun, composeFrames, COMPOSE_INPUTS, paintedBox, backdropConflicts, composable, compose, composeFilm, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, nv12Footage, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
+import { amfCamera, blocksEveryRun, composeFrames, COMPOSE_INPUTS, paintedBox, backdropConflicts, composable, compose, composeFilm, composeGraph, composeInputs, composeLayers, composeParts, composePlan, composeRuns, composeWindow, continuousFootage, hasCompositionWindow, linesOf, movedPiece, nv12Footage, p010Turn, pageStates, placed, positionOf, sparseRecording, uprightRaster } from './compose.mjs';
 import { FootageDecodeError } from './encoder-wait.mjs';
 import { straight } from './direct.mjs';
 import { lookFilter, lookKind, looksDir } from './browser-color.mjs';
@@ -536,6 +536,17 @@ test('Upright and inverted Main10 use display axes, exact 2:1 scaling and a post
       assert.match(scaled.graph, /transpose_cuda=reversal,scale_cuda/);
       assert.match(ordinary.graph, /format=yuv420p10le,hflip,vflip,scale=1920:1080/);
     } else assert.doesNotMatch(scaled.graph, /transpose|flip/);
+  }
+});
+
+test('AMF camera selection preserves existing UHD and calibrated non-AVC paths', () => {
+  const shot = layer({ own: { w: 1920, h: 1080 }, regularAVC: true, pixelSizeVerified: true, look: { kind: { codec: 'h264' } } });
+  assert.equal(amfCamera(shot, 'h264_amf', 'win32'), true);
+  assert.equal(amfCamera(shot, 'h264_amf', 'linux'), false);
+  for (const encoder of ['h264_nvenc', 'hevc_amf', 'libx264', 'h264_qsv']) assert.equal(amfCamera(shot, encoder, 'win32'), false);
+  for (const diff of [{ motion: {} }, { nv12: true }, { regularAVC: false }, { pixelSizeVerified: false },
+    { own: { w: 1919, h: 1080 } }, { look: null }, { look: { kind: { codec: 'hevc' } } }]) {
+    assert.equal(amfCamera({ ...shot, ...diff }, 'h264_amf', 'win32'), false);
   }
 });
 

@@ -98,14 +98,29 @@ export function commonSamples(ids, list) {
   return n;
 }
 
-// Keep the full time map, but only one checked dependency window per lane.
+// Keep exactly one active dependency window. A reversal can swap back
+// to the last verified window without rebuilding two long ordinal arrays.
 // The host and native decoder work in page-local ordinals. All renderer
 // consumers (motion, references, packet requests) keep global ordinals.
 export async function seekPage(lane, target, signal) {
   const index = lane.index;
-  if (!index?.paged || target < 0 || index.packets[target]?.seek) return;
+  if (!index?.paged || target < 0 || index.packets[target]?.seek ||
+      signal.aborted || lane.signal.aborted) return;
   const catalog = lane.catalog ?? index;
   try {
+    const prior = lane.previousPage;
+    if (prior?.packets[target]?.seek && lane.src && prior.identity === catalog.identity &&
+        prior.bytes === catalog.bytes && prior.order === catalog.order) {
+      // Check the actual load (including its proxy decision). A changed
+      // camera must not make the old dependency graph current again.
+      const r = await fetch(lane.src, { method: "HEAD", signal, cache: "no-store" });
+      if (r.status !== 200 || r.headers.get("x-openfilm-media-id") !== catalog.identity ||
+          signal.aborted || lane.signal.aborted || lane.index !== index || lane.previousPage !== prior)
+        return;
+      lane.previousPage = index;
+      lane.index = prior;
+      return;
+    }
     const path = new URL(lane.path);
     path.searchParams.set("frame", String(target));
     const r = await fetch(path, { signal, cache: "no-store" });
@@ -147,8 +162,13 @@ export async function seekPage(lane, target, signal) {
       packets[first + i] = { ...original, seek: row.seek.map(global) };
       shared[first + i] = page.shared[i].map(global);
     }
+    // Pages outside the normal 512-frame window and its GOP margins
+    // remain usable, but do not retain them for speculative returns.
+    lane.previousPage = lane.src && index !== catalog && index.revisitable &&
+      page.packets.length <= 1024 ? index : undefined;
     lane.catalog = catalog;
-    lane.index = { ...catalog, packets, shared, selective: true, engine: page.engine };
+    lane.index = { ...catalog, packets, shared, selective: true, engine: page.engine,
+      revisitable: page.packets.length <= 1024 };
   } catch {
     // Unsupported pages, identity changes and cancelled reads retain the
     // conservative contiguous path. Every media read rechecks the revision.

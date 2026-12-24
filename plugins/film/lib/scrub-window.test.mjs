@@ -35,7 +35,7 @@ test('a muted window covers a moving drag only and never seeks or replaces the o
   });
   await tab.goto(site.url + '/film.html?film-missing=skip');
   await tab.waitForFunction(() => Boolean(window.film));
-  const rows = await tab.evaluate(async () => {
+  const { rows, edge } = await tab.evaluate(async () => {
     await window.film.ready;
     const { watch, stage, proxyWindows, previewSurface } = window.__filmEditor;
     const c = stage.clips().find(c => c.kind === 'video');
@@ -44,6 +44,13 @@ test('a muted window covers a moving drag only and never seeks or replaces the o
     const rows = [];
     const hints = [{ path: 'cam.mp4', from: 0, to: 1 }];
     proxyWindows(hints);
+    const edge = [];
+    for (const at of [0.2995, 0.3, 0.3005]) {
+      await watch(at, null, { scrub: true, moving: true });
+      const v = previewSurface(c);
+      const frame = new VideoFrame(v);
+      try { edge.push([v.videoWidth, frame.timestamp]); } finally { frame.close(); }
+    }
     for (const [at, moving] of [[0.3, true], [0.6, true], [0.6, false], [0.9, true], [1.2, true], [0.3, true]]) {
       const ok = await watch(at, null, moving ? { scrub: true, moving: true } : null);
       const v = previewSurface(c);
@@ -51,8 +58,9 @@ test('a muted window covers a moving drag only and never seeks or replaces the o
     }
     proxyWindows([]);
     rows.push([previewSurface(c) === c.el, document.querySelectorAll('video').length, c.el.hasAttribute('data-film-scrub-source')]);
-    return rows;
+    return { rows, edge };
   });
+  assert.deepEqual(edge, [[640, 200000], [640, 300000], [640, 300000]], 'the host seek offset must not advance the proxy to the next picture');
   assert.deepEqual(rows, [
     [true, true, 640, 0.1, 0.3], [true, true, 640, 0.1, 0.6],
     [true, true, 2048, 0.6, 0.6], [true, true, 640, 0.6, 0.9],

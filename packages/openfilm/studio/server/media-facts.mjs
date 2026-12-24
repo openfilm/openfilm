@@ -181,6 +181,74 @@ async function boxOf(file, from, to, type) {
   return null;
 }
 
+/**
+ * A strip needs only the sync sample numbers and their times. For a constant-rate, unedited
+ * AVC or ProRes track these come straight from the movie index, even when it follows many
+ * hours of footage. Leave reordered frames, variable rates, fragments, edits and unusual
+ * tables to ffprobe. The size table can be huge, so read only its count.
+ * @param {string} abs @returns {Promise<{ length: number, time: (i: number) => number } | null>}
+ */
+export async function simpleKeyTimes(abs) {
+  if (!/\.(mov|mp4|m4v)$/i.test(abs)) return null;
+  const handle = await open(abs, 'r');
+  try {
+    const file = new Reader(handle, (await handle.stat()).size);
+    /** @typedef {{ from: number, to: number }} Range */
+    const child = async (/** @type {Range} */ parent, /** @type {string} */ name) => boxOf(file, parent.from, parent.to, name);
+    const header = async (/** @type {Range | null} */ box, /** @type {number} */ n) =>
+      box && box.to - box.from >= n ? file.bytes(box.from, n) : null;
+    const movie = await boxOf(file, 0, file.size, 'moov');
+    if (!movie || await child(movie, 'mvex')) return null;
+    // The first track must be the video, to match v:0 even with auxiliary tracks.
+    const track = await child(movie, 'trak');
+    const media = track && await child(track, 'mdia');
+    const info = media && await child(media, 'minf');
+    const table = info && await child(info, 'stbl');
+    if (!track || !media || !table) return null;
+    const handler = await header(await child(media, 'hdlr'), 12);
+    if (handler?.toString('latin1', 8, 12) !== 'vide') return null;
+    const entry = await header(await child(table, 'stsd'), 16);
+    if (!entry || entry.readUInt32BE(4) !== 1 || !/^(avc1|apco|apcs|apcn|apch|ap4h|ap4x)$/.test(entry.toString('latin1', 12, 16))) return null;
+    for await (const box of boxes(file, table.from, table.to)) {
+      if (['ctts', 'cslg', 'stps', 'sbgp', 'sgpd'].includes(box.type)) return null;
+    }
+    const ticks = await header(await child(table, 'stts'), 16);
+    const sizes = await child(table, 'stsz');
+    const size = await header(sizes, 12);
+    const clock = await header(await child(media, 'mdhd'), 24);
+    if (!clock || clock[0] > 1 || !ticks || ticks.readUInt32BE(4) !== 1 || !sizes || !size) return null;
+    const scale = clock.readUInt32BE(clock[0] ? 20 : 12);
+    const count = ticks.readUInt32BE(8), delta = ticks.readUInt32BE(12);
+    if (!delta || !scale || !count || !Number.isSafeInteger(delta * count) || count !== size.readUInt32BE(8)) return null;
+    if (!size.readUInt32BE(4) && sizes.to - sizes.from !== 12 + count * 4) return null;
+    const edits = await child(track, 'edts');
+    if (edits) {
+      // An identity edit, common in camera files and FFmpeg remuxes.
+      const edit = await header(await child(edits, 'elst'), 20);
+      const head = await header(await child(movie, 'mvhd'), 24);
+      if (!head || head[0] > 1 || !edit || edit[0] !== 0 || edit.readUInt32BE(4) !== 1
+        || edit.readInt32BE(12) !== 0 || edit.readUInt32BE(16) !== 65536) return null;
+      const unit = head.readUInt32BE(head[0] ? 20 : 12);
+      if (!unit || edit.readUInt32BE(8) !== Math.ceil(count * delta * unit / scale)) return null;
+    }
+    const sync = await child(table, 'stss');
+    // Without a sync table all samples are sync samples. Never expand an all-intra
+    // recording into millions of timestamps just to choose a hundred pictures.
+    const at = (/** @type {number} */ i) => Math.round((i * delta / scale) * 1e6) / 1e6;
+    if (!sync) return { length: count, time: at };
+    const n = (await header(sync, 8))?.readUInt32BE(4);
+    if (!n || n > count || n > 262144 || sync.to - sync.from !== 8 + 4 * n) return null;
+    const samples = await file.bytes(sync.from + 8, n * 4);
+    let last = 0;
+    for (let i = 0; i < n; i++) {
+      const number = samples.readUInt32BE(4 * i);
+      if (number <= last || number > count) return null;
+      last = number;
+    }
+    return { length: n, time: (i) => at(samples.readUInt32BE(i * 4) - 1) };
+  } finally { await handle.close(); }
+}
+
 /** Seconds from 1904 (a film's header counts from there) to 1970. */
 const FROM_1904 = 2082844800;
 

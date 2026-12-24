@@ -17,6 +17,40 @@ export const CHUNK_SECONDS = 10;
 
 /** A graceful Studio shutdown can keep verified chunks for a resubmission to the same output. */
 export const STUDIO_SHUTDOWN = 'studio-shutdown';
+
+/** Drain each batch before cleanup can remove files held by ffprobe. A page
+ * can begin using external media or lose its color transform during a check.
+ * Ask before opening each file and again after all the asynchronous work,
+ * before any stream hash or progress is committed to this render.
+ * @template T, R
+ * @param {T[]} chunks @param {number} lanes
+ * @param {(chunk:T) => Promise<R>} check
+ * @param {{ready?: (chunk:T) => boolean, signal?:AbortSignal}} [options] */
+export async function checkedParts(chunks, lanes, check, { ready, signal } = {}) {
+  if (!Number.isInteger(lanes) || lanes < 1) throw new RangeError('Invalid verification concurrency');
+  const verified = [];
+  for (let i = 0; i < chunks.length;) {
+    signal?.throwIfAborted();
+    const batch = [];
+    while (i < chunks.length && batch.length < lanes) {
+      const chunk = chunks[i++];
+      if (!ready || ready(chunk)) batch.push(chunk);
+    }
+    if (!batch.length) break;
+    const results = await Promise.allSettled(batch.map(async chunk => check(chunk)));
+    signal?.throwIfAborted();
+    for (const [index, result] of results.entries()) {
+      const chunk = batch[index];
+      if (result.status === 'rejected') {
+        if (ready && !ready(chunk)) continue;
+        throw result.reason;
+      }
+      verified.push({ chunk, result: result.value });
+    }
+  }
+  return ready ? verified.filter(({ chunk }) => ready(chunk)) : verified;
+}
+
 /** A film is cut in at least this many chunks (none shorter than a second), so the browsers sharing a short one each
  * have their share to draw. The cut depends on the frames alone, never on how many browsers draw them: a render resumed
  * with fewer browsers (less memory free than before) finds the chunks it left. Composing (compose.mjs) does weigh how

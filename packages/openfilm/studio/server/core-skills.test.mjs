@@ -26,7 +26,7 @@ test("Studio lists OpenFilm's own skills first, in their order, installed, and o
   const core = skills.filter((s) => s.core);
   assert.deepEqual(core.map((s) => [s.uid, s.as, s.installed]), [
     ['openfilm/film', 'openfilm-film', true], ['openfilm/cut', 'openfilm-cut', true], ['openfilm/media', 'openfilm-media', true],
-    ['openfilm/canvas', 'openfilm-canvas', true], ['openfilm/browser', undefined, true],
+    ['openfilm/canvas', 'openfilm-canvas', true], ['openfilm/sound', 'openfilm-sound', true], ['openfilm/browser', undefined, true],
     ['openfilm/blender', undefined, true], ['openfilm/davinci-resolve', undefined, true], ['openfilm/jianying', undefined, true],
     ['openfilm/box', undefined, true], ['openfilm/asana', undefined, true], ['openfilm/shopify', undefined, true],
     ['openfilm/baidu-netdisk', undefined, true], ['openfilm/iqiyihao', undefined, true], ['openfilm/wecom', undefined, true],

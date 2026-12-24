@@ -65,19 +65,19 @@ export function proxyQueue(policy, canShare) {
     const waiting = [...jobs.entries()].filter(([, job]) => job.state === 'waiting');
     const urgent = waiting.find(([, job]) => job.needed);
     const first = writing.values().next().value;
-    // At playback/export start keep at most the oldest write. Switching
-    // proxies off or requesting a required copy stops every optional write.
+    // At playback/export start let the oldest ordinary copy finish. A brief
+    // drag window is speculative and can be retried after the hold.
     let keep = mode !== 'off' && !urgent && ![...writing.values()].some(job => job.needed);
     for (const job of writing.values()) {
       if (job.needed) continue;
-      if (!keep) job.stop?.abort();
+      if (!keep || (mode === 'held' && job.window)) job.stop?.abort();
       if (mode === 'held') keep = false;
     }
     // A small playhead window is useful before the remaining minutes of any one camera.
     const next = urgent ?? (mode === 'on' ? waiting.find(([, job]) => job.window) ?? waiting[0] : undefined);
     if (!next || writing.size >= 2 || writing.has(next[0])) return;
     const [out, job] = next;
-    if (first && (job.needed || first.needed || first.stop?.signal.aborted || !first.cuda ||
+    if (first && (job.needed || first.needed || !!first.window !== !!job.window || first.stop?.signal.aborted || !first.cuda ||
       !first.source || !job.source || first.source.timeline !== job.source.timeline || !canShare(first, job))) return;
     void start(out, job, !!first);
   }

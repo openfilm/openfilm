@@ -26,9 +26,11 @@ test("only fresh independent pointer events establish a direction", () => {
     clock.sample(t);
   }
   assert.equal(clock.current().steady, true);
+  assert.equal(clock.current().run, 3);
   assert.equal(clock.current().age, 16);
   clock.sample(0.1);
   assert.equal(clock.current().steady, false);
+  assert.equal(clock.current().run, 1);
   assert.ok(clock.current().step < 0);
   now += 90;
   clock.sample(0.1);
@@ -170,4 +172,42 @@ test("only a live change of direction interrupts prediction", () => {
     [0.15, -1],
     [0.3, 1],
   ]);
+});
+
+test("an isolated turn keeps predicting while tracking the old burst until cleared", () => {
+  let now = 0;
+  const seen = [];
+  const clock = motionClock(() => now, () => t => {
+    seen.push(t);
+    return t >= 0.3;
+  });
+  for (const t of [0.1, 0.3, 0.5, 0.4]) {
+    now += 12;
+    clock.sample(t);
+  }
+  assert.equal(clock.current().turning, false);
+  clock.sample(0.4);
+  now += 12;
+  clock.sample(0.3);
+  assert.equal(clock.current().turning, false);
+  now += 12;
+  clock.sample(0.2);
+  assert.equal(clock.current().turning, false);
+  now += 12;
+  clock.sample(0.1);
+  assert.deepEqual(seen, [0.3, 0.2]);
+});
+
+test("rapid backtracking pauses prediction until the third consistent step or a fresh gesture", () => {
+  let now = 0;
+  const clock = motionClock(() => now);
+  const move = (time, wait = 12) => { now += wait; clock.sample(time); return clock.current().turning; };
+  move(0); move(0.1);
+  assert.equal(move(0), false);
+  assert.equal(move(0.1), true);
+  assert.equal(move(0.2), true);
+  assert.equal(move(0.3), false);
+  assert.equal(move(0.2), true);
+  assert.equal(move(0.1, 90), false);
+  assert.equal(move(0.2), false);
 });

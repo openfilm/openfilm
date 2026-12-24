@@ -11,7 +11,7 @@
  * compound clip's, a cover's) pastes only what was copied in it.
  */
 import * as React from 'react';
-import { srcInto, srcOutOf, type Clip, type Op, type TimelineClipboardItem } from '@openfilm/film/page';
+import { mapClipSources, srcInto, srcOutOf, type Clip, type ClipboardTracks, type Op, type TimelineClipboardItem } from '@openfilm/film/page';
 import type { KeptCue } from './caption-blocks';
 
 export type CopiedClips = {
@@ -20,6 +20,8 @@ export type CopiedClips = {
   /** its film's folder in the project: '' the main film, `timelines/<name>`; null where that is not known */
   folder: string | null;
   items: readonly TimelineClipboardItem[];
+  /** The original rows, including any that a cut will empty and remove. */
+  sourceTracks: ClipboardTracks;
   /** the clips as film.html had them then, by id */
   clips: ReadonlyMap<string, Clip>;
   /** the caption cues as their files had them then, by their clip id */
@@ -64,7 +66,7 @@ export function copiedFor(board: CopiedClips | null, project: string, folder: st
 /** A clip copied in the film in `from`, as the film in `to` names its file. */
 export function clipMoved(clip: Clip, from: string, to: string): Clip {
   if (from === to || typeof clip.src !== 'string') return clip;
-  return { ...clip, src: srcInto(srcOutOf(clip.src, from), to) };
+  return mapClipSources(clip, src => srcInto(srcOutOf(src, from), to));
 }
 
 /**

@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/sound/skills/sound",
+  "order": 5,
+  "icon": "audio-lines",
+  "requires": ["film"],
+  "title": { "en": "Sound", "zh-CN": "声音", "ja": "サウンド", "ko": "사운드", "es": "Sonido" },
+  "summary": {
+    "en": "Measure recordings, repair dialogue on this device and restore the original sound.",
+    "zh-CN": "在本机分析录音、修复指定片段的对白，或恢复原声。",
+    "ja": "端末上で録音を分析し、会話の修復や原音への復元を行います。",
+    "ko": "기기에서 녹음을 분석하고 대화 소리를 복원하거나 원음으로 되돌립니다.",
+    "es": "Analiza grabaciones, mejora el diálogo en este dispositivo y recupera el audio original."
+  }
+}

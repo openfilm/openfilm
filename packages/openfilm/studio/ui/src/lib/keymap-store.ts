@@ -8,7 +8,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { api } from '@/api';
 import { actionOf, DEFAULT_KEY_PREFS, hintOf, keyPrefsOf, keymapOf, keyTable, keyTableOf, setKeyTable, type ActionId, type KeyPrefs, type KeyTable, type Keymap } from './keymap.ts';
 import type { KeyPress } from './key-press.ts';
-import { onPlugins, readPlugins } from './plugins.ts';
+import { onPlugins, pluginHere, readPlugins } from './plugins.ts';
 import { lookup, useLanguage } from '../i18n/index.ts';
 
 /** ⌘ is the modifier on a Mac, Ctrl elsewhere (as lib/shortcut-hint). */
@@ -30,7 +30,7 @@ function set(next: KeyPrefs): void {
 /* what the plugins on declare, as last read: the table is made again only when that changes */
 let declared = '';
 function plugged(): void {
-  const on = readPlugins().filter((p) => p.on && p.shortcuts);
+  const on = readPlugins().filter((p) => p.on && p.shortcuts && pluginHere(p));
   const now = JSON.stringify(on.map((p) => p.shortcuts));
   if (now === declared) return;
   declared = now;

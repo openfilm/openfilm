@@ -472,3 +472,11 @@ test('the folder shares 6 MiB of index JSON by recency without dropping its comp
   assert.equal(await queue.describe(files[1]), documents[1]);
   assert.deepEqual(builds, [0, 1, 2, 3, 4, 5, 1]);
 });
+
+test('a fallback catalog never grants packed reads, even if it carries apparent seek lists', async t => {
+  const { file, index } = fixture(t);
+  const queue = previewPackets(async () => ({ ...index, paged: true }));
+  const { selective, identity } = JSON.parse(await queue.describe(file));
+  assert.equal(selective, false);
+  assert.equal(await queue.read(file, identity, 0), null);
+});

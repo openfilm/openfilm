@@ -16,6 +16,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
+import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
@@ -55,7 +56,7 @@ import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
 import { stepAside } from './update-launch.mjs';
-import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { PATH_SEP } from './environment.mjs';
 import { firstWindowsApps } from './windows-apps.mjs';
 import { createTabs, projectGone } from './tabs.mjs';
@@ -1378,7 +1379,8 @@ async function start() {
      is up (they find it the moment it lands); the browser, Studio downloads the first time (studio-process.mjs) */
   const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : null;
   const ownFfmpeg = runtime && ffmpegIn(join(runtime, 'ffmpeg')) ? join(runtime, 'ffmpeg') : null;
-  const needFfmpeg = !ownFfmpeg && !ffmpegOnPath(env.PATH) && ffmpegDownloadable();
+  const needFfmpeg = !ownFfmpeg && ffmpegDownloadable() && !(await probeFfmpeg(env.PATH));
+  if (quitting) return;
   const ffmpegHere = ownFfmpeg ?? (needFfmpeg ? ffmpegDir(DATA) : null);
   if (ffmpegHere) env.PATH = [ffmpegHere, env.PATH].join(PATH_SEP);
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
@@ -1885,19 +1887,23 @@ async function start() {
   /* the person's own skills: Skills/ beside this app's projects (~/Movies/OpenFilm/Skills), as its `openfilm` finds them */
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
-  const mySkills = process.env.OPENFILM_SKILLS || (env.OPENFILM_LIBRARY ? join(dirname(env.OPENFILM_LIBRARY), 'Skills') : (await import('openfilm/skills')).mySkillsDir());
+  /* Same default as mySkillsDir(). Computing the folder needs no plugin manifests. */
+  const mySkills = process.env.OPENFILM_SKILLS || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
   /* every connector there is (openfilm/connectors: a plugin with an mcp.json, OpenFilm's, the Community's or the
      person's own), by its first remote server */
-  const connectorList = await import('openfilm/connectors');
+  /* Reading the catalogue loads every bundled plugin. Wait for a request from the page or an agent. */
+  let catalogue;
+  const connectorList = () => catalogue ??= import('openfilm/connectors');
   /* read again at most every two seconds (each agent's request asks), and at once for an id not among them (one just
      installed or added) */
   let connectorDefs = { at: 0, list: /** @type {import('./connectors.mjs').ConnectorDef[]} */ ([]) };
   const connectors = createConnectors({
     dataDir: DATA, seal, unseal, log: (line) => log(`${line}\n`),
     openExternal: (url) => openWeb(url),
-    defs: ({ fresh = false } = {}) => {
+    defs: async ({ fresh = false } = {}) => {
+      const { listConnectors } = await connectorList();
       if (fresh || Date.now() - connectorDefs.at > 2_000) {
-        connectorDefs = { at: Date.now(), list: connectorList.listConnectors({ home: prefsHome, mine: mySkills }) };
+        connectorDefs = { at: Date.now(), list: listConnectors({ home: prefsHome, mine: mySkills }) };
       }
       return connectorDefs.list;
     },
@@ -1932,8 +1938,12 @@ async function start() {
   });
   app.on('will-quit', () => { void connectors.close(); });
   /* the agents' way to their project's tabs (browser-door.mjs): while the Browser plugin is on, as its workbench is */
-  const plugins = await import('openfilm/plugins');
-  const browserOn = () => { try { return plugins.pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on); } catch { return false; } };
+  const browserOn = async () => {
+    try {
+      const { pluginStates } = await import('openfilm/plugins');
+      return pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on);
+    } catch { return false; }
+  };
   const door = createBrowserDoor({
     browser,
     driverOf,
@@ -1942,7 +1952,7 @@ async function start() {
       const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
       if (page && !page.isDestroyed()) page.send('desktop:browser:show', { projectId });
     },
-    may: () => (browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
+    may: async () => (await browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
     askToSend: (ask) => browser?.askToSend(ask) ?? Promise.resolve(false),
     log: (line) => log(`${line}\n`),
   });
@@ -2013,8 +2023,9 @@ async function start() {
     }, browserDoorFor },
   });
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
-  registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: (given) => {
-    const added = connectorList.addConnector(given, { mine: mySkills });
+  registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: async (given) => {
+    const { addConnector } = await connectorList();
+    const added = addConnector(given, { mine: mySkills });
     void connectors.states().then((states) => broadcast('desktop:connectors', states));
     return added;
   } });

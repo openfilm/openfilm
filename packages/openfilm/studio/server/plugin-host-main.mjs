@@ -552,7 +552,11 @@ process.on('unhandledRejection', uncaught('a promise nothing caught'));
 /** Stop every process a plugin started, and this one: the group it heads (POSIX), its tree (Windows). */
 function stopAll() {
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(process.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, detached: true }).on('error', () => process.exit(0)).unref();
+    // The detached helper can outlive the host. Do not keep plugin-bin
+    // locked after Studio has observed the host's exit.
+    spawn('taskkill', ['/pid', String(process.pid), '/T', '/F'], {
+      cwd: dirname(process.execPath), stdio: 'ignore', windowsHide: true, detached: true,
+    }).on('error', () => process.exit(0)).unref();
     setTimeout(() => process.exit(0), 2000).unref();
     return;
   }

@@ -13,7 +13,7 @@ import { Archive, ArchiveRestore, ChevronRight, MessageSquare, Trash2 } from 'lu
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostConversationList } from '@/lib/host';
-import { ago } from './library/CommunitySocial';
+import { ago } from '@/lib/relative-time';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SidePageBar, SidePageFrame, SidePageHead, SidePageSearch, SidePageToolbar } from './SidePage';
 import { Tooltip } from './Tooltip';

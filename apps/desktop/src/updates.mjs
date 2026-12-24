@@ -9,7 +9,6 @@
  * logs/updates.log has what happened, state and versions only: no URLs, no messages from the feed's host.
  */
 import { BrowserWindow, app, autoUpdater as nativeUpdater, dialog, nativeTheme, net, powerMonitor, shell } from 'electron';
-import electronUpdater from 'electron-updater';
 import { existsSync, readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -58,14 +57,10 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
       dataDir,
       fetch: (...args) => net.fetch(...args),
     });
-  } else {
-    autoUpdater = process.platform === 'linux' ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
-    autoUpdater.logger = null;
-    installRequestTimeout(autoUpdater.httpExecutor);
   }
 
   let channel = readUpdateChannel(dataDir);
-  useUpdateChannel(autoUpdater, channel);
+  if (autoUpdater) useUpdateChannel(autoUpdater, channel);
 
   const logFile = join(dataDir, 'logs', 'updates.log');
   let logged = '';
@@ -76,6 +71,16 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
   const listeners = new Set();
   const controller = createUpdateController({
     updater: autoUpdater,
+    /* The first check usually runs after launch. A pending Mac install can still check immediately. */
+    loadUpdater: async () => {
+      const { default: electronUpdater } = await import('electron-updater');
+      const updater = process.platform === 'linux' ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
+      updater.logger = null;
+      installRequestTimeout(updater.httpExecutor);
+      useUpdateChannel(updater, channel);
+      autoUpdater = updater;
+      return updater;
+    },
     /* Squirrel.Mac's second step: only macOS has one */
     nativeUpdater: process.platform === 'darwin' ? nativeUpdater : null,
     version: app.getVersion(),
@@ -168,7 +173,7 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
       if (!UPDATE_CHANNELS.includes(next) || next === channel) return;
       channel = next;
       try { writeUpdateChannel(dataDir, channel); } catch { /* chosen for this run only */ }
-      useUpdateChannel(autoUpdater, channel);
+      if (autoUpdater) useUpdateChannel(autoUpdater, channel);
       controller.setChannel(channel);
       void controller.check();
     },

@@ -79,6 +79,22 @@ app
       void win.loadURL("about:blank");
     }
     setTimeout(() => app.quit(), 240000).unref();
+    if (process.env.OPENFILM_BENCH_SOAK === "1") {
+      // Working sets for this Electron instance only. These exclude
+      // the native helper and do not measure graphics memory.
+      setInterval(() => {
+        const row = {
+          ms: Math.round(process.uptime() * 1000),
+          externalBytes: process.memoryUsage().external,
+        };
+        for (const { type, memory } of app.getAppMetrics()) {
+          const key = type === "Tab" ? "rendererKiB" : type === "GPU" ? "gpuProcessKiB" :
+            type === "Browser" ? "browserKiB" : "otherKiB";
+          row[key] = (row[key] ?? 0) + memory.workingSetSize;
+        }
+        console.error("OF_MEMORY " + JSON.stringify(row));
+      }, 2000).unref();
+    }
     open();
   })
   .catch((e) => {

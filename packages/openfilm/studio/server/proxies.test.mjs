@@ -1,14 +1,54 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cudaProxyGraph, deferOptionalProxies, dragProxy, proxyScan, scrubWindow, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, proxyVideoOptions, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 import { proxyQueue } from './proxy-queue.mjs';
+import { encodeProxyGaps, previewPlaying, regularProxyClock, reusableProxyStorage, windowPlan } from './proxies.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+
+test('only exact constant-rate clocks can reuse a zero-anchored drag window', () => {
+  const times = Array.from({ length: 1035 }, (_, i) => i * 1000);
+  assert.equal(regularProxyClock(times, 30, 34.5, '1/30000'), true);
+  assert.equal(regularProxyClock(times, 30, 34.516, '1/30000'), false);
+  assert.equal(regularProxyClock(times, 30000 / 1001, 34.5, '1/30000'), false);
+  for (const index of [0, 299, 300, 539, 540, 1034])
+    assert.equal(regularProxyClock(times.with(index, times[index] + 1), 30, 34.5, '1/30000'), false);
+});
+
+test('a finished playhead proxy preserves the full source clock and key frames at both joins',
+  { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 60_000 }, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'of-join-'));
+    t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+    const rel = 'assets/footage.mp4';
+    mkdirSync(join(root, 'assets'));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=2048x1080:r=15:d=31',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '30', join(root, rel)]);
+    const scan = proxyScan(root, [rel], { on: true, height: 540 }, new Map([[rel, null]]));
+    let early = false;
+    for (;;) {
+      const { states, windows } = await scan([], true, [[rel, 14]]);
+      assert.notEqual(states[rel].state, 'failed');
+      if (states[rel].state === 'ready') break;
+      if (windows.length) early = true;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.ok(early);
+    const probe = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+      '-show_data_hash', 'sha256', '-show_entries', 'packet=pts_time,flags,data_hash', '-of', 'json', file])).packets;
+    const full = probe(readyProxy(root, rel, 540));
+    const window = probe(dragProxy(root, rel, 540, 11, 17));
+    assert.deepEqual(full.map(p => Number(p.pts_time)).sort((a,b) => a-b),
+      Array.from({ length: 465 }, (_, i) => Math.round(i * 1e6 / 15) / 1e6));
+    if (window.length === 120 && full[150].data_hash === window[0].data_hash) {
+      assert.ok(full[150].flags.includes('K') && full[270].flags.includes('K'));
+      assert.deepEqual(full.slice(150,270).map(p => p.data_hash), window.map(p => p.data_hash));
+    }
+  });
 
 test('short low-delay GOPs are confined to small interactive proxies', () => {
   const size = { w: 720, h: 1280 };
@@ -40,11 +80,40 @@ test('CUDA rotates reduced NV12 surfaces once and declines ambiguous display tra
     filter: scale + ',transpose_cuda=cclock',
   });
   assert.equal(graph(right).filter, scale + ',transpose_cuda=clock');
+  const phone = { ...stream, sample_aspect_ratio: undefined,
+    side_data_list: [right, { side_data_type: 'Ambient viewing environment' }] };
+  assert.deepEqual(cudaProxyGraph(phone, portrait), graph(right), 'a phone may omit SAR and carry HLG viewing metadata');
+  assert.equal(cudaProxyGraph({ ...phone, sample_aspect_ratio: '2:1' }, portrait), null);
+  assert.equal(cudaProxyGraph({ ...phone, side_data_list: [...phone.side_data_list, { side_data_type: 'Frame Cropping' }] }, portrait), null);
   assert.equal(graph(half, landscape).filter, scale + ',transpose_cuda=clock,transpose_cuda=clock');
   for (const m of [matrix(0, -65536, 0, 0, 65536), { ...right, rotation: 45 }, { ...left, displaymatrix: '' }])
     assert.equal(graph(m), null);
   for (const props of [{ tags: { rotate: 90 } }, { sample_aspect_ratio: '2:1' }, { pix_fmt: 'yuv422p10le' }])
     assert.equal(graph(right, portrait, props), null);
+});
+
+test('CUDA accepts only a single, explicitly HLG-compatible Dolby Vision base layer and validated geometry', () => {
+  const portrait = { w: 720, h: 1280 };
+  const camera = { codec_name: 'hevc', codec_tag_string: 'hvc1', profile: 'Main 10', pix_fmt: 'yuv420p10le',
+    width: 3840, height: 2160, color_range: 'tv', color_primaries: 'bt2020', color_transfer: 'arib-std-b67', color_space: 'bt2020nc' };
+  const dv = { side_data_type: 'DOVI configuration record', dv_profile: 8, dv_bl_signal_compatibility_id: 4,
+    bl_present_flag: 1, el_present_flag: 0, rpu_present_flag: 1 };
+  const matrix = { side_data_type: 'Display Matrix', rotation: -90,
+    displaymatrix: '00: 0 65536 0\n01: -65536 0 0\n02: 141557760 0 1073741824' };
+  const graph = (record, props = {}) => cudaProxyGraph({ ...camera,
+    side_data_list: [record, matrix, { side_data_type: 'Ambient viewing environment' }], ...props }, portrait);
+  assert.deepEqual(graph(dv), {
+    input: ['-hwaccel_output_format', 'cuda', '-noautorotate', '-display_rotation:v:0', '0'],
+    filter: 'scale_cuda=1280:720:format=nv12,transpose_cuda=clock',
+  });
+  for (const invalid of [{ dv_profile: 5 }, { dv_bl_signal_compatibility_id: 1 }, { dv_bl_signal_compatibility_id: undefined },
+    { bl_present_flag: 0 }, { el_present_flag: 1 }, { el_present_flag: undefined }, { rpu_present_flag: 0 }])
+    assert.equal(graph({ ...dv, ...invalid }), null);
+  for (const invalid of [{ codec_name: 'h264' }, { codec_tag_string: 'dvh1' }, { profile: 'Main' }, { pix_fmt: 'yuv420p' },
+    { color_transfer: 'smpte2084' }, { color_space: 'bt709' }, { color_primaries: undefined }, { color_range: 'pc' },
+    { sample_aspect_ratio: '2:1' }, { side_data_list: [dv, dv, matrix] }, { side_data_list: [dv, matrix, matrix] },
+    { side_data_list: [dv, { ...matrix, rotation: 90 }] }, { side_data_list: [dv, matrix, { side_data_type: 'Unknown' }] }])
+    assert.equal(graph(dv, invalid), null);
 });
 
 // Keep children open until the test closes them. On Windows the old ffmpeg
@@ -64,6 +133,113 @@ function proxyFixture() {
   return { add, drain, control, runs };
 }
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test('the first drag window probes only a bounded interval and only after CUDA is available', async () => {
+  const reads = [];
+  const inspect = async (file, signal, range) => { reads.push(range); return null; };
+  const plan = device => windowPlan('video.mp4', { w: 960, h: 540 }, [10, 18],
+    { path: 'video.mp4', from: 11, to: 17 }, new AbortController().signal, device, inspect);
+  for (const encoder of ['h264_amf', 'h264_qsv', null]) await plan([encoder, true]);
+  await plan(['h264_nvenc', false]);
+  assert.deepEqual(reads, []);
+  await plan(['h264_nvenc', true]);
+  assert.deepEqual(reads, [[10, 18]]);
+});
+
+test('window reuse requires two known local SSD volumes and follows the cache device', t => {
+  const key = mkdtempSync(join(tmpdir(), 'of-storage-'));
+  t.after(() => rmSync(key, { recursive: true, force: true }));
+  const cacheDev = statSync(key).dev;
+  const source = 'D:/source.mp4';
+  const canReuse = (input, cache) => reusableProxyStorage(source, 123, key, (file, dev) => ({
+    kind: file === source && dev === 123 ? input : file === key && dev === cacheDev ? cache : 'unknown',
+  }));
+  assert.equal(canReuse('ssd', 'ssd'), true);
+  for (const kind of ['hdd', 'unknown', 'network']) {
+    assert.equal(canReuse(kind, 'ssd'), false);
+    assert.equal(canReuse('ssd', kind), false);
+  }
+});
+
+test('playback and export interrupt the spare gap, then resume serially after both writers close', async t => {
+  for (const playback of [true, false]) {
+    const runs = [];
+    const work = encodeProxyGaps(['a', 'b'], (piece, signal) => new Promise((resolve, reject) => {
+      runs.push({ piece, signal, resolve, reject });
+    }), new AbortController().signal, true);
+    assert.equal(runs.length, 2);
+    if (playback) previewPlaying('gap-test', true);
+    const release = playback ? () => previewPlaying('gap-test', false) : deferOptionalProxies();
+    t.after(release);
+    assert.equal(runs[0].signal.aborted, false);
+    assert.equal(runs[1].signal.aborted, true);
+    runs[1].reject(runs[1].signal.reason);
+    await nextTurn();
+    assert.equal(runs.length, 2);
+    runs[0].resolve();
+    await nextTurn();
+    if (!playback) {
+      assert.equal(runs.length, 2);
+      release();
+      await nextTurn();
+    }
+    assert.deepEqual(runs.map(r => r.piece), ['a', 'b', 'b']);
+    assert.equal(runs[2].signal.aborted, false);
+    runs[2].resolve();
+    await work;
+    release();
+  }
+});
+
+test('a failed gap cancels its sibling immediately and waits for close before fallback', async () => {
+  for (const failed of [0, 1]) {
+    const runs = [];
+    let finished = false;
+    const work = encodeProxyGaps([0, 1], (i, signal) => new Promise((_, reject) => {
+      runs[i] = { signal, reject };
+    }), new AbortController().signal, true).finally(() => { finished = true; });
+    const failure = assert.rejects(work, /bad timestamp/);
+    runs[failed].reject(new Error('bad timestamp'));
+    await nextTurn();
+    const sibling = runs[1 - failed];
+    assert.equal(sibling.signal.aborted, true);
+    assert.equal(finished, false);
+    sibling.reject(new Error('closed'));
+    await failure;
+  }
+});
+
+test('a job held before encoding starts stays serial and cancellation prevents any retry', async t => {
+  const stop = new AbortController();
+  const runs = [];
+  previewPlaying('held-test', true);
+  t.after(() => previewPlaying('held-test', false));
+  const work = encodeProxyGaps(['a', 'b'], piece => new Promise(resolve => runs.push({ piece, resolve })), stop.signal, true);
+  await nextTurn();
+  assert.equal(runs.length, 1);
+  stop.abort();
+  runs[0].resolve();
+  await assert.rejects(work, { name: 'AbortError' });
+  assert.equal(runs.length, 1);
+});
+
+test('only generated proxy gap files older than 24 hours are swept', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'of-sweep-gaps-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, '.openfilm/cache/proxies');
+  mkdirSync(dir, { recursive: true });
+  const base = '1234567890abcdef1234.mp4';
+  const token = base + '-8ee355c3-f1c6-4bb0-9675-5918ae8d675a';
+  const parts = ['-a.mp4', '-b.mp4', '-a.mp4.part.mp4', '-b.mp4.part.mp4', '.mp4', '.txt'].map(suffix => token + suffix);
+  parts.push(base + '.part.mp4');
+  const other = [token + '-c.mp4', token + '.txt.bak', token + '-a.mp4.part.webm',
+    token.slice(1) + '.txt', token.replace('-4bb0-', '-7bb0-') + '.txt', base + '-notes.txt'];
+  for (const name of [...parts, ...other]) writeFileSync(join(dir, name), 'x');
+  const day = Date.now() + 864e5;
+  assert.equal((await sweepProxies(root, { force: true, now: day - 1000 })).files, 0);
+  assert.deepEqual(await sweepProxies(root, { force: true, now: day + 1000 }), { files: parts.length, bytes: parts.length });
+  assert.deepEqual(readdirSync(dir).filter(f => f !== '.swept').sort(), other.sort());
+});
 
 test('only two eligible CUDA proxies of equal priority can overlap and the budget is checked again for each refill', async () => {
   const { add, drain, control, runs } = proxyFixture();
@@ -455,6 +631,30 @@ test('drag proxies go before full optional jobs, after required copies and only 
   runs[2].resolve(); await nextTurn();
 });
 
+test('two CUDA windows can share a session budget, but a whole clip cannot start beside the last window', async () => {
+  const { add, drain, runs, control } = proxyFixture();
+  const whole = add('whole');
+  add('left', { window: true });
+  const right = add('right', { window: true });
+  drain();
+  assert.deepEqual(runs.map(r => r.name), ['left']);
+  runs[0].cuda(true); runs[1].cuda(true);
+  assert.deepEqual(runs.map(r => [r.name, r.extra]), [['left', false], ['right', true]]);
+  runs[0].resolve(); await nextTurn();
+  assert.equal(whole.state, 'waiting');
+  control.mode = 'held'; drain();
+  assert.equal(runs[1].signal.aborted, true, 'a speculative window yields to playback and export');
+  runs[1].reject(new Error('stopped')); await nextTurn();
+  assert.equal(right.state, 'waiting');
+  assert.equal(whole.state, 'waiting');
+  control.mode = 'on'; drain();
+  assert.equal(runs[2].name, 'right');
+  assert.equal(runs[2].extra, false);
+  runs[2].resolve(); await nextTurn();
+  assert.equal(runs[3].name, 'whole');
+  runs[3].resolve(); await nextTurn();
+});
+
 test('only a dedicated drag load can read a playhead window, scoped to the source and resolution',
   { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async t => {
     const root = mkdtempSync(join(tmpdir(), 'of-windows-'));
@@ -475,6 +675,14 @@ test('only a dedicated drag load can read a playhead window, scoped to the sourc
     }
     const copy = dragProxy(root, path, 540, 11, 17);
     assert.ok(copy && existsSync(copy));
+    const { packets, streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
+      'stream=codec_type,width,height,start_time:packet=pts_time', '-of', 'json', copy]));
+    assert.equal(streams.length, 1);
+    assert.equal(streams[0].codec_type, 'video');
+    assert.equal(streams[0].height, 540);
+    assert.equal(Number(streams[0].start_time), 0);
+    const displayed = packets.map(p => Number(p.pts_time)).filter(t => t >= 11 && t < 17).sort((a,b) => a-b);
+    assert.deepEqual(displayed, Array.from({length: 24}, (_, i) => 11 + i / 4), 'the visible window follows the source clock, even at a nonzero trim');
     assert.notEqual(copy, readyProxy(root, path, 540));
     assert.ok(readyProxy(root, path, 540));
     assert.equal(partsProxy(root, path, 540, 12, 15), null);
