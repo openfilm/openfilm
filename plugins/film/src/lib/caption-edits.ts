@@ -26,18 +26,20 @@ const byStart = (a: VttCue, b: VttCue) => a.start - b.start || a.end - b.end;
 
 /* ── words: where a text is cut in two, how two are joined ── */
 
-/** Chinese, Japanese and Korean: written without spaces between words. */
+/** Chinese and Japanese: written without spaces between words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿＀-￯]/u;
+/** Chinese, Japanese and Korean: a text with no space in it can be cut between any two characters. */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}　-〿＀-￯]/u;
 /** Marks that never start a line (Chinese and Japanese typesetting): a cut is moved past them. */
 const NO_START = /[\s，。、；：！？,.;:!?)）」』》〉”’…]/u;
 
-/** What goes between two subtitles' words joined: a space between words, none where either side is CJK or a space. */
+/** What goes between two subtitles' words joined: a space between words, none next to Chinese, Japanese or a space. */
 function joiner(a: string, b: string): string {
   if (!a || !b || /\s$/.test(a) || /^\s/.test(b)) return '';
-  return CJK.test([...a].at(-1)!) || CJK.test([...b][0]!) ? '' : ' ';
+  return UNSPACED.test([...a].at(-1)!) || UNSPACED.test([...b][0]!) ? '' : ' ';
 }
 
-/** Two subtitles' texts as one: a space between words, none where either side is CJK. */
+/** Two subtitles' texts as one: a space between words, none next to Chinese or Japanese. */
 export function joinText(a: string, b: string): string {
   return `${a}${joiner(a, b)}${b}`;
 }
@@ -326,7 +328,7 @@ export function splitCueAtWords(vtt: Vtt, id: string, words: string, at: number)
 }
 
 /**
- * Two cues' texts as one, their tags kept: a space between words, none where either side is CJK (judged by their
+ * Two cues' texts as one, their tags kept: a space between words, none next to Chinese or Japanese (judged by their
  * words, not a tag at the edge), none for a cue with no words. Where words are timed, the second's first words are
  * timed at its start, not said with the first's last word.
  */

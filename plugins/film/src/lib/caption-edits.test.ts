@@ -101,6 +101,7 @@ test('texts are cut at a word, or between characters, never before a closing mar
   assert.equal(cutIndex('你好', 0.9), 1);
   assert.equal(joinText('one two', 'three'), 'one two three');
   assert.equal(joinText('你好，', '世界'), '你好，世界');
+  assert.equal(joinText('안녕하세요', '여러분'), '안녕하세요 여러분', 'Korean is written with spaces');
   assert.equal(joinText('', 'x'), 'x');
 });
 

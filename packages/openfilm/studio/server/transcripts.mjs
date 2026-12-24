@@ -159,12 +159,13 @@ export async function readTranscript(root, src, language) {
   return !read.cut && wordCues(read.lines) ? { ...read, lines: linesOfWords(read.lines) } : read;
 }
 
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/** Written without spaces between words. Korean has them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
-/** Pieces of text joined as they are written: a space between words, none next to CJK. @param {readonly string[]} parts */
+/** Pieces of text joined as they are written: a space between words, none next to Chinese or Japanese. @param {readonly string[]} parts */
 function joinParts(parts) {
   let out = '';
-  for (const part of parts) out += out && !CJK.test(out.slice(-1)) && !CJK.test(part.slice(0, 1)) ? ` ${part}` : part;
+  for (const part of parts) out += out && !UNSPACED.test(out.slice(-1)) && !UNSPACED.test(part.slice(0, 1)) ? ` ${part}` : part;
   return out;
 }
 

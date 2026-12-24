@@ -120,12 +120,13 @@ async function stretches(bytes, signal) {
   }
 }
 
-/** Stretch texts joined as they are written: a space between words, none next to CJK. */
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/** Written without spaces between words. Korean has them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+/** Stretch texts joined as they are written: a space between words, none next to Chinese or Japanese. */
 /** @param {string[]} parts */
 function joined(parts) {
   let out = '';
-  for (const part of parts.filter(Boolean)) out += out && !CJK.test(out.slice(-1)) && !CJK.test(part.slice(0, 1)) ? ` ${part}` : part;
+  for (const part of parts.filter(Boolean)) out += out && !UNSPACED.test(out.slice(-1)) && !UNSPACED.test(part.slice(0, 1)) ? ` ${part}` : part;
   return out;
 }
 
