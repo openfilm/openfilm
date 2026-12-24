@@ -543,12 +543,31 @@ function retainOverlap(table, prior, budget) {
   while (table.held > budget) evictSample(table, false);
 }
 
+// Only keep the metadata of the last normal-sized page. In particular,
+// never keep a previous window of compressed bytes, a decoder cursor or
+// a chain of older pages. Each hit still needs a checked range/HEAD.
+function priorGraph(table, current) {
+  if (!table?.segment || !current.segment || table.identity !== current.identity ||
+      table.bytes !== current.bytes || table.segment.total !== current.segment.total ||
+      table.packets.length > 1024 || current.packets.length > 1024 ||
+      !table.config.equals(current.config)) return;
+  const { identity, bytes, segment, first, packets, order, rotation, source, config } = table;
+  return { identity, bytes, segment, first, packets, order, rotation, source, config };
+}
+
 async function packets(info, base, cache, signal, stream, previous, drag, budget) {
   const { of, identity, index: frame, refs = [] } = info;
   let table = cache.get(of);
   if (covers(table, info)) {
     // All live cameras touch their entries before the first cold fetch
     // completes. Replacing a single track must not evict the other five.
+    cache.delete(of);
+    cache.set(of, table);
+  } else if (table?.prior && covers(table.prior, info)) {
+    const prior = table;
+    table = { ...prior.prior, window: new Map(), held: 0 };
+    table.prior = priorGraph(prior, table);
+    retainOverlap(table, prior, budget);
     cache.delete(of);
     cache.set(of, table);
   } else {
@@ -584,6 +603,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
     table.window = new Map();
     table.held = 0;
     table.lastPts = table.uses = undefined;
+    table.prior = priorGraph(prior, table);
     retainOverlap(table, prior, budget);
     // Replacing a page should promote this camera just like a cache hit.
     cache.delete(of);

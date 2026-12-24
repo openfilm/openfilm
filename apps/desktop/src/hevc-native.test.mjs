@@ -1906,6 +1906,9 @@ test('long-file packets use source ordinals over HTTP and page-local OFP1 identi
   assert.notEqual(sources[0], sources[1]);
   assert.equal(sources[0], sources[2]);
   assert.notEqual(sources[0], track.identity);
+  const graphs = h.fetches.filter(url => url.pathname.endsWith('/hevc-index'));
+  assert.equal(graphs.length, 6, 'three cameras only fetch two page graphs on an A-B-A reversal');
+  assert.equal(h.fetches.length - graphs.length, 9, 'all three reads on each camera still verify the source');
 });
 
 test('an out-of-range segment is refused before any sample or native read', async t => {

@@ -474,6 +474,7 @@ function stopDecoder(lane) {
 // camera of the group that has gone off has none: its place shows what it did
 // until the next shot is there, and its file stays away.
 function release(lane, ready = false, on = shown) {
+  lane.previousPage = undefined;
   if (lane.stage) {
     const gone = lane.stage.members.filter((l) => !on(l.c));
     const where = !ready ? "over" : gone.length ? "under" : undefined;
