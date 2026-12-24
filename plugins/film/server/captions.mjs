@@ -22,6 +22,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { clipKind, clipSpan, declarations, kindOf, readFilmFile, soundRole } from '../lib/film-doc.mjs';
+import { clockFilm } from '../lib/speed-curve.mjs';
 import { probe } from 'openfilm/kernel/server/derived';
 import { readProjectFilm } from './film.mjs';
 import { HttpError, json, readJson } from 'openfilm/kernel/server/http';
@@ -199,12 +200,12 @@ function placeOf(at, index) {
 
 /**
  * One clip's subtitles. `span` is where it plays: source ms from `fromMs`, on the film from `startMs` for `durMs`, at
- * `speed` source ms per film ms. Each line is cut into subtitles first (segmentLine), its translations to follow
+ * `speed` source ms per film ms (its average along `clock`, when its speed changes). Each line is cut into subtitles first (segmentLine), its translations to follow
  * (alignTranslation); each cue says which piece of which line of which source it shows (`src`, `line`: the line's
  * start in the source, `part`: the piece, when the line has more than one), so the person's correction goes back into
  * that transcript.
  * @param {readonly SpokenLine[]} lines
- * @param {{ fromMs: number, startMs: number, durMs: number, speed: number }} span
+ * @param {{ fromMs: number, startMs: number, durMs: number, speed: number, clock?: [number, number, number][] }} span
  * `cut`: the transcript was cut by hand (transcripts.mjs CUT_NOTE): each line is one subtitle, as it is.
  * `umWord`: "um" is a word in this transcript (umIsWord of all its lines); without it each piece tells by itself.
  * @param {{ alt?: AltLines, speaker?: string, clip?: string, src?: string, cut?: boolean, umWord?: boolean }} [extra]
@@ -213,7 +214,11 @@ function placeOf(at, index) {
 export function clipCues(lines, span, extra = {}) {
   const speed = span.speed > 0 ? span.speed : 1;
   const until = span.fromMs + span.durMs * speed;
-  const film = (/** @type {number} */ sourceMs) => Math.round(span.startMs + (sourceMs - span.fromMs) / speed);
+  const { clock } = span;
+  /* film ms from the clip's start to a source ms, and between two */
+  const into = (/** @type {number} */ sourceMs) => (clock ? clockFilm(clock, sourceMs / 1000) * 1000 : (sourceMs - span.fromMs) / speed);
+  const film = (/** @type {number} */ sourceMs) => Math.round(span.startMs + into(sourceMs));
+  const lasts = (/** @type {number} */ fromMs, /** @type {number} */ toMs) => (clock ? into(toMs) - into(fromMs) : (toMs - fromMs) / speed);
   /** @type {FilmSubtitleCue[]} */
   const out = [];
   for (const line of lines) {
@@ -230,7 +235,7 @@ export function clipCues(lines, span, extra = {}) {
       const { text: said, at } = captionPrint(trimmed, extra.umWord);
       /* what a trim leaves of a piece can be a scrap; a piece itself is as long as segmentLine made it */
       const cut = from > piece.startMs || to < piece.endMs;
-      if (!mine || !said || to <= from || (cut && (to - from) / speed < MIN_CAPTION_MS)) continue;
+      if (!mine || !said || to <= from || (cut && lasts(from, to) < MIN_CAPTION_MS)) continue;
       /* the words printed: those the trim left in the text (trimToWindow), as the subtitle writes them, without the
          fillers and false starts it leaves out (nor a mark one of them leaves behind); each from its mark to the next (the last to the piece's end, or to
          where the trim cuts it), on the film */
@@ -243,12 +248,12 @@ export function clipCues(lines, span, extra = {}) {
         const endMs = i < last - first ? Math.min(to, next.startMs) : to;
         const text = said.slice(placeOf(at, m.index - origin), next ? placeOf(at, next.index - origin) : undefined).trim();
         const left = HAS_WORD.test(text) || !HAS_WORD.test(piece.text.slice(m.index, next?.index));
-        return { text: left ? text : '', startMs: film(startMs), durMs: Math.max(1, Math.round((endMs - startMs) / speed)) };
+        return { text: left ? text : '', startMs: film(startMs), durMs: Math.max(1, Math.round(lasts(startMs, endMs))) };
       }).filter((w) => w.text);
       const alt = Object.fromEntries(alts.map(([language, parts]) => [language, subtitleEnd(parts[piece.part].text)]).filter(([, text]) => text));
       out.push({
         startMs: film(from),
-        durMs: Math.round((to - from) / speed),
+        durMs: Math.round(lasts(from, to)),
         text: said,
         ...(last > first && words.length ? { words } : {}),
         ...(extra.speaker ? { speaker: extra.speaker } : {}),
@@ -365,7 +370,7 @@ export async function filmCaptions(root, options = {}) {
     let span;
     try { span = clipSpan(clip, native ?? NaN); } catch { continue; }
     cues.push(...clipCues(said.lines, {
-      fromMs: span.from * 1000, startMs: (clip.at ?? 0) * 1000, durMs: span.length * 1000, speed: span.speed,
+      fromMs: span.from * 1000, startMs: (clip.at ?? 0) * 1000, durMs: span.length * 1000, speed: span.speed, ...(span.clock ? { clock: span.clock } : {}),
     }, { alt: said.alt, ...(said.speaker ? { speaker: said.speaker } : {}), clip: clip.id, src: clip.src, ...(said.cut ? { cut: true } : {}), umWord: said.umWord }));
   }
   cues.sort((a, b) => a.startMs - b.startMs);

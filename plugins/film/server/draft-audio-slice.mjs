@@ -7,7 +7,7 @@ const RATE = 48_000;
  */
 export function draftAudioSlice(sound, fps, totalFrames) {
   const facts = sound.facts;
-  if (sound.picture || sound.within || sound.extracted || sound.reverse || sound.speed !== 1
+  if (sound.picture || sound.within || sound.extracted || sound.reverse || sound.curve || sound.speed !== 1
     || sound.fade?.some(v => v > 0) || sound.levels?.length || !/\.wav$/i.test(sound.path)
     || facts?.audioCodec !== 'pcm_s16le' || facts.hasVideo !== false || !facts.hasAudio
     || facts.sampleRate !== RATE || ![1, 2].includes(facts.channels ?? 0) || !facts.duration) return null;

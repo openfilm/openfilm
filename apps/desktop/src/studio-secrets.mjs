@@ -25,7 +25,10 @@ export function studioSecrets({ dataDir, available, seal, unseal, log = () => {}
   const file = join(dataDir, SECRETS_FILE);
   if (existsSync(file)) {
     try {
-      const { key, vault } = JSON.parse(unseal(readFileSync(file)));
+      const bytes = readFileSync(file);
+      // The shared unsealer also understands plaintext for other stores. This vault never does.
+      if (bytes.subarray(0, 4).toString() !== 'enc:') return null;
+      const { key, vault } = JSON.parse(unseal(bytes));
       if (/^[0-9a-f]{48}$/.test(key) && /^[0-9a-f]{64}$/.test(vault)) return { key, vault };
       log('Studio\'s secrets are not as kept: service keys stay as they are\n');
     } catch (error) {
@@ -35,7 +38,9 @@ export function studioSecrets({ dataDir, available, seal, unseal, log = () => {}
   }
   const secrets = { key: randomBytes(24).toString('hex'), vault: randomBytes(32).toString('hex') };
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  writeFileSync(tmp, seal(JSON.stringify(secrets)), { mode: 0o600, flag: 'wx' });
+  const bytes = seal(JSON.stringify(secrets));
+  if (bytes.subarray(0, 4).toString() !== 'enc:') return null;
+  writeFileSync(tmp, bytes, { mode: 0o600, flag: 'wx' });
   renameSync(tmp, file);
   return secrets;
 }

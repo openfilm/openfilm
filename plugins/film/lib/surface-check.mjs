@@ -8,7 +8,9 @@ import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
  * @param {Buffer[]} [pictures] @returns {Promise<string>} */
 function run(tool, args, signal, pictures = []) {
   signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
+  let closed = Promise.resolve();
+  /** @type {Promise<string>} */
+  const result = new Promise((resolve, reject) => {
     const child = execFile(tool, ['-v', 'error', ...args], {
       windowsHide: true, signal, killSignal: 'SIGKILL', timeout: 15_000,
       maxBuffer: tool === 'ffprobe' ? 8 * 1024 ** 2 : 128 * 1024, encoding: 'utf8',
@@ -17,11 +19,14 @@ function run(tool, args, signal, pictures = []) {
       else if (error || err.trim()) reject(new Error('Surface verification failed in ' + tool));
       else resolve(out);
     });
+    // execFile reports AbortError before a Windows child releases the file.
+    if (signal && child.pid) closed = new Promise(done => child.once('close', () => done()));
     // An early tool exit also closes the input pipe.
     child.stdin?.on('error', () => {});
     for (const png of pictures) child.stdin?.write(png);
     child.stdin?.end();
   });
+  return result.finally(() => closed);
 }
 
 /** @typedef {{size:{w:number,h:number}, rate:{num:number,den:number}, count:number, signal?:AbortSignal, hlg?:boolean}} Surface */

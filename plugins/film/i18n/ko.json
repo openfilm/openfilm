@@ -2,7 +2,7 @@
   "assetDrawer": {
     "captionsAddOne": "또는 재생 헤드에 자막 추가",
     "captionsAddOneOn": "또는 재생 헤드에서 {track}에 자막 추가",
-    "captionsAutoOff": "{track}의 자막은 직접 수정되어 자동으로 갱신되지 않습니다. 아래에서 다시 만들 수 있습니다.",
+    "captionsAutoOff": "{track}의 자막은 직접 수정되었습니다. 수정한 내용은 그대로 두고 편집에 맞춰 갱신됩니다. 아래에서 다시 만들면 수정 내용 없이 음성으로부터 새로 만듭니다.",
     "captionsAutoOn": "{track}에 자막이 자동으로 만들어졌습니다. 편집에 맞춰 갱신됩니다.",
     "captionsConnect": "서비스 연결",
     "captionsFile": "자막 가져오기",
@@ -61,8 +61,6 @@
   },
   "captionTrack": {
     "multiTrackHint": "트랙을 추가해 여러 자막을 동시에 표시하세요. 자막을 트랙 사이로 드래그하고 화면에서 위치를 옮겨 여러 줄로 배치할 수 있어요.",
-    "savedLook": "내 프리셋",
-    "savedLookDrop": "프리셋 삭제",
     "stepNew": "새 자막 트랙"
   },
   "covers": {
@@ -91,6 +89,19 @@
     "failedAll": "내보내기에 모두 실패했습니다",
     "failedOne": "내보내기에 실패했습니다",
     "finished": "내보내기 완료"
+  },
+  "hand": {
+    "seeing": "보는 중: {name}",
+    "scoring": "맞춰 듣는 중: {name}",
+    "hearing": "듣는 중: {name}",
+    "getting": "가져오는 중: {name}…",
+    "original": "누르고 있으면 원래 화면",
+    "isOriginal": "원래 화면",
+    "move": "끌어서 옮기기",
+    "size": "끌어서 크기 바꾸기",
+    "playExample": "예시 재생",
+    "pauseExample": "예시 일시정지",
+    "noExample": "지금은 예시를 재생할 수 없습니다"
   },
   "player": {
     "captionsTitle": "자막 (c)",
@@ -122,9 +133,6 @@
       "playbackStatsHint": "재생 중 뷰어 모서리에 초당 그린 영상 프레임 수, 화면이 새 프레임을 받지 못한 횟수, 렌더링된 구간을 재생 중인지를 표시합니다."
     },
     "playbackGroup": "재생"
-  },
-  "textInspector": {
-    "none": "없음"
   },
   "timeline": {
     "captionsMaking": "자막 생성 중…",

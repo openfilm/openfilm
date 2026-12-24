@@ -36,6 +36,8 @@ export * from './player/player';
 export * from './player/Preview';
 export { useSettledProblem } from './player/use-settled-problem';
 export * from './lib/preview-prefs';
+export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
+export { useAgentWorking } from './lib/agent-working';
 /* the player's controls, as the edit's and Screening's: play and pause, the sound's level, full screen, speed */
 export { FullscreenButton, mediaButton, SpeedFace } from './controls/MediaButtons';
 export {
@@ -46,6 +48,11 @@ export {
 export * from './lib/export-jobs';
 export * from './lib/covers';
 export * from './lib/subtitles';
+export * from './lib/caption-tracks';
+/* a line of words measured as its page draws it */
+export * from './lib/text-box';
+/* the thing of the library a clip is */
+export * from './lib/library-clip';
 /* Studio's subtitles answer; a subtitle track as film.html declares it is FilmCaptionTrack */
 export type { FilmCaptions } from './lib/subtitles';
 
@@ -92,6 +99,7 @@ export const filmApi = {
   bringClip: (id: string, from: string, clip: Record<string, unknown> & { src: string }) =>
     film().post<{ clip: Record<string, unknown> & { src: string } }>(`${p(id)}/bring`, { from, clip }).then((r) => r.clip),
   get sceneCuts() { return projectCalls.sceneCuts; },
+  get follow() { return projectCalls.follow; },
   get loudness() { return projectCalls.loudness; },
   /** how loud the film's sound is as mixed, before any loudness target or limiter: integrated LUFS (null: silent) and true peak */
   mixLoudness: (id: string, sounds: readonly unknown[], duration: number) =>
@@ -143,10 +151,16 @@ export interface FilmTimeline { folder: string; name: string; main: boolean; id:
  * transition shown on a picture, a text style's sample.
  */
 export { CaptionsPane, type CaptionsActions, type CaptionsMake, type CaptionsSource } from './library/CaptionsPane.tsx';
-export { CaptionPresets, SavedLookTiles, captionLookVars, useSavedLooks } from './library/CaptionPresets.tsx';
 export { CoversPane, type CoversActions } from './library/CoversPane.tsx';
 export { TransitionOnPicture } from './library/OnPicture.tsx';
 export { TextStyleSample } from './library/TextStyleSample.tsx';
+/* a thing of the Library put into a film: made ready for it (its files lent for a try, or taken) */
+export { bring, NotBrought, tuneOf, type Bringing } from './library/hand-bring.ts';
+/* that film held out to the Library beside it, what is tried on the picture, and the person's steps where no editor keeps them */
+export { useFilmHand, type FilmHandHere, type HandBench } from './library/use-film-hand.ts';
+export { Tried } from './library/Tried.tsx';
+export { ofTrial } from './lib/film-trying.ts';
+export { filmSteps, type FilmSteps, type StepsHost } from './lib/film-steps.ts';
 export { VersionPreview } from './history/VersionPreview.tsx';
 
 /** film.html as read: its text, its revision, its value (null: it does not read; `problems` say why). */
@@ -184,6 +198,7 @@ export function filmOf(projectId: string): {
  * what the Community plays cut from it ahead, a moment of it drawn, and it shared.
  */
 const communityFilm: Parts['community.film'] = {
+  file: FILM,
   read: (projectId) => film().get(`${p(projectId)}/community`),
   repair: async (projectId, from, to) => { await film().post(`${p(projectId)}/community/repair`, { from, to }); },
   preview: (filmId, submission) => film().get<{ source: string | null }>(`community/preview?film=${encodeURIComponent(filmId)}&submission=${encodeURIComponent(submission)}`).then((r) => r.source),
@@ -216,7 +231,6 @@ const communityFilm: Parts['community.film'] = {
   /* an export of it made before as its render (never a video picked: River, 2026-12-10, a film's render is what
      OpenFilm exported of the project) */
   use: async (projectId, from) => { await film().post(`${p(projectId)}/community/render/use`, { export: from.export }); },
-  prepare: (projectId) => film().post(`${p(projectId)}/community/playback`),
   /* a moment of it drawn as the strip a cover's moment is picked from in the editor draws it: a frame picked for its
      cover on the publish page, with or without its render */
   frame: (projectId, ms, w) => filmThumb(projectId, ms, Math.round(w)),
@@ -245,6 +259,12 @@ export function activate({ plugin }: { plugin: string }): void {
     'library.textSample': TextStyleSample as never,
     'library.lookFilter': (item) => (item.grade ? gradeFilter(item.id, item.grade as Grade) : undefined),
     'library.onPicture': TransitionOnPicture as never,
+    'film.takeOff': async (projectId, clips) => {
+      const film = filmOf(projectId);
+      const there = new Set((await film.read()).value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+      const left = clips.filter((id) => there.has(id));
+      if (left.length) await film.write(left.map((clip) => ({ op: 'remove' as const, clip })), null);
+    },
     'project.create': () => { const subtitleStyle = readLastSubtitleStyle(); return subtitleStyle ? { subtitleStyle } : {}; },
     'community.film': communityFilm,
   });

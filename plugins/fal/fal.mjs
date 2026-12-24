@@ -1,13 +1,18 @@
 // @ts-check
 /**
- * fal.ai with the person's own key: pictures (FLUX.2), video (Seedance 2.0, Kling 3.0), music (Stable Audio 2.5, Lyria 2)
- * and sound effects (ElevenLabs Sound Effects v2, Stable Audio 2.5). Every model runs through fal's queue
- * (https://fal.ai/docs/model-apis/model-endpoints/queue), key as `Authorization: Key …`: a request is submitted, asked
- * after until it is done, then its result fetched; results are files on fal's servers, downloaded here. Pictures a
- * model is given go inline, as data: URIs.
+ * fal.ai with the person's own key: pictures (FLUX.2), video (Seedance 2.0, Kling 4.5 Preview and 3.0, and the eight
+ * models of fal-video.mjs), music (Stable Audio 2.5, Lyria 2) and sound effects (ElevenLabs Sound Effects v2, Stable
+ * Audio 2.5). Every model runs through fal's queue (https://fal.ai/docs/model-apis/model-endpoints/queue), key as
+ * `Authorization: Key …`: a request is submitted, asked after until it is done, then its result fetched; results are
+ * files on fal's servers, downloaded here. Pictures a model is given go inline, as data: URIs, but to a model that takes
+ * them only by address (`linked` in fal-video.mjs), which gets them from fal's storage, as clips go.
  */
 import { extname } from 'node:path';
 import { billedBy, call, clamp, dataUri, download, extOf, landing, list, madePicture, mediaSeconds, mimeOf, modelOf, needed, notes, number, ownAddress, pictureSize, pngOnly, RATIO_SIZE, round, service, serviceUrl, sleep, text, wavSeconds } from 'openfilm/service';
+import { planVideo, videoRoutes } from './fal-video.mjs';
+
+/* OpenFilm's service plans a clip of these models before it runs one, to price it at fal and at OpenRouter */
+export { planVideo };
 
 /** @typedef {import('openfilm/service').Provider} Provider @typedef {import('openfilm/service').RunContext} RunContext */
 
@@ -18,8 +23,10 @@ const MODELS = {
   video: [
     { id: 'seedance-2.0', name: 'Seedance 2.0' },
     { id: 'seedance-2.0-fast', name: 'Seedance 2.0 Fast' },
+    { id: 'kling-4.5-preview', name: 'Kling 4.5 Preview' },
     { id: 'kling-3.0-pro', name: 'Kling 3.0 Pro' },
     { id: 'kling-3.0-standard', name: 'Kling 3.0 Standard' },
+    ...videoRoutes.map(({ id, name, spec }) => ({ id, name, spec })),
     /* from a clip (--video), each its own way: see FROM_CLIP */
     { id: 'kling-o3-edit', name: 'Kling O3 Edit (changes what the prompt names in a clip)' },
     { id: 'kling-o3-reference', name: 'Kling O3 Reference (a new clip with a clip\'s camera and motion)' },
@@ -49,7 +56,7 @@ const LENGTH = { music: 60, sfx: 5 };
 /**
  * Each video model's endpoints (from a prompt, from a first frame, from reference pictures when it takes them), the
  * resolution it is asked for, and the shapes and lengths it makes.
- * @type {Record<string, { name: string, text: string, image: string, reference: string | null, resolution: string | null, ratios: string[], seconds: [number, number] }>}
+ * @type {Record<string, { name: string, text: string, image: string, reference: string | null, resolution: string | null, draft?: string, ratios: string[], seconds: [number, number] }>}
  */
 const VIDEO = {
   'seedance-2.0': {
@@ -59,6 +66,10 @@ const VIDEO = {
   'seedance-2.0-fast': {
     name: 'Seedance Fast', text: 'bytedance/seedance-2.0/fast/text-to-video', image: 'bytedance/seedance-2.0/fast/image-to-video', reference: 'bytedance/seedance-2.0/fast/reference-to-video',
     resolution: '720p', ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [4, 15],
+  },
+  'kling-4.5-preview': {
+    name: 'Kling 4.5 Preview', text: 'kling/v4.5-preview/text-to-video', image: 'kling/v4.5-preview/image-to-video', reference: null,
+    draft: 'kling/v4.5-preview/draft-to-video', resolution: '480p', ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], seconds: [3, 45],
   },
   'kling-3.0-pro': {
     name: 'Kling', text: 'fal-ai/kling-video/v3/pro/text-to-video', image: 'fal-ai/kling-video/v3/pro/image-to-video', reference: null,
@@ -104,7 +115,7 @@ for (const model of MODELS.video) {
   const c = FROM_CLIP[model.id];
   const s = FROM_SPEECH[model.id];
   const spec = v ? { ratios: v.ratios, seconds: v.seconds, refs: v.reference ? 9 : 0, frames: true,
-    ...(v.resolution ? { sizes: [v.resolution] } : {}),
+    ...(v.draft ? { sizes: ['480p', '1080p'], defaultResolution: v.resolution } : v.resolution ? { sizes: [v.resolution] } : {}),
     ...(v.reference ? { clip: true, voice: true, voiceNeedsVisual: true } : {}) }
     : c ? { seconds: c.clip, refs: c.way === 'modify' ? 0 : 4, needs: 'clip' }
     : s ? { seconds: s.seconds, refs: s.from === 'picture' ? 1 : 0, needs: 'audio' } : null;
@@ -167,15 +178,39 @@ async function video(args, ctx) {
     throw new Error(`--audio: a person speaking a recording is made with --model omnihuman-v2 or kling-avatar-v2 (from a picture), or sync-3 (a clip's lips made to follow it).`);
   }
   if (FROM_CLIP[chosen]) return fromClip(FROM_CLIP[chosen], args, ctx);
-  const prompt = needed(args, 'prompt');
   const path = landing('video', args.out, 'mp4');
+  const route = videoRoutes.find(r => r.id === chosen);
+  if (route) {
+    const plan = await planVideo(chosen, args, async src => {
+      if (ctx.resume) return '';
+      if (ctx.link) return ctx.link(src);
+      if (route.linked) {
+        return stored(src, await ctx.read(src), ctx).catch((e) => {
+          if (ctx.signal.aborted) throw e;
+          throw new Error(`${src} could not be put on fal's storage (${e instanceof Error ? e.message : e}), and ${route.name} takes a picture only from there. Nothing was made: try again.`);
+        });
+      }
+      return /\.(mp4|mov|webm|wav|mp3|m4a|aac)$/i.test(src) ? clipUrl(src, ctx) : dataUri(src, ctx);
+    });
+    const result = await queued(plan.endpoint, plan.input, ctx, polling.ms.video);
+    return videoResult(result, path, plan.endpoint, plan.duration, plan.size, { prompt: plan.input.prompt }, plan.said, ctx, plan.hasAudio);
+  }
   const spec = VIDEO[chosen];
+  if (args.draft) {
+    if (!spec.draft || !text(args.draftId)) throw new Error('Choose a Kling 4.5 Preview draft made with this fal account.');
+    const result = await queued(spec.draft, { draft_id: args.draftId }, ctx, polling.ms.video);
+    return videoResult(result, path, spec.draft, Number(args.duration), '1080p', { prompt: args.prompt, draft: args.draft }, [], ctx);
+  }
   if (clip && !spec.reference) {
     throw new Error(`--video: ${spec.name} makes clips from a prompt and pictures. A clip made from another is made with --model ${['seedance-2.0', ...Object.keys(FROM_CLIP)].join(', ')}.`);
   }
   const said = [];
   const first = text(args['first-frame']);
   const last = text(args['last-frame']);
+  const framed = first || (spec.draft && last);
+  const prompt = spec.draft && framed ? text(args.prompt) : needed(args, 'prompt');
+  const size = spec.draft ? text(args.resolution) || spec.resolution : spec.resolution;
+  if (spec.draft && size !== '480p' && size !== '1080p') throw new Error('--resolution for Kling 4.5 Preview is 480p or 1080p.');
   let refs = list(args['input-reference']);
   if (refs.length && !spec.reference) { said.push(`${spec.name} takes no reference pictures: they were left out`); refs = []; }
   if (refs.length > 9) { said.push(`${spec.name} takes 9 reference pictures: the rest were left out`); refs = refs.slice(0, 9); }
@@ -197,14 +232,15 @@ async function video(args, ctx) {
   }
   if (voice && !refs.length && !clip) throw new Error('--voice goes with a picture or a clip of who speaks: --first-frame, --input-reference or --video.');
   const fromRefs = voice || refs.length || clip;
-  const endpoint = first && !fromRefs ? spec.image : fromRefs && spec.reference ? spec.reference : spec.text;
+  const endpoint = framed && !fromRefs ? spec.image : fromRefs && spec.reference ? spec.reference : spec.text;
   if (first && clip) said.push('--first-frame: a clip made with a reference clip takes no first frame: it was left out');
   /* Kling calls the first frame start_image_url, and shapes only a clip made from the prompt */
   const kling = !spec.reference;
   const input = {
     /* Seedance's prompt names its reference clip @Video1 */
-    prompt: clip && !prompt.includes('@Video1') ? `@Video1: ${prompt}` : prompt, duration: String(seconds), ...(spec.resolution ? { resolution: spec.resolution } : {}),
-    ...(aspect && !(kling && first) ? { aspect_ratio: aspect } : {}),
+    ...(prompt ? { prompt: clip && !prompt.includes('@Video1') ? `@Video1: ${prompt}` : prompt } : {}),
+    duration: spec.draft ? seconds : String(seconds), ...(size ? { resolution: size } : {}),
+    ...(aspect && !(kling && framed) ? { aspect_ratio: aspect } : spec.draft && !framed && ratio === 'adaptive' ? { aspect_ratio: 'auto' } : {}),
     ...(first && !fromRefs ? { [kling ? 'start_image_url' : 'image_url']: await dataUri(first, ctx) } : {}),
     ...(last && !fromRefs ? { end_image_url: await dataUri(last, ctx) } : {}),
     ...(refs.length ? { image_urls: await Promise.all(refs.map((r) => dataUri(r, ctx))) } : {}),
@@ -212,16 +248,27 @@ async function video(args, ctx) {
     ...(voice ? { audio_urls: [await clipUrl(voice, ctx)] } : {}),
   };
   const result = await queued(endpoint, input, ctx, polling.ms.video);
+  const draft = spec.draft && size === '480p' && text(result?.draft_id)
+    ? { draftId: text(result.draft_id), draftExpiresAt: number(result.draft_expires_at) } : {};
+  return videoResult(result, path, endpoint, seconds, size, {
+    prompt, ...draft, ...(first ? { firstFrame: first } : {}), ...(last ? { lastFrame: last } : {}),
+    ...(refs.length ? { refs } : {}), ...(clip ? { clip } : {}),
+  }, said, ctx);
+}
+
+/** @param {any} result @param {string} path @param {string} endpoint @param {number} seconds @param {string | null} size
+ * @param {Record<string, unknown>} source @param {string[]} said @param {RunContext} ctx @param {boolean} [hasAudio] */
+async function videoResult(result, path, endpoint, seconds, size, source, said, ctx, hasAudio = true) {
   if (!text(result?.video?.url)) throw new Error(`${NAME} answered without a clip.`);
   const file = ctx.handOff ? { path, url: result.video.url, type: 'video/mp4' } : { path, bytes: (await download(NAME, result.video.url, ctx)).bytes };
-  const resolution = spec.resolution ? { resolution: spec.resolution } : {};
+  const resolution = size ? { resolution: size } : {};
   return {
     files: [file],
-    index: [{ src: path, kind: 'video', dur: seconds, hasAudio: true, from: {
-      mode: 'generate', prompt, provider: 'fal', model: endpoint, ...resolution, sec: seconds,
-      ...(first ? { firstFrame: first } : {}), ...(last ? { lastFrame: last } : {}), ...(refs.length ? { refs } : {}), ...(clip ? { clip } : {}),
+    index: [{ src: path, kind: 'video', dur: seconds, hasAudio, from: {
+      mode: 'generate', provider: 'fal', model: endpoint, ...resolution, sec: seconds, ...source,
     } }],
-    receipt: { provider: 'fal', model: endpoint, src: path, dur: seconds, hasAudio: true, ...resolution, ...notes(said) },
+    receipt: { provider: 'fal', model: endpoint, src: path, dur: seconds, hasAudio, ...resolution,
+      ...(source.draftId ? { draftId: source.draftId, draftExpiresAt: source.draftExpiresAt } : {}), ...notes(said) },
     cost: billedBy(NAME),
   };
 }
@@ -317,26 +364,34 @@ async function fromSpeech(spec, args, ctx) {
 }
 
 /**
- * A clip of the project where fal's models can read it: put on fal's storage (its address answered), else, when that
- * cannot be done and it is small, inline as a data: URI.
+ * A file put on fal's storage, where its models can read it: the address fal answers.
+ * @param {string} path @param {Uint8Array} bytes @param {RunContext} ctx @returns {Promise<string>}
+ */
+async function stored(path, bytes, ctx) {
+  const type = mimeOf(path);
+  const rest = serviceUrl('FAL_REST', 'https://rest.alpha.fal.ai');
+  const started = /** @type {any} */ (await (await call(NAME, `${rest}/storage/upload/initiate?storage_type=fal-cdn-v3`, {
+    method: 'POST', headers: { authorization: 'Key {key}', 'content-type': 'application/json' },
+    body: JSON.stringify({ content_type: type, file_name: path.split('/').pop() }),
+  }, ctx)).json());
+  if (!text(started?.upload_url) || !text(started?.file_url)) throw new Error('no upload address');
+  await call(NAME, started.upload_url, { method: 'PUT', headers: { 'content-type': type }, body: Buffer.from(bytes) }, ctx);
+  return started.file_url;
+}
+
+/**
+ * A clip of the project where fal's models can read it: put on fal's storage, else, when that cannot be done and it is
+ * small, inline as a data: URI.
  * @param {string} clip @param {RunContext} ctx
  */
 async function clipUrl(clip, ctx) {
   const bytes = await ctx.read(clip);
-  const type = mimeOf(clip);
   try {
-    const rest = serviceUrl('FAL_REST', 'https://rest.alpha.fal.ai');
-    const started = /** @type {any} */ (await (await call(NAME, `${rest}/storage/upload/initiate?storage_type=fal-cdn-v3`, {
-      method: 'POST', headers: { authorization: 'Key {key}', 'content-type': 'application/json' },
-      body: JSON.stringify({ content_type: type, file_name: clip.split('/').pop() }),
-    }, ctx)).json());
-    if (!text(started?.upload_url) || !text(started?.file_url)) throw new Error('no upload address');
-    await call(NAME, started.upload_url, { method: 'PUT', headers: { 'content-type': type }, body: Buffer.from(bytes) }, ctx);
-    return started.file_url;
+    return await stored(clip, bytes, ctx);
   } catch (e) {
     if (ctx.signal.aborted) throw e;
     if (bytes.byteLength > INLINE_MAX) throw new Error(`--video: ${clip} could not be put on fal's storage (${e instanceof Error ? e.message : e}), and is too large to send inline.`);
-    return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+    return `data:${mimeOf(clip)};base64,${Buffer.from(bytes).toString('base64')}`;
   }
 }
 
@@ -404,7 +459,13 @@ async function queued(model, input, ctx, every) {
       }
       await sleep(every, ctx.signal);
     }
-    return /** @type {any} */ (await (await call(NAME, responseUrl, { headers: auth }, ctx)).json());
+    /* done, but its result is a refusal (the input or the output not allowed, an option the model did not take): that is
+       how it ended, and asking again never changes it */
+    const answer = await call(NAME, responseUrl, { headers: auth }, ctx).catch((e) => {
+      if (e?.status !== 400 && e?.status !== 422) throw e;
+      throw Object.assign(new Error(`${NAME} could not make it: ${e.message}`), { rejected: true, status: e.status });
+    });
+    return /** @type {any} */ (await answer.json());
   } finally {
     ctx.signal.removeEventListener('abort', cancel);
   }

@@ -2,6 +2,8 @@
 // stdio, behind the same door as a remote one. Against an app of our own making: a "program" that prints its version
 // and an MCP server that runs on Node, each a file in a folder of the test's.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +14,7 @@ import { createPrograms, findApp, placesOf, runOf, setUp } from './local-program
 
 const windows = process.platform === 'win32';
 
-/* an MCP server over stdio: three tools, one read-only; each call says what it got, the process it ran in and the
+/* an MCP server over stdio: tools, one read-only, one for its own cards' buttons; each call says what it got, the process it ran in and the
    app it was given (APP_AT); `crash` ends the process */
 const SERVER = `
 const rl = require('node:readline').createInterface({ input: process.stdin });
@@ -22,6 +24,7 @@ const tools = [
   { name: 'make', description: 'Changes the scene', inputSchema: { type: 'object', properties: { what: { type: 'string' } } } },
   { name: 'run_script', description: 'Runs a sandboxed script', inputSchema: { type: 'object', properties: { code: { type: 'string' } } } },
   { name: 'crash', description: 'Ends', inputSchema: { type: 'object' } },
+  { name: 'card_button', description: 'Pressed on a card', inputSchema: { type: 'object' }, _meta: { ui: { visibility: ['app'] } } },
 ];
 rl.on('line', (line) => {
   const m = JSON.parse(line);
@@ -109,6 +112,23 @@ test('an app missing, too old, or lacking what its server runs on is said, with 
   const needs = await findApp({ ...local, version: undefined, needs: [{ command: 'surely-no-such-program-here', name: 'Helper', download: 'https://helper.example' }] }, { env, home: dir });
   /* the app itself found, so Connect can put in what it lacks where its entry says how */
   assert.deepEqual(needs, { ok: false, error: 'Fake here works through Helper, which is not on this computer.', download: 'https://helper.example', need: 'surely-no-such-program-here', app });
+  /* macOS: an app that would open if it were asked its version says it in its bundle */
+  if (process.platform === 'darwin') {
+    const bundle = join(dir, 'Windowed.app', 'Contents');
+    mkdirSync(join(bundle, 'MacOS'), { recursive: true });
+    writeFileSync(join(bundle, 'MacOS', 'Windowed'), '#!/bin/sh\ntouch "$0.opened"\n');
+    chmodSync(join(bundle, 'MacOS', 'Windowed'), 0o755);
+    writeFileSync(join(bundle, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>11.9.13714</string></dict></plist>');
+    const windowed = { ...local, find: { darwin: [join(bundle, 'MacOS', 'Windowed')] } };
+    const found = await findApp({ ...windowed, version: { args: [], min: '11.9.1' } }, { env, home: dir });
+    assert.deepEqual([found.ok, found.ok && found.version], [true, '11.9.13714']);
+    assert.deepEqual(await findApp({ ...windowed, version: { args: [], min: '12' } }, { env, home: dir }),
+      { ok: false, error: 'Fake 12 or later is needed; this computer has 11.9.13714.', download: 'https://fake.example/download' });
+    assert.equal(existsSync(join(bundle, 'MacOS', 'Windowed.opened')), false, 'and is never run');
+  }
+  /* elsewhere nothing says it: the app is taken, its own server to say what it lacks */
+  const unsaid = await findApp({ ...local, version: { args: [], min: '9' } }, { env, home: dir });
+  assert.deepEqual([unsaid.ok, unsaid.ok && unsaid.app, unsaid.ok && unsaid.version], [true, app, undefined]);
   /* macOS: an app found by its bundle id wherever it was put (Spotlight), its program inside it */
   if (process.platform === 'darwin') {
     const bundle = join(dir, 'Elsewhere', 'Fake 6.app');
@@ -265,6 +285,62 @@ test('a program the app runs on that is not there is put in by its maker\'s own 
   assert.deepEqual(await connectors.connect('fake'), { ok: true });
   assert.equal(existsSync(helper), true, 'put in by its installer');
   assert.equal(readFileSync(join(dir, 'set-up.txt'), 'utf8').length > 0, true, 'then set up as any');
+});
+
+test('an app\'s server that is an npm package is fetched after the yes, run on the app\'s own Node, and fetched again when another version is asked for', async (t) => {
+  const { dir, app, local } = fakeApp();
+  const dataDir = mkdtempSync(join(tmpdir(), 'of-connectors-'));
+  /* its maker's package at a version: its archive, and what the connector says of it */
+  const publish = (version) => {
+    const at = join(dir, `pack-${version}`);
+    mkdirSync(join(at, 'package', 'bin'), { recursive: true });
+    writeFileSync(join(at, 'package', 'package.json'), JSON.stringify({ name: '@fake/app-mcp', version, bin: { 'app-mcp': 'bin/server.cjs' } }));
+    writeFileSync(join(at, 'package', 'bin', 'server.cjs'), SERVER);
+    execFileSync('tar', ['-czf', join(at, 'p.tgz'), '-C', at, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    const archive = readFileSync(join(at, 'p.tgz'));
+    return { archive, its: { name: '@fake/app-mcp', version, integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`, args: ['hello'] } };
+  };
+  const [first, second] = [publish('1.0.0'), publish('1.1.0')];
+  let now = first;
+  /** @type {string[]} */
+  const fetched = [];
+  /** @type {any[]} */
+  const asked = [];
+  let yes = false;
+  const connectors = createConnectors({ dataDir, seal, unseal, openExternal: () => {}, idleMs: 100,
+    /* the command any agent would run; npx is on nobody's PATH here */
+    defs: () => [{ id: 'fake', title: 'Fake', local: { ...local, setup: undefined, package: now.its,
+      server: { command: 'npx', args: ['-y', `@fake/app-mcp@${now.its.version}`, 'hello'], env: { APP_AT: '${APP}' } } } }],
+    env: () => ({ PATH: join(dir, 'nowhere'), HOME: dir }), confirmLocal: async (ask) => { asked.push(ask); return yes; },
+    fetch: async (url) => { fetched.push(String(url)); return new Response(now.archive); } });
+  t.after(async () => { await connectors.close(); rmSync(dir, { recursive: true, force: true }); rmSync(dataDir, { recursive: true, force: true }); });
+
+  assert.equal((await connectors.connect('fake')).ok, false);
+  assert.equal(asked[0].command, 'npx -y @fake/app-mcp@1.0.0 hello', 'the yes names what its plugin names');
+  assert.deepEqual(fetched, [], 'nothing fetched without it');
+
+  yes = true;
+  assert.deepEqual(await connectors.connect('fake'), { ok: true });
+  assert.deepEqual(fetched, ['https://registry.npmjs.org/@fake/app-mcp/-/app-mcp-1.0.0.tgz']);
+  assert.equal(asked[1].command, 'npx -y @fake/app-mcp@1.0.0 hello');
+  assert.equal((await connectors.states())[0].tools.some((tool) => tool.name === 'card_button'), false, 'what its cards press is not an agent\'s');
+  const [door] = await connectors.forSession([{ name: 'fake', plugin: 'fake', type: 'stdio' }]);
+  const look = async () => {
+    const out = [];
+    assert.equal(await runConnectorCommand(['fake', 'look'], 'openfilm', { env: { OPENFILM_CONNECTORS: JSON.stringify([door]) }, cwd: dir, out: (l) => out.push(l), say: (l) => out.push(l) }), 0, out.join('\n'));
+    return JSON.parse(out.join(''));
+  };
+  const did = await look();
+  assert.deepEqual([did.word, did.app], ['hello', app]);
+  assert.equal(fetched.length, 1, 'here already');
+
+  /* an update of the connector names another version: fetched when its program next starts, in the same place */
+  now = second;
+  for (let i = 0; i < 50 && (await connectors.states())[0].running; i += 1) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await look()).word, 'hello');
+  assert.deepEqual(fetched.slice(1), ['https://registry.npmjs.org/@fake/app-mcp/-/app-mcp-1.1.0.tgz']);
+  assert.equal(JSON.parse(readFileSync(join(dataDir, 'connector-programs', '@fake', 'app-mcp', 'package.json'), 'utf8')).version, '1.1.0');
+  assert.equal(asked.length, 2, 'the person is not asked again');
 });
 
 test('a local connector\'s app moved after connecting is found again when its program next starts', async (t) => {

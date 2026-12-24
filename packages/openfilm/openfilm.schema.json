@@ -68,6 +68,11 @@
       "description": "What it needs beyond OpenFilm, by language: \"FFmpeg 8\".",
       "$ref": "#/$defs/words"
     },
+    "commandLine": {
+      "description": "A connector to a service the app has no server to sign in to: its skill teaches the agent the company's own command line, and this is that program's name (\"box\"). It is listed with the connectors, and `needs` says what to install. Read for OpenFilm's own plugins only; its Box says so.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
     "platforms": {
       "description": "The computers it runs on; without it, every one. OpenFilm does not install it elsewhere.",
       "type": "array",
@@ -200,6 +205,10 @@
       "description": "While its workbench is shown, the top bar has the project's Version history: the editor whose work the versions keep. OpenFilm's Cut says so.",
       "const": true
     },
+    "chat": {
+      "description": "Its workbench is what the app's Chat shows of a project, in place of Studio's editors: it is in no list of them, and nobody turns it on or off. Read for OpenFilm's own plugins only; its Screening says so.",
+      "const": true
+    },
     "formerly": {
       "description": "The ids this plugin had before it was renamed, read as its own wherever one was kept: the person's order of the workbenches, the parts a shared film was made with. OpenFilm's Cut was edit.",
       "type": "array",
@@ -275,6 +284,10 @@
                 },
                 "clones": {
                   "enum": ["also", "only"]
+                },
+                "legacy": {
+                  "description": "A newer model took its place: no menu lists it, and it still runs where it is named.",
+                  "const": true
                 },
                 "spec": {
                   "type": "object"
@@ -356,7 +369,7 @@
           }
         },
         "keyless": {
-          "description": "It also works with no key (a free tier): connected with one click, a key lifts its limits.",
+          "description": "It also works with no key (a free tier): connected with one click, a key lifts its limits. One with no `key.hosts` takes no key at all (a public collection).",
           "const": true
         },
         "takes": {
@@ -437,6 +450,36 @@
           }
         }
       }
+    },
+    "signIn": {
+      "description": "How a connector's remote server is signed in to, where that is not simply as the server says. `false`: it asks for no sign-in, so Connect only checks that the server answers, and its page says there is no sign-in before it is connected; should the server come to ask for one, the desktop app signs the person in as for any other. `scopes`: the permissions the sign-in asks for, in place of all the server offers. `document`: true signs in by OpenFilm's client document (https://openfilm.dev/oauth/client-metadata.json) with a service that reads one and registers clients too, where that is the way it wants. See apps/desktop/src/connectors.mjs.",
+      "oneOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "scopes": {
+              "description": "The permissions, as the service names them (OAuth scopes): the least that what the connector is for takes.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 60,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]{1,120}$"
+              }
+            },
+            "document": {
+              "description": "Signed in to by OpenFilm's client document, though the service registers clients too.",
+              "const": true
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "userConfig": {
       "description": "What a connector asks the person for in place of a sign-in in the browser: a key or a token its service gives them (a personal access token, an API key), as Claude Code plugins' `userConfig`. Its mcp.json puts each where it goes as `${user_config.<name>}`, in a remote server's `headers` (`\"Authorization\": \"Bearer ${user_config.token}\"`). The desktop app asks for it on the connector's page, checks it with the server, keeps it in the system's keychain and sends it to that server alone; it is never written into the plugin's files. See packages/openfilm/src/user-config.mjs.",
@@ -538,7 +581,7 @@
           "additionalProperties": false
         },
         "version": {
-          "description": "The words that make the app print its version, and the least that serves.",
+          "description": "The words that make the app print its version, and the least that serves. No words: what the app's bundle says (macOS), for an app that would open if it were run; elsewhere it is not checked.",
           "type": "object",
           "required": [
             "min"
@@ -599,6 +642,11 @@
             },
             "additionalProperties": false
           }
+        },
+        "integrity": {
+          "description": "Its server is an npm package (its mcp.json runs `npx -y <name>@<exact version>`, as any agent would): the checksum of that version, as npm says it. The desktop app then fetches the package itself, after the person's yes, keeps it only when it is that one, and runs it on the Node it has, so the person needs no Node.js. For a package that brings all it runs on: no dependencies are fetched.",
+          "type": "string",
+          "pattern": "^sha512-[A-Za-z0-9+/]{86}==$"
         },
         "setup": {
           "description": "What Connect runs first, once, after the person's yes: each a command and its words (`${APP}`, `${PLUGIN_ROOT}`). A step prints `OPENFILM-SETUP failed: <why>` to say why it failed.",

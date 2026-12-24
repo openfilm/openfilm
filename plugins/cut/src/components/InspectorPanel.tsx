@@ -11,13 +11,15 @@ export type InspectorTab = { id: string; label: string };
  * The inspector's pane for anything that is not a film selection (a media file's properties). With `tabs` its bar
  * names its parts instead of its title, the one shown (`tab`) lit.
  */
-export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, children }: {
+export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, flush = false, children }: {
   title: string; width: number; onClose: () => void; children: React.ReactNode;
   tabs?: readonly InspectorTab[]; tab?: string; onTab?: (id: string) => void;
+  /** Its sections have their own margins (inspector-fields Section). */
+  flush?: boolean;
 }) {
   const t = useT();
   return (
-    <aside aria-label={title} data-inspector-panel data-film-inspector className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)] text-[var(--text)]" style={{ width }} onKeyDown={event => {
+    <aside aria-label={title} data-inspector-panel data-film-inspector className={`${workspace.skin} relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)] text-[var(--text)]`} style={{ width }} onKeyDown={event => {
       /* typing is the field's, Space and Enter a button's, the arrows a slider's; every other key is the editor's (⌘Z
          undoes the change a button or slider just made) */
       const el = event.target as Element;
@@ -25,10 +27,9 @@ export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, childr
         || (event.key.startsWith('Arrow') && el.closest('input[type="range"]'))) event.stopPropagation();
     }}>
       {tabs ? (
-        /* tabs as the clip's inspector has them (components/InspectorWorkspace, the same bar): its 40 px and line, each
-           a word, the one shown in the accent and bolder; nothing else on it (the inspector is put away from the top
-           bar's switch, as the clip's) */
-        <div className={workspace.tabs} role="tablist" aria-label={title}>
+        /* tabs as the clip's inspector has them (components/InspectorWorkspace, the same bar); nothing else on it (the
+           inspector is put away from the top bar's switch, as the clip's) */
+        <div className={`${workspace.tabs} ${tabs.length < 5 ? workspace.few : ''}`} role="tablist" aria-label={title}>
           {tabs.map((x) => (
             <button key={x.id} type="button" role="tab" aria-selected={x.id === tab} data-inspector-tab={x.id} onClick={() => onTab?.(x.id)}
               className={x.id === tab ? workspace.selectedTab : ''}>
@@ -44,7 +45,7 @@ export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, childr
           </Tooltip>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5">{children}</div>
+      <div className={`${workspace.scroll} ${flush ? '' : 'px-4 pb-5'}`}>{children}</div>
     </aside>
   );
 }

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "metricool",
+  "description": "Social media with Metricool: the agent schedules the posts for your video and reads how your channels are doing.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/metricool",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 58,
+      "icon": "plug",
+      "title": {
+        "en": "Metricool",
+        "zh-CN": "Metricool",
+        "ja": "Metricool",
+        "ko": "Metricool",
+        "es": "Metricool"
+      },
+      "summary": {
+        "en": "Social media with Metricool: the agent schedules the posts for your video and reads how your channels are doing.",
+        "zh-CN": "用 Metricool 管社媒：智能体给你的视频排好帖子，再看各平台的数据。",
+        "ja": "Metricool で SNS 運用：映像の投稿を予約し、各チャンネルの数字を読みます。",
+        "ko": "Metricool로 소셜 운영: 영상 게시물을 예약하고 채널별 성과를 읽습니다.",
+        "es": "Redes sociales con Metricool: el agente programa las publicaciones de tu vídeo y lee cómo van tus canales."
+      },
+      "details": {
+        "en": "When to use it: you plan and measure your social media in Metricool.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule this video's post on Instagram and LinkedIn for Tuesday morning\". The agent asks you before it changes anything in Metricool.",
+        "zh-CN": "什么时候用：你用 Metricool 排期和看社媒数据。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条视频的帖子排到周二上午，发 Instagram 和 LinkedIn」。智能体改动 Metricool 里的东西前会先问你。",
+        "ja": "使うとき：SNS の予約と分析を Metricool でしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像の投稿を火曜の午前に Instagram と LinkedIn へ予約して」。Metricool の中を変える前には確認されます。",
+        "ko": "언제: Metricool로 소셜 미디어를 계획하고 분석할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 게시물을 화요일 오전에 Instagram과 LinkedIn에 예약해 줘\". Metricool의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: planificas y mides tus redes sociales en Metricool.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa la publicación de este vídeo en Instagram y LinkedIn para el martes por la mañana». El agente te pregunta antes de cambiar algo en Metricool."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条视频的帖子排到周二上午，发 Instagram 和 LinkedIn",
+            "does": "给每个平台写好文案，在 Metricool 里排好。"
+          },
+          {
+            "say": "上个月各平台的帖子表现怎么样？",
+            "does": "读你的数据，总结哪些效果好。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Schedule this video's post on Instagram and LinkedIn for Tuesday morning",
+            "does": "Writes the words for each network and schedules them in Metricool."
+          },
+          {
+            "say": "How did my posts do on each network last month?",
+            "does": "Reads your analytics and sums up what worked."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映像の投稿を火曜の午前に Instagram と LinkedIn へ予約して",
+            "does": "ネットワークごとに文を書き、Metricool で予約します。"
+          },
+          {
+            "say": "先月の投稿はネットワークごとにどうだった？",
+            "does": "分析を読み、効果のあったものをまとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상 게시물을 화요일 오전에 Instagram과 LinkedIn에 예약해 줘",
+            "does": "네트워크마다 문구를 쓰고 Metricool에 예약합니다."
+          },
+          {
+            "say": "지난달 게시물은 네트워크별로 어땠어?",
+            "does": "분석 데이터를 읽고 잘된 것을 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Programa la publicación de este vídeo en Instagram y LinkedIn para el martes por la mañana",
+            "does": "Escribe el texto de cada red y las programa en Metricool."
+          },
+          {
+            "say": "¿Cómo fueron mis publicaciones en cada red el mes pasado?",
+            "does": "Lee tus analíticas y resume lo que funcionó."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "排期",
+              "text": "帖子排到各个平台。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数据",
+              "text": "各平台表现如何。"
+            },
+            {
+              "icon": "eye",
+              "title": "审核",
+              "text": "先送审再发。"
+            },
+            {
+              "icon": "list",
+              "title": "计划",
+              "text": "读已排好的内容。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Schedule",
+              "text": "Posts on your networks."
+            },
+            {
+              "icon": "gauge",
+              "title": "Analytics",
+              "text": "How each network is doing."
+            },
+            {
+              "icon": "eye",
+              "title": "Review",
+              "text": "Sends posts for approval first."
+            },
+            {
+              "icon": "list",
+              "title": "Planner",
+              "text": "Reads what is scheduled."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "予約",
+              "text": "各ネットワークに投稿。"
+            },
+            {
+              "icon": "gauge",
+              "title": "分析",
+              "text": "ネットワークごとの成果。"
+            },
+            {
+              "icon": "eye",
+              "title": "レビュー",
+              "text": "承認に回してから投稿。"
+            },
+            {
+              "icon": "list",
+              "title": "プランナー",
+              "text": "予約済みの投稿を読みます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "예약",
+              "text": "네트워크마다 게시."
+            },
+            {
+              "icon": "gauge",
+              "title": "분석",
+              "text": "네트워크별 성과."
+            },
+            {
+              "icon": "eye",
+              "title": "검토",
+              "text": "먼저 승인을 받고 게시."
+            },
+            {
+              "icon": "list",
+              "title": "플래너",
+              "text": "예약된 게시물을 읽습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Programa",
+              "text": "Publica en tus redes."
+            },
+            {
+              "icon": "gauge",
+              "title": "Analíticas",
+              "text": "Cómo va cada red."
+            },
+            {
+              "icon": "eye",
+              "title": "Revisión",
+              "text": "Manda publicaciones a aprobar."
+            },
+            {
+              "icon": "list",
+              "title": "Planificador",
+              "text": "Lee lo que está programado."
+            }
+          ]
+        }
+      },
+      "about": "schedules posts, sends them for review and reads analytics on the person's Metricool brands (Metricool's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and agencies who use Metricool",
+        "zh-CN": "用 Metricool 的创作者和代理公司",
+        "ja": "Metricool を使うクリエイターと代理店",
+        "ko": "Metricool을 쓰는 크리에이터와 대행사",
+        "es": "Creadores y agencias que usan Metricool"
+      },
+      "on": false
+    }
+  }
+}

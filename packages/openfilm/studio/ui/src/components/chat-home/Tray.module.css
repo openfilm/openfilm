@@ -1,0 +1,80 @@
+/* What is picked on Chat's home (Tray): a drawer that comes out of the foot of the place to write, as wide as the straight
+   part of that edge. It is made of what the other surfaces of the page are (Home.module.css --tray), a shade quieter
+   than the place to write, which it comes out from under. */
+.tray { --in: max(18px, var(--corner, 28px)); position: relative; z-index: -1; display: grid; grid-template-rows: 0fr; width: calc(100% - 2 * var(--in)); margin: 0 auto; border-radius: 0 0 24px 24px; background: var(--tray, color-mix(in srgb, var(--bg-raised) 72%, var(--bg-panel))); box-shadow: inset 0 0 0 1px var(--tray-line, var(--border)), 0 16px 34px -20px rgb(20 26 40 / .34); color: var(--text); opacity: 0; transition: grid-template-rows .3s cubic-bezier(.2, .8, .2, 1), opacity .18s ease; backdrop-filter: var(--tray-glass, none); }
+.tray[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.inside { overflow: hidden; min-height: 0; min-width: 0; }
+
+/* ── a tab for each ── */
+.head { display: flex; align-items: center; gap: 8px; padding: 10px 14px 0 10px; }
+.tabs { display: flex; flex: 1; gap: 2px; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { position: relative; display: flex; flex: 0 1 auto; align-items: center; min-width: 40px; height: 34px; border-radius: 12px; color: var(--text-muted); transition: background .14s ease, color .14s ease; animation: put .22s cubic-bezier(.2, .9, .25, 1); }
+@keyframes put { from { opacity: 0; transform: scale(.86); } }
+.tab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.tab[data-front] { flex-shrink: 0; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.tab > button:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 10px 0 7px; border-radius: 12px; outline: none; }
+.tab[data-front] > button:first-child { padding-right: 32px; }
+.tab b { overflow: hidden; max-width: 168px; font-size: 13.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.tab [data-face] { position: relative; display: grid; flex: none; filter: drop-shadow(0 0 .5px color-mix(in srgb, var(--text) 45%, transparent)); }
+.tabs [data-face] :global(.pointer-events-none) { display: none; }
+.tabs[data-many] .tab:not([data-front]) b { display: none; }
+.tabs[data-many] .tab:not([data-front]) > button:first-child { padding-right: 7px; }
+.tab > [data-put-away] { position: absolute; right: 5px; display: none; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: var(--text-muted); }
+.tab[data-front] > [data-put-away] { display: grid; }
+.tab > [data-put-away]:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+/* it waits for something: a file, a service to be connected */
+.tab [data-wants]::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border: 1.5px solid var(--bg-raised); border-radius: 50%; background: #f59e0b; }
+.all { display: inline-flex; flex: none; align-items: center; gap: 1px; height: 30px; padding: 0 5px 0 10px; border-radius: 10px; color: var(--text-muted); font-size: 13px; white-space: nowrap; transition: background .12s ease, color .12s ease; }
+.all:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+
+/* ── the one in front ── */
+.front { display: grid; grid-template-columns: 178px minmax(0, 1fr); gap: 18px; height: 111px; margin: 9px 16px 16px; }
+.face { position: relative; overflow: hidden; width: 178px; height: 111px; border-radius: 14px; background: var(--bg-field); outline: none; animation: seen .22s ease; }
+@keyframes seen { from { opacity: 0; } }
+.face > :is(img, video, svg) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.face > :is(img, video) { transition: opacity .25s ease, scale .5s cubic-bezier(.2, .8, .2, 1); }
+.face > :is(video:not([data-moves]), [data-coming]) { opacity: 0; }
+.face:hover > img { scale: 1.03; }
+.face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); pointer-events: none; }
+/* a press shows all of it */
+.face > i { position: absolute; z-index: 1; right: 7px; bottom: 7px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgb(20 20 22 / .58); color: #fff; opacity: 0; transition: opacity .14s ease; backdrop-filter: blur(12px); }
+.face:is(:hover, :focus-visible) > i { opacity: 1; }
+.told { display: flex; flex-direction: column; min-width: 0; animation: seen .22s ease; }
+.told > p { overflow: hidden; margin: 0; font-size: 13.5px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.told > ul { margin: 5px 0 0 -8px; padding: 0; list-style: none; }
+.told li { display: flex; min-width: 0; }
+.told li > button { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 26px; padding: 0 10px 0 8px; border-radius: 9px; color: var(--text-muted); font-size: 13px; line-height: 20px; transition: background .12s ease, color .12s ease; }
+.told li > button > svg { flex: none; opacity: .62; }
+.told li > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.told li > button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+/* what is its alone, at the foot of it */
+.set { display: flex; align-items: center; gap: 6px; min-width: 0; height: 30px; margin-top: auto; overflow: auto hidden; scrollbar-width: none; }
+.set::-webkit-scrollbar { display: none; }
+.set > button { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; font-size: 12.5px; font-weight: 500; line-height: 18px; white-space: nowrap; transition: background .12s ease, border-color .12s ease; }
+.set > .choice { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.set > .choice:is(:hover, [aria-expanded='true'], [aria-pressed='true']) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.choice > span { color: var(--text-muted); font-weight: 400; }
+/* of many, what is chosen says itself what it is */
+.set[data-many] > .choice > span { display: none; }
+.choice > svg:last-child:not(:first-child) { margin: 0 -3px 0 -2px; color: var(--text-muted); }
+.set > .need { border: 1.5px dashed color-mix(in srgb, var(--text) 26%, transparent); color: var(--text-muted); }
+.set > .need:hover { border-color: color-mix(in srgb, var(--text) 46%, transparent); color: var(--text); }
+.set > .need[data-needed] { border-color: color-mix(in srgb, var(--need, var(--accent)) 62%, transparent); background: color-mix(in srgb, var(--need, var(--accent)) 10%, transparent); color: var(--text); }
+.set > .need[data-needed]:hover { border-color: var(--need, var(--accent)); background: color-mix(in srgb, var(--need, var(--accent)) 17%, transparent); }
+.need[data-needed] > svg { color: var(--need, var(--accent)); }
+.set > .given { gap: 7px; padding: 0 11px 0 4px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.set > .given:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.given > span { display: flex; }
+.given > span > * { width: 22px !important; height: 22px !important; border-radius: 7px !important; box-shadow: 0 0 0 1.5px var(--bg-raised); }
+.given > span > * + * { margin-left: -7px; }
+.given > span small { display: none; }
+.given > svg { color: var(--ok, #22a06b); }
+.set > .connect { background: var(--accent); color: var(--on-accent, #fff); }
+.set > .connect:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+.set > [data-asked] { animation: asked .34s ease; }
+@keyframes asked { 25% { transform: translateX(-6px); } 60% { transform: translateX(5px); } 85% { transform: translateX(-2px); } }
+.tray button:focus-visible { outline: 2.5px solid var(--accent); outline-offset: -1px; }
+
+@container chat-home (max-width: 760px) { .front { grid-template-columns: 132px minmax(0, 1fr); gap: 14px; } .face { width: 132px; } }
+@media (prefers-reduced-motion: reduce) { .tray, .face > :is(img, video) { transition: none; } .tab, .face, .told, .set > [data-asked] { animation: none; } .face:hover > img { scale: none; } }

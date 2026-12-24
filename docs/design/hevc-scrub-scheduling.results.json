@@ -1,0 +1,486 @@
+{
+  "beforeVersion": "81103094",
+  "historicalVersion": "822c947d",
+  "browser": "156.0.8078.4",
+  "order": "Alternate order per pair, starting with baseline",
+  "seekPairs": 6,
+  "playbackPairs": 3,
+  "resumeStartSeconds": [1.42,0.333,2.11,0.86],
+  "resumeDurationSeconds": 1.4,
+  "sustainStartSeconds": [0.12,0.25,0.48],
+  "sustainEndSeconds": 4.55,
+  "historical": {
+    "drag60": {
+      "count": {
+        "values": [30,30,32,31,32,31],
+        "median": 31
+      },
+      "p50Ms": {
+        "values": [103.9,109.1,102.9,109.9,115.2,108.3],
+        "median": 108.7
+      },
+      "p95Ms": {
+        "values": [145.2,161.3,169.1,176,148.4,176],
+        "median": 165.2
+      },
+      "maxMs": {
+        "values": [169.7,181.9,186.7,177.2,191.9,179],
+        "median": 180.45
+      },
+      "durationMs": {
+        "values": [3103,3126,3104,3111,3116,3125],
+        "median": 3113.5
+      },
+      "checks": 1188
+    },
+    "seek": {
+      "count": {
+        "values": [20,20,20,20,20,20],
+        "median": 20
+      },
+      "p50Ms": {
+        "values": [98,99.9,99.8,97.9,98.9,89.8],
+        "median": 98.45
+      },
+      "p95Ms": {
+        "values": [163.2,165.4,133.8,147.1,137.2,141.2],
+        "median": 144.15
+      },
+      "maxMs": {
+        "values": [175.2,180.4,137.6,157.7,184,144.6],
+        "median": 166.45
+      },
+      "durationMs": {
+        "values": [2074,2081,2079,1963,2011,2021],
+        "median": 2047.5
+      },
+      "checks": 1476
+    }
+  },
+  "before": {
+    "drag60": {
+      "count": {
+        "values": [32,32,34,34,33,31],
+        "median": 32.5
+      },
+      "p50Ms": {
+        "values": [100.9,103.7,96.3,111,113.1,104.7],
+        "median": 104.2
+      },
+      "p95Ms": {
+        "values": [154.1,175,145.8,145.9,151,138.9],
+        "median": 148.45
+      },
+      "maxMs": {
+        "values": [167.4,175.6,148.7,152.5,231.5,151.9],
+        "median": 159.95
+      },
+      "durationMs": {
+        "values": [3100,3075,3079,3128,3099,3094],
+        "median": 3096.5
+      },
+      "bytes": {
+        "values": [198075304,185749635,193223523,198319210,184375426,187348217],
+        "median": 190285870
+      },
+      "reused": {
+        "values": [0,0,0,0,0,0],
+        "median": 0
+      },
+      "checks": 1248
+    },
+    "seek": {
+      "count": {
+        "values": [20,20,20,20,20,20],
+        "median": 20
+      },
+      "p50Ms": {
+        "values": [100.1,99.5,98.6,105.4,103.6,99],
+        "median": 99.8
+      },
+      "p95Ms": {
+        "values": [142.5,157.5,179.9,159.6,141.5,173.8],
+        "median": 158.55
+      },
+      "maxMs": {
+        "values": [161.4,170.6,308.4,312.8,147.6,303.8],
+        "median": 237.2
+      },
+      "durationMs": {
+        "values": [2081,2036,2222,2270,2105,2236],
+        "median": 2163.5
+      },
+      "bytes": {
+        "values": [135475051,135475051,135475051,135475051,135475051,135475051],
+        "median": 135475051
+      },
+      "reused": {
+        "values": [0,0,0,0,0,0],
+        "median": 0
+      },
+      "checks": 1476
+    },
+    "resume": {
+      "rows": 12,
+      "cueMs": 133.5,
+      "cueByRunMs": [
+        [136,137,85,157],
+        [132,125,88,151],
+        [124,135,87,149]
+      ],
+      "seekAndCueMs": 269.5,
+      "p95Ms": {
+        "values": [25.7,32.17,28.93],
+        "median": 28.93
+      },
+      "maxErrorMs": 65.37,
+      "missing": 0,
+      "late": 0,
+      "wrong": 0,
+      "reverse": 0,
+      "rendered": 0,
+      "unavailable": 0,
+      "wrongPts": 0,
+      "invalidHdr": 0,
+      "samples": 3210,
+      "stream": 3210,
+      "reportedDropped": 0,
+      "unknownDrops": 0,
+      "totalSourceFrames": 3078,
+      "observed": 2989,
+      "unobserved": 89,
+      "minDistinct": 34,
+      "observedByStart": [
+        [43,43,43,43,43,43],
+        [41,41,41,41,41,41],
+        [42,42,42,42,42,42],
+        [43,43,43,43,43,43],
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,41],
+        [43,43,43,43,43,43],
+        [35,35,35,35,35,34],
+        [43,43,43,43,43,42],
+        [41,41,41,41,41,39],
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,42]
+      ],
+      "maxGapMs": 49.6,
+      "maxRepeatMs": 66.3
+    },
+    "sustain": {
+      "rows": 9,
+      "cueMs": 117,
+      "cueByRunMs": [
+        [98,119,158],
+        [96,109,177],
+        [88,117,173]
+      ],
+      "seekAndCueMs": 254,
+      "p95Ms": {
+        "values": [26.2,31.1,21.87],
+        "median": 26.2
+      },
+      "maxErrorMs": 65.03,
+      "missing": 0,
+      "late": 0,
+      "wrong": 0,
+      "reverse": 0,
+      "rendered": 0,
+      "unavailable": 0,
+      "wrongPts": 0,
+      "invalidHdr": 0,
+      "samples": 7026,
+      "stream": 7026,
+      "reportedDropped": 0,
+      "unknownDrops": 0,
+      "totalSourceFrames": 6966,
+      "observed": 6911,
+      "unobserved": 55,
+      "minDistinct": 121,
+      "observedByStart": [
+        [133,133,133,133,133,131],
+        [130,130,130,130,130,129],
+        [122,122,122,122,122,121],
+        [133,133,133,133,133,133],
+        [129,129,129,129,129,128],
+        [122,122,122,122,122,121],
+        [133,133,133,133,133,132],
+        [129,129,129,129,129,129],
+        [122,122,122,122,122,122]
+      ],
+      "maxGapMs": 50.9,
+      "maxRepeatMs": 42.9
+    }
+  },
+  "after": {
+    "drag60": {
+      "count": {
+        "values": [32,33,34,32,34,32],
+        "median": 32.5
+      },
+      "p50Ms": {
+        "values": [105.7,105.8,105,106.5,111.9,102.4],
+        "median": 105.75
+      },
+      "p95Ms": {
+        "values": [141.4,137.7,139.4,140.1,147.1,136.2],
+        "median": 139.75
+      },
+      "maxMs": {
+        "values": [141.6,138.7,139.9,141.3,161.7,137.2],
+        "median": 140.6
+      },
+      "durationMs": {
+        "values": [3072,3091,3139,3073,3131,3047],
+        "median": 3082
+      },
+      "bytes": {
+        "values": [101637184,99287333,99979955,101473719,107638778,97804949],
+        "median": 100726837
+      },
+      "reused": {
+        "values": [546,504,528,498,534,498],
+        "median": 516
+      },
+      "checks": 1254
+    },
+    "seek": {
+      "count": {
+        "values": [20,20,20,20,20,20],
+        "median": 20
+      },
+      "p50Ms": {
+        "values": [99.9,96.9,94.4,100.9,100.1,99.6],
+        "median": 99.75
+      },
+      "p95Ms": {
+        "values": [134.9,154,162.1,147.4,129.4,132.2],
+        "median": 141.15
+      },
+      "maxMs": {
+        "values": [136.3,172,173.6,151.7,137,144.4],
+        "median": 148.05
+      },
+      "durationMs": {
+        "values": [2075,1997,2008,2093,1976,1963],
+        "median": 2002.5
+      },
+      "bytes": {
+        "values": [135475051,135475051,135475051,135475051,135475051,135475051],
+        "median": 135475051
+      },
+      "reused": {
+        "values": [0,0,0,0,0,0],
+        "median": 0
+      },
+      "checks": 1476
+    },
+    "resume": {
+      "rows": 12,
+      "cueMs": 130.5,
+      "cueByRunMs": [
+        [130,148,97,165],
+        [131,124,79,169],
+        [135,119,81,142]
+      ],
+      "seekAndCueMs": 271.5,
+      "p95Ms": {
+        "values": [29.67,28,30.23],
+        "median": 29.67
+      },
+      "maxErrorMs": 63.67,
+      "missing": 0,
+      "late": 0,
+      "wrong": 0,
+      "reverse": 0,
+      "rendered": 0,
+      "unavailable": 0,
+      "wrongPts": 0,
+      "invalidHdr": 0,
+      "samples": 3192,
+      "stream": 3192,
+      "reportedDropped": 0,
+      "unknownDrops": 0,
+      "totalSourceFrames": 3078,
+      "observed": 3005,
+      "unobserved": 73,
+      "minDistinct": 41,
+      "observedByStart": [
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,42],
+        [41,41,41,41,41,41],
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,42],
+        [41,41,41,41,41,41],
+        [41,41,41,41,41,41],
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,41],
+        [42,42,42,42,42,42],
+        [42,42,42,42,42,42]
+      ],
+      "maxGapMs": 50.5,
+      "maxRepeatMs": 34
+    },
+    "sustain": {
+      "rows": 9,
+      "cueMs": 105,
+      "cueByRunMs": [
+        [99,98,193],
+        [99,105,203],
+        [96,121,182]
+      ],
+      "seekAndCueMs": 271,
+      "p95Ms": {
+        "values": [21.23,31.8,29.1],
+        "median": 29.1
+      },
+      "maxErrorMs": 64.27,
+      "missing": 0,
+      "late": 0,
+      "wrong": 0,
+      "reverse": 0,
+      "rendered": 0,
+      "unavailable": 0,
+      "wrongPts": 0,
+      "invalidHdr": 0,
+      "samples": 6996,
+      "stream": 6996,
+      "reportedDropped": 0,
+      "unknownDrops": 0,
+      "totalSourceFrames": 6966,
+      "observed": 6897,
+      "unobserved": 69,
+      "minDistinct": 121,
+      "observedByStart": [
+        [133,133,133,133,133,131],
+        [129,129,129,129,129,127],
+        [122,122,122,122,122,121],
+        [133,133,133,133,133,133],
+        [126,126,126,126,126,125],
+        [122,122,122,122,122,121],
+        [134,134,134,134,134,133],
+        [130,130,130,130,130,129],
+        [122,122,122,122,122,122]
+      ],
+      "maxGapMs": 49.2,
+      "maxRepeatMs": 65.2
+    }
+  },
+  "seekValidation": {
+    "missing": 0,
+    "late": 0,
+    "rendered": 0,
+    "wrongPts": 0,
+    "invalidHdr": 0,
+    "unavailable": 0
+  },
+  "gpu": {
+    "frames": 102,
+    "pixels": 846028800,
+    "different": 0,
+    "resumedFrames": 96,
+    "resumedDifferent": 0,
+    "prefixFrames": 67,
+    "prefixDifferent": 0,
+    "prefixPackets": 234,
+    "suffixPackets": 204,
+    "packetsInRange": 1390,
+    "packetsFed": 518,
+    "framesWithExactReferences": 102,
+    "passed": true
+  },
+  "shotSeconds": [1.42,3.73,0.39],
+  "shots": [
+    {
+      "type": "scrub",
+      "index": 0,
+      "identical": true,
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "type": "scrub",
+      "index": 1,
+      "identical": true,
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "type": "scrub",
+      "index": 2,
+      "identical": true,
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "type": "commit",
+      "index": 0,
+      "identical": true,
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "type": "commit",
+      "index": 1,
+      "identical": true,
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "type": "commit",
+      "index": 2,
+      "identical": true,
+      "width": 3840,
+      "height": 2160
+    }
+  ],
+  "studio": {
+    "beforeClockAdjustment": [
+      {
+        "pictures": [93,93,93,93,93,93],
+        "reverse": true,
+        "maxStepUs": [33334,33334,33334,33334,33334,33334],
+        "late": [4,0,0],
+        "drawn": [30,31,31]
+      },
+      {
+        "pictures": [94,94,94,94,94,94],
+        "reverse": false,
+        "maxStepUs": [66666,66666,66666,66666,66666,66666],
+        "late": [5,0,0],
+        "drawn": [30,32,31]
+      },
+      {
+        "pictures": [94,94,94,94,94,94],
+        "reverse": false,
+        "maxStepUs": [66666,66666,66666,66666,66666,66666],
+        "late": [5,0,0],
+        "drawn": [30,32,31]
+      }
+    ],
+    "afterClockAdjustment": [
+      {
+        "pictures": [94,94,94,94,94,94],
+        "reverse": false,
+        "maxStepUs": [66667,66667,66667,66667,66667,66667],
+        "late": [3,0,0],
+        "drawn": [30,31,32]
+      },
+      {
+        "pictures": [94,94,94,94,94,94],
+        "reverse": false,
+        "maxStepUs": [33334,33334,33334,33334,33334,33334],
+        "late": [1,0,0],
+        "drawn": [30,32,31]
+      },
+      {
+        "pictures": [95,95,95,95,95,95],
+        "reverse": false,
+        "maxStepUs": [66667,66667,66667,66667,66667,66667],
+        "late": [3,0,0],
+        "drawn": [30,32,32]
+      }
+    ]
+  }
+}

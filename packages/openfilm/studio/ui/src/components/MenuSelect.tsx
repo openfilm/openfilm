@@ -10,8 +10,12 @@ import React from 'react';
 import { Check, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { Popover } from './Popover';
 
-/** `sub`: a second line under the name (what it is for); `disabled`: shown, not to be picked (this computer can't). */
-export type MenuChoice = { value: string; label: string; sub?: string; disabled?: boolean };
+/**
+ * `sub`: a second line under the name (what it is for); `makes`: what it comes to, quiet at the row's end (1080P …
+ * 1920 × 1080); `mark`: the same drawn (a ratio's shape); `shown`: what the closed field says of it, when that is not
+ * its name; `disabled`: shown, not to be picked (this computer can't).
+ */
+export type MenuChoice = { value: string; label: string; sub?: string; makes?: string; mark?: React.ReactNode; shown?: string; disabled?: boolean };
 export type MenuGroup = { label?: string; choices: MenuChoice[] };
 
 export function MenuSelect({
@@ -141,7 +145,7 @@ export function MenuSelect({
         ) : (
           <>
             {prefix ? <span className="shrink-0 whitespace-nowrap text-[10.5px] text-[var(--text-faint)]">{prefix}</span> : null}
-            <span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
+            <span className="min-w-0 flex-1 truncate">{current?.shown ?? current?.label ?? value}</span>
             {detail ? <span className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-[var(--text-muted)]">{detail}</span> : null}
             <ChevronDown size={size === 'lg' ? 15 : 12} aria-hidden className={`shrink-0 ${size === 'lg' ? 'text-[var(--text-muted)]' : 'text-[var(--text-faint)]'} transition-transform ${open ? 'rotate-180' : ''}`} />
           </>
@@ -193,6 +197,10 @@ export function MenuSelect({
                       <span className="of-menu-sub">{choice.sub}</span>
                     </span>
                   ) : <span className="min-w-0 flex-1 truncate">{choice.label}</span>}
+                  {choice.makes ? <span className="of-menu-hint tabular-nums">{choice.makes}</span> : null}
+                  {/* the mark's room kept, so what the choices come to is one column */}
+                  {choice.mark ? <span aria-hidden className="of-menu-hint flex w-9 justify-center">{choice.mark}</span> : null}
+                  {(choice.makes || choice.mark) && !chosen ? <span aria-hidden className="w-4 shrink-0" /> : null}
                   {chosen ? <Check aria-hidden /> : null}
                 </button>
               );

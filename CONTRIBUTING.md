@@ -154,7 +154,7 @@ A version is released once: whatever is merged after it goes into the next versi
 
 ### Versions
 
-OpenFilm follows Semantic Versioning, as VS Code, Electron and Node.js do:
+OpenFilm follows Semantic Versioning:
 
 - `x.y.0` is a **release**, which brings new things. It gets a GitHub Release with the installers and notes in the form
   below, and an announcement in Discussions.

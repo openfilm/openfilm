@@ -143,7 +143,7 @@ export interface WaveLevels {
 }
 
 export function BlockWaveform({
-  url, width, height, color, clipColor = color, volume = 1, levels, inMs = 0, durMs, visiblePx, reverse = false,
+  url, width, height, color, clipColor = color, volume = 1, levels, inMs = 0, durMs, visiblePx, reverse = false, sourceAt,
 }: {
   url: string;
   width: number;
@@ -172,6 +172,8 @@ export function BlockWaveform({
   inMs?: number;
   durMs: number;
   reverse?: boolean;
+  /** For a clip whose speed changes: which ms of its file is heard at each part of its width (0 its left edge, 1 its right). */
+  sourceAt?: ((part: number) => number) | undefined;
 }): React.ReactElement | null {
   const ref = React.useRef<HTMLCanvasElement | null>(null);
   const [loaded, setLoaded] = React.useState<{ url: string; wave: Wave | null; answered?: boolean }>(() => ({ url, wave: CACHE.get(url) ?? null, answered: CACHE.has(url) }));
@@ -195,15 +197,20 @@ export function BlockWaveform({
   const sliceW = to - from;
   const drawW = Math.min(Math.round(sliceW), MAX_CANVAS_PX);
   const sourceOffset = reverse ? width - to : from;
-  const sliceIn = inMs + (width > 0 ? (sourceOffset / width) * durMs : 0);
-  const sliceDur = width > 0 ? (sliceW / width) * durMs : durMs;
-  const { wave, start } = useWaveDetail(url, overview, sliceIn, sliceDur, drawW);
+  const bend = sourceAt && width > 0 ? [sourceAt(from / width), sourceAt(to / width)] : null;
+  const sliceIn = bend ? Math.min(...bend) : inMs + (width > 0 ? (sourceOffset / width) * durMs : 0);
+  const sliceDur = bend ? Math.abs(bend[1]! - bend[0]!) : width > 0 ? (sliceW / width) * durMs : durMs;
+  /* where it is slow, fewer peaks lie under each pixel than there are on average */
+  const { wave, start } = useWaveDetail(url, overview, sliceIn, sliceDur, bend ? drawW * 3 : drawW);
+  const sourceAtNow = React.useRef(sourceAt);
+  sourceAtNow.current = sourceAt;
+  const bendKey = sourceAt && bend ? [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => Math.round(sourceAt((from + k * sliceW) / width))).join(',') : '';
 
   /* when it was last drawn: a change soon after is part of a burst (a zoom, a scroll) */
   const drawnAt = React.useRef(-Infinity);
   /* the columns last worked out, and for what stretch of which sound at what size: a volume in hand changes none of
      it, and only paints them again */
-  const shape = `${inMs}:${durMs}:${width}:${from}:${sliceW}:${reverse}`;
+  const shape = `${inMs}:${durMs}:${width}:${from}:${sliceW}:${reverse}:${bendKey}`;
   const columnsOf = React.useRef<{ wave: Wave; shape: string; columns: number[] } | null>(null);
   const drawnSize = React.useRef('');
   /* the points as a value: a clip drawn again with the same points draws nothing again */
@@ -235,8 +242,18 @@ export function BlockWaveform({
          silence); fewer peaks than pixels interpolates (nearest-peak steps are the sampling grid, not the sound) */
       let columns = columnsOf.current?.wave === wave && columnsOf.current.shape === shape ? columnsOf.current.columns : null;
       if (!columns) {
-        columns = waveformColumns(wave, start, sliceDur, drawW);
-        if (reverse) columns.reverse();
+        const at = sourceAtNow.current;
+        if (at) {
+          /* each column its own stretch of the file, as long as its speed makes it */
+          const edge = (x: number) => at((from + (x / drawW) * sliceW) / width) - sliceIn + start;
+          columns = Array.from({ length: drawW }, (_, x) => {
+            const a = edge(x), b = edge(x + 1);
+            return waveformColumns(wave, Math.min(a, b), Math.max(Math.abs(b - a), 1e-6), 1)[0] ?? 0;
+          });
+        } else {
+          columns = waveformColumns(wave, start, sliceDur, drawW);
+          if (reverse) columns.reverse();
+        }
         columnsOf.current = { wave, shape, columns };
       }
       /* two paths, two fills (the sound, and what of it clips): thousands of fillRect calls would be thousands of

@@ -1,0 +1,141 @@
+/* The ready-made things, each shown as what it does: a picture with its name under it, no frame and no words on it until
+   the pointer comes. Songs in rows, sounds and voices in small boxes, stickers as they are. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 16px; }
+.wide { grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 24px 16px; }
+.tiles + .tiles { margin-top: 24px; }
+.tile { min-width: 0; outline: none; cursor: default; }
+.picture { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--cell); }
+.picture > :is(img, video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picture[data-line] { background: #000; }
+.picture[data-line] > img { object-fit: contain; }
+.tile[data-picked] .picture { overflow: visible; box-shadow: var(--ring); }
+.tile[data-picked] .picture > :is(img, video, canvas) { border-radius: 8px; }
+.tile:focus-visible .picture { box-shadow: var(--ring-key); }
+.tile p { overflow: hidden; margin: 8px 0 0; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.tile small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+/* a title drawn by its own page, brought up to fill the tile: on the ground words in a look stand on */
+.title { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: radial-gradient(120% 95% at 50% 30%, #3b3c40 0%, #222326 75%); pointer-events: none; }
+.title > iframe { position: absolute; top: 50%; left: 50%; border: 0; background: none; color-scheme: normal; transform-origin: 0 0; transition: opacity .15s; }
+/* what a skill makes, drawn (chat-home/sample) */
+.sample { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; }
+.length { position: absolute; z-index: 1; right: 8px; bottom: 8px; color: #fff; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 18px; text-shadow: 0 0 3px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5); pointer-events: none; }
+.tile:hover .length { opacity: 0; }
+
+/* what can be done to one, with the pointer on it */
+.acts { position: absolute; z-index: 2; right: 8px; bottom: 8px; display: flex; gap: 6px; opacity: 0; transition: opacity .1s; }
+:is(.tile, .row, .box):is(:hover, :focus-visible, :focus-within) .acts { opacity: 1; }
+.act { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--glass); color: #fff; backdrop-filter: blur(12px); }
+.act:hover { background: var(--glass-hover); }
+.act[data-starred] { color: var(--star); }
+.starred { position: absolute; z-index: 1; top: 8px; left: 8px; color: #fff; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); pointer-events: none; }
+.tile[data-plain] .starred { color: var(--star); filter: none; }
+
+/* a filter: the picture as it was at the left of the pointer, with it at the right */
+.was { clip-path: inset(0 calc(100% - var(--x, 0%)) 0 0); }
+.divide { position: absolute; top: 0; bottom: 0; left: var(--x, 0%); width: 1px; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .25); opacity: 0; }
+.tile:hover .divide { opacity: .9; }
+
+/* stickers: no frame, the picture itself */
+.stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.sticker { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 8px; outline: none; transition: background .1s; }
+.sticker > :is(img, video) { width: 68%; height: 68%; object-fit: contain; }
+.sticker[data-grounded] { overflow: hidden; background: #23282b; }
+.sticker[data-grounded] > :is(img, video) { position: absolute; top: 50%; left: 50%; width: auto; height: calc(100% * var(--nearer, 1)); max-width: none; aspect-ratio: 16 / 9; object-fit: cover; transform: translate(-50%, -50%); }
+.sticker[data-grounded]::after { content: ''; position: absolute; inset: 0; border-radius: 8px; transition: background .1s; pointer-events: none; }
+.sticker[data-grounded]:hover::after { background: rgba(255, 255, 255, .06); }
+.sticker[data-grounded][data-picked]::after { box-shadow: inset 0 0 0 2px var(--accent); }
+.sticker:hover { background: var(--bg-hover); }
+.sticker[data-picked] { background: var(--bg-pressed); box-shadow: inset 0 0 0 2px var(--accent); }
+.sticker:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+.sticker .starred { top: 6px; right: 6px; left: auto; color: var(--star); filter: none; }
+
+/* songs, two or three to a line */
+.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 0 24px; margin: 0 -8px; }
+.row { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px; padding: 0 12px 0 8px; border-radius: 8px; outline: none; cursor: default; }
+.row:hover { background: var(--row-hover); }
+:is(.row, .box)[data-picked] { background: var(--bg-pressed); }
+:is(.row, .box):focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+:is(.row, .box) .words { flex: 1; min-width: 0; }
+:is(.row, .box) .words b { display: block; overflow: hidden; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+:is(.row, .box) .words small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+:is(.row, .box)[data-plays] .words b { color: var(--accent); }
+.cover { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; width: 40px; height: 40px; border-radius: 6px; background: var(--box-hover); color: #fff; }
+.cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover > svg { position: relative; opacity: 0; filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8)); transition: opacity .1s; }
+.cover:not(:has(img), [data-drawn]) { color: var(--text-muted); }
+.cover:not(:has(img), [data-drawn]) > svg { opacity: 1; filter: none; }
+.row:is(:hover, :focus-visible) .cover > svg { opacity: 1; }
+.row[data-plays] .cover::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, .42); }
+.bars { position: absolute; z-index: 1; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
+.bars i { width: 3px; height: 14px; border-radius: 2px; background: currentColor; animation: bar .9s ease-in-out infinite alternate; }
+.bars i:nth-child(2) { animation-delay: -.5s; }
+.bars i:nth-child(3) { animation-delay: -.24s; }
+.bars[data-paused] i { animation-play-state: paused; }
+@keyframes bar { from { transform: scaleY(.28); } to { transform: scaleY(1); } }
+.wave { flex: 0 0 clamp(72px, 21%, 132px); height: 24px; color: color-mix(in srgb, var(--text) 38%, transparent); }
+.when { flex: none; min-width: 36px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
+:is(.row, .box):is(:hover, :focus-visible, :focus-within) .when { opacity: 0; }
+:is(.row, .box) .acts { top: 50%; right: 8px; bottom: auto; gap: 0; transform: translateY(-50%); }
+:is(.row, .box) .act { background: none; backdrop-filter: none; color: var(--text-muted); }
+:is(.row, .box) .act:hover { background: var(--bg-pressed); color: var(--text); }
+:is(.row, .box) .act[data-starred] { color: var(--star); }
+:is(.row, .box) .starred { position: static; flex: none; color: var(--star); filter: none; }
+:is(.row, .box):is(:hover, :focus-visible, :focus-within) .starred { display: none; }
+.tight .row { height: 32px; }
+.tight .cover { width: 24px; height: 24px; border-radius: 4px; }
+.tight .words { display: flex; align-items: baseline; gap: 12px; }
+.tight .words b { flex: none; max-width: 60%; }
+.tight .wave { display: none; }
+
+/* a sound, a voice: a small box each */
+.boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 8px; }
+.box { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px; padding: 0 12px 0 8px; border-radius: 8px; background: var(--box); outline: none; cursor: default; }
+.box:hover { background: var(--box-hover); }
+.box .cover { width: 32px; height: 32px; background: none; }
+.box .wave { display: block; flex: none; width: 100%; height: 14px; margin-top: 2px; }
+.voice { height: 64px; padding: 0 12px; }
+.orb { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; width: 40px; height: 40px; border-radius: 50%; color: #fff; }
+.orb > svg { opacity: 0; filter: drop-shadow(0 0 3px rgba(0, 0, 0, .7)); transition: opacity .1s; }
+.voice:is(:hover, :focus-visible) .orb > svg { opacity: 1; }
+.voice[data-plays] .orb::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, .3); }
+.voice .acts { right: 10px; }
+.addVoice { color: var(--text-muted); background: none; box-shadow: inset 0 0 0 1px var(--frame-line); text-align: start; }
+.addVoice > svg { flex: none; margin: 0 10px; }
+.addVoice b { color: var(--text); }
+
+@container library-page (max-width: 760px) { .row .wave { display: none; } }
+@media (prefers-reduced-motion: reduce) { .bars i { animation: none; } .acts, :is(.cover, .orb) > svg { transition: none; } }
+
+/* beside a film (page.module.css `.ground`): three pictures to a line, and what is heard one under another, no box round it */
+[data-film-library] .tiles { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
+[data-film-library] .wide { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px 8px; }
+[data-film-library] .tiles + .tiles { margin-top: 12px; }
+[data-film-library] .tile p { margin-top: 4px; font-size: 12px; line-height: 18px; }
+[data-film-library] .tile small { line-height: 16px; }
+[data-film-library] :is(.picture, .title, .sample), [data-film-library] .tile[data-picked] .picture > :is(img, video, canvas) { border-radius: 6px; }
+[data-film-library] .length { right: 6px; bottom: 4px; font-size: 11px; }
+[data-film-library] .act { width: 24px; height: 24px; }
+[data-film-library] .picture .acts { inset: 0; pointer-events: none; }
+[data-film-library] .picture .act { position: absolute; right: 4px; bottom: 4px; pointer-events: auto; }
+[data-film-library] .picture .act[data-act='star'] { top: 4px; right: auto; bottom: auto; left: 4px; }
+[data-film-library] .picture > .starred { top: 9px; right: auto; left: 9px; }
+[data-film-library] .stickers { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+[data-film-library] .sticker .starred { top: 3px; right: 3px; }
+[data-film-library] :is(.rows, .boxes) { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 2px 16px; margin: 0 -6px; }
+[data-film-library] :is(.row, .box) { gap: 10px; height: 48px; padding: 0 8px 0 6px; }
+[data-film-library] .box:not(:hover, [data-picked]) { background: none; }
+[data-film-library] .box:hover:not([data-picked]) { background: var(--row-hover); }
+[data-film-library] :is(.row .cover, .orb) { width: 36px; height: 36px; }
+[data-film-library] .box .cover { width: 28px; height: 28px; margin: 0 4px; }
+[data-film-library] .row .wave { display: block; flex-basis: 56px; height: 20px; }
+/* its name before its shape, where there is no room for both */
+@container film-library (max-width: 390px) { [data-film-library] .row .wave { display: none; } }
+[data-film-library] .box .wave { height: 12px; }
+[data-film-library] .when { min-width: 32px; }
+[data-film-library] .addVoice { margin: 0 6px; }
+[data-film-library] .addVoice > svg { margin: 0 3px; }
+/* what one does with a song, a sound: beside its shape, in the place of its length */
+[data-film-library] :is(.row, .box) .acts, [data-film-library] :is(.row, .box)[data-picked] .acts { right: 2px; }
+[data-film-library] .tight .row { height: 32px; }
+[data-film-library] .tight .row .cover { width: 24px; height: 24px; }
+[data-film-library] .tight .row .wave { display: none; }

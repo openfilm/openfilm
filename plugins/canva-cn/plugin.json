@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "canva-cn",
+  "description": "Design in Canva's China edition (可画): the agent finds or makes covers, posters and social posts for the film, which you can edit there.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/canva-cn",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 134,
+      "icon": "plug",
+      "title": {
+        "en": "Canva China",
+        "zh-CN": "可画",
+        "ja": "Canva（中国版）",
+        "ko": "Canva 중국판",
+        "es": "Canva China"
+      },
+      "summary": {
+        "en": "Design in Canva's China edition (可画): the agent finds or makes covers, posters and social posts for the film, which you can edit there.",
+        "zh-CN": "用可画做设计：智能体为片子找或做封面、海报和社媒图，做好的能在可画里接着改。",
+        "ja": "Canva の中国版（可画）でデザイン：作品のカバー・ポスター・SNS 画像を探したり作ったりし、続きは可画で編集できます。",
+        "ko": "Canva 중국판(可画)으로 디자인: 영상의 표지, 포스터, 소셜 이미지를 찾거나 만들고, 이어서 可画에서 고칠 수 있습니다.",
+        "es": "Diseña en la edición china de Canva (可画): el agente busca o crea portadas, carteles y publicaciones para el vídeo, que puedes seguir editando allí."
+      },
+      "details": {
+        "en": "When to use it: your team's brand and templates are in canva.cn, whose accounts are apart from Canva's. For an account on canva.com, use Canva.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an upright cover for this video in Canva China, for Xiaohongshu\". The agent asks you before it changes anything in Canva China.",
+        "zh-CN": "什么时候用：你的品牌素材和模板在可画里，或者片子要一张封面。可画的账号和国际版 Canva 不通用，国际版请连 Canva。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在可画里给这条视频做一张小红书封面，竖版的」。智能体改动可画里的东西前会先问你。",
+        "ja": "使うとき：ブランド素材やテンプレートが canva.cn にあるとき。アカウントは Canva と別です。canva.com のアカウントなら Canva を使ってください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の小紅書用の縦長カバーを Canva 中国版で作って」。Canva（中国版） の中を変える前には確認されます。",
+        "ko": "언제: 브랜드 자료와 템플릿이 canva.cn에 있을 때. 계정은 Canva와 따로입니다. canva.com 계정이면 Canva를 쓰세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 샤오훙수용 세로 표지를 Canva 중국판에서 만들어 줘\". Canva 중국판의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: la marca y las plantillas de tu equipo están en canva.cn, con cuentas distintas de las de Canva. Si la tuya es de canva.com, usa Canva.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Canva China una portada vertical de este vídeo para Xiaohongshu». El agente te pregunta antes de cambiar algo en Canva China."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在可画里给这条视频做一张小红书封面，竖版的",
+            "does": "按片子的内容做几版设计，你在可画里挑一版接着改。"
+          },
+          {
+            "say": "把我可画里的品牌色和 logo 用到这条片子上",
+            "does": "读你的品牌素材，照着调整片子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make an upright cover for this video in Canva China, for Xiaohongshu",
+            "does": "Makes a few designs from the film; pick one and go on in Canva China."
+          },
+          {
+            "say": "Use the brand colors and logo from my Canva China in this film",
+            "does": "Reads your brand assets and adjusts the film to them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画の小紅書用の縦長カバーを Canva 中国版で作って",
+            "does": "作品の内容からデザインを何案か作り、選んだものを続けて編集できます。"
+          },
+          {
+            "say": "Canva 中国版にあるブランドカラーとロゴをこの作品に使って",
+            "does": "ブランド素材を読み、作品をそろえます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상의 샤오훙수용 세로 표지를 Canva 중국판에서 만들어 줘",
+            "does": "영상 내용으로 디자인을 몇 개 만들고, 고른 것을 이어서 고칠 수 있습니다."
+          },
+          {
+            "say": "Canva 중국판에 있는 브랜드 색과 로고를 이 영상에 써 줘",
+            "does": "브랜드 자료를 읽고 영상을 맞춥니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz en Canva China una portada vertical de este vídeo para Xiaohongshu",
+            "does": "Crea varios diseños a partir del vídeo; elige uno y sigue en Canva China."
+          },
+          {
+            "say": "Usa en este vídeo los colores de marca y el logo de mi Canva China",
+            "does": "Lee tus recursos de marca y ajusta el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "封面和海报",
+              "text": "按片子的内容来做。"
+            },
+            {
+              "icon": "palette",
+              "title": "品牌素材",
+              "text": "用你存好的颜色和 logo。"
+            },
+            {
+              "icon": "search",
+              "title": "找设计",
+              "text": "翻出以前做过的。"
+            },
+            {
+              "icon": "pen",
+              "title": "接着改",
+              "text": "在可画里都能编辑。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Covers and posters",
+              "text": "Made from the film."
+            },
+            {
+              "icon": "palette",
+              "title": "Your brand",
+              "text": "Your saved colors and logo."
+            },
+            {
+              "icon": "search",
+              "title": "Find designs",
+              "text": "Bring back earlier ones."
+            },
+            {
+              "icon": "pen",
+              "title": "Keep editing",
+              "text": "Everything stays editable."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "カバーとポスター",
+              "text": "作品の内容から作成。"
+            },
+            {
+              "icon": "palette",
+              "title": "ブランド素材",
+              "text": "保存した色とロゴを使用。"
+            },
+            {
+              "icon": "search",
+              "title": "デザインを探す",
+              "text": "以前の作品も見つかる。"
+            },
+            {
+              "icon": "pen",
+              "title": "続きを編集",
+              "text": "すべて後から直せます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "표지와 포스터",
+              "text": "영상 내용으로 제작."
+            },
+            {
+              "icon": "palette",
+              "title": "브랜드 자료",
+              "text": "저장한 색과 로고 사용."
+            },
+            {
+              "icon": "search",
+              "title": "디자인 찾기",
+              "text": "전에 만든 것도 찾기."
+            },
+            {
+              "icon": "pen",
+              "title": "이어서 편집",
+              "text": "모두 나중에 고칠 수 있음."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Portadas y carteles",
+              "text": "Hechos a partir del vídeo."
+            },
+            {
+              "icon": "palette",
+              "title": "Tu marca",
+              "text": "Tus colores y tu logo."
+            },
+            {
+              "icon": "search",
+              "title": "Busca diseños",
+              "text": "Recupera los anteriores."
+            },
+            {
+              "icon": "pen",
+              "title": "Sigue editando",
+              "text": "Todo se puede cambiar."
+            }
+          ]
+        }
+      },
+      "about": "finds and makes designs in the person's canva.cn (可画) account, apart from canva.com's (Canva China's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who design in Canva China",
+        "zh-CN": "用可画做设计的创作者",
+        "ja": "Canva 中国版で作るクリエイター",
+        "ko": "Canva 중국판으로 디자인하는 크리에이터",
+        "es": "Creadores que diseñan en Canva China"
+      },
+      "on": false
+    }
+  }
+}

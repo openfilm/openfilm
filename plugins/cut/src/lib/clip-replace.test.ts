@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFilm } from '@openfilm/film';
 import { applyOps } from '@openfilm/film';
-import type { Clip } from '@openfilm/film/page';
+import { curveAverage, type Clip } from '@openfilm/film/page';
 import { canReplace, familyOfClip, replaceClip } from './clip-replace.ts';
 
 /* the edits applied by the server's own code, and the film read back strictly, as a host reads film.html */
@@ -69,4 +69,22 @@ test('a clip is replaced from its family: a sound by a sound, a picture by a pic
   assert.equal(familyOfClip({ src: 'assets/take.mp4', sound: true }), 'sound');
   assert.equal(familyOfClip({ src: 'assets/take.mp4' }), 'picture');
   assert.equal(familyOfClip({ src: 'scenes/title.html' }), 'picture');
+});
+
+test('a clip whose speed changes keeps its changes over the new file; a still or a page plays none', () => {
+  const curved: Clip = { ...shot, speed: 1.6, speedCurve: [[3, 1], [5, 5], [7, 1]] };
+  const { clip } = replaced(curved, 2500, { path: 'assets/b.mp4', kind: 'video', durationMs: 60_000 });
+  assert.deepEqual([clip.time, clip.speedCurve, clip.speed], [[0, 4], [[0, 1], [2, 5], [4, 1]], 1.6]);
+  /* half as long: the part it has of the same changes, at the average of that part */
+  const short = replaced(curved, 2500, { path: 'assets/short.mp4', kind: 'video', durationMs: 2000 }).clip;
+  assert.deepEqual([short.time, short.speedCurve], [[0, 2], [[0, 1], [2, 5], [4, 1]]]);
+  assert.ok(Math.abs(short.speed! / (curveAverage(short.speedCurve as [number, number][], 0, 2) * (1.6 / curveAverage([[3, 1], [5, 5], [7, 1]], 3, 7))) - 1) < 1e-3, String(short.speed));
+  assert.equal(replaced(curved, 2500, { path: 'assets/still.png', kind: 'image' }).clip.speedCurve, undefined);
+});
+
+test('how its sound is changed stays with another sound, and goes with a picture that has none', () => {
+  const talk: Clip = { id: 'talk', src: 'assets/a.mp4', time: [0, 3], overrides: [{ fade: [0.5, 0], volume: [[1, 0.5]], audio: { denoise: 0.5 } }] } as never;
+  assert.deepEqual(replaced(talk, 3000, { path: 'assets/b.mp4', kind: 'video', durationMs: 60_000 }).clip.overrides, talk.overrides);
+  assert.deepEqual(replaced(talk, 3000, { path: 'assets/still.png', kind: 'image' }).clip.overrides, [{ fade: [0.5, 0] }]);
+  assert.deepEqual(replaced(talk, 3000, { path: 'scenes/b.html', kind: 'page', endless: true }).clip.overrides, [{ fade: [0.5, 0] }]);
 });

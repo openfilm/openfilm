@@ -12,7 +12,7 @@ import type { useProjectFrame } from '@/shell/ProjectFrame';
 import { DOCK_GAP } from './PaneDivider';
 import { openPlugins } from '@/lib/plugins-window';
 import { PLUGIN_ICONS } from './WorkbenchMark';
-import { usePluginWords } from './library/PluginsPane';
+import { usePluginWords } from './PluginWords';
 import { Popover } from './Popover';
 import { ReorderList } from './settings/ReorderList';
 

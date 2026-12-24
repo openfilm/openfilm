@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mermaid",
+  "description": "Diagrams from text with Mermaid: the agent writes the diagram, checks it, brings it back as a picture, and keeps it in your account.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mermaid",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 170,
+      "icon": "plug",
+      "title": {
+        "en": "Mermaid",
+        "zh-CN": "Mermaid",
+        "ja": "Mermaid",
+        "ko": "Mermaid",
+        "es": "Mermaid"
+      },
+      "summary": {
+        "en": "Diagrams from text with Mermaid: the agent writes the diagram, checks it, brings it back as a picture, and keeps it in your account.",
+        "zh-CN": "用 Mermaid 把文字变成图：智能体写出图的代码、检查对不对，变成图片拿回来，也能存进你的账号。",
+        "ja": "Mermaid で文字から図へ：図のコードを書いて確かめ、画像で持ち帰り、アカウントにも保存します。",
+        "ko": "Mermaid로 글에서 도표로: 도표 코드를 쓰고 확인한 뒤 이미지로 가져오고, 내 계정에도 저장합니다.",
+        "es": "Diagramas a partir de texto con Mermaid: el agente escribe el diagrama, lo comprueba, lo trae como imagen y lo guarda en tu cuenta."
+      },
+      "details": {
+        "en": "When to use it: you already keep diagrams in Mermaid, or want one that is easy to change later. A free account is enough for a few diagrams.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this explanation into a flowchart and keep it in my Mermaid\". Mermaid may train its AI on what a free account holds, but not on a paid one. The agent asks you before it changes anything in Mermaid.",
+        "zh-CN": "什么时候用：你平时就用 Mermaid 存图，或者想要一张以后好改的图。免费账号够存几张。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这段说明画成流程图，存到我的 Mermaid」。免费账号里的内容，Mermaid 可能拿去训练 AI，付费账号不会。智能体改动 Mermaid 里的东西前会先问你。",
+        "ja": "使うとき：図を Mermaid で管理している、またはあとで直しやすい図がほしいとき。数枚なら無料アカウントで足ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この説明をフローチャートにして、私の Mermaid に保存して」。無料アカウントの内容は Mermaid の AI の学習に使われることがあります（有料は対象外）。Mermaid の中を変える前には確認されます。",
+        "ko": "언제: 이미 Mermaid에 도표를 두고 있거나 나중에 고치기 쉬운 도표가 필요할 때. 몇 장이라면 무료 계정으로 충분합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 설명을 순서도로 만들어 내 Mermaid에 저장해 줘\". 무료 계정의 내용은 Mermaid의 AI 학습에 쓰일 수 있고, 유료 계정은 그렇지 않습니다. Mermaid의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: ya guardas diagramas en Mermaid o quieres uno fácil de cambiar después. Para unos pocos basta una cuenta gratuita.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte esta explicación en un diagrama de flujo y guárdalo en mi Mermaid». Mermaid puede entrenar su IA con lo que guarde una cuenta gratuita, no con una de pago. El agente te pregunta antes de cambiar algo en Mermaid."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这段说明画成流程图，存到我的 Mermaid",
+            "does": "写好、检查、存进账号，把图片给你。"
+          },
+          {
+            "say": "把我存的那张发布流程图改成四步",
+            "does": "打开那张图，改好再存回去。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn this explanation into a flowchart and keep it in my Mermaid",
+            "does": "Writes it, checks it, saves it to your account and gives you the picture."
+          },
+          {
+            "say": "Change my saved release diagram to four steps",
+            "does": "Opens it, edits it and saves it again."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この説明をフローチャートにして、私の Mermaid に保存して",
+            "does": "書いて確かめ、アカウントに保存し、画像を渡します。"
+          },
+          {
+            "say": "保存してあるリリースの図を 4 段階に直して",
+            "does": "図を開いて直し、保存し直します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 설명을 순서도로 만들어 내 Mermaid에 저장해 줘",
+            "does": "쓰고 확인한 뒤 계정에 저장하고 이미지를 줍니다."
+          },
+          {
+            "say": "저장해 둔 배포 도표를 네 단계로 바꿔 줘",
+            "does": "도표를 열어 고치고 다시 저장합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Convierte esta explicación en un diagrama de flujo y guárdalo en mi Mermaid",
+            "does": "Lo escribe, lo comprueba, lo guarda en tu cuenta y te da la imagen."
+          },
+          {
+            "say": "Cambia mi diagrama de lanzamiento a cuatro pasos",
+            "does": "Lo abre, lo edita y lo vuelve a guardar."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "workflow",
+              "title": "从文字到图",
+              "text": "流程、时序、时间线。"
+            },
+            {
+              "icon": "image",
+              "title": "变成图片",
+              "text": "直接进片子。"
+            },
+            {
+              "icon": "pen",
+              "title": "好改",
+              "text": "改一行字，图就变。"
+            },
+            {
+              "icon": "folder",
+              "title": "存进账号",
+              "text": "下次接着用。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "workflow",
+              "title": "Text to diagram",
+              "text": "Flows, sequences, timelines."
+            },
+            {
+              "icon": "image",
+              "title": "As a picture",
+              "text": "Straight into the film."
+            },
+            {
+              "icon": "pen",
+              "title": "Easy to change",
+              "text": "Edit a line, the drawing follows."
+            },
+            {
+              "icon": "folder",
+              "title": "Kept for you",
+              "text": "In your account, for next time."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "workflow",
+              "title": "文字から図へ",
+              "text": "流れ、順序、年表。"
+            },
+            {
+              "icon": "image",
+              "title": "画像に",
+              "text": "そのまま映像へ。"
+            },
+            {
+              "icon": "pen",
+              "title": "直しやすい",
+              "text": "一行変えれば図も変わる。"
+            },
+            {
+              "icon": "folder",
+              "title": "保存",
+              "text": "アカウントに残して次回も。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "workflow",
+              "title": "글에서 도표로",
+              "text": "흐름, 순서, 연표."
+            },
+            {
+              "icon": "image",
+              "title": "이미지로",
+              "text": "바로 영상에."
+            },
+            {
+              "icon": "pen",
+              "title": "고치기 쉬움",
+              "text": "한 줄만 바꾸면 그림도."
+            },
+            {
+              "icon": "folder",
+              "title": "보관",
+              "text": "계정에 남겨 다음에도."
+            }
+          ],
+          "es": [
+            {
+              "icon": "workflow",
+              "title": "De texto a diagrama",
+              "text": "Flujos, secuencias, cronologías."
+            },
+            {
+              "icon": "image",
+              "title": "En imagen",
+              "text": "Directo al vídeo."
+            },
+            {
+              "icon": "pen",
+              "title": "Fácil de cambiar",
+              "text": "Cambias una línea y cambia el dibujo."
+            },
+            {
+              "icon": "folder",
+              "title": "Guardado",
+              "text": "En tu cuenta, para otra vez."
+            }
+          ]
+        }
+      },
+      "about": "turns text into diagrams, renders them as pictures and keeps, reads and edits them in the person's Mermaid account (Mermaid's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who write their diagrams",
+        "zh-CN": "习惯用文字写图的人",
+        "ja": "図を文字で書く人",
+        "ko": "도표를 글로 쓰는 사람",
+        "es": "Quienes escriben sus diagramas"
+      },
+      "on": false
+    }
+  }
+}

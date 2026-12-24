@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "framer",
+  "description": "Your Framer site: the agent puts your videos and their words on your pages and publishes when you say.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/framer",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 66,
+      "icon": "plug",
+      "title": {
+        "en": "Framer",
+        "zh-CN": "Framer",
+        "ja": "Framer",
+        "ko": "Framer",
+        "es": "Framer"
+      },
+      "summary": {
+        "en": "Your Framer site: the agent puts your videos and their words on your pages and publishes when you say.",
+        "zh-CN": "你的 Framer 网站：智能体把视频和文字放到页面上，你说发布再发布。",
+        "ja": "Framer のサイト：映像と文章をページに載せ、指示があれば公開します。",
+        "ko": "Framer 사이트: 영상과 글을 페이지에 넣고, 말하면 게시합니다.",
+        "es": "Tu web en Framer: el agente pone tus vídeos y sus textos en tus páginas y publica cuando lo digas."
+      },
+      "details": {
+        "en": "When to use it: your website is built in Framer.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Put the new trailer from YouTube at the top of my Framer home page\". The agent asks you before it changes anything in Framer.",
+        "zh-CN": "什么时候用：你的网站是用 Framer 做的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把 YouTube 上的新预告片放到我 Framer 首页最上面」。智能体改动 Framer 里的东西前会先问你。",
+        "ja": "使うとき：サイトを Framer で作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「YouTube の新しい予告編を Framer のトップページの一番上に置いて」。Framer の中を変える前には確認されます。",
+        "ko": "언제: 웹사이트를 Framer로 만들었을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"YouTube의 새 예고편을 Framer 홈페이지 맨 위에 넣어 줘\". Framer의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu web está hecha en Framer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon el nuevo tráiler de YouTube arriba del todo en mi página de inicio de Framer». El agente te pregunta antes de cambiar algo en Framer."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把 YouTube 上的新预告片放到我 Framer 首页最上面",
+            "does": "在页面顶部加一个视频，播这条预告。"
+          },
+          {
+            "say": "在 Framer 里给这部片子做个落地页",
+            "does": "用片子的海报和文字做好页面，等你发布。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Put the new trailer from YouTube at the top of my Framer home page",
+            "does": "Adds a video at the top of the page that plays the trailer."
+          },
+          {
+            "say": "Make a landing page for this film in Framer",
+            "does": "Builds the page with the film's poster and words, for you to publish."
+          }
+        ],
+        "ja": [
+          {
+            "say": "YouTube の新しい予告編を Framer のトップページの一番上に置いて",
+            "does": "ページ上部に予告編を流す動画を置きます。"
+          },
+          {
+            "say": "この映像のランディングページを Framer で作って",
+            "does": "ポスターと文章でページを作り、公開を待ちます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "YouTube의 새 예고편을 Framer 홈페이지 맨 위에 넣어 줘",
+            "does": "페이지 맨 위에 예고편이 나오는 영상을 넣습니다."
+          },
+          {
+            "say": "이 영상의 랜딩 페이지를 Framer로 만들어 줘",
+            "does": "포스터와 글로 페이지를 만들고 게시를 기다립니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Pon el nuevo tráiler de YouTube arriba del todo en mi página de inicio de Framer",
+            "does": "Añade arriba un vídeo que reproduce el tráiler."
+          },
+          {
+            "say": "Haz una página de destino para esta película en Framer",
+            "does": "Crea la página con el póster y los textos de la película, lista para publicar."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "open",
+              "title": "页面",
+              "text": "改你网站的页面。"
+            },
+            {
+              "icon": "video",
+              "title": "视频",
+              "text": "把片子放上页面。"
+            },
+            {
+              "icon": "pen",
+              "title": "文字",
+              "text": "写配套的文字。"
+            },
+            {
+              "icon": "send",
+              "title": "发布",
+              "text": "你说发布才发布。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "open",
+              "title": "Pages",
+              "text": "Changes your site's pages."
+            },
+            {
+              "icon": "video",
+              "title": "Video",
+              "text": "Puts films on the page."
+            },
+            {
+              "icon": "pen",
+              "title": "Words",
+              "text": "Writes the text around them."
+            },
+            {
+              "icon": "send",
+              "title": "Publish",
+              "text": "Only when you say."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "open",
+              "title": "ページ",
+              "text": "サイトのページを変更。"
+            },
+            {
+              "icon": "video",
+              "title": "映像",
+              "text": "ページに映像を。"
+            },
+            {
+              "icon": "pen",
+              "title": "文章",
+              "text": "まわりの文章を書く。"
+            },
+            {
+              "icon": "send",
+              "title": "公開",
+              "text": "指示があるときだけ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "open",
+              "title": "페이지",
+              "text": "사이트 페이지를 수정."
+            },
+            {
+              "icon": "video",
+              "title": "영상",
+              "text": "페이지에 영상을."
+            },
+            {
+              "icon": "pen",
+              "title": "글",
+              "text": "곁들일 글을 씁니다."
+            },
+            {
+              "icon": "send",
+              "title": "게시",
+              "text": "말할 때만 게시."
+            }
+          ],
+          "es": [
+            {
+              "icon": "open",
+              "title": "Páginas",
+              "text": "Cambia las páginas de tu web."
+            },
+            {
+              "icon": "video",
+              "title": "Vídeo",
+              "text": "Pone películas en la página."
+            },
+            {
+              "icon": "pen",
+              "title": "Textos",
+              "text": "Escribe lo que las acompaña."
+            },
+            {
+              "icon": "send",
+              "title": "Publica",
+              "text": "Solo cuando lo digas."
+            }
+          ]
+        }
+      },
+      "about": "designs, edits and publishes the person's Framer websites (Framer's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Designers and teams whose site is on Framer",
+        "zh-CN": "网站用 Framer 做的设计师和团队",
+        "ja": "サイトを Framer で作るデザイナーとチーム",
+        "ko": "Framer로 사이트를 만드는 디자이너와 팀",
+        "es": "Diseñadores y equipos con su web en Framer"
+      },
+      "on": false
+    }
+  }
+}

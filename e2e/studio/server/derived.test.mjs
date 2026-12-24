@@ -1,10 +1,11 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { renameWithRetry } from '../../../packages/openfilm/src/media-tools.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MediaError, frame, loudness, loudnessOf, mixedWaveform, mixLoudness, peakCounter, poster, probe, probedBefore, sceneCuts, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from '../../../packages/openfilm/studio/server/derived.mjs';
+import { MediaError, frame, loudness, loudnessOf, mixedWaveform, mixLoudness, peakCounter, poster, probe, probedBefore, roomIn, sceneCuts, soundOf, soundsOfVideoFiles, strip, stripPicture, waveform } from '../../../packages/openfilm/studio/server/derived.mjs';
 import { soundOnly } from '../../../plugins/film/lib/film-doc.mjs';
 
 let root;
@@ -194,7 +195,7 @@ test('a picture file\'s poster is the picture itself, small: a JPEG\'s too, turn
   head.writeUInt16BE(0xffe1, 0);
   head.writeUInt16BE(exif.length + 2, 2);
   writeFileSync(join(root, 'assets', 'upright.jpg'), Buffer.concat([plain.subarray(0, 2), head, exif, plain.subarray(2)]));
-  assert.deepEqual(sizeOf(await poster(root, 'assets/upright.jpg')), [480, 768], 'turned upright, as a browser shows it');
+  assert.deepEqual(sizeOf(await poster(root, 'assets/upright.jpg')), [400, 640], 'turned upright, as a browser shows it, and made no larger than it is');
   /* and its size is said as it is shown */
   const [plainFacts, uprightFacts] = [await probe(root, 'assets/photo.jpg'), await probe(root, 'assets/upright.jpg')];
   assert.deepEqual([plainFacts.width, plainFacts.height, plainFacts.duration], [640, 400, undefined]);
@@ -343,6 +344,32 @@ test('a missing file is a 404, a file that is not media a 422', async () => {
   await assert.rejects(probe(root, 'assets/none.mp4'), (e) => e instanceof MediaError && e.status === 404);
   writeFileSync(join(root, 'assets', 'notes.mp4'), 'not a video');
   await assert.rejects(waveform(root, 'assets/notes.mp4'), (e) => e instanceof MediaError && (e.status === 422 || e.status === 501));
+});
+
+test('a folder moved away while something is being made of what is in it stays away: it does not stand there anew, empty', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'of-derived-away-'));
+  const gone = join(home, 'gone');
+  await assert.rejects(roomIn(gone, '.openfilm', 'cache', 'posters'), (e) => e instanceof MediaError && e.status === 404);
+  assert.equal(existsSync(gone), false);
+  mkdirSync(gone);
+  for (let twice = 0; twice < 2; twice++) assert.equal(await roomIn(gone, join('.openfilm', 'cache'), 'posters'), join(gone, '.openfilm', 'cache', 'posters'));
+  assert.equal(existsSync(join(gone, '.openfilm', 'cache', 'posters')), true);
+
+  await Promise.all([0, 15, 30, 45, 60, 90, 120].map(async (after) => {
+    const here = join(home, `here ${after}`);
+    mkdirSync(here);
+    copyFileSync(join(root, 'assets', 'clip.mp4'), join(here, 'clip.mp4'));
+    const making = Promise.allSettled([poster(here, 'clip.mp4'), frame(here, 'clip.mp4', 1900, 320), strip(here, 'clip.mp4'), waveform(here, 'clip.mp4')]);
+    await new Promise((done) => { setTimeout(done, after); });
+    const away = join(home, `away ${after}`);
+    // Windows can deny the directory move while FFmpeg has a child open.
+    // Attempt at the original offset and retry only sharing violations.
+    if (process.platform === 'win32') await renameWithRetry(here, away, undefined, { delayMs: 15 });
+    else renameSync(here, away);
+    await making;
+    assert.ok(existsSync(join(away, 'clip.mp4')));
+    assert.equal(existsSync(here), false, `moved after ${after} ms`);
+  }));
 });
 
 /** Where the first loud sample of `file`'s sound is, in seconds (decoded by ffmpeg, as a browser decodes it). */

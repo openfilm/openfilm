@@ -1,14 +1,14 @@
 // @ts-check
 /**
- * Doubao Speech with the person's Volcengine Speech API key: voice-over (TTS 2.0, doubao-tts.mjs) and dialogues of two
- * voices (its podcast model, doubao-dialogue.mjs), recorded-speech
- * recognition, and sound effects and music (Seed-Audio 1.0, https://docs.volcengine.com/docs/doubao-voice/audio-generation-http).
- * Recognition is ASR 2.0 (`volc.seedasr.auc`, a task asked after until done), which reads the recording from a web
- * address, so it runs where the run can give one (OpenFilm's service); with a key alone, the older flash recognition
- * (`volc.bigasr.auc_turbo`, which accounts that have it can still use) takes the recording inside the request.
+ * Doubao Speech with the person's Volcengine Speech API key: voice-over (TTS 3.0 and 2.0, doubao-tts.mjs), dialogues of
+ * two voices (its podcast model, doubao-dialogue.mjs) and recorded-speech recognition. Recognition is ASR 2.0
+ * (`volc.seedasr.auc`, a task asked after until done), which reads the recording from a web address, so it runs where
+ * the run can give one (OpenFilm's service); with a key alone, the older flash recognition (`volc.bigasr.auc_turbo`,
+ * which accounts that have it can still use) takes the recording inside the request. Sound effects and music are
+ * Seed-Audio 1.5's, at Volcengine Ark with an Ark key (the volcengine plugin): Seed-Audio 1.0 is no longer offered here.
  */
 import { randomUUID } from 'node:crypto';
-import { billedBy, call, clamp, landing, needed, noBalance, number, service, serviceUrl, sleep, text } from 'openfilm/service';
+import { billedBy, call, needed, noBalance, service, serviceUrl, sleep, text } from 'openfilm/service';
 import { DOUBAO_TTS_MODELS, DOUBAO_VOICES, doubaoTts } from './doubao-tts.mjs';
 import { SAMPLE_FOLDERS } from './doubao-samples.mjs';
 import { DIALOGUE_MODEL, DOUBAO_KEY, DOUBAO_PAIRS, doubaoDialogue, pairOf } from './doubao-dialogue.mjs';
@@ -16,7 +16,6 @@ import { DIALOGUE_MODEL, DOUBAO_KEY, DOUBAO_PAIRS, doubaoDialogue, pairOf } from
 const NAME = 'Doubao';
 const FLASH = 'volc.bigasr.auc_turbo';
 const ASR = 'volc.seedasr.auc';
-const AUDIO = 'seed-audio-1.0';
 const SPEECH = 'https://openspeech.bytedance.com';
 /** How often a recognition task is asked after (tests make it short). */
 export const polling = { ms: 2000 };
@@ -54,21 +53,18 @@ const definition = {
   keysUrl: 'https://console.volcengine.com/speech/app',
   billingUrl: 'https://console.volcengine.com/finance/overview/',
   pricingUrl: 'https://docs.volcengine.com/docs/doubao-voice/billing-instructions',
-  verbs: ['voice', 'tts', 'sfx', 'music', 'asr'],
+  verbs: ['voice', 'tts', 'asr'],
   models: {
     tts: DOUBAO_TTS_MODELS,
     asr: [{ id: FLASH, name: 'Doubao ASR Flash' }, { id: ASR, name: 'Doubao ASR 2.0' }],
-    sfx: [{ id: AUDIO, name: 'Seed-Audio 1.0' }],
-    music: [{ id: AUDIO, name: 'Seed-Audio 1.0' }],
   },
   async run(verb, args, ctx) {
     /* two voices are a dialogue, which the podcast model speaks */
     if (verb === 'tts') return pairOf(args.voice) || ctx.model === DIALOGUE_MODEL ? doubaoDialogue(args, ctx) : doubaoTts(args, ctx);
     if (verb === 'voice') return { files: [], index: [], receipt: { provider: 'doubao', voices: [
-      ...DOUBAO_VOICES.map((v) => ({ voiceId: v.id, name: v.name, language: v.language, gender: v.gender, description: v.description })),
+      ...DOUBAO_VOICES.filter((v) => !v.legacy).map((v) => ({ voiceId: v.id, name: v.name, language: v.language, gender: v.gender, description: v.description })),
       ...DOUBAO_PAIRS.map((p) => ({ voiceId: p.id, name: p.name, language: p.language, gender: null, description: `two voices, a dialogue: ${p.description}` })),
     ] } };
-    if (verb === 'sfx' || verb === 'music') return audio(verb, args, ctx);
     if (verb !== 'asr') throw new Error(`${NAME} does not do ${verb}.`);
     return ctx.model === ASR ? recognize(args, ctx) : flash(args, ctx);
   },
@@ -164,38 +160,6 @@ async function recognize(args, ctx) {
     return { files: [], index: [{ src, ...result, transcribed: true }],
       receipt: { provider: 'doubao', model: ASR, src, text: result.text, words: result.words.length, requestId: id }, cost: billedBy(NAME) };
   }
-}
-
-/**
- * Sound effects or music from Seed-Audio 1.0: one prompt, which may also ask for ambience and voices in the same
- * track; up to 120 s. It has no length setting: a length asked (`--sec`) is said in the prompt, in its language.
- * @param {'sfx' | 'music'} verb @param {Record<string, unknown>} args @param {import('openfilm/service').RunContext} ctx
- */
-async function audio(verb, args, ctx) {
-  const prompt = needed(args, 'prompt');
-  const sec = number(args.sec);
-  const length = sec === null ? null : clamp(Math.round(sec), 1, 120);
-  const asked = length === null ? prompt : `${prompt}\n\n${/\p{Script=Han}/u.test(prompt) ? `总时长 ${length} 秒。` : `Total length: ${length} seconds.`}`;
-  const requestId = randomUUID();
-  const res = await call(NAME, serviceUrl('DOUBAO_AUDIO', `${SPEECH}/api/v3/tts/create`), {
-    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Request-Id': requestId },
-    body: JSON.stringify({ model: AUDIO, text_prompt: asked.slice(0, 3000), audio_config: { format: 'mp3', sample_rate: 44100 } }),
-  }, ctx);
-  const body = /** @type {any} */ (await res.json());
-  if (body?.code !== undefined && body.code !== 0 && body.code !== 20000000) {
-    throw Object.assign(new Error(`Doubao could not make it: ${text(body.message) || body.code}. Request id: ${requestId}.`), { rejected: true });
-  }
-  if (typeof body?.audio !== 'string' || !body.audio) throw new Error(`Doubao returned no audio. Request id: ${requestId}.`);
-  const bytes = new Uint8Array(Buffer.from(body.audio, 'base64'));
-  const dur = number(body.duration) ?? number(body.original_duration) ?? 0;
-  const path = landing(verb === 'sfx' ? 'audio/sfx' : 'audio/music', args.out, 'mp3');
-  return {
-    files: [{ path, bytes }],
-    index: [{ src: path, kind: 'audio', dur, from: { mode: 'generate', prompt, ...(sec !== null ? { sec } : {}), provider: 'doubao', model: AUDIO } }],
-    /* Doubao bills the length it made before any speed change: `billedSeconds` */
-    receipt: { provider: 'doubao', model: AUDIO, src: path, dur, billedSeconds: number(body.original_duration) ?? dur, requestId },
-    cost: billedBy(NAME),
-  };
 }
 
 export default service(definition);

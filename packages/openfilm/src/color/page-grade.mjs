@@ -10,7 +10,8 @@
  * does is put in steps, each a curve on each channel (feComponentTransfer, a table of 256) or a mix of the channels
  * (feColorMatrix), and the steps of OpenFilm's own operations are exact (a grading layer's sliders, wheels and curves,
  * a balance, a filter: curves per channel, and a saturation between them). One that mixes the channels otherwise (hue
- * curves, a 3D LUT, a film output) cannot be drawn so: it is left out, and said (`skipped`).
+ * curves, a 3D LUT, a film output) cannot be drawn so: it is left out, and said (`skipped`). A still that has one is
+ * drawn through its whole grade baked into a cube instead (pictureCube; the film's video-lut.mjs).
  *
  * The tables are 8-bit on the chip, so a curve's output between two mixes is stretched over its own range first and
  * the mix after it takes it back: a table keeps its 256 steps for the values it gives.
@@ -40,10 +41,13 @@ const clamp01 = (/** @type {number} */ v) => (v > 0 ? (v < 1 ? v : 1) : 0);
 /** A picture's values (as shown, sRGB) in ACEScct, where a grade's layers work on it: its own measure of a grade's working space. @param {number} r @param {number} g @param {number} b @param {number[]} out */
 export const intoWorking = (r, g, b, out) => { out[0] = toCct(fromSrgb(clamp01(r))); out[1] = toCct(fromSrgb(clamp01(g))); out[2] = toCct(fromSrgb(clamp01(b))); };
 
+/** An RGB triple of a grade's working space (ACEScct) back as the screen shows it, in place. @param {Float64Array | number[]} v */
+export const outOfWorking = (v) => { for (let c = 0; c < 3; c++) v[c] = toSrgb(Math.max(0, fromCct(v[c]))); };
+
 /** @type {Atom} */
 const INTO = { kind: 'curve', f: (v) => { for (let c = 0; c < 3; c++) v[c] = toCct(fromSrgb(clamp01(v[c]))); } };
 /** @type {Atom} */
-const OUT_OF = { kind: 'curve', f: (v) => { for (let c = 0; c < 3; c++) v[c] = toSrgb(Math.max(0, fromCct(v[c]))); } };
+const OUT_OF = { kind: 'curve', f: outOfWorking };
 
 /** A saturation with Rec.709 luma (OCIO's) as a mix. @param {number} s @returns {Atom} */
 const saturation = (s) => ({
@@ -105,10 +109,64 @@ function atomsOf(op) {
 /** Whether a grade's file is left out on a page or a still (a footage's input, an output): it need not be read. @param {string} name */
 export const leftOut = (name) => { const role = roleOf(name); return role === 'input' || role === 'output'; };
 
+/** A file of a grade: its path (or url) and its text, or what is in it read already. @typedef {{ name: string, text: string } | { name: string, ops: ColorOp[] }} GradeFile */
+
+/**
+ * What a page's or a still's grade does, in order: its files' operations, and where the picture goes into the grade's
+ * working space and out of it. @param {readonly GradeFile[]} files
+ * @returns {({ atom: Atom } | { op: ColorOp, name: string })[]}
+ */
+function walk(files) {
+  /** @type {({ atom: Atom } | { op: ColorOp, name: string })[]} */
+  const out = [];
+  let inCct = false;
+  for (const file of files) {
+    const { name } = file;
+    if (leftOut(name)) continue;
+    const ops = 'ops' in file ? file.ops : parseColorTransform(file.text, name);
+    /* a layer works in ACEScct, what is made for the screen on the picture as shown */
+    if ((roleOf(name) === 'layer') !== inCct && ops.length) { out.push({ atom: inCct ? OUT_OF : INTO }); inCct = !inCct; }
+    for (const op of ops) out.push({ op, name });
+  }
+  if (inCct) out.push({ atom: OUT_OF });
+  return out;
+}
+
+/**
+ * A still's whole grade baked into a cube: `size`³ RGB triples of what each color of the picture becomes, red fastest
+ * (`.cube` order), every operation of its files in it. @param {readonly GradeFile[]} files @param {number} size
+ */
+export function pictureCube(files, size) {
+  /** @type {Step[]} */
+  const steps = [];
+  /** @type {ColorOp[]} */
+  let run = [];
+  const close = () => {
+    if (!run.length) return;
+    const f = compile(run), out = [0, 0, 0];
+    steps.push((v) => { f(v[0], v[1], v[2], out); v[0] = out[0]; v[1] = out[1]; v[2] = out[2]; });
+    run = [];
+  };
+  for (const it of walk(files)) {
+    if ('op' in it) { run.push(it.op); continue; }
+    close();
+    steps.push(/** @type {{ f: Step }} */ (it.atom).f);
+  }
+  close();
+  const data = new Float32Array(size ** 3 * 3), v = new Float64Array(3);
+  let at = 0;
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+    v[0] = r / (size - 1); v[1] = g / (size - 1); v[2] = b / (size - 1);
+    for (const step of steps) step(v);
+    for (let c = 0; c < 3; c++) data[at++] = clamp01(v[c]);
+  }
+  return { size, data };
+}
+
 /**
  * The steps of a page's or a still's grade: `files` its `--of-lut` files in order, each its path (or url) and text.
  * Null when it changes nothing; `skipped`, the names of the operations left out (none drawn so), with the files.
- * @param {readonly { name: string, text: string }[]} files
+ * @param {readonly GradeFile[]} files
  * @returns {{ stages: Stage[], skipped: string[] } | null}
  */
 export function pageStages(files) {
@@ -116,20 +174,12 @@ export function pageStages(files) {
   const atoms = [];
   /** @type {string[]} */
   const skipped = [];
-  let inCct = false;
-  for (const { name, text } of files) {
-    const role = roleOf(name);
-    if (leftOut(name)) continue;
-    const ops = parseColorTransform(text, name);
-    /* a layer works in ACEScct, what is made for the screen on the picture as shown */
-    if ((role === 'layer') !== inCct && ops.length) { atoms.push(inCct ? OUT_OF : INTO); inCct = !inCct; }
-    for (const op of ops) {
-      const a = atomsOf(op);
-      if (a) atoms.push(...a);
-      else skipped.push(`${name.split('/').pop()}: ${op.type}`);
-    }
+  for (const it of walk(files)) {
+    if ('atom' in it) { atoms.push(it.atom); continue; }
+    const a = atomsOf(it.op);
+    if (a) atoms.push(...a);
+    else skipped.push(`${it.name.split('/').pop()}: ${it.op.type}`);
   }
-  if (inCct) atoms.push(OUT_OF);
   atoms.push(clamp(0, 1));
   const stages = stagesOf(atoms);
   const plain = stages.length === 1 && stages[0].kind === 'table' && stages[0].tables.every((t) => t.every((v, i) => Math.abs(v - i / (TABLE - 1)) < 0.5 / 255));

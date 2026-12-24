@@ -1,7 +1,7 @@
 /**
  * The recycle bin as a place to go: a bin with what is in it coming back out, as "restore from trash" is drawn
- * (Material's restore_from_trash, Font Awesome's trash-arrow-up). A bin alone read as Delete (a user, 2026-12-02), and
- * the recycling arrows alone did not say a bin either (River, 2026-12-02).
+ * in icon sets. A bin alone read as Delete (a user, 2026-12-02), and the recycling arrows alone did not say a bin
+ * either (River, 2026-12-02).
  */
 import { createLucideIcon } from 'lucide-react';
 

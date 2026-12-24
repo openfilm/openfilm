@@ -2,7 +2,7 @@
  * The app menu opens on click: Settings; where people talk (OpenFilm's groups and its maker's accounts), a flyout that opens on hover like the model menu;
  * feedback; a star.
  *
- * As the account's menu (the sidebar's foot, the account button), it opens as Manus's does, on a card of the account
+ * As the account's menu (the sidebar's foot, the account button), it opens on a card of the account
  * in use: its picture, its name and its @name in the Community, pressed, their profile there; ⇅ at its side, pressed,
  * the accounts signed in on this computer at the menu's side, the one in use ticked, with actions to switch, sign out,
  * or add an account; under them, their creator studio, a rounded button the width of the menu, unlike its lines (their
@@ -11,9 +11,10 @@
  * account in use (the last used other one is used then). What they saved is the Community's (its Saved).
  */
 import React from 'react';
-import { Check, ChevronRight, ChevronsUpDown, LogIn, LogOut, MessageSquare, Plus, Settings2, Star, UserRound, Users, X } from 'lucide-react';
+import { Check, ChevronRight, ChevronsUpDown, Compass, LogIn, LogOut, MessageSquare, Plus, Settings2, Star, UserRound, Users, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
+import { firstTime } from '@/lib/first-time';
 import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
 import { openPlugins } from '@/lib/plugins-window';
@@ -34,7 +35,7 @@ import styles from './AppMenu.module.css';
 // Match the composer's side menus, including time to cross the small gap.
 const SIDE_GAP = 2;
 const SIDE_CLOSE_MS = 120;
-/** what opens at the menu's side: the Community's places (on hover), or the accounts (pressed, as Manus's) */
+/** what opens at the menu's side: the Community's places (on hover), or the accounts (pressed) */
 type Side = 'community' | 'accounts';
 
 /**
@@ -217,7 +218,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
       onMouseLeave={hideCommunitySoon} onKeyDown={(event) => onKeyDown(event)} onFocusCapture={() => { focused.current = true; }} onBlur={onBlur} className={`${styles.menu} ${showsAccount ? styles.accountMenu : ''}`}>
       {showsAccount && popup.open ? <AccountHead onPick={() => dismiss(true)} onPointerIn={hideCommunitySoon}
         switcher={{ ref: accountsTrigger, open: side === 'accounts', onOpen: openAccounts, controls: `${id}-accounts` }} /> : null}
-      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('general'); }}>
+      <button type="button" role="menuitem" tabIndex={-1} className={styles.row} onMouseEnter={hideCommunitySoon} onFocus={() => closeCommunity()} onClick={() => { dismiss(true); onSettings('account'); }}>
         <span className="of-menu-icon"><Settings2 aria-hidden /></span><span className={styles.label}>{t('settings.title')}</span>
       </button>
       <button ref={communityTrigger} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={community} aria-controls={community ? `${id}-community` : undefined}
@@ -226,6 +227,7 @@ export function AppMenu({ onSettings, account = false, sidebar = false }: { onSe
         onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); openCommunity(true); } }} onClick={(event) => { openCommunity(event.detail === 0); if (event.detail > 0) focusPanel(true); }}>
         <span className="of-menu-icon"><Users aria-hidden /></span><span className={styles.label}>{t('appMenu.community')}</span><ChevronRight aria-hidden />
       </button>
+      {firstTime.can() ? row('first', <Compass />, t('firstTime.again'), firstTime.again) : null}
       {link('appMenu.feedback', PRODUCT_LINKS.feedback, <MessageSquare />)}
       {link('appMenu.star', PRODUCT_LINKS.github, <Star />)}
       {showsAccount ? <AccountFoot row={row} /> : null}
@@ -275,6 +277,8 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
   const signedIn = Boolean(own?.source);
   /* their Community page as kept (the sidebar's button shows the same), read again under it at most once a minute */
   const profile = useOwnCommunityProfile(accountOf(own));
+  const studio = <button type="button" role="menuitem" tabIndex={-1} className={styles.panelButton} data-account-row="studio"
+    onMouseEnter={onPointerIn} onClick={() => { onPick(); openPlugins({ line: 'studio' }); }}>{t('studio.title')}</button>;
   if (!signedIn) {
     return (
       <>
@@ -282,6 +286,7 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
           <button type="button" role="menuitem" tabIndex={-1} className={`${styles.panelButton} ${styles.panelButtonMain}`} onMouseEnter={onPointerIn} onClick={() => { onPick(); void providers.signIn('openfilm'); }}>
             <LogIn size={14} aria-hidden />{t('appMenu.signIn')}
           </button>
+          {studio}
         </div>
         <div className="of-menu-sep" role="separator" />
       </>
@@ -316,13 +321,7 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
             </button>
           ) : null}
         </div>
-        {/* their creator studio, a button of the panel's own (their profile made first when they have none) */}
-        {community ? (
-          <button type="button" role="menuitem" tabIndex={-1} className={styles.panelButton} data-account-row={profile ? 'studio' : 'profile'}
-            onClick={() => { onPick(); openPlugins({ line: profile ? 'studio' : 'me' }); }}>
-            {t(profile ? 'studio.title' : 'communityHome.makeProfile')}
-          </button>
-        ) : null}
+        {studio}
       </div>
       <div className="of-menu-sep" role="separator" />
     </>
@@ -330,7 +329,7 @@ function AccountHead({ onPick, onPointerIn, switcher }: {
 }
 
 /**
- * The accounts signed in on this computer, at the account menu's side (as Manus's): the one in use first, ticked; each
+ * The accounts signed in on this computer, at the account menu's side: the one in use first, ticked; each
  * other its picture and name (its Community page's, as kept from when it was last in use; else the website's; else
  * its email), switched to with one press (studio/server/accounts.mjs); under a rule, adding one, which opens the website
  * in the browser, where the person says yes as the account to add (its "use another account" when the browser is

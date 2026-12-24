@@ -34,7 +34,7 @@
 /* under its 简介: what it is for; at the most a card holds, that the rest goes in the 说明, and the way there */
 .fieldFoot { margin: 8px 2px 0; color: var(--text-faint); font-size: 12px; line-height: 1.6; }
 .aboutFull { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--warn, #ff8a4c); }
-.aboutFull button { color: var(--accent); font-size: 12px; font-weight: 550; }
+.aboutFull button { color: var(--accent); font-size: 12px; font-weight: 500; }
 .aboutFull button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fieldFoot[data-problem] { color: var(--warn, #ff8a4c); }
 /* its 说明: a field as the others, as tall as what is written; its large window opened from its corner */
@@ -99,7 +99,7 @@
 .status { display: flex; flex-direction: column; gap: 9px; margin-top: 4px; padding: 12px; border-radius: 10px; background: var(--bg-app); box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; }
 .statusRow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .statusRow > span { flex: none; color: var(--text-muted); }
-.statusRow > b { display: inline-flex; align-items: baseline; gap: 8px; color: var(--text); font-weight: 550; text-align: right; }
+.statusRow > b { display: inline-flex; align-items: baseline; gap: 8px; color: var(--text); font-weight: 500; text-align: right; }
 .statusRow > b[data-tone='wait'] { color: #f5c04a; }
 .statusRow > b[data-tone='ok'] { color: #59d98e; }
 .statusText { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
@@ -115,7 +115,7 @@
 .replaceLine button:disabled { opacity: .45; }
 .progressLine { display: flex; align-items: center; gap: 12px; }
 .progressLine .progress { flex: 1; }
-.progressLine button { flex: none; color: var(--text-muted); font-size: 12.5px; font-weight: 550; }
+.progressLine button { flex: none; color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
 .progressLine button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .progress { display: block; height: 4px; overflow: hidden; border-radius: 2px; background: var(--bg-field); }
 .progress i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .3s ease; }
@@ -172,6 +172,5 @@
 @container (max-width: 640px) { .preview { grid-template-columns: minmax(0, 1fr); } }
 
 .repair { margin-top: 10px; display: grid; gap: 10px; min-width: 0; }
-.repair select, .repair ul { max-width: 100%; padding: 8px 12px; background: var(--bg-field); color: var(--text); font-size: 13px; border-radius: 8px; }
-.repair ul { margin: 0; max-height: 144px; overflow: auto; overflow-wrap: anywhere; }
+.repair ul { margin: 0; max-width: 100%; max-height: 144px; overflow: auto; padding: 8px 12px; overflow-wrap: anywhere; background: var(--bg-field); color: var(--text); font-size: 13px; border-radius: 8px; }
 .form [data-film-problem] { overflow-wrap: anywhere; }

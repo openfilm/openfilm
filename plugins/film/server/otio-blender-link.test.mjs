@@ -85,7 +85,7 @@ test('the Blender launcher caches only short, untrimmed 48 kHz stereo recordings
     ['right handle trimmed', { end: 1 }, false],
   ];
   // Run the production predicate without importing bpy or executing the launcher.
-  const run = spawnSync('python3', ['-I', '-c', `
+  const args = ['-I', '-c', `
 import ast
 import json
 from pathlib import Path
@@ -105,10 +105,16 @@ def enabled(frames=122, rate=48000, channels="STEREO", duration=None, offset=0, 
     return bool(sound and sound.use_memory_cache)
 
 print(json.dumps([enabled(**settings) for settings in json.load(sys.stdin)]))
-`, fileURLToPath(new URL('./otio-blender.py', import.meta.url))], {
-    encoding: 'utf8', timeout: 10000, input: JSON.stringify(cases.map(([, settings]) => settings)),
-  });
-  if (run.error?.code === 'ENOENT') return t.skip('Python 3 is unavailable');
+`, fileURLToPath(new URL('./otio-blender.py', import.meta.url))];
+  // A Windows Store execution alias can return 9009 even with Python installed under another name.
+  const windows = process.platform === 'win32';
+  const input = JSON.stringify(cases.map(([, settings]) => settings));
+  const invoke = (command, prefix = []) => spawnSync(command, [...prefix, ...args], { encoding: 'utf8', timeout: 10000, input, windowsHide: true });
+  const missing = (result) => result.error?.code === 'ENOENT' || (windows && result.status === 9009);
+  let run = invoke(windows ? 'python' : 'python3');
+  if (windows && missing(run)) run = invoke('py', ['-3']);
+  if (windows && missing(run)) run = invoke('python3');
+  if (missing(run)) return t.skip('Python 3 is unavailable');
   if (run.error) throw run.error;
   assert.equal(run.status, 0, run.stderr);
   const results = JSON.parse(run.stdout);

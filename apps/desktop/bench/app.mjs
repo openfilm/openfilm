@@ -102,6 +102,38 @@ export async function waitForCdp(cdp, ms = 30_000) {
   throw new Error('the app did not open its DevTools port');
 }
 
+/**
+ * Studio shown in an app just started: its folder is a fresh one, so whoever is at it is new, and starts in Chat
+ * (studio/ui lib/app-mode), while what is looked at here is Studio's. Every page opened from now on begins in it;
+ * those there already are drawn again, and back once they can be told what to open (`origin`: its Studio's).
+ */
+export async function inStudio(context, origin) {
+  /* its first page comes a moment after its Studio said where it is; a script added while it comes never reaches it */
+  const there = () => context.pages().filter((p) => p.url().startsWith(origin));
+  for (let i = 0; i < 100 && !there().length; i++) await new Promise((done) => setTimeout(done, 100));
+  await context.addInitScript(() => {
+    try {
+      if (localStorage.getItem('openfilm.mode') === 'studio') return;
+      localStorage.setItem('openfilm.mode', 'studio');
+      /* nobody new: the app shows no one round */
+      localStorage.setItem('openfilm.first-time', '{}');
+      /* Chat's sidebar is docked from the start, Studio's is not */
+      localStorage.removeItem('openfilm.project-sidebar.docked');
+    } catch { /* a frame with no storage of its own (a film's page) */ }
+  });
+  for (const page of there()) {
+    const drawn = () => page.locator('[data-project-sidebar-trigger]').first().waitFor({ state: 'attached' });
+    /* the app shows a page once it has loaded and drawn a frame (src/page-presentation.mjs preparePage): drawn again
+       before that it counts as one that failed, is closed, and a window asks whoever is there to try again */
+    await page.waitForLoadState();
+    await drawn();
+    await page.waitForTimeout(1000);
+    await page.reload();
+    await drawn();
+    await page.waitForTimeout(500);
+  }
+}
+
 /** Stop the app as a person would (it stops its Studio first), then for sure. */
 export async function quit(child) {
   if (child.exitCode !== null) return;

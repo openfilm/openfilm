@@ -1,0 +1,228 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fellow",
+  "description": "Your Fellow meetings for the agent: it searches them and reads the agendas, summaries, transcripts and action items.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fellow",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 163,
+      "icon": "plug",
+      "title": {
+        "en": "Fellow",
+        "zh-CN": "Fellow",
+        "ja": "Fellow",
+        "ko": "Fellow",
+        "es": "Fellow"
+      },
+      "summary": {
+        "en": "Your Fellow meetings for the agent: it searches them and reads the agendas, summaries, transcripts and action items.",
+        "zh-CN": "让智能体用你的 Fellow 会议：搜索会议，读议程、摘要、文字稿和待办。",
+        "ja": "Fellow の会議をエージェントに：会議を検索し、議題、要約、文字起こし、やることを読みます。",
+        "ko": "에이전트가 내 Fellow 회의를 사용: 회의를 검색하고 안건, 요약, 대본, 할 일을 읽습니다.",
+        "es": "Tus reuniones de Fellow para el agente: las busca y lee los temas, los resúmenes, las transcripciones y las tareas."
+      },
+      "details": {
+        "en": "When to use it: your team runs its meetings in Fellow. It needs a paid plan, and in an older workspace an admin may have to switch on its MCP connection first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an internal update video from this week's team meeting\". It asks only for permission to read, so nothing in Fellow changes.",
+        "zh-CN": "什么时候用：你们团队用 Fellow 开会。要付费套餐；老一些的工作区，可能要管理员先打开 MCP 连接。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这周团队会的结论做成一条内部通报视频」。它只要读取权限，不会改 Fellow 里的任何东西。",
+        "ja": "使うとき：チームの会議を Fellow で進めているとき。有料プランが必要で、以前からのワークスペースでは管理者が先に MCP 接続をオンにする必要があるかもしれません。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週のチーム会議の結論で、社内向けの報告動画を作って」。求める権限は読み取りだけなので、Fellow の中は何も変わりません。",
+        "ko": "언제: 팀이 Fellow로 회의를 할 때. 유료 요금제가 필요하고, 오래된 워크스페이스에서는 관리자가 먼저 MCP 연결을 켜야 할 수 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 팀 회의 결과로 사내 공지 영상을 만들어 줘\". 읽기 권한만 요청하므로 Fellow의 내용은 바뀌지 않습니다.",
+        "es": "Cuándo: tu equipo lleva sus reuniones en Fellow. Hace falta un plan de pago y, en un espacio antiguo, quizá un administrador deba activar antes la conexión MCP.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un vídeo interno con las conclusiones de la reunión de equipo de esta semana». Solo pide permiso para leer, así que nada cambia en Fellow."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这周团队会的结论做成一条内部通报视频",
+            "does": "读摘要和待办，写成稿子再做成片子。"
+          },
+          {
+            "say": "上次和市场部开会，拍摄定在哪天？",
+            "does": "找到那次会议，读出结论。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make an internal update video from this week's team meeting",
+            "does": "Reads the summary and tasks, writes the script and builds the film."
+          },
+          {
+            "say": "What day did we set for the shoot when we met with marketing?",
+            "does": "Finds that meeting and reads what was decided."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今週のチーム会議の結論で、社内向けの報告動画を作って",
+            "does": "要約とやることを読み、台本を書いて動画にします。"
+          },
+          {
+            "say": "マーケティングとの会議で、撮影日はいつに決まった？",
+            "does": "その会議を見つけ、決定を読みます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이번 주 팀 회의 결과로 사내 공지 영상을 만들어 줘",
+            "does": "요약과 할 일을 읽고 대본을 써서 영상으로 만듭니다."
+          },
+          {
+            "say": "마케팅팀과 회의할 때 촬영일을 언제로 정했지?",
+            "does": "그 회의를 찾아 정해진 내용을 읽습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un vídeo interno con las conclusiones de la reunión de equipo de esta semana",
+            "does": "Lee el resumen y las tareas, escribe el guion y monta el vídeo."
+          },
+          {
+            "say": "¿Qué día fijamos para el rodaje en la reunión con marketing?",
+            "does": "Encuentra esa reunión y lee lo acordado."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "搜会议",
+              "text": "按内容或人。"
+            },
+            {
+              "icon": "message",
+              "title": "文字稿",
+              "text": "整场或其中一段。"
+            },
+            {
+              "icon": "list",
+              "title": "议程和待办",
+              "text": "要谈什么、谁去做。"
+            },
+            {
+              "icon": "folder",
+              "title": "频道",
+              "text": "按团队或项目看。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "By words or people."
+            },
+            {
+              "icon": "message",
+              "title": "Transcripts",
+              "text": "The whole call or a part."
+            },
+            {
+              "icon": "list",
+              "title": "Agendas and tasks",
+              "text": "What to discuss, who does it."
+            },
+            {
+              "icon": "folder",
+              "title": "Channels",
+              "text": "By team or project."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "言葉や人で。"
+            },
+            {
+              "icon": "message",
+              "title": "文字起こし",
+              "text": "全体でも一部でも。"
+            },
+            {
+              "icon": "list",
+              "title": "議題とやること",
+              "text": "何を話し、誰がやるか。"
+            },
+            {
+              "icon": "folder",
+              "title": "チャンネル",
+              "text": "チームや案件ごとに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "말이나 사람으로."
+            },
+            {
+              "icon": "message",
+              "title": "대본",
+              "text": "전체 또는 일부."
+            },
+            {
+              "icon": "list",
+              "title": "안건과 할 일",
+              "text": "무엇을, 누가."
+            },
+            {
+              "icon": "folder",
+              "title": "채널",
+              "text": "팀이나 프로젝트별로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Por palabras o personas."
+            },
+            {
+              "icon": "message",
+              "title": "Transcripciones",
+              "text": "La llamada entera o una parte."
+            },
+            {
+              "icon": "list",
+              "title": "Temas y tareas",
+              "text": "Qué se trata y quién lo hace."
+            },
+            {
+              "icon": "folder",
+              "title": "Canales",
+              "text": "Por equipo o proyecto."
+            }
+          ]
+        }
+      },
+      "about": "searches the person's Fellow meetings and reads agendas, summaries, transcripts and action items; asks for reading alone (Fellow's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who run their meetings in Fellow",
+        "zh-CN": "用 Fellow 开会的团队",
+        "ja": "Fellow で会議を進めるチーム",
+        "ko": "Fellow로 회의하는 팀",
+        "es": "Equipos que llevan sus reuniones en Fellow"
+      },
+      "signIn": {
+        "scopes": [
+          "read_calendar",
+          "read_meeting_content",
+          "read_action_items",
+          "read_channels",
+          "read_meeting_policies"
+        ],
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

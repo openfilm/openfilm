@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "weibo",
+  "description": "Weibo from here: the agent posts text and pictures, reads and answers comments, and looks up what people are talking about.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/weibo",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 176,
+      "icon": "plug",
+      "title": {
+        "en": "Weibo",
+        "zh-CN": "微博",
+        "ja": "Weibo",
+        "ko": "Weibo",
+        "es": "Weibo"
+      },
+      "summary": {
+        "en": "Weibo from here: the agent posts text and pictures, reads and answers comments, and looks up what people are talking about.",
+        "zh-CN": "在这里用微博：智能体发文字和图片、看评论、回评论，还能查大家在聊什么。",
+        "ja": "ここから Weibo を：文章と画像を投稿し、コメントを読んで返し、いま話題のことも調べます。",
+        "ko": "여기서 웨이보 쓰기: 글과 이미지를 올리고, 댓글을 읽고 답하며, 사람들이 무슨 얘기를 하는지 찾아봅니다.",
+        "es": "Weibo desde aquí: el agente publica textos e imágenes, lee y responde comentarios y mira de qué se habla."
+      },
+      "details": {
+        "en": "When to use it: you announce your films on Weibo. It cannot post a video. Weibo first asks for a developer check with a face scan in its app; after a 7-day trial it uses credits you buy from Weibo.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Write a Weibo post for this film with the cover and two stills\". Weibo wants AI-made content declared, and each call spends credits. The agent asks you before it posts, answers or deletes.",
+        "zh-CN": "什么时候用：你在微博上宣传自己的片子。它发不了视频。要先用微博客户端扫脸做开发者认证；7 天试用之后，用的是在微博买的积分。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条片子写一条微博，配上封面和两张截图」。微博要求声明 AI 做的内容，每次调用都花积分。发布、回复、删除之前，智能体都会先问你。",
+        "ja": "使うとき：Weibo で動画を告知するとき。動画そのものは投稿できません。先に Weibo アプリで顔認証による開発者確認が必要で、7 日間のお試しのあとは Weibo で買うポイントを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の Weibo 投稿を、表紙と静止画 2 枚付きで書いて」。Weibo では AI で作った内容の申告が必要で、使うたびにポイントが減ります。投稿・返信・削除の前には確認されます。",
+        "ko": "언제: 웨이보에서 영상을 알릴 때. 영상 자체는 올릴 수 없습니다. 먼저 웨이보 앱에서 얼굴 인식으로 개발자 인증을 해야 하고, 7일 체험이 끝나면 웨이보에서 산 포인트를 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 웨이보 글을 표지와 장면 사진 두 장과 함께 써 줘\". 웨이보는 AI로 만든 내용을 밝히도록 하며, 쓸 때마다 포인트가 듭니다. 올리거나 답하거나 지우기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: anuncias tus vídeos en Weibo. No puede publicar un vídeo. Weibo pide antes verificarte como desarrollador con un escaneo facial en su app; tras 7 días de prueba gasta créditos que se compran en Weibo.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Escribe una publicación de Weibo para este vídeo con la portada y dos fotogramas». Weibo exige declarar lo hecho con IA y cada consulta gasta créditos. El agente te pregunta antes de publicar, responder o borrar."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这条片子写一条微博，配上封面和两张截图",
+            "does": "写好文案、配好图，给你看过再发。"
+          },
+          {
+            "say": "看看我上一条微博的评论，挑几条回复",
+            "does": "读评论，拟好回复，你点头再发。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Write a Weibo post for this film with the cover and two stills",
+            "does": "Writes it, adds the pictures and posts once you have seen it."
+          },
+          {
+            "say": "Read the comments on my last post and answer a few",
+            "does": "Reads them, drafts answers and sends them when you agree."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画の Weibo 投稿を、表紙と静止画 2 枚付きで書いて",
+            "does": "文章と画像を用意し、確認してもらってから投稿します。"
+          },
+          {
+            "say": "前の投稿のコメントを読んで、いくつか返事して",
+            "does": "読んで返事の案を作り、了承後に送ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상의 웨이보 글을 표지와 장면 사진 두 장과 함께 써 줘",
+            "does": "글과 이미지를 준비하고, 확인을 받은 뒤 올립니다."
+          },
+          {
+            "say": "지난 글의 댓글을 보고 몇 개에 답해 줘",
+            "does": "읽고 답을 써 둔 뒤, 동의하면 보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Escribe una publicación de Weibo para este vídeo con la portada y dos fotogramas",
+            "does": "La escribe, añade las imágenes y la publica cuando la hayas visto."
+          },
+          {
+            "say": "Lee los comentarios de mi última publicación y responde a algunos",
+            "does": "Los lee, prepara respuestas y las envía si te parecen bien."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "发微博",
+              "text": "文字加最多 9 张图。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "看评论、回评论。"
+            },
+            {
+              "icon": "search",
+              "title": "搜微博",
+              "text": "看大家怎么说。"
+            },
+            {
+              "icon": "eye",
+              "title": "热搜",
+              "text": "现在什么最热。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Posts",
+              "text": "Text and up to 9 pictures."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Read them and answer."
+            },
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "What people are saying."
+            },
+            {
+              "icon": "eye",
+              "title": "Trending",
+              "text": "What is hot right now."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "投稿",
+              "text": "文章と画像 9 枚まで。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "読んで返す。"
+            },
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "みんなの声を見る。"
+            },
+            {
+              "icon": "eye",
+              "title": "トレンド",
+              "text": "いま話題のこと。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "글 올리기",
+              "text": "글과 이미지 9장까지."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "읽고 답하기."
+            },
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "사람들의 이야기."
+            },
+            {
+              "icon": "eye",
+              "title": "실시간 인기",
+              "text": "지금 뜨는 것."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Publicar",
+              "text": "Texto y hasta 9 imágenes."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Leerlos y responder."
+            },
+            {
+              "icon": "search",
+              "title": "Búsqueda",
+              "text": "Qué dice la gente."
+            },
+            {
+              "icon": "eye",
+              "title": "Tendencias",
+              "text": "Lo que suena ahora."
+            }
+          ]
+        }
+      },
+      "about": "posts text and up to nine pictures to the person's Weibo, reads and answers comments, searches posts and trends; cannot post video; calls spend credits (Weibo's own MCP server)",
+      "category": "tool",
+      "difficulty": 3,
+      "ease": 3,
+      "cost": "free",
+      "audience": {
+        "en": "Creators with a Weibo account",
+        "zh-CN": "在微博上做内容的人",
+        "ja": "Weibo で発信するクリエイター",
+        "ko": "웨이보에서 활동하는 크리에이터",
+        "es": "Creadores con cuenta en Weibo"
+      },
+      "on": false
+    }
+  }
+}

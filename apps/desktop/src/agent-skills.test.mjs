@@ -32,7 +32,7 @@ function world() {
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, 'film.html'), '<!doctype html>');
   /* Claude Code: the person's own, and claude.ai's synced ones (Anthropic's) */
-  skill(join(home, '.claude', 'skills', 'chatcut-voice'), 'voice');
+  skill(join(home, '.claude', 'skills', 'studio-voice'), 'voice');
   skill(join(home, '.claude', 'skills', 'research'), 'research');
   skill(join(home, '.claude', 'skills', 'synced', 'bucket', 'pdf'), 'pdf');
   skill(join(project, '.claude', 'skills', 'team-style'), 'team-style');
@@ -47,7 +47,7 @@ function world() {
   skill(join(home, '.codex', 'plugins', 'cache', 'someone', 'pets', '0.1', 'skills', 'pet'), 'pet');
   /* MCP servers: Claude Code's (the person's, and one local to the project), Codex's (two its own apps put there, one
      of the person's), OpenCode's, Qwen Code's, Copilot's */
-  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { chatcut: { type: 'stdio', command: '/Apps/ChatCut/chatcut-mcp' }, notes: { type: 'http', url: 'http://127.0.0.1:9/mcp' } },
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { clips: { type: 'stdio', command: '/Apps/Clips/clips-mcp' }, notes: { type: 'http', url: 'http://127.0.0.1:9/mcp' } },
     projects: { [project]: { mcpServers: { local: { command: 'node' } } } } }));
   mkdirSync(join(home, '.codex'), { recursive: true });
   writeFileSync(join(home, '.codex', 'config.toml'), [
@@ -75,7 +75,7 @@ function world() {
 test("the person's own skills, as each agent keeps them, never its maker's", async () => {
   const { home, project } = world();
   assert.deepEqual((await ownSkills('claude', { cwd: project, home })).map((s) => [s.name, s.dirName]),
-    [['research', 'research'], ['team-style', 'team-style'], ['voice', 'chatcut-voice']], 'not claude.ai\'s synced ones');
+    [['research', 'research'], ['team-style', 'team-style'], ['voice', 'studio-voice']], 'not claude.ai\'s synced ones');
   assert.deepEqual((await ownSkills('codex', { cwd: project, home })).map((s) => s.name), ['notes', 'openfilm', 'pet'], 'not .system, not OpenAI\'s plugins');
   assert.deepEqual((await ownSkills('qwen', { cwd: project, home })).map((s) => s.name), ['notes', 'qwen-notes']);
   assert.deepEqual((await ownSkills('cursor', { cwd: project, home })), [], 'an agent whose skills are not read');
@@ -85,10 +85,10 @@ test("Claude Code: the person's own skills and MCP servers off but those let in;
   const w = world();
   const s = await sessionSkills('claude', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), allowed: ['research'], mcpAllowed: ['notes'] });
   assert.equal(s.claude.plugins, undefined, 'OpenFilm\'s skills are told in the conversation, as to every agent');
-  assert.deepEqual(s.claude.settings.skillOverrides, { 'team-style': 'off', 'chatcut-voice': 'off' }, 'by its folder\'s name, as Claude Code names it; the one let in left on');
-  assert.deepEqual(s.claude.settings.deniedMcpServers, [{ serverName: 'chatcut' }, { serverName: 'local' }], 'its connectors not among them: they are not the person\'s');
+  assert.deepEqual(s.claude.settings.skillOverrides, { 'team-style': 'off', 'studio-voice': 'off' }, 'by its folder\'s name, as Claude Code names it; the one let in left on');
+  assert.deepEqual(s.claude.settings.deniedMcpServers, [{ serverName: 'clips' }, { serverName: 'local' }], 'its connectors not among them: they are not the person\'s');
   assert.deepEqual(s.log.hidden, ['team-style', 'voice']);
-  assert.deepEqual(s.log.mcpHidden, ['chatcut', 'local']);
+  assert.deepEqual(s.log.mcpHidden, ['clips', 'local']);
   assert.ok(!existsSync(join(w.dataDir, 'agent-skills')), 'no folder of links made');
 });
 
@@ -132,8 +132,9 @@ test('every agent is given one catalogue: by uid, OpenFilm\'s own first, then th
   const w = world();
   mkdirSync(w.openfilmHome, { recursive: true });
   const { skills } = await skillCatalogueFor({ cwd: w.project, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome });
-  assert.deepEqual(skills.map((s) => s.name), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'project/brand', 'local/lyric-pv', 'openfilm/replicate']);
+  assert.deepEqual(skills.map((s) => s.name), ['openfilm/film', 'openfilm/media', 'openfilm/cut', 'openfilm/canvas', 'openfilm/sound', 'project/brand', 'local/lyric-pv', 'openfilm/replicate']);
   assert.deepEqual(skills.find((s) => s.name === 'openfilm/canvas').after, ['openfilm/media'], 'what it builds on, by the same names');
+  assert.deepEqual(skills.find((s) => s.name === 'openfilm/sound').after, ['openfilm/film']);
   assert.equal(skills.find((s) => s.name === 'local/lyric-pv').description, 'lyric-pv skill');
 });
 
@@ -206,7 +207,7 @@ test('Qwen Code: a system-defaults file of the app\'s; Copilot: its servers off'
 
 test("the person's own MCP servers, as each agent keeps them, never its maker's", () => {
   const { home, project } = world();
-  assert.deepEqual(ownMcpServers('claude', { cwd: project, home }), [{ name: 'chatcut', detail: 'chatcut-mcp' }, { name: 'local', detail: 'node' }, { name: 'notes', detail: '127.0.0.1:9' }]);
+  assert.deepEqual(ownMcpServers('claude', { cwd: project, home }), [{ name: 'clips', detail: 'clips-mcp' }, { name: 'local', detail: 'node' }, { name: 'notes', detail: '127.0.0.1:9' }]);
   assert.deepEqual(ownMcpServers('codex', { home }), [{ name: 'my-db', detail: '127.0.0.1:8' }]);
   assert.deepEqual(ownMcpServers('opencode', { home }), [{ name: 'search', detail: 's.example.com' }]);
   assert.deepEqual(ownMcpServers('qwen', { home }), [{ name: 'qtool', detail: 'qtool' }, { name: 'qweb', detail: 'q.example.com' }]);

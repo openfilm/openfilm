@@ -45,7 +45,7 @@ test('a steadied clip asks for its copy as a graded one does, by its strength (#
     const [grade, ...more] = filmGrades(dir, 'film.html');
     assert.equal(more.length, 0);
     assert.deepEqual(grade.luts, []);
-    assert.deepEqual(grade.steady, { strength: 60, crop: false });
+    assert.deepEqual(grade.treat, { steady: { strength: 60, crop: false } });
     assert.deepEqual(grade.range, { from: 0, to: 4 });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

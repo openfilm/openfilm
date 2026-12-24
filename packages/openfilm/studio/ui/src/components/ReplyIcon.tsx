@@ -1,8 +1,8 @@
 /**
- * The Community's mark for comments and replies (how many, a reply, none yet), in the shape X gives its reply mark: a
- * speech bubble wider than it is tall, round at its left, its right running down into a tail that hangs straight
- * under its middle-left. Drawn as lucide draws its icons (a 24 grid, a stroke of `strokeWidth`, round ends and joins),
- * so it sits beside them at any size. Chats keep lucide's own.
+ * The Community's mark for comments and replies (how many, a reply, none yet): a speech bubble wider than it is tall,
+ * round at its left, its right running down into a tail that hangs straight under its middle-left. Drawn as lucide
+ * draws its icons (a 24 grid, a stroke of `strokeWidth`, round ends and joins), so it sits beside them at any size.
+ * Chats keep lucide's own.
  */
 import * as React from 'react';
 

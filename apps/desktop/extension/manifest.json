@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "OpenFilm",
+  "description": "__MSG_about__",
+  "version": "0.0.0",
+  "default_locale": "en",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqt8W9GASVJZMhQQqw5k9Es6hxB0DDubmjwx9L9t0hNU1B12BnMRJ4Mx1WRRlBE6RzOx3PPz7Zaq0nxmihG5xt0VD/CDUoMwhCNRilMias8/joNbPBiTqIYNXYfs7/d5r5mS3ZbKpSEeMrZFqrxPZge9nGIpzRPlHyTML7AUvcPvddy0kp4FEjqBUSuGRd2oPfC6ztS8nWZnLndHBG0Jni76raw7kXN4/OHguhbMMCSzMyfQv5JZcDgc+OYHj6scR7YUGqHrwyBjOaiRd0UqG+q9DIU4eB5x0C5WOy84+aqAyPNNkkciY+SiLGxvguONpMWXhKVjwCteyD0lZ//LI0QIDAQAB",
+  "action": { "default_title": "OpenFilm" },
+  "background": { "service_worker": "worker.js" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+O" } } },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "options_page": "home.html",
+  "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
+  "host_permissions": [],
+  "optional_host_permissions": ["http://*/*", "https://*/*"]
+}

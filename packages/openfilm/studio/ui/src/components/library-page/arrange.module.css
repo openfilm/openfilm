@@ -1,0 +1,12 @@
+.panel { width: 232px; padding: 8px; border-radius: 12px; background: var(--menu-bg); box-shadow: var(--menu-shadow, var(--shadow-lg)); color: var(--text); font-size: 13px; line-height: 20px; }
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg-field); }
+.ways button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border-radius: 6px; color: var(--text-muted); }
+.ways button:hover { color: var(--text); }
+.ways button[aria-checked='true'] { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
+.size { display: flex; align-items: center; gap: 10px; height: 36px; margin-top: 4px; padding: 0 8px; color: var(--text-muted); }
+.size svg { flex: none; }
+.size input { flex: 1; min-width: 0; accent-color: var(--text); }
+.names { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; }
+.panel hr { height: 1px; margin: 6px 8px; border: 0; background: var(--frame-line); }
+.order { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 8px; border-radius: 6px; text-align: start; }
+.order:hover { background: var(--bg-hover); }

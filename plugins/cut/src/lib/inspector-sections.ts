@@ -1,49 +1,98 @@
-/** The inspector's categories follow the controls that the selected object actually offers. */
-export type InspectorTab = 'text' | 'wordart' | 'motion' | 'properties' | 'adjust' | 'effects' | 'sound' | 'advanced' | 'info';
-export type InspectorKind = 'film' | 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition';
+/**
+ * Where each section of the inspector is: its tab, and for a tab with several pages (the picture's, the sound's, the
+ * color's) the page. A tab or a page shows only when what is in hand has a section on it.
+ */
+export type InspectorTab = 'text' | 'wordart' | 'picture' | 'sound' | 'speed' | 'motion' | 'color' | 'more' | 'transition';
+export type InspectorPage = 'basic' | 'cutout' | 'mask' | 'beauty' | 'color' | 'voice' | 'scene' | 'filter' | 'hsl' | 'curves' | 'wheels';
+export type InspectorKind = 'video' | 'image' | 'audio' | 'page' | 'text' | 'caption' | 'layer' | 'multiple' | 'transition' | 'film';
+export interface InspectorPlace { tab: InspectorTab; page?: InspectorPage }
 
-/* a line of words made with the library's text component has its own three first (TextInspector) */
-export const INSPECTOR_TAB_ORDER: readonly InspectorTab[] = ['text', 'wordart', 'motion', 'properties', 'adjust', 'effects', 'sound', 'advanced', 'info'];
+const CLIP_TABS: readonly InspectorTab[] = ['picture', 'sound', 'speed', 'motion', 'color', 'more', 'transition'];
+/* words open on the words: what they say, their looks and their motion, then what any picture has */
+const WORDS_TABS: readonly InspectorTab[] = ['text', 'wordart', 'motion', 'picture', 'color', 'sound', 'speed', 'more', 'transition'];
 
-const categories: Readonly<Record<string, InspectorTab>> = {
-  text: 'text',
-  wordart: 'wordart',
-  motion: 'motion',
-  adjust: 'adjust',
-  filter: 'adjust',
-  effects: 'effects',
-  mask: 'effects',
-  cutout: 'effects',
-  beauty: 'effects',
-  'beauty-presets': 'effects',
-  'vision-status': 'effects',
-  sound: 'sound',
-  advanced: 'advanced',
-  source: 'advanced',
-  'page-changes': 'advanced',
-  'export-motion-blur': 'advanced',
-  'advanced-properties': 'advanced',
-  'film-info': 'info',
+/** The pages of the tabs that have them, in order. */
+const PAGES: Partial<Record<InspectorTab, readonly InspectorPage[]>> = {
+  picture: ['basic', 'cutout', 'mask', 'beauty', 'color'],
+  sound: ['basic', 'voice', 'scene'],
+  color: ['filter', 'basic', 'hsl', 'curves', 'wheels'],
 };
 
-export function inspectorTabForSection(id: string): InspectorTab {
-  return categories[id] ?? 'properties';
-}
+const PLACES: Readonly<Record<string, InspectorPlace>> = {
+  text: { tab: 'text' },
+  'text-looks': { tab: 'text' },
+  typography: { tab: 'text' },
+  'text-edge': { tab: 'text' },
+  'wordart-mine': { tab: 'wordart' },
+  'wordart-basic': { tab: 'wordart' },
+  wordart: { tab: 'wordart' },
+  motion: { tab: 'motion' },
+  cutout: { tab: 'picture', page: 'cutout' },
+  'cutout-edge': { tab: 'picture', page: 'cutout' },
+  'cutout-outline': { tab: 'picture', page: 'cutout' },
+  'cutout-all': { tab: 'picture', page: 'cutout' },
+  mask: { tab: 'picture', page: 'mask' },
+  'mask-shape': { tab: 'picture', page: 'mask' },
+  'mask-follow': { tab: 'picture', page: 'mask' },
+  /* the color of words: with their picture, where nobody looks for it first */
+  tone: { tab: 'picture', page: 'color' },
+  'tone-filter': { tab: 'picture', page: 'color' },
+  beauty: { tab: 'picture', page: 'beauty' },
+  'beauty-adjust': { tab: 'picture', page: 'beauty' },
+  'beauty-all': { tab: 'picture', page: 'beauty' },
+  sound: { tab: 'sound', page: 'basic' },
+  loudness: { tab: 'sound', page: 'basic' },
+  speech: { tab: 'sound', page: 'basic' },
+  equalizer: { tab: 'sound', page: 'basic' },
+  sides: { tab: 'sound', page: 'basic' },
+  voice: { tab: 'sound', page: 'voice' },
+  voices: { tab: 'sound', page: 'voice' },
+  scene: { tab: 'sound', page: 'scene' },
+  timing: { tab: 'speed' },
+  speed: { tab: 'speed' },
+  'source-part': { tab: 'speed' },
+  'color-mine': { tab: 'color', page: 'filter' },
+  filter: { tab: 'color', page: 'filter' },
+  'color-measured': { tab: 'color', page: 'basic' },
+  adjust: { tab: 'color', page: 'basic' },
+  'adjust-light': { tab: 'color', page: 'basic' },
+  'adjust-effects': { tab: 'color', page: 'basic' },
+  hsl: { tab: 'color', page: 'hsl' },
+  curves: { tab: 'color', page: 'curves' },
+  wheels: { tab: 'color', page: 'wheels' },
+  /* on every page of the color */
+  'color-all': { tab: 'color' },
+  /* when a picture is on, and for how long: it has no speed */
+  time: { tab: 'more' },
+  source: { tab: 'more' },
+  'effects-preview': { tab: 'more' },
+  'advanced-properties': { tab: 'more' },
+  advanced: { tab: 'more' },
+  transition: { tab: 'transition' },
+};
 
-/* any other clip's animation comes after its properties (ClipMotionSection), so a clip opens on its properties */
-const CLIP_TAB_ORDER: readonly InspectorTab[] = ['properties', 'motion', 'adjust', 'effects', 'sound', 'advanced', 'info'];
+/** Where a section is; one not named here (a page's own properties, its place, its edges) is with the picture. */
+export function inspectorPlace(id: string): InspectorPlace {
+  return PLACES[id] ?? { tab: 'picture', page: 'basic' };
+}
 
 export function inspectorTabs(ids: readonly string[]): InspectorTab[] {
-  const available = new Set(ids.map(inspectorTabForSection));
-  return (available.has('text') ? INSPECTOR_TAB_ORDER : CLIP_TAB_ORDER).filter((tab) => available.has(tab));
+  const available = new Set(ids.map((id) => inspectorPlace(id).tab));
+  return (available.has('text') ? WORDS_TABS : CLIP_TABS).filter((tab) => available.has(tab));
 }
 
-/** A remembered category may not exist on the next selection, such as a silent still after a video. */
-export function inspectorActiveTab(preferred: InspectorTab, available: readonly InspectorTab[]): InspectorTab {
-  return available.includes(preferred) ? preferred : available[0] ?? 'properties';
+/** A tab's pages that have something on them, in order; none for a tab that is one page. */
+export function inspectorPages(ids: readonly string[], tab: string): InspectorPage[] {
+  const available = new Set(ids.map(inspectorPlace).filter((place) => place.tab === tab).map((place) => place.page));
+  return (PAGES[tab as InspectorTab] ?? []).filter((page) => available.has(page));
 }
 
-/** Hidden categories and folded groups must never receive the number fields' custom Tab navigation. */
+/** What was looked at last, where what is in hand has it too (a silent still after a video has no sound), else the first. */
+export function inspectorChoice<T extends string>(preferred: string | undefined, available: readonly T[]): T | undefined {
+  return available.find((one) => one === preferred) ?? available[0];
+}
+
+/** Fields on another tab or page, and in folded groups, are passed over by Tab from one number to the next. */
 export function inspectorFieldVisible(element: { closest: (selector: string) => unknown }): boolean {
   return !element.closest('[hidden], [data-inspector-folded="true"]');
 }

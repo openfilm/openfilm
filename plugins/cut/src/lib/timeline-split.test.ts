@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '@openfilm/film';
-import { clipEnd, clipSpan, filmHtml, readFilmFile } from '@openfilm/film/page';
+import { averageSpeed, clipEnd, clipSpan, curveAverage, filmHtml, readFilmFile, sourceMsAt } from '@openfilm/film/page';
 import { splitHalves, splitOnFrame } from './timeline-split.ts';
 
 /* A split's halves meet exactly (SPEC: clips on one track do not overlap), whatever the speed and wherever the playhead
@@ -94,4 +94,30 @@ test('an authored millisecond cut keeps its time and unmarked sub-millisecond fi
   assert.equal(clip.at, 0.123);
   assert.deepEqual(clip.time, [0, 0.167]);
   assert.doesNotMatch(filmHtml(value), /data-openfilm-frame-cut/);
+});
+
+test('both halves of a shot whose speed changes keep its points, play what they did, and meet', () => {
+  const speedCurve: [number, number][] = [[2, 1], [4, 5], [5, 0.5], [8, 2]];
+  for (const reverse of [false, true]) {
+    const speed = averageSpeed(6000, (6 / curveAverage(speedCurve, 2, 8)) * 1000);
+    const clip = { id: 'v', src: 'a.mp4', at: 1, time: [2, 8], speed, speedCurve, ...(reverse ? { reverse: true } : {}) };
+    const whole = { startMs: 1000, endMs: 1000 + 6000 / speed, inMs: 2000, speed, curve: speedCurve, reverse };
+    for (const share of [0.12, 0.5, 0.83]) {
+      const atMs = 1000 + share * (whole.endMs - 1000);
+      const shared = splitHalves({ ...whole, anchor: { trimFrom: 2, parentStartMs: 0 } }, atMs, 8)!;
+      const onFrame = splitOnFrame(clip, atMs / 1000)!;
+      for (const halves of [shared, onFrame]) {
+        const film = applyOps({ stage: { w: 1, h: 1 }, tracks: [{ clips: [structuredClone(clip)] }] }, [{ op: 'split', clip: 'v', left: halves.left, right: halves.right, ...(halves === onFrame ? { frameCut: 30 } : {}) }]);
+        const parts = film.tracks[0].clips as { at?: number; time: [number, number]; speed: number; speedCurve: [number, number][] }[];
+        assert.deepEqual(parts.map((p) => p.speedCurve), [speedCurve, speedCurve]);
+        const timed = parts.map((p) => ({ startMs: (p.at ?? 0) * 1000, endMs: (p.at ?? 0) * 1000 + ((p.time[1] - p.time[0]) / p.speed) * 1000, inMs: p.time[0] * 1000, speed: p.speed, curve: p.speedCurve, reverse }));
+        assert.ok(Math.abs(timed[0]!.endMs - timed[1]!.startMs) < 0.2, `${share}: ${timed[0]!.endMs} ${timed[1]!.startMs}`);
+        assert.ok(Math.abs(timed[1]!.endMs - whole.endMs) < 1);
+        /* every moment of the film shows the moment of the file it showed */
+        for (const p of timed) for (let ms = p.startMs + 5; ms < p.endMs; ms += 97) {
+          assert.ok(Math.abs(sourceMsAt(p, ms - p.startMs) - sourceMsAt(whole, ms - whole.startMs)) < 6, `${share} ${reverse} at ${ms}`);
+        }
+      }
+    }
+  }
 });

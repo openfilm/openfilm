@@ -29,7 +29,7 @@ import { parseArgs } from 'node:util';
 import { _electron as electron } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { filmHtml, kindOf, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
-import { DESKTOP, makeProject, prepare } from './app.mjs';
+import { DESKTOP, inStudio, makeProject, prepare } from './app.mjs';
 import { TASKS } from './agent-loop-tasks.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 
@@ -85,6 +85,7 @@ export async function startApp({ log = () => {} } = {}) {
     } catch { /* not yet */ }
   }
   if (!studio) { await app.close(); throw new Error('the bench app\'s Studio did not start'); }
+  await inStudio(app.context(), studio.origin);
   const api = async (path, { method = 'GET', body } = {}) => {
     const res = await fetch(`${studio.origin}${path}`, { method,
       headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });

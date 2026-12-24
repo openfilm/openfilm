@@ -8,7 +8,7 @@
  */
 import { posix, join } from 'node:path';
 import { animationsOf, withAnimations } from '../lib/clip-motion.mjs';
-import { FILM_FILE, filmHtml } from '../lib/film-doc.mjs';
+import { FILM_FILE, filmHtml, isAudioRepair, mapClipSources } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { STUDIO_STATE, filmClosure, folderView } from './closure.mjs';
 import { compoundFolder, playedBy, srcOutOf } from './compound.mjs';
@@ -124,7 +124,7 @@ export async function saveGroup(root, clipIds, o = {}) {
     found = [];
     inner.tracks.forEach((track, t) => track.clips.forEach((clip) => {
       const own = /** @type {Record<string, unknown> & { src: string, at?: number, attrs?: Record<string, string> }} */ (structuredClone(clip));
-      found.push({ track: t, clip: { ...own, src: srcOutOf(own.src, folder) } });
+      found.push({ track: t, clip: mapClipSources(own, src => srcOutOf(src, folder)) });
     }));
     value = /** @type {any} */ (inner);
   }
@@ -159,11 +159,20 @@ export async function saveGroup(root, clipIds, o = {}) {
  * @template {{ keyframes?: Record<string, string> }} T @param {string} root @param {T} taken @returns {Promise<T>}
  */
 export async function fitTaken(root, taken) {
-  if (!taken || typeof taken !== 'object' || !taken.keyframes) return taken;
-  const fitted = fittedKeyframes(taken.keyframes, /** @type {any} */ ((await readProjectFilm(root).catch(() => null))?.value)?.keyframes);
+  if (!taken || typeof taken !== 'object') return taken;
+  const fitted = taken.keyframes && fittedKeyframes(taken.keyframes, /** @type {any} */ ((await readProjectFilm(root).catch(() => null))?.value)?.keyframes);
+  const keyframes = fitted ? { keyframes: fitted.keyframes } : {};
+  const fit = (/** @type {import('../lib/film-doc.mjs').FilmClip} */ clip) => {
+    const named = fitted ? fitted.named(clip) : clip;
+    // Saved has prefixed the clip's src with its new folder. Its repair is in the same bundle.
+    const repair = Array.isArray(clip.overrides) && clip.overrides.find(o => o?.at === undefined)?.audioRepair;
+    if (!isAudioRepair(repair) || !clip.src.startsWith('saved/') || !clip.src.endsWith('/' + repair.source)) return named;
+    const prefix = clip.src.slice(0, -repair.source.length);
+    return mapClipSources({ ...named, src: repair.source }, src => prefix + src);
+  };
   const t = /** @type {any} */ (taken);
-  if (Array.isArray(t.clips)) return /** @type {T} */ ({ ...t, clips: t.clips.map((/** @type {any} */ c) => ({ ...c, clip: fitted.named(c.clip) })), keyframes: fitted.keyframes });
-  if (t.clip) return /** @type {T} */ ({ ...t, clip: fitted.named(t.clip), keyframes: fitted.keyframes });
+  if (Array.isArray(t.clips)) return /** @type {T} */ ({ ...t, clips: t.clips.map((/** @type {any} */ c) => ({ ...c, clip: fit(c.clip) })), ...keyframes });
+  if (t.clip) return /** @type {T} */ ({ ...t, clip: fit(t.clip), ...keyframes });
   return taken;
 }
 
@@ -180,5 +189,5 @@ export async function bringClip(root, fromRoot, clip, name) {
   if (!files.includes(clip.src)) throw new SavedError('That clip’s file is not in its project any more.', 404);
   const base = `pasted/${placeName(cleanName(name) || 'project')}`;
   await copyIn(fromRoot, files, join(root, base));
-  return { clip: { ...clip, src: `${base}/${clip.src}` } };
+  return { clip: mapClipSources(clip, src => `${base}/${src}`) };
 }

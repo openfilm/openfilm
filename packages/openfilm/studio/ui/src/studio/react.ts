@@ -85,6 +85,8 @@ export { useLibraryVoices } from '@/lib/library-voices';
 /** The person's own voices (My voices: recordings kept on this computer), each with whether it is ready. */
 export { usePrivateVoices } from '@/lib/private-voices';
 export { useKeyHint } from '@/lib/keymap-store';
+/** Whether the preview plays small copies of heavy footage, and how tall: one setting for every project. */
+export { useProxyPrefs } from '@/lib/proxy-prefs';
 /**
  * A project's video played as the page can (`useVideoPlayback`: its playable copy made when the browser cannot decode
  * it, and how far that is); the theme changed (`useThemeChanges`, a count that grows each time, for what draws with

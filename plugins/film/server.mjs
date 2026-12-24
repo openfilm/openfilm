@@ -59,13 +59,13 @@ import { access, mkdir, readFile, readdir, rename, rmdir } from 'node:fs/promise
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
-  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, clipTag, kindOf, compoundOuter, configurePersonEdits, editProjectFilm, filesWritten, isPage, noteFor, noteSaid,
+  COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, compoundOuter, configurePersonEdits, editProjectFilm, filesWritten, isPage, kindOf, noteFor, noteSaid,
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, studioWrote, writePartFilm,
 } from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
+  CoverFilmError, ExportError, FILM_PAGE, beginTemplateFilm, clearMainCover, FILM_PAGES, PageFactsError, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, nestedFilmSrc,
   compoundSound, createExports, currentRender, draftApps, exportCapabilities, exportedVideos, filmFirstFrame, filmPoster, filmShareable, filmStageOf, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, prepareFilmPlayback, projectSizes, putRender, renderClash, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  pageFrame, probe, projectSizes, putRender, renderClash, renderLength, sameAsListed, sharedFilmOf, startFilmEdit, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, healCover, drawCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, mainCoverPicture, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -81,8 +81,11 @@ import { readMarkers, writeMarkers } from './markers.mjs';
 import { copyTimeline } from './server/timeline-copy.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
+import { randomUUID } from 'node:crypto';
 import { checkFilm, remixCheckState, repairFilmSource } from './server/remix-check.mjs';
 
+export { prepareRemix } from './server/remix-project.mjs';
+export { verifyRemix } from './server/remix-check.mjs';
 export { history } from './history.mjs';
 export { watch } from './watch.mjs';
 
@@ -113,13 +116,17 @@ export async function played(root) {
 /**
  * A project made new (plugin-hooks.mjs `created`): it starts in the subtitle look this person used last (the page
  * remembers it), written before its first version, so the project, its exports and Studio agree. An opened project
- * keeps its own, or the default (#286).
- * @param {string} root @param {{ subtitleStyle?: unknown }} asked
+ * keeps its own, or the default (#286). One begun from a template of the library (`begun`) starts with its film made of
+ * it, the person's pictures in its places (template-film.mjs), and answers what an agent is told of it (`made`).
+ * @param {string} root @param {{ subtitleStyle?: unknown, begun?: import('./server/template-film.mjs').Begun }} asked
  */
 export async function created(root, asked) {
   if (asked?.subtitleStyle && typeof asked.subtitleStyle === 'object') {
     await writeSubtitleStyle(root, asked.subtitleStyle).catch(() => { /* the film still opens, in the default look */ });
   }
+  if (!Array.isArray(asked?.begun?.clips)) return undefined;
+  const made = await beginTemplateFilm(root, asked.begun, { facts: (path) => probe(root, path) });
+  return made ? { made } : undefined;
 }
 
 /**
@@ -134,17 +141,8 @@ export const needs = (root, path) => clipFiles(root, { src: path });
 /** Saved taken into a film: the @keyframes it plays get names free there (plugin-hooks.mjs `taken`). */
 export const taken = fitTaken;
 
-/**
- * How a thing of the library taken into the project is used in the film (plugin-hooks.mjs `using`, `openfilm media get
- * <verb> --take`): the clip to write in film.html, a sound on a sound track (`music`: a bed under a voice), anything else
- * on a track above what it goes over.
- * @param {string} _root @param {{ path: string } | { clip: Record<string, unknown> & { src: string } }} taken @param {{ music?: boolean }} o
- * @returns {string[]}
- */
-export function using(_root, taken, { music = false } = {}) {
-  if ('path' in taken) return [`In film.html, on a sound track: ${clipTag(/** @type {any} */ ({ src: taken.path }))}${music ? '   (a bed under a voice: volume="0.3")' : ''}`];
-  return ['In film.html, on a track above what it goes over:', `  ${clipTag(/** @type {any} */ (taken.clip))}`];
-}
+/** How a thing of the library taken into the project is used in the film (plugin-hooks.mjs `using`). */
+export { using } from './server/using.mjs';
 
 /** What the person did to the film by hand since an agent last wrote, told to that agent at its next message (person-edits.mjs). */
 export const notes = { for: noteFor, said: noteSaid };
@@ -640,7 +638,7 @@ export default (studio) => {
       const folder = studio.folderOf(await studio.project(params.project));
       /* a check kept from before answers at once: said now, not on the next read */
       await Promise.race([checkFilm(project.path, folder).catch(() => {}), new Promise((done) => setTimeout(done, 400))]);
-      const shareable = await filmShareable(project.path, project.duration, remixCheckState(project.path));
+      const shareable = await filmShareable(project.path, project.duration, remixCheckState(project.path), true);
       return { ...shareable, title: project.name, exported: await exportedVideos(project.path, exports.list(project.id)) };
     },
     'POST /projects/:project/community/repair': async ({ req, params }) => {
@@ -667,12 +665,6 @@ export default (studio) => {
       if (!job?.outputs[0]) throw new studio.HttpError(404, 'That export is not there any more.', { code: 'gone' });
       return { render: await putRender(project.path, { file: job.outputs[0], madeAt: job.startedAt ?? job.at }, trashFile) };
     },
-    /* its playback for the Community begun as Publish opens on a made render (community-film.mjs prepareFilmPlayback):
-       sharing it then has nothing to cut */
-    'POST /projects/:project/community/playback': async ({ params }) => {
-      const project = await studio.project(params.project);
-      return await prepareFilmPlayback(project.path);
-    },
     /* `makeRender: true`: its render made first, within the share, when it has none that is current (Publish pressed
        before one was made: the person goes on with other things meanwhile) */
     'POST /projects/:project/community/share': async ({ req, params }) => {
@@ -682,13 +674,14 @@ export default (studio) => {
       /* a picture the person put in its place as the film was edited (a JPEG, base64): its poster, the project's cover as it is */
       const posterBytes = typeof poster === 'string' && poster ? Buffer.from(poster, 'base64') : null;
       /** @param {(share: number) => void} progress @param {AbortSignal} signal */
-      const render = async (progress, signal) => {
-        const job = await communityRender(project);
+      const render = async (progress, signal, path = project.path) => {
+        const target = path === project.path ? project : { ...project, path, id: 'publish-' + randomUUID() };
+        const job = await communityRender(target);
         const stop = () => exports.cancel(job.id);
         signal.addEventListener('abort', stop, { once: true });
         try {
           for (;;) {
-            const now = exports.list(project.id).find((j) => j.id === job.id);
+            const now = exports.list(target.id).find((j) => j.id === job.id);
             if (!now || now.status === 'cancelled') throw new studio.HttpError(409, 'The film\'s render was stopped.', { code: signal.aborted ? 'cancelled' : 'render' });
             /* short memory, graphics that stopped answering and a full disk are the person's to mend, said in their
                language (FILM_PROBLEM's render-memory and render-graphics, any share's disk-full) and not as an export
@@ -702,7 +695,10 @@ export default (studio) => {
             progress(Math.max(0, Math.min(1, now.progress ?? 0)));
             await new Promise((r) => setTimeout(r, 500));
           }
-        } finally { signal.removeEventListener('abort', stop); }
+        } finally {
+          signal.removeEventListener('abort', stop);
+          if (target !== project) exportRoots.delete(target.id);
+        }
       };
       /* its cover as its card and the publish page show it (GET /projects/:project/poster), as the person gave it: the
          one chosen of those designed in the editor, drawn as designed at its own size (covers.mjs mainCoverPicture);
@@ -711,7 +707,7 @@ export default (studio) => {
          design's moment drawn again from it came with its subtitles, and the frame sent with no cover was another
          than the one the publish page showed (River, 2026-12-11: "publishing is about the video; the cover is the
          person's to give") */
-      const picture = async () => {
+      const picture = async (path = project.path) => {
         if (posterBytes?.length) return { bytes: posterBytes };
         /* a design chosen that cannot be drawn stops the share: no other picture goes in its place */
         const designed = await mainCoverPicture(project.path).catch((e) => {
@@ -720,7 +716,13 @@ export default (studio) => {
         if (designed) return { file: designed };
         const cover = await readCover(project.path);
         if (cover) return { file: cover.path };
-        const width = (await filmStageOf(project.path))?.w;
+        const width = (await filmStageOf(path))?.w;
+        if (studio.preview && path !== project.path) {
+          /** @type {Uint8Array | null | undefined} */
+          let bytes;
+          await studio.preview(path, async (url) => { bytes = await filmFirstFrame(path, url, width).catch(() => undefined); });
+          if (bytes) return { bytes };
+        }
         for (let tries = 0; tries < 20; tries += 1) {
           const jpeg = await filmFirstFrame(project.path, folder, width).catch(() => undefined);
           if (jpeg === undefined) return null;
@@ -741,7 +743,7 @@ export default (studio) => {
         const drawn = (await projectById(project.id)).duration;
         return drawn != null ? drawn * 1000 : null;
       };
-      return await startFilmShare(project.path, asked, { poster: picture, duration, check: () => checkFilm(project.path, folder), ...(makeRender === true ? { render } : {}) });
+      return await startFilmShare(project.path, asked, { poster: picture, duration, preview: studio.preview, check: () => checkFilm(project.path, folder), ...(makeRender === true || (studio.preview && asked.videoOnly !== true) ? { render } : {}) });
     },
     /* the project's own cover made of the film at a moment (`ms`) */
     'POST /projects/:project/cover/frame': async ({ req, params }) => {

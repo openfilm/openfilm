@@ -348,7 +348,7 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
 
 /* ── Utility classes ──────────────────────────────────────────── */
 
-/* ── Home cards (YouTube's hover) ───────────────────────────────
+/* ── Home cards (on hover) ───────────────────────────────
    A card is a halo (.card-halo) under the thumbnail (.tpl-thumb) and its text. On hover the halo fades in
    and grows a little, holding the card together. Its color is the poster's (--card-tone) mixed into the
    page background: a deep tone in dark, a pastel in light. */
@@ -636,6 +636,17 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   transition: background 150ms ease, color 150ms ease;
 }
 
+[data-studio-start] {
+  --chat-column: 656px;
+}
+
+[data-project-starters] .openfilm-composer-tool {
+  width: auto;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
 .openfilm-composer-tool:hover:not(:disabled) {
   background: var(--bg-field);
   color: var(--text);
@@ -651,32 +662,33 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   opacity: 0.45;
 }
 
-/* Composer pill buttons: outlined, a light gray fill on hover. */
-.openfilm-chat-pill {
-  display: inline-flex;
-  align-items: center;
+/* a tag alone in what one writes: what is still to be said of it stands where one would write it (lib/tag-asks) */
+[data-asks] [data-prompt-editor] > p {
+  position: relative;
+  overflow-x: clip;
+  /* where the column is too narrow for it, it fades out: never half a character */
+  mask-image: linear-gradient(90deg, #000 calc(100% - 20px), #0000);
+}
+[data-asks] [data-prompt-editor] > p::after {
+  content: var(--asks);
+  position: absolute;
+  margin-inline-start: 4px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* the Library beside the film: a place, so it is named; open, its mark is lit */
+.openfilm-library-tool {
   gap: 6px;
-  padding: 6px 11px;
-  border-radius: 999px;
+  width: auto;
+  padding: 0 9px 0 8px;
   font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease, transform 120ms ease;
+  line-height: 20px;
 }
-.openfilm-chat-pill:hover {
-  background: var(--bg-field);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-.openfilm-chat-pill:active {
-  transform: scale(0.96);
-}
-.openfilm-chat-pill:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+
+.openfilm-library-tool[aria-pressed='true'] > svg {
+  color: var(--accent);
 }
 
 /* Entrance for chips: a small pop. */
@@ -1217,7 +1229,7 @@ body.tl-scrubbing * {
 }
 
 /* The range bar under the timeline: a 10px hit area (H_SCROLL_H) with a 4px bar centered in it, 8px on
-   hover or drag, as macOS scrollbars do. */
+   hover or drag. */
 .tl-range-thumb {
   top: 50% !important;
   bottom: auto !important;

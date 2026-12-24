@@ -131,13 +131,13 @@ async function publicPage(url) {
   if (!addresses.length || real.some((a) => !publicIp(a.address))) deny();
 }
 
-/** A page's bytes, up to MAX_PAGE. @param {Response} res */
-async function bytesOf(res) {
+/** An answer's bytes, up to `most`. @param {Response} res */
+async function bytesOf(res, most = MAX_PAGE) {
   const chunks = [];
   let size = 0;
   for await (const chunk of /** @type {AsyncIterable<Uint8Array>} */ (res.body ?? [])) {
     size += chunk.length;
-    if (size > MAX_PAGE) throw new Error(`it is larger than ${MAX_PAGE >> 20} MB.`);
+    if (size > most) throw new Error(`it is larger than ${most >> 20} MB.`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -149,22 +149,23 @@ function decode(bytes, type) {
   try { return new TextDecoder(label).decode(bytes); } catch { return new TextDecoder('utf-8').decode(bytes); }
 }
 
+const PAGES = 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5';
+
 /**
- * A public web page's title and text, read from this machine: HTML as Markdown-like text, plain text as it is.
- * Throws a short reason (the caller names the page).
- * @param {string} url @param {RunContext} ctx @returns {Promise<{ url: string, title: string, text: string }>}
+ * What a public web address answers with, asked from this machine: every address it sends on to is looked at before it
+ * is asked too. `page`: the page it is of, said as a browser would, for a site that gives its pictures to nobody else.
+ * Throws a short reason.
+ * @param {string} url @param {{ signal: AbortSignal, accept: string, page?: string }} how @returns {Promise<{ url: string, type: string, res: Response }>}
  */
-export async function readPage(url, ctx) {
+export async function askPublic(url, { signal, accept, page }) {
   let at = url;
   for (let hop = 0; ; hop += 1) {
     await publicPage(at);
     let res;
     try {
-      res = await fetch(at, { redirect: 'manual', signal: ctx.signal, headers: {
-        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5', 'user-agent': 'Mozilla/5.0 (compatible; OpenFilm)',
-      } });
+      res = await fetch(at, { redirect: 'manual', signal, headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; OpenFilm)', ...(page ? { referer: page } : {}) } });
     } catch (e) {
-      if (ctx.signal.aborted) throw e;
+      if (signal.aborted) throw e;
       throw new Error(`it could not be reached (${/** @type {Error} */ (e).message}).`);
     }
     const next = res.headers.get('location');
@@ -175,16 +176,41 @@ export async function readPage(url, ctx) {
       continue;
     }
     if (!res.ok) { await res.body?.cancel(); throw new Error(`it answered ${res.status}.`); }
-    const type = res.headers.get('content-type') ?? '';
-    if (type && !/text\/html|application\/xhtml|text\/plain|text\/markdown/i.test(type)) {
-      await res.body?.cancel();
-      throw new Error(`it is not a web page (${type.split(';')[0]}); download it with curl instead.`);
-    }
-    const body = decode(await bytesOf(res), type);
-    const page = /html/i.test(type) || /^\s*</.test(body) ? htmlText(body) : { title: '', text: body.trim() };
-    if (!page.text) throw new Error('it has no text (a page drawn by its scripts is not read here).');
-    return { url: at, ...page };
+    return { url: at, type: res.headers.get('content-type') ?? '', res };
   }
+}
+
+/**
+ * The bytes at a public web address (a page, its styles, a picture of it), up to `most`, and them as text in the
+ * character set it says. Throws a short reason.
+ * @param {string} url @param {{ signal: AbortSignal, accept?: string, most?: number, page?: string }} how
+ * @returns {Promise<{ url: string, type: string, bytes: Buffer, text: () => string }>}
+ */
+export async function publicFile(url, { signal, accept = PAGES, most = MAX_PAGE, page }) {
+  const { url: at, type, res } = await askPublic(url, { signal, accept, ...(page ? { page } : {}) });
+  return { url: at, type, ...await wholeOf(res, type, most) };
+}
+/** All of an answer, up to `most`: its bytes, and them as text. @param {Response} res @param {string} type */
+export async function wholeOf(res, type, most = MAX_PAGE) {
+  const bytes = await bytesOf(res, most);
+  return { bytes, text: () => decode(bytes, type) };
+}
+
+/**
+ * A public web page's title and text, read from this machine: HTML as Markdown-like text, plain text as it is.
+ * Throws a short reason (the caller names the page).
+ * @param {string} url @param {RunContext} ctx @returns {Promise<{ url: string, title: string, text: string }>}
+ */
+export async function readPage(url, ctx) {
+  const { url: at, type, res } = await askPublic(url, { signal: ctx.signal, accept: PAGES });
+  if (type && !/text\/html|application\/xhtml|text\/plain|text\/markdown/i.test(type)) {
+    await res.body?.cancel();
+    throw new Error(`it is not a web page (${type.split(';')[0]}); download it with curl instead.`);
+  }
+  const body = decode(await bytesOf(res), type);
+  const page = /html/i.test(type) || /^\s*</.test(body) ? htmlText(body) : { title: '', text: body.trim() };
+  if (!page.text) throw new Error('it has no text (a page drawn by its scripts is not read here).');
+  return { url: at, ...page };
 }
 
 const ENTITIES = /** @type {Record<string, string>} */ ({
@@ -193,7 +219,7 @@ const ENTITIES = /** @type {Record<string, string>} */ ({
 });
 
 /** Text with its character references written out. @param {string} s */
-function entities(s) {
+export function entities(s) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name) => {
     if (name[0] === '#') {
       const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1));

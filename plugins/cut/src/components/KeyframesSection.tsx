@@ -1,7 +1,7 @@
 /**
  * A clip's keyframes as Cut keeps them, the plain way an everyday editor has them: position, size (its scale),
- * rotation and opacity, each with ‹ ◇ › at the end of its own row (Position & size, Appearance), and the same on a
- * section's head for every property in it. The numbers are where the picture is at the playhead (the box's place, size
+ * rotation and opacity, each with its mark in the margin before its own row (Position & size, Appearance), and ‹ ◇ › on
+ * the section's head for every property in it. The numbers are where the picture is at the playhead (the box's place, size
  * and turn with the clip's keyframes on top: plugins/film/lib/clip-motion.mjs).
  *
  * ◇ sets a keyframe at the playhead at the value there; ◆ (the playhead on one) takes it away (the last one taken away
@@ -19,6 +19,7 @@ type T = ReturnType<typeof useT>;
 
 import type { StaticTransform } from '../lib/clip-transform';
 import type { ClipEdit } from '../lib/film-clip-edits';
+import styles from './inspector-fields.module.css';
 
 export type { StaticTransform };
 
@@ -166,7 +167,7 @@ export function withoutProps(motion: Motion, props: readonly MotionProp[]): Moti
 }
 
 /**
- * ‹ ◇ ›, at the end of a property's row (or a section's head, for all of its properties): ◇ sets a keyframe at the
+ * ‹ ◇ ›, in a section's head, for its properties: ◇ sets a keyframe at the
  * playhead, ◆ (the playhead on one) takes it away; ‹ and › go to the keyframe before and after, dim where there is
  * none. Hovered, ◇ shows a + (what a click does). All of it waits while the playhead is off the clip.
  */
@@ -190,7 +191,7 @@ export function KeyNav({ t, keys, on, at, frame, here: hereGiven, label: labelGi
   const next = on ? keys.find((k) => k.t > at + frame / 2) : undefined;
   const label = !on ? t('plugin.cut.inspector.keyOutside') : here ? t('plugin.cut.inspector.keyRemove') : labelGiven ?? t('plugin.cut.inspector.keyAdd');
   return (
-    <span className="flex w-[48px] shrink-0 items-center justify-end" data-key-nav={keys.length ? (here ? 'here' : 'moving') : 'still'}>
+    <span className="-mr-1 flex shrink-0 items-center" data-key-nav={keys.length ? (here ? 'here' : 'moving') : 'still'}>
       <NavButton label={t('plugin.cut.inspector.keyPrev')} disabled={!prev} onClick={() => prev && onSeek(prev.t)}><ChevronLeft size={12} strokeWidth={1.75} /></NavButton>
       <NavButton label={label} disabled={!on} onClick={onDiamond} diamond><KeyDiamond filled={here} /></NavButton>
       <NavButton label={t('plugin.cut.inspector.keyNext')} disabled={!next} onClick={() => next && onSeek(next.t)}><ChevronRight size={12} strokeWidth={1.75} /></NavButton>
@@ -198,8 +199,35 @@ export function KeyNav({ t, keys, on, at, frame, here: hereGiven, label: labelGi
   );
 }
 
-/** A property's diamond in a Transform's field row (TransformKeys): what a click does, by whether it moves. */
-export function PropKeyNav({ t, keys: k, prop }: { t: T; keys: TransformKeys; prop: MotionProp }) {
+/**
+ * A property's keyframe mark, in the margin before its row's name (inspector-fields FieldRow `nav`): seen while the row
+ * is pointed at, and always once the property moves; ◆ in the accent on a keyframe. The section's head goes from one
+ * keyframe to the next.
+ */
+export function KeyMark({ t, keys, on, at, frame, here: hereGiven, onDiamond }: {
+  t: T;
+  keys: readonly Key[];
+  /** The playhead on the clip. */
+  on: boolean;
+  /** The playhead, s of the clip. */
+  at: number;
+  frame: number;
+  /** ◆: given for a row of several properties (each of them keyed here), else any of `keys` here. */
+  here?: boolean;
+  onDiamond: () => void;
+}) {
+  const here = on && (hereGiven ?? keys.some((k) => near(k.t, at, frame)));
+  const label = !on ? t('plugin.cut.inspector.keyOutside') : here ? t('plugin.cut.inspector.keyRemove') : t('plugin.cut.inspector.keyAdd');
+  return (
+    <button type="button" className={styles.key} aria-label={label} title={label} disabled={!on} onClick={onDiamond}
+      {...(keys.length ? { 'data-moves': '' } : {})} {...(here ? { 'data-here': '' } : {})}>
+      <KeyDiamond filled={here} />
+    </button>
+  );
+}
+
+/** A property's mark in a Transform's row (TransformKeys): what a click does, by whether it moves. */
+export function PropKeyMark({ t, keys: k, prop }: { t: T; keys: TransformKeys; prop: MotionProp }) {
   const list = k.motion[prop] ?? [];
   const diamond = () => {
     const here = list.some((x) => near(x.t, k.model.at, k.frame));
@@ -207,7 +235,7 @@ export function PropKeyNav({ t, keys: k, prop }: { t: T; keys: TransformKeys; pr
     if (!list.length || (here && list.length === 1)) { k.commit(k.model.stopwatch(prop)); return; }
     k.commit(k.model.toggleHere(prop));
   };
-  return <KeyNav t={t} keys={list} on={k.model.on} at={k.model.at} frame={k.frame} onDiamond={diamond} onSeek={k.onSeek} />;
+  return <KeyMark t={t} keys={list} on={k.model.on} at={k.model.at} frame={k.frame} onDiamond={diamond} />;
 }
 
 /**

@@ -1,0 +1,239 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tencent-meeting",
+  "description": "Your Tencent Meeting recordings: the agent finds a meeting, reads its transcript and minutes, and picks out the lines worth using.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tencent-meeting",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 144,
+      "icon": "plug",
+      "title": {
+        "en": "Tencent Meeting",
+        "zh-CN": "腾讯会议",
+        "ja": "Tencent Meeting",
+        "ko": "Tencent Meeting",
+        "es": "Tencent Meeting"
+      },
+      "summary": {
+        "en": "Your Tencent Meeting recordings: the agent finds a meeting, reads its transcript and minutes, and picks out the lines worth using.",
+        "zh-CN": "用腾讯会议的录制和纪要：智能体找到那场会，读逐字稿和智能纪要，挑出能用的话。",
+        "ja": "Tencent Meeting の録画：会議を探し、文字起こしと議事録を読み、使える発言を選び出します。",
+        "ko": "Tencent Meeting 녹화: 회의를 찾아 녹취록과 회의록을 읽고, 쓸 만한 말을 골라냅니다.",
+        "es": "Tus grabaciones de Tencent Meeting: el agente encuentra una reunión, lee la transcripción y el acta, y elige las frases que sirven."
+      },
+      "details": {
+        "en": "When to use it: interviews, reviews or talks for your film were held on Tencent Meeting, with cloud recording on.\nHow: Connect and paste your Tencent Meeting token once, then just ask in the chat, for example \"Find yesterday's review meeting with the client and list the changes they asked for\". Personal accounts only for now. A recording is ready some minutes after the meeting, and belongs to whoever created it. The agent asks you before it books, changes or cancels a meeting.",
+        "zh-CN": "什么时候用：采访、审片会或分享是在腾讯会议上开的，并且开了云录制。\n怎么用：点「连接」，粘贴一次腾讯会议的 Token，之后在对话里直接说，比如「找到昨天和客户的审片会，把修改意见列出来」。目前只支持个人账号。录制和纪要要等会后几分钟到半小时才有，权限归创建会议的人。智能体约会议、改会议、取消会议前会先问你。",
+        "ja": "使うとき：作品のための取材やレビュー、講演を Tencent Meeting で行い、クラウド録画をオンにしていたとき。\n使い方：「接続」で Tencent Meeting の Token を一度貼り付け、あとはチャットで頼むだけ。例：「昨日のクライアントとのレビュー会議を探して、修正の要望を一覧にして」。今のところ個人アカウントだけです。録画は会議の数分後から見られ、権限は会議を作った人にあります。会議の予約・変更・取り消しの前には確認されます。",
+        "ko": "언제: 영상을 위한 인터뷰, 검토, 강연을 Tencent Meeting에서 했고 클라우드 녹화를 켰을 때.\n사용법: 「연결」을 눌러 Tencent Meeting 토큰을 한 번 붙여 넣은 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 고객과 한 검토 회의를 찾아 수정 요청을 정리해 줘\". 지금은 개인 계정만 됩니다. 녹화는 회의가 끝나고 몇 분 뒤에 준비되며, 권한은 회의를 만든 사람에게 있습니다. 회의를 잡거나 바꾸거나 취소하기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: las entrevistas, revisiones o charlas del vídeo fueron en Tencent Meeting, con la grabación en la nube activada.\nCómo: conecta y pega una vez tu token de Tencent Meeting; luego pídelo en el chat, por ejemplo «Busca la reunión de revisión de ayer con el cliente y lista los cambios que pidió». Por ahora, solo cuentas personales. La grabación está lista unos minutos después y pertenece a quien creó la reunión. El agente te pregunta antes de reservar, cambiar o cancelar una reunión."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "找到昨天和客户的审片会，把修改意见列出来",
+            "does": "读那场会的逐字稿和纪要，列成一条条要改的地方。"
+          },
+          {
+            "say": "上周那场采访里，她是怎么讲创业第一年的？找三句最好的",
+            "does": "搜逐字稿，给你原话和时间点。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find yesterday's review meeting with the client and list the changes they asked for",
+            "does": "Reads that meeting's transcript and minutes and lists what to change."
+          },
+          {
+            "say": "What did she say about her first year in last week's interview? Find the three best lines",
+            "does": "Searches the transcript and gives you her words with their times."
+          }
+        ],
+        "ja": [
+          {
+            "say": "昨日のクライアントとのレビュー会議を探して、修正の要望を一覧にして",
+            "does": "その会議の文字起こしと議事録を読み、直す点を並べます。"
+          },
+          {
+            "say": "先週の取材で、彼女は創業 1 年目をどう話していた？ 一番いい 3 つを選んで",
+            "does": "文字起こしを検索し、発言と時刻を出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "어제 고객과 한 검토 회의를 찾아 수정 요청을 정리해 줘",
+            "does": "그 회의의 녹취록과 회의록을 읽고 고칠 점을 정리합니다."
+          },
+          {
+            "say": "지난주 인터뷰에서 창업 첫해를 어떻게 말했어? 가장 좋은 말 세 개를 찾아 줘",
+            "does": "녹취록을 검색해 말과 시각을 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca la reunión de revisión de ayer con el cliente y lista los cambios que pidió",
+            "does": "Lee la transcripción y el acta de esa reunión y lista qué hay que cambiar."
+          },
+          {
+            "say": "¿Qué dijo de su primer año en la entrevista de la semana pasada? Busca las tres mejores frases",
+            "does": "Busca en la transcripción y te da sus palabras con el momento."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "captions",
+              "title": "逐字稿",
+              "text": "按关键词找到那句话。"
+            },
+            {
+              "icon": "list",
+              "title": "智能纪要",
+              "text": "要点和待办。"
+            },
+            {
+              "icon": "video",
+              "title": "录制",
+              "text": "拿到观看链接。"
+            },
+            {
+              "icon": "message",
+              "title": "约会议",
+              "text": "说一声就能约。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "captions",
+              "title": "Transcripts",
+              "text": "Find a line by a word."
+            },
+            {
+              "icon": "list",
+              "title": "Minutes",
+              "text": "Points and follow-ups."
+            },
+            {
+              "icon": "video",
+              "title": "Recordings",
+              "text": "Get the link to watch."
+            },
+            {
+              "icon": "message",
+              "title": "Meetings",
+              "text": "Book one by asking."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "captions",
+              "title": "文字起こし",
+              "text": "言葉から発言を探す。"
+            },
+            {
+              "icon": "list",
+              "title": "議事録",
+              "text": "要点とやること。"
+            },
+            {
+              "icon": "video",
+              "title": "録画",
+              "text": "視聴リンクを取得。"
+            },
+            {
+              "icon": "message",
+              "title": "会議の予約",
+              "text": "頼むだけで予約。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "captions",
+              "title": "녹취록",
+              "text": "낱말로 말을 찾기."
+            },
+            {
+              "icon": "list",
+              "title": "회의록",
+              "text": "요점과 할 일."
+            },
+            {
+              "icon": "video",
+              "title": "녹화",
+              "text": "볼 수 있는 링크 받기."
+            },
+            {
+              "icon": "message",
+              "title": "회의 예약",
+              "text": "말하면 잡아 줍니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "captions",
+              "title": "Transcripciones",
+              "text": "Encuentra una frase por palabra."
+            },
+            {
+              "icon": "list",
+              "title": "Actas",
+              "text": "Puntos y tareas."
+            },
+            {
+              "icon": "video",
+              "title": "Grabaciones",
+              "text": "El enlace para verlas."
+            },
+            {
+              "icon": "message",
+              "title": "Reuniones",
+              "text": "Resérvalas con pedirlo."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Tencent Meeting (腾讯会议) recordings, transcripts and minutes, and books or changes meetings; personal accounts only, with a token of their own (Tencent Meeting's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who interview on Tencent Meeting",
+        "zh-CN": "在腾讯会议上采访、开会的创作者",
+        "ja": "Tencent Meeting で取材するクリエイター",
+        "ko": "Tencent Meeting으로 인터뷰하는 크리에이터",
+        "es": "Creadores que entrevistan en Tencent Meeting"
+      },
+      "userConfig": {
+        "token": {
+          "title": {
+            "en": "Token",
+            "zh-CN": "Token",
+            "ja": "Token",
+            "ko": "Token",
+            "es": "Token"
+          },
+          "description": {
+            "en": "Sign in with a personal account on Tencent Meeting's AI Skill page and copy the Token there. It does not run out, and whoever has it can book, change and cancel your meetings and read all your recordings and minutes: reset it there when you stop.",
+            "zh-CN": "用个人账号登录腾讯会议的「龙虾专用入口」，复制页面上的 Token。它长期有效，拿到它的人能约、改、取消你的会议，也能看你所有的录制和纪要，不用了就在那里重置。",
+            "ja": "Tencent Meeting の AI Skill ページに個人アカウントでサインインし、そこの Token をコピーします。期限はなく、持っている人は会議の予約・変更・取り消しと、すべての録画と議事録の閲覧ができます。使わなくなったら、同じページでリセットしてください。",
+            "ko": "Tencent Meeting의 AI Skill 페이지에 개인 계정으로 로그인해 Token을 복사하세요. 만료되지 않고, 가진 사람은 회의를 잡고 바꾸고 취소하며 모든 녹화와 회의록을 볼 수 있으니, 그만 쓸 때 그곳에서 재설정하세요.",
+            "es": "Inicia sesión con una cuenta personal en la página AI Skill de Tencent Meeting y copia el Token. No caduca, y quien lo tenga puede reservar, cambiar y cancelar tus reuniones y ver todas tus grabaciones y actas: restablécelo allí cuando dejes de usarlo."
+          },
+          "url": "https://meeting.tencent.com/ai-skill/",
+          "sensitive": true,
+          "required": true
+        }
+      },
+      "on": false
+    }
+  }
+}

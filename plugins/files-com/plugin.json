@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "files-com",
+  "description": "Share from Files.com: the agent finds files and folders in your Files.com and sends them as share links, with recipients and notifications.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/files-com",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 91,
+      "icon": "plug",
+      "title": {
+        "en": "Files.com",
+        "zh-CN": "Files.com",
+        "ja": "Files.com",
+        "ko": "Files.com",
+        "es": "Files.com"
+      },
+      "summary": {
+        "en": "Share from Files.com: the agent finds files and folders in your Files.com and sends them as share links, with recipients and notifications.",
+        "zh-CN": "从 Files.com 分享：智能体在你的 Files.com 里找文件和文件夹，做成分享链接发出去，可设收件人和通知。",
+        "ja": "Files.com から共有：Files.com のファイルやフォルダを探し、受取人や通知付きの共有リンクで送ります。",
+        "ko": "Files.com에서 공유: Files.com의 파일과 폴더를 찾아 받는 사람과 알림을 정한 공유 링크로 보냅니다.",
+        "es": "Comparte desde Files.com: el agente encuentra archivos y carpetas en tu Files.com y los envía como enlaces para compartir, con destinatarios y avisos."
+      },
+      "details": {
+        "en": "When to use it: your company keeps and hands over files with Files.com.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the final cut folder to the client and tell me when they download it\". It can't upload or download file contents: put the film in Files.com first. The agent asks you before it changes anything in Files.com.",
+        "zh-CN": "什么时候用：你们公司用 Files.com 存放和交付文件。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把成片文件夹发给客户，他们下载时通知我」。它不能上传或下载文件内容：先把片子放进 Files.com。智能体改动 Files.com 里的东西前会先问你。",
+        "ja": "使うとき：会社で Files.com を使ってファイルを保管・受け渡ししているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「完成版のフォルダをクライアントに送って、ダウンロードされたら知らせて」。ファイルの中身のアップロードやダウンロードはできないので、先に作品を Files.com に置いてください。Files.com の中を変える前には確認されます。",
+        "ko": "언제: 회사에서 Files.com으로 파일을 보관하고 전달할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"최종본 폴더를 클라이언트에게 보내고, 내려받으면 알려 줘\". 파일 내용을 올리거나 내려받을 수는 없으니, 먼저 영상을 Files.com에 넣어 두세요. Files.com의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu empresa guarda y entrega archivos con Files.com.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Envía la carpeta del montaje final al cliente y avísame cuando la descargue». No puede subir ni descargar el contenido de los archivos: pon antes el vídeo en Files.com. El agente te pregunta antes de cambiar algo en Files.com."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把成片文件夹发给客户，他们下载时通知我",
+            "does": "给文件夹做分享链接，加上客户，打开下载通知。"
+          },
+          {
+            "say": "上周交付的文件谁下载了",
+            "does": "读出分享链接的下载记录，列出是谁、什么时候。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Send the final cut folder to the client and tell me when they download it",
+            "does": "Makes a share link for the folder, adds the client and turns on download notices."
+          },
+          {
+            "say": "Who downloaded last week's delivery?",
+            "does": "Reads the share link's downloads and lists who and when."
+          }
+        ],
+        "ja": [
+          {
+            "say": "完成版のフォルダをクライアントに送って、ダウンロードされたら知らせて",
+            "does": "フォルダの共有リンクを作り、クライアントを加えて、ダウンロード通知をオンにします。"
+          },
+          {
+            "say": "先週の納品物は誰がダウンロードした？",
+            "does": "共有リンクのダウンロード記録を読み、誰がいつかを一覧にします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "최종본 폴더를 클라이언트에게 보내고, 내려받으면 알려 줘",
+            "does": "폴더 공유 링크를 만들고 클라이언트를 넣은 뒤 다운로드 알림을 켭니다."
+          },
+          {
+            "say": "지난주 납품 파일은 누가 내려받았어?",
+            "does": "공유 링크의 다운로드 기록을 읽어 누가 언제 받았는지 보여 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Envía la carpeta del montaje final al cliente y avísame cuando la descargue",
+            "does": "Crea un enlace para la carpeta, añade al cliente y activa los avisos de descarga."
+          },
+          {
+            "say": "¿Quién descargó la entrega de la semana pasada?",
+            "does": "Lee las descargas del enlace y te dice quién y cuándo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "share",
+              "title": "分享链接",
+              "text": "带收件人和通知。"
+            },
+            {
+              "icon": "folder",
+              "title": "文件和文件夹",
+              "text": "找、复制、移动。"
+            },
+            {
+              "icon": "eye",
+              "title": "下载记录",
+              "text": "谁、什么时候下载的。"
+            },
+            {
+              "icon": "list",
+              "title": "权限",
+              "text": "用户、群组、文件夹权限。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "share",
+              "title": "Share links",
+              "text": "With recipients and notices."
+            },
+            {
+              "icon": "folder",
+              "title": "Files and folders",
+              "text": "Find, copy, move."
+            },
+            {
+              "icon": "eye",
+              "title": "Downloads",
+              "text": "Who got it, and when."
+            },
+            {
+              "icon": "list",
+              "title": "Permissions",
+              "text": "Users, groups, folders."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "share",
+              "title": "共有リンク",
+              "text": "受取人と通知付き。"
+            },
+            {
+              "icon": "folder",
+              "title": "ファイルとフォルダ",
+              "text": "検索、コピー、移動。"
+            },
+            {
+              "icon": "eye",
+              "title": "ダウンロード記録",
+              "text": "誰がいつ受け取ったか。"
+            },
+            {
+              "icon": "list",
+              "title": "権限",
+              "text": "ユーザー、グループ、フォルダ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "share",
+              "title": "공유 링크",
+              "text": "받는 사람과 알림까지."
+            },
+            {
+              "icon": "folder",
+              "title": "파일과 폴더",
+              "text": "찾기, 복사, 이동."
+            },
+            {
+              "icon": "eye",
+              "title": "다운로드 기록",
+              "text": "누가 언제 받았는지."
+            },
+            {
+              "icon": "list",
+              "title": "권한",
+              "text": "사용자, 그룹, 폴더."
+            }
+          ],
+          "es": [
+            {
+              "icon": "share",
+              "title": "Enlaces para compartir",
+              "text": "Con destinatarios y avisos."
+            },
+            {
+              "icon": "folder",
+              "title": "Archivos y carpetas",
+              "text": "Busca, copia, mueve."
+            },
+            {
+              "icon": "eye",
+              "title": "Descargas",
+              "text": "Quién lo bajó y cuándo."
+            },
+            {
+              "icon": "list",
+              "title": "Permisos",
+              "text": "Usuarios, grupos, carpetas."
+            }
+          ]
+        }
+      },
+      "about": "finds files in the person's Files.com and shares them as links with recipients and notices; moves no file contents (Files.com's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Studios and companies that deliver files to clients",
+        "zh-CN": "要向客户交付文件的工作室和公司",
+        "ja": "クライアントにファイルを納品するスタジオと企業",
+        "ko": "클라이언트에게 파일을 납품하는 스튜디오와 회사",
+        "es": "Estudios y empresas que entregan archivos a clientes"
+      },
+      "on": false
+    }
+  }
+}

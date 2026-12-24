@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "subframe",
+  "description": "Design screens with Subframe: the agent lays out app screens, dashboards and web pages on Subframe's canvas.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/subframe",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 82,
+      "icon": "plug",
+      "title": {
+        "en": "Subframe",
+        "zh-CN": "Subframe",
+        "ja": "Subframe",
+        "ko": "Subframe",
+        "es": "Subframe"
+      },
+      "summary": {
+        "en": "Design screens with Subframe: the agent lays out app screens, dashboards and web pages on Subframe's canvas.",
+        "zh-CN": "用 Subframe 设计界面：智能体在 Subframe 的画布上排出应用界面、仪表盘和网页。",
+        "ja": "Subframe で画面デザイン：アプリ画面やダッシュボード、Web ページを Subframe のキャンバスにレイアウトします。",
+        "ko": "Subframe로 화면 디자인: 앱 화면, 대시보드, 웹 페이지를 Subframe 캔버스에 배치합니다.",
+        "es": "Diseña pantallas con Subframe: el agente maqueta pantallas de apps, paneles y páginas web en el lienzo de Subframe."
+      },
+      "details": {
+        "en": "When to use it: your video shows an app or a website that does not exist yet.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Design the phone home screen of a budgeting app\". The agent asks you before it changes anything in Subframe.",
+        "zh-CN": "什么时候用：你的视频里要展示一个还不存在的应用或网站。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一个记账应用的手机首页」。智能体改动 Subframe 里的东西前会先问你。",
+        "ja": "使うとき：動画に、まだ存在しないアプリや Web サイトを映したいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「家計簿アプリのスマホ用ホーム画面をデザインして」。Subframe の中を変える前には確認されます。",
+        "ko": "언제: 영상에 아직 없는 앱이나 웹사이트를 보여 줘야 할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"가계부 앱의 휴대폰 홈 화면을 디자인해 줘\". Subframe의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo muestra una app o una web que todavía no existe.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Diseña la pantalla de inicio de una app de presupuestos para móvil». El agente te pregunta antes de cambiar algo en Subframe."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "做一个记账应用的手机首页",
+            "does": "在 Subframe 里用组件和图标排出手机首页。"
+          },
+          {
+            "say": "把这个页面改成深色，导出一张图",
+            "does": "改掉主题配色，把页面导出成 PNG。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Design the phone home screen of a budgeting app",
+            "does": "Lays out the screen in Subframe with components and icons."
+          },
+          {
+            "say": "Make this page dark and export it as a picture",
+            "does": "Changes its theme colors and exports the page as a PNG."
+          }
+        ],
+        "ja": [
+          {
+            "say": "家計簿アプリのスマホ用ホーム画面をデザインして",
+            "does": "Subframe でコンポーネントとアイコンを使って画面を組みます。"
+          },
+          {
+            "say": "このページをダークにして画像で書き出して",
+            "does": "テーマの配色を変え、ページを PNG で書き出します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "가계부 앱의 휴대폰 홈 화면을 디자인해 줘",
+            "does": "Subframe에서 컴포넌트와 아이콘으로 화면을 구성합니다."
+          },
+          {
+            "say": "이 페이지를 다크로 바꾸고 이미지로 내보내 줘",
+            "does": "테마 색을 바꾸고 페이지를 PNG로 내보냅니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Diseña la pantalla de inicio de una app de presupuestos para móvil",
+            "does": "Maqueta la pantalla en Subframe con componentes e iconos."
+          },
+          {
+            "say": "Pon esta página en modo oscuro y expórtala como imagen",
+            "does": "Cambia los colores del tema y exporta la página como PNG."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "界面",
+              "text": "应用、仪表盘、网页。"
+            },
+            {
+              "icon": "image",
+              "title": "图标和图片",
+              "text": "直接放进设计里。"
+            },
+            {
+              "icon": "palette",
+              "title": "组件和字体",
+              "text": "一套风格到底。"
+            },
+            {
+              "icon": "open",
+              "title": "导出",
+              "text": "PNG、JPG、WebP 或 PDF。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Screens",
+              "text": "Apps, dashboards, web pages."
+            },
+            {
+              "icon": "image",
+              "title": "Icons and pictures",
+              "text": "Right into the design."
+            },
+            {
+              "icon": "palette",
+              "title": "Components and fonts",
+              "text": "One style throughout."
+            },
+            {
+              "icon": "open",
+              "title": "Export",
+              "text": "PNG, JPG, WebP or PDF."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "画面",
+              "text": "アプリ、ダッシュボード、Web。"
+            },
+            {
+              "icon": "image",
+              "title": "アイコンと画像",
+              "text": "デザインに直接。"
+            },
+            {
+              "icon": "palette",
+              "title": "コンポーネントとフォント",
+              "text": "スタイルを統一。"
+            },
+            {
+              "icon": "open",
+              "title": "書き出し",
+              "text": "PNG・JPG・WebP・PDF。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "화면",
+              "text": "앱, 대시보드, 웹 페이지."
+            },
+            {
+              "icon": "image",
+              "title": "아이콘과 이미지",
+              "text": "디자인에 바로."
+            },
+            {
+              "icon": "palette",
+              "title": "컴포넌트와 글꼴",
+              "text": "한 가지 스타일로."
+            },
+            {
+              "icon": "open",
+              "title": "내보내기",
+              "text": "PNG, JPG, WebP, PDF."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Pantallas",
+              "text": "Apps, paneles, páginas web."
+            },
+            {
+              "icon": "image",
+              "title": "Iconos e imágenes",
+              "text": "Directo al diseño."
+            },
+            {
+              "icon": "palette",
+              "title": "Componentes y fuentes",
+              "text": "Un solo estilo."
+            },
+            {
+              "icon": "open",
+              "title": "Exporta",
+              "text": "PNG, JPG, WebP o PDF."
+            }
+          ]
+        }
+      },
+      "about": "designs app screens, dashboards and web pages in the person's Subframe and exports them as pictures or PDF (Subframe's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who show apps and websites in their videos",
+        "zh-CN": "视频里要展示应用和网站的创作者",
+        "ja": "動画でアプリや Web サイトを見せるクリエイター",
+        "ko": "영상에서 앱과 웹사이트를 보여 주는 크리에이터",
+        "es": "Creadores que muestran apps y webs en sus vídeos"
+      },
+      "on": false
+    }
+  }
+}

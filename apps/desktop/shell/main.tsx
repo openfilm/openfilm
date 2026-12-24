@@ -10,16 +10,28 @@ import { FocusNav } from 'openfilm/studio-ui/components/FocusNav.tsx';
 import { SignInDialog } from 'openfilm/studio-ui/components/SignInDialog.tsx';
 import { applyStudioHost } from 'openfilm/studio-ui/lib/host.ts';
 import { mountChat } from '../chat/src/mount';
+import { HomeComposer } from '../chat/src/components/HomeComposer';
 import { CanvasModelPicker, canvasWritingModel } from '../chat/src/components/ModelPopover';
 import { loadWritingMenu, watchWritingMenu, writingMenu } from '../chat/src/lib/writing-menu';
+import { currentAgent, useLocalAgents } from '../chat/src/state/local-agent-store';
+import { firstTime } from 'openfilm/studio-ui/lib/first-time.ts';
 import './shell.css';
 import '../chat/src/chat.css';
 
+host.composer = HomeComposer;
 host.canvasWriting = {
   Picker: CanvasModelPicker,
   selection: canvasWritingModel,
   menu: { read: writingMenu, subscribe: watchWritingMenu, load: loadWritingMenu },
 };
+/* someone new is shown round (Studio's components/first): with the agent the chat works with, and told when something was
+   marked on the picture for it */
+host.firstTime = {
+  agent: () => { useLocalAgents.getState().hydrate(); return currentAgent(useLocalAgents.getState()); },
+  pick: (id) => { useLocalAgents.getState().hydrate(); useLocalAgents.getState().pick(id); },
+};
+const { refer } = host;
+if (refer) host.refer = (reference) => { if (reference.kind === 'region') firstTime.did('ring'); refer(reference); };
 // Wait for the per-page recovery choice before the first editor can start decoding.
 void ready.then(() => {
   applyStudioHost();

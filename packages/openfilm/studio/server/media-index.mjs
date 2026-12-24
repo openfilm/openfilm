@@ -38,8 +38,17 @@ const AT_ONCE = 4;
 /** A project's record. */
 export const projectRecordFile = (/** @type {string} */ root) => join(root, TOOL_DIR, 'media.json');
 
-/** @type {Map<string, { stamp: string, record: MediaRecord }>} */
+// Limit the retained records by their serialized size as well as the project count.
+// A few large shoots can otherwise keep hundreds of MB alive after the projects close.
+const RECORD_BYTES = 16 << 20;
+let recordBytes = 0;
+/** @type {Map<string, { stamp: string, record: MediaRecord, size: number }>} */
 const records = new Map();
+/** @param {string} file */
+function forgetRecord(file) {
+  recordBytes -= records.get(file)?.size ?? 0;
+  records.delete(file);
+}
 const EMPTY = /** @type {MediaRecord} */ (Object.freeze({ version: 1, files: Object.freeze({}) }));
 
 /** @param {unknown} e @returns {e is MediaEntry} */
@@ -50,13 +59,19 @@ const isEntry = (e) => Boolean(e) && typeof e === 'object' && isFingerprint(/** 
 
 /** A record as it is on disk (none, or one that cannot be read: an empty one). @param {string} file @returns {MediaRecord} */
 export function readRecord(file) {
-  let stamp;
+  let stamp, size;
   try {
     const info = statSync(file, { bigint: true });
+    size = Number(info.size);
     stamp = `${info.ino}:${info.size}:${info.mtimeNs}`;
-  } catch { records.delete(file); return EMPTY; }
+  } catch { forgetRecord(file); return EMPTY; }
   const kept = records.get(file);
-  if (kept?.stamp === stamp) return kept.record;
+  if (kept?.stamp === stamp) {
+    records.delete(file);
+    records.set(file, kept);
+    return kept.record;
+  }
+  forgetRecord(file);
   /** @type {Record<string, MediaEntry>} */
   const files = {};
   try {
@@ -66,8 +81,11 @@ export function readRecord(file) {
     }
   } catch { /* unreadable: made again by the next scan */ }
   const record = /** @type {MediaRecord} */ ({ version: 1, files });
-  if (records.size >= 256) records.delete(records.keys().next().value ?? '');
-  records.set(file, { stamp, record });
+  if (size <= RECORD_BYTES) {
+    while (records.size >= 256 || recordBytes + size > RECORD_BYTES) forgetRecord(records.keys().next().value ?? '');
+    records.set(file, { stamp, record, size });
+    recordBytes += size;
+  }
   return record;
 }
 
@@ -117,10 +135,20 @@ async function writeRecord(/** @type {string} */ file, /** @type {MediaRecord} *
     await mkdir(dirname(file), { recursive: true });
     await writeAtomic(file, `${JSON.stringify(record, null, 1)}\n`);
   } catch { /* a folder that cannot be written (read-only, gone meanwhile) */ }
-  records.delete(file);
+  forgetRecord(file);
 }
 
-const under = (/** @type {string} */ path, /** @type {string} */ folder) => path === folder || path.startsWith(`${folder}/`);
+// Walk a path's parents, independent of the number of links in the project.
+/** @param {string} path @param {ReadonlySet<string>} folders */
+function under(path, folders) {
+  if (!folders.size) return false;
+  for (;;) {
+    if (folders.has(path)) return true;
+    const cut = path.lastIndexOf('/');
+    if (cut < 0) return false;
+    path = path.slice(0, cut);
+  }
+}
 
 /**
  * Bring a project's record up to its media: every picture, video and sound under assets/, those reached through its
@@ -130,23 +158,23 @@ const under = (/** @type {string} */ path, /** @type {string} */ folder) => path
 export async function scanProject(root, { now = Date.now() } = {}) {
   const project = outerProject(root);
   const listing = await listFiles(project);
-  const linked = Object.keys(listing.links).filter((rel) => !listing.links[rel]?.missing);
-  const missing = Object.keys(listing.links).filter((rel) => listing.links[rel]?.missing);
+  const linked = new Set(), missing = new Set();
+  for (const [path, link] of Object.entries(listing.links)) (link.missing ? missing : linked).add(path);
   /** @type {Found[]} */
   const found = [];
   for (const f of listing.files) {
-    if (!KINDS.has(f.kind) || missing.some((rel) => under(f.path, rel))) continue;
+    if (!KINDS.has(f.kind) || under(f.path, missing)) continue;
     let abs;
     try { abs = readable(project, f.path); } catch { continue; }
     /** @type {string | undefined} */
     let at;
-    if (linked.some((rel) => under(f.path, rel))) { try { at = realpathSync.native(abs); } catch { continue; } }
+    if (under(f.path, linked)) { try { at = realpathSync.native(abs); } catch { continue; } }
     found.push({ path: f.path, size: f.size, mtime: f.mtime, kind: /** @type {MediaKind} */ (f.kind), abs, ...(at ? { at } : {}) });
   }
   const file = projectRecordFile(project);
-  const { record, hashed, changed } = await refresh(readRecord(file), found, { stays: (path) => missing.some((rel) => under(path, rel)), keepGone: true, now });
+  const { record, hashed, changed } = await refresh(readRecord(file), found, { stays: (path) => under(path, missing), keepGone: true, now });
   if (changed) await writeRecord(file, record);
-  return { root: project, files: found.length, hashed, changed, missing: missing.length };
+  return { root: project, files: found.length, hashed, changed, missing: missing.size };
 }
 
 /** Every place whose media is known: the listed projects that are there. */

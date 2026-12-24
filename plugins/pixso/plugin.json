@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pixso",
+  "description": "Your Pixso designs for the agent: it reads a design, exports layers as PNG, JPEG or SVG, and puts a page back in as a design.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/pixso",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 172,
+      "icon": "plug",
+      "title": {
+        "en": "Pixso",
+        "zh-CN": "Pixso",
+        "ja": "Pixso",
+        "ko": "Pixso",
+        "es": "Pixso"
+      },
+      "summary": {
+        "en": "Your Pixso designs for the agent: it reads a design, exports layers as PNG, JPEG or SVG, and puts a page back in as a design.",
+        "zh-CN": "让智能体用你的 Pixso 设计稿：读懂设计，把图层导出成 PNG、JPEG 或 SVG，也能把页面变回设计稿。",
+        "ja": "Pixso のデザインをエージェントに：デザインを読み、レイヤーを PNG・JPEG・SVG で書き出し、ページをデザインに戻すこともできます。",
+        "ko": "에이전트가 내 Pixso 디자인을 사용: 디자인을 읽고 레이어를 PNG, JPEG, SVG로 내보내며, 페이지를 디자인으로 되돌려 넣습니다.",
+        "es": "Tus diseños de Pixso para el agente: lee un diseño, exporta capas en PNG, JPEG o SVG y devuelve una página como diseño."
+      },
+      "details": {
+        "en": "When to use it: your designs are in Pixso and you want them in a film. Paste the link of a layer, made in Pixso with Copy link. You need a full or developer seat; the owner of a free team has one.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make an opening animation from this Pixso layer\". The agent asks you before it changes anything in Pixso.",
+        "zh-CN": "什么时候用：你的设计稿在 Pixso，想做进片子里。在 Pixso 里复制某个图层的链接，贴给智能体。要有全功能或研发席位，免费团队的所有者就有。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「照着这个 Pixso 图层做一段开屏动画」。智能体改动 Pixso 里的东西前会先问你。",
+        "ja": "使うとき：Pixso のデザインを映像にしたいとき。Pixso でレイヤーのリンクをコピーして貼り付けてください。フル機能か開発者の席が必要で、無料チームの所有者なら使えます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この Pixso のレイヤーからオープニングのアニメーションを作って」。Pixso の中を変える前には確認されます。",
+        "ko": "언제: Pixso에 있는 디자인을 영상으로 만들고 싶을 때. Pixso에서 레이어 링크를 복사해 붙여 넣으세요. 전체 기능이나 개발자 좌석이 필요하고, 무료 팀의 소유자는 이미 갖고 있습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 Pixso 레이어로 오프닝 애니메이션을 만들어 줘\". Pixso의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus diseños están en Pixso y los quieres en un vídeo. Copia en Pixso el enlace de una capa y pégalo. Hace falta un puesto completo o de desarrollo; el dueño de un equipo gratuito lo tiene.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz una animación de apertura con esta capa de Pixso». El agente te pregunta antes de cambiar algo en Pixso."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "照着这个 Pixso 图层做一段开屏动画",
+            "does": "读出设计，导出素材，做成动画。"
+          },
+          {
+            "say": "把这几个图标从 Pixso 导出成 SVG",
+            "does": "导出图层，放进项目的素材里。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make an opening animation from this Pixso layer",
+            "does": "Reads the design, exports the pieces and animates them."
+          },
+          {
+            "say": "Export these icons from Pixso as SVG",
+            "does": "Exports the layers into the project's files."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この Pixso のレイヤーからオープニングのアニメーションを作って",
+            "does": "デザインを読み、素材を書き出して動かします。"
+          },
+          {
+            "say": "このアイコンを Pixso から SVG で書き出して",
+            "does": "レイヤーを書き出し、プロジェクトの素材に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 Pixso 레이어로 오프닝 애니메이션을 만들어 줘",
+            "does": "디자인을 읽고 소재를 내보내 움직이게 합니다."
+          },
+          {
+            "say": "이 아이콘들을 Pixso에서 SVG로 내보내 줘",
+            "does": "레이어를 내보내 프로젝트 소재에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz una animación de apertura con esta capa de Pixso",
+            "does": "Lee el diseño, exporta las piezas y las anima."
+          },
+          {
+            "say": "Exporta estos iconos de Pixso en SVG",
+            "does": "Exporta las capas a los archivos del proyecto."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "eye",
+              "title": "读懂设计",
+              "text": "布局、颜色、字体都清楚。"
+            },
+            {
+              "icon": "image",
+              "title": "导出图层",
+              "text": "PNG、JPEG、SVG。"
+            },
+            {
+              "icon": "wand",
+              "title": "做成动画",
+              "text": "界面在片子里动起来。"
+            },
+            {
+              "icon": "pen",
+              "title": "写回画布",
+              "text": "网页变成设计稿。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "eye",
+              "title": "Reads the design",
+              "text": "Layout, colors and type."
+            },
+            {
+              "icon": "image",
+              "title": "Layers out",
+              "text": "As PNG, JPEG or SVG."
+            },
+            {
+              "icon": "wand",
+              "title": "Into motion",
+              "text": "Your screens come alive."
+            },
+            {
+              "icon": "pen",
+              "title": "Back to the canvas",
+              "text": "A web page as a design."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "eye",
+              "title": "デザインを読む",
+              "text": "配置、色、文字まで。"
+            },
+            {
+              "icon": "image",
+              "title": "レイヤーの書き出し",
+              "text": "PNG・JPEG・SVG で。"
+            },
+            {
+              "icon": "wand",
+              "title": "動きに",
+              "text": "画面が映像の中で動く。"
+            },
+            {
+              "icon": "pen",
+              "title": "キャンバスへ",
+              "text": "ウェブページをデザインに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "eye",
+              "title": "디자인 읽기",
+              "text": "배치, 색, 글꼴까지."
+            },
+            {
+              "icon": "image",
+              "title": "레이어 내보내기",
+              "text": "PNG, JPEG, SVG로."
+            },
+            {
+              "icon": "wand",
+              "title": "움직임으로",
+              "text": "화면이 살아납니다."
+            },
+            {
+              "icon": "pen",
+              "title": "캔버스로",
+              "text": "웹페이지를 디자인으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "eye",
+              "title": "Lee el diseño",
+              "text": "Composición, color y letra."
+            },
+            {
+              "icon": "image",
+              "title": "Capas fuera",
+              "text": "En PNG, JPEG o SVG."
+            },
+            {
+              "icon": "wand",
+              "title": "En movimiento",
+              "text": "Tus pantallas cobran vida."
+            },
+            {
+              "icon": "pen",
+              "title": "De vuelta al lienzo",
+              "text": "Una web convertida en diseño."
+            }
+          ]
+        }
+      },
+      "about": "reads designs in the person's Pixso by a layer's link, exports layers as pictures, turns web pages into designs and edits layers (Pixso's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Designers who work in Pixso",
+        "zh-CN": "用 Pixso 的设计师",
+        "ja": "Pixso を使うデザイナー",
+        "ko": "Pixso를 쓰는 디자이너",
+        "es": "Diseñadores que usan Pixso"
+      },
+      "on": false
+    }
+  }
+}

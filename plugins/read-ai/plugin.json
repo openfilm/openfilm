@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "read-ai",
+  "description": "Meeting notes in Read AI: the agent reads your meetings' summaries and transcripts to write scripts, briefs and edit lists.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/read-ai",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 72,
+      "icon": "plug",
+      "title": {
+        "en": "Read AI",
+        "zh-CN": "Read AI",
+        "ja": "Read AI",
+        "ko": "Read AI",
+        "es": "Read AI"
+      },
+      "summary": {
+        "en": "Meeting notes in Read AI: the agent reads your meetings' summaries and transcripts to write scripts, briefs and edit lists.",
+        "zh-CN": "Read AI 会议记录：智能体读会议的总结和逐字稿，用来写脚本、需求和修改清单。",
+        "ja": "Read AI の議事録：会議のまとめと文字起こしを読み、台本や依頼、修正リストを書きます。",
+        "ko": "Read AI 회의록: 회의 요약과 녹취를 읽고 대본·브리프·수정 목록을 씁니다.",
+        "es": "Notas de reuniones en Read AI: el agente lee los resúmenes y transcripciones para escribir guiones, encargos y listas de cambios."
+      },
+      "details": {
+        "en": "When to use it: Read AI takes notes in your calls and interviews.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"What did the client ask for in yesterday's kickoff?\". The agent asks you before it changes anything in Read AI.",
+        "zh-CN": "什么时候用：你的通话和采访是 Read AI 在做记录。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「昨天的启动会上客户提了哪些要求？」。智能体改动 Read AI 里的东西前会先问你。",
+        "ja": "使うとき：通話やインタビューの記録を Read AI が取っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「昨日のキックオフでクライアントは何を求めた？」。Read AI の中を変える前には確認されます。",
+        "ko": "언제: Read AI가 통화와 인터뷰를 기록할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"어제 킥오프에서 고객이 무엇을 요청했어?\". Read AI의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: Read AI toma notas de tus llamadas y entrevistas.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué pidió el cliente en la reunión de arranque de ayer?». El agente te pregunta antes de cambiar algo en Read AI."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "昨天的启动会上客户提了哪些要求？",
+            "does": "读会议报告，列出客户的要求。"
+          },
+          {
+            "say": "用周一录的创始人采访写一个脚本",
+            "does": "读逐字稿，从里面起草脚本。"
+          }
+        ],
+        "en": [
+          {
+            "say": "What did the client ask for in yesterday's kickoff?",
+            "does": "Reads the meeting report and lists what they asked for."
+          },
+          {
+            "say": "Write a script from the founder interview recorded on Monday",
+            "does": "Reads the transcript and drafts a script from it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "昨日のキックオフでクライアントは何を求めた？",
+            "does": "会議レポートを読み、要望を並べます。"
+          },
+          {
+            "say": "月曜に録った創業者インタビューから台本を書いて",
+            "does": "文字起こしを読み、台本を下書きします。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "어제 킥오프에서 고객이 무엇을 요청했어?",
+            "does": "회의 보고서를 읽고 요청 사항을 정리합니다."
+          },
+          {
+            "say": "월요일에 녹화한 창업자 인터뷰로 대본을 써 줘",
+            "does": "녹취를 읽고 대본 초안을 씁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué pidió el cliente en la reunión de arranque de ayer?",
+            "does": "Lee el informe de la reunión y lista lo que pidió."
+          },
+          {
+            "say": "Escribe un guion con la entrevista al equipo fundador grabada el lunes",
+            "does": "Lee la transcripción y redacta un guion con ella."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "message",
+              "title": "会议",
+              "text": "总结和逐字稿。"
+            },
+            {
+              "icon": "list",
+              "title": "待办事项",
+              "text": "会上定下的事。"
+            },
+            {
+              "icon": "search",
+              "title": "搜索",
+              "text": "找到你说的那场会。"
+            },
+            {
+              "icon": "pen",
+              "title": "脚本",
+              "text": "从会议写脚本和需求。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "message",
+              "title": "Meetings",
+              "text": "Summaries and transcripts."
+            },
+            {
+              "icon": "list",
+              "title": "Action items",
+              "text": "What was agreed."
+            },
+            {
+              "icon": "search",
+              "title": "Search",
+              "text": "Finds the call you mean."
+            },
+            {
+              "icon": "pen",
+              "title": "Scripts",
+              "text": "Scripts and briefs from calls."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "message",
+              "title": "会議",
+              "text": "まとめと文字起こし。"
+            },
+            {
+              "icon": "list",
+              "title": "アクション",
+              "text": "決まったこと。"
+            },
+            {
+              "icon": "search",
+              "title": "検索",
+              "text": "目当ての会議を探す。"
+            },
+            {
+              "icon": "pen",
+              "title": "台本",
+              "text": "会議から台本と依頼を。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "message",
+              "title": "회의",
+              "text": "요약과 녹취."
+            },
+            {
+              "icon": "list",
+              "title": "할 일",
+              "text": "합의한 것."
+            },
+            {
+              "icon": "search",
+              "title": "검색",
+              "text": "말한 그 회의를 찾습니다."
+            },
+            {
+              "icon": "pen",
+              "title": "대본",
+              "text": "회의로 대본과 브리프를."
+            }
+          ],
+          "es": [
+            {
+              "icon": "message",
+              "title": "Reuniones",
+              "text": "Resúmenes y transcripciones."
+            },
+            {
+              "icon": "list",
+              "title": "Tareas",
+              "text": "Lo que se acordó."
+            },
+            {
+              "icon": "search",
+              "title": "Busca",
+              "text": "Encuentra la llamada."
+            },
+            {
+              "icon": "pen",
+              "title": "Guiones",
+              "text": "Guiones y encargos de llamadas."
+            }
+          ]
+        }
+      },
+      "about": "reads the person's Read AI meeting reports, transcripts and action items, and searches their meetings (Read AI's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone whose briefs come up in calls",
+        "zh-CN": "需求常在会上定的人",
+        "ja": "依頼を会議で受けることが多い人",
+        "ko": "브리프를 회의에서 받는 사람",
+        "es": "Quien recibe encargos en llamadas"
+      },
+      "on": false
+    }
+  }
+}

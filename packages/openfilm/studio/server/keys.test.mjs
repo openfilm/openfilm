@@ -81,7 +81,7 @@ test('the providers API: keys go in and never come back out; choices for each ki
   assert.deepEqual([openai.title.en, openai.title['zh-CN'], openai.site], ['OpenAI', 'OpenAI', 'openai.com'], 'what its plugin says of it');
   assert.match(openai.summary['zh-CN'], /ChatGPT/);
   assert.match(openai.icon, /^\/api\/plugin-icon\/openai\?v=icon\.svg-/, 'its plugin\'s own icon');
-  assert.deepEqual(ownPart(openai), { id: 'openai', name: 'OpenAI', verbs: ['image', 'asr', 'translate'], models: listProviders().find((p) => p.id === 'openai').models, keysUrl: 'https://platform.openai.com/api-keys', pricingUrl: 'https://developers.openai.com/api/docs/pricing', env: 'OPENAI_API_KEY', envKey: false, source: 'file', last4: '9876', signIn: false, account: null });
+  assert.deepEqual(ownPart(openai), { id: 'openai', name: 'OpenAI', verbs: ['image', 'translate'], models: listProviders().find((p) => p.id === 'openai').models, keysUrl: 'https://platform.openai.com/api-keys', pricingUrl: 'https://developers.openai.com/api/docs/pricing', env: 'OPENAI_API_KEY', envKey: false, source: 'file', last4: '9876', signIn: false, account: null });
   /* a new key takes the kinds nothing serves yet, and only those it can do */
   assert.equal(state.use.image, 'openai');
   assert.equal(state.use['image-search'], null);

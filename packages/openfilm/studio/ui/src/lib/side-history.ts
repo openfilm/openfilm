@@ -1,7 +1,8 @@
 /**
- * Where one has been in the window, one history for all of it (as a browser's, as Codex's): the conversations (a
- * project's chat and editor, no page over them) and the sidebar's pages: the projects (a folder, the recycle bin), the
- * library (a place, a folder of it), the Community (a place, a thing's page; the person's own profile among them).
+ * Where one has been in the window, one history for all of it (as a browser's): the conversations (a
+ * project's chat and editor, no page over them) and the sidebar's pages: Chat's home, the projects (a folder, the
+ * recycle bin), the library (a place, a folder of it), the Community (a place, a thing's page; the person's own
+ * profile among them).
  * Back and Forward (⌘[ and ⌘]) are in the window's corner beside the sidebar's button (components/SidePage
  * `SideSteps`, drawn by shell/top-bar), and go across all of it: from the library back to the conversation one left
  * for it, from there back to the Community.
@@ -15,6 +16,7 @@
 import * as React from 'react';
 
 export type SideSpot =
+  | { page: 'home' }
   | { page: 'projects'; folder: string | null; bin: boolean }
   | { page: 'library'; place: string | null; at: string; item?: string | null }
   | { page: 'community'; line: string; item: string | null; sub: string | null }

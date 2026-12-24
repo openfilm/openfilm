@@ -9,18 +9,21 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron';
+import { BaseWindow, BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, sharedTexture, shell, webFrameMain } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'openfilm/problems';
 import { engineFeatures, engineSwitches } from 'openfilm/engine';
+import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, lastPathSource, loginShellEnvironment, regQuery } from './environment.mjs';
 import { gatherAppReport } from './app-report.mjs';
 import { startWindowStudio } from './studio.mjs';
+import { registerHevcBridge, studioFilmFolder } from './hevc-bridge.mjs';
+import { createNativePreview } from './hevc-native.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
 import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
@@ -34,14 +37,19 @@ import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { logFile } from './log-file.mjs';
 import { forkConversation } from './conversation-fork.mjs';
+import { firstMessageOf } from './first-message.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { configureRepositoryProxy, repositoryProxy, testRepositoryProxy } from './repository-proxy.mjs';
 import { createChatDrafts } from './chat-drafts.mjs';
 import { readPreferences, registerChatIpc, writePreferences } from './chat-ipc.mjs';
 import { closeAnswer, closeQuestion, closesToTray, trayMenuTemplate, trayWords } from './tray.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
+import { registerBilibili } from './bilibili.mjs';
+import { registerSocialMediaIpc } from './social-media.mjs';
+import { registerSocialStoreIpc } from './social-store.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
+import { accountProtocol, accountScheme, createAccountView } from './account-view.mjs';
 import { createDoubaoSignIn } from './doubao-sign-in.mjs';
 import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
@@ -52,7 +60,7 @@ import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
 import { stepAside } from './update-launch.mjs';
-import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { PATH_SEP } from './environment.mjs';
 import { firstWindowsApps } from './windows-apps.mjs';
 import { createTabs, projectGone } from './tabs.mjs';
@@ -63,14 +71,21 @@ import { exportDockProgress, keepAwake } from './keep-awake.mjs';
 import { studioRestarts } from './studio-restart.mjs';
 import { PROTOCOL, createLinks, linkFromArgv, schemeOf } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
+import { browserUpdates } from './browser-updates.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
 import { driverOf } from './browser-drive.mjs';
+import { createExtensionDoor } from './extension-door.mjs';
+import { EXTENSION_IDS, EXTENSION_PORTS } from './extension-known.mjs';
+import { EXTENSION_WORDS } from './i18n/extension.mjs';
 import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
 import { windowRect } from './page-zoom.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
+// Needed for Electron to deliver textures directly to an isolated Film
+// preload. All ordinary desktop capabilities remain main-frame only.
+const filmTextures = windows && process.arch === 'x64' && !!sharedTexture?.sendSharedTexture;
 /** The page's zoom (View → Zoom In / Out, the same for each tab), which the window's buttons follow (titlebar.mjs) */
 let titlebarZoom = 1;
 /** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
@@ -91,6 +106,11 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 /* Some Windows networks/drivers fail Chromium's HTTP/3 requests in the main process. Use TCP for downloads
    and update checks as well as the window's requests, before any network session is created. */
 app.commandLine.appendSwitch('disable-quic');
+/* Chromium keeps six connections to one place, for all the windows and tabs of the app together. Everything the app
+   shows is asked of its own Studio, and what Studio must ask the outside for first (the Community, the account, what
+   the services offer) holds its connection until the outside answers: with a cloud slow to answer, a few of those kept
+   the pictures of this computer waiting for seconds. Studio on this computer takes as many as are asked for. */
+app.commandLine.appendSwitch('ignore-connections-limit', '127.0.0.1');
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
 app.setName(PRODUCT_NAME);
@@ -257,8 +277,18 @@ const IDLE_PAGE_MS = 30 * 60_000;
 const KEEP_PAGES = 3;
 /** How long the tabs of projects gone are gathered before they close together (several pages told at once). */
 const GONE_TOGETHER_MS = 150;
+protocol.registerSchemesAsPrivileged([{ scheme: accountScheme, privileges: {
+  standard: true, secure: true, supportFetchAPI: true, corsEnabled: true,
+} }]);
 /** @type {Awaited<ReturnType<typeof startWindowStudio>> | null} */
 let studio = null;
+let accountPages;
+let openfilmAgent;
+let screenLocked = false;
+let suspended = false;
+function warmAccount() {
+  if (studio && !quitting && !screenLocked && !suspended) void accountPages?.warm();
+}
 let state = readWindowState(DATA);
 /**
  * The editors in windows of their own (workbench-windows.mjs): a project's workbench shown alone in a window beside the
@@ -485,6 +515,7 @@ function makeView(tabId) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: filmTextures && tabId !== HOME,
       spellcheck: true,
       autoplayPolicy: 'no-user-gesture-required',
       devTools: !app.isPackaged,
@@ -494,6 +525,7 @@ function makeView(tabId) {
   // A newly attached view must not cover the current page with its initial blank frame.
   v.setVisible(false);
   views.set(tabId, v);
+  accountPages?.attach(v.webContents, webFrameMain);
   win.contentView.addChildView(v);
   const { width, height } = contentDimensions();
   v.setBounds({ x: 0, y: 0, width, height });
@@ -786,6 +818,7 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: filmTextures,
       spellcheck: true,
       autoplayPolicy: 'no-user-gesture-required',
       devTools: !app.isPackaged,
@@ -967,8 +1000,8 @@ async function studioApi(path, method = 'GET', body = undefined, signal = undefi
   const res = await fetch(`${studio.origin}${path}`, {
     method,
     signal,
-    headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    headers: { 'x-studio-key': studio.key, ...(body ? { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json' } : {}) },
+    ...(body ? { body: body instanceof Uint8Array ? body : JSON.stringify(body) } : {}),
   });
   if (!res.ok) {
     const said = await res.json().catch(() => null);
@@ -1235,13 +1268,21 @@ async function runStudio(env, ffmpegSetup) {
   const next = await startWindowStudio({
     secrets, ffmpegSetup, repositoryProxy: downloadProxy,
     onAsk: answerStudio,
+    onAccountRemoved: id => openfilmAgent?.dropCredential(id),
+    onAccountChanged: () => {
+      accountPages?.reset();
+      // Allow a newly committed browser sign-in to leave its pending state.
+      setTimeout(warmAccount, 150).unref();
+    },
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
     onRelease: (folder) => localAgents?.release(folder),
     home: env.OPENFILM_HOME,
     port: IDENTITY.studioPort,
     /* Studio serves the window's page as its editor (shell/: its editor with the chat beside it) */
     /* its diagnostic file takes the app's own logs too (Studio's diagnostics.mjs) */
-    env: { ...env, OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS },
+    env: { ...env, OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS,
+      ...(process.platform === 'linux' && !['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(safeStorage.getSelectedStorageBackend())
+        ? { OPENFILM_DISABLE_ACCOUNT_VIEW: '1' } : {}) },
     log,
     onOpen: (url) => {
       /* Studio would open a browser for an address of its own: the window already shows Studio */
@@ -1266,6 +1307,7 @@ async function runStudio(env, ffmpegSetup) {
   if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
+  warmAccount();
   launched('Studio started');
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
@@ -1364,7 +1406,8 @@ async function start() {
      is up (they find it the moment it lands); the browser, Studio downloads the first time (studio-process.mjs) */
   const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : null;
   const ownFfmpeg = runtime && ffmpegIn(join(runtime, 'ffmpeg')) ? join(runtime, 'ffmpeg') : null;
-  const needFfmpeg = !ownFfmpeg && !ffmpegOnPath(env.PATH) && ffmpegDownloadable();
+  const needFfmpeg = !ownFfmpeg && ffmpegDownloadable() && !(await probeFfmpeg(env.PATH));
+  if (quitting) return;
   const ffmpegHere = ownFfmpeg ?? (needFfmpeg ? ffmpegDir(DATA) : null);
   if (ffmpegHere) env.PATH = [ffmpegHere, env.PATH].join(PATH_SEP);
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
@@ -1410,7 +1453,7 @@ async function start() {
   /* what the pages drew into may be gone: each window's page checked for a picture once it is in front
      (page-presentation createPictureChecks), back from the Dock, the computer awake or unlocked, a screen added or
      taken away (a Mac with two graphics chips may change chip) */
-  win.on('focus', () => { if (win) pictureChecks.focused(win); });
+  win.on('focus', () => { if (win) pictureChecks.focused(win); warmAccount(); });
   win.on('restore', () => { if (win) pictureChecks.suspect([win], 'window restored'); });
   powerMonitor.on('resume', () => checkEveryPicture('computer awake'));
   powerMonitor.on('unlock-screen', () => checkEveryPicture('screen unlocked'));
@@ -1437,6 +1480,13 @@ async function start() {
   showTray();
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
+  const browserFeed = browserUpdates((projectId) => browser.state(projectId, true));
+  /* something of the web shown over a tab's page: the Library with it in sight, or a film begun like it. The window comes to the front */
+  const overStudio = (id, channel, what) => {
+    if (win && !win.isDestroyed() && !win.isFocused()) focusWindow();
+    const page = views.get(id ?? '')?.webContents;
+    if (page && !page.isDestroyed()) page.send(channel, what);
+  };
   browser = createBrowser({
     window: () => win,
     dataDir: DATA,
@@ -1444,8 +1494,7 @@ async function start() {
     /* Studio and the agents' doors are the app's own: no page of the web reaches them */
     ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
     language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
-    /* every page of the project, in whichever window: the one that shows its Browser draws it */
-    tell: (projectId, shown) => { for (const page of pagesOfProject(projectId)) page.send('desktop:browser', shown); },
+    tell: (projectId) => browserFeed.tell(projectId, pagesOfProject(projectId)),
     focusAddress: (projectId, where) => {
       const bench = where && where !== win ? [...benchPages.values()].find((b) => b.window === where && b.projectId === projectId) : null;
       const page = bench ? bench.view.webContents : views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
@@ -1453,9 +1502,31 @@ async function start() {
       page.focus();
       page.send('desktop:browser:focus-address');
     },
+    /* what is kept of a page goes into the Library over Studio's service; every page of the app then reads it again */
+    library: {
+      ask: (path, { method, body, bytes } = {}) => studioApi(path, method ?? (body ? 'POST' : 'GET'), bytes ?? body),
+      changed: () => broadcast('desktop:library:changed'),
+      /* the Library is a page of the main window: asked for from an editor's own, that one comes to the front */
+      open: (projectId, paths) => { newTab(projectId); overStudio(tabs?.byProject(projectId)?.id, 'desktop:library:show', paths); },
+      follow: (projectId, address) => { newTab(projectId); overStudio(tabs?.byProject(projectId)?.id, 'desktop:library:follow', address); },
+    },
     log,
   });
 
+  if (filmTextures) {
+    const closePreview = registerHevcBridge({
+      ipcMain, sharedTexture, createNativePreview,
+      authorize: event => studioFilmFolder(studio, pageOf(event.sender), event.sender),
+    });
+    app.once('will-quit', closePreview);
+  }
+  let lastAccountHint = -Infinity;
+  ipcMain.on('desktop:account-menu', event => {
+    if (!fromPage(event) || activeView()?.webContents !== event.sender || !mainPageInFront(tabOf(event.sender))) return;
+    if (performance.now() - lastAccountHint < 5000) return;
+    lastAccountHint = performance.now();
+    warmAccount();
+  });
   ipcMain.on('desktop:theme', (event, next) => { if (fromPage(event)) setTheme(next); });
   /* the page was zoomed (View → Zoom In / Out): the window's buttons stay in its top bar, which grows or shrinks
      with it, as a code editor's do (titlebar.mjs); Zoom Out stops where the bar still holds them. Its zoom is read
@@ -1670,11 +1741,12 @@ async function start() {
     toldChats(project.id);
     return true;
   });
-  /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
-     project's page with the conversation, whose chat sends it as it opens */
+  /* `message`: a new conversation's first message (one begun where its project was not yet: the chat at home, Chat's
+     home), told to the project's page with the conversation, whose chat sends it as it opens */
   tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
-    const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
+    const said = sessionId === null ? firstMessageOf(message) : null;
+    const first = said ? { message: said } : {};
     const project = await navigationProject(projectId);
     const target = tabs.open({ projectId: project.id, title: project.name });
     /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
@@ -1824,6 +1896,19 @@ async function start() {
     return fn(page.projectId, opts ?? {}, page);
   });
   const tabId = (opts) => (typeof opts.id === 'string' ? opts.id : null);
+  ipcMain.on('desktop:browser:watch', (event, mode) => {
+    if (!fromPage(event)) return;
+    const projectId = pageOf(event.sender)?.projectId;
+    if (projectId && browser) browserFeed.watch(projectId, event.sender, mode);
+  });
+  /* a video of the web played through once for an agent, and how far it is (browser.mjs watch) */
+  const watchedAs = (event, name) => `${event.sender.id} ${String(name).slice(0, 80)}`;
+  ipcMain.handle('desktop:web:watch', (event, address, name) => (fromPage(event) && browser && typeof address === 'string' ? browser.watch(address.slice(0, 4000), (now) => { if (!event.sender.isDestroyed()) event.sender.send('desktop:web:watching', { ...now, name }); }, watchedAs(event, name)) : { failed: 'away' }));
+  ipcMain.on('desktop:web:watch-away', (event, name) => { if (fromPage(event)) browser?.watchAway(watchedAs(event, name)); });
+  /* a page of the web as it draws itself, and a picture of one, for the Library (browser.mjs look, picture) */
+  ipcMain.handle('desktop:web:look', (event, address) => (fromPage(event) && browser && typeof address === 'string' ? browser.look(address.slice(0, 4000)) : null));
+  ipcMain.on('desktop:web:look-away', (event) => { if (fromPage(event)) browser?.lookAway(); });
+  ipcMain.handle('desktop:web:picture', (event, address, page) => (fromPage(event) && browser && typeof address === 'string' ? browser.picture(address.slice(0, 4000), String(page ?? '').slice(0, 4000)) : null));
   browserHandle('desktop:browser:state', (projectId) => browser.state(projectId));
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
@@ -1835,6 +1920,7 @@ async function start() {
   browserHandle('desktop:browser:reload', (projectId, opts) => { browser.reload(projectId, tabId(opts)); return { ok: true }; });
   browserHandle('desktop:browser:stop', (projectId, opts) => { browser.stop(projectId, tabId(opts)); return { ok: true }; });
   browserHandle('desktop:browser:focus', (projectId) => { browser.focus(projectId); return { ok: true }; });
+  browserHandle('desktop:browser:keep', (projectId, opts) => { browser.keep(projectId, tabId(opts)); return { ok: true }; });
   /* bookmarks: the person's, every project's new tab shows them (browser.mjs) */
   browserHandle('desktop:browser:bookmark', (projectId, opts) => { browser.bookmark(projectId, tabId(opts), opts.on !== false); return { ok: true }; });
   browserHandle('desktop:browser:unbookmark', (_projectId, opts) => { if (typeof opts.url === 'string') browser.unbookmark(opts.url.slice(0, 2000)); return { ok: true }; });
@@ -1858,20 +1944,23 @@ async function start() {
   /* the person's own skills: Skills/ beside this app's projects (~/Movies/OpenFilm/Skills), as its `openfilm` finds them */
   /* which official skills are installed and which skills are off: the prefs.json every OpenFilm here shares (openfilm/skills usableSkills) */
   const prefsHome = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
-  const mySkills = process.env.OPENFILM_SKILLS || (env.OPENFILM_LIBRARY ? join(dirname(env.OPENFILM_LIBRARY), 'Skills') : (await import('openfilm/skills')).mySkillsDir());
+  /* Same default as mySkillsDir(). Computing the folder needs no plugin manifests. */
+  const mySkills = process.env.OPENFILM_SKILLS || join(dirname(env.OPENFILM_LIBRARY || libraryDefault()), 'Skills');
   /* every connector there is (openfilm/connectors: a plugin with an mcp.json, OpenFilm's, the Community's or the
      person's own), by its first remote server */
-  const connectorList = await import('openfilm/connectors');
+  /* Reading the catalogue loads every bundled plugin. Wait for a request from the page or an agent. */
+  let catalogue;
+  const connectorList = () => catalogue ??= import('openfilm/connectors');
   /* read again at most every two seconds (each agent's request asks), and at once for an id not among them (one just
      installed or added) */
   let connectorDefs = { at: 0, list: /** @type {import('./connectors.mjs').ConnectorDef[]} */ ([]) };
   const connectors = createConnectors({
     dataDir: DATA, seal, unseal, log: (line) => log(`${line}\n`),
     openExternal: (url) => openWeb(url),
-    defs: ({ fresh = false } = {}) => {
+    defs: async ({ fresh = false } = {}) => {
+      const { listConnectors } = await connectorList();
       if (fresh || Date.now() - connectorDefs.at > 2_000) {
-        connectorDefs = { at: Date.now(), list: connectorList.listConnectors({ home: prefsHome, mine: mySkills })
-          .map(({ id, title, url, headers, asks, local }) => ({ id, title, ...(local ? { local } : { url, ...(headers ? { headers } : {}), ...(asks ? { asks } : {}) }) })) };
+        connectorDefs = { at: Date.now(), list: listConnectors({ home: prefsHome, mine: mySkills }) };
       }
       return connectorDefs.list;
     },
@@ -1906,8 +1995,12 @@ async function start() {
   });
   app.on('will-quit', () => { void connectors.close(); });
   /* the agents' way to their project's tabs (browser-door.mjs): while the Browser plugin is on, as its workbench is */
-  const plugins = await import('openfilm/plugins');
-  const browserOn = () => { try { return plugins.pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on); } catch { return false; } };
+  const browserOn = async () => {
+    try {
+      const { pluginStates } = await import('openfilm/plugins');
+      return pluginStates(prefsHome).some((p) => p.id === 'browser' && p.on);
+    } catch { return false; }
+  };
   const door = createBrowserDoor({
     browser,
     driverOf,
@@ -1916,7 +2009,7 @@ async function start() {
       const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
       if (page && !page.isDestroyed()) page.send('desktop:browser:show', { projectId });
     },
-    may: () => (browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
+    may: async () => (await browserOn() ? null : 'The browser is not on in OpenFilm: the person gets the Browser plugin, or turns it on, from its page in the Community (Community › Plugins). Ask them to, if you need it.'),
     askToSend: (ask) => browser?.askToSend(ask) ?? Promise.resolve(false),
     log: (line) => log(`${line}\n`),
   });
@@ -1987,11 +2080,40 @@ async function start() {
     }, browserDoorFor },
   });
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
-  registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: (given) => {
-    const added = connectorList.addConnector(given, { mine: mySkills });
+  registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: async (given) => {
+    const { addConnector } = await connectorList();
+    const added = addConnector(given, { mine: mySkills });
     void connectors.states().then((states) => broadcast('desktop:connectors', states));
     return added;
   } });
+  /* the extension in the person's own browser (../extension): what is kept of a page there goes into the Library too */
+  const extension = createExtensionDoor({
+    file: join(DATA, 'extension.json'), ports: EXTENSION_PORTS, ids: EXTENSION_IDS, name: PRODUCT_NAME, scheme: SCHEME || null,
+    ask: (path, { method, body, bytes }) => studioApi(path, method, bytes ?? body),
+    letIn: async (name) => {
+      if (!win || win.isDestroyed()) return false;
+      focusWindow();
+      const words = EXTENSION_WORDS[appLanguage(state.language, app.getPreferredSystemLanguages())] ?? EXTENSION_WORDS.en;
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question', title: PRODUCT_NAME, message: words.ask.replaceAll('{browser}', () => name), detail: words.detail.replaceAll('{browser}', () => name),
+        buttons: [words.allow, words.deny], defaultId: 0, cancelId: 1, noLink: true,
+      });
+      return response === 0;
+    },
+    changed: () => broadcast('desktop:library:changed'),
+    /* the Library is a page of what is in front */
+    open: (paths) => overStudio(tabs?.activeId(), 'desktop:library:show', paths),
+    follow: (address) => overStudio(tabs?.activeId(), 'desktop:library:follow', address),
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+    dark: () => nativeTheme.shouldUseDarkColors,
+    onJoined: () => broadcast('desktop:extension'),
+    log: (line) => log(`${line}\n`),
+  });
+  ipcMain.handle('desktop:extension:list', (event) => (fromPage(event) ? extension.joined() : []));
+  ipcMain.handle('desktop:extension:part', (event, opts) => { if (fromPage(event)) extension.part(String(opts?.id ?? '')); });
+  /* a test's app is not the one a person's browser is to find */
+  if (FLAVOR !== 'bench') void extension.start();
+  app.on('will-quit', () => { extension.close(); });
   /* the composer's Skills button */
   registerSkillsIpc(ipcMain, {
     trusted: fromPage,
@@ -2006,9 +2128,26 @@ async function start() {
     log,
   });
   /* Settings → Agents (in Studio's page) and the chat's agent menu: one roster, both told of every change */
-  const openfilmAgent = createOpenFilmAgent({
+  const accountView = createAccountView({
+    readAccount: () => screenLocked || suspended || quitting ? null : studio.readAccount({ overview: true }),
+    openExternal: url => shell.openExternal(url),
+  });
+  accountPages = accountProtocol(accountView, () => studio?.origin,
+    contents => activeView()?.webContents === contents && mainPageInFront(tabOf(contents)));
+  protocol.handle(accountScheme, accountPages.handle);
+  powerMonitor.on('lock-screen', () => { screenLocked = true; accountPages.reset('sleep'); });
+  powerMonitor.on('suspend', () => { suspended = true; accountPages.reset('sleep'); });
+  function resumeAccount() {
+    if (screenLocked || suspended || quitting) return;
+    warmAccount();
+    accountPages.resume();
+  }
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; resumeAccount(); });
+  powerMonitor.on('resume', () => { suspended = false; resumeAccount(); });
+  app.on('will-quit', accountPages.reset);
+  openfilmAgent = createOpenFilmAgent({
     dataDir: DATA,
-    readAccount: (options) => studio.readAccount(options),
+    readAccount: (options) => studio.readAccount({ fresh: options?.fresh }).then(accountView.observe),
     /* `add`: the account in use stays signed in beside the new one (Switch account in Settings → Agents) */
     signIn: (options) => studioApi('/api/providers/openfilm/sign-in', 'POST', options?.add ? { add: true } : undefined),
     cancelSignIn: () => studioApi('/api/providers/openfilm/sign-in/cancel', 'POST'),
@@ -2126,6 +2265,16 @@ async function start() {
   /* on the window of the page that asks (an editor's own one: its export's "Save to") */
   ipcMain.handle('desktop:pick-folder', (event, options) => (fromPage(event) ? pickFolder(options, pageOf(event.sender)?.window) : null));
   ipcMain.handle('desktop:pick-files', (event, options) => (fromPage(event) ? pickFiles(options, pageOf(event.sender)?.window) : []));
+  const store = registerSocialStoreIpc({ ipcMain, fromPage, dataDir: DATA });
+  const media = registerSocialMediaIpc({
+    ipcMain, app, dialog, shell, nativeImage, studioApi, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
+    dataDir: DATA, env: { ...process.env, PATH: env.PATH },
+  });
+  registerBilibili({
+    ipcMain, app, shell, nativeImage, store, media, fromPage, windowOf: (event) => pageOf(event.sender)?.window ?? win,
+    ownOrigins: () => [...(studio ? [studio.origin] : []), ...agentDoors],
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
   /* a picture of part of the window (the viewer, for a reference in the chat): what the person sees at the screen's
      pixels, as JPEG; as PNG with `how.lossless` (a moment kept as a cover's picture, drawn again pixel for pixel: Cut's
      cover design; a JPEG's color is half as fine, and a red line went soft) */
@@ -2134,7 +2283,7 @@ async function start() {
     /* given in the page's px, taken in the window's (page-zoom.mjs) */
     const box = windowRect({ x: Number(rect.x), y: Number(rect.y), width: Number(rect.width), height: Number(rect.height) }, event.sender.getZoomFactor());
     if (!Object.values(box).every((n) => Number.isFinite(n)) || box.width < 2 || box.height < 2 || box.width > 8000 || box.height > 8000) return null;
-    const image = await event.sender.capturePage(box).catch(() => null);
+    const image = await accountPages?.capture(event.sender, box);
     if (!image || image.isEmpty()) return null;
     return (how?.lossless === true ? image.toPNG() : image.toJPEG(88)).toString('base64');
   });

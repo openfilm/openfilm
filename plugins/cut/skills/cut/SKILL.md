@@ -9,8 +9,8 @@ Cut is the editor the person sees beside the chat: the film's timeline, whose cl
 
 `openfilm cut add <file…>` puts files of the project into the film as they are: each a clip at the end of the track its kind goes on, one after the other (a video or a picture on the last picture track, a sound on the last sound track; a picture stays 4 s). It says each new clip as a link, `film.html#<id>`, with where it went.
 
-- Use it to append material whole: shots from the canvas, a file you fetched or made.
-- To place, trim, layer or time a clip, write film.html yourself.
+- Use it to append material: shots from the canvas, a file you fetched or made. Only a part of one is named by its seconds, `openfilm cut add clip.mp4#t=3,6.5`; after a picture they say how long it stays. `--end` puts a video or a picture after everything the main track shows, pages too, where the film goes on.
+- To place, layer or time a clip, or trim one that is there, write film.html yourself.
 - A web page is never added so: how long it plays is its own to say, so write its clip into film.html.
 
 `openfilm cut add --help` says what it takes.
@@ -23,4 +23,6 @@ Cut shows a clip's keyframes on it, beside its Position & size and its Opacity, 
     style="…; animation: logo--scale 2s linear both"
 
 - Write a move the person will adjust by hand so (a watermark drifting, a title sliding in); an animation of another name plays as written and is not shown as keyframes.
+- A mask set in the inspector moves the same way, one animation for each of its numbers (`mask-x`, `mask-y`, `mask-w`, `mask-h`, `mask-rotate`, `mask-feather`, `mask-radius`; a stop sets `--mask-x: 20`; what each is of: the film's SPEC.md, `--mask-x`). Its shape stays in the clip's `mask-image`.
+- A color set in the inspector moves the same way, one animation for each part of it: `color-exposure`, `color-saturation` and its other sliders, `color-red-hue`…, `color-gain` and its other wheels, `color-curve`…, `color-filter`, `color-lut`, and the finish, `of-vignette`, `of-grain`, `of-sharpen`, `of-clarity` (a stop sets `--color-exposure: 1`, `--of-vignette: 0.4`; what each is: the film's SPEC.md, `--color-exposure`). What does not move stays in the clip's color files.
 - The easings Cut names: none written (linear), `cubic-bezier(0.42, 0, 0.58, 1)` (smooth), `cubic-bezier(0.42, 0, 1, 1)`, `cubic-bezier(0, 0, 0.58, 1)`, `steps(1, end)` (hold).

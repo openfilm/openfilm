@@ -40,6 +40,16 @@ async function cloudSearch(/** @type {string} */ query) {
   }
 }
 
+/**
+ * OpenFilm's own plugins that a search finds by their names, in any language: those the Community lists, each with an
+ * editor, a tab of the library or a connector (to a service's server, or through a company's own command line).
+ * @param {string} query @param {readonly import('../../src/plugins.mjs').Plugin[]} own @returns {string[]}
+ */
+export function ownMatches(query, own) {
+  return matching(own.filter(p => !p.soon && !p.chat && (p.workbench || p.tab || p.mcpServers || p.commandLine)),
+    p => titleScore(query, [p.title, p.id]), p => `plugin:${p.id}`);
+}
+
 /** Search ranked public listings at the service. The Studio server also searches its shipped and cached catalogs. */
 export async function searchCommunity(/** @type {string} */ query, /** @type {ReturnType<typeof import('../../src/plugins.mjs').pluginStates>} */ own) {
   const input = normalize(query.trim());
@@ -86,10 +96,7 @@ export async function searchCommunity(/** @type {string} */ query, /** @type {Re
       e => `example:${e.owner ?? ''}/${e.shared ? e.id.slice((e.owner?.length ?? 0) + 1) : e.id}`), remote?.films),
     posts: postMatches(term, posts, remote?.posts),
     skills: merge(matching(code.filter(p => !isPlugin(p)), skillScore, p => `skill:${p.uid}`), remote?.skills),
-    plugins: merge([
-      ...matching(own.filter(p => !p.soon && (p.workbench || p.tab || p.mcpServers)), p => byTitle([p.title, p.id]), p => `plugin:${p.id}`),
-      ...matching(code.filter(isPlugin), skillScore, p => `skill:${p.uid}`),
-    ], remote?.plugins),
+    plugins: merge([...ownMatches(query, own), ...matching(code.filter(isPlugin), skillScore, p => `skill:${p.uid}`)], remote?.plugins),
     packs: merge(matching(packs, p => byTitle([p.name, p.words?.title]), p => `pack:${p.id}`), remote?.packs),
     // Keep the field for older clients. Community asset search returns packs.
     assets: [],

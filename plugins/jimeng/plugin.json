@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "jimeng",
+  "description": "Make pictures and clips in Jimeng: the agent works on your Jimeng canvas with models such as Seedream and Seedance, on your own credits.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/jimeng",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 121,
+      "icon": "plug",
+      "title": {
+        "en": "Jimeng",
+        "zh-CN": "即梦",
+        "ja": "Jimeng",
+        "ko": "Jimeng",
+        "es": "Jimeng"
+      },
+      "summary": {
+        "en": "Make pictures and clips in Jimeng: the agent works on your Jimeng canvas with models such as Seedream and Seedance, on your own credits.",
+        "zh-CN": "用即梦生成画面：智能体在你的即梦画布上用 Seedream、Seedance 这些模型出图、出视频，花你自己的积分。",
+        "ja": "Jimeng（即夢）で画像と動画を生成：あなたの Jimeng キャンバスで Seedream や Seedance などのモデルを使います。使うのはあなたのクレジットです。",
+        "ko": "Jimeng으로 이미지와 영상 만들기: 에이전트가 내 Jimeng 캔버스에서 Seedream, Seedance 같은 모델을 씁니다. 내 크레딧을 씁니다.",
+        "es": "Crea imágenes y clips en Jimeng: el agente trabaja en tu lienzo de Jimeng con modelos como Seedream y Seedance, con tus propios créditos."
+      },
+      "details": {
+        "en": "When to use it: you have a Jimeng membership or credits and want its models for your film's shots. It needs a Jimeng account from mainland China; elsewhere, use Dreamina.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw a fox in the snow in Jimeng, then bring it to life as a 5-second shot\". Generating uses your Jimeng credits; the agent asks you before it makes or changes anything there.",
+        "zh-CN": "什么时候用：你有即梦会员或积分，想用它的模型给片子做画面。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在即梦里画一只雪地里的狐狸，再让它动起来，做成 5 秒的镜头」。生成会用你的即梦积分；智能体生成或改动即梦里的东西前会先问你。",
+        "ja": "使うとき：Jimeng の会員かクレジットがあり、そのモデルで作品の画を作りたいとき。中国本土向けのアカウントが必要です。それ以外の地域では Dreamina を使ってください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Jimeng で雪の中のキツネを描いて、5 秒のショットに動かして」。生成にはあなたの Jimeng のクレジットを使います。生成や変更の前には確認されます。",
+        "ko": "언제: Jimeng 멤버십이나 크레딧이 있고 그 모델로 영상의 장면을 만들고 싶을 때. 중국 본토용 계정이 필요합니다. 다른 지역에서는 Dreamina를 쓰세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Jimeng에서 눈 속의 여우를 그리고 5초짜리 샷으로 움직이게 해 줘\". 생성에는 내 Jimeng 크레딧이 쓰입니다. 만들거나 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tienes una suscripción o créditos de Jimeng y quieres sus modelos para los planos de tu vídeo. Hace falta una cuenta de China continental; en otros países, usa Dreamina.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja en Jimeng un zorro en la nieve y dale vida en un plano de 5 segundos». Generar gasta tus créditos de Jimeng; el agente te pregunta antes de crear o cambiar algo allí."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在即梦里画一只雪地里的狐狸，再让它动起来，做成 5 秒的镜头",
+            "does": "先在你的即梦画布上出图，再用这张图做视频。"
+          },
+          {
+            "say": "把我即梦画布上那几段海边的镜头拿来做片子",
+            "does": "读你的画布，把这几段放进片子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Draw a fox in the snow in Jimeng, then bring it to life as a 5-second shot",
+            "does": "Makes the picture on your Jimeng canvas, then a clip from it."
+          },
+          {
+            "say": "Use the seaside clips on my Jimeng canvas for the film",
+            "does": "Reads your canvas and puts those clips in the film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Jimeng で雪の中のキツネを描いて、5 秒のショットに動かして",
+            "does": "Jimeng のキャンバスで画像を作り、それを動画にします。"
+          },
+          {
+            "say": "Jimeng のキャンバスにある海辺のクリップを作品に使って",
+            "does": "キャンバスを読み、そのクリップを作品に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Jimeng에서 눈 속의 여우를 그리고 5초짜리 샷으로 움직이게 해 줘",
+            "does": "Jimeng 캔버스에서 이미지를 만들고 그것으로 영상을 만듭니다."
+          },
+          {
+            "say": "내 Jimeng 캔버스에 있는 바닷가 클립을 영상에 써 줘",
+            "does": "캔버스를 읽고 그 클립들을 영상에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Dibuja en Jimeng un zorro en la nieve y dale vida en un plano de 5 segundos",
+            "does": "Crea la imagen en tu lienzo de Jimeng y luego un clip a partir de ella."
+          },
+          {
+            "say": "Usa en el vídeo los clips de la playa de mi lienzo de Jimeng",
+            "does": "Lee tu lienzo y pone esos clips en el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "出图",
+              "text": "用 Seedream 等模型。"
+            },
+            {
+              "icon": "video",
+              "title": "出视频",
+              "text": "用 Seedance 等模型。"
+            },
+            {
+              "icon": "layers",
+              "title": "你的画布",
+              "text": "都留在即梦里，之后还能改。"
+            },
+            {
+              "icon": "gauge",
+              "title": "你的积分",
+              "text": "花你自己的会员和积分。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Pictures",
+              "text": "With models such as Seedream."
+            },
+            {
+              "icon": "video",
+              "title": "Clips",
+              "text": "With models such as Seedance."
+            },
+            {
+              "icon": "layers",
+              "title": "Your canvas",
+              "text": "It all stays in Jimeng to edit."
+            },
+            {
+              "icon": "gauge",
+              "title": "Your credits",
+              "text": "Your own membership and credits."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "画像",
+              "text": "Seedream などのモデルで。"
+            },
+            {
+              "icon": "video",
+              "title": "動画",
+              "text": "Seedance などのモデルで。"
+            },
+            {
+              "icon": "layers",
+              "title": "あなたのキャンバス",
+              "text": "Jimeng に残り、後で直せます。"
+            },
+            {
+              "icon": "gauge",
+              "title": "あなたのクレジット",
+              "text": "自分の会員とクレジットで。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "이미지",
+              "text": "Seedream 같은 모델로."
+            },
+            {
+              "icon": "video",
+              "title": "영상",
+              "text": "Seedance 같은 모델로."
+            },
+            {
+              "icon": "layers",
+              "title": "내 캔버스",
+              "text": "Jimeng에 남아 나중에 고치기."
+            },
+            {
+              "icon": "gauge",
+              "title": "내 크레딧",
+              "text": "내 멤버십과 크레딧으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Imágenes",
+              "text": "Con modelos como Seedream."
+            },
+            {
+              "icon": "video",
+              "title": "Clips",
+              "text": "Con modelos como Seedance."
+            },
+            {
+              "icon": "layers",
+              "title": "Tu lienzo",
+              "text": "Todo queda en Jimeng para editar."
+            },
+            {
+              "icon": "gauge",
+              "title": "Tus créditos",
+              "text": "Tu suscripción y tus créditos."
+            }
+          ]
+        }
+      },
+      "about": "makes pictures and clips on the person's Jimeng (即梦) canvas with their own credits; mainland China accounts (Jimeng's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make shots with Jimeng",
+        "zh-CN": "用即梦做画面的创作者",
+        "ja": "Jimeng で画を作るクリエイター",
+        "ko": "Jimeng으로 장면을 만드는 크리에이터",
+        "es": "Creadores que hacen planos con Jimeng"
+      },
+      "on": false
+    }
+  }
+}

@@ -2,16 +2,18 @@
  * The chat where no project is open (the window's home, the Library shown over it): a conversation is begun here as
  * anywhere, and needs no project first. Its first message makes it one: a folder in the projects library, named from
  * what was said (projectNameFrom), which Studio has as a project from then on; the project opens in its tab with a new
- * conversation, whose chat sends the message (App.tsx `firstMessage`), and the agent works in that folder as in any.
+ * conversation, whose chat sends the message (App.tsx `firstMessage`), and the agent works in that folder as in any:
+ * the one picked under the composer here, as in a project.
  */
 import React from 'react';
-import { CornerDownLeft, Loader2 } from 'lucide-react';
+import { CornerDownLeft, FolderPlus, Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { HOME_CHAT } from 'openfilm/studio-ui/lib/host.ts';
+import { projectNameFrom } from 'openfilm/studio-ui/lib/project-name.ts';
 import { app } from '../app-bridge';
-import { projectNameFrom } from '../lib/home-chat';
+import { ComposerAction } from './ComposerTools';
+import { ModelPopover } from './ModelPopover';
 import { PromptEditor, type PromptEditorHandle } from './prompt-editor';
-import { Tooltip } from './Tooltip';
 
 /** A project made in the projects library for a conversation (Studio's createProject: a taken name gets a number). */
 async function newProjectFor(name: string): Promise<{ id: string }> {
@@ -34,7 +36,7 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
     setError(null);
     try {
       const project = await newProjectFor(projectNameFrom(said, t('home.untitled')));
-      await app.openConversation(project.id, null, said);
+      await app.openConversation(project.id, null, { text: said });
       editor.current?.clear();
       setText('');
     } catch (e) {
@@ -49,40 +51,41 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
     window.addEventListener(HOME_CHAT, take);
     return () => window.removeEventListener(HOME_CHAT, take);
   }, []);
+  /* words Studio wrote for the person (the Library's 让 AI 做): here, for them to finish and send */
+  React.useEffect(() => app.onAsk?.((request) => { requestAnimationFrame(() => { editor.current?.setText(request.text); editor.current?.focus(); }); }), []);
   const canStart = Boolean(text.trim()) && !busy && Boolean(app.openConversation);
   return (
-    <aside data-home-chat="" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)]">
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-        <h2 className="text-[17px] font-semibold text-[var(--text)]">{t('home.title')}</h2>
-        <p className="max-w-[300px] text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t('home.note')}</p>
-      </div>
-      {/* the chat fills the place right of the sidebar at the home (shell/desktop-home): the composer keeps a width one reads */}
-      <div className="mx-auto flex w-full shrink-0 flex-col gap-2 px-3 pb-3" style={{ maxWidth: 760 }}>
+    <aside data-home-chat="" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--bg-panel)] px-4">
+      <div className="m-auto flex w-full max-w-[656px] shrink-0 flex-col gap-2 py-6">
+        <h2 className="mb-4 text-center text-[28px] font-medium tracking-tight text-[var(--text)]">{t('home.title')}</h2>
         {banners}
         {error ? <p role="alert" className="px-1 text-[12px] leading-snug text-[var(--danger,#e5484d)]">{error}</p> : null}
-        <div data-prompt-shell="" className="rounded-[14px] border border-[var(--border)] bg-[var(--chat-composer-bg)] transition-colors duration-150 focus-within:border-[var(--border-strong)]">
-          <div className="flex items-end gap-1.5 px-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <PromptEditor
-                ref={editor}
-                defaultValue=""
-                references={[]}
-                onChange={(state) => setText(state.text)}
-                onSubmit={() => void start()}
-                removeLabel={t('library.removeReference')}
-                placeholder={t('home.placeholder')}
-                minHeight={22}
-                maxHeight={158}
-                contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
-              />
-            </div>
-            <Tooltip label={t('home.send')} shortcut="Enter">
-              <button type="button" data-home-send="" onClick={() => void start()} disabled={!canStart} aria-label={t('home.send')}
-                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent">
-                {busy ? <Loader2 size={13} className="animate-spin" /> : <CornerDownLeft size={14} />}
-              </button>
-            </Tooltip>
+        <div data-prompt-shell="" className="flex flex-col items-end gap-1 rounded-[16px] border border-[var(--border)] bg-[var(--chat-composer-bg)] px-4 py-3 transition-colors duration-150 focus-within:border-[var(--border-strong)]">
+          <div className="w-full">
+            <PromptEditor
+              ref={editor}
+              defaultValue=""
+              references={[]}
+              onChange={(state) => setText(state.text)}
+              onSubmit={() => void start()}
+              removeLabel={t('library.removeReference')}
+              placeholder={t('home.placeholder')}
+              minHeight={52}
+              maxHeight={158}
+              contentClassName="text-[15px] leading-[24px] text-[var(--text)]"
+            />
           </div>
+          <div className="flex items-center">
+            <ComposerAction label={t('home.send')} shortcut="Enter" data-home-send="" onClick={() => void start()} disabled={!canStart}>
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <CornerDownLeft size={14} />}
+            </ComposerAction>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 pl-2">
+          <span className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-muted)]">
+            <FolderPlus size={15} aria-hidden />{t('home.note')}
+          </span>
+          <ModelPopover placement="auto" align="end" />
         </div>
       </div>
     </aside>

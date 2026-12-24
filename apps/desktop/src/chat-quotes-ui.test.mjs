@@ -1,13 +1,19 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import shellConfig from '../shell/vite.config.ts';
 
+// Another Vite server can replace the shared optimized dependencies mid-mount.
+const cacheDir = mkdtempSync(new URL('../node_modules/.vite-chat-quotes-', import.meta.url));
+after(() => rmSync(cacheDir, { recursive: true, force: true, maxRetries: 4 }));
+
 test('a quoted comment survives blocked sends and session changes and counts as a message while the agent runs', { timeout: 60_000 }, async () => {
   const server = await createServer({
     ...shellConfig, configFile: false, root: fileURLToPath(new URL('..', import.meta.url)),
+    cacheDir,
     server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
     optimizeDeps: { entries: ['bench/stall-mount.tsx'] },
     plugins: [...shellConfig.plugins, {

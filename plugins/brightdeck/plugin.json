@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "brightdeck",
+  "description": "Make decks with Brightdeck: the agent plans a presentation with you, builds the slides and exports PowerPoint or PDF.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/brightdeck",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 81,
+      "icon": "plug",
+      "title": {
+        "en": "Brightdeck",
+        "zh-CN": "Brightdeck",
+        "ja": "Brightdeck",
+        "ko": "Brightdeck",
+        "es": "Brightdeck"
+      },
+      "summary": {
+        "en": "Make decks with Brightdeck: the agent plans a presentation with you, builds the slides and exports PowerPoint or PDF.",
+        "zh-CN": "用 Brightdeck 做演示文稿：智能体先和你定好大纲，再做出幻灯片，导出 PowerPoint 或 PDF。",
+        "ja": "Brightdeck でプレゼン資料：構成を一緒に決めてからスライドを作り、PowerPoint か PDF で書き出します。",
+        "ko": "Brightdeck으로 발표 자료: 함께 구성을 정한 뒤 슬라이드를 만들고 PowerPoint나 PDF로 내보냅니다.",
+        "es": "Haz presentaciones con Brightdeck: el agente planifica contigo, crea las diapositivas y exporta a PowerPoint o PDF."
+      },
+      "details": {
+        "en": "When to use it: you need a PowerPoint deck that your team can keep editing.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a ten-slide report on this quarter's video numbers\". The agent asks you before it changes anything in Brightdeck.",
+        "zh-CN": "什么时候用：你要一份团队能接着改的 PowerPoint。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这季度的视频数据做成十页左右的汇报」。智能体改动 Brightdeck 里的东西前会先问你。",
+        "ja": "使うとき：チームで編集を続けられる PowerPoint 資料が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今四半期の動画の数字を 10 枚くらいの報告資料にして」。Brightdeck の中を変える前には確認されます。",
+        "ko": "언제: 팀이 계속 고칠 수 있는 PowerPoint 자료가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 분기 영상 수치를 10장 정도의 보고 자료로 만들어 줘\". Brightdeck의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: necesitas un PowerPoint que tu equipo pueda seguir editando.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz un informe de diez diapositivas con las cifras de vídeo de este trimestre». El agente te pregunta antes de cambiar algo en Brightdeck."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这季度的视频数据做成十页左右的汇报",
+            "does": "先给你看大纲，你点头后做出幻灯片。"
+          },
+          {
+            "say": "导出成 PowerPoint",
+            "does": "导出 .pptx，给你下载链接。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a ten-slide report on this quarter's video numbers",
+            "does": "Shows you a plan first, then builds the slides once you agree."
+          },
+          {
+            "say": "Export it to PowerPoint",
+            "does": "Exports a .pptx and gives you the link."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今四半期の動画の数字を 10 枚くらいの報告資料にして",
+            "does": "まず構成を見せ、了承を得てからスライドを作ります。"
+          },
+          {
+            "say": "PowerPoint で書き出して",
+            "does": ".pptx に書き出してリンクを渡します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이번 분기 영상 수치를 10장 정도의 보고 자료로 만들어 줘",
+            "does": "먼저 구성을 보여 주고, 동의하면 슬라이드를 만듭니다."
+          },
+          {
+            "say": "PowerPoint로 내보내 줘",
+            "does": ".pptx로 내보내 링크를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz un informe de diez diapositivas con las cifras de vídeo de este trimestre",
+            "does": "Primero te muestra un plan y crea las diapositivas cuando lo apruebas."
+          },
+          {
+            "say": "Expórtalo a PowerPoint",
+            "does": "Exporta un .pptx y te da el enlace."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "先定大纲",
+              "text": "你点头再做。"
+            },
+            {
+              "icon": "layers",
+              "title": "幻灯片",
+              "text": "排好版的页面。"
+            },
+            {
+              "icon": "open",
+              "title": "PowerPoint",
+              "text": "导出 .pptx 接着改。"
+            },
+            {
+              "icon": "copy",
+              "title": "PDF",
+              "text": "导出发给别人。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Plan first",
+              "text": "Built once you agree."
+            },
+            {
+              "icon": "layers",
+              "title": "Slides",
+              "text": "Laid out for you."
+            },
+            {
+              "icon": "open",
+              "title": "PowerPoint",
+              "text": "A .pptx to keep editing."
+            },
+            {
+              "icon": "copy",
+              "title": "PDF",
+              "text": "To send around."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "まず構成",
+              "text": "了承してから作成。"
+            },
+            {
+              "icon": "layers",
+              "title": "スライド",
+              "text": "レイアウト済み。"
+            },
+            {
+              "icon": "open",
+              "title": "PowerPoint",
+              "text": ".pptx で編集を続けられる。"
+            },
+            {
+              "icon": "copy",
+              "title": "PDF",
+              "text": "配布用に。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "구성 먼저",
+              "text": "동의 후 제작."
+            },
+            {
+              "icon": "layers",
+              "title": "슬라이드",
+              "text": "배치까지 완료."
+            },
+            {
+              "icon": "open",
+              "title": "PowerPoint",
+              "text": ".pptx로 계속 편집."
+            },
+            {
+              "icon": "copy",
+              "title": "PDF",
+              "text": "공유용으로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Primero el plan",
+              "text": "Se crea cuando aceptas."
+            },
+            {
+              "icon": "layers",
+              "title": "Diapositivas",
+              "text": "Ya maquetadas."
+            },
+            {
+              "icon": "open",
+              "title": "PowerPoint",
+              "text": "Un .pptx para seguir editando."
+            },
+            {
+              "icon": "copy",
+              "title": "PDF",
+              "text": "Para enviar."
+            }
+          ]
+        }
+      },
+      "about": "plans and makes presentations with the person in their Brightdeck account and exports PowerPoint or PDF (Brightdeck's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who report and present in PowerPoint",
+        "zh-CN": "用 PowerPoint 汇报和演讲的创作者和团队",
+        "ja": "PowerPoint で報告・発表するクリエイターとチーム",
+        "ko": "PowerPoint로 보고하고 발표하는 크리에이터와 팀",
+        "es": "Creadores y equipos que presentan en PowerPoint"
+      },
+      "on": false
+    }
+  }
+}

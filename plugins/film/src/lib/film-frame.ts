@@ -14,7 +14,7 @@
 
 /**
  * A delivery frame: `native` (no frame, the film at its own size), or a ratio written `W:H` ("16:9", "2.39:1"): one of
- * the presets, or any other the person types, from 1:4 to 4:1.
+ * the presets, or any other the person types, from 1:10 to 10:1.
  */
 export type FilmFrameId = 'native' | `${number}:${number}`;
 
@@ -23,8 +23,11 @@ export const FILM_FRAME_IDS: FilmFrameId[] = [
   'native', '16:9', '9:16', '1:1', '4:5', '4:3', '3:4', '3:2', '2:3', '21:9', '2.39:1', '1.85:1', '2:1',
 ];
 
-/** How far a frame may go from square, either way (a custom one past it is refused). */
-export const FRAME_RATIO_LIMIT = 4;
+/**
+ * How far a frame may go from square, either way (a custom one past it is refused): 10:1, a wall of screens at an
+ * event (8640 × 1080 is 8:1), and 1:10, the same standing up (#723).
+ */
+export const FRAME_RATIO_LIMIT = 10;
 const RATIO = /^(\d{1,4}(?:\.\d{1,3})?):(\d{1,4}(?:\.\d{1,3})?)$/;
 
 /** Width ÷ height of a frame written `W:H`, or null when it is not one (or too far from square). */

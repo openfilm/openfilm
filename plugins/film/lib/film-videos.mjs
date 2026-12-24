@@ -6,7 +6,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clipOutsideRanges, clipSpan, clipSpeed, kindOf, lutsOf, readFilmFile, sourceAt, srcHref, steadyOf } from './film-doc.mjs';
+import { clipOutsideRanges, clipSpan, clipSpeed, kindOf, readFilmFile, sourceAt, srcHref, treatOf } from './film-doc.mjs';
+import { copyLutsOf } from './color-motion.mjs';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { gradeRange } from 'openfilm/kernel/seekable';
 
@@ -37,7 +38,7 @@ export function filmVideos(root, film, { ungraded = false, timeline, renderRange
   for (const track of doc?.tracks ?? []) {
     if (renderRanges && track.hidden) continue;
     for (const clip of track.clips) {
-      if (kindOf(clip) !== 'video' || (ungraded && (lutsOf(clip).length || steadyOf(clip))) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
+      if (kindOf(clip) !== 'video' || (ungraded && (copyLutsOf(clip, doc?.keyframes).length || treatOf(clip))) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
       try { files.add(resolveClip(clip.src)); } catch { /* a source out of the folder: not served either */ }
     }
   }
@@ -75,9 +76,9 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
       if (!time) { played.set(file, null); continue; }
       // The array belongs to this scan. Append repeated cuts without copying all earlier intervals.
       const parts = before ?? [];
-      // On Mac, map selected timeline intervals through the same trim, rate and reverse clock as playback.
+      // On Mac, map selected timeline intervals through the same trim, rate, speed curve and reverse clock as playback.
       // The proxy planner pads and joins these source intervals after all uses of the file are collected.
-      if (process.platform === 'darwin' && renderRanges?.length && (clip.reverse || clipSpeed(clip) !== 1)
+      if (process.platform === 'darwin' && renderRanges?.length && (clip.reverse || clip.speedCurve || clipSpeed(clip) !== 1)
           && time[0] >= 0 && time[1] > time[0]) {
         const at = clip.at ?? 0;
         const span = clipSpan(clip, undefined);
@@ -89,7 +90,7 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
           const b = sourceAt(span, last, clip);
           parts.push([Math.min(a, b), Math.min(span.to, Math.max(a, b))]);
         }
-      } else if (renderRanges?.length && !clip.reverse && clipSpeed(clip) === 1) {
+      } else if (renderRanges?.length && !clip.reverse && !clip.speedCurve && clipSpeed(clip) === 1) {
         const at = clip.at ?? 0;
         for (const [start, end] of renderRanges) {
           const from = Math.max(time[0], time[0] + (start - at));
@@ -104,10 +105,11 @@ export function filmVideoParts(root, film, { timeline, renderRanges, firstUse } 
 }
 
 /**
- * The film's video clips graded by LUTs (lutsOf) or steadied (steadyOf): film.html at `film` (a path in `root`, as a
- * URL says it), each one's file, LUT files, steadying and the part of the file it plays (gradeRange), once each.
+ * The film's video clips graded by LUTs (copyLutsOf) or treated (treatOf: steadied, its noise out…): film.html at `film` (a
+ * path in `root`, as a URL says it), each one's file, LUT files, treatment and the part of the file it plays
+ * (gradeRange), once each.
  * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
- * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null, wanted?: { from: number, to: number } | null, steady: { strength: number, crop: boolean } | null }[]}
+ * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null, wanted?: { from: number, to: number } | null, treat: ReturnType<typeof treatOf> }[]}
  */
 export function filmGrades(root, film, { timeline, renderRanges } = {}) {
   let doc, selected = false;
@@ -123,17 +125,17 @@ export function filmGrades(root, film, { timeline, renderRanges } = {}) {
   for (const track of doc?.tracks ?? []) {
     if (renderRanges && track.hidden) continue;
     for (const clip of track.clips) {
-      const luts = lutsOf(clip), steady = steadyOf(clip);
-      if ((!luts.length && !steady) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
+      const luts = copyLutsOf(clip, doc?.keyframes), treat = treatOf(clip);
+      if ((!luts.length && !treat) || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
       try {
         const range = gradeRange(clip.time);
         const file = resolveClip(clip.src), tables = luts.map(resolveClip);
-        const key = [file, range ? `${range.from}-${range.to}` : '', steady ? `steady ${steady.strength}${steady.crop ? '' : ' uncropped'}` : '', ...tables].join('\0');
-        const grade = grades.get(key) ?? { file, luts: tables, range, steady };
+        const key = [file, range ? `${range.from}-${range.to}` : '', treat ? JSON.stringify(treat) : '', ...tables].join('\0');
+        const grade = grades.get(key) ?? { file, luts: tables, range, treat };
         // One request key may be used on several tracks at different times.
-        // Union every selected use. Stabilization needs the original motion
-        // history, and an open-ended reverse has no known source origin yet.
-        if (selected && renderRanges && !steady && grade.wanted !== null) {
+        // Union every selected use. A treated picture needs those round it (a camera's
+        // motion), and an open-ended reverse has no known source origin yet.
+        if (selected && renderRanges && !treat && grade.wanted !== null) {
           const at = clip.at ?? 0;
           const span = clip.time?.length === 2 ? clipSpan(clip, undefined) : null;
           const source = (/** @type {number} */ t) => span

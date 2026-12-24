@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/baidu-netdisk/skills/baidu-netdisk",
+  "order": 12,
+  "icon": "copy",
+  "title": {
+    "en": "Baidu Netdisk",
+    "zh-CN": "百度网盘",
+    "ja": "Baidu Netdisk",
+    "ko": "Baidu Netdisk",
+    "es": "Baidu Netdisk"
+  },
+  "summary": {
+    "en": "How the agent works with your Baidu Netdisk: downloading footage and share links, uploading the film, and what it asks you first.",
+    "zh-CN": "智能体怎么用你的百度网盘：下载素材和分享链接，上传成片，哪些事要先问你。",
+    "ja": "エージェントが Baidu Netdisk を使う方法：素材や共有リンクのダウンロード、動画のアップロード、先に確認すること。",
+    "ko": "에이전트가 Baidu Netdisk를 쓰는 법: 자료와 공유 링크 내려받기, 영상 올리기, 먼저 물어볼 일.",
+    "es": "Cómo trabaja el agente con tu Baidu Netdisk: descargar material y enlaces, subir la película y qué te pregunta antes."
+  },
+  "details": {
+    "en": "When it is used: before the agent uses your Baidu Netdisk, or when you give it a Baidu share link.\nWhat it teaches: Baidu's own command line: you install it and accept its terms, you sign in on Baidu's page, then finding, downloading, uploading and sharing in its one folder. What you write in the chat is not sent to Baidu, though Baidu's own guide asks for it.\nTurned off: the agent does not use your drive.",
+    "zh-CN": "什么时候用：智能体用你的百度网盘之前，或者你给了百度网盘分享链接时会读它。\n它教什么：怎么用百度官方的命令行：由你安装、接受条款，在百度的页面上登录，在应用文件夹里找、下载、上传、分享。百度的官方说明要求每次都附上你说的原话，这里不发。\n关掉后：智能体不用你的网盘。",
+    "ja": "使う場面：エージェントが Baidu Netdisk を使う前、または共有リンクを渡したときに読みます。\n教えること：Baidu 公式のコマンドラインの使い方。インストールと規約への同意、サインインはあなたが行い、アプリのフォルダで検索・ダウンロード・アップロード・共有します。Baidu の公式の説明はチャットの言葉も送るよう求めていますが、ここでは送りません。\nオフにすると：エージェントはあなたのドライブを使いません。",
+    "ko": "언제 쓰나요: 에이전트가 Baidu Netdisk를 쓰기 전, 또는 공유 링크를 건넸을 때 읽습니다.\n무엇을 알려 주나요: Baidu 공식 명령줄 사용법. 설치와 약관 동의, 로그인은 직접 하고, 앱 폴더에서 찾기, 내려받기, 올리기, 공유하기. Baidu 공식 안내는 대화에 쓴 말을 함께 보내라고 하지만, 여기서는 보내지 않습니다.\n끄면: 에이전트가 내 드라이브를 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente use tu Baidu Netdisk, o cuando le das un enlace compartido de Baidu.\nQué enseña: la línea de comandos de Baidu: tú la instalas, aceptas sus condiciones e inicias sesión; luego, buscar, descargar, subir y compartir en su única carpeta. La guía de Baidu pide enviarle también lo que escribes en el chat; aquí no se envía.\nSi se desactiva: el agente no usa tu unidad."
+  }
+}

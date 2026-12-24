@@ -1,0 +1,54 @@
+.frame { display: flex; flex-direction: column; min-width: 0; gap: 14px; margin: 0; border: 0; padding: 0; }
+.frame:disabled { opacity: .58; }
+.sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.mark { display: inline-flex; align-items: center; justify-content: center; flex: none; font-weight: 800; line-height: 1; font-style: normal; }
+.platformTitle, .account > b, .startChannels, .account { display: flex; align-items: center; gap: 9px; min-width: 0; flex-wrap: wrap; }
+.startChannels { gap: 14px; justify-content: center; max-width: 100%; margin: 6px 0; }
+.account { gap: 7px; padding: 4px 0; }
+.account + .account { border-top: 1px solid var(--frame-line); padding-top: 14px; }
+.account > b { min-width: min(154px, 100%); }
+.account > b small { margin-left: 0; }
+.miniChannels { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 2px; }
+.miniChannels > i { font-style: normal; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.steps { display: flex; align-items: center; gap: 12px; color: var(--text-muted); }
+.steps button { flex: none; font-size: 13px; line-height: 24px; font-weight: 500; }
+.steps button:hover:not(:disabled) { color: var(--accent); }
+.steps button[aria-current] { color: var(--text); font-weight: 650; }
+.steps button:disabled { color: var(--text-faint); }
+.steps > span { flex: 1; max-width: 68px; height: 1px; background: var(--frame-line); }
+.sequence { padding: 14px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--frame-line)); background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.queueTitle { flex: 1 1 205px; min-width: 0; overflow-wrap: anywhere; }
+.queueTitle strong { font-weight: 600; line-height: 1.5; }
+.queueTitle p { font-size: 12.5px; }
+.queueRows { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 12px; }
+.queueRows > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--text-muted); padding-top: 6px; border-top: 1px solid var(--frame-line); }
+.queueRows b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.queueRows span { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.queueRows [data-result='waiting'] { color: var(--accent); }
+.queueRows [data-result='needs'] { color: var(--warn); }
+.switcher { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+.switcher button { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--frame-line); font-size: 13px; min-width: 0; }
+.switcher button > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.switcher button > small { margin-inline-start: auto; color: var(--text-muted); }
+.switcher button:hover { background: var(--bg-hover); }
+.switcher button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: var(--accent); }
+@container social (max-width: 470px) {
+  .steps { flex-wrap: wrap; gap: 6px; }
+  .steps button { font-size: 12px; }
+  .switcher { grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr)); }
+  .switcher button { flex-wrap: wrap; }
+  .queueRows span { margin-inline-start: 0; }
+}
+.snapshot { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; font-size:12.5px; color:var(--text-muted); }
+.snapshot img { flex:none; width:auto; max-width:84px; height:48px; object-fit:contain; border-radius:5px; }
+.queueLink { display: inline-flex; gap: 3px; align-items: center; min-height: 28px; color: var(--accent); font-weight: 500; }
+.queueLink:disabled { opacity: .55; }
+.queueLink:hover:not(:disabled) { text-decoration: underline; }
+.queueRows [data-result='manual'] { color: var(--text); }
+.youtube { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.youtube p { flex: 1 1 190px; font-size: 13px; }
+.youtubeField { min-width: 0; }
+.youtubeField > small { display: flex; gap: 8px; align-items: baseline; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.youtubeField > p { font-size: 12px; }
+.youtubeField > div { margin-top: 4px; }
+.youtubeField > div span { max-height: 9.5em; overflow-y: auto; }

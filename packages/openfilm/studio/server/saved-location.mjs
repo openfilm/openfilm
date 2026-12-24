@@ -2,8 +2,29 @@
 import { constants, lstatSync, readdirSync, realpathSync, renameSync, rmdirSync } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { chosenFolder, libraryDefault, libraryRoot, requireOutsideInstallation, savedBeside, savedRoot, savedTarget, setSharedPrefs, usableFolder } from '../../src/locations.mjs';
+import { chosenFolder, libraryDefault, libraryRoot, requireOutsideInstallation, savedBeside, savedOwn, savedRoot, savedTarget, setSharedPrefs, usableFolder } from '../../src/locations.mjs';
 import { HttpError } from './http.mjs';
+
+/** Only recreate the managed Saved directory itself, never its parents or a missing link target. */
+export async function ensureConfiguredSaved(/** @type {string} */ path) {
+  let entry;
+  try { entry = await lstat(path); }
+  catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') return false;
+  }
+  if (entry) return entry.isDirectory() || (entry.isSymbolicLink() && (await stat(path).catch(() => null))?.isDirectory() === true);
+  if (process.env.OPENFILM_SAVED || path !== chosenFolder('savedFolder') || savedOwn() || path !== savedBeside()) return false;
+  try {
+    if (!(await stat(libraryRoot())).isDirectory()) return false;
+    requireOutsideInstallation(path);
+    await mkdir(path);
+    return true;
+  } catch (error) {
+    // Another reader may have created it first. A file or link in its place is still unavailable.
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') return false;
+    return (await lstat(path).catch(() => null))?.isDirectory() === true;
+  }
+}
 
 const within = (/** @type {string} */ root, /** @type {string} */ path) => {
   const back = relative(root, path);
@@ -63,6 +84,18 @@ export async function chooseStorage(projects) {
   return publishSaved(target, { projectsFolder: projects }, previousProjects);
 }
 
+/** Not around the projects folder, nor within a project of it. @param {string} target */
+function notTheProjects(target) {
+  /* as on disk (links, /var and /private/var on macOS), its nearest folder that is there resolved */
+  /** @type {(p: string) => string} */
+  const real = (p) => { try { return realpathSync.native(p); } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)); } };
+  const projects = real(resolve(libraryRoot()));
+  const at = real(target);
+  if (within(at, projects)) throw new HttpError(400, 'Choose a folder outside the projects folder.');
+  /* in the projects folder, only at its top (a project's own folder is the project's) */
+  if (within(projects, at) && relative(projects, at).split(sep).length > 1) throw new HttpError(400, 'That folder is inside a project: choose another one.');
+}
+
 /**
  * Give the asset library a place of its own (Settings → Storage): `folder` is where the person pointed (a folder named
  * Saved is the library itself; any other keeps it in a Saved folder inside, as the projects folder does). null: back
@@ -78,14 +111,7 @@ export async function chooseSaved(folder) {
   else {
     if (!isAbsolute(folder)) throw new HttpError(400, 'Choose a folder by its full path.');
     target = resolve(basename(folder).toLowerCase() === 'saved' ? folder : join(folder, 'Saved'));
-    /* as on disk (links, /var and /private/var on macOS), its nearest folder that is there resolved */
-    /** @type {(p: string) => string} */
-    const real = (p) => { try { return realpathSync.native(p); } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)); } };
-    const projects = real(resolve(libraryRoot()));
-    const at = real(target);
-    if (within(at, projects)) throw new HttpError(400, 'Choose a folder outside the projects folder.');
-    /* in the projects folder, only at its top (a project's own folder is the project's) */
-    if (within(projects, at) && relative(projects, at).split(sep).length > 1) throw new HttpError(400, 'That folder is inside a project: choose another one.');
+    notTheProjects(target);
     try { usableFolder(dirname(target)); requireOutsideInstallation(target); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
   }
   const patch = { savedOwn: folder !== null };
@@ -139,4 +165,27 @@ async function publishSaved(target, patch, previousProjects) {
   } finally {
     if (stage) await rm(stage, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/**
+ * A library that is not where it was can not be moved from there. It is used where it is now (`find`: the person points
+ * at it, moved or renamed by hand, or on a disk that goes by another name), or an empty one is begun in the folder
+ * chosen (`fresh`). What is on the old disk stays as it is, and nothing is copied. While the library is there it is
+ * moved instead (chooseSaved).
+ * @param {unknown} folder @param {'find' | 'fresh'} how
+ */
+export async function replaceSaved(folder, how) {
+  if (process.env.OPENFILM_SAVED) throw new HttpError(409, 'OPENFILM_SAVED sets where the asset library is.');
+  if (typeof folder !== 'string' || !isAbsolute(folder)) throw new HttpError(400, 'Choose a folder by its full path.');
+  const isFolder = (/** @type {string} */ path) => stat(path).then((at) => at.isDirectory(), () => false);
+  if (await isFolder(savedRoot())) throw new HttpError(409, 'The asset library is where it was.');
+  /* a library has what is in it written down; pointed at from outside, it is the Saved folder in there */
+  const isLibrary = (/** @type {string} */ path) => stat(join(path, '.openfilm-library.json')).then((at) => at.isFile(), () => false);
+  const inThere = basename(folder).toLowerCase() === 'saved' ? resolve(folder) : join(resolve(folder), 'Saved');
+  const found = await isLibrary(folder) ? resolve(folder) : await isLibrary(inThere) ? inThere : null;
+  if (!found && how === 'find') throw new HttpError(404, `There is no asset library in ${folder}.`);
+  const target = found ?? inThere;
+  notTheProjects(target);
+  try { usableFolder(target); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+  setSharedPrefs({ savedOwn: Boolean(relative(savedBeside(), target)), savedFolder: target });
 }

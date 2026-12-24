@@ -4,17 +4,16 @@
  * by the still's length (with linkage, what rides on the main track along); an overwrite has the still
  * cover that much of the video after the playhead. The still looks as the video does (its box, class and style).
  */
-import { planRoom, snapToFrame, type EditMode, type EditModel, type Switches, type TimelineBlock } from '@openfilm/film/page';
+import { planRoom, snapToFrame, sourceMsAt, type EditMode, type EditModel, type Switches, type TimelineBlock } from '@openfilm/film/page';
 import { type Clip, type Op } from '@openfilm/film/page';
 
 /** How long a freeze frame lasts: 3 s. */
 export const FREEZE_MS = 3000;
 
 /** The moment of the clip's file the playhead is on (ms), or null when the playhead is not on the clip. */
-export function freezeSourceMs(block: Pick<TimelineBlock, 'startMs' | 'endMs' | 'inMs' | 'speed' | 'reverse'>, atMs: number): number | null {
+export function freezeSourceMs(block: Pick<TimelineBlock, 'startMs' | 'endMs' | 'inMs' | 'speed' | 'curve' | 'reverse'>, atMs: number): number | null {
   if (!(atMs >= block.startMs && atMs < block.endMs)) return null;
-  const offset = block.reverse ? block.endMs - atMs : atMs - block.startMs;
-  const sourceMs = Math.round((block.inMs ?? 0) + offset * (block.speed ?? 1));
+  const sourceMs = Math.round(sourceMsAt(block, atMs - block.startMs));
   return block.reverse && atMs === block.startMs ? Math.max(0, sourceMs - 1) : sourceMs;
 }
 

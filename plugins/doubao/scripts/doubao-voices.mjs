@@ -1,48 +1,47 @@
 // @ts-check
-/** Doubao's public TTS 2.0 catalog and the recordings published by Volcengine and BytePlus. */
-import { DOUBAO_SAMPLES, doubaoSampleUrl } from '../doubao-samples.mjs';
+/** Doubao's public TTS 3.0 voice list, with the recording it links for each voice. */
+import { doubaoSampleUrl } from '../doubao-samples.mjs';
+import { isTts3Voice } from '../doubao-tts.mjs';
 
-export const DOUBAO_TONES = 'https://docs.volcengine.com/docs/zh/doubao-voice/tone-list-3.md';
-export const BYTEPLUS_TONES = 'https://docs.byteplus.com/docs/en/byteplusvoice/tts-voice-list.md';
+export const DOUBAO_TONES_3 = 'https://docs.volcengine.com/docs/zh/doubao-voice/voice-list-3-0-1.md';
 
 const plain = (/** @type {string} */ value) => value.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(?:<br\s*\/?\s*>\s*)+/gi, '；').replace(/[\u200b\ufeff*`]/g, '').replace(/\\-/g, '-').trim();
 
-/** Only TTS 2.0's two tables; realtime S2S and TTS 1.0 voices require different models.
- * @param {string} markdown */
-export function parseDoubaoVoices(markdown) {
-  const main = markdown.split(/^## /m).filter((section) => section.split('\n')[0].includes('豆包语音合成模型2.0')).join('\n');
-  if (!main) throw new Error('Doubao did not return its TTS 2.0 voice tables. The existing catalog was kept.');
-  const found = new Map();
-  for (const row of main.split('\n')) {
-    if (!row.startsWith('|')) continue;
-    const cells = row.split('|').slice(1, -1).map(plain);
-    const [scene, name, id, languages] = cells;
-    if (!id || !/^[A-Za-z0-9_-]+$/.test(id) || !name || ['voice_type', '---'].includes(id)) continue;
-    const native = id.match(/(?:^|_)(zh|en|ja|ko|es|fr|de|id|pt|it|th|vi|ru|fil|tl|mx|ms|ar|pl|tr|sv|nl|no|uk|fi|da|cs|hu|el|ro|hi)_/)?.[1] ?? null;
-    const language = native === 'tl' ? 'fil' : native === 'mx' ? 'es-MX' : native;
-    const tags = [...new Set([...(scene ?? '').split(/[,，]/), ...cells.slice(4).flatMap((c) => c.split(/[,，、；]/))].map((s) => s.trim()).filter(Boolean))];
-    found.set(id, { provider: 'doubao', id, name, language,
-      gender: /(?:^|_)female_/.test(id) ? /** @type {const} */ ('f') : /(?:^|_)male_/.test(id) ? /** @type {const} */ ('m') : null,
-      age: null, accent: null, description: [languages, ...cells.slice(4)].filter(Boolean).join(' · ') || null,
-      tags, sample: /** @type {string | null} */ (null), sampleSource: /** @type {string | null} */ (null), featured: false, uses: null });
-  }
-  if (!found.size) throw new Error('Doubao returned no TTS 2.0 voices. The existing catalog was kept.');
-  return [...found.values()];
-}
+/** TTS 3.0's list names each voice's language in Chinese: a Chinese dialect (粤语, 四川话…) is Chinese. */
+const LANGUAGES_3 = /** @type {const} */ ([
+  [/^英语/, 'en'], [/^日语/, 'ja'], [/^韩语/, 'ko'], [/^西班牙语/, 'es'], [/^法语/, 'fr'], [/^德语/, 'de'], [/^葡萄牙语/, 'pt'],
+  [/^意大利语/, 'it'], [/^俄语/, 'ru'], [/^印尼语/, 'id'], [/^泰语/, 'th'], [/^越南语/, 'vi'], [/^阿拉伯语/, 'ar'], [/^马来语/, 'ms'],
+  [/^(?:中文|普通话|粤语)|话$/, 'zh'],
+]);
 
-/** BytePlus embeds audio and its exact voice ID in the same table row. @param {string} markdown */
-function bytePlusSamples(markdown) {
-  const samples = new Map();
+/**
+ * TTS 3.0's voice list: one table a scene, each row a voice with its recording linked (a voice in two scenes is one
+ * voice). @param {string} markdown
+ */
+export function parseDoubaoVoices3(markdown) {
+  if (!/^\ufeff?#[^\n]*3\.0[^\n]*音色列表/m.test(markdown)) throw new Error('Doubao did not return its TTS 3.0 voice list. The existing catalog was kept.');
+  /**
+   * @type {Map<string, { provider: 'doubao', id: string, name: string, language: string | null, gender: 'f' | 'm' | null, age: null,
+   *   accent: null, description: string | null, tags: string[], sample: string | null, sampleSource: string | null, featured: false, uses: null }>}
+   */
+  const found = new Map();
   for (const row of markdown.split('\n')) {
     if (!row.startsWith('|')) continue;
-    const [, audio, , , , , speaker] = row.split('|');
-    const id = plain((speaker ?? '').replace(/<[^>]*>/g, ' ')).split(/\s+/, 1)[0];
-    const source = audio?.match(/<audio\b[^>]*\bsrc="([^"]+)"/i)?.[1];
-    const url = source ? doubaoSampleUrl(source) : null;
-    if (url && /^[\w-]+$/.test(id) && !samples.has(id)) samples.set(id, url);
+    const raw = row.split('|').slice(1, -1);
+    const [scene, name, id, languages, abilities, , special] = raw.map(plain);
+    if (!id || !isTts3Voice(id) || !name) continue;
+    const tags = [scene, ...(abilities ?? '').split(/[,，、；]/), ...(special ?? '').split(/[,，、；]/)].map((s) => (s ?? '').trim()).filter(Boolean);
+    const known = found.get(id);
+    if (known) { known.tags = [...new Set([...known.tags, ...tags])]; continue; }
+    const link = raw[5]?.match(/\]\((https:[^)\s]+)\)/)?.[1];
+    const source = link ? doubaoSampleUrl(link) : null;
+    found.set(id, { provider: 'doubao', id, name, language: LANGUAGES_3.find(([re]) => re.test(languages ?? ''))?.[1] ?? null,
+      gender: /^multi_female_/.test(id) ? /** @type {const} */ ('f') : /^multi_male_/.test(id) ? /** @type {const} */ ('m') : null,
+      age: null, accent: null, description: [languages, abilities].filter(Boolean).join(' · ') || null, tags: [...new Set(tags)],
+      sample: source ? `voices/doubao/${id}${source.slice(-4)}` : null, sampleSource: source, featured: false, uses: null });
   }
-  if (!samples.size) throw new Error('BytePlus did not return a voice sample table. The existing catalog was kept.');
-  return samples;
+  if (!found.size) throw new Error('Doubao returned no TTS 3.0 voices. The existing catalog was kept.');
+  return [...found.values()];
 }
 
 /** @param {typeof fetch} request @param {string} url */
@@ -68,26 +67,19 @@ async function hasSample(request, url) {
   }
 }
 
-/** Refresh without credentials. Check both providers' public sources before handing missing voices to synthesis.
- * @param {typeof fetch} [request] */
+/**
+ * TTS 3.0's voices as its public list has them now, without credentials: a recording is kept only where it answers.
+ * @param {typeof fetch} [request]
+ */
 export async function doubaoVoices(request = fetch) {
-  const [volcengine, bytePlus] = await Promise.all([documentation(request, DOUBAO_TONES), documentation(request, BYTEPLUS_TONES)]);
-  const voices = parseDoubaoVoices(volcengine);
-  const samples = bytePlusSamples(bytePlus);
+  const voices = parseDoubaoVoices3(await documentation(request, DOUBAO_TONES_3));
   let next = 0;
   await Promise.all(Array.from({ length: 12 }, async () => {
     while (next < voices.length) {
       const voice = voices[next++];
-      const base = `${DOUBAO_SAMPLES}${voice.id}`;
-      const candidates = [`${base}.mp3`, `${base}.wav`];
-      const international = samples.get(voice.id);
-      if (international) candidates.push(international);
-      for (const url of candidates) {
-        if (!await hasSample(request, url)) continue;
-        voice.sample = `voices/doubao/${voice.id}${url.slice(-4)}`;
-        voice.sampleSource = url;
-        break;
-      }
+      if (voice.sampleSource && await hasSample(request, voice.sampleSource)) continue;
+      voice.sample = null;
+      voice.sampleSource = null;
     }
   }));
   return voices;

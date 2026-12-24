@@ -34,8 +34,8 @@
   --radius-lg: 16px;
   --bg-topbar-popover: var(--bg-raised);
 
-  /* Popup menus: a menu, a context menu, a dropdown's list, everywhere one size, measured off the Claude app's menus
-     (a 2x screenshot, pixel for pixel): the system's own type (SF Pro on a Mac), a card a step lighter than what it
+  /* Popup menus: a menu, a context menu, a dropdown's list, everywhere one size:
+     the system's own type (SF Pro on a Mac), a card a step lighter than what it
      opens over with a hairline edge, 28 px rows whose content starts 15 px in, an icon in a 20 px box (16 px of ink,
      a 1.3 px line) 8 px before the words, lines inset as far as the content. The .of-menu classes below draw it; the
      colors per theme. */
@@ -248,7 +248,7 @@
   --menu-badge: #3b3b3b;
   --menu-switch-off: #595959;
   --menu-segment: #4b4b4b;
-  /* as the Claude app's sidebar draws them (rgb 49 51 52, 66 67 68, 79 81 82; its … pressed 105 106 107) */
+  /* the sidebar's own (rgb 49 51 52, 66 67 68, 79 81 82; its … pressed 105 106 107) */
   --nav-hover: rgb(49, 51, 52);
   --nav-selected: rgb(66, 67, 68);
   --nav-selected-hover: rgb(79, 81, 82);
@@ -452,6 +452,8 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+  /* a motion stopped on its way, for its picture (a card of the library's): nothing moves, so it stays where it is */
+  [data-posed] { animation-duration: var(--posed) !important; }
 }
 
 .skeleton {
@@ -506,6 +508,10 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
       9 11,
     crosshair !important;
 }
+
+/* A clip that has just gone in from the Library: lit for a moment where it lies. */
+.tl-placed { animation: tl-placed 900ms ease-out both; }
+@keyframes tl-placed { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
 
 /* Blocks carry their own cursor inline, so near the playhead and while scrubbing the whole subtree is held. */
 .tl-playhead-hot,
@@ -985,7 +991,7 @@ html[data-file-drag] iframe { pointer-events: none; }
   gap: var(--menu-gap);
   width: 100%;
   min-height: var(--menu-row-h);
-  /* a pixel under the words: they sit half a pixel above the line's middle, as Claude's do */
+  /* a pixel under the words: they sit half a pixel above the line's middle */
   padding: 0 var(--menu-row-px) 1px;
   border-radius: var(--menu-row-radius);
   color: var(--menu-text);

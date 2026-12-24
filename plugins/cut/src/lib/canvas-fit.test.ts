@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canvasFor, canvasSide, firstPictureSize, fitToCanvas, originalShape } from './canvas-fit.ts';
+import { canvasFor, canvasOfFirst, canvasSide, firstPictureSize, fitToCanvas, originalShape } from './canvas-fit.ts';
 
 const wide = { w: 1920, h: 1080 }, tall = { w: 1080, h: 1440 }, cinema = { w: 2538, h: 1080 };
 const boxOf = (out: ReturnType<typeof fitToCanvas>, id: string) => out.find((c) => c.id === id)?.box;
@@ -10,6 +10,15 @@ test('another shape keeps the canvas short side (1920×1080 made 3:4 is 1080×14
   assert.deepEqual(canvasFor(wide, '9:16'), { w: 1080, h: 1920 });
   assert.deepEqual(canvasFor({ w: 1080, h: 1920 }, '16:9'), wide);
   assert.deepEqual(canvasFor(wide, '2.35:1'), cinema);
+});
+
+test('a wall of screens fits at 1080 high, lying or standing: 10:1 is 10800 × 1080, 1:10 is 1080 × 10800 (#723)', () => {
+  assert.deepEqual(canvasFor(wide, '10:1'), { w: 10800, h: 1080 });
+  assert.deepEqual(canvasFor(wide, '1:10'), { w: 1080, h: 10800 });
+  assert.deepEqual(canvasFor(wide, '8:1'), { w: 8640, h: 1080 });
+  /* too big a canvas is made smaller whole, its shape kept: never cut to a side (an 8192 square made 16:9) */
+  assert.deepEqual(canvasFor({ w: 8192, h: 8192 }, '16:9'), { w: 10922, h: 6144 });
+  assert.deepEqual(canvasFor({ w: 4320, h: 4320 }, '10:1'), { w: 16384, h: 1638 });
 });
 
 test('each picture is fitted to the new canvas on its own: a full-frame video, a portrait photo, a title', () => {
@@ -75,11 +84,16 @@ test('a page laid out at the canvas keeps the old canvas as its size, so it is s
   assert.equal(out.find((c) => c.id === 'given')?.size, undefined);
 });
 
-test('a canvas side typed or dragged stays in reason: 16 to 8192 px, even, at most 4 times the other side', () => {
+test('a canvas side typed or dragged stays in reason: 16 to 16384 px, even, at most 10 times the other side', () => {
   assert.equal(canvasSide(1987, 1080), 1988);
-  assert.equal(canvasSide(1, 1080), 270);
-  assert.equal(canvasSide(300000, 1080), 4320);
-  assert.equal(canvasSide(9000, 4000), 8192);
+  assert.equal(canvasSide(1, 1080), 108);
+  assert.equal(canvasSide(300000, 1080), 10800);
+  /* the wall of screens #723 asked for, and the 8000 by 1000 that was pulled back to 4000 */
+  assert.equal(canvasSide(8640, 1080), 8640);
+  assert.equal(canvasSide(8000, 1000), 8000);
+  assert.equal(canvasSide(20000, 4000), 16384);
+  /* no more pixels than an 8192 square's */
+  assert.equal(canvasSide(9000, 8192), 8192);
   assert.equal(canvasSide(2, 40), 16);
 });
 
@@ -96,18 +110,32 @@ test('the first picture is the earliest one with a size of its own: a page laid 
     { id: 'card', w: 1200, h: 1200 },
   ];
   assert.deepEqual(firstPictureSize(clips, spans), { w: 1080, h: 1920 }, 'past the page that takes the canvas\'s size');
-  /* a film of such pages has no Original: the canvas shows its own shape (16:9), not "Original" */
-  assert.equal(firstPictureSize(clips.slice(0, 2), spans), null);
-  assert.equal(originalShape(wide, firstPictureSize(clips.slice(0, 2), spans)).current, false);
+  /* a film of such pages alone was made for its canvas: the one it has, then the one its pages kept as their size */
+  assert.deepEqual(firstPictureSize(clips.slice(0, 2), spans, tall), tall);
+  assert.deepEqual(firstPictureSize([{ ...clips[0], size: wide }], spans, tall), wide);
+  assert.equal(firstPictureSize([{ ...clips[0], size: { w: 900, h: 146 } }], spans, tall), null, 'a line of words in its box is no canvas');
+  assert.equal(firstPictureSize([clips[1]], spans, tall), null, 'nor is a sound');
   /* a page with its own size is a picture like any other */
   assert.deepEqual(firstPictureSize([clips[3]], spans), { w: 1200, h: 1200 });
 });
 
 test('Original is the first picture\'s shape, current when the stage has it', () => {
-  assert.deepEqual(originalShape(wide, { w: 3840, h: 2160 }), { frame: '3840:2160', current: true });
-  assert.deepEqual(originalShape(tall, { w: 1080, h: 1920 }), { frame: '1080:1920', current: false });
+  assert.deepEqual(originalShape(wide, { w: 3840, h: 2160 }), { frame: '16:9', current: true });
+  assert.deepEqual(originalShape(wide, { w: 1920, h: 1088 }), { frame: '16:9', current: true }, 'as good as 16:9');
+  assert.deepEqual(originalShape(tall, { w: 1080, h: 1920 }), { frame: '9:16', current: Math.abs(tall.w - (tall.h * 9) / 16) <= 2 });
   assert.deepEqual(canvasFor(wide, originalShape(wide, { w: 1080, h: 1920 }).frame!), { w: 1080, h: 1920 });
-  /* nothing to fit to, or a shape past 1:4 / 4:1: no Original */
-  assert.deepEqual(originalShape(wide, null), { frame: null, current: false });
-  assert.deepEqual(originalShape(wide, { w: 5000, h: 1000 }), { frame: null, current: false });
+  /* no picture yet: 16:9; a shape past 1:10 / 10:1: none */
+  assert.deepEqual(originalShape(wide, null), { frame: '16:9', current: true });
+  assert.deepEqual(originalShape({ w: 1080, h: 1920 }, null), { frame: '16:9', current: false });
+  assert.deepEqual(originalShape(wide, { w: 11000, h: 1000 }), { frame: null, current: false });
+  assert.deepEqual(originalShape(wide, { w: 5000, h: 1000 }), { frame: '5000:1000', current: false });
+});
+
+test('the first picture on a film that fits its footage gives the canvas its shape, unless another was picked', () => {
+  const phone = { w: 720, h: 1280 };
+  assert.deepEqual(canvasOfFirst(wide, phone), { w: 1080, h: 1920 }, 'the short side kept');
+  assert.deepEqual(canvasOfFirst(wide, phone, 'original'), { w: 1080, h: 1920 });
+  assert.equal(canvasOfFirst(wide, phone, '16:9'), null, '16:9 was picked');
+  assert.equal(canvasOfFirst({ w: 1080, h: 1080 }, phone), null, 'a square was written in the film');
+  assert.equal(canvasOfFirst(wide, { w: 3840, h: 2160 }), null, 'it has the shape already');
 });

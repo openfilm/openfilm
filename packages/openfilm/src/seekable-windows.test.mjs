@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -91,6 +92,81 @@ test('Windows grade waiters can cancel during a bounded source probe without sto
   assert.equal(a.signal.aborted, false);
   a.abort();
   assert.equal((await owner).size, 0);
+});
+
+test('only the last playback reader stops the writer and a late successful exit cannot publish its part', { timeout: 5000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'film-copy-readers-'));
+  const file = join(root, 'clip.mov'), seek = join(root, '.openfilm/cache/seek');
+  await writeFile(file, 'source');
+  const runs = [];
+  const probe = t.mock.method(childProcess, 'execFile', (_name, _args, _opts, done) =>
+    done(null, JSON.stringify({ streams: [{ codec_name: 'prores', width: 640, height: 360, avg_frame_rate: '30/1' }] })));
+  const spawn = t.mock.method(childProcess, 'spawn', (name, args) => {
+    assert.equal(name, 'ffmpeg');
+    const part = args.at(-1);
+    fs.writeFileSync(part, 'finished copy');
+    const proc = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(), exitCode: null, signalCode: null, kill: t.mock.fn(),
+    });
+    runs.push({ proc, part });
+    return proc;
+  });
+  syncBuiltinESMExports();
+  t.after(async () => {
+    probe.mock.restore(); spawn.mock.restore(); syncBuiltinESMExports();
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const ask = signal => seekableCopies([file], root, { plays: async () => false, fine: true, signal });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const first = new AbortController(), last = new AbortController();
+  const owner = ask(first.signal);
+  await turn();
+  let returned = false;
+  const waiter = ask(last.signal).finally(() => { returned = true; });
+  await turn();
+  assert.equal(runs.length, 1);
+  first.abort();
+  assert.equal((await owner).size, 0);
+  assert.equal(runs[0].proc.kill.mock.callCount(), 0);
+  last.abort();
+  await turn();
+  assert.equal(runs[0].proc.kill.mock.callCount(), 1);
+  assert.equal(returned, false);
+  runs[0].proc.emit('close', 0);
+  assert.equal((await waiter).size, 0);
+  assert.deepEqual(fs.readdirSync(seek), []);
+
+  const detached = new AbortController();
+  const again = ask(detached.signal);
+  await turn();
+  const survivor = ask();
+  await turn();
+  detached.abort();
+  assert.equal((await again).size, 0);
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1].proc.kill.mock.callCount(), 0);
+  runs[1].proc.emit('close', 0);
+  const copy = (await survivor).get(file);
+  assert.equal(await readFile(copy, 'utf8'), 'finished copy');
+  assert.equal(fs.existsSync(runs[1].part), false);
+
+  // A reader can also leave while an indexer is blocking the final rename.
+  await rm(copy);
+  const locked = new AbortController();
+  const writing = ask(locked.signal);
+  await turn();
+  const move = t.mock.method(fs, 'renameSync', () => {
+    locked.abort();
+    throw Object.assign(new Error('busy'), { code: 'EPERM' });
+  });
+  syncBuiltinESMExports();
+  try {
+    runs[2].proc.emit('close', 0);
+    assert.equal((await writing).size, 0);
+    assert.equal(move.mock.callCount(), 1);
+    assert.equal(fs.existsSync(copy), false);
+    assert.equal(fs.existsSync(runs[2].part), false);
+  } finally { move.mock.restore(); syncBuiltinESMExports(); }
 });
 
 test('a cancelled copy waiter detaches without stopping the owner or losing a late rejection', { timeout: 2000 }, async () => {

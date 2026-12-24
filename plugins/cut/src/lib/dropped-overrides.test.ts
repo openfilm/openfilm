@@ -120,3 +120,9 @@ it('knows the clips whose overrides the person changed from their steps: overrid
   ]);
   assert.deepEqual([...mine].sort(), ['a', 'c', 'd', 'e', 'f', 'h']);
 });
+
+it('remembers edits made by the sound inspector and the whole-film mixer', () => {
+  const props = ['audio', 'voiceClean', 'audioRepair'];
+  const edits = props.map((prop, index) => ({ clip: String(index), prop }));
+  assert.deepEqual([...overridesSetBy([{ redo: [{ op: 'props', edits }] }])], ['0', '1', '2']);
+});

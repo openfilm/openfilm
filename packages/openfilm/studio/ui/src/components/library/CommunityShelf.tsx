@@ -28,13 +28,14 @@ export function BrowseTabs<K extends string>({ label, choices, value, onChange, 
   );
 }
 
-export function Shelf({ title, all, children }: {
-  title: string; all: () => void; children: React.ReactNode;
+export function Shelf({ title, note, all, children }: {
+  title: string; /** what can be done with what is on it, in a few quiet words after its name */ note?: string; all: () => void; children: React.ReactNode;
 }) {
   return (
     <section className={styles.shelf} data-community-shelf={title}>
       <header>
         <h2><button type="button" className={styles.shelfLink} onClick={all}>{title}<ChevronRight size={17} aria-hidden /></button></h2>
+        {note ? <p className={styles.shelfNote}>{note}</p> : null}
       </header>
       {children}
     </section>
@@ -46,10 +47,11 @@ export const SHELF_MOST = 12;
 
 /**
  * A shelf's cards: in its grid, or (`scroll`, the Community's first page) in one row as many across as the grid shows,
- * the rest scrolled to sideways (ShelfRow).
+ * the rest scrolled to sideways (ShelfRow). `null`: they are still being read, their places are shown.
  */
-export function ShelfCards({ cards, grid, scroll = false }: { cards: readonly React.ReactNode[]; grid: string; scroll?: boolean }) {
+export function ShelfCards({ cards, grid, scroll = false }: { cards: readonly React.ReactNode[] | null; grid: string; scroll?: boolean }) {
   const t = useT();
+  if (!cards) return <div className={`${grid} ${styles.shelfReading}`} aria-busy="true">{[0, 1, 2, 3].map((card) => <span key={card} />)}</div>;
   if (!cards.length) return <p className={styles.shelfEmpty}>{t('communityHome.emptyCategory')}</p>;
   return scroll ? <ShelfRow grid={grid} count={cards.length}>{cards}</ShelfRow> : <div className={grid}>{cards}</div>;
 }

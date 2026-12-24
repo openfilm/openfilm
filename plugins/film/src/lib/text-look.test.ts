@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXT_DEFAULTS, currentOf, moveRuns, runValue, styleRuns, textRuns, textVars, textWords, tidyRuns, withLook, withMotion, withoutRunKeys, withRuns, withVars, withWords } from './text-look.ts';
+import { TEXT_DEFAULTS, currentOf, firstWords, hasLook, keptLook, lookOnly, moveRuns, runValue, styleRuns, textRuns, textVars, textWords, tidyRuns, withLetters, withLine, withLook, withMotion, withoutRunKeys, withRuns, withUnderline, withVars, withWords } from './text-look.ts';
 
 const clip = [{ fade: [0.2, 0] }, { at: ':root', style: { '--clip-length': '3s', '--color': 'red', '--stroke': '0.1em', '--size': '9vw', '--in': 'pop' } }, { at: '.t', text: 'Hi' }];
 
@@ -10,6 +10,10 @@ test('a text clip reads its own variables over the page\'s, and its words', () =
   assert.equal(vars['--weight'], TEXT_DEFAULTS['--weight']);
   assert.equal(textWords(clip), 'Hi');
   assert.equal(textWords([]), null);
+  /* a title's lines have names of their own; what says nothing is passed over */
+  assert.equal(firstWords([null, { overrides: [{ at: ':root', style: {} }] }, { overrides: [{ at: '.name', text: ' ' }, { at: '.role', text: 'Baker' }] }, { overrides: clip }]), 'Baker');
+  assert.equal(firstWords([{ overrides: clip }]), 'Hi');
+  assert.equal(firstWords([{}, undefined]), '');
 });
 
 test('a look takes the last look off (not the size, the motions or the length) and puts its own on', () => {
@@ -108,4 +112,84 @@ test('runs tidied: cut to the words, overlapping ones split with the later on to
   assert.deepEqual(tidyRuns([{ from: 0, to: 3, style: { color: 'red' } }, { from: 2, to: 9, style: { color: 'blue' } }], 5),
     [{ from: 0, to: 2, style: { color: 'red' } }, { from: 2, to: 5, style: { color: 'blue' } }]);
   assert.deepEqual(tidyRuns([{ from: 0, to: 1, style: { color: 'red' } }, { from: 1, to: 2, style: { color: 'red' } }], 5), [{ from: 0, to: 2, style: { color: 'red' } }]);
+});
+
+test('the words\' own CSS is kept with the words, and none is where it is as the page has it', () => {
+  const clip = [{ at: '.t', text: 'Hi' }, { at: ':root', style: { '--color': 'red' } }];
+  const set = withVars(clip, { 'text-decoration': 'underline', 'writing-mode': 'vertical-rl', 'line-height': '1.5', '--spacing': '0.1em' });
+  assert.deepEqual(set, [{ at: '.t', text: 'Hi', style: { textDecoration: 'underline', writingMode: 'vertical-rl', lineHeight: '1.5' } }, { at: ':root', style: { '--color': 'red', '--spacing': '0.1em' } }]);
+  const vars = textVars(set);
+  assert.equal(vars['text-decoration'], 'underline');
+  assert.equal(vars['writing-mode'], 'vertical-rl');
+  assert.equal(vars['text-transform'], 'none');
+  assert.deepEqual(withVars(set, { 'text-decoration': 'none', 'writing-mode': 'horizontal-tb', 'line-height': '1.15' }, ['--spacing']), clip, 'as it was');
+  /* the page's own words have an entry only for their CSS, and it goes with it */
+  assert.deepEqual(withVars([], { 'text-transform': 'uppercase' }), [{ at: '.t', style: { textTransform: 'uppercase' } }]);
+  assert.deepEqual(withVars([{ at: '.t', style: { textTransform: 'uppercase' } }], { 'text-transform': 'none' }), []);
+  /* an arc of nothing is no arc */
+  assert.deepEqual(withVars([], { '--arc': '30' }), [{ at: ':root', style: { '--arc': '30' } }]);
+  assert.deepEqual(withVars([{ at: ':root', style: { '--arc': '30' } }], { '--arc': '0' }), []);
+  /* the line named by its path, and what an agent wrote */
+  const path = [{ at: 'body > div.stage > div.box > span.t', text: 'Hi', style: { lineHeight: '120%', textDecorationLine: 'underline' } }];
+  assert.equal(textVars(path)['line-height'], '1.2');
+  assert.equal(textVars(path)['text-decoration'], 'underline');
+  assert.deepEqual(withVars(path, { 'text-decoration': 'none', 'line-height': '2' }), [{ at: path[0]!.at, text: 'Hi', style: { lineHeight: '2' } }]);
+});
+
+test('a kept look has the letters\' underline and case, and the layout where it is not as usual', () => {
+  const vars = textVars([{ at: '.t', text: 'Hi', style: { textDecoration: 'underline', writingMode: 'vertical-rl' } }, { at: ':root', style: { '--color': 'red', '--size': '40vh', '--in': 'rise' } }]);
+  const kept = keptLook(vars);
+  assert.equal(kept['text-decoration'], 'underline');
+  assert.equal(kept['text-transform'], 'none');
+  assert.equal(kept['writing-mode'], 'vertical-rl');
+  assert.ok(!('line-height' in kept) && !('--arc' in kept) && !('--size' in kept) && !('--in' in kept));
+  assert.ok(hasLook(vars, kept));
+  assert.ok(!hasLook({ ...vars, 'text-decoration': 'none' }, kept));
+  /* one of the library says nothing of them: put on, they stay; it is the one on whatever they are */
+  const library = { '--color': 'blue', '--stroke': '0.1em' };
+  const on = withLook([{ at: '.t', text: 'Hi', style: { writingMode: 'vertical-rl' } }], lookOnly(library));
+  assert.equal(textVars(on)['writing-mode'], 'vertical-rl');
+  assert.ok(hasLook(textVars(on), library));
+  assert.deepEqual(textVars(withLook([], kept))['writing-mode'], 'vertical-rl');
+});
+
+test('a change of the whole line is all of its characters\'', () => {
+  const clip = [{ at: '.t', text: 'abcd', runs: [{ from: 0, to: 2, style: { color: 'red', fontStyle: 'italic' } }] }];
+  assert.deepEqual(textRuns(withLine(clip, { '--fill': 'linear-gradient(red, blue)' })), [{ from: 0, to: 2, style: { fontStyle: 'italic' } }]);
+  assert.deepEqual(textRuns(withLine(clip, { '--italic': 'normal' })), [{ from: 0, to: 2, style: { color: 'red' } }]);
+  assert.deepEqual(textRuns(withLine(clip, { '--spacing': '0' })), textRuns(clip));
+});
+
+test('an underline on some characters, off some of an underlined line\'s, and the line\'s again', () => {
+  const line = [{ at: '.t', text: 'abcd' }];
+  const some = withUnderline(line, true, 1, 3);
+  assert.deepEqual(some, [{ at: '.t', text: 'abcd', runs: [{ from: 1, to: 3, style: { textDecoration: 'underline' } }] }]);
+  const all = withUnderline(some, true);
+  assert.deepEqual(all, [{ at: '.t', text: 'abcd', style: { textDecoration: 'underline' } }]);
+  const off = withUnderline(all, false, 1, 2);
+  assert.equal(textVars(off)['text-decoration'], 'none');
+  assert.deepEqual(textRuns(off), [{ from: 0, to: 1, style: { textDecoration: 'underline' } }, { from: 2, to: 4, style: { textDecoration: 'underline' } }]);
+  assert.deepEqual(withUnderline(off, true, 1, 2), all, 'every one of them: the line');
+  assert.deepEqual(withUnderline(all, false), line);
+});
+
+test('a change of the letters is of those picked, or of the whole line', () => {
+  const line = withWords(withVars([], { '--color': '#ff0000' }), 'abcdef');
+  const some = withLetters(line, 'color', '#00ff00', { from: 1, to: 3 });
+  assert.deepEqual(textRuns(some), [{ from: 1, to: 3, style: { color: '#00ff00' } }]);
+  assert.deepEqual(textRuns(withLetters(some, 'color', '#ff0000', { from: 1, to: 3 })), [], 'as the line has it: nothing of their own');
+  const all = withLetters(some, 'color', '#0000ff', null);
+  assert.equal(textVars(all)['--color'], '#0000ff');
+  assert.deepEqual(textRuns(all), []);
+  assert.deepEqual(textRuns(withLetters(line, 'textDecoration', 'underline', { from: 0, to: 2 })), [{ from: 0, to: 2, style: { textDecoration: 'underline' } }]);
+  assert.deepEqual(textRuns(withLetters(line, 'fontSize', '1em', { from: 0, to: 2 })), []);
+});
+
+test('characters of a color of their own keep it while the colors of the fill change', () => {
+  const fill = (css: string) => ({ '--color': 'transparent', '--fill': css });
+  const line = withWords(withLine([], fill('linear-gradient(0deg, red, blue)')), 'abcdef');
+  const some = withLetters(line, 'color', '#00ff00', { from: 0, to: 2 });
+  assert.equal(textRuns(withLine(some, fill('linear-gradient(90deg, red, blue)'))).length, 1);
+  assert.equal(textRuns(withLine(some, { '--color': '#ffffff', '--fill': 'none' })).length, 0, 'one color for all of them');
+  assert.equal(textRuns(withLine(withLetters(withWords([], 'abc'), 'color', '#00ff00', { from: 0, to: 2 }), fill('linear-gradient(0deg, red, blue)'))).length, 0, 'a fill for all of them');
 });

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "jotform",
+  "description": "Your Jotform account for the agent: it makes forms and tables, sums up what people sent, and prepares papers to sign, such as releases.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/jotform",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 179,
+      "icon": "plug",
+      "title": {
+        "en": "Jotform",
+        "zh-CN": "Jotform",
+        "ja": "Jotform",
+        "ko": "Jotform",
+        "es": "Jotform"
+      },
+      "summary": {
+        "en": "Your Jotform account for the agent: it makes forms and tables, sums up what people sent, and prepares papers to sign, such as releases.",
+        "zh-CN": "让智能体用你的 Jotform：做表单和表格，汇总别人填的内容，准备要签字的文件，比如肖像授权书。",
+        "ja": "Jotform をエージェントに：フォームや表を作り、届いた内容をまとめ、出演承諾書など署名用の書類も用意します。",
+        "ko": "에이전트가 내 Jotform을 사용: 양식과 표를 만들고, 받은 내용을 정리하고, 출연 동의서처럼 서명받을 문서도 준비합니다.",
+        "es": "Tu cuenta de Jotform para el agente: crea formularios y tablas, resume lo que te enviaron y prepara documentos para firmar, como una cesión de imagen."
+      },
+      "details": {
+        "en": "When to use it: you collect sign-ups or need people in a film to sign a release. A free account has 5 forms and 100 submissions a month. In a company workspace, an admin has to install it first.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Prepare a release for the three guests in my film\". Sending papers to sign, or a form to someone, emails them at once. The agent asks you before that, and before it changes anything in Jotform.",
+        "zh-CN": "什么时候用：你要收报名，或者要片子里出镜的人签授权书。免费账号有 5 个表单，每个月收 100 份。公司工作区要管理员先安装。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「做一份出镜授权书，准备发给三位嘉宾」。把文件发去签字、把表单派给某人，对方马上就会收到邮件。这些和其它改动，智能体都会先问你。",
+        "ja": "使うとき：申し込みを集めたり、出演者に承諾書へ署名してもらったりするとき。無料アカウントはフォーム 5 つ、月 100 件まで。会社のワークスペースでは、先に管理者が導入する必要があります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「動画に出る 3 人のゲスト用に出演承諾書を用意して」。署名の依頼やフォームの割り当てをすると、相手にすぐメールが届きます。その前にも、Jotform の中を変える前にも確認されます。",
+        "ko": "언제: 신청을 받거나 영상에 나오는 사람에게 동의서 서명을 받아야 할 때. 무료 계정은 양식 5개, 한 달 100건까지. 회사 워크스페이스에서는 관리자가 먼저 설치해야 합니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"영상에 나올 출연자 세 명의 동의서를 준비해 줘\". 서명을 요청하거나 양식을 누군가에게 배정하면 상대에게 바로 이메일이 갑니다. 그 전에도, Jotform의 내용을 바꾸기 전에도 먼저 묻습니다.",
+        "es": "Cuándo: recoges inscripciones o necesitas que quien sale en el vídeo firme una cesión. Una cuenta gratuita tiene 5 formularios y 100 envíos al mes. En un espacio de empresa, antes tiene que instalarlo un administrador.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Prepara una cesión de imagen para los tres invitados de mi vídeo». Al enviar un documento a firmar o asignar un formulario, la persona recibe un correo al momento. El agente te pregunta antes de eso y antes de cambiar algo en Jotform."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "做一份出镜授权书，准备发给三位嘉宾",
+            "does": "写好文件和签名栏，给你看过，你同意了再发。"
+          },
+          {
+            "say": "把报名表里的人按城市排好",
+            "does": "读收到的内容，整理成表。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Prepare a release for the three guests in my film",
+            "does": "Writes it with the signature fields, and sends it only when you agree."
+          },
+          {
+            "say": "Sort the people who signed up by city",
+            "does": "Reads the submissions and makes a table."
+          }
+        ],
+        "ja": [
+          {
+            "say": "動画に出る 3 人のゲスト用に出演承諾書を用意して",
+            "does": "署名欄付きで書類を作り、了承を得てから送ります。"
+          },
+          {
+            "say": "申し込んだ人を都市ごとに並べて",
+            "does": "届いた内容を読み、表にまとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "영상에 나올 출연자 세 명의 동의서를 준비해 줘",
+            "does": "서명란을 넣어 만들고, 동의해야만 보냅니다."
+          },
+          {
+            "say": "신청한 사람들을 도시별로 정리해 줘",
+            "does": "받은 내용을 읽고 표로 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Prepara una cesión de imagen para los tres invitados de mi vídeo",
+            "does": "La escribe con los campos de firma y solo la envía si estás de acuerdo."
+          },
+          {
+            "say": "Ordena por ciudad a quienes se inscribieron",
+            "does": "Lee los envíos y hace una tabla."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "做表单",
+              "text": "报名、反馈、订购。"
+            },
+            {
+              "icon": "copy",
+              "title": "签字文件",
+              "text": "授权书、合同都行。"
+            },
+            {
+              "icon": "list",
+              "title": "汇总回复",
+              "text": "一问就有结论。"
+            },
+            {
+              "icon": "folder",
+              "title": "表格",
+              "text": "把信息放在一处。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Forms",
+              "text": "Sign-ups, feedback, orders."
+            },
+            {
+              "icon": "copy",
+              "title": "Papers to sign",
+              "text": "Releases and agreements."
+            },
+            {
+              "icon": "list",
+              "title": "Replies summed up",
+              "text": "Ask and get the answer."
+            },
+            {
+              "icon": "folder",
+              "title": "Tables",
+              "text": "Everything in one place."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "フォーム",
+              "text": "申し込み、感想、注文。"
+            },
+            {
+              "icon": "copy",
+              "title": "署名書類",
+              "text": "承諾書や契約書。"
+            },
+            {
+              "icon": "list",
+              "title": "返信のまとめ",
+              "text": "聞けば答えが出る。"
+            },
+            {
+              "icon": "folder",
+              "title": "表",
+              "text": "情報をひとつに。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "양식",
+              "text": "신청, 의견, 주문."
+            },
+            {
+              "icon": "copy",
+              "title": "서명 문서",
+              "text": "동의서와 계약서."
+            },
+            {
+              "icon": "list",
+              "title": "답 정리",
+              "text": "물으면 바로 답이."
+            },
+            {
+              "icon": "folder",
+              "title": "표",
+              "text": "정보를 한곳에."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "Formularios",
+              "text": "Inscripciones, opiniones, pedidos."
+            },
+            {
+              "icon": "copy",
+              "title": "Papeles para firmar",
+              "text": "Cesiones y acuerdos."
+            },
+            {
+              "icon": "list",
+              "title": "Respuestas resumidas",
+              "text": "Pregunta y lo sabrás."
+            },
+            {
+              "icon": "folder",
+              "title": "Tablas",
+              "text": "Todo en un sitio."
+            }
+          ]
+        }
+      },
+      "about": "makes forms, tables and papers to sign in the person's Jotform, reads and sums up submissions; sending for signature emails people at once (Jotform's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who collect answers and signatures",
+        "zh-CN": "要收资料、收签字的团队",
+        "ja": "回答や署名を集めるチーム",
+        "ko": "답과 서명을 모으는 팀",
+        "es": "Equipos que recogen respuestas y firmas"
+      },
+      "on": false
+    }
+  }
+}

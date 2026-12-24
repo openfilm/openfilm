@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "windsor-ai",
+  "description": "Post and report with Windsor.ai: the agent publishes to Instagram, Facebook, YouTube, LinkedIn and Threads, and compares how your posts do.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/windsor-ai",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 89,
+      "icon": "plug",
+      "title": {
+        "en": "Windsor.ai",
+        "zh-CN": "Windsor.ai",
+        "ja": "Windsor.ai",
+        "ko": "Windsor.ai",
+        "es": "Windsor.ai"
+      },
+      "summary": {
+        "en": "Post and report with Windsor.ai: the agent publishes to Instagram, Facebook, YouTube, LinkedIn and Threads, and compares how your posts do.",
+        "zh-CN": "用 Windsor.ai 发帖和看数据：智能体把内容发到 Instagram、Facebook、YouTube、LinkedIn 和 Threads，再对比各帖的表现。",
+        "ja": "Windsor.ai で投稿と分析：Instagram・Facebook・YouTube・LinkedIn・Threads に投稿し、投稿の反応を比べます。",
+        "ko": "Windsor.ai로 게시와 분석: Instagram, Facebook, YouTube, LinkedIn, Threads에 올리고 게시물 성과를 비교합니다.",
+        "es": "Publica y mide con Windsor.ai: el agente publica en Instagram, Facebook, YouTube, LinkedIn y Threads, y compara cómo funcionan tus publicaciones."
+      },
+      "details": {
+        "en": "When to use it: you post your films to several social accounts and want to see what works.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Which of last month's posts got the most views on Instagram and YouTube?\". Videos and pictures go out from a public link, and YouTube uploads are up to 100 MB; Instagram needs a business or creator account. The agent asks you before it changes anything in Windsor.ai.",
+        "zh-CN": "什么时候用：你把片子发到好几个社媒账号，想看哪条效果好。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「上个月哪些帖子在 Instagram 和 YouTube 上播放最多」。视频和图片要从公开链接发出，YouTube 上传最大 100 MB；Instagram 需要商业或创作者账号。智能体改动 Windsor.ai 里的东西前会先问你。",
+        "ja": "使うとき：作品を複数の SNS アカウントに投稿し、何が効いているか知りたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「先月の投稿で Instagram と YouTube の再生が多かったのはどれ」。動画と画像は公開リンクから投稿し、YouTube へのアップロードは 100 MB まで。Instagram はビジネスかクリエイターのアカウントが必要です。Windsor.ai の中を変える前には確認されます。",
+        "ko": "언제: 영상을 여러 소셜 계정에 올리고 무엇이 잘 되는지 보고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"지난달 게시물 중 Instagram과 YouTube에서 조회가 가장 많은 건 뭐야\". 영상과 이미지는 공개 링크로 올리며, YouTube 업로드는 100MB까지입니다. Instagram은 비즈니스나 크리에이터 계정이 필요합니다. Windsor.ai의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: publicas tus vídeos en varias cuentas y quieres ver qué funciona.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Qué publicaciones del mes pasado tuvieron más vistas en Instagram y YouTube?». Los vídeos e imágenes se publican desde un enlace público, y las subidas a YouTube llegan hasta 100 MB; Instagram necesita una cuenta de empresa o de creador. El agente te pregunta antes de cambiar algo en Windsor.ai."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "上个月哪些帖子在 Instagram 和 YouTube 上播放最多",
+            "does": "拉取各平台的数据，对比各帖表现。"
+          },
+          {
+            "say": "明天早上 9 点把这条视频发到我们的 Facebook 主页",
+            "does": "用视频链接定好发布时间，跟你确认。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Which of last month's posts got the most views on Instagram and YouTube?",
+            "does": "Pulls each platform's numbers and compares the posts."
+          },
+          {
+            "say": "Post this video to our Facebook page tomorrow at 9 am",
+            "does": "Schedules the post from the video's link and confirms the time."
+          }
+        ],
+        "ja": [
+          {
+            "say": "先月の投稿で Instagram と YouTube の再生が多かったのはどれ",
+            "does": "各プラットフォームの数字を取り、投稿を比べます。"
+          },
+          {
+            "say": "この動画を明日の朝 9 時にうちの Facebook ページに投稿して",
+            "does": "動画のリンクから投稿を予約し、時刻を確認します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "지난달 게시물 중 Instagram과 YouTube에서 조회가 가장 많은 건 뭐야",
+            "does": "플랫폼별 수치를 가져와 게시물을 비교합니다."
+          },
+          {
+            "say": "이 영상을 내일 오전 9시에 우리 Facebook 페이지에 올려 줘",
+            "does": "영상 링크로 게시를 예약하고 시간을 확인합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Qué publicaciones del mes pasado tuvieron más vistas en Instagram y YouTube?",
+            "does": "Saca las cifras de cada plataforma y compara las publicaciones."
+          },
+          {
+            "say": "Publica este vídeo mañana a las 9 en nuestra página de Facebook",
+            "does": "Programa la publicación desde el enlace del vídeo y confirma la hora."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "发布",
+              "text": "帖子、短视频、快拍。"
+            },
+            {
+              "icon": "list",
+              "title": "排期",
+              "text": "提前定好发布时间。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数据",
+              "text": "各平台对比。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "回复、隐藏或删除。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "Publish",
+              "text": "Posts, Reels, Stories."
+            },
+            {
+              "icon": "list",
+              "title": "Schedule",
+              "text": "Set the time ahead."
+            },
+            {
+              "icon": "gauge",
+              "title": "Analytics",
+              "text": "Platforms side by side."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Reply, hide or delete."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "投稿",
+              "text": "投稿、リール、ストーリーズ。"
+            },
+            {
+              "icon": "list",
+              "title": "予約",
+              "text": "時刻を先に決める。"
+            },
+            {
+              "icon": "gauge",
+              "title": "分析",
+              "text": "プラットフォームを並べて比較。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "返信、非表示、削除。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "게시",
+              "text": "게시물, 릴스, 스토리."
+            },
+            {
+              "icon": "list",
+              "title": "예약",
+              "text": "시간을 미리 정해요."
+            },
+            {
+              "icon": "gauge",
+              "title": "분석",
+              "text": "플랫폼별 나란히 비교."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "답글, 숨기기, 삭제."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "Publica",
+              "text": "Posts, Reels e historias."
+            },
+            {
+              "icon": "list",
+              "title": "Programa",
+              "text": "Fija la hora antes."
+            },
+            {
+              "icon": "gauge",
+              "title": "Analítica",
+              "text": "Plataformas lado a lado."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Responde, oculta o borra."
+            }
+          ]
+        }
+      },
+      "about": "posts to Instagram, Facebook, YouTube, LinkedIn and Threads from public links and compares how posts do (Windsor.ai's own MCP server, for social media)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who post across several platforms",
+        "zh-CN": "在多个平台发内容的创作者和团队",
+        "ja": "複数のプラットフォームに投稿するクリエイターとチーム",
+        "ko": "여러 플랫폼에 올리는 크리에이터와 팀",
+        "es": "Creadores y equipos que publican en varias plataformas"
+      },
+      "on": false
+    }
+  }
+}

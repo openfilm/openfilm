@@ -1,6 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dockedSidebarWidth, inOrder, moveInList, parseOpen, parseOrder, parseWidth, SIDEBAR_WIDTH } from './sidebar-state.ts';
+import { dockedSidebarWidth, inOrder, moveInList, parseOpen, parseOrder, parseWidth, recentSession, sidebarProjects, SIDEBAR_WIDTH } from './sidebar-state.ts';
+
+test('opening a project leaves both the default and the dragged order intact', () => {
+  const projects = [
+    { id: 'a', createdAt: 100, openedAt: 300 },
+    { id: 'b', createdAt: 200, openedAt: 200 },
+    { id: 'c', createdAt: 200, openedAt: 100 },
+  ];
+  const openedAgain = projects.map(row => row.id === 'c' ? { ...row, openedAt: 400 } : row)
+    .sort((a, b) => b.openedAt - a.openedAt);
+  const ids = (rows: { id: string }[]) => rows.map(row => row.id);
+  assert.deepEqual(ids(sidebarProjects(projects)), ['b', 'c', 'a']);
+  assert.deepEqual(ids(sidebarProjects(openedAgain)), ['b', 'c', 'a']);
+  const saved = parseOrder(JSON.stringify({ projects: ['a', 'c', 'b'] })).projects;
+  assert.deepEqual(ids(sidebarProjects(openedAgain, saved)), ['a', 'c', 'b']);
+  assert.deepEqual(ids(sidebarProjects([...openedAgain, { id: 'new', createdAt: 500, openedAt: 500 }], saved)), ['new', 'a', 'c', 'b']);
+  assert.deepEqual(ids(sidebarProjects([{ id: 'b', openedAt: 300 }, { id: 'a', openedAt: 100 }])), ['a', 'b']);
+});
+
+test('a project resumes its last conversation or the draft in its open tab', () => {
+  const sessions = [
+    { id: 'pinned', title: 'One', pinned: true, updatedAt: '2026-02-01' },
+    { id: 'edited', title: 'Two', updatedAt: '2026-02-02' },
+    { id: 'archived', title: 'Three', archived: true, updatedAt: '2026-02-03' },
+  ];
+  assert.equal(recentSession({ current: 'pinned', sessions }, false), 'pinned');
+  assert.equal(recentSession({ current: 'draft', sessions }, true), 'draft');
+  assert.equal(recentSession({ current: 'gone', sessions }, false), 'edited');
+  assert.equal(recentSession({ current: 'archived', sessions }, false), 'edited');
+  assert.equal(recentSession({ current: null, sessions }, false), 'edited');
+  assert.equal(recentSession({ current: null, sessions: [] }, false), null);
+  assert.equal(recentSession({ current: 'archived', sessions: [sessions[2]] }, false), null);
+});
 
 test('never dragged, the sidebar is 224 px, a fifth of a narrow window', () => {
   assert.equal(dockedSidebarWidth(null, 1480), 224);

@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/box/skills/box",
+  "order": 9,
+  "icon": "box",
+  "title": {
+    "en": "Box",
+    "zh-CN": "Box",
+    "ja": "Box",
+    "ko": "Box",
+    "es": "Box"
+  },
+  "summary": {
+    "en": "How the agent works with your Box: finding and downloading footage, uploading the film, links, and what it asks you first.",
+    "zh-CN": "智能体怎么用你的 Box：找素材、下载、上传成片、开分享链接，哪些事要先问你。",
+    "ja": "エージェントが Box を使う方法：素材の検索とダウンロード、動画のアップロード、共有リンク、先に確認すること。",
+    "ko": "에이전트가 Box를 쓰는 법: 자료 찾기와 내려받기, 영상 올리기, 공유 링크, 먼저 물어볼 일.",
+    "es": "Cómo trabaja el agente con tu Box: buscar y descargar material, subir la película, crear enlaces y qué te pregunta antes."
+  },
+  "details": {
+    "en": "When it is used: before the agent looks in your Box, downloads from it, uploads to it or shares a file.\nWhat it teaches: Box's own command line: signing in on Box's page, finding and downloading footage, uploading the film, making links, and which changes need your yes.\nTurned off: the agent does not use your Box.",
+    "zh-CN": "什么时候用：智能体在你的 Box 里找东西、下载、上传或开分享链接之前会读它。\n它教什么：怎么用 Box 官方的命令行：在 Box 的页面上登录，找素材、下载，上传成片，开链接，哪些改动要你同意。\n关掉后：智能体不用你的 Box。",
+    "ja": "使う場面：エージェントが Box を見る・ダウンロードする・アップロードする・共有する前に読みます。\n教えること：Box 公式のコマンドラインの使い方。Box の画面でのサインイン、素材の検索とダウンロード、動画のアップロード、リンク、あなたの OK が必要な変更。\nオフにすると：エージェントはあなたの Box を使いません。",
+    "ko": "언제 쓰나요: 에이전트가 Box를 살펴보거나, 내려받거나, 올리거나, 공유하기 전에 읽습니다.\n무엇을 알려 주나요: Box 공식 명령줄 사용법. Box 페이지에서 로그인하기, 자료 찾기와 내려받기, 영상 올리기, 링크, 승인이 필요한 변경.\n끄면: 에이전트가 내 Box를 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente mire en tu Box, descargue, suba o comparta algo.\nQué enseña: la línea de comandos de Box: iniciar sesión en la página de Box, buscar y descargar material, subir la película, los enlaces y qué cambios necesitan tu sí.\nSi se desactiva: el agente no usa tu Box."
+  }
+}

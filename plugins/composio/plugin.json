@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "composio",
+  "description": "Apps with no connector here, through your own Composio account: once an app is linked there, the agent can read and work in it.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/composio",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 186,
+      "icon": "plug",
+      "title": {
+        "en": "Composio",
+        "zh-CN": "Composio",
+        "ja": "Composio",
+        "ko": "Composio",
+        "es": "Composio"
+      },
+      "summary": {
+        "en": "Apps with no connector here, through your own Composio account: once an app is linked there, the agent can read and work in it.",
+        "zh-CN": "这里没有的应用，可以借你自己的 Composio 账号来用：在那边绑好应用，智能体就能读取和操作。",
+        "ja": "ここにコネクターのないアプリも、自分の Composio アカウント経由で：そこでアプリをつなぐと、エージェントが読んで操作できます。",
+        "ko": "여기에 커넥터가 없는 앱도 내 Composio 계정을 거쳐서: 거기서 앱을 연결하면 에이전트가 읽고 다룰 수 있습니다.",
+        "es": "Apps que aquí no tienen conector, con tu propia cuenta de Composio: al vincular allí una app, el agente puede leer y trabajar en ella."
+      },
+      "details": {
+        "en": "When to use it: the app you need is not in this list; if it is, use its own connector. Composio's cloud keeps the sign-in of every app you link and records requests and answers for up to a year. In May 2026 an intruder there took some customers' credentials.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Get last week's new customers from my CRM through Composio\". Link only what you need. To stop, remove Composio in that app's own settings too. The agent asks you before it does anything there.",
+        "zh-CN": "什么时候用：你要的应用这里没有；有的话，直接用它自己的连接器。你绑的每个应用，登录凭证都存在 Composio 的云端，请求和返回的内容最长留一年。2026 年 5 月有人入侵了 Composio，拿走了部分客户的凭证。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用 Composio 从我的 CRM 里取出上周的新客户名单」。只绑用得到的应用。不用了，还要去那个应用自己的设置里移除 Composio。智能体在那边做任何事之前都会先问你。",
+        "ja": "使うとき：必要なアプリがこの一覧にないとき。あるなら、そのコネクターを使ってください。つないだアプリの認証情報は Composio のクラウドに置かれ、やり取りの内容は最長 1 年残ります。2026 年 5 月には侵入があり、一部の顧客の認証情報が盗まれました。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Composio 経由で、CRM から先週の新規顧客を取ってきて」。つなぐのは必要なアプリだけに。やめるときは、そのアプリの設定からも Composio を外してください。そこで何かをする前には確認されます。",
+        "ko": "언제: 필요한 앱이 이 목록에 없을 때. 있다면 그 커넥터를 쓰세요. 연결한 앱의 로그인 정보는 Composio 클라우드에 보관되고, 요청과 답은 최대 1년 동안 기록됩니다. 2026년 5월에는 침입자가 일부 고객의 인증 정보를 가져갔습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Composio로 내 CRM에서 지난주 새 고객 목록을 가져와 줘\". 꼭 필요한 앱만 연결하세요. 그만 쓸 때는 그 앱의 설정에서도 Composio를 빼세요. 거기서 무엇을 하든 먼저 묻습니다.",
+        "es": "Cuándo: la app que necesitas no está en esta lista; si está, usa su conector. La nube de Composio guarda el acceso de cada app que vincules y registra peticiones y respuestas hasta un año. En mayo de 2026 un intruso se llevó credenciales de algunos clientes.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Trae de mi CRM los clientes nuevos de la semana pasada con Composio». Vincula solo lo necesario. Para dejarlo, quita Composio también en los ajustes de esa app. El agente te pregunta antes de hacer nada allí."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用 Composio 从我的 CRM 里取出上周的新客户名单",
+            "does": "先给你链接去绑定，再把名单取回来。"
+          },
+          {
+            "say": "断开 Composio 里绑的那个应用",
+            "does": "删掉绑定，提醒你去应用自己的设置里也移除。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Get last week's new customers from my CRM through Composio",
+            "does": "Gives you a link to connect the app first, then fetches the list."
+          },
+          {
+            "say": "Disconnect that app from Composio",
+            "does": "Removes the link and reminds you to remove Composio in the app too."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Composio 経由で、CRM から先週の新規顧客を取ってきて",
+            "does": "まずアプリをつなぐリンクを渡し、そのあと一覧を取ります。"
+          },
+          {
+            "say": "Composio につないだあのアプリを切って",
+            "does": "接続を消し、アプリ側の設定からも外すよう伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Composio로 내 CRM에서 지난주 새 고객 목록을 가져와 줘",
+            "does": "먼저 앱을 연결할 링크를 주고, 그다음 목록을 가져옵니다."
+          },
+          {
+            "say": "Composio에 연결한 그 앱을 끊어 줘",
+            "does": "연결을 지우고, 앱의 설정에서도 빼라고 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Trae de mi CRM los clientes nuevos de la semana pasada con Composio",
+            "does": "Primero te da un enlace para vincular la app y luego trae la lista."
+          },
+          {
+            "say": "Desvincula esa app de Composio",
+            "does": "Quita el vínculo y te recuerda quitar Composio también en la app."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "workflow",
+              "title": "很多应用",
+              "text": "一个账号通到它们。"
+            },
+            {
+              "icon": "list",
+              "title": "读取",
+              "text": "把那边的内容取过来。"
+            },
+            {
+              "icon": "send",
+              "title": "操作",
+              "text": "发消息、建条目，先问你。"
+            },
+            {
+              "icon": "gauge",
+              "title": "每月 1 万次",
+              "text": "免费账号的调用次数。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "workflow",
+              "title": "Many apps",
+              "text": "Reached with one account."
+            },
+            {
+              "icon": "list",
+              "title": "Reading",
+              "text": "What you need, brought here."
+            },
+            {
+              "icon": "send",
+              "title": "Doing",
+              "text": "Asked of you first."
+            },
+            {
+              "icon": "gauge",
+              "title": "10,000 calls a month",
+              "text": "On a free account."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "workflow",
+              "title": "多くのアプリ",
+              "text": "ひとつのアカウントから。"
+            },
+            {
+              "icon": "list",
+              "title": "読む",
+              "text": "必要なものを持ってくる。"
+            },
+            {
+              "icon": "send",
+              "title": "操作する",
+              "text": "先に確認されます。"
+            },
+            {
+              "icon": "gauge",
+              "title": "月 1 万回",
+              "text": "無料アカウントの上限。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "workflow",
+              "title": "많은 앱",
+              "text": "계정 하나로."
+            },
+            {
+              "icon": "list",
+              "title": "읽기",
+              "text": "필요한 것을 가져옵니다."
+            },
+            {
+              "icon": "send",
+              "title": "다루기",
+              "text": "먼저 묻고 합니다."
+            },
+            {
+              "icon": "gauge",
+              "title": "한 달 1만 번",
+              "text": "무료 계정의 한도."
+            }
+          ],
+          "es": [
+            {
+              "icon": "workflow",
+              "title": "Muchas apps",
+              "text": "Con una sola cuenta."
+            },
+            {
+              "icon": "list",
+              "title": "Leer",
+              "text": "Lo que necesites, aquí."
+            },
+            {
+              "icon": "send",
+              "title": "Actuar",
+              "text": "Preguntándote antes."
+            },
+            {
+              "icon": "gauge",
+              "title": "10.000 consultas al mes",
+              "text": "Con cuenta gratuita."
+            }
+          ]
+        }
+      },
+      "about": "reaches apps with no connector here through the person's own Composio account, which holds their sign-ins in its cloud; prefer an app's own connector (Composio's MCP server)",
+      "category": "tool",
+      "difficulty": 3,
+      "ease": 2,
+      "cost": "free",
+      "audience": {
+        "en": "People whose app has no connector here",
+        "zh-CN": "要用的应用这里没有的人",
+        "ja": "使うアプリのコネクターがここにない人",
+        "ko": "쓰는 앱의 커넥터가 여기 없는 사람",
+        "es": "Quienes usan una app sin conector aquí"
+      },
+      "on": false
+    }
+  }
+}

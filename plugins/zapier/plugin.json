@@ -28,17 +28,17 @@
         "es": "Miles de apps con Zapier: el agente puede usar cualquier app que tengas en Zapier, de Google Sheets a Slack."
       },
       "details": {
-        "en": "When to use it: the app you need has no connector here but is in Zapier. Choose which actions the agent may use in Zapier's MCP settings.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the finished film's link to the #marketing channel in Slack\". The agent asks you before it changes anything in Zapier.",
-        "zh-CN": "什么时候用：你要的应用这里没有连接器，但 Zapier 里有。在 Zapier 的 MCP 设置里选好智能体能用哪些动作。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把成片的链接发到 Slack 的 #marketing 频道」。智能体改动 Zapier 里的东西前会先问你。",
-        "ja": "使うとき：必要なアプリのコネクタがここになく、Zapier にはあるとき。エージェントが使えるアクションは Zapier の MCP 設定で選びます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「完成した映像のリンクを Slack の #marketing チャンネルに送って」。Zapier の中を変える前には確認されます。",
-        "ko": "언제: 필요한 앱의 커넥터가 여기엔 없지만 Zapier에는 있을 때. 에이전트가 쓸 동작은 Zapier의 MCP 설정에서 고릅니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"완성된 영상 링크를 Slack #marketing 채널에 보내 줘\". Zapier의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: la app que necesitas no tiene conector aquí pero está en Zapier. Elige qué acciones puede usar el agente en los ajustes MCP de Zapier.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Manda el enlace de la película terminada al canal #marketing de Slack». El agente te pregunta antes de cambiar algo en Zapier."
+        "en": "When to use it: the app you need has no connector here but is in Zapier. The agent works with the apps you have connected there.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Send the finished film's link to the #marketing channel in Slack\". From 5 January 2027 each call that works uses one task of your Zapier plan (the free plan has 100 a month). The agent asks you before it changes anything in Zapier.",
+        "zh-CN": "什么时候用：你要的应用这里没有连接器，但 Zapier 里有。智能体用的是你在 Zapier 里连好的应用。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把成片的链接发到 Slack 的 #marketing 频道」。2027 年 1 月 5 日起，每次成功调用用掉你 Zapier 方案里的 1 个任务（免费版每月 100 个）。智能体改动 Zapier 里的东西前会先问你。",
+        "ja": "使うとき：必要なアプリのコネクタがここになく、Zapier にはあるとき。エージェントは Zapier に接続済みのアプリを使います。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「完成した映像のリンクを Slack の #marketing チャンネルに送って」。2027 年 1 月 5 日からは、成功した呼び出しごとに Zapier プランのタスクを 1 つ使います（無料プランは月 100）。Zapier の中を変える前には確認されます。",
+        "ko": "언제: 필요한 앱의 커넥터가 여기엔 없지만 Zapier에는 있을 때. 에이전트는 Zapier에 연결해 둔 앱을 씁니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"완성된 영상 링크를 Slack #marketing 채널에 보내 줘\". 2027년 1월 5일부터는 성공한 호출마다 Zapier 요금제의 작업 1개를 씁니다(무료 요금제는 월 100개). Zapier의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: la app que necesitas no tiene conector aquí pero está en Zapier. El agente trabaja con las apps que ya tienes conectadas allí.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Manda el enlace de la película terminada al canal #marketing de Slack». Desde el 5 de enero de 2027, cada llamada que sale bien gasta una tarea de tu plan de Zapier (el gratuito tiene 100 al mes). El agente te pregunta antes de cambiar algo en Zapier."
       },
       "examples": {
         "zh-CN": [
           {
             "say": "把成片的链接发到 Slack 的 #marketing 频道",
-            "does": "用你在 Zapier 里设好的 Slack 动作发这条消息。"
+            "does": "用你在 Zapier 里连好的 Slack 发这条消息。"
           },
           {
             "say": "把这条视频的标题和链接加到我的「发布记录」Google 表格",
@@ -48,7 +48,7 @@
         "en": [
           {
             "say": "Send the finished film's link to the #marketing channel in Slack",
-            "does": "Uses the Slack action you set up in Zapier to post the message."
+            "does": "Posts the message through the Slack you connected in Zapier."
           },
           {
             "say": "Add this video's title and link to my Google Sheet of releases",
@@ -58,7 +58,7 @@
         "ja": [
           {
             "say": "完成した映像のリンクを Slack の #marketing チャンネルに送って",
-            "does": "Zapier で設定した Slack のアクションでメッセージを送ります。"
+            "does": "Zapier に接続した Slack でメッセージを送ります。"
           },
           {
             "say": "この映像のタイトルとリンクを「公開記録」の Google スプレッドシートに追加して",
@@ -68,7 +68,7 @@
         "ko": [
           {
             "say": "완성된 영상 링크를 Slack #marketing 채널에 보내 줘",
-            "does": "Zapier에 설정한 Slack 동작으로 메시지를 보냅니다."
+            "does": "Zapier에 연결한 Slack으로 메시지를 보냅니다."
           },
           {
             "say": "이 영상의 제목과 링크를 「공개 기록」 Google 스프레드시트에 추가해 줘",
@@ -78,7 +78,7 @@
         "es": [
           {
             "say": "Manda el enlace de la película terminada al canal #marketing de Slack",
-            "does": "Usa la acción de Slack que configuraste en Zapier para enviar el mensaje."
+            "does": "Envía el mensaje con el Slack que conectaste en Zapier."
           },
           {
             "say": "Añade el título y el enlace de este vídeo a mi hoja de Google de lanzamientos",
@@ -96,8 +96,8 @@
             },
             {
               "icon": "list",
-              "title": "你选的动作",
-              "text": "只用你在 Zapier 里选的。"
+              "title": "你的应用",
+              "text": "你在 Zapier 里连好的应用。"
             },
             {
               "icon": "send",
@@ -118,8 +118,8 @@
             },
             {
               "icon": "list",
-              "title": "Your actions",
-              "text": "Only the actions you chose in Zapier."
+              "title": "Your apps",
+              "text": "The apps you connected in Zapier."
             },
             {
               "icon": "send",
@@ -140,8 +140,8 @@
             },
             {
               "icon": "list",
-              "title": "選んだアクション",
-              "text": "Zapier で選んだものだけ。"
+              "title": "あなたのアプリ",
+              "text": "Zapier に接続済みのアプリを使います。"
             },
             {
               "icon": "send",
@@ -162,8 +162,8 @@
             },
             {
               "icon": "list",
-              "title": "고른 동작",
-              "text": "Zapier에서 고른 것만."
+              "title": "내 앱",
+              "text": "Zapier에 연결해 둔 앱을 씁니다."
             },
             {
               "icon": "send",
@@ -184,8 +184,8 @@
             },
             {
               "icon": "list",
-              "title": "Tus acciones",
-              "text": "Solo las que elegiste en Zapier."
+              "title": "Tus apps",
+              "text": "Las que ya conectaste en Zapier."
             },
             {
               "icon": "send",
@@ -200,7 +200,7 @@
           ]
         }
       },
-      "about": "runs the actions the person chose in Zapier, across thousands of apps (Zapier's own MCP server)",
+      "about": "runs actions in the apps the person connected in Zapier, thousands to choose from (Zapier's own MCP server)",
       "category": "tool",
       "difficulty": 2,
       "ease": 4,

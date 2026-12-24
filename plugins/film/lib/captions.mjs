@@ -20,27 +20,44 @@ export * from './webvtt.mjs';
  * Find cues in file order even when several overlap or the playhead jumps backwards.
  * The latest end through each cue is monotone even when individual end times are not.
  * @param {readonly VttCue[]} cues
- * @returns {(t: number) => Set<VttCue>}
+ * @returns {(t: number) => ReadonlySet<VttCue>}
  */
 export function indexCues(cues) {
   const ends = new Float64Array(cues.length);
+  let ordered = true;
   for (let i = 0; i < cues.length; i++) {
     if (i && cues[i].start < cues[i - 1].start) {
       // Hand-edited, out of order. Sorting it would change the stacking of overlapping cues.
-      return (t) => new Set(cues.filter((c) => c.start <= t && t < c.end));
+      ordered = false;
+      break;
     }
     ends[i] = i ? Math.max(ends[i - 1], cues[i].end) : cues[i].end;
   }
+  // The visible set is stable up to the next cue boundary. The renderer still
+  // advances words and animations inside each active cue on every frame.
+  let from = 0, until = 0;
+  /** @type {Set<VttCue>} */
+  let active = new Set();
   return (t) => {
-    let lo = 0, hi = ends.length;
+    if (t >= from && t < until) return active;
+    let lo = 0, hi = ordered ? ends.length : 0;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
       if (ends[mid] <= t) lo = mid + 1;
       else hi = mid;
     }
-    const active = new Set();
-    for (let i = lo; i < cues.length && cues[i].start <= t; i++) {
-      if (t < cues[i].end) active.add(cues[i]);
+    active = new Set();
+    from = t;
+    until = Infinity;
+    for (let i = lo; i < cues.length; i++) {
+      const cue = cues[i];
+      if (cue.start > t) {
+        until = Math.min(until, cue.start);
+        if (ordered) break;
+      } else if (t < cue.end) {
+        active.add(cue);
+        until = Math.min(until, cue.end);
+      }
     }
     return active;
   };
@@ -127,6 +144,40 @@ export function speechClips(vtt) {
   try { const ids = note ? JSON.parse(note.slice(CLIPS_NOTE.length)) : null; return Array.isArray(ids) ? ids.map(String) : null; } catch { return null; }
 }
 
+/**
+ * The note of a file of what is said that keeps what Studio wrote in it, cue by cue and in their order: which piece of
+ * which line of which file each showed (`src`; `line`, the line's start in the file, ms; `part`, its piece), where it was
+ * on the film (ms) and its words. Once the person has changed the words, Studio still moves every caption with the
+ * speech it shows (server/caption-follow.mjs); this says what that speech was. A cue a row, `[src, line, part, start,
+ * end, words]`, the rows JSON in base64: a search of the file for a caption's words (the person's, an agent replacing
+ * them) finds the caption alone.
+ */
+export const SAID_NOTE = 'NOTE As said when written ';
+/** @typedef {{ src: string, line: number, part: number, startMs: number, endMs: number, words: string }} SaidLine */
+/** A text as base64 of its UTF-8. @param {string} text */
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+/** The note of what these cues show (SAID_NOTE). @param {readonly SaidLine[]} lines */
+export const saidNote = (lines) => `${SAID_NOTE}${toBase64(JSON.stringify(lines.map((l) => [l.src, l.line, l.part, l.startMs, l.endMs, l.words])))}`;
+/** What the cues of a file of what is said showed when Studio wrote them (saidNote); null: none said (an older file). @param {Vtt} vtt @returns {SaidLine[] | null} */
+export function saidLines(vtt) {
+  const note = vtt.notes.find((n) => n.startsWith(SAID_NOTE));
+  if (!note) return null;
+  try {
+    const rows = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(note.slice(SAID_NOTE.length).trim()), (c) => c.charCodeAt(0))));
+    if (!Array.isArray(rows)) return null;
+    const out = [];
+    for (const r of rows) {
+      if (!Array.isArray(r) || typeof r[0] !== 'string' || ![r[1], r[2], r[3], r[4]].every(Number.isFinite) || typeof r[5] !== 'string') return null;
+      out.push({ src: r[0], line: r[1], part: r[2], startMs: r[3], endMs: r[4], words: r[5] });
+    }
+    return out;
+  } catch { return null; }
+}
 
 /* a character written as a word of its own (Chinese, Japanese): each is timed apart */
 const CJK = '\\u3040-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff';

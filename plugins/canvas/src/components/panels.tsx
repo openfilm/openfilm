@@ -949,7 +949,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const library = useLibraryVoices();
   const language = useLanguage();
   const voices = data.make === 'tts' ? voicesOf(library, serviceOf(picked ?? fallback)) : [];
-  const voice = data.make === 'tts' ? (data.opts?.voice ? voices.find((v) => v.id === data.opts?.voice) ?? null : defaultVoice(voices, language)) : null;
+  const voice = data.make === 'tts' ? (data.opts?.voice ? [...voices, ...(library?.legacy ?? [])].find((v) => v.id === data.opts?.voice) ?? null : defaultVoice(voices, language)) : null;
   const run = board.run(id);
   const error = board.error(id);
   const unused = board.unused.get(id) ?? 0;

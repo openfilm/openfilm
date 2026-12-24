@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bundle-social",
+  "description": "Publish with bundle.social: the agent uploads your film and posts or schedules it on the accounts you linked there, 14 platforms in all.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/bundle-social",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 139,
+      "icon": "plug",
+      "title": {
+        "en": "bundle.social",
+        "zh-CN": "bundle.social",
+        "ja": "bundle.social",
+        "ko": "bundle.social",
+        "es": "bundle.social"
+      },
+      "summary": {
+        "en": "Publish with bundle.social: the agent uploads your film and posts or schedules it on the accounts you linked there, 14 platforms in all.",
+        "zh-CN": "用 bundle.social 发布：智能体把片子传上去，发到或排到你在那里绑定的账号，一共支持 14 个平台。",
+        "ja": "bundle.social で公開：作品をアップロードし、連携したアカウントに投稿や予約をします。対応は 14 サービス。",
+        "ko": "bundle.social로 올리기: 영상을 업로드해 연결한 계정에 게시하거나 예약합니다. 모두 14개 플랫폼을 지원합니다.",
+        "es": "Publica con bundle.social: el agente sube tu vídeo y lo publica o programa en las cuentas que vinculaste, en 14 redes."
+      },
+      "details": {
+        "en": "When to use it: you post for yourself or for several brands through bundle.social.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Post this film to our brand's Instagram and LinkedIn now\". The free plan has 20 posts a month. Only the owner of a bundle.social organization can connect it for now. Before each post the agent shows you what goes where, and asks.",
+        "zh-CN": "什么时候用：你用 bundle.social 给自己或好几个品牌发内容。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子发到我们品牌的 Instagram 和 LinkedIn，现在就发」。免费版每月 20 条。目前只有 bundle.social 组织的所有者能连接。每次发布前，智能体都会把发什么、发到哪给你看，再问你。",
+        "ja": "使うとき：bundle.social で自分や複数ブランドの投稿をしているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この作品をブランドの Instagram と LinkedIn に今すぐ投稿して」。無料プランは月 20 投稿まで。今のところ接続できるのは bundle.social の組織のオーナーだけです。投稿の前には毎回、内容と投稿先を見せて確認します。",
+        "ko": "언제: bundle.social로 내 계정이나 여러 브랜드의 게시물을 올릴 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상을 우리 브랜드 Instagram과 LinkedIn에 지금 올려 줘\". 무료 요금제는 한 달에 20건입니다. 지금은 bundle.social 조직의 소유자만 연결할 수 있습니다. 올리기 전에는 매번 무엇을 어디에 올리는지 보여 주고 묻습니다.",
+        "es": "Cuándo: publicas para ti o para varias marcas con bundle.social.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Publica ahora este vídeo en el Instagram y el LinkedIn de nuestra marca». El plan gratuito tiene 20 publicaciones al mes. Por ahora solo puede conectar el propietario de la organización en bundle.social. Antes de publicar, el agente te enseña qué va y adónde, y te pregunta."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子发到我们品牌的 Instagram 和 LinkedIn，现在就发",
+            "does": "写好文案给你看，你点头后上传发布。"
+          },
+          {
+            "say": "把这周的四条短片排到每天上午 10 点",
+            "does": "传好四条，一天一条排好时间。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Post this film to our brand's Instagram and LinkedIn now",
+            "does": "Writes the text, shows you, and uploads and posts it once you agree."
+          },
+          {
+            "say": "Schedule this week's four shorts for 10 each morning",
+            "does": "Uploads all four and sets one for each day."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この作品をブランドの Instagram と LinkedIn に今すぐ投稿して",
+            "does": "文面を書いて見せ、了承後にアップロードして投稿します。"
+          },
+          {
+            "say": "今週のショート 4 本を毎朝 10 時に予約して",
+            "does": "4 本をアップロードし、1 日 1 本ずつ予約します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상을 우리 브랜드 Instagram과 LinkedIn에 지금 올려 줘",
+            "does": "문구를 써서 보여 주고, 동의하면 업로드해 게시합니다."
+          },
+          {
+            "say": "이번 주 쇼츠 네 편을 매일 오전 10시에 예약해 줘",
+            "does": "네 편을 올리고 하루 한 편씩 예약합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Publica ahora este vídeo en el Instagram y el LinkedIn de nuestra marca",
+            "does": "Escribe el texto, te lo enseña y, cuando aceptas, lo sube y lo publica."
+          },
+          {
+            "say": "Programa los cuatro cortos de esta semana a las 10 de cada mañana",
+            "does": "Sube los cuatro y programa uno por día."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "send",
+              "title": "14 个平台",
+              "text": "Instagram、TikTok、YouTube 等。"
+            },
+            {
+              "icon": "folder",
+              "title": "按品牌分组",
+              "text": "每个团队管自己的账号。"
+            },
+            {
+              "icon": "list",
+              "title": "批量排期",
+              "text": "一次排好一周。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "读评论、回评论。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "send",
+              "title": "14 platforms",
+              "text": "Instagram, TikTok, YouTube and more."
+            },
+            {
+              "icon": "folder",
+              "title": "By brand",
+              "text": "A team for each one's accounts."
+            },
+            {
+              "icon": "list",
+              "title": "Plan in bulk",
+              "text": "A week set up at once."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Read them and reply."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "send",
+              "title": "14 サービス",
+              "text": "Instagram、TikTok、YouTube など。"
+            },
+            {
+              "icon": "folder",
+              "title": "ブランドごと",
+              "text": "チームでアカウントを分ける。"
+            },
+            {
+              "icon": "list",
+              "title": "まとめて予約",
+              "text": "1 週間分を一度に。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "読んで返信。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "send",
+              "title": "14개 플랫폼",
+              "text": "Instagram, TikTok, YouTube 등."
+            },
+            {
+              "icon": "folder",
+              "title": "브랜드별로",
+              "text": "팀마다 계정을 따로."
+            },
+            {
+              "icon": "list",
+              "title": "한꺼번에 예약",
+              "text": "일주일 치를 한 번에."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "읽고 답글 달기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "send",
+              "title": "14 redes",
+              "text": "Instagram, TikTok, YouTube y más."
+            },
+            {
+              "icon": "folder",
+              "title": "Por marca",
+              "text": "Un equipo para cada una."
+            },
+            {
+              "icon": "list",
+              "title": "Programa en bloque",
+              "text": "La semana de una vez."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Léelos y responde."
+            }
+          ]
+        }
+      },
+      "about": "uploads, posts and schedules films on the accounts linked in the person's bundle.social, and reads comments and numbers; its organization's owner connects it (bundle.social's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who post for brands",
+        "zh-CN": "给品牌发内容的创作者和团队",
+        "ja": "ブランドの投稿をするクリエイターとチーム",
+        "ko": "브랜드 게시물을 올리는 크리에이터와 팀",
+        "es": "Creadores y equipos que publican para marcas"
+      },
+      "on": false
+    }
+  }
+}

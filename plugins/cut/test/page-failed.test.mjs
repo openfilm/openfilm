@@ -73,8 +73,7 @@ test('a film whose pages all fail to load shows its clips marked with why, not a
   const tops = await failed(page).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
   assert.equal(new Set(tops).size, 1);
   /* the stage film.html says, not the 1920 × 1080 of a film never read */
-  assert.equal(await page.getByRole('textbox', { name: 'Width' }).inputValue(), '1280');
-  assert.equal(await page.getByRole('textbox', { name: 'Height' }).inputValue(), '720');
+  assert.match(await page.locator('[data-section="film-stage"]').innerText(), /1280 × 720/);
   /* the playhead on a failed clip: the picture says which page and why */
   await page.locator('[data-preview-page-failed]').waitFor();
   assert.match(await page.locator('[data-preview-page-failed]').innerText(), /scene1\.html.*assets\/art\/scene1\.png/);

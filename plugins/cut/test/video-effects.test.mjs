@@ -94,7 +94,7 @@ test(
         }),
       );
       const project = await openProject(root);
-      studio = await startStudio({ port: 0, openBrowser: () => {} });
+      studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
       browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
       const page = await browser.newPage({
         viewport: { width: 1440, height: 1000 },
@@ -120,10 +120,13 @@ test(
       const video = page.locator('[data-block-kind="video"][data-block-title="v.webm"]');
       await video.waitFor();
       await video.click({ position: { x: 30, y: 10 } });
-      await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Effects', exact: true }).click();
+      /* the Picture tab's pages: Cutout, Retouch */
+      const pageOf = (name) => page.locator('[data-inspector-pages]').getByRole('tab', { name, exact: true }).click();
+      const pick = (what) => page.locator(`[${what}] > button`).first().click();
+      await pageOf('Cutout');
       const failure = '**/__film/vision/ort-1.31.1/*.wasm';
       await page.context().route(failure, (route) => route.abort('failed'));
-      await page.getByRole('switch', { name: 'Remove background', exact: true }).click();
+      await pick('data-cutout="person"');
       await until(async () => (await style()).includes('--of-cutout: 1'), 'cutout is saved in film.html');
       // A paused cutout runs a draft followed by a precise pass. Keep the outage in place
       // until both finish, or refinement can recover and remove Retry before it is clicked.
@@ -146,12 +149,10 @@ test(
       await page.context().route(blockedSubject, (route) => {
         heldSubject = route;
       });
-      await page.getByRole('button', { name: 'Cutout method', exact: true }).click();
-      await page.getByRole('option', { name: 'Detailed subject · download 99 MB', exact: true }).click();
+      await pick('data-cutout="object"');
       await until(async () => Boolean(heldSubject), 'the optional model starts only after it is selected');
       await page.locator('[data-vision-status="loading"]').waitFor();
-      await page.getByRole('button', { name: 'Cutout method', exact: true }).click();
-      await page.getByRole('option', { name: 'Portrait detail · 13 MB', exact: true }).click();
+      await pick('data-cutout="person"');
       await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
       assert.ok(
         (await style()).includes('--of-cutout-mode: 1'),
@@ -159,20 +160,22 @@ test(
       );
       await heldSubject.abort().catch(() => {});
       await page.context().unroute(blockedSubject);
-      await page.getByRole('switch', { name: 'Retouch faces', exact: true }).click();
-      await until(async () => (await style()).includes('--of-beauty-smooth: 0.35'), 'face retouching is saved');
-      assert.equal(await page.getByRole('slider', { name: 'Reduce blemishes', exact: true }).count(), 1);
-      assert.equal(await page.getByRole('slider', { name: 'Less shine', exact: true }).count(), 1);
-      assert.equal(await page.getByRole('slider', { name: 'Retain skin texture', exact: true }).count(), 1);
+      await pageOf('Retouch');
+      await pick('data-beauty-preset="natural"');
+      await until(async () => (await style()).includes('--of-beauty-smooth: 0.28'), 'face retouching is saved');
+      /* Skin is open to begin with */
+      for (const name of ['Face details', 'Reshape', 'Makeup', 'Method'])
+        await page.locator('[data-section="beauty-adjust"] button[aria-expanded="false"]').filter({ hasText: name }).first().click();
+      assert.equal(await page.getByRole('slider', { name: 'Blemishes', exact: true }).count(), 1);
+      assert.equal(await page.getByRole('slider', { name: 'Reduce shine', exact: true }).count(), 1);
+      assert.equal(await page.getByRole('slider', { name: 'Keep texture', exact: true }).count(), 1);
       let heldParse;
       const blockedParse = '**/__film/vision/face-parse.onnx';
       await page.context().route(blockedParse, (route) => { heldParse = route; });
-      await page.getByRole('button', { name: 'Face processing', exact: true }).click();
-      await page.getByRole('option', { name: 'Semantic regions · Download 54 MB', exact: true }).click();
+      await page.getByRole('radio', { name: 'Finer · 54 MB', exact: true }).click();
       if (realFace) {
         await until(async () => Boolean(heldParse), 'semantic face model starts only when chosen and a face is present');
-        await page.getByRole('button', { name: 'Face processing', exact: true }).click();
-        await page.getByRole('option', { name: 'Landmarks · 4 MB', exact: true }).click();
+        await page.getByRole('radio', { name: 'Standard', exact: true }).click();
         await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
         await heldParse.abort().catch(() => {});
       }
@@ -198,16 +201,16 @@ test(
       assert.ok(!(await style()).includes('--of-vision-bypass'), 'original comparison is not written to the project');
       await video.click({ position: { x: 30, y: 10 } });
       await page.keyboard.press('ControlOrMeta+z');
-      await until(async () => (await style()).includes('--of-beauty-light: 0.15'), 'retouching is undoable');
+      await until(async () => (await style()).includes('--of-beauty-light: 0.1'), 'retouching is undoable');
       if (process.env.OPENFILM_VISION_TEST_SCREENSHOT) {
         await page.locator('[data-vision-status="ready"]').waitFor({ timeout: READY });
-        await page.locator('[data-section="cutout"]').scrollIntoViewIfNeeded();
         await page.screenshot({ path: process.env.OPENFILM_VISION_TEST_SCREENSHOT });
       }
       await page.getByRole('button', { name: 'Reset retouching', exact: true }).click();
       await until(async () => !(await style()).includes('--of-beauty-'), 'retouching reset keeps cutout');
       assert.ok((await style()).includes('--of-cutout: 1'));
-      await page.getByRole('switch', { name: 'Remove background', exact: true }).click();
+      await pageOf('Cutout');
+      await pick('data-cutout="none"');
       await until(async () => !(await style()).includes('--of-cutout: 1'), 'cutout can be disabled');
       assert.deepEqual(errors, []);
     } finally {

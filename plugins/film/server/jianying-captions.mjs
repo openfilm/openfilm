@@ -21,6 +21,14 @@ function captionFont(css) {
   };
 }
 
+/** Words as CSS `text-transform` shows them: the draft keeps the letters themselves. @param {string} text @param {string | undefined} transform */
+export function casedAs(text, transform) {
+  const cased = transform === 'uppercase' ? text.toUpperCase() : transform === 'lowercase' ? text.toLowerCase()
+    : transform === 'capitalize' ? text.replace(/(?<![\p{L}\p{N}]['’]?)\p{Ll}/gu, (letter) => letter.toUpperCase()) : text;
+  /* a letter that becomes two (ß) would move the styles after it: its words stay as typed */
+  return [...cased].length === [...text].length ? cased : text;
+}
+
 /* One CSS stack may serve Korean and Latin cues. The draft can store just one file per style. */
 const fontKey = (/** @type {string} */ family, /** @type {string} */ text) => /\p{Script=Hangul}/u.test(text) ? '\0ko:' + family : family;
 
@@ -184,7 +192,7 @@ export function jianyingCaptionStyle(look, stage, fonts, text) {
   return {
     glyph: {
       fill: { alpha: 1, content: { render_type: 'solid', solid: fill ?? { alpha: 1, color: [1, 1, 1] } } },
-      size, bold: font.weight === 'bold' || Number(font.weight) >= 600, italic: font.italic, underline: false, strokes,
+      size, bold: font.weight === 'bold' || Number(font.weight) >= 600, italic: font.italic, underline: /\bunderline\b/.test(css['text-decoration'] ?? ''), strokes,
       ...(shadow ? { shadows: [shadow] } : {}),
       ...(installed ? { font: { id: '', path: installed.path } } : {}),
     },

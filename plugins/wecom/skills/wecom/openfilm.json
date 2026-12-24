@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/wecom/skills/wecom",
+  "order": 14,
+  "icon": "pen",
+  "title": {
+    "en": "WeCom",
+    "zh-CN": "企业微信",
+    "ja": "WeCom",
+    "ko": "WeCom",
+    "es": "WeCom"
+  },
+  "summary": {
+    "en": "How the agent works with your WeCom: what it tells you first, fetching from and saving to its drive, sending the film to a chat.",
+    "zh-CN": "智能体怎么用你的企业微信：先告诉你什么，怎么从微盘取、往微盘放，怎么把片子发进会话。",
+    "ja": "エージェントが WeCom（企业微信）を使う方法：先に伝えること、ドライブからの取り込みと保存、チャットへの送信。",
+    "ko": "에이전트가 WeCom을 쓰는 법: 먼저 알려 줄 것, 드라이브에서 받고 올리기, 채팅으로 보내기.",
+    "es": "Cómo trabaja el agente con tu WeCom: qué te cuenta antes, traer y guardar en la unidad, enviar la película a un chat."
+  },
+  "details": {
+    "en": "When it is used: before the agent uses your WeCom, or when you give it a link to a file in WeCom's drive.\nWhat it teaches: WeCom's own command line: telling you first what it reports to WeCom, signing in with a code you scan, finding and saving files in the drive, and sending a film to a chat, each message after your yes.\nTurned off: the agent does not use your WeCom.",
+    "zh-CN": "什么时候用：智能体用你的企业微信之前，或者你给了微盘文件链接时会读它。\n它教什么：怎么用企业微信官方的命令行：先告诉你它会向企业微信报告什么，由你扫码登录，在微盘里找文件、存文件，把片子发进会话，每条消息都先问你。\n关掉后：智能体不用你的企业微信。",
+    "ja": "使う場面：エージェントが WeCom を使う前、またはドライブのファイルのリンクを渡したときに読みます。\n教えること：WeCom 公式のコマンドラインの使い方。WeCom に何が伝わるかを先に説明すること、コードを読み取ってのサインイン、ドライブでの検索と保存、チャットへの送信（1 通ごとに確認）。\nオフにすると：エージェントはあなたの WeCom を使いません。",
+    "ko": "언제 쓰나요: 에이전트가 WeCom을 쓰기 전, 또는 드라이브 파일 링크를 건넸을 때 읽습니다.\n무엇을 알려 주나요: WeCom 공식 명령줄 사용법. WeCom에 무엇이 전달되는지 먼저 알리기, 코드를 스캔해 로그인하기, 드라이브에서 찾고 저장하기, 채팅으로 영상 보내기(메시지마다 승인).\n끄면: 에이전트가 내 WeCom을 쓰지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente use tu WeCom, o cuando le das el enlace de un archivo de su unidad.\nQué enseña: la línea de comandos de WeCom: contarte antes qué comunica a WeCom, iniciar sesión con un código que escaneas, buscar y guardar archivos en la unidad y enviar una película a un chat, cada mensaje con tu sí.\nSi se desactiva: el agente no usa tu WeCom."
+  }
+}

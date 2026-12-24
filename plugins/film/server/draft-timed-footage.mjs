@@ -45,7 +45,7 @@ export function retimeIsolatedSounds(pcm, channels, speed, frames) {
 export function draftTimedRange(p, fps) {
   const facts = p.facts;
   if (p.writtenFrom === undefined || p.to === undefined || !facts?.timedSourceTicks || !facts.duration || !facts.fps
-    || p.kind !== 'video' || p.reverse || p.styled || p.faded || p.draftMotion
+    || p.kind !== 'video' || p.reverse || p.curve || p.styled || p.faded || p.draftMotion
     || (p.draftLook && (p.draftLook.opacity !== 1 || p.draftLook.rotation !== 0 || p.draftLook.rectangle))
     || p.from <= 0 || p.to <= p.from || p.to - p.from > 2 || Math.abs(p.to - facts.duration) > 0.00051
     || ![0.5, 1, 2].includes(p.speed) || exactRate(facts.fps).den !== 1001 || !Number.isInteger(fps)) return null;

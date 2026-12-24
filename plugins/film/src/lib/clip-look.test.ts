@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  adjustOf, cropCss, cropForRatio, cropOf, cropRatio, declared, fadeCss, fadeOf, framingCss, framingOf, ownedDeclaration, shadowOf,
-  backdropBlurCss, backdropBlurOf, innerShadowCss, innerShadowOf, placedStrokeCss, placedStrokeOf, radiusCorners, strokeCss, strokeOf, textColorCss, textColorOf, withAdjust, withDeclarations, withShadow,
+  adjustOf, cropCss, cropForRatio, cropOf, cropRatio, declared, framingCss, framingOf, ownedDeclaration, shadowOf,
+  backdropBlurCss, backdropBlurOf, innerShadowOf, outerShadowOf, placedStrokeCss, placedStrokeOf, radiusCorners, strokeCss, strokeOf, textColorCss, textColorOf, withAdjust, withBoxShadow, withDeclarations, withShadow,
 } from './clip-look.ts';
+import { fadeCss, fadeOf } from '../../lib/clip-mask.mjs';
 
 test('a clip\'s own CSS: each control writes its properties, the rest stays as it was', () => {
   const style = 'border-radius: 24px; filter: blur(2px)';
@@ -89,8 +90,11 @@ test('what the controls say is left out of the raw CSS', () => {
   assert.ok(ownedDeclaration('filter', 'brightness(1.1) drop-shadow(0 8px 24px #000)', none));
   assert.ok(!ownedDeclaration('filter', 'sepia(1)', none), 'a function without a control');
   assert.ok(ownedDeclaration('clip-path', 'inset(10%)', none));
-  assert.ok(ownedDeclaration('--of-fill', 'blur', none), 'the fit control\'s Blur fill (#674)');
-  assert.ok(!ownedDeclaration('--of-fill', 'red', none));
+  for (const fill of ['blur', 'blur 80', '#102030']) assert.ok(ownedDeclaration('--of-fill', fill, none), `behind it: ${fill}`);
+  assert.ok(ownedDeclaration('--of-flip', 'x y', none));
+  assert.ok(!ownedDeclaration('--of-flip', 'sideways', none));
+  assert.ok(ownedDeclaration('--of-sharpen', '0.4', none));
+  assert.ok(!ownedDeclaration('--of-sharpen', 'var(--mine)', none));
   assert.ok(!ownedDeclaration('clip-path', 'circle(40%)', none));
   assert.ok(!ownedDeclaration('box-shadow', '0 8px 24px #000', none));
   assert.ok(ownedDeclaration('mask-image', 'linear-gradient(to right, transparent, #000 15%)', none));
@@ -114,9 +118,17 @@ test('an inner shadow is one inset box-shadow; a background blur is backdrop-fil
   assert.deepEqual(innerShadowOf('rgba(0, 0, 0, 0.4) 0px 4px 12px 0px inset'), { x: 0, y: 4, blur: 12, spread: 0, color: 'rgba(0, 0, 0, 0.4)' });
   assert.deepEqual(innerShadowOf('inset 2px 3px #000'), { x: 2, y: 3, blur: 0, spread: 0, color: '#000' });
   assert.equal(innerShadowOf('none'), undefined);
-  assert.equal(innerShadowOf('0px 4px 12px #000'), null, 'a drop shadow is not one: the raw CSS\'s');
-  assert.equal(innerShadowOf('inset 0 1px #000, 0 2px #fff'), null, 'several: the raw CSS\'s');
-  assert.equal(innerShadowCss({ x: 0, y: 4, blur: 12, spread: 2, color: '#00000066' }), 'inset 0px 4px 12px 2px #00000066');
+  assert.equal(innerShadowOf('0px 4px 12px #000'), undefined, 'one cast outside is not one');
+  assert.equal(innerShadowOf('inset 0 1px #000, inset 0 2px #fff'), null, 'several: the raw CSS\'s');
+  assert.equal(withBoxShadow('none', 'inner', { x: 0, y: 4, blur: 12, spread: 2, color: '#00000066' }), 'inset 0px 4px 12px 2px #00000066');
+  /* a page's own card casts its shadow outside: read apart, each kept while the other changes */
+  const both = 'rgba(0, 0, 0, 0.45) 0px 30px 80px 0px, inset 0px 1px 0px 0px rgba(255, 255, 255, 0.2)';
+  assert.deepEqual(outerShadowOf(both), { x: 0, y: 30, blur: 80, spread: 0, color: 'rgba(0, 0, 0, 0.45)' });
+  assert.deepEqual(innerShadowOf(both), { x: 0, y: 1, blur: 0, spread: 0, color: 'rgba(255, 255, 255, 0.2)' });
+  assert.equal(withBoxShadow(both, 'outer', { x: 0, y: 10, blur: 20, spread: 0, color: '#000' }), 'inset 0px 1px 0px 0px rgba(255, 255, 255, 0.2), 0px 10px 20px 0px #000');
+  assert.equal(withBoxShadow(both, 'inner', null), 'rgba(0, 0, 0, 0.45) 0px 30px 80px 0px');
+  assert.equal(withBoxShadow('0 2px 4px #000', 'outer', null), null);
+  assert.equal(outerShadowOf('0 1px #000, 0 2px #fff'), null, 'several: the raw CSS\'s');
   assert.equal(backdropBlurOf('blur(8px)'), 8);
   assert.equal(backdropBlurOf('none'), undefined);
   assert.equal(backdropBlurOf('blur(8px) saturate(2)'), null);

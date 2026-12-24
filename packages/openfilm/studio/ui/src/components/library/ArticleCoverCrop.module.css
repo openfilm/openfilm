@@ -12,7 +12,7 @@
 .note { margin: 0; padding: 0 22px 12px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 /* the shapes, each a small frame of it and its name */
 .shapes { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 22px 14px; }
-.shapes button { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border: 1px solid var(--dialog-line); border-radius: 999px; color: var(--text-muted); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.shapes button { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border: 1px solid var(--dialog-line); border-radius: 999px; color: var(--text-muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .shapes button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .shapes button[aria-pressed='true'] { border-color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .shapes button:disabled { opacity: .5; }

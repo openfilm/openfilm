@@ -34,6 +34,9 @@
   --wrap: pre;
   --italic: normal;
   --align: center;
+  /* the words bent to an arc, -100 to 100: 0 is straight, above it their middle goes up, below it down, and at either
+     end they close a circle (words written in columns stay straight) */
+  --arc: 0;
   /* how it comes in, moves while shown, goes out: an animation's name (none: still) and how long. Each stays within
      the room its box keeps around the words (Studio puts a line in hugged: a fifth of their size each side, and a
      little of their width), so none is cut by the box. None at first: a line put in shows at once where it is put in
@@ -50,11 +53,17 @@
 }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
 /* the words in the middle of the box's height, and to its left, middle or right as they are aligned (in a box wider
-   than they are: one a side was pulled out on), with their room kept at that side */
+   than they are: one a side was pulled out on), with their room kept at that side: a fifth of their size and a little,
+   more where a shadow or a glow goes further (--room, the script's) */
 .stage {
   position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: unsafe var(--align);
-  padding: 0 calc(var(--size) * 0.23);
+  padding: 0 calc(var(--size) * var(--room, 0.23));
 }
+/* words in columns (a writing-mode on .t): in the middle of the width, and at the top, middle or foot of the box as they
+   are aligned */
+.stage[data-columns] { justify-items: center; padding-block: calc(var(--size) * var(--room, 0.23)); }
+.stage[data-columns='left'] { align-content: start; }
+.stage[data-columns='right'] { align-content: end; }
 .box {
   /* the words' size here, so the box's padding and corners (in em) are of the words, not of the page's 16px */
   font-size: var(--size);
@@ -62,12 +71,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   text-align: var(--align); scale: var(--fit, 1); transform-origin: var(--align) center;
   background: var(--box); padding: var(--box-pad); border-radius: var(--box-radius);
 }
+.stage[data-columns] .box { transform-origin: center; }
+.stage[data-columns='left'] .box { transform-origin: top; }
+.stage[data-columns='right'] .box { transform-origin: bottom; }
 .t {
-  display: inline-block; white-space: var(--wrap);
+  display: inline-block; position: relative; white-space: var(--wrap);
   font-family: var(--font); font-size: 1em; font-weight: var(--weight); font-style: var(--italic);
   letter-spacing: var(--spacing); line-height: 1.15;
   color: var(--color);
-  background: var(--fill); -webkit-background-clip: text; background-clip: text;
+  background: var(--fill) center / var(--fill-area, 100% 100%) no-repeat; -webkit-background-clip: text; background-clip: text;
+  /* the space between lines is between them only: over the first and under the last it is always as at 1.15; and a fill,
+     painted on the words' own box, reaches letters that lean out of it (--edge-pad, --edge-out, --fill-area: the script's) */
+  padding: var(--edge-pad, 0); margin: var(--edge-out, 0);
   -webkit-text-stroke: var(--stroke) var(--stroke-color); paint-order: stroke fill;
   text-shadow: var(--shadow);
   filter: var(--glow);
@@ -75,6 +90,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
     var(--in) var(--in-time) cubic-bezier(.2, .8, .2, 1) both,
     var(--loop) var(--loop-time) ease-in-out var(--in-time) infinite,
     var(--out) var(--out-time) cubic-bezier(.6, 0, .8, .2) calc(var(--clip-length) - var(--out-time)) forwards;
+}
+/* a letter by itself (the script's: words on an arc, a fill among letters of a look of their own) */
+.c { display: inline-block; position: relative; white-space: pre; text-decoration: inherit; }
+/* a letter's part of the fill the whole line has */
+.c[data-fill], .c[data-over] { padding: var(--grown); margin: calc(-1 * var(--grown)); }
+.c[data-fill], .c[data-over]::before { background: var(--fill) var(--fill-at) / var(--fill-size); -webkit-background-clip: text; background-clip: text; }
+/* an edge and a shadow are drawn over the fill under the same letters: with either, the fill is laid over them, on a
+   copy of the words (data-over, the script's) */
+.t[data-over], .t[data-apart] { background: none; }
+.t[data-over]::before { background: var(--fill) center / var(--fill-area, 100% 100%) no-repeat; -webkit-background-clip: text; background-clip: text; }
+[data-over]::before {
+  content: attr(data-over); position: absolute; inset: 0; padding: inherit; pointer-events: none;
+  color: transparent; -webkit-text-stroke: 0; text-shadow: none; text-decoration: inherit;
 }
 
 /* coming in */
@@ -86,8 +114,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 @keyframes blur { from { opacity: 0; filter: blur(14px); } }
 @keyframes slide-left { from { opacity: 0; transform: translateX(-0.2em); } }
 @keyframes slide-right { from { opacity: 0; transform: translateX(0.2em); } }
-@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+/* past the words on every side at its end: a glow, an edge or a leaning letter is not cut there */
+@keyframes wipe { from { clip-path: inset(-1em 100% -1em -1em); } to { clip-path: inset(-1em -1em -1em -1em); } }
+@keyframes type { from { clip-path: inset(-1em 100% -1em -1em); } to { clip-path: inset(-1em -1em -1em -1em); } }
 @keyframes stamp { 0% { opacity: 0; transform: scale(0.6) rotate(-3deg); } 60% { opacity: 1; transform: scale(1.04) rotate(0); } 100% { transform: scale(1); } }
 @keyframes spin-in { from { opacity: 0; transform: rotate(-6deg) scale(0.6); } }
 @keyframes flip-in { from { opacity: 0; transform: perspective(600px) rotateX(90deg); } }
@@ -108,7 +137,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 @keyframes lift { to { opacity: 0; transform: translateY(-0.2em); } }
 @keyframes shrink { to { opacity: 0; transform: scale(0.4); } }
 @keyframes blur-out { to { opacity: 0; filter: blur(14px); } }
-@keyframes wipe-out { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
+@keyframes wipe-out { from { clip-path: inset(-1em -1em -1em -1em); } to { clip-path: inset(-1em -1em -1em 100%); } }
 @keyframes zoom-out { to { opacity: 0; transform: scale(0.8); filter: blur(6px); } }
 </style>
 </head>
@@ -124,13 +153,193 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 try {
   const query = new URLSearchParams(location.search);
   const tried = JSON.parse(query.get('vars') ?? 'null');
-  if (tried && typeof tried === 'object') for (const [k, v] of Object.entries(tried)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(v));
+  if (tried && typeof tried === 'object') for (const [k, v] of Object.entries(tried)) (k.startsWith('--') ? document.documentElement : document.querySelector('.t')).style.setProperty(k, String(v));
   if (query.has('words')) document.querySelector('.t').textContent = query.get('words');
 } catch { /* not tried: the clip's own */ }
-/* the words fitted to the clip's box: never wider or taller than it (a long line is made smaller, not cut) */
 const box = document.querySelector('.box');
 const stage = document.querySelector('.stage');
+const words = document.querySelector('.t');
+
+/*
+ * The words in pieces, where their look needs it: on an arc, leaning in a font the browser does not slant, or with a
+ * fill under an edge or a shadow among letters of a look of their own. Each letter (or as many as stay together on a
+ * straight line) is then a span of its own, marked as a host marks the letters it styles apart (data-film-run), so a
+ * host still reads the same words in it; else the words are the plain text the clip has.
+ */
+const OWN = ['width', 'height', 'text-align', 'white-space', 'padding', 'margin'];
+const segments = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+const px = (n) => `${Math.round(n * 100) / 100}px`;
+let typed = false, fonts = 0, drawn = '';
+/* a font made slanted (Smiley Sans) is not slanted by the browser when its letters are to lean: seen by drawing one */
+const upright = new Map();
+const pen = new OffscreenCanvas(48, 48).getContext('2d', { willReadFrequently: true });
+const staysUpright = (letter, css) => {
+  if (css.fontStyle === 'normal' || !letter.trim() || /\p{Extended_Pictographic}/u.test(letter)) return false;
+  const key = [letter, css.fontWeight, css.fontFamily, fonts].join(' ');
+  if (!upright.has(key)) {
+    const [as, asked] = ['normal', 'italic'].map((style) => {
+      pen.clearRect(0, 0, 48, 48);
+      pen.font = `${style} ${css.fontWeight} 32px ${css.fontFamily}`;
+      pen.fillText(letter, 8, 36);
+      return pen.getImageData(0, 0, 48, 48).data;
+    });
+    upright.set(key, as.some(Boolean) && as.every((v, i) => v === asked[i]));
+  }
+  return upright.get(key);
+};
+
+const whole = () => {
+  for (const c of words.querySelectorAll('.c')) c.replaceWith(...c.childNodes);
+  words.normalize();
+  for (const p of OWN) words.style.removeProperty(p);
+};
+/** Its lines, each its letters (`joined`: those of one look together): how wide and large each is, where it stands along
+    its line and in the words' box (px). */
+const letters = (css, joined) => {
+  const texts = [], lines = [[]];
+  const walk = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) texts.push(walk.currentNode);
+  let before = '';
+  for (const text of texts) {
+    let cut = segments ? [...segments.segment(text.data)].map((s) => s.segment) : [...text.data];
+    if (joined) {
+      const own = getComputedStyle(text.parentElement), out = [];
+      let last;
+      for (const letter of cut) {
+        const is = /\n$/.test(letter) ? null : letter.trim() ? staysUpright(letter, own) : last ?? false;
+        if (is !== null && is === last) out[out.length - 1] += letter; else out.push(letter);
+        last = is;
+      }
+      cut = out;
+    }
+    text.replaceWith(...cut.map((letter) => {
+      if (/^\r?\n$/.test(letter)) { before = ''; return document.createElement('br'); }
+      const c = document.createElement('span');
+      c.className = 'c';
+      c.setAttribute('data-film-run', '');
+      c.textContent = letter;
+      if (css.textDecorationLine !== 'none') c.style.textDecorationLine = css.textDecorationLine;
+      /* only the first letter of a word is its capital */
+      if (css.textTransform === 'capitalize' && /[\p{L}\p{N}'’]$/u.test(before)) c.style.textTransform = 'none';
+      before = letter;
+      return c;
+    }));
+  }
+  for (const el of words.querySelectorAll('br, .c')) {
+    if (el.localName === 'br') { lines.push([]); continue; }
+    const line = lines[lines.length - 1], last = line[line.length - 1], own = getComputedStyle(el);
+    let left = 0, top = 0;
+    for (let n = el; n && n !== words; n = n.offsetParent) { left += n.offsetLeft; top += n.offsetTop; }
+    line.push({ el, x: last ? last.x + last.w : 0, left, top, w: parseFloat(own.width) || 0, h: parseFloat(own.height) || 0, size: parseFloat(own.fontSize) || 0, gap: parseFloat(own.letterSpacing) || 0, color: own.color, slant: [...el.textContent].some((letter) => staysUpright(letter, own)) });
+  }
+  return lines.filter((line) => line.length);
+};
+const look = () => {
+  const css = getComputedStyle(words), root = getComputedStyle(document.documentElement), align = getComputedStyle(box).textAlign;
+  const columns = css.writingMode === 'horizontal-tb' ? undefined : align;
+  if (stage.dataset.columns !== columns) { if (columns) stage.dataset.columns = columns; else delete stage.dataset.columns; }
+  const arc = typed || columns ? 0 : Math.max(-100, Math.min(100, parseFloat(root.getPropertyValue('--arc')) || 0));
+  const fill = root.getPropertyValue('--fill').trim();
+  const filled = fill !== '' && fill !== 'none';
+  const over = filled && (parseFloat(css.webkitTextStrokeWidth) > 0 || css.textShadow !== 'none');
+  /* the room its lines lack (`tight`) or have too much of (`loose`) at their edges, as they are at 1.15; and how far
+     letters that lean go past them (px) */
+  const em = parseFloat(css.fontSize) || 0, short = (1.15 * em - (parseFloat(css.lineHeight) || 1.15 * em)) / 2;
+  const tight = Math.max(0, short), loose = Math.max(0, -short);
+  const leaning = [words, ...words.querySelectorAll('[data-film-run]')].filter((el) => getComputedStyle(el).fontStyle !== 'normal');
+  const lean = filled && leaning.length ? 0.25 * em : 0;
+  const edges = {
+    '--edge-pad': columns ? `0 ${px(tight + lean)}` : `${px(tight)} ${px(lean)}`,
+    '--edge-out': columns ? `0 ${px(-loose - lean)}` : `${px(-loose)} ${px(-lean)}`,
+    '--fill-area': loose ? (columns ? `calc(100% - ${px(2 * loose)}) 100%` : `100% calc(100% - ${px(2 * loose)})`) : '100% 100%',
+    '--grown': px(Math.max(tight, lean)),
+  };
+  for (const [name, value] of Object.entries(edges)) if (stage.style.getPropertyValue(name) !== value) stage.style.setProperty(name, value);
+  const said = [...words.childNodes].map((n) => (n.localName === 'br' ? '\n' : n.textContent)).join('');
+  const slant = leaning.some((el) => { const own = getComputedStyle(el); return [...el.textContent].some((letter) => staysUpright(letter, own)); });
+  const apart = !typed && (arc !== 0 || slant || (over && [...words.children].some((el) => el.localName !== 'br' && el.className !== 'c')));
+  const copy = over && !apart ? said : undefined;
+  if (words.dataset.over !== copy) { if (copy === undefined) delete words.dataset.over; else words.dataset.over = copy; }
+  if (apart !== ('apart' in words.dataset)) { if (apart) words.dataset.apart = ''; else delete words.dataset.apart; }
+  /* how far its edge, its shadow and its glow go past the words, past the box behind them too (px) */
+  const cast = (value) => [...value.matchAll(/(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/g)].map(([, x, y, soft]) => Math.max(Math.abs(x), Math.abs(y)) + Number(soft));
+  const reach = Math.max(0, ...cast(css.textShadow), Math.hypot(...cast(css.filter))) + parseFloat(css.webkitTextStrokeWidth) / 2
+    - Math.min(...['paddingTop', 'paddingLeft'].map((side) => parseFloat(getComputedStyle(box)[side]) || 0));
+  stage.style.setProperty('--room', String(Math.round(Math.min(1.5, Math.max(0.23, reach / (parseFloat(css.fontSize) || 1))) * 100) / 100));
+  const next = apart ? JSON.stringify([said, arc, slant, fill, over, tight, loose, lean, fonts, align, css.fontFamily, css.fontSize, css.fontWeight, css.fontStyle, css.letterSpacing, css.lineHeight, css.textTransform, css.textDecorationLine]) : '';
+  if (next === drawn && Boolean(words.querySelector('.c')) === apart) return;
+  whole();
+  drawn = '';
+  if (!apart) return;
+  /* a line stays whole where it can: its letters as close as they were, one line under them all */
+  const lines = letters(css, !arc && !columns && css.whiteSpace === 'pre' && css.textTransform !== 'capitalize'), all = lines.flat();
+  if (!all.length) return;
+  const grown = Math.max(tight, lean);
+  /* as far as the browser slants others; letters lying on their side in a column lean along it */
+  for (const c of all) if (c.slant) c.el.style.transform = columns && /[\p{Script=Latin}\p{Nd}]/u.test(c.el.textContent) ? 'skewY(14deg)' : 'skewX(-14deg)';
+  if (filled) {
+    /* each letter its part of the fill as it is laid on the words' own box while they are straight */
+    const [w, h] = [words.offsetWidth - (columns ? 2 * loose : 0), words.offsetHeight - (columns ? 0 : 2 * loose)];
+    const [x, y] = columns ? [loose, 0] : [0, loose];
+    for (const part of words.querySelectorAll('[data-film-part]')) part.style.background = 'none';
+    for (const c of all) {
+      /* a letter of a color of its own keeps it */
+      if (c.color !== css.color) continue;
+      c.grown = grown;
+      c.el.style.setProperty('--fill-size', `${px(w)} ${px(h)}`);
+      c.el.style.setProperty('--fill-at', `${px(x - c.left + grown)} ${px(y - c.top + grown)}`);
+      if (over) c.el.dataset.over = c.el.textContent; else c.el.dataset.fill = '';
+    }
+  }
+  if (arc) {
+    /* each line on a circle of its own about one center, its letters turned with it, as far from one another on their
+       inner side, where they are closest, as they are on a straight line. All the way round at 100, with a gap between
+       the last letter and the first */
+    const long = lines.map((line) => { const last = line[line.length - 1]; return last.x + last.w - last.gap; });
+    /* each letter as tall as at 1.15, however far its lines are from one another */
+    for (const c of all) { c.top -= tight; c.tall = 1.15 * c.size; c.y = c.top + (c.h - c.tall) / 2; }
+    const top = Math.min(...all.map((c) => c.y)), foot = Math.max(...all.map((c) => c.y + c.tall));
+    const up = arc > 0, middle = (top + foot) / 2, round = (Math.abs(arc) / 100) * 2 * Math.PI, gap = 0.6 * parseFloat(css.fontSize);
+    const lows = lines.map((line) => { const big = line.reduce((a, c) => (c.tall > a.tall ? c : a)); return big.y + big.tall / 2 - middle; });
+    const inner = lines.map((line) => 0.4 * Math.max(...line.map((c) => c.size)));
+    const R = Math.max((foot - top) / 2 + gap / 3, ...lines.map((_, i) => (long[i] + gap) / round + inner[i] + (up ? lows[i] : -lows[i])));
+    const radius = lines.map((_, i) => (up ? R - lows[i] : R + lows[i]) - inner[i]);
+    const sweep = Math.max(...lines.map((_, i) => long[i] / radius[i]));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    lines.forEach((line, i) => {
+      const from = align === 'left' || align === 'start' ? -sweep / 2 : align === 'right' || align === 'end' ? sweep / 2 - long[i] / radius[i] : -long[i] / radius[i] / 2;
+      for (const c of line) {
+        c.wide = c.w - c.gap;
+        const a = from + (c.x + c.wide / 2) / radius[i], down = c.y + c.tall / 2 - middle, r = up ? R - down : R + down;
+        c.X = r * Math.sin(a); c.Y = (up ? -r : r) * Math.cos(a); c.a = up ? a : -a;
+        const cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a));
+        const w = (c.wide * cos + c.tall * sin) / 2, h = (c.wide * sin + c.tall * cos) / 2;
+        x0 = Math.min(x0, c.X - w); x1 = Math.max(x1, c.X + w); y0 = Math.min(y0, c.Y - h); y1 = Math.max(y1, c.Y + h);
+      }
+    });
+    /* the words take the room of the arc, so their box and a host's frame are around it */
+    [px(x1 - x0), px(y1 - y0), 'left', 'pre', '0', '0'].forEach((v, i) => words.style.setProperty(OWN[i], v));
+    const parts = new Map();
+    for (const c of all) {
+      c.X -= x0; c.Y -= y0;
+      Object.assign(c.el.style, { left: px(c.X - c.x - c.wide / 2), top: px(c.Y - c.top - c.h / 2), rotate: `${Math.round((c.a * 18000) / Math.PI) / 100}deg`, transformOrigin: `${px(c.wide / 2 + (c.grown ?? 0))} 50%` });
+      const part = c.el.closest('[data-film-part]');
+      if (part) parts.set(part, [...(parts.get(part) ?? []), c]);
+    }
+    /* letters a host moves by themselves grow and turn about where they are now */
+    for (const [part, list] of parts) {
+      const mean = (k) => list.reduce((n, c) => n + c[k], 0) / list.length;
+      part.style.transformOrigin = `${px(mean('X') - list[0].x)} ${px(mean('Y') - Math.min(...list.map((c) => c.top)))}`;
+    }
+  }
+  drawn = next;
+};
+/* typed in on the picture (a host says so): plain words meanwhile */
+words.addEventListener('film-typing', (e) => { typed = Boolean(e.detail); fit(); });
+
+/* the words fitted to the clip's box: never wider or taller than it (a long line is made smaller, not cut) */
 const fit = () => {
+  look();
   box.style.setProperty('--fit', '1');
   /* within the room the stage keeps at its sides; a box hugging its words (as Studio makes one) is left as it is */
   const side = parseFloat(getComputedStyle(stage).paddingLeft) || 0;
@@ -141,8 +350,10 @@ const fit = () => {
 /* fitted again whenever its variables or its words change (a host sets them after a frame is drawn) */
 new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
 new MutationObserver(fit).observe(box, { subtree: true, characterData: true, childList: true });
+new MutationObserver(fit).observe(words, { attributes: true, attributeFilter: ['style'] });
 /* and when its box is made another size (a side pulled, the words typed in growing it) */
 addEventListener('resize', fit);
+for (const when of ['loadingdone', 'loadingerror']) document.fonts?.addEventListener(when, () => { fonts++; fit(); });
 document.fonts?.ready.then(fit);
 window.film = { frame() { fit(); } };
 if (!window.filmHost) {

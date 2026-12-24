@@ -1,12 +1,12 @@
 /**
  * Settings, opened from the app menu at the top left: a search and the sections in groups on the left, the section on the
- * right as a page of titled groups. General (the account, the theme and the language), Agents (in an app with a chat: the agents
+ * right as a page of titled groups. Account (including usage and billing), General (the theme and the language), Agents (in an app with a chat: the agents
  * it can use), Services (which model makes each kind of media, and the services connected for it), the keyboard
  * shortcuts, Advanced and Developer; the search finds a section by any phrase on it. At the
  * foot of the nav, links to OpenFilm's code and website.
  */
 import React from 'react';
-import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
+import { UserRound, Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
@@ -29,7 +29,7 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
  * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
  */
-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
+export type SettingsSection = 'account' | 'general' | 'agents' | 'models' | 'developer';
 /** Where Settings opens: a section, or General's Storage page (the desktop sidebar's storage card). */
 export type SettingsPlace = SettingsSection | 'storage';
 type OwnSection = SettingsSection;
@@ -38,7 +38,7 @@ type OwnSection = SettingsSection;
    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
    has run (a build split into several files) */
 const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
+  { group: 'settings', sections: ['account', 'general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
   { group: 'help', sections: ['developer'] },
 ];
 
@@ -50,6 +50,7 @@ const LINKS = [
 ];
 
 const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
+  account: <UserRound size={18} strokeWidth={1.75} />,
   general: <Settings2 size={18} strokeWidth={1.75} />,
   agents: <Bot size={18} strokeWidth={1.75} />,
   models: <Boxes size={18} strokeWidth={1.75} />,
@@ -58,8 +59,9 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
 
 /** Search only the groups offered by this host, which can be installed after this module loads. */
 const SECTION_WORDS: Record<OwnSection, string | string[]> = {
+  account: ['settings.account', 'settings.usage'],
   get general() {
-    return ['settings.account', 'settings.appearance', 'settings.storage',
+    return ['settings.appearance', 'settings.storage',
       ...(studioHost?.repositoryProxy ? ['settings.repositoryProxy'] : []),
       ...(studioHost?.notifications ? ['settings.notifications'] : [])];
   },
@@ -71,27 +73,27 @@ const SECTION_WORDS: Record<OwnSection, string | string[]> = {
 export interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
-  /** Where it opens (General when not given; `storage`: General's Storage page). */
+  /** Where it opens (Account when not given; `storage`: General's Storage page). */
   section?: SettingsPlace;
 }
 
-/** Opens on General each time, or on the section asked for. */
-export function SettingsModal({ open, onClose, section: opening }: SettingsModalProps) {
+/** Mount the requested page on the first paint. A closed dialog keeps no previous search or account page. */
+export function SettingsModal({ open, onClose, section = 'account' }: SettingsModalProps) {
+  return open ? <OpenSettings key={section} section={section} onClose={onClose} /> : null;
+}
+
+function OpenSettings({ onClose, section: opening }: { onClose: () => void; section: SettingsPlace }) {
   const t = useT();
   const language = useLanguage();
-  const [section, setSectionNow] = React.useState<SettingsSection>('general');
+  const [section, setSectionNow] = React.useState<SettingsSection>(opening === 'storage' ? 'general' : opening);
   /* a page under General (Storage), opened from its row; any other section shown leaves it */
-  const [sub, setSubNow] = React.useState<'storage' | null>(null);
+  const [sub, setSubNow] = React.useState<'storage' | null>(opening === 'storage' ? 'storage' : null);
   /* under Storage, one of its areas' pages (its projects, the cache…) */
   const [area, setArea] = React.useState<StorageArea | null>(null);
   const setSub = (to: 'storage' | null) => { setSubNow(to); setArea(null); };
   const setSection = (id: SettingsSection) => { setSectionNow(id); setSub(null); };
   const [query, setQuery] = React.useState('');
   const search = React.useRef<HTMLInputElement>(null);
-
-  React.useEffect(() => {
-    if (open) { setSectionNow(opening === 'storage' ? 'general' : opening ?? 'general'); setSubNow(opening === 'storage' ? 'storage' : null); setArea(null); setQuery(''); }
-  }, [open, opening]);
 
   const nameOf = (id: SettingsSection) => t(`settings.sections.${id}`);
 
@@ -105,8 +107,6 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
   const found = nav.flatMap((group) => group.sections);
   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
   const iconOf = (id: SettingsSection) => SECTION_ICON[id];
-
-  if (!open) return null;
 
   return (
     <LargeDialog labelledBy="settings-title" label={t('settings.title')} closeLabel={t('settings.done')} onClose={onClose} focusFirst={search}
@@ -143,6 +143,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
             {area ? t(`settings.storage.area.${area}`) : t('settings.storage.group')}
           </span>
         ) : showing ? nameOf(showing) : undefined}>
+        {showing === 'account' && <AccountGroup onClose={onClose} />}
         {showing === 'general' && (sub === 'storage'
           ? (area ? <StorageAreaPage area={area} /> : <StorageGroup titled={false} onArea={setArea} />)
           : <GeneralSection onStorage={() => setSub('storage')} />)}
@@ -161,7 +162,6 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
 
   return (
     <SettingsPage>
-      <AccountGroup />
       <SettingsGroup title={t('settings.appearance.group')}>
         <SettingsItem
           title={t('settings.appearance.theme')}

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { registerHooks } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
-/* Load the chat's real TS module under node --test (built-in type transform + the chat's '@/' alias). */
+/* Load the chat's real TS module under node --test (written as JavaScript by TypeScript, which every Node can run, + the chat's '@/' alias). */
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const chatSrc = path.join(desktopDir, 'chat', 'src');
 
@@ -48,7 +49,7 @@ registerHooks({
   load(url, context, nextLoad) {
     if (url.startsWith('file:') && (url.endsWith('.ts') || url.endsWith('.tsx'))) {
       const file = fileURLToPath(url);
-      return { format: 'module', source: stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform' }), shortCircuit: true };
+      return { format: 'module', source: ts.transpileModule(fs.readFileSync(file, 'utf8'), { fileName: file, compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023, jsx: ts.JsxEmit.ReactJSX } }).outputText, shortCircuit: true };
     }
     return nextLoad(url, context);
   },

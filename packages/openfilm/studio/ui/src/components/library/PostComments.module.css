@@ -1,11 +1,11 @@
-/* A post's comments (library/PostComments), as Reddit's threads under X's head: Sort by, X's reply row and box, then each
+/* A post's comments (library/PostComments), threads under a head: Sort by, the reply row and box, then each
    comment a grid (its picture and who over its thread line and its words), its answers under its words, each joined to
    the line by a curve; the line goes on past an answer only while another follows. Pictures 28 (answers 24), a gap of
    8, words 14/21, actions 12 on pills 30 high. In the window's own shades. */
 
 .section { margin-top: 4px; scroll-margin-top: 64px; }
 
-/* ---- X's reply row (the person's picture, "Post your reply", Reply) until pressed, then the box */
+/* ---- the reply row (the person's picture, "Post your reply", Reply) until pressed, then the box */
 .join { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--border); color: var(--text-faint); text-align: left; }
 .joinNobody { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg-field); }
 .joinWords { flex: 1; min-width: 0; font-size: 17px; transition: color .15s ease; }

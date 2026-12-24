@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { clipSpan, playedAt } from '../lib/film-doc.mjs';
+import { curveAverage } from '../lib/speed-curve.mjs';
 import { applyOps } from './ops.mjs';
 import { compoundFolder, compoundOf, dissolvedOf, reverseTrimSource, srcInto, srcOutOf } from './compound.mjs';
 
@@ -160,4 +162,20 @@ test('a compound clip\'s folder is read from its source at once, however it is m
   assert.equal(compoundFolder('parts/intro/film.html#t=2'), 'parts/intro');
   assert.equal(compoundFolder('parts/intro/film.html'), 'parts/intro');
   assert.equal(compoundFolder('assets/intro.html'), null);
+});
+
+test('a clip whose speed changes, out of a compound clip that plays a part of it, plays what it played there', () => {
+  const speedCurve = [[1, 1], [3, 5], [4, 0.5], [7, 2]];
+  const speed = curveAverage(speedCurve, 1, 7);
+  for (const reverse of [false, true]) for (const k of [1, 2]) for (const open of [false, true]) {
+    const inner = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'a', src: '../../assets/a.mp4', at: 1, time: open ? [1] : [1, 7], speed, speedCurve, ...(reverse ? { reverse: true } : {}) }] }] };
+    const outer = { id: 'compound-1', src: 'parts/compound-1/film.html', at: 10, time: [1.5, 2.5], ...(k === 1 ? {} : { speed: k }) };
+    const held = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [outer] }] };
+    assert.equal(reverseTrimSource(outer, inner.tracks[0].clips[0], 'parts/compound-1'), open ? 'assets/a.mp4' : null);
+    const [clip] = applyOps(structuredClone(held), dissolvedOf(held, 'compound-1', inner, 'parts/compound-1', new Map([['assets/a.mp4', 7]]))).tracks[0].clips;
+    assert.deepEqual([clip.at, clip.speedCurve], [10, speedCurve]);
+    const was = clipSpan({ ...inner.tracks[0].clips[0], time: [1, 7] }, 7), now = clipSpan(clip, 7);
+    assert.ok(Math.abs(now.length - 1 / k) < 2e-3, `${now.length}`);
+    for (const at of [0.05, 0.4, 0.95]) assert.ok(Math.abs(playedAt(now, at / k, reverse) - playedAt(was, 0.5 + at, reverse)) < 8e-3, `${reverse} ${k} ${at}`);
+  }
 });

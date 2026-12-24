@@ -135,6 +135,9 @@ export interface Wiring {
   reloadPicture?: (reason?: 'proxy') => void;
   /** The files the film's clips play (each clip's `src`), optionally only those at the playhead. */
   srcsInUse?: (atPlayhead?: boolean) => readonly string[];
+  /** Source seconds, for short drag proxies that can be used before whole files finish. */
+  proxyFocus?: () => [string, number][];
+  proxyWindows?: (list: { path: string; from: number; to: number }[]) => void;
   /** Stop what plays: the canvas is about to be shown over the workbench. */
   pause?: () => void;
   /**
@@ -157,12 +160,19 @@ export interface Wiring {
    */
   blocks?: BlockSizer;
   /**
+   * The film held out to the library beside it (components/film-library): a thing tried on the picture, where it would go,
+   * put in, taken out again. The same one until something of it changes. Without it nothing of the library is tried.
+   */
+  hand?: import('@/lib/film-hand').FilmHand;
+  /**
    * What the library (shell/library) does in the workbench. Without it the library is only browsed: nothing of it is
    * put in a film, taken in hand or tried.
    */
   library?: {
     /** "+" or Enter on a file of the media pane: put in the film at the playhead (`saved`: one of Saved, brought into the project first). */
     add: (file: WorkspaceResource, saved: boolean) => void;
+    /** A part of one of the project's files (its own ms) put after what is on the timeline: how it is taken off again, or null when it could not be put there. */
+    placePart?: (file: WorkspaceResource, range: { inMs: number; outMs: number }) => Promise<(() => Promise<void>) | null>;
     /** The file of the media pane in hand, shown in the workbench's viewer and inspector (null: none), and whether it is one of Saved. */
     pickedPath: string | null;
     pickedSaved: boolean;

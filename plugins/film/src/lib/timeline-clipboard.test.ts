@@ -57,6 +57,38 @@ test('a copied clip that is gone is counted, not swapped for whatever sits at it
   assert.deepEqual(now.items.map((i) => i.clipId), ['a']);
 });
 
+test('bulk clipboard lookup agrees with independent edits across duplicate, missing and moved blocks', () => {
+  const clips = Array.from({ length: 40 }, (_, i) => block(String(i), 0, i, 200 * i, 200 * i + 100));
+  const before = [track(0, clips.slice(0, 24)), track(1, clips.slice(22))];
+  const selection = [...clips.toReversed(), clips[3]!, block('absent', 3, 1, 1100, 1101)];
+  const copied = clipboardItemsOf(selection, before);
+  const individually = selection.flatMap((clip) => clipboardItemsOf([clip], before)).sort((a, b) => a.startMs - b.startMs);
+  assert.deepEqual(copied, individually);
+  const after = [
+    track(1, [block('3', 1, 0, 200, 333), ...clips.slice(32)]),
+    track(2, clips.slice(2, 34)),
+  ];
+  const current = clipboardNow(copied, after);
+  const expected = individually.flatMap((item) => clipboardNow([item], after).items);
+  assert.deepEqual(current, { items: expected, missing: 3 });
+  assert.equal(current.items.find((item) => item.clipId === '3')?.durMs, 133);
+});
+
+test('large placements respect the one millisecond tolerance, even for unsorted selections', () => {
+  const clips = Array.from({ length: 32 }, (_, i) => blockOf(String(i), 0, i, i * 200, i * 200 + 100));
+  const before = [track(0, clips)];
+  const copied = clipboardItemsOf(clips, before).reverse();
+  const plan = (start: number, selection = copied) => {
+    const target = [track(0, [blockOf('there', 0, 0, start, start + 40), ...clips])];
+    return pasteEdit(selection, target, editModelOf(target), 10000, null, { mode: 'place', magnet: false })!;
+  };
+  const moved = (ops: ReturnType<typeof plan>) => ops.some((op) => op.op === 'insert' && typeof op.track === 'object');
+  assert.equal(moved(plan(16099)), false);
+  assert.equal(moved(plan(16098)), true);
+  assert.equal(moved(plan(16099, [...copied, { ...copied[0]!, startMs: 6198 }])), true);
+  assert.equal(moved(plan(16099, copied.map((item) => ({ ...item, durMs: 1 })))), false);
+});
+
 test('the length pasted is the clip as it is now, not as copied', () => {
   const tracks = [track(0, [block('a', 0, 0, 0, 2000)])];
   const copied = clipboardItemsOf(tracks[0]!.blocks, tracks);

@@ -3,8 +3,9 @@
  * bar at the window's top with where one is alone (the way back to its first page; back and forward are in the window's
  * corner, shell/top-bar). Searching and publishing are the pages' own (River, 2026-12-07: no search or Publish in the
  * window's top bar: they belong to each page, the first one too): on the first page (library/CommunityHome), under its banner,
- * its places as a row of chips with the Community's search and Publish at the row's right (`tools`); in each kind's
- * store, that store's own, in its page. A place is a page of its own, no row of places over it.
+ * its places as a row of chips with the Community's search and Publish at the row's right (`tools`), on one line however
+ * narrow the window and at the page's top as it is read, as the stores' bars (components/OneLineBar; River, 2026-12-22); in
+ * each kind's store, that store's own, in its page. A place is a page of its own, no row of places over it.
  *
  * The bar is every sidebar page's (components/SidePage `SidePageBar`): on the window's title bar line, dragging the
  * window; what is pressed in it does not.
@@ -21,6 +22,8 @@ import { usePart } from '@/studio/parts';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { requireAccount } from '@/lib/sign-in-gate';
 import { useCommunityService } from '@/lib/community-service';
+import { OneLineBar } from './OneLineBar';
+import { Tooltip } from './Tooltip';
 
 /** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), or a rule between groups (a group's name is drawn as a rule too). */
 export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void; /** its own kinds, a menu beside it */ submenu?: readonly CommunityMenuItem[] } | { heading: string } | { rule: true };
@@ -34,8 +37,8 @@ export function CommunityFrame({ home, onHome, crumbs, tools, chips, trailing, b
   /** where one is after it: a place, then one thing's page */
   /** the levels under the Community's home: each one above where one is goes there (`onPick`); the last is where one is */
   crumbs: readonly { label: string; onPick?: () => void }[];
-  /** the first page's search and Publish, at the right of its row of places (`StoreTools`) */
-  tools?: React.ReactNode;
+  /** the first page's search and Publish, at the right of its row of places */
+  tools?: Pick<React.ComponentProps<typeof StoreTools>, 'search' | 'publish'>;
   chips: readonly CommunityChip[];
   /** what the place shown adds at its head's right (Saved: adding from a folder or a link) */
   trailing?: React.ReactNode;
@@ -46,21 +49,24 @@ export function CommunityFrame({ home, onHome, crumbs, tools, chips, trailing, b
 }) {
   /* the chip whose menu is open */
   const [opened, setOpened] = React.useState<string | null>(null);
-  /* the places on the first page, going up with it as it is read (its banner over them); a chip with sub-levels opens
-     a menu of them, as a community's top places do */
+  /* nowhere to publish to (no Community service here): no Publish */
+  const service = useCommunityService();
+  const publish = service === 'unavailable' ? null : tools?.publish;
+  /* the places on the first page, under its banner, at the page's top once it is read past; a chip with sub-levels opens
+     a menu of them, as a community's top places do. Every place stays in sight as long as it can: the search folds to its
+     mark first, then Publish, and only then do the places scroll */
   const lead = (
-    <div className={styles.lead}>
-      <div className={styles.chips} data-community-chips>
-        {chips.map(chip => chip.menu ? (
-          <ChipMenu key={chip.id} chip={chip} open={opened === chip.id} onOpen={(open) => setOpened(open ? chip.id : null)} />
-        ) : (
-          <button key={chip.id} type="button" className={styles.chip} data-on={chip.on || undefined} data-side-page-place={chip.id} onClick={event => chip.onPick(event.currentTarget)}>
-            {chip.icon}{chip.label}
-          </button>
-        ))}
-      </div>
-      {tools ? <div className={styles.leadTools}>{tools}</div> : null}
-    </div>
+    <OneLineBar className={styles.lead} row={{ 'data-community-chips': '' }}
+      search={tools?.search ? <StoreTools search={tools.search} /> : null} searchLabel={tools?.search?.placeholder}
+      publish={publish ? (compact) => <PublishMenu label={publish.label} items={publish.items} page compact={compact} /> : null}>
+      {chips.map(chip => chip.menu ? (
+        <ChipMenu key={chip.id} chip={chip} open={opened === chip.id} onOpen={(open) => setOpened(open ? chip.id : null)} />
+      ) : (
+        <button key={chip.id} type="button" className={styles.chip} data-on={chip.on || undefined} data-side-page-place={chip.id} onClick={event => chip.onPick(event.currentTarget)}>
+          {chip.icon}{chip.label}
+        </button>
+      ))}
+    </OneLineBar>
   );
   return (
     <div className={styles.frame} data-side-page-frame="community" data-community-page="">
@@ -90,10 +96,10 @@ export function CommunityFrame({ home, onHome, crumbs, tools, chips, trailing, b
 
 /**
  * What Publish offers, the same wherever it is (the Community's bar, the creator studio): the five kinds of work, each
- * its mark and its name alone, in the Community's order with its first page's marks (River, 2026-12-05: 影片，文章，插件，
- * 技能，素材; assets with their sorts beside them), then the guide and the creator studio. An article is written on its
- * own page (library/ArticleWritePage), so it is named and marked as one (发布帖子应该是文章了); a film is offered while
- * a plugin makes one of a project.
+ * its mark and its name alone: what the Community shows on its first page (a film, an article), then what is worked with
+ * and goes to the Library's stores (skills, assets with their sorts beside them, plugins), then the guide and the
+ * creator studio. An article is written on its own page (library/ArticleWritePage), so it is named and marked as
+ * one, not as a post; a film is offered while a plugin makes one of a project.
  */
 export function usePublishItems(studio = true): CommunityMenuItem[] {
   const t = useT();
@@ -107,12 +113,13 @@ export function usePublishItems(studio = true): CommunityMenuItem[] {
   return [
     ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), icon: <FILM_ICON {...mark} />, onPick: () => askPublishKind('film') }] : []),
     { id: 'tutorial', label: t('works.choose_lesson'), icon: <ARTICLE_ICON {...mark} />, onPick: () => askPublishKind('tutorial') },
-    { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <PLUGIN_ICON {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
+    { rule: true } as const,
     { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <SKILL_ICON {...mark} />, onPick: () => askPublishKind('code', 'skill') },
     {
       id: 'pack', label: t('communityHome.creatorKind_assets'), icon: <AssetsIcon size={mark.size} />, onPick: () => askPublishKind('pack'),
       submenu: [...['media', 'sticker'].map(assetKind), { rule: true }, ...['music', 'sound'].map(assetKind)],
     },
+    { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <PLUGIN_ICON {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
     { rule: true } as const,
     { id: 'guide', label: t('studio.guide'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },
     ...(studio ? [{ id: 'studio', label: t('studio.title'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),
@@ -130,7 +137,14 @@ const menuEntries = (items: readonly CommunityMenuItem[], withNotes = true): Con
 /**
  * The title bar uses single-line actions. The creator studio's wider button also offers an explanation of each kind.
  */
-export function PublishMenu({ label, items, wide = false, page = false }: { label: string; items: readonly CommunityMenuItem[]; wide?: boolean; /** in a page (the first page's row, a store's bar): a filled pill as the films' Publish */ page?: boolean }) {
+export function PublishMenu({ label, items, wide = false, page = false, compact = false, local = false }: {
+  label: string; items: readonly CommunityMenuItem[]; wide?: boolean;
+  /** in a page (the first page's row, a store's bar): a filled pill as the films' Publish */
+  page?: boolean;
+  /** its mark alone, its words its tip (a store's bar at its narrowest, library/StoreBar) */
+  compact?: boolean;
+  local?: boolean;
+}) {
   const trigger = React.useRef<HTMLButtonElement>(null);
   const [at, setAt] = React.useState<{ x: number; y: number; flipTo: number } | null>(null);
   const close = (escape?: KeyboardEvent) => {
@@ -142,16 +156,19 @@ export function PublishMenu({ label, items, wide = false, page = false }: { labe
   const only = items.length === 1 && first && 'onPick' in first && !first.submenu ? first : null;
   return (
     <div className={`${styles.publishBox} ${wide ? styles.publishWide : ''}`}>
-      <button ref={trigger} type="button" className={wide ? styles.publishWideButton : page ? styles.publishPage : 'side-page-primary'} data-community-publish {...(only ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': Boolean(at) })}
-        onClick={(event) => {
-          if (only) { only.onPick(); return; }
-          /* publishing is the account's: no one signed in, signing in is asked first, the menu opening once they are */
-          if (!at && !requireAccount('publish', () => trigger.current?.click())) return;
-          const box = event.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6, flipTo: box.top - 6 });
-        }}>
-        <Upload size={wide || page ? 15 : 14} strokeWidth={2} aria-hidden />{label}{wide || (page && !only) ? <ChevronDown size={12} strokeWidth={2.2} aria-hidden /> : null}
-      </button>
+      <Tooltip label={compact && !at ? label : ''} side="bottom">
+        <button ref={trigger} type="button" className={wide ? styles.publishWideButton : page ? styles.publishPage : 'side-page-primary'} data-community-publish data-compact={compact || undefined}
+          aria-label={label} {...(only ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': Boolean(at) })}
+          onClick={(event) => {
+            if (only) { only.onPick(); return; }
+            // Local preparation works offline. Each Community action still asks for an account.
+            if (!at && !local && !requireAccount('publish', () => trigger.current?.click())) return;
+            const box = event.currentTarget.getBoundingClientRect();
+            setAt(at ? null : { x: wide ? box.left : box.right, y: box.bottom + 6, flipTo: box.top - 6 });
+          }}>
+          <Upload size={wide || page ? 15 : 14} strokeWidth={2} aria-hidden />{compact ? null : label}{!compact && (wide || (page && !only)) ? <ChevronDown size={12} strokeWidth={2.2} aria-hidden /> : null}
+        </button>
+      </Tooltip>
       {at ? <ContextMenu x={at.x} y={at.y} flipTo={at.flipTo} align={wide ? 'start' : 'end'} trigger={trigger}
         className={wide ? '' : styles.publishMenu} items={menuEntries(items, wide)} onClose={close} /> : null}
     </div>

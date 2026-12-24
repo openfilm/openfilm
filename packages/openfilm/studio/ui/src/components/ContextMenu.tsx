@@ -59,6 +59,23 @@ export type ContextMenuEntry = ContextMenuItem | ContextMenuSeparator;
 /* The tick on what is chosen, at the line's end (globals.css .of-menu .lucide-check). */
 const Tick = () => <Check aria-hidden />;
 
+/** An item's words: its name, with a line under it or what it means behind a question mark, in a submenu as well. */
+function Words({ of: { label, note, help } }: { of: ContextMenuItem }) {
+  if (note) return (
+    <span className="flex min-w-0 max-w-[260px] flex-1 flex-col">
+      <span className="truncate">{label}</span>
+      <span className="of-menu-sub whitespace-normal">{note}</span>
+    </span>
+  );
+  if (help) return (
+    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+      <span className="truncate">{label}</span>
+      <span className="of-menu-help" title={help} aria-label={help} role="img"><CircleHelp aria-hidden /></span>
+    </span>
+  );
+  return <span className="min-w-0 flex-1 truncate">{label}</span>;
+}
+
 function isItem(e: ContextMenuEntry): e is ContextMenuItem {
   return !('separator' in e);
 }
@@ -142,7 +159,11 @@ export function ContextMenu({
   React.useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    /* measured where it has the window's whole width: at the right edge it would be read with its words wrapped */
+    const { left } = el.style;
+    el.style.left = '0px';
     const { width, height } = el.getBoundingClientRect();
+    el.style.left = left;
     const at = menuPosition({
       at: { x, y },
       size: { width, height },
@@ -363,19 +384,7 @@ export function ContextMenu({
               className="of-menu-item"
             >
               {entry.icon || iconPlace ? <span className="of-menu-icon" aria-hidden={!entry.icon || undefined}>{entry.icon}</span> : null}
-              {entry.note ? (
-                <span className="flex min-w-0 max-w-[260px] flex-1 flex-col">
-                  <span className="truncate">{entry.label}</span>
-                  <span className="of-menu-sub whitespace-normal">{entry.note}</span>
-                </span>
-              ) : entry.help ? (
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="truncate">{entry.label}</span>
-                  <span className="of-menu-help" title={entry.help} aria-label={entry.help} role="img"><CircleHelp aria-hidden /></span>
-                </span>
-              ) : (
-                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-              )}
+              <Words of={entry} />
               {entry.shortcut ? <span className="of-menu-hint">{entry.shortcut}</span> : null}
               {entry.checked ? <Tick /> : null}
               {entry.submenu ? <ChevronRight aria-hidden /> : null}
@@ -415,10 +424,11 @@ export function ContextMenu({
                 onClick={() => run(entry)}
                 data-active={inSub && idx >= 0 && idx === subActive && !entry.disabled ? '' : undefined}
                 data-danger={entry.danger ? '' : undefined}
+                data-two-line={entry.note ? '' : undefined}
                 className="of-menu-item"
               >
                 {entry.icon || subIconPlace ? <span className="of-menu-icon" aria-hidden={!entry.icon || undefined}>{entry.icon}</span> : null}
-                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                <Words of={entry} />
                 {entry.shortcut ? <span className="of-menu-hint">{entry.shortcut}</span> : null}
                 {entry.checked ? <Tick /> : null}
               </button>

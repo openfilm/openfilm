@@ -1,8 +1,8 @@
 /**
  * The inspector's fields, one kind of control per kind of value, the same wherever a value shows: a number (dragged
  * by its mark, stepped by the arrow keys, typed with arithmetic and units — see lib/field-input), a slider beside a
- * number for what is judged by eye, a row of choices, a color, a menu. And the section they sit in: titled, folded
- * away and back (each section remembers it), with an action or two beside its title.
+ * number for what is judged by eye, a row of choices, a color, a menu, a switch with what it brings under it. Each has a
+ * row: its name, then its controls. And the section they sit in: titled, with an action or two beside its title.
  *
  * Every number field **paints first, then writes**: while it is dragged or typed only the picture changes
  * (`onPreview`); letting go, Enter, Tab or leaving the field commits (`onCommit`); Esc gives up (`onRevert`).
@@ -11,7 +11,7 @@
  * typed or dragged goes to each — `apply` turns each one's own value into its new one (`+20` moves each by 20).
  */
 import * as React from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronDown, Pencil, RotateCcw, X } from 'lucide-react';
 
 import { useT } from 'openfilm/studio/react';
 import { applyFieldInput, parseFieldInput, type FieldContext } from '../lib/field-input';
@@ -19,18 +19,18 @@ import { scrubFromDrag } from '../lib/inspect-scrub';
 import { MIXED, type Mixed } from '../lib/mixed';
 import { metricCss, parseMetric, showMetric, stepMetric, type Metric, type MetricKind } from '../lib/type-metrics';
 import { ColorPicker, MenuSelect, Popover, Tooltip } from 'openfilm/studio/ui';
-import { inspectorFieldVisible, inspectorTabForSection } from '../lib/inspector-sections';
-import { InspectorEditable, InspectorWorkspaceContext, requestInspectorSection } from './InspectorWorkspace';
+import { inspectorFieldVisible } from '../lib/inspector-sections';
+import { InspectorEditable, InspectorWorkspaceContext, requestInspectorSection, useSectionShown } from './InspectorWorkspace';
+import styles from './inspector-fields.module.css';
 
 /* ───────────────────────────── skin ───────────────────────────── */
 
-/** A field: light fill, no border; a thin edge on hover, the accent ring on focus. */
-export const FIELD = 'group/field relative flex h-[26px] min-w-0 w-full items-center overflow-hidden rounded-[5px] bg-[var(--bg-field)] ring-1 ring-inset ring-transparent transition-[box-shadow,background-color] hover:ring-[var(--border)] focus-within:bg-[var(--bg-panel)] focus-within:ring-[1.5px] focus-within:ring-[var(--accent)]';
-export const INPUT = 'h-[26px] min-w-0 flex-1 border-0 bg-transparent pr-2 text-[11px] text-[var(--text)] outline-none tabular-nums placeholder:text-[var(--text-faint)]';
-const PREFIX = 'flex h-[26px] w-[22px] shrink-0 select-none items-center justify-center text-[10.5px] text-[var(--text-faint)]';
-/** A one-icon button in a header or beside a section title. */
-export const HEAD_BTN = 'flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:pointer-events-none disabled:opacity-40';
-export const ICON = 13;
+/** A field: one light fill, no border; the accent ring on focus. */
+export const FIELD = `group/field ${styles.field}`;
+export const INPUT = styles.input!;
+/** The inspector's styles, for what its sections draw themselves. */
+export const fieldStyles = styles;
+export const ICON = 14;
 
 export { MIXED, type Mixed };
 
@@ -41,59 +41,25 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /* ───────────────────────────── section ───────────────────────────── */
 
-const CLOSED_KEY = 'openfilm.inspector.closed';
-const closedListeners = new Set<() => void>();
-let closedCache: Record<string, boolean> | null = null;
-
-function readClosed(): Record<string, boolean> {
-  if (closedCache) return closedCache;
-  try {
-    const raw = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '{}') as unknown;
-    closedCache = raw && typeof raw === 'object' ? raw as Record<string, boolean> : {};
-  } catch {
-    closedCache = {};
-  }
-  return closedCache;
-}
-
-function writeClosed(id: string, closed: boolean): void {
-  closedCache = { ...readClosed(), [id]: closed };
-  try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closedCache)); } catch { /* private window: this session only */ }
-  for (const fn of closedListeners) fn();
-}
-
-/** Unfold a section (a clip menu's Mask opens the inspector there); `data-section` finds it to scroll to. */
+/** Show a section (a clip menu's Mask opens the inspector there); `data-section` finds it to scroll to. */
 export function openSection(id: string): void {
-  if (readClosed()[id] !== false) writeClosed(id, false);
   requestInspectorSection(id);
 }
 
-function useSectionClosed(id: string, closedByDefault: boolean): [boolean, (v: boolean) => void] {
-  const closed = React.useSyncExternalStore(
-    (fn) => { closedListeners.add(fn); return () => { closedListeners.delete(fn); }; },
-    () => readClosed()[id] ?? closedByDefault,
-    () => closedByDefault,
-  );
-  return [closed, (v) => writeClosed(id, v)];
-}
-
 /**
- * A section: its title folds it away (remembered per section, for every selection alike), `aside` holds its actions
- * (reset, add) and stays while folded. `bare`: the one section of its category, which names it: no title, no folding,
- * no line under it, its actions over its fields.
+ * A section, shown on its tab and page (lib/inspector-sections): `aside` holds its actions (reset, add) beside its
+ * title. `bare`: what it is, its tab or its page says; no title then.
  */
 export function Section({
-  id, title, aside, closedByDefault = false, bare = false, children,
+  id, title, aside, bare = false, children,
 }: {
-  /** Which section, for remembering it folded: the same id for a clip's and a layer's. */
+  /** Which section: its place in the inspector goes by it. */
   id: string;
   title: string;
   aside?: React.ReactNode;
-  closedByDefault?: boolean;
   bare?: boolean;
   children: React.ReactNode;
 }) {
-  const [closed, setClosed] = useSectionClosed(id, closedByDefault);
   const workspace = React.useContext(InspectorWorkspaceContext);
   const register = workspace?.register;
   const remove = workspace?.remove;
@@ -101,62 +67,264 @@ export function Section({
     register?.(id);
     return () => remove?.(id);
   }, [id, register, remove]);
-  const visible = !workspace || inspectorTabForSection(id) === workspace.active;
-  const expanded = !closed;
-  if (bare) {
-    return (
-      <section data-section={id} data-bare="" hidden={!visible} aria-label={title} className="px-3 py-2">
-        <InspectorEditable>
-          <div className="flex flex-col gap-2 pb-1">
-            {aside ? <div className="flex items-center justify-end gap-0.5">{aside}</div> : null}
-            {children}
-          </div>
-        </InspectorEditable>
-      </section>
-    );
-  }
+  const shown = useSectionShown(id);
   return (
-    <section data-section={id} data-inspector-folded={!expanded} hidden={!visible} className="border-t border-[var(--border)] px-3 py-2">
-      <div className="flex h-6 items-center gap-1">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setClosed(!closed)}
-          className={`-ml-1 flex h-6 min-w-0 flex-1 items-center gap-0.5 rounded-[4px] pl-0.5 text-left text-[11px] font-semibold transition hover:text-[var(--text)] ${!expanded ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}
-        >
-          <ChevronRight size={11} className={`shrink-0 text-[var(--text-faint)] transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          <span className="truncate">{title}</span>
-        </button>
-        {aside ? <InspectorEditable><div className="flex shrink-0 items-center gap-0.5">{aside}</div></InspectorEditable> : null}
-      </div>
-      {expanded ? <InspectorEditable><div className="mt-1.5 flex flex-col gap-2 pb-1">{children}</div></InspectorEditable> : null}
+    <section data-section={id} hidden={!shown} {...(bare ? { 'aria-label': title } : {})} className={styles.sec}>
+      <InspectorEditable>
+        {bare ? null : (
+          <div className={styles.head}>
+            <h4>{title}</h4>
+            {aside}
+          </div>
+        )}
+        <div className={styles.rows}>{children}</div>
+      </InspectorEditable>
     </section>
   );
 }
 
-/** The small button beside a section title (reset, add, and the like). */
-export function SectionAction({ label, onClick, children, disabled }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
+/** The small button beside a section's title or a row's name (add, remove, a lock). */
+export function SectionAction({ label, onClick, children, disabled, pressed }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean; pressed?: boolean }) {
   return (
     <Tooltip label={label}>
-      <button type="button" aria-label={label} onClick={onClick} disabled={disabled} className={`${HEAD_BTN} h-5 w-5`}>
+      <button type="button" aria-label={label} onClick={onClick} disabled={disabled} className={styles.act} {...(pressed == null ? {} : { 'aria-pressed': pressed })}>
         {children}
       </button>
     </Tooltip>
   );
 }
 
-/** Fields side by side (two by default). */
-export function Row({ children, cols = 2 }: { children: React.ReactNode; cols?: 2 | 3 }) {
-  const grid = cols === 3 ? 'grid-cols-3' : 'grid-cols-2';
-  return <div className={`grid ${grid} gap-1.5`}>{children}</div>;
+/** Puts a section back as it was: there only once something in it was changed. */
+export function ResetAction({ label, show, onClick }: { label?: string; show: boolean; onClick: () => void }) {
+  const t = useT();
+  return show ? <SectionAction label={label ?? t('plugin.cut.inspector.resetSection')} onClick={onClick}><RotateCcw size={13} /></SectionAction> : null;
 }
 
-/** A small heading inside a section, over the fields it names, with its own actions on the right. */
-export function SubLabel({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+/* ───────────────────────────── rows ───────────────────────────── */
+
+/**
+ * A row: its name, then its controls side by side. `aux`: a small button at the end of the name (a lock, each corner its
+ * own); `nav`: the property's keyframe mark, in the margin before it; `top`: the name stays at the first of several lines.
+ */
+export function FieldRow({ label, aux, nav, top = false, title, onNameDoubleClick, children, ...rest }: {
+  label: React.ReactNode;
+  aux?: React.ReactNode;
+  nav?: React.ReactNode;
+  top?: boolean;
+  title?: string;
+  onNameDoubleClick?: () => void;
+  children: React.ReactNode;
+} & { [data: `data-${string}`]: string | undefined }) {
   return (
-    <div className="flex h-5 items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)]">
-      <span className="truncate">{children}</span>
-      {aside ? <span className="flex shrink-0 items-center gap-0.5">{aside}</span> : null}
+    <div className={`${styles.row} ${top ? styles.top : ''}`} {...rest}>
+      {nav}
+      <div className={styles.name}>
+        <span title={title ?? (typeof label === 'string' ? label : undefined)} onDoubleClick={onNameDoubleClick}>{label}</span>
+        {aux}
+      </div>
+      <div className={styles.controls}>{children}</div>
+    </div>
+  );
+}
+
+/** Fields side by side, with no name before them (two by default). */
+export function Row({ children, cols = 2 }: { children: React.ReactNode; cols?: 2 | 3 }) {
+  return <div style={{ display: 'grid', gap: 8, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{children}</div>;
+}
+
+/** A line in small gray words: what a control does not say itself. */
+export function Note({ children, bad = false, className = '', ...rest }: { children: React.ReactNode; bad?: boolean } & React.HTMLAttributes<HTMLParagraphElement> & { [data: `data-${string}`]: string | undefined }) {
+  return <p {...rest} className={`${styles.note} ${bad ? styles.bad : ''} ${className}`}>{children}</p>;
+}
+
+/** On or off, the whole row to click; what it brings (`children`) is under it while it is on. */
+export function ToggleRow({ label, name = label, title, on, onChange, disabled, children }: {
+  label: string;
+  /** What it is called to a screen reader, where the row says less. */
+  name?: string;
+  /** Why it cannot be turned on now, said under the pointer. */
+  title?: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div>
+      <button type="button" role="switch" aria-label={name} aria-checked={on} title={title} disabled={disabled} onClick={() => onChange(!on)} className={styles.toggle}>
+        <span>{label}</span>
+        <span aria-hidden className={styles.switch}><i /></span>
+      </button>
+      {on && children ? <div className={styles.more}>{children}</div> : null}
+    </div>
+  );
+}
+
+/** Things each on or off, three a row: a picture of what it does and its name. What one brings is in its `Settings`. */
+export function Switches({ label, items }: {
+  label: string;
+  items: { id: string; label: string; icon: React.ReactNode; on: boolean; onChange: (on: boolean) => void; disabled?: boolean; title?: string }[];
+}) {
+  return (
+    <div role="group" aria-label={label} className={styles.switches}>
+      {items.map((one) => (
+        <button key={one.id} type="button" role="switch" aria-label={one.label} aria-checked={one.on} disabled={one.disabled} data-effect={one.id}
+          title={one.title ?? one.label} onClick={() => one.onChange(!one.on)}>
+          {one.icon}
+          <span>{one.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What one that is on has to set, under its name. */
+export function Settings({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div role="group" aria-label={label} className={styles.settings}><h5>{label}</h5>{children}</div>;
+}
+
+/** The groups with an `id`, open or closed as they were left: the next clip's are the same. */
+const foldsLeft = new Map<string, boolean>();
+
+/**
+ * A group that opens under its name; `note` says what is in it while it is closed (how many were changed). With an
+ * `id` it stays as it was left from one clip to the next; `start`: open until it is closed.
+ */
+export function Fold({ id, label, note, start = false, children }: { id?: string; label: string; note?: string; start?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(() => (id ? foldsLeft.get(id) : undefined) ?? start);
+  const turn = () => {
+    setOpen(!open);
+    if (id) foldsLeft.set(id, !open);
+  };
+  return (
+    <div {...(id ? { 'data-fold': id } : {})}>
+      <button type="button" aria-expanded={open} onClick={turn} className={styles.fold}>
+        <span>{label}</span>
+        {note ? <small>{note}</small> : null}
+        <ChevronDown size={13} aria-hidden />
+      </button>
+      {open ? <div className={styles.more}>{children}</div> : null}
+    </div>
+  );
+}
+
+/** Pictures to choose from, `cols` a row, each `ratio` as wide as it is high. */
+export function Tiles({ cols = 4, ratio, label, children, ...rest }: { cols?: number; ratio?: number; label: string; children: React.ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+  return <div role="group" aria-label={label} className={styles.tiles} style={{ '--n': cols, ...(ratio ? { '--ratio': ratio } : {}) } as React.CSSProperties} {...rest}>{children}</div>;
+}
+
+/** One of them: what it looks like and its name. `after`: what lies over it (rename, delete). */
+export function Tile({ label, on, onPick, onHover, children, after, name, title, ...rest }: {
+  label: React.ReactNode;
+  on: boolean;
+  onPick: () => void;
+  /** The pointer comes over it, and leaves: it plays then. */
+  onHover?: (over: boolean) => void;
+  children: React.ReactNode;
+  after?: React.ReactNode;
+  /** Its name to a screen reader, where `label` is not words. */
+  name?: string;
+  title?: string;
+} & { [data: `data-${string}`]: string | undefined }) {
+  return (
+    <div className={styles.tile} {...(on ? { 'data-on': '' } : {})} {...(onHover ? { onMouseEnter: () => onHover(true), onMouseLeave: () => onHover(false) } : {})} {...rest}>
+      <button type="button" aria-pressed={on} onClick={onPick} {...(name ? { 'aria-label': name } : {})} title={title ?? (typeof label === 'string' ? label : undefined)}>
+        <span className={styles.face}>{children}</span>
+        {typeof label === 'string' ? <em>{label}</em> : null}
+      </button>
+      {typeof label === 'string' ? null : label}
+      {after}
+    </div>
+  );
+}
+
+/**
+ * A tile of something a person saved: two small buttons over it rename it, in place of its name, and delete it.
+ * `renaming`: its name is there to be typed over from the start (it was saved just now).
+ */
+export function OwnTile({ name, words, renaming = false, on, onPick, onHover, onRename, onRemove, children, ...rest }: {
+  name: string;
+  words: { rename: string; remove: string };
+  renaming?: boolean;
+  on: boolean;
+  onPick: () => void;
+  onHover?: (over: boolean) => void;
+  onRename: (name: string) => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+} & { [data: `data-${string}`]: string | undefined }) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  React.useEffect(() => { if (renaming) setDraft(name); }, [renaming]); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = (keep: boolean) => {
+    const next = draft?.trim();
+    setDraft(null);
+    if (keep && next && next !== name) onRename(next);
+  };
+  return (
+    <Tile {...rest} name={name} title={name} on={on} onPick={onPick} {...(onHover ? { onHover } : {})}
+      label={draft === null ? name : (
+        <input type="text" aria-label={words.rename} value={draft} maxLength={40} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setDraft(e.target.value)} onBlur={() => done(true)}
+          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') done(true); else if (e.key === 'Escape') { e.stopPropagation(); done(false); } }} className={styles.rename} />
+      )}
+      after={(
+        <div className={styles.over}>
+          <button type="button" aria-label={words.rename} title={words.rename} onClick={() => setDraft(name)}><Pencil size={10} /></button>
+          <button type="button" aria-label={words.remove} title={words.remove} onClick={onRemove}><X size={11} /></button>
+        </div>
+      )}>
+      {children}
+    </Tile>
+  );
+}
+
+/** Shapes to choose from, each drawn in its proportions (`w` × `h`, px of a 20 px high row). */
+export function Shapes({ label, value, options, onChange }: {
+  label: string;
+  value: string | Mixed;
+  options: { value: string; label: string; w: number; h: number; dashed?: boolean }[];
+  onChange: (next: string) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={styles.shapes} style={{ '--n': options.length } as React.CSSProperties}>
+      {options.map((one) => (
+        <button key={one.value} type="button" role="radio" aria-checked={one.value === value} onClick={() => onChange(one.value)} title={one.label}>
+          <span><i aria-hidden className={one.dashed ? styles.dashed : ''} style={{ width: one.w, height: one.h }} /></span>
+          <em>{one.label}</em>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Buttons that each do a thing, on one fill (align, flip). `on` marks one that stays. */
+export function IconGroup({ label, items }: { label: string; items: { id: string; label: string; icon: React.ReactNode; onClick: () => void; on?: boolean; disabled?: boolean }[] }) {
+  return (
+    <div role="group" aria-label={label} className={styles.icons}>
+      {items.map((one) => (
+        <Tooltip key={one.id} label={one.label}>
+          <button type="button" aria-label={one.label} disabled={one.disabled} onClick={one.onClick} {...(one.on == null ? {} : { 'aria-pressed': one.on })}>{one.icon}</button>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
+/** Common values, one click each. */
+export function Chips({ label, items, value, onPick, min = -Infinity }: { label: string; items: { value: number; label: string }[]; value: number | null; onPick: (n: number) => void; min?: number }) {
+  return (
+    <div role="group" aria-label={label} className={styles.chips} style={{ '--n': items.length } as React.CSSProperties}>
+      {items.map((one) => (
+        <button key={one.value} type="button" aria-pressed={value != null && Math.abs(one.value - value) < 0.005} disabled={one.value < min} data-chip={one.value} onClick={() => onPick(one.value)}>{one.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/** How far something being made is (0–1), or that it is under way (no number). */
+export function Progress({ label, value }: { label: string; value?: number | null }) {
+  return (
+    <div role="progressbar" aria-label={label} className={styles.progress} {...(value == null ? {} : { 'aria-valuenow': Math.round(value * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 })}>
+      <i {...(value == null ? {} : { style: { width: `${Math.max(0, Math.min(1, value)) * 100}%` } })} />
     </div>
   );
 }
@@ -232,7 +400,13 @@ export function NumField({
   const typed = React.useRef(false);
   /* while typing, don't follow the value from outside — a preview's re-render would overwrite the half-typed number;
      while dragging the mark neither: the outside value is this preview measured back, and following it jitters */
-  React.useEffect(() => { if (!focused && !dragging) { typed.current = false; setRaw(shown(num)); } }, [num, mixed, focused, dragging, shown]);
+  React.useEffect(() => {
+    if (focused || dragging) return;
+    typed.current = false;
+    /* only another text is set: a `format` made anew at each render would ask for one more render each time */
+    const next = shown(num);
+    if (next !== raw) setRaw(next);
+  }, [num, mixed, focused, dragging, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const clamp = (n: number) => round3(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)));
   const context: FieldContext = { negative: (min ?? -Infinity) < 0, ...(unit === '%' ? { percent: 'self' as const } : {}), ...ctx, units: unitMarks(unit) };
   /** What `text` does to a value, or null when it does not read. */
@@ -306,9 +480,12 @@ export function NumField({
     setRaw(shown(next));
     return () => next;
   };
+  /* the whole field is dragged, not only its mark: a press that does not move puts the caret in it; once it is there,
+     the pointer is the text's */
   const scrubProps = {
     onPointerDown: (e: React.PointerEvent<HTMLSpanElement>) => {
       if (e.button !== 0 || disabled || e.currentTarget.closest('fieldset:disabled')) return;
+      if (e.target === inputRef.current && document.activeElement === inputRef.current) return;
       e.preventDefault();
       drag.current = { x: e.clientX, start: standing(), moved: false };
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -341,18 +518,14 @@ export function NumField({
     },
   };
   const mark = prefix ?? (word ? label : label.slice(0, 1));
+  const shownUnit = unit && raw !== '' && !/[a-z%°×:]$/i.test(raw) ? unit : null;
   return (
     <Tooltip label={label}>
-      <div className={`${FIELD} ${dragging ? 'ring-[var(--border-strong)]' : ''} ${disabled ? 'opacity-50' : ''}`}>
-        {bare ? <span className="w-2 shrink-0" /> : (
-          <span
-            {...scrubProps}
-            aria-hidden
-            className={`${PREFIX} ${word ? '!w-auto whitespace-nowrap pl-2 pr-1.5' : ''} ${disabled ? '' : 'cursor-ew-resize touch-none hover:text-[var(--text)]'}`}
-          >
-            {mark}
-          </span>
+      <div className={`${styles.field} ${bare ? styles.middle : ''} ${dragging ? styles.dragged : ''} ${disabled ? styles.off : ''}`}>
+        {bare ? null : (
+          <span {...scrubProps} aria-hidden className={`${styles.mark} ${word ? styles.word : ''} ${disabled ? '' : styles.scrub}`}>{mark}</span>
         )}
+        <span {...scrubProps} className={`${styles.value} ${disabled || focused ? '' : styles.scrub}`}>
         <input
           ref={inputRef}
           type="text"
@@ -407,11 +580,10 @@ export function NumField({
               preview(() => next);
             }
           }}
-          className={`${INPUT} pl-0`}
+          className={`${styles.input} ${styles.quiet} ${disabled || focused ? '' : styles.scrub}`}
         />
-        {unit && raw !== '' && !/[a-z%°×:]$/i.test(raw) ? (
-          <span className={`pointer-events-none ${trailing ? 'pr-0.5' : 'pr-2'} text-[10.5px] text-[var(--text-faint)]`}>{unit}</span>
-        ) : null}
+        <span aria-hidden className={styles.shown}>{raw}{shownUnit ? <i>{shownUnit}</i> : null}</span>
+        </span>
         {trailing}
       </div>
     </Tooltip>
@@ -476,10 +648,10 @@ export function MetricField({
   };
   return (
     <Tooltip label={label}>
-      <div className={`${FIELD} ${dragging ? 'ring-[var(--border-strong)]' : ''}`}>
+      <div className={`${styles.field} ${dragging ? styles.dragged : ''}`}>
         <span
           aria-hidden
-          className={`${PREFIX} cursor-ew-resize touch-none hover:text-[var(--text)]`}
+          className={`${styles.mark} ${styles.scrub}`}
           onPointerDown={(e) => {
             if (e.button !== 0 || e.currentTarget.closest('fieldset:disabled')) return;
             e.preventDefault();
@@ -545,7 +717,7 @@ export function MetricField({
               preview(m);
             }
           }}
-          className={`${INPUT} pl-0`}
+          className={styles.input}
         />
       </div>
     </Tooltip>
@@ -556,19 +728,26 @@ export function MetricField({
 
 /**
  * A value judged by eye: its name, a slider and the number. A slider whose neutral value is in its middle (brightness,
- * hue) is filled from the middle out and marked there. Dragged, the picture follows; let go, it is written; a
- * double-click puts it back to neutral. The number beside it takes everything a number field takes.
+ * hue) is filled from the middle out, marked there, and holds for a moment as it is dragged past. Dragged, the picture
+ * follows; let go, it is written; a double-click on it or on its name puts it back. The number beside it takes
+ * everything a number field takes.
  */
 export function SliderField({
-  label, value, min, max, neutral = min, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth = 56, onPreview, onCommit, onRevert, disabled, placeholder,
+  label, title, nameless = false, value, min, max, neutral = min, reset = neutral, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth, onPreview, onCommit, onRevert, disabled, placeholder, nav, aux, format, ctx, row,
 }: {
   label: string;
+  /** What it does, said under the pointer (its name without one). */
+  title?: string;
+  /** Its section's title is its name already: not said again, the slider the whole width. */
+  nameless?: boolean;
   value: number | undefined | Mixed;
   /** The slider's range; the number may go further (`fieldMin` / `fieldMax`). */
   min: number;
   max: number;
-  /** As is: where a double-click puts it, and where its fill starts. */
+  /** As is: where a double-click puts it, and where its fill starts when it is in the middle (else from the left). */
   neutral?: number;
+  /** Where a double-click puts it when that is not as is: what it has unless set (an animation's own length). */
+  reset?: number;
   /** Give either side of neutral half the track, even for asymmetric ranges like audio gain. */
   centerNeutral?: boolean;
   step?: number;
@@ -582,20 +761,31 @@ export function SliderField({
   onRevert?: () => void;
   disabled?: boolean;
   placeholder?: string;
+  /** The property's keyframe mark, before its name. */
+  nav?: React.ReactNode;
+  /** A small button at the end of its name. */
+  aux?: React.ReactNode;
+  format?: (n: number) => string;
+  ctx?: FieldContext;
+  /** Which property's row it is (`data-key-row`). */
+  row?: string;
 }) {
   const mixed = value === MIXED;
   const num = typeof value === 'number' ? value : undefined;
   const [slide, setSlide] = React.useState<number | null>(null);
-  const shown = Math.min(max, Math.max(min, slide ?? num ?? neutral));
+  const centred = neutral > min && neutral < max;
+  /* nothing to show (no filter on): the slider is empty */
+  const shown = Math.min(max, Math.max(min, slide ?? num ?? (centred ? neutral : min)));
   /* arrow keys: a write per press would be a write, a repaint and an undo step each; write 400 ms after the last */
   const keyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const held = React.useRef(false);
   const settle = (n: number | null) => {
     if (keyTimer.current) { clearTimeout(keyTimer.current); keyTimer.current = null; }
     if (n != null && (n !== num || mixed)) onCommit(n, () => n);
     setSlide(null);
   };
   React.useEffect(() => () => { if (keyTimer.current) clearTimeout(keyTimer.current); }, []);
-  const balanced = centerNeutral && neutral > min && neutral < max;
+  const balanced = centerNeutral && centred;
   const side = (positive: boolean) => positive ? max - neutral : neutral - min;
   const position = (n: number) => (n - neutral) / side(n >= neutral);
   const pct = (n: number) => balanced ? 50 + 50 * position(n) : ((n - min) / (max - min || 1)) * 100;
@@ -604,108 +794,110 @@ export function SliderField({
     setSlide(n);
     onPreview?.(n, () => n);
   };
-  const from = Math.min(pct(neutral), pct(shown));
-  const to = Math.max(pct(neutral), pct(shown));
-  const centred = neutral > min && neutral < max;
+  const from = centred ? Math.min(pct(neutral), pct(shown)) : 0;
+  const to = centred ? Math.max(pct(neutral), pct(shown)) : pct(shown);
+  const putBack = (event: React.MouseEvent) => {
+    if (disabled || event.currentTarget.closest('fieldset:disabled')) return;
+    setSlide(null);
+    onCommit(reset, () => reset);
+  };
   return (
-    <div className={`grid items-center gap-2 ${disabled ? 'opacity-50' : ''}`} style={{ gridTemplateColumns: `64px minmax(0,1fr) ${fieldWidth}px` }}>
-      <span className="truncate text-[11px] text-[var(--text-muted)]" title={label}>{label}</span>
-      <div className="relative flex h-[26px] items-center">
-        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[var(--border-strong)]">
-          {mixed && slide == null ? null : (
-            <div className="absolute inset-y-0 rounded-full bg-[var(--text-muted)]" style={{ left: `${from}%`, width: `${to - from}%` }} />
-          )}
-          {centred ? <div className="absolute -top-[3px] h-[9px] w-px bg-[var(--text-faint)]" style={{ left: `${pct(neutral)}%` }} /> : null}
+    <div className={`${styles.row} ${nameless ? styles.whole : ''} ${disabled ? styles.off : ''}`} {...(row ? { 'data-key-row': row } : {})}>
+      {nav}
+      {nameless ? null : <div className={styles.name}><span title={title ?? label} onDoubleClick={putBack}>{label}</span>{aux}</div>}
+      <div className={styles.slide} style={fieldWidth ? { '--in-number': `${fieldWidth}px` } as React.CSSProperties : undefined}>
+        <div className={`${styles.track} ${mixed && slide == null ? styles.mixed : ''}`}>
+          <i className={styles.rail} />
+          {mixed && slide == null ? null : <i className={styles.bar} style={{ left: `${from}%`, width: `${to - from}%` }} />}
+          {centred ? <i className={styles.tick} style={{ left: `${pct(neutral)}%` }} /> : null}
+          <input
+            type="range"
+            min={balanced ? -1 : min}
+            max={balanced ? 1 : max}
+            step={balanced ? 'any' : step}
+            value={balanced ? position(shown) : shown}
+            {...(balanced ? { 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': shown, 'aria-valuetext': [shown, unit].join(' ').trim() } : {})}
+            disabled={disabled}
+            aria-label={label}
+            onPointerDown={() => { held.current = true; }}
+            onChange={(e) => {
+              /* Let go, the browser says so once more, after the value is settled. It writes a number shorter than
+                 React does, which React takes for a new one: taken here, the slider would stay on it. */
+              if (e.nativeEvent.type === 'change') return;
+              const at = Number(e.target.value);
+              const n = balanced ? neutral + at * side(at >= 0) : at;
+              preview(held.current && centred && Math.abs(pct(n) - pct(neutral)) < 1.2 ? neutral : n);
+            }}
+            onKeyDown={(e) => {
+              if (!balanced) return;
+              const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1
+                : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1
+                  : e.key === 'PageUp' ? 10 : e.key === 'PageDown' ? -10 : 0;
+              if (!delta) return;
+              e.preventDefault();
+              preview(shown + step * delta);
+            }}
+            onPointerUp={() => { held.current = false; settle(slide); }}
+            onPointerCancel={() => { held.current = false; }}
+            onKeyUp={() => {
+              if (keyTimer.current) clearTimeout(keyTimer.current);
+              const n = slide;
+              keyTimer.current = setTimeout(() => settle(n), 400);
+            }}
+            onBlur={() => { held.current = false; if (keyTimer.current) settle(slide); }}
+            onDoubleClick={putBack}
+            className={styles.range}
+          />
         </div>
-        <input
-          type="range"
-          min={balanced ? -1 : min}
-          max={balanced ? 1 : max}
-          step={balanced ? 'any' : step}
-          value={balanced ? position(shown) : shown}
-          {...(balanced ? { 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': shown, 'aria-valuetext': [shown, unit].join(' ').trim() } : {})}
+        <NumField
+          bare
+          label={label}
+          value={slide ?? value}
+          unit={unit}
+          step={step}
+          min={fieldMin ?? min}
+          max={fieldMax ?? max}
           disabled={disabled}
-          aria-label={label}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            preview(balanced ? neutral + n * side(n >= 0) : n);
-          }}
-          onKeyDown={(e) => {
-            if (!balanced) return;
-            const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1
-              : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1
-                : e.key === 'PageUp' ? 10 : e.key === 'PageDown' ? -10 : 0;
-            if (!delta) return;
-            e.preventDefault();
-            preview(shown + step * delta);
-          }}
-          onPointerUp={() => settle(slide)}
-          onKeyUp={() => {
-            if (keyTimer.current) clearTimeout(keyTimer.current);
-            const n = slide;
-            keyTimer.current = setTimeout(() => settle(n), 400);
-          }}
-          onBlur={() => { if (keyTimer.current) settle(slide); }}
-          onDoubleClick={(event) => { if (event.currentTarget.matches(':disabled')) return; setSlide(null); onCommit(neutral, () => neutral); }}
-          className={`relative h-[26px] w-full cursor-pointer appearance-none bg-transparent
-            [&::-webkit-slider-runnable-track]:h-[3px] [&::-webkit-slider-runnable-track]:bg-transparent
-            [&::-webkit-slider-thumb]:-mt-[4.5px] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--bg-panel)] [&::-webkit-slider-thumb]:shadow-[0_0_0_1px_var(--border-strong),0_1px_3px_rgba(0,0,0,0.25)]
-            [&::-moz-range-track]:h-[3px] [&::-moz-range-track]:bg-transparent
-            [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[var(--bg-panel)] [&::-moz-range-thumb]:shadow-[0_0_0_1px_var(--border-strong),0_1px_3px_rgba(0,0,0,0.25)]`}
+          {...(placeholder ? { placeholder } : {})}
+          {...(format ? { format } : {})}
+          {...(ctx ? { ctx } : {})}
+          onCommit={onCommit}
+          {...(onPreview ? { onPreview } : {})}
+          {...(onRevert ? { onRevert } : {})}
         />
       </div>
-      <NumField
-        bare
-        label={label}
-        value={slide ?? value}
-        unit={unit}
-        step={step}
-        min={fieldMin ?? min}
-        max={fieldMax ?? max}
-        disabled={disabled}
-        {...(placeholder ? { placeholder } : {})}
-        onCommit={onCommit}
-        {...(onPreview ? { onPreview } : {})}
-        {...(onRevert ? { onRevert } : {})}
-      />
     </div>
   );
 }
 
 /* ───────────────────────────── choices ───────────────────────────── */
 
+/** One of a few: the one chosen is raised, and slides over. */
 export function Segmented({
-  label, value, options, onChange, small,
+  label, value, options, onChange,
 }: {
   label: string;
   /** MIXED, or a value none of the options has: none is on. */
   value: string | Mixed;
-  options: { value: string; label: React.ReactNode; title?: string }[];
+  /**
+   * `title`: its name, where the label is a picture; `hint`: more about it, said under the pointer; `changed`: what it
+   * leads to was changed (a dot beside its name).
+   */
+  options: { value: string; label: React.ReactNode; title?: string; hint?: string; changed?: boolean }[];
   onChange: (next: string) => void;
-  small?: boolean;
 }) {
+  const at = options.findIndex((opt) => opt.value === value);
   return (
-    <div role="radiogroup" aria-label={label} className="flex h-[26px] w-full items-center gap-0.5 rounded-[5px] bg-[var(--bg-field)] p-px">
-      {options.map((opt) => {
-        const on = opt.value === value;
+    <div role="radiogroup" aria-label={label} className={styles.seg}>
+      {at < 0 ? null : <i aria-hidden className={styles.thumb} style={{ left: `calc(2px + ${at} * (100% - 4px) / ${options.length})`, width: `calc((100% - 4px) / ${options.length})` }} />}
+      {options.map((opt, i) => {
         const button = (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            aria-label={opt.title}
-            onClick={() => { if (!on) onChange(opt.value); }}
-            className={`flex h-6 min-w-0 flex-1 items-center justify-center truncate rounded-[4px] px-1 font-medium transition ${small ? 'text-[10.5px]' : 'text-[11px]'} ${
-              on
-                ? 'bg-[var(--bg-picked)] font-semibold text-[var(--accent)]'
-                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-            }`}
-          >
+          <button key={opt.value} type="button" role="radio" aria-checked={i === at} aria-label={opt.title} {...(opt.changed ? { 'data-changed': '' } : {})} onClick={() => { if (i !== at) onChange(opt.value); }}>
             {opt.label}
           </button>
         );
-        return opt.title ? <Tooltip key={opt.value} label={opt.title}>{button}</Tooltip> : button;
+        const said = opt.title ?? opt.hint;
+        return said ? <Tooltip key={opt.value} label={said} {...(opt.hint ? { wrap: true } : {})}>{button}</Tooltip> : button;
       })}
     </div>
   );
@@ -731,10 +923,11 @@ export function SelectField({
   const extra = options.some((opt) => opt.value === current) ? [] : [{ value: current, label: value === MIXED ? t('plugin.cut.inspector.mixed') : current === '' ? '—' : current }];
   return (
     <Tooltip label={label}>
-      <div className="flex min-w-0 flex-1">
+      <div className={styles.menu}>
         {/* Studio's own menu, not the browser's list: that one is drawn by the system, light in a dark Studio */}
         <MenuSelect
           label={label}
+          className={styles.select}
           prefix={prefix}
           value={current}
           groups={[{ choices: [...extra, ...options] }]}
@@ -749,27 +942,41 @@ export function SelectField({
 
 /* ───────────────────────────── color ───────────────────────────── */
 
+/** `rgb()` and `rgba()` in numbers, as hex (its alpha the last two digits when it has one); null for anything else. */
+const hexOfRgb = (v: string): string | null => {
+  const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[,/]\s*(\d*\.?\d+)(%?))?\s*\)$/i.exec(v.trim());
+  if (!m) return null;
+  const two = (n: number) => Math.min(255, Math.max(0, Math.round(n))).toString(16).padStart(2, '0');
+  const alpha = m[4] == null ? 1 : Number(m[4]) / (m[5] ? 100 : 1);
+  return `#${two(Number(m[1]))}${two(Number(m[2]))}${two(Number(m[3]))}${alpha < 1 ? two(alpha * 255) : ''}`;
+};
+
 /**
  * A color: swatch + hex (with its opacity after it when it has one). The swatch opens our own picker (ColorPicker);
  * the hex can be typed too (`#` optional). Gradients, `url()` and the like show as written, with a checkerboard
  * swatch — that is not one color, and the picker cannot make it.
  */
 export function ColorField({
-  label, value, onCommit, onPreview,
+  label, value, none, onCommit, onPreview, opaque = false,
 }: {
   label: string;
   value: string | Mixed;
+  /** Where it has no color of its own: what it is painted with instead, by name and as CSS (else "None"). */
+  none?: { name: string; paint: string } | null;
   onCommit: (next: string) => void;
   /** While picking (the picker dragged): the picture only, nothing written. */
   onPreview?: (next: string) => void;
+  /** A color taken as it is (the one keyed out, a lipstick's): no opacity is offered, and none typed is kept. */
+  opaque?: boolean;
 }) {
   const t = useT();
   const mixed = value === MIXED;
   const own = mixed ? '' : value;
   const hexOf = (v: string) => (/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) ? v : /^#[0-9a-fA-F]{3,4}$/.test(v)
-    ? `#${v.slice(1).split('').map((c) => c + c).join('')}` : null);
+    ? `#${v.slice(1).split('').map((c) => c + c).join('')}` : hexOfRgb(v));
   /* the hex without its alpha: the opacity shows after it, in % */
-  const shownOf = (v: string) => (hexOf(v) ? hexOf(v)!.slice(1, 7).toUpperCase() : v);
+  /* no color: the field is empty, "None" in it */
+  const shownOf = (v: string) => (hexOf(v) ? hexOf(v)!.slice(1, 7).toUpperCase() : v === 'transparent' ? '' : v);
   const alphaOf = (v: string) => { const h = hexOf(v); return h && h.length === 9 ? Math.round((parseInt(h.slice(7), 16) / 255) * 100) : null; };
   const [raw, setRaw] = React.useState(shownOf(own));
   const [live, setLive] = React.useState<string | null>(null);
@@ -784,8 +991,9 @@ export function ColorField({
     /* typed six digits over a color with alpha: the alpha stays */
     const alpha = hexOf(own)?.slice(7) ?? '';
     if (/^#[0-9a-f]{6}$/.test(next) && alpha) next += alpha.toLowerCase();
+    if (opaque && hexOf(next)) next = hexOf(next)!.slice(0, 7).toLowerCase();
     const valid = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' ? CSS.supports('color', next) : true;
-    if (!next || !valid || next === own) {
+    if (!next || !valid || next === own || next === hexOf(own)?.toLowerCase()) {
       setRaw(shownOf(own));
       return;
     }
@@ -795,19 +1003,18 @@ export function ColorField({
   const alpha = alphaOf(live ?? own);
   return (
     <Tooltip label={label}>
-      <div className={FIELD}>
+      <div className={styles.field}>
         <Popover
           open={picking}
           onOpenChange={(open) => { setPicking(open); if (!open) setLive(null); }}
           placement="auto"
           align="end"
           trigger={(
-            <button type="button" aria-label={label} className="flex h-[26px] w-[24px] shrink-0 cursor-pointer items-center justify-center">
+            <button type="button" aria-label={label} className={styles.ink}>
               <span
-                className="block h-3.5 w-3.5 rounded-[3px] shadow-[inset_0_0_0_1px_rgba(0,0,0,.12)]"
                 style={hex
                   ? { background: `linear-gradient(${hex}, ${hex}), repeating-conic-gradient(#d5d5d5 0 25%, #fff 0 50%) 0 0 / 6px 6px` }
-                  : { backgroundImage: 'repeating-conic-gradient(#d5d5d5 0 25%, #fff 0 50%)', backgroundSize: '6px 6px' }}
+                  : none && !mixed ? { background: none.paint } : { backgroundImage: 'repeating-conic-gradient(#d5d5d5 0 25%, #fff 0 50%)', backgroundSize: '6px 6px' }}
               />
             </button>
           )}
@@ -815,6 +1022,7 @@ export function ColorField({
           <ColorPicker
             label={label}
             value={hexOf(own) ?? '#ffffff'}
+            opaque={opaque}
             onPreview={(next) => { setLive(next); setRaw(shownOf(next)); onPreview?.(next); }}
             onCommit={(next) => { setLive(null); if (next !== hexOf(own)) onCommit(next); }}
             onClose={() => { setPicking(false); setLive(null); }}
@@ -824,7 +1032,7 @@ export function ColorField({
           type="text"
           aria-label={label}
           value={raw}
-          placeholder={mixed ? t('plugin.cut.inspector.mixed') : undefined}
+          placeholder={mixed ? t('plugin.cut.inspector.mixed') : own === 'transparent' ? none?.name ?? t('plugin.cut.inspector.colorNone') : undefined}
           onChange={(e) => { cancelled.current = false; setRaw(e.target.value.replace(/^#/, '')); }}
           onFocus={() => { cancelled.current = false; }}
           onBlur={commit}
@@ -837,9 +1045,9 @@ export function ColorField({
               setRaw(shownOf(own));
             }
           }}
-          className={`${INPUT} font-mono text-[11px] uppercase`}
+          className={styles.input}
         />
-        {alpha != null ? <span className="pointer-events-none pr-2 text-[10.5px] tabular-nums text-[var(--text-muted)]">{alpha}%</span> : null}
+        {alpha != null && !opaque ? <span className={styles.alpha}>{alpha}%</span> : null}
       </div>
     </Tooltip>
   );

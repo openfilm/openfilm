@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/shopify/skills/shopify",
+  "order": 11,
+  "icon": "film",
+  "title": {
+    "en": "Shopify",
+    "zh-CN": "Shopify",
+    "ja": "Shopify",
+    "ko": "Shopify",
+    "es": "Shopify"
+  },
+  "summary": {
+    "en": "How the agent puts a finished film on a product in your Shopify store: finding the product, uploading, and asking you first.",
+    "zh-CN": "智能体怎么把成片放到 Shopify 商品页上：找商品、上传，改动前先问你。",
+    "ja": "完成した動画を Shopify の商品に載せる方法：商品を探し、アップロードし、変更の前に確認します。",
+    "ko": "완성한 영상을 Shopify 상품에 넣는 법: 상품 찾기, 올리기, 바꾸기 전에 묻기.",
+    "es": "Cómo pone el agente la película en un producto de tu tienda Shopify: buscarlo, subirla y preguntarte antes."
+  },
+  "details": {
+    "en": "When it is used: before the agent looks at or changes anything in your Shopify store.\nWhat it teaches: Shopify's own command line, for product videos only: turning off its usage reports, getting your permission on Shopify's page, finding the product, uploading the film, adding it to the page, and never changing the store before your yes.\nTurned off: the agent does not touch your store.",
+    "zh-CN": "什么时候用：智能体查看或改动你的 Shopify 店铺之前会读它。\n它教什么：怎么用 Shopify 官方的命令行，只管商品视频：先关掉使用统计，在 Shopify 的页面上请你授权，找商品、上传片子、加到页面上，你同意之前不改店铺。\n关掉后：智能体不动你的店铺。",
+    "ja": "使う場面：エージェントが Shopify ストアを見る・変える前に読みます。\n教えること：Shopify 公式のコマンドラインの使い方（商品動画だけ）。利用状況の送信をオフにすること、Shopify の画面での許可、商品の検索、動画のアップロードとページへの追加、あなたの OK の前にストアを変えないこと。\nオフにすると：エージェントはあなたのストアを操作しません。",
+    "ko": "언제 쓰나요: 에이전트가 Shopify 스토어를 보거나 바꾸기 전에 읽습니다.\n무엇을 알려 주나요: Shopify 공식 명령줄 사용법, 상품 영상만. 사용 통계 전송 끄기, Shopify 페이지에서 허용받기, 상품 찾기, 영상 올려 페이지에 넣기, 승인 전에는 스토어를 바꾸지 않기.\n끄면: 에이전트가 내 스토어를 건드리지 않습니다.",
+    "es": "Cuándo se usa: antes de que el agente mire o cambie algo en tu tienda Shopify.\nQué enseña: la línea de comandos de Shopify, solo para vídeos de producto: desactivar sus informes de uso, pedirte permiso en la página de Shopify, buscar el producto, subir la película, añadirla a la página y no cambiar la tienda sin tu sí.\nSi se desactiva: el agente no toca tu tienda."
+  }
+}

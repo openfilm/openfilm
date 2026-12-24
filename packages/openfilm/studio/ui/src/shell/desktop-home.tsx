@@ -1,15 +1,14 @@
 /**
  * The desktop window with no project open (a first start, or every tab closed): the same window as a project's page,
- * with no project in it. The sidebar (its search, the projects, the Community, the library, the person's projects and
- * their conversations, the account) and, right of it, one of its pages, the projects when none is asked for: from there
- * a project is made, opened or fetched, and it opens in its tab in front of this. The Community, the library, the
- * person's profile and their creator studio are reached from the sidebar as on a project's page. New chat shows the
- * app's chat alone in the pages' place, filling it (no page beside it): a conversation begun there needs no project,
- * its first message makes one, a folder of its own (the chat's HomeChat).
+ * with no project in it. The sidebar (New, the projects, the Community, the library, the person's projects and their
+ * conversations, the account) and, right of it, one of its pages, New when none is asked for (components/chat-home): the
+ * first message there makes a project, which opens in its tab in front of this. The projects, the Community, the
+ * library, the person's profile and their creator studio are reached from the sidebar as on a project's page.
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { studioHost, useHostPanel, type StudioCommand } from '@/lib/host';
+import { useAppMode } from '@/lib/app-mode';
+import { studioHost, type StudioCommand } from '@/lib/host';
 import { communityTarget, takeHostCommands } from '@/lib/host-commands';
 import { useHoverOpen } from '@/lib/hover-open';
 import { openProject } from '@/lib/navigate';
@@ -19,22 +18,20 @@ import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { ProjectsPopover } from '@/components/ProjectsLibrary';
-import { SettingsModal } from '@/components/settings/SettingsModal';
-import { useSettings } from '@/components/settings/use-settings';
+import { SettingsModal, useSettings } from '@/components/settings/use-settings';
 import { Toast, useToast } from '@/components/Toast';
 import { useWindowSize } from '@/lib/window-size';
-import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { DesktopHeader, type DesktopFrame } from './top-bar';
 
 export function DesktopHome() {
   const toast = useToast();
+  /* settled as the window opens, before the sidebar, which has the switch, is seen: someone new begins with it docked */
+  useAppMode();
   const projectSidebar = useHoverOpen();
   const dragged = useSidebarWidth();
-  /* the docked sidebar's width depends on it, the home's chat fills it */
-  const { width, height } = useWindowSize();
-  const [projectsOpen, setProjectsOpen] = React.useState(true);
-  /* New chat: the chat alone in the pages' place (shell/top-bar), until a page is shown */
-  const [homeChat, setHomeChat] = React.useState(false);
+  /* the docked sidebar's width depends on it */
+  const { width } = useWindowSize();
+  const [projectsOpen, setProjectsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
   const host = useSidePageHost();
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
@@ -51,34 +48,28 @@ export function DesktopHome() {
     }
   };
   React.useEffect(() => takeHostCommands('', (command) => homeCommand.current(command)), []);
-  /* the app's chat, right of the docked sidebar (told where that ends): under the pages while one is shown, and, after
-     New chat, filling the place right of the sidebar */
-  const panel = useHostPanel();
+  /* no chat of its own: the app is told only where the docked sidebar ends, for the page's sake */
   const workspaceLeft = projectSidebar.docked ? dockedSidebarWidth(dragged, width) : 0;
-  const filled = homeChat && Boolean(panel?.open);
   React.useLayoutEffect(() => {
     let live = true;
-    const bounds = filled
-      ? { left: workspaceLeft, top: DESKTOP_TITLEBAR_HEIGHT, width: Math.max(0, width - workspaceLeft), height: Math.max(0, height - DESKTOP_TITLEBAR_HEIGHT) }
-      : null;
-    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(bounds, workspaceLeft); });
+    queueMicrotask(() => { if (live) studioHost?.panel?.setBounds?.(null, workspaceLeft); });
     return () => { live = false; };
-  }, [workspaceLeft, filled, width, height]);
+  }, [workspaceLeft]);
   const navigation = studioHost?.conversations;
   if (!navigation) return null;
   const frame: DesktopFrame = {
     projectId: '', projectSidebar, workspaceLeft,
-    chat: panel ? { open: panel.open } : null, freeGeometry: null, workspacePrefs: { chatSide: panel?.side ?? 'left' }, layoutEditing: false,
-    projectsOpen, setProjectsOpen, setLoaded: () => {}, toast, settingsOpen, setSettingsOpen, homeChat, setHomeChat,
+    chat: null, freeGeometry: null, workspacePrefs: { chatSide: 'left' }, layoutEditing: false,
+    projectsOpen, setProjectsOpen, setLoaded: () => {}, toast, settingsOpen, setSettingsOpen,
   };
   return (
     <>
       <div className="workspace-shell grid bg-[var(--bg-app)]" data-desktop-home="" style={{ gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
         <DesktopHeader frame={frame} navigation={navigation} home>{null}</DesktopHeader>
       </div>
-      {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(true)} />, host) : null}
+      {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(false)} />, host) : null}
       <CommunityBoundary><PluginsWindow projectId={null} /></CommunityBoundary>
-      <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
+      {settingsOpen !== null && <React.Suspense fallback={null}><SettingsModal open section={settingsOpen} onClose={() => setSettingsOpen(null)} /></React.Suspense>}
       <div className="fixed"><Toast toast={toast.current} /></div>
     </>
   );

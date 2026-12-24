@@ -28,11 +28,11 @@
         "es": "Publica con Buffer: el agente escribe las publicaciones de tu vídeo y las programa en tus canales."
       },
       "details": {
-        "en": "When to use it: you publish on social media through Buffer.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule a post about this video on Instagram and TikTok for Friday at 6 pm\". The agent asks you before it changes anything in Buffer.",
-        "zh-CN": "什么时候用：你通过 Buffer 在社交平台发内容。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条视频的帖子排到周五晚 6 点，发 Instagram 和 TikTok」。智能体改动 Buffer 里的东西前会先问你。",
-        "ja": "使うとき：SNS に Buffer で投稿しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像の投稿を金曜 18 時に Instagram と TikTok へ予約して」。Buffer の中を変える前には確認されます。",
-        "ko": "언제: Buffer로 소셜 미디어에 게시할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 게시물을 금요일 오후 6시에 Instagram과 TikTok에 예약해 줘\". Buffer의 내용을 바꾸기 전에는 먼저 묻습니다.",
-        "es": "Cuándo: publicas en redes sociales con Buffer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa una publicación de este vídeo en Instagram y TikTok para el viernes a las 18:00». El agente te pregunta antes de cambiar algo en Buffer."
+        "en": "When to use it: you publish on social media through Buffer.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Schedule a post about this video on Instagram and TikTok for Friday at 6 pm\". Videos go up to 100 MB each, and on YouTube as Shorts only. The agent asks you before it changes anything in Buffer.",
+        "zh-CN": "什么时候用：你通过 Buffer 在社交平台发内容。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条视频的帖子排到周五晚 6 点，发 Instagram 和 TikTok」。每个视频不超过 100 MB，发 YouTube 只能发 Shorts。智能体改动 Buffer 里的东西前会先问你。",
+        "ja": "使うとき：SNS に Buffer で投稿しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この映像の投稿を金曜 18 時に Instagram と TikTok へ予約して」。動画は 1 本 100 MB まで、YouTube はショートのみです。Buffer の中を変える前には確認されます。",
+        "ko": "언제: Buffer로 소셜 미디어에 게시할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 게시물을 금요일 오후 6시에 Instagram과 TikTok에 예약해 줘\". 영상은 하나에 100 MB까지, YouTube는 Shorts만 됩니다. Buffer의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: publicas en redes sociales con Buffer.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Programa una publicación de este vídeo en Instagram y TikTok para el viernes a las 18:00». Cada vídeo puede pesar hasta 100 MB y en YouTube solo salen como Shorts. El agente te pregunta antes de cambiar algo en Buffer."
       },
       "examples": {
         "zh-CN": [

@@ -6,8 +6,11 @@
  * Pure: what a change writes (each clip's style, and the files) is worked out here from the clip's style and the texts
  * of its files; lib/color-files reads and writes them.
  */
-import { chainOf, IMPORTED_LUTS, isImportedLut, ownLayer, parseCube, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp } from 'openfilm/color';
-import { declared, withDeclarations, withGrade } from '@openfilm/film/page';
+import {
+  BALANCE_OP, chainOf, compile, cubeText, IMPORTED_LUTS, isImportedLut, isOwnLayer, MATCH_OP, measuredOf, ownIn, ownLayer, parseColorTransform, parseCube, partsOf, withChain, withInput, withLayer, withMeasured, withoutLayer,
+  withoutMeasured, withScreen, OUTPUT, SDR_INPUT, adjustOf, filterCtf, filterOfUrl, filterUrl, withAdjust, type Adjust, type FilterGrade, elementsOf, newCtf, setOp,
+} from 'openfilm/color';
+import { declared, FINISH_KEYS, withDeclarations, withGrade, type Motion } from '@openfilm/film/page';
 
 export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } from 'openfilm/color';
 
@@ -15,19 +18,25 @@ export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } fro
 export type ColorClip = { id: string; style: string | undefined };
 /** A file's text as read: null when it is not there; undefined while it is being read. */
 export type ColorText = (path: string) => string | null | undefined;
-/** What a change writes: each clip's style (null: none left), and the files, whole. */
-export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null }[]; files: { path: string; text: string }[] };
+/** What a change writes: each clip's style (null: none left), the files, whole, and the keyframes of each clip whose change (lib/color-keys). */
+export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null }[]; files: { path: string; text: string }[]; motions?: { id: string; motion: Motion }[] };
 /** The library's filter as the inspector puts it on: its id, its name, its grade. */
 export type ColorFilter = { id: string; title: string; grade: FilterGrade };
 
 /** The layer a clip's own changes go in. */
 export const ownPath = (clip: ColorClip): string => ownLayer(clip.id);
 
+/**
+ * The layer a clip's own changes are read from: its own, or, of a clip cut from another or copied of it that has not
+ * been changed since, still that one's. The first change of either parts them (layerWrite, keptApart).
+ */
+export const wornPath = (clip: ColorClip): string => ownIn(chainOf(clip.style), clip.id) ?? ownPath(clip);
+
 /** The files a clip's color is read from, to show it: its own layer. */
-export const colorPaths = (clip: ColorClip): string[] => [ownPath(clip)];
+export const colorPaths = (clip: ColorClip): string[] => [wornPath(clip)];
 
 /** The clip's sliders, from its own layer (all 0 when it has none). */
-export const clipAdjust = (clip: ColorClip, text: ColorText): Adjust => adjustOf(text(ownPath(clip)) ?? null);
+export const clipAdjust = (clip: ColorClip, text: ColorText): Adjust => adjustOf(text(wornPath(clip)) ?? null);
 
 /** The library filter at the end of a clip's chain, and how strong; null: none. */
 export function clipFilter(clip: ColorClip): { slug: string; amount: number; url: string } | null {
@@ -43,8 +52,87 @@ export function clipLut(clip: ColorClip): string | null {
   return chainOf(clip.style).findLast(isImportedLut) ?? null;
 }
 
-/** The file's display name, without the content hash used to avoid overwriting an earlier import. */
-export const lutName = (path: string): string => path.split('/').pop()!.replace(/-[0-9a-f]{16}(?=\.cube$)/i, '');
+/** The file's display name, without the content hash used to avoid overwriting an earlier import, or its strength. */
+export const lutName = (path: string): string => path.split('/').pop()!.replace(/(?:-[0-9a-f]{16})?(?:~\d{1,3}-\d{1,3})?(?=\.cube$)/i, '');
+
+/** How an imported LUT is worn: how strong (0–100), and how far skin is left as it was (0–100). */
+export type LutAmount = { strength: number; skin: number };
+export const LUT_FULL: LutAmount = { strength: 100, skin: 0 };
+const WORN_AT = /~(\d{1,3})-(\d{1,3})(?=\.cube$)/i;
+/** The LUT as it was imported, and how it is worn, from the file a clip names. */
+export function lutParts(path: string): LutAmount & { file: string } {
+  const m = WORN_AT.exec(path);
+  return m ? { file: path.replace(WORN_AT, ''), strength: Math.min(100, Number(m[1])), skin: Math.min(100, Number(m[2])) } : { file: path, ...LUT_FULL };
+}
+
+const ramp = (x: number, from: number, to: number) => { const k = Math.min(1, Math.max(0, (x - from) / (to - from))); return k * k * (3 - 2 * k); };
+/** How much a color is skin's (0–1): its hue between red and yellow, neither gray nor vivid, not in the dark. */
+export function skinOf(r: number, g: number, b: number): number {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (!(d > 0) || max !== r) return 0;
+  const hue = 60 * ((g - b) / d), sat = d / max;
+  return ramp(hue, -8, 8) * (1 - ramp(hue, 38, 54)) * ramp(sat, 0.05, 0.16) * (1 - ramp(sat, 0.68, 0.9)) * ramp(max, 0.08, 0.24);
+}
+
+/**
+ * An imported LUT worked out on the points of a file made from it: what it makes of each, and how much each is skin's.
+ * On its own points, where one mixed with the plain picture is exact; on more of them for skin, whose bounds are not on
+ * them. The last one is kept: a drag of its strength only mixes them again.
+ */
+type LutPoints = { text: string; size: number; to: Float32Array; skin: Float32Array };
+let lastPoints: LutPoints | null = null;
+function lutPoints(text: string, forSkin: boolean): LutPoints {
+  const own = Number(/^\s*LUT_3D_SIZE\s+(\d+)/im.exec(text)?.[1] ?? 33);
+  const size = Math.min(33, forSkin ? 33 : own);
+  if (lastPoints?.text === text && lastPoints.size === size) return lastPoints;
+  const run = compile(parseCube(text));
+  const to = new Float32Array(size ** 3 * 3), skin = new Float32Array(size ** 3);
+  const out = [0, 0, 0];
+  let n = 0;
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++, n++) {
+    const at = [r / (size - 1), g / (size - 1), b / (size - 1)] as const;
+    run(...at, out);
+    to.set(out, n * 3);
+    skin[n] = skinOf(...at);
+  }
+  return (lastPoints = { text, size, to, skin });
+}
+
+/**
+ * An imported LUT worn at less than its full strength, or leaving skin as it was: a file of its own beside it, made
+ * from it, so it plays and is exported as any LUT is. Worn whole it is the imported file itself.
+ */
+export function lutAt(lut: { path: string; text: string }, { strength, skin }: LutAmount): { path: string; text: string } {
+  if (strength >= 100 && skin <= 0) return lut;
+  const { size, to, skin: skinned } = lutPoints(lut.text, skin > 0);
+  const values = new Float32Array(to.length);
+  let n = 0;
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++, n++) {
+    const amount = (strength / 100) * (1 - (skin / 100) * skinned[n]!);
+    const at = [r / (size - 1), g / (size - 1), b / (size - 1)];
+    for (let c = 0; c < 3; c++) values[n * 3 + c] = at[c]! + (to[n * 3 + c]! - at[c]!) * amount;
+  }
+  const path = lut.path.replace(/(?=\.cube$)/i, `~${Math.round(strength)}-${Math.round(skin)}`);
+  return { path, text: cubeText({ size, lut: values, shaper: null }, lutName(lut.path).replace(/\.cube$/i, ''), 5) };
+}
+
+/** Each clip's imported LUT worn as `edit` makes of how it is worn now; one whose file is not read (or that has none) stays. */
+export function lutAmountWrite(clips: readonly ColorClip[], text: ColorText, edit: (now: LutAmount) => LutAmount): ColorWrite {
+  const out: ColorWrite = { files: [], styles: [] };
+  const made = new Map<string, { path: string; text: string }>();
+  for (const clip of clips) {
+    const path = clipLut(clip);
+    const worn = path ? lutParts(path) : null;
+    const whole = worn ? text(worn.file) : null;
+    if (!worn || whole == null) continue;
+    const next = edit({ strength: worn.strength, skin: worn.skin });
+    const key = `${worn.file}\n${next.strength}\n${next.skin}`;
+    const lut = made.get(key) ?? lutAt({ path: worn.file, text: whole }, next);
+    if (!made.has(key)) { made.set(key, lut); out.files.push(lut); }
+    out.styles.push(...lutWrite([clip], lut).styles);
+  }
+  return out;
+}
 
 /** Validate a cube before it can be applied, and copy it under a stable project-relative name. */
 export async function readLut(file: File): Promise<{ path: string; text: string }> {
@@ -75,18 +163,21 @@ export function lutWrite(clips: readonly ColorClip[], lut: { path: string; text:
   return { files: lut ? [lut] : [], styles };
 }
 
-/** Whether a filter (by its slug) is the library item `id`. */
-export const isFilter = (slug: string, id: string): boolean => filterSlug(id) === slug;
-
 /** Files OpenFilm brings for ordinary video: written into the project when a chain names one it does not have. */
 function needed(chain: readonly string[], text: ColorText, standard: Readonly<Record<string, string>>): { path: string; text: string }[] {
   return chain.flatMap((p) => (standard[p] != null && text(p) == null ? [{ path: p, text: standard[p] }] : []));
 }
 
+/** A layer's name, as its file is called. */
+const layerName = (path: string) => path.split('/').pop()!.replace(/\.ctf$/, '');
+/** A layer's text as the one named `id`. */
+const named = (layer: string, id: string) => layer.replace(/<ProcessList([^>]*)id="[^"]*"/, `<ProcessList$1id="${id}"`);
+
 /**
- * A layer of each clip changed by `edit` (given its text as it is, null: none yet): `'own'`, each clip's own layer, or
- * one file the clips share (a group). Each clip's chain has the layer in it after (or not, once its own changes
- * nothing), with the files OpenFilm brings for ordinary video it needs.
+ * A layer of each clip changed by `edit` (given its text as it is, null: none yet): `'own'`, each clip's own layer (one
+ * that wears another's gets it as its own, changed: wornPath), or one file the clips share (a group). Each clip's chain
+ * has the layer in it after (or not, once its own changes nothing), with the files OpenFilm brings for ordinary video it
+ * needs.
  */
 export function layerWrite(clips: readonly ColorClip[], text: ColorText, layer: 'own' | string, edit: (old: string | null, clip: ColorClip) => string, standard: Readonly<Record<string, string>>): ColorWrite {
   const out: ColorWrite = { styles: [], files: [] };
@@ -94,12 +185,17 @@ export function layerWrite(clips: readonly ColorClip[], text: ColorText, layer: 
   const put = (path: string, t: string) => { if (!seen.has(path)) { seen.add(path); out.files.push({ path, text: t }); } };
   let shared: string | null = null;
   for (const clip of clips) {
-    const path = layer === 'own' ? ownPath(clip) : layer;
-    const had = text(path) ?? null;
-    const next: string = layer === 'own' || shared === null ? edit(had, clip) : shared;
+    const path = layer === 'own' ? ownPath(clip) : layer, worn = layer === 'own' ? wornPath(clip) : layer;
+    const had = text(worn) ?? null;
+    let next: string = layer === 'own' || shared === null ? edit(had, clip) : shared;
     if (layer !== 'own') shared = next;
+    let chain = chainOf(clip.style);
+    if (worn !== path) {
+      if (next === had) { out.styles.push({ id: clip.id, style: withChain(clip.style, chain) }); continue; }
+      next = named(next, layerName(path));
+      chain = chain.map((p) => (p === worn ? path : p));
+    }
     const empty = elementsOf(next).length === 0;
-    const chain = chainOf(clip.style);
     const after = empty && layer === 'own' ? withoutLayer(chain, path) : withLayer(chain, path);
     if (next !== had && !(empty && had == null)) put(path, next);
     for (const f of needed(after, text, standard)) put(f.path, f.text);
@@ -146,19 +242,55 @@ export function shareWrite(clips: readonly ColorClip[], text: ColorText, path: s
   return out;
 }
 
-/** A shared layer made the clip's own: its operations put into the clip's own layer, the shared one taken out of its chain. */
-export function detachWrite(clip: ColorClip, text: ColorText, layer: string, standard: Readonly<Record<string, string>>): ColorWrite {
-  const theirs = text(layer) ?? '';
-  const own = ownPath(clip);
-  const mine = text(own) ?? newCtf(own.split('/').pop()!.replace(/\.ctf$/, ''));
-  /* each of its operations at the end of the clip's own, named after the layer when the clip's own has one so named */
-  const from = layer.split('/').pop()!.replace(/\.ctf$/, '');
+/** `theirs`, the layer at `path`, put into the layer `mine`: each of its operations at the end, named after it when `mine` has one so named. */
+function mergedInto(mine: string, theirs: string, path: string): string {
   let merged = mine;
   for (const el of elementsOf(theirs)) {
-    const name = el.name && elementsOf(merged).some((e) => e.name === el.name) ? `${el.name}-${from}` : el.name ?? `${from}-${el.tag.toLowerCase()}`;
+    const name = el.name && elementsOf(merged).some((e) => e.name === el.name) ? `${el.name}-${layerName(path)}` : el.name ?? `${layerName(path)}-${el.tag.toLowerCase()}`;
     const xml = `    ${theirs.slice(el.from, el.to).trim()}`;
     merged = setOp(merged, name, /\bname="[^"]*"/.test(xml) ? xml.replace(/\bname="[^"]*"/, `name="${name}"`) : xml.replace(/^(\s*<\w+)/, `$1 name="${name}"`));
   }
+  return merged;
+}
+
+/**
+ * `write` as it changes the clips it is for and no other: any of the film's `clips` that wears a layer it writes, not its
+ * own (cut from the clip that layer is named after, or copied of it), gets the layer as it was, in a file of its own.
+ * `text` has to have read `apartPaths`, as they are before it.
+ */
+export function keptApart(write: ColorWrite, clips: readonly ColorClip[], text: ColorText): ColorWrite {
+  const its = new Set(write.styles.map((s) => s.id));
+  const files = [...write.files], styles = [...write.styles];
+  for (const clip of clips) {
+    if (its.has(clip.id)) continue;
+    const own = ownPath(clip), was = chainOf(clip.style);
+    let chain = was, mine = chain.includes(own) ? text(own) ?? null : null;
+    for (const { path, text: next } of write.files) {
+      const theirs = path !== own && isOwnLayer(path) && chain.includes(path) ? text(path) : null;
+      if (theirs == null || theirs === next) continue;
+      /* one of its own is applied after it, as it was */
+      mine = named(mine == null ? theirs : mergedInto(theirs, mine, own), layerName(own));
+      chain = chain.includes(own) ? chain.filter((p) => p !== path) : chain.map((p) => (p === path ? own : p));
+    }
+    if (chain === was) continue;
+    files.push({ path: own, text: mine! });
+    styles.push({ id: clip.id, style: withChain(clip.style, chain) });
+  }
+  return styles.length === write.styles.length ? write : { ...write, files, styles };
+}
+/** The files `keptApart` reads: the layers `write` changes that other clips wear, and those clips' own. */
+export function apartPaths(write: ColorWrite, clips: readonly ColorClip[]): string[] {
+  const its = new Set(write.styles.map((s) => s.id)), written = new Set(write.files.map((f) => f.path).filter(isOwnLayer));
+  return [...new Set(clips.flatMap((c) => {
+    const shared = its.has(c.id) ? [] : chainOf(c.style).filter((p) => written.has(p) && p !== ownPath(c));
+    return shared.length ? [ownPath(c), ...shared] : [];
+  }))];
+}
+
+/** A shared layer made the clip's own: its operations put into the clip's own layer, the shared one taken out of its chain. */
+export function detachWrite(clip: ColorClip, text: ColorText, layer: string, standard: Readonly<Record<string, string>>): ColorWrite {
+  const own = ownPath(clip);
+  const merged = mergedInto(text(own) ?? newCtf(layerName(own)), text(layer) ?? '', layer);
   const p = partsOf(chainOf(clip.style));
   const layers = p.layers.filter((l) => l !== layer && l !== own);
   const chain = [p.input ?? SDR_INPUT, ...layers, own, p.output ?? OUTPUT, ...p.after];
@@ -166,21 +298,142 @@ export function detachWrite(clip: ColorClip, text: ColorText, layer: string, sta
 }
 
 /**
- * The grade of `from` copied onto `to` (as a copy in Figma is: each its own after): `from`'s own layer into theirs,
- * and the layers it shares and its filter named by theirs too; each keeps its own input.
+ * A layer made for one clip, as another wears it: named after its own, without what was measured of the first one's
+ * picture (Auto, a match: that says nothing of another's) and with what was measured of its own (`had`, its layer now).
+ */
+function carried(layer: string | null, had: string | null, clip: ColorClip): string {
+  const id = layerName(ownPath(clip));
+  let next = layer ? named(withoutMeasured(layer), id) : newCtf(id);
+  for (const name of [MATCH_OP, BALANCE_OP]) next = withMeasured(next, name, measuredOf(had, name), id);
+  return next;
+}
+
+/** One change after another, written as one: `next` is given the clips and the files as `first` leaves them. */
+export function thenWrite(first: ColorWrite, clips: readonly ColorClip[], text: ColorText, next: (clips: ColorClip[], text: ColorText) => ColorWrite): ColorWrite {
+  const styles = new Map(first.styles.map((s) => [s.id, s.style]));
+  const files = new Map(first.files.map((f) => [f.path, f.text]));
+  const then = next(clips.map((c) => (styles.has(c.id) ? { ...c, style: styles.get(c.id) ?? undefined } : c)), (path) => files.get(path) ?? text(path));
+  for (const f of then.files) files.set(f.path, f.text);
+  const motions = [...first.motions?.filter((m) => !then.motions?.some((x) => x.id === m.id)) ?? [], ...then.motions ?? []];
+  return {
+    files: [...files].map(([path, t]) => ({ path, text: t })), styles: [...first.styles.filter((s) => !then.styles.some((x) => x.id === s.id)), ...then.styles],
+    ...(motions.length ? { motions } : {}),
+  };
+}
+
+/** A clip's finish as its style says it (`--of-sharpen`…), each null when it does not. */
+export const finishOf = (clip: ColorClip): Record<string, string | null> => Object.fromEntries(FINISH_KEYS.map((k) => [`--of-${k}`, declared(clip.style ?? '', `--of-${k}`) ?? null]));
+/** What `w` writes, with each clip's finish as `finish` says. */
+export const withFinish = (w: ColorWrite, finish: Record<string, string | null>): ColorWrite => ({ ...w, styles: w.styles.map((s) => ({ ...s, style: withDeclarations(s.style ?? '', finish) || null })) });
+
+/**
+ * All of a clip's color by itself, to be worn by any other: what its layers do as one layer (without what was measured
+ * of its own picture), the files after them (a filter, a LUT), its finish. Null: it has none. `text` has to have read
+ * every file of its chain (`lookPaths`).
+ */
+export type ClipLook = { layer: string | null; after: { path: string; text: string }[]; finish: Record<string, string> };
+export const lookPaths = (clip: ColorClip): string[] => [ownPath(clip), ...chainOf(clip.style)];
+export function lookOf(clip: ColorClip, text: ColorText): ClipLook | null {
+  const p = partsOf(chainOf(clip.style));
+  let layer: string | null = null;
+  for (const path of p.layers) {
+    const own = text(path);
+    if (!own) continue;
+    const kept = withoutMeasured(own);
+    layer = layer ? mergedInto(layer, kept, path) : kept;
+  }
+  if (layer && !elementsOf(layer).length) layer = null;
+  const after = p.after.flatMap((path) => { const t = text(path); return t == null ? [] : [{ path, text: t }]; });
+  const finish = Object.fromEntries(Object.entries(finishOf(clip)).flatMap(([k, v]) => (v ? [[k, v]] : [])));
+  return layer || after.length || Object.keys(finish).length ? { layer, after, finish } : null;
+}
+
+/** Each clip given `look` in place of all the color it has; its footage's input and what was measured of its own picture stay. */
+export function lookWrite(clips: readonly ColorClip[], look: ClipLook, text: ColorText, standard: Readonly<Record<string, string>>): ColorWrite {
+  const out: ColorWrite = { styles: [], files: [] };
+  const put = (f: { path: string; text: string }) => { if (!out.files.some((x) => x.path === f.path)) out.files.push(f); };
+  for (const clip of clips) {
+    const own = ownPath(clip), had = text(wornPath(clip)) ?? null;
+    const p = partsOf(chainOf(clip.style));
+    const layer = carried(look.layer, had, clip), some = elementsOf(layer).length > 0;
+    const plain = p.input && p.input !== SDR_INPUT ? [p.input, p.output ?? OUTPUT] : [];
+    const chain = [...(some ? withLayer(plain, own) : plain), ...look.after.map((f) => f.path)];
+    if (layer !== had && (some || had != null)) put({ path: own, text: layer });
+    for (const f of look.after) if (text(f.path) == null) put(f);
+    for (const f of needed(chain, text, standard)) put(f);
+    out.styles.push({ id: clip.id, style: withChain(clip.style, chain) });
+  }
+  return withFinish(out, { ...Object.fromEntries(FINISH_KEYS.map((k) => [`--of-${k}`, null])), ...look.finish });
+}
+
+/** Whether a clip's color is `look` and nothing else (what was measured of its own picture aside). */
+export function wearsLook(clip: ColorClip, look: ClipLook, text: ColorText): boolean {
+  const p = partsOf(chainOf(clip.style));
+  if (p.layers.some((l) => l !== wornPath(clip)) || p.after.length !== look.after.length || p.after.some((path, i) => path !== look.after[i]!.path)) return false;
+  if (Object.entries(finishOf(clip)).some(([k, v]) => (v ?? undefined) !== look.finish[k])) return false;
+  const ops = (layer: string | null | undefined) => (layer ? elementsOf(layer).filter((e) => e.name !== BALANCE_OP && e.name !== MATCH_OP).map((e) => layer.slice(e.from, e.to)).join('\n') : '');
+  return ops(p.layers.length ? text(wornPath(clip)) : null) === ops(look.layer);
+}
+
+/** Points a side of a look's table: enough for a picture the size of a tile. */
+const TABLE = 17;
+/**
+ * A look as a small table from a picture to what it makes of it (17 points a side, three bytes each, base64): what a
+ * preset's tile is drawn with, without reading its files.
+ */
+export function lookTable(look: Pick<ClipLook, 'layer' | 'after'>, standard: Readonly<Record<string, string>>): string {
+  const files = [...(look.layer ? [{ path: SDR_INPUT, text: standard[SDR_INPUT]! }, { path: 'layer.ctf', text: look.layer }, { path: OUTPUT, text: standard[OUTPUT]! }] : []), ...look.after];
+  const run = compile(files.flatMap((f) => (/\.cube$/i.test(f.path) ? parseCube(f.text) : parseColorTransform(f.text, f.path))));
+  const bytes = new Uint8Array(TABLE ** 3 * 3), out = [0, 0, 0];
+  let n = 0;
+  for (let b = 0; b < TABLE; b++) for (let g = 0; g < TABLE; g++) for (let r = 0; r < TABLE; r++) {
+    run(r / (TABLE - 1), g / (TABLE - 1), b / (TABLE - 1), out);
+    for (let c = 0; c < 3; c++) bytes[n++] = Math.round(Math.min(1, Math.max(0, out[c]!)) * 255);
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+/** Pixels (RGBA, 0–255) through a look's table, in place. */
+export function throughTable(table: string, px: Uint8ClampedArray): void {
+  const t = Uint8Array.from(atob(table), (c) => c.charCodeAt(0));
+  if (t.length !== TABLE ** 3 * 3) return;
+  const step = [3, 3 * TABLE, 3 * TABLE * TABLE] as const;
+  for (let i = 0; i < px.length; i += 4) {
+    let from = 0;
+    const part = [0, 0, 0];
+    for (let c = 0; c < 3; c++) { const x = px[i + c]! / 255 * (TABLE - 1), k = Math.min(TABLE - 2, Math.floor(x)); from += k * step[c]!; part[c] = x - k; }
+    for (let c = 0; c < 3; c++) {
+      let v = 0;
+      for (let corner = 0; corner < 8; corner++) {
+        let at = from + c, w = 1;
+        for (let a = 0; a < 3; a++) { if (corner >> a & 1) { at += step[a]!; w *= part[a]!; } else w *= 1 - part[a]!; }
+        if (w) v += w * t[at]!;
+      }
+      px[i + c] = v;
+    }
+  }
+}
+
+/**
+ * The grade of `from` copied onto `to` (each its own after): `from`'s own layer into theirs (what was measured of each
+ * one's own picture stays its own), and the layers it shares and its filter named by theirs too; each keeps its input.
  */
 export function copyWrite(from: ColorClip, to: readonly ColorClip[], text: ColorText, standard: Readonly<Record<string, string>>): ColorWrite {
   const src = partsOf(chainOf(from.style));
-  const mine = text(ownPath(from)) ?? null;
+  const mine = text(wornPath(from)) ?? null;
   const out: ColorWrite = { styles: [], files: [] };
   for (const clip of to) {
     if (clip.id === from.id) continue;
     const p = partsOf(chainOf(clip.style));
-    const own = ownPath(clip);
-    const shared = src.layers.filter((l) => l !== ownPath(from));
-    const layers = [...shared, ...(mine ? [own] : [])];
+    const own = ownPath(clip), had = text(wornPath(clip)) ?? null;
+    const layer = carried(mine, had, clip), some = elementsOf(layer).length > 0;
+    const shared = src.layers.filter((l) => l !== wornPath(from));
+    const layers = [...shared, ...(some ? [own] : [])];
     const chain = layers.length || src.after.length ? (layers.length ? [p.input ?? src.input ?? SDR_INPUT, ...layers, p.output ?? src.output ?? OUTPUT, ...src.after] : [...src.after]) : [];
-    if (mine) out.files.push({ path: own, text: mine.replace(/<ProcessList([^>]*)id="[^"]*"/, `<ProcessList$1id="${own.split('/').pop()!.replace(/\.ctf$/, '')}"`) });
+    /* emptied where it is left with nothing: the sliders read it whether the chain names it or not */
+    if (layer !== had && (some || had != null)) out.files.push({ path: own, text: layer });
     for (const f of needed(chain, text, standard)) if (!out.files.some((x) => x.path === f.path)) out.files.push(f);
     out.styles.push({ id: clip.id, style: withChain(clip.style, chain) });
   }

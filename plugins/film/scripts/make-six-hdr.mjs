@@ -2,13 +2,12 @@
 // files. The only generated image is the transparent title/label overlay.
 import { execFileSync } from "node:child_process";
 import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
-import { createHash } from "node:crypto";
+import { sourceDigest } from "./six-hdr-digest.mjs";
 import {
   constants,
   copyFileSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +15,9 @@ import { join } from "node:path";
 const [, , assets, out] = process.argv;
 if (!assets || !out)
   throw Error("Expected an original MOV directory and a new project directory");
-const duration = 4.6;
+// The original drag trace loops a short cut. The paged test needs the
+// source clock itself to advance past the 4096-sample native request cap.
+const duration = process.argv.includes("--long") ? 140 : 4.6;
 function probe(file) {
   const entries =
     "stream=width,height,codec_name,codec_tag_string,pix_fmt,profile,color_range,color_space,color_transfer,color_primaries,start_pts,duration,avg_frame_rate:stream_side_data=rotation:packet=pts_time";
@@ -74,18 +75,16 @@ const candidates = readdirSync(assets)
   .map((name) => probe(join(assets, name)))
   .filter(Boolean)
   .sort((a, b) => b.seconds - a.seconds);
-const sha = (file) =>
-  createHash("sha256").update(readFileSync(file)).digest("hex");
 const sources = [];
 for (const item of candidates) {
-  const digest = sha(item.file);
+  const digest = await sourceDigest(item.file);
   if (!sources.some((s) => s.digest === digest))
     sources.push({ ...item, digest });
   if (sources.length === 6) break;
 }
 if (sources.length !== 6)
   throw Error(
-    "Need six distinct portrait-oriented 4K HLG Main 10 MOVs at 30 fps, each at least 4.6 seconds long"
+    `Need six distinct portrait-oriented 4K HLG Main 10 MOVs at 30 fps, each at least ${duration} seconds long`
   );
 mkdirSync(out);
 mkdirSync(join(out, "assets"));
@@ -97,7 +96,7 @@ for (const [i, { file, seconds, pts, digest }] of sources.entries()) {
     id = "cam" + n,
     src = "assets/" + id + ".mov";
   copyFileSync(file, join(out, src), constants.COPYFILE_EXCL);
-  if (sha(join(out, src)) !== digest) throw Error("Copy changed " + id);
+  if ((await sourceDigest(join(out, src))) !== digest) throw Error("Copy changed " + id);
   manifest.tracks.push({ id, src, seconds, pts, digest });
   const x = (i % 3) * 1280,
     y = i < 3 ? 0 : 1080;

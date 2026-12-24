@@ -42,7 +42,7 @@ import { shareApi, type FilmPart, type FilmShareable } from '@/lib/community-sha
 import { namesFor } from '@/lib/community-share-names';
 import { askSignIn } from '@/lib/sign-in-gate';
 import { usePublicMaker } from '@/lib/community-profiles';
-import { inLanguage } from '../SkillPage';
+import { inLanguage } from '../PluginWords';
 import { usePlugins } from '@/lib/plugins';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { makerName } from '@/lib/library';
@@ -173,7 +173,7 @@ function Words({ value, onChange, placeholder, className, max, lines }: { value:
 /**
  * The most a film's 简介 holds (its card and search line; the Community takes 10 to 300), and what it is as sent: its
  * lines as written, each without spaces at its ends or runs of them, one empty line between paragraphs at the most. Its
- * page shows the lines, a card runs them on (River, 2026-12-10: "the description should take line breaks, it can't at all now; do as YouTube does").
+ * page shows the lines, a card runs them on (River, 2026-12-10: "the description should take line breaks, it can't at all now").
  */
 const ABOUT_MAX = 300;
 const aboutAsSent = (text: string) => text.replace(/\r\n?/g, '\n').split('\n').map((line) => line.replace(/[^\S\n]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -419,20 +419,10 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
     void filmShare.same(projectId, chosenKey.split(',')).then((same) => { if (live) setSameVideo(same); }, () => {});
     return () => { live = false; };
   }, [projectId, film, chosenKey, filmShare, playbackOnly]);
-  /* what the Community plays cut from its render as soon as that is made and current, while the rest is written (as a
-     video site begins its upload while the details are filled in): Publish then has nothing to cut */
   const limits = film?.limits;
   const renderBytes = render?.bytes ?? 0;
   // A shared project encodes a smaller copy. Only a video-only submission would reuse streams from the large original.
   const shrunk = !playbackOnly && renderBytes > (limits?.renderBytes ?? Infinity);
-  const prepared = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (!render || render.stale || making || sameVideo || shrunk || !filmShare?.prepare || !projectId) return;
-    const made = `${render.name}@${render.at}`;
-    if (prepared.current === made) return;
-    prepared.current = made;
-    void filmShare.prepare(projectId).catch(() => {});
-  }, [render, making, sameVideo, shrunk, filmShare, projectId]);
   const duration = film?.duration ?? (keeps ? listing?.duration ?? null : null);
   /* the video the Community plays of a film edited whose video is kept: streamed, else its render's address */
   const listedVideo = keeps ? listing?.playback?.master ?? listing?.video ?? null : null;
@@ -555,7 +545,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
        at as the page opened, while the person writes; publishing need not wait for it, the share does */
     ...(projectId && !playbackOnly && film && !film.problem && film.check ? [film.check.state === 'checking'
       ? { id: 'remix', state: 'busy' as const, text: t('filmPublish.checkRemixChecking') }
-      : { id: 'remix', state: 'ok' as const, text: t('filmPublish.checkRemixOk') }] : []),
+      : { id: 'remix', state: 'ok' as const, text: film.repairs ? t('filmPublish.checkRemixRepair').replace('{n}', String(film.repairs)) : t('filmPublish.checkRemixOk') }] : []),
     ...(!projectId ? [] : [putting !== null ? { id: 'render', state: 'wait' as const, text: t('publish.renderPutting').replace('{n}', String(Math.round(putting * 100))) }
       : needsVideo ? { id: 'render', state: 'problem' as const, text: t(exported ? 'publish.renderUseExport' : 'filmPublish.videoRequired'),
         go: () => form.current?.querySelector('[data-film-mode="video"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }

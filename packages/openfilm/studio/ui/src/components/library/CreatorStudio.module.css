@@ -126,7 +126,7 @@ button.metric:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .empty p { max-width: 420px; margin: 0; line-height: 1.55; }
 [data-studio-comments] > .emptyCard, [data-studio-followers] > .emptyCard { padding: 20px 22px; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); border-radius: 14px; }
 
-/* a thread: who said it, when, what, what to do; the replies folded under it; the work at the right (YouTube Studio's) */
+/* a thread: who said it, when, what, what to do; the replies folded under it; the work at the right */
 .threads { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .thread { display: flex; align-items: flex-start; gap: 14px; padding: 16px 0; border-top: 1px solid var(--frame-line); }
 .thread:first-child { border-top: 0; padding-top: 4px; }
@@ -206,4 +206,21 @@ button.metric:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .column { padding: 20px 20px 56px; }
   .threadWork { display: none; }
   .workHead { grid-template-columns: minmax(0, 1fr); }
+}
+
+.group { padding: 16px 12px 4px; color: var(--text-faint); font-size: 12px; font-weight: 600; }
+.side { overflow-y: auto; scrollbar-width: thin; }
+.studio { container: creator / inline-size; }
+@container creator (max-width: 840px) {
+  .side { width: 184px; padding-inline: 8px; }
+  .places button { padding-inline: 8px; gap: 8px; }
+  .column { padding: 20px 20px 56px; }
+}
+@container creator (max-width: 660px) {
+  .side { width: 54px; padding-inline: 5px; gap: 6px; }
+  .side button { justify-content: center; padding-inline: 0; gap: 0; font-size: 0; }
+  .side button > span:not(.face), .side button i, .side button > svg + svg, .whoWords { display: none; }
+  .group { height: 0; padding: 0; margin: 6px 0; font-size: 0; border-top: 1px solid var(--frame-line); }
+  .column { padding: 16px 12px 44px; }
+  .head { flex-wrap: wrap; gap: 6px; }
 }

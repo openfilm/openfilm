@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "brightcove",
+  "description": "Video on Brightcove: the agent manages your videos, captions and players, and reads how they are watched.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/brightcove",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 61,
+      "icon": "plug",
+      "title": {
+        "en": "Brightcove",
+        "zh-CN": "Brightcove",
+        "ja": "Brightcove",
+        "ko": "Brightcove",
+        "es": "Brightcove"
+      },
+      "summary": {
+        "en": "Video on Brightcove: the agent manages your videos, captions and players, and reads how they are watched.",
+        "zh-CN": "Brightcove 上的视频：智能体管理视频、字幕和播放器，再看观看数据。",
+        "ja": "Brightcove の映像：映像・字幕・プレーヤーを管理し、視聴データを読みます。",
+        "ko": "Brightcove의 영상: 영상·자막·플레이어를 관리하고 시청 데이터를 읽습니다.",
+        "es": "Vídeo en Brightcove: el agente gestiona tus vídeos, subtítulos y reproductores, y lee cómo se ven."
+      },
+      "details": {
+        "en": "When to use it: your company hosts its videos on Brightcove, with Brightcove's MCP server turned on for your account.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add automatic captions to the new product video in Brightcove and fix its title and description\". The agent asks you before it changes anything in Brightcove.",
+        "zh-CN": "什么时候用：你们公司的视频放在 Brightcove 上，并且账号开通了 Brightcove 的 MCP 服务。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给 Brightcove 里的新产品视频加上自动字幕，改好标题和简介」。智能体改动 Brightcove 里的东西前会先问你。",
+        "ja": "使うとき：会社の映像を Brightcove で配信していて、アカウントで Brightcove の MCP サーバーが有効なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Brightcove の新しい製品動画に自動字幕を付けて、タイトルと説明を直して」。Brightcove の中を変える前には確認されます。",
+        "ko": "언제: 회사 영상을 Brightcove에 두고 있고, 계정에서 Brightcove MCP 서버가 켜져 있을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Brightcove의 새 제품 영상에 자동 자막을 달고 제목과 설명을 고쳐 줘\". Brightcove의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu empresa aloja sus vídeos en Brightcove, con su servidor MCP activado en tu cuenta.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Añade subtítulos automáticos al nuevo vídeo de producto en Brightcove y corrige su título y descripción». El agente te pregunta antes de cambiar algo en Brightcove."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给 Brightcove 里的新产品视频加上自动字幕，改好标题和简介",
+            "does": "申请自动字幕，更新视频的信息。"
+          },
+          {
+            "say": "上个月我们哪些视频被看完的最多？",
+            "does": "读观看数据，按看完的比例列出来。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Add automatic captions to the new product video in Brightcove and fix its title and description",
+            "does": "Requests the captions and updates the video's details."
+          },
+          {
+            "say": "Which of our videos were watched to the end most last month?",
+            "does": "Reads the analytics and lists them by completion rate."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Brightcove の新しい製品動画に自動字幕を付けて、タイトルと説明を直して",
+            "does": "字幕を依頼し、映像の情報を更新します。"
+          },
+          {
+            "say": "先月、最後まで見られた割合が高かった動画は？",
+            "does": "分析を読み、完了率の順に並べます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Brightcove의 새 제품 영상에 자동 자막을 달고 제목과 설명을 고쳐 줘",
+            "does": "자막을 요청하고 영상 정보를 고칩니다."
+          },
+          {
+            "say": "지난달 끝까지 본 사람이 가장 많았던 영상은?",
+            "does": "분석을 읽고 완주율 순으로 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Añade subtítulos automáticos al nuevo vídeo de producto en Brightcove y corrige su título y descripción",
+            "does": "Pide los subtítulos y actualiza los datos del vídeo."
+          },
+          {
+            "say": "¿Qué vídeos nuestros se vieron hasta el final más veces el mes pasado?",
+            "does": "Lee las analíticas y los ordena por tasa de finalización."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "视频库",
+              "text": "视频、播放列表、文件夹。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "自动字幕和翻译。"
+            },
+            {
+              "icon": "open",
+              "title": "播放器",
+              "text": "设置你的播放器。"
+            },
+            {
+              "icon": "gauge",
+              "title": "数据",
+              "text": "谁在看、看了多久。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Library",
+              "text": "Videos, playlists and folders."
+            },
+            {
+              "icon": "captions",
+              "title": "Captions",
+              "text": "Automatic captions and translations."
+            },
+            {
+              "icon": "open",
+              "title": "Players",
+              "text": "Sets up your players."
+            },
+            {
+              "icon": "gauge",
+              "title": "Analytics",
+              "text": "Who watches, and for how long."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "ライブラリ",
+              "text": "映像・プレイリスト・フォルダ。"
+            },
+            {
+              "icon": "captions",
+              "title": "字幕",
+              "text": "自動字幕と翻訳。"
+            },
+            {
+              "icon": "open",
+              "title": "プレーヤー",
+              "text": "プレーヤーを設定。"
+            },
+            {
+              "icon": "gauge",
+              "title": "分析",
+              "text": "誰がどれだけ見たか。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "라이브러리",
+              "text": "영상·재생목록·폴더."
+            },
+            {
+              "icon": "captions",
+              "title": "자막",
+              "text": "자동 자막과 번역."
+            },
+            {
+              "icon": "open",
+              "title": "플레이어",
+              "text": "플레이어를 설정."
+            },
+            {
+              "icon": "gauge",
+              "title": "분석",
+              "text": "누가 얼마나 봤는지."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Biblioteca",
+              "text": "Vídeos, listas y carpetas."
+            },
+            {
+              "icon": "captions",
+              "title": "Subtítulos",
+              "text": "Automáticos y traducidos."
+            },
+            {
+              "icon": "open",
+              "title": "Reproductores",
+              "text": "Configura tus reproductores."
+            },
+            {
+              "icon": "gauge",
+              "title": "Analíticas",
+              "text": "Quién ve y cuánto tiempo."
+            }
+          ]
+        }
+      },
+      "about": "manages videos, playlists, captions, players, live streams and analytics in the person's Brightcove account (Brightcove's own MCP server, once their account has it turned on)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Companies whose videos are hosted on Brightcove",
+        "zh-CN": "视频放在 Brightcove 上的公司",
+        "ja": "Brightcove で映像を配信する企業",
+        "ko": "Brightcove에 영상을 두는 회사",
+        "es": "Empresas que alojan sus vídeos en Brightcove"
+      },
+      "on": false
+    }
+  }
+}

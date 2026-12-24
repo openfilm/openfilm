@@ -1,7 +1,9 @@
 /**
  * The language models a film can say it was made with (lib/film-models): the twenty companies that make them, and each
- * one's models as its own pages list them, read 2026-12-10 (River, 2026-12-10: "research every model maker's own list
- * of models, that is more accurate… there are no more than about twenty makers"; "only LLMs").
+ * one's models as its own pages list them, read 2026-12-10, Anthropic's again 2026-12-22 (River, 2026-12-10: "research
+ * every model maker's own list of models, that is more accurate… there are no more than about twenty makers"; "only
+ * LLMs"). The service's console keeps a copy (cloud apps/admin/src/lib/film-model-list.ts): a model added here is added
+ * there.
  *
  * Read from: Anthropic platform.claude.com/docs (models overview, deprecations); OpenAI developers.openai.com/api/docs
  * (models, deprecations); Google aistudio.google.com/docs (models, changelog); SpaceXAI docs.grok.com (models, release
@@ -23,6 +25,8 @@ export interface FilmModelMaker { maker: string; models: ReadonlyArray<readonly 
 
 export const FILM_MODEL_MAKERS: readonly FilmModelMaker[] = [
   { maker: "Anthropic", models: [
+    ["Claude Opus 5.6",       '2026-12-21'],
+    ["Claude Sonnet 5.6",     '2026-12-21'],
     ["Claude Fable 5.2",      '2026-11-09'],
     ["Claude Mythos 5.2",     '2026-11-09'],
     ["Claude Haiku 5.5",      '2026-10-07'],
@@ -248,6 +252,7 @@ export const FILM_MODEL_MAKERS: readonly FilmModelMaker[] = [
     ["MiMo-7B",         '2025-04-30'],
   ] },
   { maker: "Tencent", models: [
+    ["Hy4.1 Flash",    '2026-12-24'],
     ["Hy4 Flash",      '2026-11-16'],
     ["Hy4",            '2026-11-04'],
     ["Hy3",            '2026-07-06'],

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "avatar",
+  "description": "Choose a presenter with a matching voice, write a script and send the generated video to Cut.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/avatar",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 3,
+      "icon": "speech",
+      "title": {
+        "en": "Avatar",
+        "zh-CN": "数字人",
+        "ja": "アバター",
+        "ko": "아바타",
+        "es": "Avatar"
+      },
+      "summary": {
+        "en": "Choose a presenter with a matching voice, write a script and send the generated video to Cut.",
+        "zh-CN": "选择配好音色的数字人，输入文案生成口播视频，一键发送到剪辑。",
+        "ja": "声が設定されたアバターを選び、原稿を入力して動画を生成し、編集へ送れます。",
+        "ko": "목소리가 설정된 아바타를 고르고 대본을 입력해 영상을 만든 후 편집으로 보내세요.",
+        "es": "Elige un avatar con voz, escribe el guion y envía el vídeo generado a Edición."
+      },
+      "details": {
+        "en": "Pick a built-in presenter, keep the recommended voice or choose another, and enter your script. You can also use your own photo or recording. Preview the finished video and send it to the timeline in one click.\nYour connected services may charge for speech and video generation.",
+        "zh-CN": "从形象库选人，使用推荐音色或自己挑选，输入文案即可生成口播视频。也可以使用自己的照片或录音。预览满意后，一键发送到剪辑时间线。\n你接入的服务可能会对配音和视频生成收费。",
+        "ja": "アバター一覧から一人選んで原稿を入力します。おすすめの声をそのまま使うことも、別の声に変えることもできます。お手持ちの写真や録音も使えます。完成した動画を確認したら、ワンクリックでタイムラインへ送れます。\n音声と動画の生成には、接続したサービスの利用料金がかかる場合があります。",
+        "ko": "목록에서 아바타를 고르고 대본을 입력하세요. 추천 목소리를 그대로 쓰거나 다른 목소리로 바꿀 수 있습니다. 직접 찍은 사진이나 녹음한 음성도 사용할 수 있습니다. 완성된 영상을 미리 보고 클릭 한 번으로 타임라인에 보내세요.\n음성과 영상을 생성할 때 연결한 서비스에서 요금을 청구할 수 있습니다.",
+        "es": "Elige un avatar de la biblioteca, usa la voz recomendada o selecciona otra y escribe el guion. También puedes usar tu propia foto o grabación. Revisa el vídeo y envíalo a la línea de tiempo con un clic.\nLos servicios que conectes pueden cobrar por generar la voz y el vídeo."
+      },
+      "about": "the editor for making a built-in presenter or a person in a photo speak a script or follow a recording",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "generation",
+      "audience": {
+        "en": "People making video introductions, lessons and explainers",
+        "zh-CN": "制作口播、课程和讲解视频的人",
+        "ja": "紹介動画や講座、解説動画を作る人",
+        "ko": "소개 영상이나 강의, 해설 영상을 만드는 사람",
+        "es": "Quienes crean presentaciones, clases y vídeos explicativos"
+      },
+      "workbench": "avatar",
+      "kept": true,
+      "fixedLayout": true,
+      "blocks": [
+        {
+          "id": "avatar",
+          "title": {
+            "en": "Avatar",
+            "zh-CN": "数字人",
+            "ja": "アバター",
+            "ko": "아바타",
+            "es": "Avatar"
+          },
+          "edge": "center",
+          "min": [240, 220]
+        }
+      ],
+      "on": true,
+      "requires": ["media"],
+      "permissions": {
+        "files": {
+          "patterns": ["assets/**"],
+          "why": {
+            "en": "Save portraits, voice recordings and finished videos in the project.",
+            "zh-CN": "将人物照片、配音和生成的视频保存到项目中。",
+            "ja": "人物写真、音声、生成した動画をプロジェクトに保存します。",
+            "ko": "인물 사진과 음성, 완성된 영상을 프로젝트에 저장합니다.",
+            "es": "Guardar retratos, locuciones y vídeos en el proyecto."
+          }
+        },
+        "spend": {
+          "why": {
+            "en": "Generate speech and video with your connected services.",
+            "zh-CN": "通过你接入的服务生成配音和视频。",
+            "ja": "接続したサービスで音声と動画を生成します。",
+            "ko": "연결한 서비스에서 음성과 영상을 생성합니다.",
+            "es": "Generar voz y vídeo con tus servicios conectados."
+          }
+        }
+      }
+    }
+  }
+}

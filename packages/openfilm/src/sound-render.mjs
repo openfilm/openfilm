@@ -83,10 +83,47 @@ class Frames {
 }
 
 /**
+ * A sound as its chain gives it, frame for frame where it was: what comes out before its first frame (its `latency`,
+ * and the `warm` frames it was given before that one) is thrown away, and silence after its end lets the last ones out.
+ */
+class Through {
+  /** @param {Frames} frames @param {import('./sound-engine.mjs').ClipChain} chain @param {number} warm */
+  constructor(frames, chain, warm) {
+    this.frames = frames;
+    this.chain = chain;
+    this.early = warm + chain.latency;
+    this.late = chain.latency;
+  }
+
+  /** As Frames read. @param {number} n @param {Float32Array} l @param {Float32Array} r */
+  async read(n, l, r) {
+    while (this.early > 0) {
+      const got = await this.next(Math.min(l.length, this.early), l, r);
+      if (!got) return 0;
+      this.early -= got;
+    }
+    return this.next(n, l, r);
+  }
+
+  /** @param {number} n @param {Float32Array} l @param {Float32Array} r */
+  async next(n, l, r) {
+    const got = await this.frames.read(n, l, r);
+    const all = got + Math.min(n - got, this.late);
+    this.late -= all - got;
+    l.fill(0, got, all);
+    r.fill(0, got, all);
+    const left = l.subarray(0, all), right = r.subarray(0, all);
+    this.chain.process(left, right, left, right);
+    return all;
+  }
+}
+
+/**
  * A clip whose sound goes through a chain before it is mixed: `args` are ffmpeg's input options and filters that
- * decode its sound alone (cut, at its speed, stereo, at the engine's rate); it is added from frame `start` on, each
- * frame turned by `gain` (its volume and fades, by the frame of its own sound).
- * @typedef {{ args: string[], start: number, chain: import('./sound-engine.mjs').Processor, gain: (frame: number) => number }} ChainClip
+ * decode its sound alone (cut, at its speed, stereo, at the engine's rate), `warm` frames of it before the first that
+ * is wanted; `length` frames of it (none: as long as it is) are added from frame `start` on, each turned by `gain` (its
+ * volume and fades, by the frame of its own sound).
+ * @typedef {{ args: string[], start: number, length?: number, warm?: number, chain: import('./sound-engine.mjs').ClipChain, gain: (frame: number) => number }} ChainClip
  */
 
 /**
@@ -103,7 +140,7 @@ export async function renderSound({ source, clips = [], bus, frames, out, codec,
   const format = roundPcm16(codec) ? ['-af', 'aformat=sample_fmts=dbl'] : [];
   const encoder = ffmpeg([...RAW, '-i', 'pipe:0', ...format, ...codec, out], 'in');
   const decoder = source ? ffmpeg([...source, ...RAW, 'pipe:1'], 'out') : null;
-  /** @type {Map<ChainClip, { run: ReturnType<typeof ffmpeg>, frames: Frames, at: number, ended: boolean }>} */
+  /** @type {Map<ChainClip, { run: ReturnType<typeof ffmpeg>, frames: Through, at: number, ended: boolean }>} */
   const open = new Map();
   const all = [encoder, ...(decoder ? [decoder] : [])];
   let failure = /** @type {Error | null} */ (null);
@@ -140,25 +177,24 @@ export async function renderSound({ source, clips = [], bus, frames, out, codec,
         if (!c) {
           const run = ffmpeg([...clip.args, ...RAW, 'pipe:1'], 'out');
           run.done.catch(fail);
-          c = { run, frames: new Frames(/** @type {NodeJS.ReadableStream} */ (run.proc.stdout)), at: 0, ended: false };
+          c = { run, frames: new Through(new Frames(/** @type {NodeJS.ReadableStream} */ (run.proc.stdout)), clip.chain, clip.warm ?? 0), at: 0, ended: false };
           open.set(clip, c);
         }
         if (c.ended) continue;
         /* its frames in this block, from where it got to */
-        const from = Math.max(at, clip.start + c.at);
-        const n = await c.frames.read(end - from, cl, cr);
+        const from = Math.max(at, clip.start + c.at), whole = clip.length ?? Infinity;
+        const wanted = Math.min(end - from, whole - c.at);
+        const n = await c.frames.read(wanted, cl, cr);
         /* its sound ended before the block did: it is let finish, and its error, if any, told */
-        if (n < end - from) c.ended = true;
-        const part = (/** @type {Float32Array} */ a) => a.subarray(0, n);
-        clip.chain.process(part(cl), part(cr), part(cl), part(cr));
+        if (n < wanted) c.ended = true;
         for (let i = 0; i < n; i++) {
           const g = clip.gain(c.at + i);
           inL[from - at + i] += cl[i] * g;
           inR[from - at + i] += cr[i] * g;
         }
         c.at += n;
-        /* the film ends before its sound does: the rest is not wanted */
-        if (!c.ended && clip.start + c.at >= length) { c.ended = true; c.run.stop(); }
+        /* the clip or the film ends before what was decoded does: the rest is not wanted */
+        if (!c.ended && (c.at >= whole || clip.start + c.at >= length)) { c.ended = true; c.run.stop(); }
       }
       if (bus) bus.process(inL, inR, outL, outR);
       else { outL.set(inL); outR.set(inR); }

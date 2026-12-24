@@ -69,6 +69,31 @@ const DRAWN: Record<string, Draw> = {
       <path d="M5.4 17l4.4-5 3.2 3.4 2-2 3.6 3.6M15.6 9.2h.01" {...ink} />
     </>
   ),
+  /* a role: somebody, head and shoulders */
+  role: ({ fill }) => (
+    <>
+      <circle cx="12" cy="8.1" r="3.9" {...(fill as React.SVGProps<SVGCircleElement>)} />
+      <path d="M4.7 19.1c.7-3.5 3.6-5.6 7.3-5.6s6.6 2.1 7.3 5.6c.2.8-.4 1.5-1.2 1.5H5.9c-.8 0-1.4-.7-1.2-1.5Z" {...fill} />
+    </>
+  ),
+  /* inspiration: a light coming on */
+  idea: ({ fill }) => (
+    <>
+      <path d="M9.1 17.3c0-1.6-.7-2.6-1.6-3.7a6.2 6.2 0 1 1 9 0c-.9 1.1-1.6 2.1-1.6 3.7Z" {...fill} />
+      <path d="M9.9 20.5h4.2" />
+    </>
+  ),
+  /* a brand: registered */
+  brand: ({ fill, ink }) => (
+    <>
+      <circle cx="12" cy="12" r="8.4" {...(fill as React.SVGProps<SVGCircleElement>)} />
+      <path d="M9.6 15.8V8.2h2.9a2.3 2.3 0 0 1 0 4.6H9.6M12.4 12.8l2.2 3" {...ink} />
+    </>
+  ),
+  /* a favorite: a star */
+  star: ({ fill }) => (
+    <path d="m12 3.6 2.3 5.5 6 .5-4.6 3.9 1.4 5.8-5.1-3.1-5.1 3.1 1.4-5.8-4.6-3.9 6-.5Z" {...fill} />
+  ),
   /* a sticker: its corner peeling */
   sticker: ({ fill, ink }) => (
     <>
@@ -106,6 +131,14 @@ const DRAWN: Record<string, Draw> = {
   /* a plugin: a piece that fits into the rest */
   plugin: ({ fill }) => (
     <path d="M9.2 4.6h2a2 2 0 1 1 3.6 0h3.4a1.6 1.6 0 0 1 1.6 1.6v3.4a2 2 0 1 0 0 3.6v5.2a1.6 1.6 0 0 1-1.6 1.6h-4a2 2 0 1 0-3.6 0H5.8a1.6 1.6 0 0 1-1.6-1.6v-4a2 2 0 1 1 0-3.6V6.2a1.6 1.6 0 0 1 1.6-1.6Z" {...fill} />
+  ),
+  /* a connector: a plug, on its lead */
+  connector: ({ fill }) => (
+    <>
+      <path d="M9 3.4v4M15 3.4v4" />
+      <path d="M6.4 7.4h11.2v3.4a5.6 5.6 0 0 1-11.2 0Z" {...fill} />
+      <path d="M12 16.4v4.2" />
+    </>
   ),
   /* a template: a picture laid out, one big place and two small */
   template: ({ fill, ink }) => (

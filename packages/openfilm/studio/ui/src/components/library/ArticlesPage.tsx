@@ -1,10 +1,10 @@
 /**
- * The Community's posts, set out as X's timeline is (library/ArticlePage reads one): one column with a line each side,
+ * The Community's posts, set out as a timeline (library/ArticlePage reads one): one column with a line each side,
  * For you (hot) and Following (the people one follows, newest first) as its tabs, a box to write in that posts where it
  * is (words and a picture; Write article opens the editor), then the posts, each person first: their picture, name,
  * handle and when, the post (a post its title and words, with its film or picture; an article as an article card, its
  * cover, title and two lines), and reply, like, save and share under it. No boards or topics anywhere (River,
- * 2026-12-05: one more kind of thing to read through; X has none): a post's board is kept with it but never shown nor
+ * 2026-12-05: one more kind of thing to read through): a post's board is kept with it but never shown nor
  * chosen. Beside the column: a search of the posts, the Community highlights (the first picks, with the way to all of
  * them on their own page, never in time order, so new posts do not wash them away), people to follow, the rules, and
  * where to chat. The feed itself shows no picks of its own: a pick carries its mark where it is. Also the card the Community's first page shows a post by, and the row a maker's page lists them in. Every post is
@@ -18,7 +18,7 @@ import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName, useLibraryIndex } from '@/lib/library';
 import { commentsApi, exampleEntry, packEntry, setLiked, setSaved, skillEntry, useSocial } from '@/lib/community-social';
 import { authorOf, seenExamples, seenSkills } from '@/lib/project-sources';
-import { useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
+import { useIsMine, useMyName, useOwnProfileSeen, usePublicMaker } from '@/lib/community-profiles';
 import { askedToSignIn, askSignIn, requireAccount } from '@/lib/sign-in-gate';
 import { ReportDialog } from './ReportDialog';
 import { StoreTools } from '../CommunityFrame';
@@ -39,6 +39,7 @@ import {
 import { drawPeople, pastHead, useNearEnd, usePostPages } from '@/lib/community-feed';
 import { useSeen } from '@/lib/community-views';
 import { FollowButton } from './ArticlePage';
+import { loadArticleBlockEditor } from './article-block-editor-load';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture, compactCount } from './WorkPage';
 import { ago, useSocialSaid } from './CommunitySocial';
@@ -84,7 +85,7 @@ function PostBy({ owner }: { owner: string }) {
 function readAhead(article: CommunityTutorial, language: string) {
   void tutorialsApi.read(article.owner, article.name, language).catch(() => {});
   commentsApi.readAhead(articleEntry(article));
-  void import('./ArticleBlockEditor').catch(() => {});
+  void loadArticleBlockEditor().catch(() => {});
 }
 
 /**
@@ -256,18 +257,18 @@ function useLeadLines(shape: number | null, words: string): [React.RefObject<HTM
 /** Whether the name a person shows is their handle over again (then only the name is said). */
 export const nameIsHandle = (name: string, handle: string) => name.replace(/\s+/g, '').toLowerCase() === handle.toLowerCase();
 
-/** The mark an article carries on its picture's foot, as X's on an article's cover: what it is, no reading time. */
+/** The mark an article carries on its picture's foot: what it is, no reading time. */
 export function ArticleMark({ className }: { className: string }) {
   const t = useT();
   return <span className={className} data-article-mark=""><ARTICLE_ICON size={12} strokeWidth={2.4} aria-hidden />{t('articles.longPost')}</span>;
 }
 
 /**
- * A post as one card (the Community's first page, more under a post), the post as X shows it, in one frame for every
- * post, so a row of them lines up however long each is and whatever it shows (River, 2026-12-05: X's posts may differ
- * in height because they stand in a column; a row needs one shape). Every card is as tall as the others, in three bands
- * at the same places: who (their picture, their name, their handle only when it is not their name over again), the
- * post, and reply, like, views and save spread along its foot (a count of none says nothing, as X's). The post's band
+ * A post as one card (the Community's first page, more under a post), in one frame for every
+ * post, so a row of them lines up however long each is and whatever it shows (River, 2026-12-05: posts may differ
+ * in height only where they stand in a column; a row needs one shape). Every card is as tall as the others, in three
+ * bands at the same places: who (their picture, their name, their handle only when it is not their name over again), the
+ * post, and reply, like, views and save spread along its foot (a count of none says nothing). The post's band
  * is always full (River, 2026-12-05: an empty line under the words reads badly): a post with a picture shows its title
  * on its own lines and what it says under it, on the lines its picture leaves (useLeadLines; River, 2026-12-05: the
  * words over the picture, and the title apart from them), then its picture (FramePicture; an article's marked Article at
@@ -296,7 +297,7 @@ export function ArticleTile({ article, onOpen = open }: { article: CommunityTuto
   const [pictureBand, head, rest, restLines] = useLeadLines(shape, `${title} ${more ?? ''}`);
   const ahead = () => readAhead(article, language);
   const seen = useSeen(entry);
-  /* reply answers it where it is, in X's reply window (ReplyDialog), not on its page */
+  /* reply answers it where it is, in a reply window (ReplyDialog), not on its page */
   const reply = useReply(article);
   const shown = (n: number | undefined) => (n ? compactCount(n, language) : null);
   return (
@@ -364,12 +365,12 @@ export function PickMark() {
 /* ------------------------------------------------------------------------------------------- a post in the feed */
 
 /**
- * A post in the column, as X's timeline shows one: its author's picture at the left; their name (their handle too
+ * A post in the column: its author's picture at the left; their name (their handle too
  * when it is not their name over again), when (and 精选 when it is a pick) on its first line; then the post
- * as what it is (lib/community-tutorials postKind, postMedia): an article as X's article card (its cover wide, 文章 at
+ * as what it is (lib/community-tutorials postKind, postMedia): an article as a card (its cover wide, 文章 at
  * its foot, no reading time; with no picture of its own, 文章 over its title), a post its title on its own line, what it
  * says under it (six lines; 显示更多 shows the rest where it is), and its picture large under them (a film's with its
- * play mark); reply, like, save and share under it (reply answering it in place, in X's reply window: ReplyDialog),
+ * play mark); reply, like, save and share under it (reply answering it in place, in a reply window: ReplyDialog),
  * its author's own as anyone's. The whole of it opens it; ⋯ at its top right copies its link or reports it (one's own:
  * manage it).
  */
@@ -379,7 +380,7 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
   const social = useSocial();
   const socialSaid = useSocialSaid();
   const profile = usePublicMaker(article.owner);
-  const me = useMyName();
+  const isMine = useIsMine();
   const entry = articleEntry(article);
   const liked = social.liked.has(entry);
   const saved = social.saved.includes(entry);
@@ -394,17 +395,17 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
   const said = about && about !== title ? about : null;
   const titleShown = !(said && title.endsWith('…') && said.startsWith(title.slice(0, -1)));
   const name = profile?.displayName || (byOpenFilm(article.owner) ? 'OpenFilm' : makerName(article.owner));
-  const own = Boolean(me && me.toLowerCase() === article.owner.toLowerCase());
+  const own = isMine(article.owner);
   const [menu, setMenu] = React.useState<{ x: number; y: number; top: number } | null>(null);
   const [reporting, setReporting] = React.useState(false);
   const act = (run: () => Promise<void>) => { void run().catch((e: unknown) => say(socialSaid(e), true)); };
   const toAuthor = () => showPluginsLine(`author:${article.owner}`);
   const ahead = () => readAhead(article, language);
-  /* seen as X counts a view (lib/community-views) */
+  /* a view is counted (lib/community-views) */
   const seen = useSeen(entry);
-  /* reply answers it where it is, in X's reply window (ReplyDialog), not on its page */
+  /* reply answers it where it is, in a reply window (ReplyDialog), not on its page */
   const reply = useReply(article);
-  /* its words cut to six lines, as X's timeline cuts a long post: 显示更多 under them when they go on (past the lines,
+  /* its words cut to six lines: 显示更多 under them when they go on (past the lines,
      or past what the list carries of them, which ends in …), showing them whole where they are, read from the post */
   const wordsRef = React.useRef<HTMLSpanElement>(null);
   const [goesOn, setGoesOn] = React.useState(false);
@@ -470,14 +471,14 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
             ) : null}
           </>
         )}
-        {/* as X's row: reply, like and views spread along it, save and share together at its end; a count of none says nothing */}
+        {/* its row: reply, like and views spread along it, save and share together at its end; a count of none says nothing */}
         <div className={styles.xActs}>
           <PostAct tone="reply" label={t('social.reply')} icon={<ReplyIcon size={18} />} count={counts?.comments ? compactCount(counts.comments, language) : null}
             onClick={reply.start} data={{ 'data-post-reply': '' }} />
           <PostAct tone="like" label={t(liked ? 'social.liked' : 'social.like')} pressed={liked} onClick={() => act(() => setLiked(entry, !liked))}
             icon={<Heart size={18} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} />} count={counts?.likes ? compactCount(counts.likes, language) : null}
             data={{ 'data-post-like': liked ? 'on' : 'off' }} />
-          {/* how many times it was seen (lib/community-views), as X shows it after the likes */}
+          {/* how many times it was seen (lib/community-views), after the likes */}
           <PostAct tone="views" label={t('articles.viewCount').replace('{n}', (counts?.views ?? 0).toLocaleString(language))} icon={<ChartNoAxesColumn size={18} />}
             count={counts?.views ? compactCount(counts.views, language) : null} data={{ 'data-post-views': '' }} />
           <span className={styles.xActsEnd}>
@@ -503,8 +504,8 @@ function FeedPost({ article, picked, say }: { article: CommunityTutorial; picked
 }
 
 /**
- * Posts as the timeline shows them (FeedPost), one under another: a maker's 帖子 on their page, as X lists a person's
- * posts on theirs (River, 2026-12-05: a profile's posts looked wrong).
+ * Posts as the timeline shows them (FeedPost), one under another: a maker's 帖子 on their page (River, 2026-12-05: a
+ * profile's posts looked wrong).
  */
 export function PostColumn({ articles, say }: { articles: readonly CommunityTutorial[]; say: (text: string, error?: boolean) => void }) {
   const picks = usePicked();
@@ -541,7 +542,7 @@ function paragraphsOf(words: string): DocBlock[] {
 }
 
 /**
- * How much of a post's room is taken, as X's ring at the foot of its box: the ring filling as it is written; with 20 or
+ * How much of a post's room is taken, a ring at the foot of its box, filling as it is written; with 20 or
  * fewer left, larger, the number left in it, amber; at the end and past it, red, how far past; ten past, the number alone.
  * Pointing at it says the limit (POST_MOST, and that longer is an article).
  */
@@ -567,9 +568,9 @@ function PostRoom({ used }: { used: number }) {
 }
 
 /**
- * The box at the top of the feed, as X's: a post is written and posted here, where it is read (River, 2026-12-05: 帖子
- * 直接在发帖框里写); its picture (one) and 发帖, no topic to choose (as X's: it goes out under the board every post
- * had before boards were let go, discussion); emoji; as long as X lets a post be (POST_MOST, its ring filling at the
+ * The box at the top of the feed: a post is written and posted here, where it is read (River, 2026-12-05: 帖子
+ * 直接在发帖框里写); its picture (one) and 发帖, no topic to choose (it goes out under the board every post
+ * had before boards were let go, discussion); emoji; as long as a post may be (POST_MOST, its ring filling at the
  * box's foot, PostRoom), past it not posted. An article (文章) is written on its own page: 写文章 opens the editor.
  * Posting says first that the post is the person's to share (the line under the box, CC0, as the Community's posts are
  * by default); the box keeps what was written until it is posted, and says why when it is not.
@@ -588,7 +589,7 @@ function Composer({ say }: { say: (text: string, error?: boolean) => void }) {
   const file = React.useRef<HTMLInputElement>(null);
   React.useLayoutEffect(() => { const el = area.current; if (el) { el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`; } }, [text]);
   const posting = sharing.busy;
-  /* how much of a post's room it takes (POST_MOST, weighed as X weighs it): past it, it is not posted */
+  /* how much of a post's room it takes (POST_MOST): past it, it is not posted */
   const used = postWeight(text.trim());
   const over = used > POST_MOST;
   const ready = text.trim().length > 0 && !over && !pictureBusy && !posting;
@@ -734,7 +735,7 @@ function WhoToFollow({ list, followed, say }: { list: readonly CommunityTutorial
   const t = useT();
   const social = useSocial();
   const library = useLibraryIndex();
-  const me = useMyName()?.toLowerCase() ?? null;
+  const isMine = useIsMine();
   const [drawn, setDrawn] = React.useState<string[] | null>(null);
   const [turning, setTurning] = React.useState(0);
   const everyone = React.useMemo(() => {
@@ -753,9 +754,9 @@ function WhoToFollow({ list, followed, say }: { list: readonly CommunityTutorial
     }
     for (const skill of seenSkills('') ?? []) if (skill.source === 'official') add(authorOf(skill), taken(skillEntry(skill.uid)));
     for (const pack of library?.packs ?? []) if (!pack.lone && !pack.retired) add(pack.by ?? 'openfilm', taken(packEntry(pack)));
-    return [...by.values()].filter((p) => p.key !== me && !followed?.has(p.key))
+    return [...by.values()].filter((p) => !isMine(p.key) && !followed?.has(p.key))
       .sort((a, b) => b.points - a.points || b.works - a.works);
-  }, [list, social.counts, library, me, followed]);
+  }, [list, social.counts, library, isMine, followed]);
   const byKey = new Map(everyone.map((p) => [p.key, p]));
   const picked = drawn?.map((k) => byKey.get(k)).filter((p) => p !== undefined) ?? [];
   const people = picked.length ? picked : everyone.slice(0, FOLLOW_SHOWN);
@@ -893,7 +894,7 @@ function useFollowing(again: unknown): { names: Set<string> | null; signedOut: b
 }
 
 /**
- * The rail beside the column as X's (River, 2026-12-05: it should stay put while the posts scroll): sticky. One no
+ * The rail beside the column (River, 2026-12-05: it should stay put while the posts scroll): sticky. One no
  * taller than the window stays at its top. One taller moves with the posts only till its foot is in view going down
  * (its head going up), and stays there: as the way turns it is held where it is (a spacer over it, its column's first
  * child: a margin of its own would keep it from rising), then stuck by its foot (top: window − rail) going down, by
@@ -943,7 +944,7 @@ function useStickyRail(): React.RefObject<HTMLDivElement | null> {
 }
 
 /**
- * The Posts as X's timeline (River, 2026-12-05: just as X has it): For you and Following its only head, the box to
+ * The Posts as a timeline (River, 2026-12-05): For you and Following its only head, the box to
  * write in, the posts, no boards or topics; beside them a search over the posts, the Community highlights, people to
  * follow, the rules and where to chat live. Narrow, with no room beside the column, the highlights are over the posts.
  */

@@ -10,6 +10,7 @@ import { filmSrcIsStill, parseFilmDocLoc } from './film.ts';
 import type { StageElement } from './stage-types.ts';
 import type { SubtitleCue } from './subtitles.ts';
 import { formatTimecode } from './timecode.ts';
+import { sourceMsAt } from './clip-clock.ts';
 import type { TimelineBlock, TimelineTrack } from './timeline-layout.ts';
 
 type Stage = { w: number; h: number };
@@ -45,11 +46,8 @@ export function clipFrameUrl(block: TimelineBlock, at: ClipFrameSource): string 
   if (!src || (block.kind !== 'video' && block.kind !== 'mg')) return null;
   const v = at.version?.(src);
   if (filmSrcIsStill(src)) return stillUrl(at.projectId, src, v);
-  const speed = block.speed && block.speed > 0 ? block.speed : 1;
-  const peek = Math.min(CLIP_PEEK_MS, (block.endMs - block.startMs) / 2) * speed;
   const last = block.sourceDurMs != null ? block.sourceDurMs - 40 : Infinity;
-  const offset = block.reverse ? (block.endMs - block.startMs) * speed - peek : peek;
-  const ms = Math.max(0, Math.min(inPointMs(block) + offset, last));
+  const ms = Math.max(0, Math.min(sourceMsAt({ ...block, inMs: inPointMs(block) }, Math.min(CLIP_PEEK_MS, (block.endMs - block.startMs) / 2)), last));
   return `${media(at.projectId, src, ms, 320)}${v != null ? `&v=${v}` : ''}`;
 }
 

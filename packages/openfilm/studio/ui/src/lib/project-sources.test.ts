@@ -152,6 +152,10 @@ test('each failure code has its own words; others say the server\'s message', ()
   assert.equal(fetchErrorKey('not-a-project'), 'projects.fetch.error.notAProject');
   assert.equal(fetchErrorKey('access'), 'projects.fetch.error.access');
   assert.equal(fetchErrorKey('too-big'), 'projects.fetch.error.tooBig');
+  assert.equal(fetchErrorKey('community-network'), 'projects.fetch.error.communityNetwork');
+  assert.equal(fetchErrorKey('community-access'), 'projects.fetch.error.communityAccess');
+  assert.equal(fetchErrorKey('remix-video'), 'projects.fetch.error.videoOnly');
+  assert.equal(fetchErrorKey('remix-incomplete'), 'projects.fetch.error.incomplete');
   assert.equal(fetchErrorKey('failed'), null);
   assert.equal(fetchErrorKey(undefined), null);
 });

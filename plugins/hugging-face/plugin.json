@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "hugging-face",
+  "description": "Hugging Face for the agent: it finds open models, datasets and papers, and uses the AI apps (Spaces) you pick.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/hugging-face",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 73,
+      "icon": "plug",
+      "title": {
+        "en": "Hugging Face",
+        "zh-CN": "Hugging Face",
+        "ja": "Hugging Face",
+        "ko": "Hugging Face",
+        "es": "Hugging Face"
+      },
+      "summary": {
+        "en": "Hugging Face for the agent: it finds open models, datasets and papers, and uses the AI apps (Spaces) you pick.",
+        "zh-CN": "给智能体接上 Hugging Face：找开源模型、数据集和论文，用你挑好的 AI 应用（Spaces）。",
+        "ja": "エージェントに Hugging Face を：オープンモデル・データセット・論文を探し、選んだ AI アプリ（Spaces）を使います。",
+        "ko": "에이전트에 Hugging Face를: 오픈 모델·데이터셋·논문을 찾고, 고른 AI 앱(Spaces)을 씁니다.",
+        "es": "Hugging Face para el agente: encuentra modelos abiertos, conjuntos de datos y artículos, y usa las apps de IA (Spaces) que elijas."
+      },
+      "details": {
+        "en": "When to use it: you want an open model or a Hugging Face Space for part of a film.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Find an open model that removes video backgrounds\". The agent asks you before it changes anything in Hugging Face.",
+        "zh-CN": "什么时候用：你想用开源模型或 Hugging Face 上的某个 Space 做片子的一部分。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「找一个能去掉视频背景的开源模型」。智能体改动 Hugging Face 里的东西前会先问你。",
+        "ja": "使うとき：映像の一部にオープンモデルや Hugging Face の Space を使いたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「動画の背景を消せるオープンモデルを探して」。Hugging Face の中を変える前には確認されます。",
+        "ko": "언제: 영상의 일부에 오픈 모델이나 Hugging Face Space를 쓰고 싶을 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"영상 배경을 지우는 오픈 모델을 찾아 줘\". Hugging Face의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres un modelo abierto o un Space de Hugging Face para parte de una película.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Busca un modelo abierto que quite el fondo de los vídeos». El agente te pregunta antes de cambiar algo en Hugging Face."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "找一个能去掉视频背景的开源模型",
+            "does": "搜模型和 Spaces，比较最好的几个。"
+          },
+          {
+            "say": "这个月语音合成方面有什么新论文？",
+            "does": "搜论文，总结新出的几篇。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Find an open model that removes video backgrounds",
+            "does": "Searches models and Spaces and compares the best ones."
+          },
+          {
+            "say": "What's new in text-to-speech papers this month?",
+            "does": "Searches papers and sums up the new ones."
+          }
+        ],
+        "ja": [
+          {
+            "say": "動画の背景を消せるオープンモデルを探して",
+            "does": "モデルと Spaces を検索し、良いものを比べます。"
+          },
+          {
+            "say": "今月の音声合成の新しい論文は？",
+            "does": "論文を検索し、新しいものをまとめます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "영상 배경을 지우는 오픈 모델을 찾아 줘",
+            "does": "모델과 Spaces를 검색해 좋은 것들을 비교합니다."
+          },
+          {
+            "say": "이번 달 음성 합성 분야 새 논문은?",
+            "does": "논문을 검색해 새로 나온 것을 정리합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Busca un modelo abierto que quite el fondo de los vídeos",
+            "does": "Busca modelos y Spaces y compara los mejores."
+          },
+          {
+            "say": "¿Qué hay de nuevo este mes en artículos de texto a voz?",
+            "does": "Busca artículos y resume los nuevos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "search",
+              "title": "模型",
+              "text": "找开源模型。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "Spaces",
+              "text": "用你挑好的 AI 应用。"
+            },
+            {
+              "icon": "layers",
+              "title": "数据集",
+              "text": "找能用的数据。"
+            },
+            {
+              "icon": "list",
+              "title": "论文",
+              "text": "看最新的研究。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "search",
+              "title": "Models",
+              "text": "Finds open models."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Spaces",
+              "text": "Uses the AI apps you pick."
+            },
+            {
+              "icon": "layers",
+              "title": "Datasets",
+              "text": "Finds data to work with."
+            },
+            {
+              "icon": "list",
+              "title": "Papers",
+              "text": "Reads the latest research."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "search",
+              "title": "モデル",
+              "text": "オープンモデルを探す。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "Spaces",
+              "text": "選んだ AI アプリを使う。"
+            },
+            {
+              "icon": "layers",
+              "title": "データセット",
+              "text": "使えるデータを探す。"
+            },
+            {
+              "icon": "list",
+              "title": "論文",
+              "text": "最新の研究を読む。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "search",
+              "title": "모델",
+              "text": "오픈 모델을 찾습니다."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Spaces",
+              "text": "고른 AI 앱을 씁니다."
+            },
+            {
+              "icon": "layers",
+              "title": "데이터셋",
+              "text": "쓸 데이터를 찾습니다."
+            },
+            {
+              "icon": "list",
+              "title": "논문",
+              "text": "최신 연구를 읽습니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "search",
+              "title": "Modelos",
+              "text": "Encuentra modelos abiertos."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Spaces",
+              "text": "Usa las apps de IA que elijas."
+            },
+            {
+              "icon": "layers",
+              "title": "Datos",
+              "text": "Encuentra datos con los que trabajar."
+            },
+            {
+              "icon": "list",
+              "title": "Artículos",
+              "text": "Lee la investigación reciente."
+            }
+          ]
+        }
+      },
+      "about": "searches Hugging Face models, datasets, papers and docs, and runs the Gradio Spaces the person picked in their Hugging Face settings (Hugging Face's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who try open AI models",
+        "zh-CN": "爱试开源 AI 模型的人",
+        "ja": "オープンな AI モデルを試す人",
+        "ko": "오픈 AI 모델을 써 보는 사람",
+        "es": "Quien prueba modelos de IA abiertos"
+      },
+      "on": false
+    }
+  }
+}

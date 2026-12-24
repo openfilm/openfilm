@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { createExports } from './exports.mjs';
+import { draftFile } from './jianying.mjs';
 
 /*
  * A clip whose style places it with left/top/width but no height takes its height from the picture's own
@@ -50,7 +51,7 @@ async function exported(root, ask) {
 
 /** The rectangle the draft places the clip in, as the draft's own material says it. */
 function planned(folder, materialName) {
-  const draft = JSON.parse(readFileSync(join(folder, 'draft_info.json'), 'utf8'));
+  const draft = JSON.parse(readFileSync(join(folder, draftFile()), 'utf8'));
   const video = draft.tracks.find((t) => t.type === 'video');
   assert.ok(video, 'the draft has a video track');
   const segment = video.segments[0];

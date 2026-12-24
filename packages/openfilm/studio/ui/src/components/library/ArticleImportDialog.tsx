@@ -1,7 +1,7 @@
 /**
  * Import's window, over the article being written (River, 2026-12-05: pressing Import should open a window that says
  * what can be brought in, not a bare file chooser). What it takes, each kind a card that opens the file chooser for
- * it, as Notion's Import lists its sources: Markdown or plain text, a web page, a Word document, Notion's export (lib/
+ * it: Markdown or plain text, a web page, a Word document, Notion's export (lib/
  * article-import). Then a place to drop a file of any of them, and what happens to it: its first heading becomes the
  * title, its pictures come with it, an empty page becomes it and a written one has it added after. Closed by its ×, Esc
  * or a click beside it (nothing in it is lost; River, 2026-12-05: a click on the blank around it closes it); it closes

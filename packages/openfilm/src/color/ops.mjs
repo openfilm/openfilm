@@ -579,12 +579,13 @@ export function sampleBaked({ size, lut, shaper }, r, g, b, out) {
 
 /**
  * A baked LUT (bake, without a shaper) as a `.cube` file's text: what ffmpeg's lut3d reads. Values are written with
- * enough digits for a 16-bit picture; those past 0–1 are kept, and the picture is clamped after the lookup.
- * @param {{ size: number, lut: Float32Array, shaper?: unknown }} baked @param {string} [title]
+ * enough digits for a 16-bit picture (`digits`: fewer, for a smaller file); those past 0–1 are kept, and the picture
+ * is clamped after the lookup.
+ * @param {{ size: number, lut: Float32Array, shaper?: unknown }} baked @param {string} [title] @param {number} [digits]
  */
-export function cubeText({ size, lut, shaper }, title = 'OpenFilm grade') {
+export function cubeText({ size, lut, shaper }, title = 'OpenFilm grade', digits = 6) {
   if (shaper) throw new Error('cubeText: a LUT baked with a shaper needs its 1D shaper too');
   const lines = [`TITLE "${title.replace(/"/g, "'")}"`, `LUT_3D_SIZE ${size}`];
-  for (let i = 0; i < lut.length; i += 3) lines.push(`${lut[i].toFixed(6)} ${lut[i + 1].toFixed(6)} ${lut[i + 2].toFixed(6)}`);
+  for (let i = 0; i < lut.length; i += 3) lines.push(`${lut[i].toFixed(digits)} ${lut[i + 1].toFixed(digits)} ${lut[i + 2].toFixed(digits)}`);
   return `${lines.join('\n')}\n`;
 }

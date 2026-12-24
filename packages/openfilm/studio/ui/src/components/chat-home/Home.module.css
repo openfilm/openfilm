@@ -1,0 +1,254 @@
+/* What stands on Chat's home and how it looks (ChatHome): the ground, what its surfaces are made of, the icons (Pad) and
+   the latest projects at the foot (HomeShelf). The place to write itself, and the words over it, are ChatHome.module.css,
+   which also says how wide all of it is (--col); what is picked comes out under it (Tray.module.css); all the other tools
+   have a panel of their own (ToolsPanel.module.css), and so has how all this looks (Looks.module.css). */
+
+/* ── the ground, and what is written on it: --on a name, --on2 what is quieter, --lift what lifts it off a picture ── */
+/* every icon has the one shape that was picked: how far its corners go round, and by which curve */
+.page, .ghost { --icon-corner: 40%; --icon-shape: squircle; }
+:is(.page, .ghost)[data-shape='round'] { --icon-corner: 50%; --icon-shape: round; }
+:is(.page, .ghost)[data-shape='square'] { --icon-corner: 20%; --icon-shape: round; }
+.page { --said: inherit; --said-weight: 600; --time-weight: 500; --on: var(--text); --on2: var(--text-muted); --lift: none; --ease: cubic-bezier(.32, .72, 0, 1); position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; user-select: none; }
+.page :is([contenteditable], input, textarea) { user-select: text; }
+.page[data-ink='dark'] { --on: #1b1e25; --on2: rgb(27 30 37 / .74); }
+.page[data-ink='light'] { --on: #fff; --on2: rgb(255 255 255 / .86); }
+.page[data-ink='light'][data-picture] { --on2: rgb(255 255 255 / .96); --lift: 0 .5px 1.5px rgb(0 0 0 / .32), 0 1px 10px rgb(0 0 0 / .24); }
+/* the words over the place to write, and the time */
+.page[data-font='light'] { --said-weight: 300; --time-weight: 200; }
+.page[data-font='serif'] { --said: ui-serif, 'New York', Georgia, 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', SimSun, 'Hiragino Mincho ProN', 'Yu Mincho', AppleMyungjo, serif; }
+
+/* ── what stands on it as a surface: the place to write, what comes out under it (--tray), the icons with what they do ──
+   --sheet is what it is made of, --sheet-line its edge, --sheet-glass what is done to what is seen through it, --need
+   what is asked for on it. Each says itself whether it is one by day or by night (lib/home-page surfaceOf) */
+.page [data-sheet] { --sheet: var(--bg-raised); --sheet-line: var(--border); --sheet-glass: none; --sheet-shade: 0 1px 2px rgb(20 26 40 / .05), 0 14px 34px -14px rgb(20 26 40 / .2); --tray: color-mix(in srgb, var(--bg-raised) 45%, var(--bg-panel)); --tray-line: var(--border); }
+/* by night it is lighter than the page */
+.page:not([data-ink], [data-season]) [data-sheet='dark'] { --sheet: #2b2b2e; --sheet-line: rgb(255 255 255 / .1); --sheet-shade: 0 18px 44px -18px rgb(0 0 0 / .55); --tray: #232325; }
+/* glass over light, colour and pictures: what is behind it comes through it, soft */
+.page[data-ink] [data-sheet='light'] { --sheet: rgb(255 255 255 / .72); --sheet-line: rgb(255 255 255 / .62); --sheet-glass: blur(42px) saturate(1.8); --sheet-shade: 0 1px 3px rgb(20 26 40 / .07), 0 22px 48px -18px rgb(20 26 40 / .34); --tray: rgb(255 255 255 / .56); --tray-line: rgb(255 255 255 / .5); --text-muted: rgb(28 30 36 / .78); --text-faint: rgb(28 30 36 / .66); --bg-field: rgb(20 26 40 / .07); --bg-hover: rgb(20 26 40 / .06); }
+.page[data-ink] [data-sheet='dark'] { --sheet: rgb(255 255 255 / .13); --sheet-line: rgb(255 255 255 / .2); --sheet-glass: blur(42px) saturate(1.6); --sheet-shade: 0 22px 48px -18px rgb(0 0 0 / .55); --tray: rgb(255 255 255 / .09); --tray-line: rgb(255 255 255 / .14); --need: #fff; --text: #fff; --text-muted: rgb(255 255 255 / .84); --text-faint: rgb(255 255 255 / .72); --bg-field: rgb(255 255 255 / .15); --bg-hover: rgb(255 255 255 / .12); }
+.page[data-ink][data-picture] [data-sheet='dark'] { --sheet: rgb(26 28 36 / .5); --tray: rgb(26 28 36 / .4); }
+/* paper: nothing is seen through it */
+.page[data-ink][data-glass='solid'] [data-sheet='light'] { --sheet: #fff; --sheet-line: transparent; --sheet-glass: none; --tray: #f3f4f6; --tray-line: transparent; }
+.page[data-ink][data-glass='solid'] [data-sheet='dark'] { --sheet: #2b2d33; --sheet-line: rgb(255 255 255 / .08); --sheet-glass: none; --tray: #24262b; --tray-line: rgb(255 255 255 / .07); }
+/* clear: an edge, and hardly more */
+.page[data-glass='clear'] [data-sheet='light'] { --sheet: rgb(255 255 255 / .24); --sheet-line: rgb(20 26 40 / .2); --sheet-glass: blur(16px) saturate(1.3); --sheet-shade: none; --tray: rgb(255 255 255 / .34); --tray-line: rgb(20 26 40 / .12); }
+.page[data-glass='clear'] [data-sheet='dark'] { --sheet: rgb(255 255 255 / .07); --sheet-line: rgb(255 255 255 / .36); --sheet-glass: blur(16px) saturate(1.3); --sheet-shade: none; --tray: rgb(20 22 28 / .3); --tray-line: rgb(255 255 255 / .18); }
+.wall { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; }
+/* it goes on behind the docked sidebar, which is glass then (ProjectTabs.module.css) */
+.wall[data-under] { position: fixed; }
+.wall > * { position: absolute; inset: 0; }
+/* the season's own, behind glass: what is written over it and the place to write are before it */
+.frosted { position: absolute; z-index: -1; inset: 0; pointer-events: none; background: linear-gradient(rgb(0 0 0 / var(--dim)), rgb(0 0 0 / var(--dim))), linear-gradient(rgb(255 255 255 / calc(var(--film) * .5 + var(--lit))), rgb(255 255 255 / calc(var(--film) * .5 + var(--lit)))); backdrop-filter: blur(var(--soft)) saturate(1.2); mask-image: linear-gradient(#000 62%, transparent); }
+:global([data-theme='dark']) .frosted { background: linear-gradient(rgb(0 0 0 / calc(var(--film) * .36 + var(--dim))), rgb(0 0 0 / calc(var(--film) * .36 + var(--dim)))), linear-gradient(rgb(255 255 255 / var(--lit)), rgb(255 255 255 / var(--lit))); }
+.wall > img { width: 100%; height: 100%; max-width: none; object-fit: cover; }
+.wall > :is(img, .light) { animation: seen .4s ease; }
+/* what is there at once, small, until the picture itself has come over it */
+.wall > [data-small] { animation: none; }
+@keyframes seen { from { opacity: 0; } }
+/* a fine grain, so that soft light has no steps in it and a picture made larger does not look soft */
+.wall > [data-grain] { opacity: .3; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.1 -.2'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 220px; }
+
+/* soft light: four colours laid over a fifth, pale in the light and deep in the dark */
+.light { display: block; background: radial-gradient(72% 78% at 8% 4%, var(--a), transparent 72%), radial-gradient(64% 70% at 94% 6%, var(--b), transparent 74%), radial-gradient(80% 80% at 84% 100%, var(--c), transparent 72%), radial-gradient(70% 70% at 10% 100%, var(--d), transparent 72%), var(--e); }
+.light[data-light='mist'] { --a: #fff4e6; --b: #a9cbf5; --c: #cfc3f4; --d: #bfe3ee; --e: #dfe8f6; }
+.light[data-light='dusk'] { --a: #ffe0b8; --b: #f8bccb; --c: #c4b6f1; --d: #ffcdb6; --e: #f7dadd; }
+.light[data-light='sand'] { --a: #fff7e4; --b: #ead7bb; --c: #dfcbbb; --d: #f5e3c8; --e: #f1e6d4; }
+.light[data-light='pine'] { --a: #f3f8da; --b: #a9dcc6; --c: #a8d5e3; --d: #d5edc9; --e: #d3eadf; }
+:global([data-theme='dark']) .light[data-light='mist'] { --a: #3b669d; --b: #2a4a86; --c: #4a4a93; --d: #22617c; --e: #203358; }
+:global([data-theme='dark']) .light[data-light='dusk'] { --a: #95535f; --b: #683d7c; --c: #453a86; --d: #7d4a60; --e: #402952; }
+:global([data-theme='dark']) .light[data-light='sand'] { --a: #80684b; --b: #62503f; --c: #534a50; --d: #6d5740; --e: #42372f; }
+:global([data-theme='dark']) .light[data-light='pine'] { --a: #3b7764; --b: #22636a; --c: #29526a; --d: #43704c; --e: #1f433b; }
+
+/* ── the corner: a film of nothing yet, and the brush, each on glass of its own ── */
+.corner { position: absolute; z-index: 5; top: 11px; right: calc(14px + var(--titlebar-right-x, 0px)); display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; app-region: no-drag; }
+.corner button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-width: 34px; padding: 0 14px 0 10px; border-radius: 17px; background: color-mix(in srgb, var(--on) 7%, transparent); color: var(--on); font-size: 13px; font-weight: 500; line-height: 20px; white-space: nowrap; transition: background .16s ease, color .16s ease, scale .16s ease; }
+.page[data-ink] .corner button { background: color-mix(in srgb, var(--on) 14%, transparent); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--on) 34%, transparent), 0 2px 10px rgb(0 0 0 / .08); backdrop-filter: blur(24px) saturate(1.8); }
+.corner button:active { scale: .95; }
+.corner button:last-child { padding: 0; }
+.corner button:hover { background: color-mix(in srgb, var(--on) 13%, transparent); }
+.page[data-ink] .corner button:hover { background: color-mix(in srgb, var(--on) 24%, transparent); }
+/* the page scrolled, they go up with it, and come back with its top */
+.page { timeline-scope: --page; }
+.corner:not(:has([aria-expanded='true'])) { animation: leave linear both; animation-timeline: --page; animation-range: 0 72px; }
+@keyframes leave { to { opacity: 0; transform: translateY(-30px); visibility: hidden; } }
+/* the season's lights hang where these are: they stand on a plate over them */
+.page[data-season] .corner button { background: color-mix(in srgb, var(--bg-panel) 62%, transparent); backdrop-filter: blur(18px) saturate(1.6); }
+.page[data-season] .corner button:hover { background: color-mix(in srgb, var(--bg-panel) 88%, transparent); }
+.page .corner [aria-expanded='true'], .page .corner [aria-expanded='true']:hover { background: var(--on); color: #16181d; }
+.page[data-season] .corner [aria-expanded='true'], .page[data-season] .corner [aria-expanded='true']:hover { background: var(--on); }
+.page:not([data-ink]) .corner [aria-expanded='true'] { color: var(--bg-panel); }
+.page[data-ink='dark'] .corner [aria-expanded='true'] { color: #fff; }
+
+/* ── the time, over the place to write ── */
+.clock { display: block; color: var(--on); text-align: center; text-shadow: var(--lift); }
+.clock > b { display: block; font-family: var(--said); font-size: calc(88px * var(--title)); line-height: 1.045; font-weight: var(--time-weight); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.clock > span { display: block; margin-top: 2px; color: var(--on2); font-family: var(--said); font-size: 16px; line-height: 24px; font-weight: 500; }
+
+.under { display: flex; flex: 1; flex-direction: column; }
+@keyframes come { from { opacity: 0; transform: translateY(8px); } }
+
+/* right under the place to write, in the room there is before the icons, so that none of them moves: what the files held
+   or a link pasted are good for, what is wrong */
+.below { position: absolute; z-index: 2; left: 0; right: 0; top: calc(100% + 11px); display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; animation: come .24s var(--ease); }
+.below > span { flex: none; margin-right: 6px; color: var(--on2); font-size: 13px; text-shadow: var(--lift); }
+.below > button { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 13px; overflow: hidden; border-radius: 15px; background: color-mix(in srgb, var(--on) 11%, transparent); color: var(--on); font-size: 13px; line-height: 30px; text-overflow: ellipsis; white-space: nowrap; backdrop-filter: blur(14px); transition: background .12s ease; }
+.below > [data-hint] { padding-left: 6px; }
+.below > button:hover { background: color-mix(in srgb, var(--on) 20%, transparent); }
+.page[data-ink='dark'] .below > button { background: rgb(255 255 255 / .5); }
+.page[data-ink='dark'] .below > button:hover { background: rgb(255 255 255 / .82); }
+.page:not([data-ink]) .below > button { background: var(--bg-field); }
+
+/* ── the icons: a full row ends where the place to write does, and the last fills from its left; one alone is in the middle ── */
+.pad { --gap: calc((var(--col) - var(--most) * var(--size)) / max(1, var(--most) - 1)); --cell: calc(var(--size) + var(--gap)); --rows: 24px; position: relative; display: flex; flex-wrap: wrap; gap: calc(var(--rows) + var(--more)) 0; width: calc(var(--cell) * var(--across)); margin: 48px auto 0; }
+.tile { position: relative; display: flex; justify-content: center; width: calc(var(--cell) - .02px); min-width: 0; touch-action: none; user-select: none; animation: arrive .42s calc(var(--i) * 16ms) cubic-bezier(.2, .8, .2, 1) backwards; }
+@keyframes arrive { from { opacity: 0; transform: translateY(12px) scale(.92); } }
+.open { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 100%; border-radius: 18px; outline: none; }
+.face { position: relative; display: grid; transition: transform .24s var(--ease), filter .16s ease, opacity .14s ease; filter: drop-shadow(0 0 .5px rgb(20 26 40 / .4)) drop-shadow(0 3px 7px rgb(20 26 40 / .14)); }
+/* its edge is that of what is drawn (the shadow above), where an icon elsewhere has the edge of its tile */
+.page [data-face] :global(.pointer-events-none) { display: none; }
+:global([data-theme='dark']) .page:not([data-ink]) .face { filter: drop-shadow(0 0 .5px rgb(255 255 255 / .4)) drop-shadow(0 4px 10px rgb(0 0 0 / .3)); }
+/* on a picture they are lifted off it by their shadow alone, with no light line round them */
+.page[data-ink='light'] .face { filter: drop-shadow(0 .5px .5px rgb(0 0 0 / .14)) drop-shadow(0 5px 12px rgb(0 0 0 / .24)); }
+.tile:hover .face { transform: scale(1.05); }
+/* pressed, it goes dark, as a key does */
+.open:active .face { transform: scale(.96); filter: brightness(.74); transition-duration: .06s; }
+.open > b { display: -webkit-box; overflow: hidden; min-height: 17px; max-width: calc(var(--cell) - 6px); padding: 0 2px; color: var(--on2); font-size: 12.5px; line-height: 17px; font-weight: 500; text-align: center; text-shadow: var(--lift); text-wrap: balance; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; transition: color .14s ease; }
+.tile:hover .open > b { color: var(--on); }
+.pad:not([data-names], [data-layout='cards']) .open > b { display: none; }
+.pad:not([data-names]) { --rows: 34px; }
+.open > b > svg { display: inline; margin: -2px 0 0 1px; vertical-align: middle; opacity: .7; }
+/* one that is in what is being written: a ring round it and a tick at its corner */
+.tile[data-on] .face::after { box-shadow: 0 0 0 2.5px var(--ring); animation: ring .2s cubic-bezier(.2, .9, .25, 1); }
+@keyframes ring { from { opacity: 0; transform: scale(.86); } }
+.tile[data-on] .open > b { color: var(--on); }
+.tick { position: absolute; z-index: 1; left: calc(50% + var(--size) / 2 - 15px); top: calc(var(--size) - 17px); display: grid; place-items: center; width: 24px; height: 24px; border: 2.5px solid var(--ring); border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff); animation: pop .22s cubic-bezier(.2, .8, .2, 1); }
+.page { --ring: var(--accent); }
+.page[data-ink='light'] { --ring: #fff; }
+.pad[data-layout='cards'] .tick { left: auto; right: 1px; top: auto; bottom: -7px; }
+.pad[data-layout='cards'] .tile[data-on] .open { box-shadow: 0 0 0 2.5px var(--ring); }
+/* the one the keys are on */
+.face::after { content: ''; position: absolute; inset: -5px; border-radius: calc(var(--icon-corner) + 1%); corner-shape: var(--icon-shape); pointer-events: none; }
+.open:focus-visible .face::after { box-shadow: 0 0 0 2.5px var(--accent); }
+/* one the Community has, while it is still being read */
+.waiting { display: block; border-radius: var(--icon-corner); corner-shape: var(--icon-shape, squircle); background: color-mix(in srgb, var(--on) 12%, transparent); }
+/* OpenFilm's own (SceneIcon) */
+.ours { --mark: #fff; position: relative; display: grid; flex: none; place-items: center; overflow: hidden; border-radius: var(--icon-corner); corner-shape: var(--icon-shape, squircle); background: var(--ground); color: var(--mark); }
+/* the light is laid over the mark too, so what is cut out of it is the colour beside it everywhere */
+.ours::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(255 255 255 / .16), rgb(255 255 255 / 0) 55%, rgb(0 0 0 / .05)); }
+.ours[data-white] { --mark: #1f2229; }
+.ours[data-white]::after { background: linear-gradient(rgb(20 24 40 / 0), rgb(20 24 40 / .06)); }
+.ours > svg { width: 100%; height: 100%; }
+/* a site's own mark, or the letter its name begins with (LinkIcon) */
+.ours > b { color: #fff; font-weight: 600; line-height: 1; }
+.ours > u { display: grid; color: #fff; text-decoration: none; }
+.ours :global(:is(.a, .b)) { fill: var(--mark); stroke: var(--mark); stroke-linejoin: round; stroke-width: 0; }
+.ours :global(.a[stroke-width]) { stroke-width: attr(stroke-width type(<number>), 0); }
+.ours :global(.b) { opacity: .5; }
+.ours :global(.o) { fill: var(--ground); stroke: var(--ground); stroke-linejoin: round; }
+.ours :global(:is(.s, .t, .c)) { fill: none; stroke: var(--mark); stroke-linecap: round; stroke-linejoin: round; stroke-width: 3; }
+.ours :global(.t) { opacity: .55; }
+.ours :global(.c) { stroke: var(--ground); stroke-width: 2.6; }
+/* the last of them, all the others: a pane of glass, a few of them small on it */
+.others { display: grid; grid-template-columns: auto auto; place-content: center; gap: 9%; border-radius: var(--icon-corner); corner-shape: var(--icon-shape, squircle); background: color-mix(in srgb, var(--on) 20%, transparent); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--on) 26%, transparent); backdrop-filter: blur(20px) saturate(1.7); transition: background .14s ease; }
+.page:not([data-ink]) .others { background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: none; }
+.page[data-ink='dark'] .others { background: rgb(255 255 255 / .5); }
+[data-more] .face { filter: none !important; }
+[data-more] .open:hover .others { background: color-mix(in srgb, var(--on) 30%, transparent); }
+.page[data-ink='dark'] [data-more] .open:hover .others { background: rgb(255 255 255 / .74); }
+
+.pad[data-layout='close'] { --rows: 22px; }
+.pad[data-layout='close'] .open { gap: 7px; }
+.pad[data-layout='close'] .open > b { font-size: 12px; }
+.pad[data-layout='cards'] { --gap: 12px; --cell: calc((var(--col) + var(--gap)) / var(--most)); --rows: 12px; }
+.pad[data-layout='cards'] .tile { padding: 0 6px; }
+.pad[data-layout='cards'] .open { display: grid; grid-template: auto auto / auto minmax(0, 1fr); align-content: center; align-items: center; gap: 2px 13px; width: 100%; min-height: calc(var(--size) + 42px); padding: 13px 14px 13px 13px; border-radius: min(26px, calc(var(--corner) * .8)); background: var(--sheet); box-shadow: 0 0 0 1px var(--sheet-line); color: var(--text); text-align: left; backdrop-filter: var(--sheet-glass); transition: background .14s ease, transform .1s ease; }
+.pad[data-layout='cards'] .open:hover { background: color-mix(in srgb, var(--sheet), var(--text) 7%); }
+.pad[data-layout='cards'] .open:active { transform: scale(.985); }
+.pad[data-layout='cards'] .open:focus-visible { box-shadow: 0 0 0 2.5px var(--accent); }
+.pad[data-layout='cards'] .face { grid-row: 1 / 3; transform: none; filter: drop-shadow(0 0 .5px color-mix(in srgb, var(--text) 45%, transparent)) !important; }
+.pad[data-layout='cards'] .face::after { display: none; }
+.pad[data-layout='cards'] .open > :is(b, small) { display: block; text-align: left; overflow: hidden; max-width: none; padding: 0; text-overflow: ellipsis; text-shadow: none; white-space: nowrap; }
+.pad[data-layout='cards'] .open > b { display: -webkit-box; align-self: end; min-height: 0; color: var(--text); font-size: 14px; line-height: 20px; font-weight: 600; white-space: normal; text-wrap: wrap; overflow-wrap: break-word; }
+.pad[data-layout='cards'] .open > small { display: -webkit-box; align-self: start; color: var(--text-muted); font-size: 12.5px; line-height: 18px; white-space: normal; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.pad[data-layout='cards'] .others { background: color-mix(in srgb, var(--text) 9%, transparent) !important; box-shadow: none; backdrop-filter: none; }
+
+/* while one is carried: the ground they stand on is drawn */
+.pad::before { content: ''; position: absolute; inset: -24px calc(var(--gap) / 2 - 26px) -20px; border: 1.5px dashed color-mix(in srgb, var(--on) 36%, transparent); border-radius: 32px; opacity: 0; pointer-events: none; transition: opacity .2s ease, border-color .15s ease, background .15s ease; }
+.page[data-carrying] .pad::before { opacity: 1; }
+.page[data-carrying='pad'] .pad::before { border-color: color-mix(in srgb, var(--on) 70%, transparent); background: color-mix(in srgb, var(--on) 7%, transparent); }
+@keyframes pop { from { opacity: 0; transform: scale(.4); } }
+/* the place of the one that is held, and it, over everything */
+.tile[data-held] .face { opacity: .22; filter: none !important; }
+.tile[data-held] :is(.tick, .open > b) { opacity: 0; }
+.ghost { position: fixed; z-index: 200; left: 0; top: 0; pointer-events: none; }
+.ghost > * { transform: scale(1.1); filter: drop-shadow(0 16px 26px rgb(0 0 0 / .38)); animation: lift .16s ease; }
+@keyframes lift { from { transform: none; filter: none; } }
+.pad[data-dragging] .tile .face { transform: none; }
+/* where one is let go to be taken off, there while one is carried */
+.off { position: absolute; z-index: 6; left: 50%; top: 18px; display: flex; align-items: center; gap: 9px; height: 48px; padding: 0 24px 0 20px; border-radius: 24px; background: rgb(28 30 36 / .72); color: #fff; font-size: 14px; font-weight: 500; white-space: nowrap; translate: -50% 0; backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 14px 34px -10px rgb(0 0 0 / .4); transition: background .14s ease, scale .16s cubic-bezier(.2, .9, .25, 1); animation: drop .2s cubic-bezier(.2, .9, .25, 1); }
+@keyframes drop { from { opacity: 0; transform: translateY(-14px); } }
+.page[data-carrying='off'] .off { background: #d92d3c; scale: 1.06; }
+
+/* ── the latest projects, at the foot of the page ── */
+.shelf { width: var(--col); margin: auto auto 0; padding-top: 52px; animation: come .4s .22s var(--ease) both; }
+.shelf > header { display: flex; align-items: center; justify-content: space-between; height: 32px; margin-bottom: 14px; }
+.shelf h2 { margin: 0; color: var(--on); font-size: 15px; line-height: 22px; font-weight: 600; text-shadow: var(--lift); }
+.shelf > header > div { display: flex; align-items: center; gap: 2px; margin-right: -7px; }
+.shelf > header button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; border-radius: 16px; color: var(--on); font-size: 13.5px; text-shadow: var(--lift); transition: background .14s ease, opacity .14s ease; }
+.shelf > header > div > .whole { gap: 2px; margin-left: 4px; padding: 0 7px 0 13px; color: var(--on2); }
+.shelf > header button:disabled { opacity: .32; }
+.shelf > header button:not(:disabled):hover { background: color-mix(in srgb, var(--on) 13%, transparent); color: var(--on); }
+.strip { --of: 4; display: flex; gap: 18px; overflow: auto hidden; margin: -8px -6px; padding: 8px 6px; scroll-padding-inline: 6px; scroll-snap-type: x mandatory; scrollbar-width: none; animation: seen .24s ease; }
+.strip::-webkit-scrollbar { display: none; }
+.cover { position: relative; flex: none; width: calc((100% - (var(--of) - 1) * 18px) / var(--of)); scroll-snap-align: start; }
+.cover > button:first-child { display: block; width: 100%; text-align: left; outline: none; }
+.cover i { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 16px; background: var(--bg-raised); color: var(--text-muted); box-shadow: 0 6px 18px -8px rgb(0 0 0 / .34); transition: transform .26s cubic-bezier(.2, .8, .2, 1), box-shadow .2s ease; }
+/* its edge is over the picture, so that a light one and a dark one both have it */
+.cover i::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); pointer-events: none; }
+:global([data-theme='light']) .cover i::after { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .07); }
+.cover i > :is(img, video, svg, div) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.cover i > :is(img, video) { transition: opacity .25s ease; }
+.cover i > :is(video:not([data-moves]), [data-coming]) { opacity: 0; }
+.cover i:has(> :is([data-coming], span)) { background: color-mix(in srgb, var(--on) 13%, transparent); backdrop-filter: blur(14px); }
+.cover i > span { color: var(--on2); }
+.cover:hover i { transform: translateY(-3px); box-shadow: 0 16px 28px -12px rgb(0 0 0 / .46); }
+.cover > button:focus-visible > i { box-shadow: 0 0 0 2.5px var(--accent); }
+.cover small { display: block; padding: 0 3px; color: var(--on2); font-size: 12.5px; line-height: 18px; text-shadow: var(--lift); }
+.cover b { display: block; overflow: hidden; margin-top: 10px; padding: 0 3px; color: var(--on); font-size: 13.5px; line-height: 20px; font-weight: 500; text-overflow: ellipsis; text-shadow: var(--lift); white-space: nowrap; }
+
+/* its icon, where there is no picture, on a ground of the icon's own colours */
+.stand { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, var(--text) 4%, var(--bg-raised)); }
+.stand > * { filter: drop-shadow(0 8px 18px rgb(20 26 40 / .24)); }
+.stand > span:first-child { position: absolute; inset: 0; display: grid; place-items: center; scale: 5; opacity: .3; filter: blur(9px) saturate(1.5); }
+
+/* a line drawing, where there is no cover yet (wires.ts): in its icon's colour, quietly */
+.wire { padding: 11%; background: color-mix(in srgb, var(--tint) 9%, var(--bg-raised)); color: color-mix(in srgb, var(--tint) 58%, var(--text)); }
+:global([data-theme='dark']) .wire { background: color-mix(in srgb, var(--tint) 10%, var(--bg-raised)); color: color-mix(in srgb, var(--tint) 66%, #fff); }
+.wire :global(:is(rect, path, circle)) { fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.wire :global(.f) { fill: color-mix(in srgb, currentColor 13%, transparent); }
+.wire :global(.f2) { fill: color-mix(in srgb, currentColor 42%, transparent); stroke: none; }
+.wire :global(.k) { fill: currentColor; stroke: none; }
+.wire :global(.g) { fill: color-mix(in srgb, var(--tint) 10%, var(--bg-raised)); }
+.wire :global(.dash) { stroke-dasharray: 3 3; }
+.wire :global(:is(.thin, .dim)) { opacity: .4; }
+.wire :global(text) { fill: currentColor; font-weight: 600; text-anchor: middle; }
+
+:is(.corner, .below, .shelf header) button:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+
+@container chat-home (max-width: 820px) {
+  .strip { --of: 3 !important; }
+  .below > button:nth-of-type(n + 3) { display: none; }
+}
+@container chat-home (max-width: 560px) {
+  .strip { --of: 2 !important; }
+  .clock > b { font-size: calc(64px * var(--title)); }
+}
+/* a low window keeps what is on it nearer together, so that the row at its foot is still seen */
+@media (min-height: 1000px) { .pad { --rows: 32px; margin-top: 60px; } }
+@media (max-height: 820px) { .pad { --rows: 18px; margin-top: 42px; } .shelf { padding-top: 34px; } }
+@media (max-width: 900px) { .corner button > span { display: none; } .corner button { padding: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .wall > *, .tile, .below, .tick, .off, .shelf, .strip, .ghost > * { animation: none !important; }
+  .face, .open, .cover i, .off { transition: none; }
+  :is(.tile:hover .face, .cover:hover i) { transform: none; }
+}

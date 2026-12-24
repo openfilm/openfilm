@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kajabi",
+  "description": "Courses on Kajabi: the agent drafts courses, landing pages, posts and emails around your videos.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/kajabi",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 65,
+      "icon": "plug",
+      "title": {
+        "en": "Kajabi",
+        "zh-CN": "Kajabi",
+        "ja": "Kajabi",
+        "ko": "Kajabi",
+        "es": "Kajabi"
+      },
+      "summary": {
+        "en": "Courses on Kajabi: the agent drafts courses, landing pages, posts and emails around your videos.",
+        "zh-CN": "Kajabi 上的课程：智能体围绕你的视频起草课程、落地页、文章和邮件。",
+        "ja": "Kajabi の講座：映像を軸に講座・ランディングページ・記事・メールを下書きします。",
+        "ko": "Kajabi의 강좌: 영상을 중심으로 강좌·랜딩 페이지·글·메일 초안을 씁니다.",
+        "es": "Cursos en Kajabi: el agente redacta cursos, páginas de destino, entradas y correos en torno a tus vídeos."
+      },
+      "details": {
+        "en": "When to use it: you sell courses, coaching or memberships on Kajabi.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draft a course in Kajabi from this outline, with modules and lessons\". The agent asks you before it changes anything in Kajabi.",
+        "zh-CN": "什么时候用：你在 Kajabi 上卖课程、辅导或会员。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「按这份大纲在 Kajabi 起草一门课，分好模块和课时」。智能体改动 Kajabi 里的东西前会先问你。",
+        "ja": "使うとき：Kajabi で講座やコーチング、メンバーシップを販売しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このアウトラインから Kajabi に講座を下書きして。モジュールとレッスンも」。Kajabi の中を変える前には確認されます。",
+        "ko": "언제: Kajabi에서 강좌, 코칭, 멤버십을 팔 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 개요로 Kajabi에 강좌 초안을 만들어 줘. 모듈과 레슨까지\". Kajabi의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: vendes cursos, mentorías o membresías en Kajabi.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Crea en Kajabi el borrador de un curso con este esquema, con módulos y lecciones». El agente te pregunta antes de cambiar algo en Kajabi."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "按这份大纲在 Kajabi 起草一门课，分好模块和课时",
+            "does": "建好课程草稿，模块、课时都排好。"
+          },
+          {
+            "say": "写一封邮件和一篇博客，宣布我的新课",
+            "does": "在 Kajabi 里写好两篇，留给你看。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Draft a course in Kajabi from this outline, with modules and lessons",
+            "does": "Creates the course as a draft with its modules and lessons."
+          },
+          {
+            "say": "Write an email and a blog post announcing my new course",
+            "does": "Writes both in Kajabi and leaves them for you to check."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このアウトラインから Kajabi に講座を下書きして。モジュールとレッスンも",
+            "does": "モジュールとレッスン付きの講座を下書きで作ります。"
+          },
+          {
+            "say": "新しい講座を知らせるメールとブログ記事を書いて",
+            "does": "Kajabi に両方を書き、確認用に残します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 개요로 Kajabi에 강좌 초안을 만들어 줘. 모듈과 레슨까지",
+            "does": "모듈과 레슨이 있는 강좌를 초안으로 만듭니다."
+          },
+          {
+            "say": "새 강좌를 알리는 메일과 블로그 글을 써 줘",
+            "does": "Kajabi에 둘 다 쓰고 확인하도록 남깁니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Crea en Kajabi el borrador de un curso con este esquema, con módulos y lecciones",
+            "does": "Crea el curso como borrador con sus módulos y lecciones."
+          },
+          {
+            "say": "Escribe un correo y una entrada de blog anunciando mi nuevo curso",
+            "does": "Escribe los dos en Kajabi y los deja para que los revises."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "video",
+              "title": "课程",
+              "text": "模块和课时。"
+            },
+            {
+              "icon": "open",
+              "title": "落地页",
+              "text": "卖课的页面。"
+            },
+            {
+              "icon": "pen",
+              "title": "文章",
+              "text": "讲你视频的博客。"
+            },
+            {
+              "icon": "send",
+              "title": "邮件",
+              "text": "群发和自动序列。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "video",
+              "title": "Courses",
+              "text": "Modules and lessons."
+            },
+            {
+              "icon": "open",
+              "title": "Landing pages",
+              "text": "Pages that sell."
+            },
+            {
+              "icon": "pen",
+              "title": "Blog",
+              "text": "Posts about your videos."
+            },
+            {
+              "icon": "send",
+              "title": "Emails",
+              "text": "Broadcasts and sequences."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "video",
+              "title": "講座",
+              "text": "モジュールとレッスン。"
+            },
+            {
+              "icon": "open",
+              "title": "ランディングページ",
+              "text": "売るためのページ。"
+            },
+            {
+              "icon": "pen",
+              "title": "ブログ",
+              "text": "映像についての記事。"
+            },
+            {
+              "icon": "send",
+              "title": "メール",
+              "text": "一斉配信とシーケンス。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "video",
+              "title": "강좌",
+              "text": "모듈과 레슨."
+            },
+            {
+              "icon": "open",
+              "title": "랜딩 페이지",
+              "text": "판매 페이지."
+            },
+            {
+              "icon": "pen",
+              "title": "블로그",
+              "text": "영상에 관한 글."
+            },
+            {
+              "icon": "send",
+              "title": "메일",
+              "text": "단체 메일과 시퀀스."
+            }
+          ],
+          "es": [
+            {
+              "icon": "video",
+              "title": "Cursos",
+              "text": "Módulos y lecciones."
+            },
+            {
+              "icon": "open",
+              "title": "Páginas de destino",
+              "text": "Páginas que venden."
+            },
+            {
+              "icon": "pen",
+              "title": "Blog",
+              "text": "Entradas sobre tus vídeos."
+            },
+            {
+              "icon": "send",
+              "title": "Correos",
+              "text": "Envíos y secuencias."
+            }
+          ]
+        }
+      },
+      "about": "drafts courses, landing pages, blog posts, offers and emails, and reads contacts and products, on the person's Kajabi site (Kajabi's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who sell courses on Kajabi",
+        "zh-CN": "在 Kajabi 上卖课的创作者",
+        "ja": "Kajabi で講座を売るクリエイター",
+        "ko": "Kajabi에서 강좌를 파는 크리에이터",
+        "es": "Creadores que venden cursos en Kajabi"
+      },
+      "on": false
+    }
+  }
+}

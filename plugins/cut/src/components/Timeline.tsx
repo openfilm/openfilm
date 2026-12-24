@@ -61,9 +61,10 @@ import {
   Tag,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
-import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, assetRunMs, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, MOVE_SNAP_PX, newTrackSpot, parseFilmDocLoc, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type PasteTarget, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
+import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, assetRunMs, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, MOVE_SNAP_PX, newTrackSpot, parseFilmDocLoc, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, sourceMsAt, speedText, stepFrames, timeAtPx, TOUCH_MS, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type PasteTarget, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@openfilm/film/page';
 import { CLIP_LABELS, filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type ClipLabel, type FilmRange, type FilmRef, type Op } from '@openfilm/film/page';
 import { MAIN_TRACK_MIN_H, ownTrackHeight } from '../lib/track-heights';
+import { scrubFrames } from '../lib/timeline-scrub';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
@@ -71,7 +72,7 @@ import {
   peekResourceDrag, peekResourceDragItems, readResourceDragData, readResourceDragItems, RESOURCE_DRAG_TYPE, STUDIO_REF_TYPE, type ActionId,
   type ResourceDragItem,
 } from 'openfilm/studio';
-import { libraryItemOfClip } from '../lib/library-clip';
+import { libraryItemOfClip } from '@openfilm/film/page';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-frame';
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
 import { switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
@@ -105,6 +106,8 @@ import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } f
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
 import { mediaExportClip } from '../lib/export-media';
 import { canDetachAudio, clipKeys, copiedVolumeKey, curveAfter, hasSoundToDetach, hasVolume, keyLevelAt, keySec, movedKey, pastedVolumeKey, segmentKeys, volumeAtLineY, volumeEdit, volumeKeysEdits, volumeLineY, volumeOf, volumeText, withCurve, withKeyAt, withLevels, withoutKey, type CopiedVolumeKey, type VolumeCurve, type VolumeKeys } from '../lib/clip-volume';
+import { wholeShot } from '../lib/whole-shot';
+import { TriedOnTimeline } from './TriedOnTimeline';
 import { VolumeKeysLine } from './VolumeKeysLine';
 
 /** Track head column: kind badge + lock + hide + original sound. */
@@ -161,12 +164,6 @@ export interface MarkerLaneView {
 }
 /** The info strip at the top of a clip (name + length). */
 const INFO_H = 15;
-/**
- * While scrubbing, how often the time is told upward: each frame (the editor seeks the picture there and writes the
- * timecode, and renders the rest of itself a few times a second, see ProjectView's scrubPreview). The line itself
- * follows every frame from local state.
- */
-const SCRUB_TELL_MS = 15;
 /** While scrubbing, how often the timeline renders itself for the time (ms): the line itself moves each frame. */
 const SCRUB_STATE_MS = 100;
 /**
@@ -639,6 +636,8 @@ export interface TimelineProps {
   onSkimPreview?: (ms: number | null) => void;
   /** A single seek: the keyboard. */
   onSeek: (ms: number) => void;
+  /** So many frames on (or back) from the frame the playhead is on; without it, a seek there. */
+  onStep?: (frames: number) => void;
   /** Delete a clip from film.html. Null = done. */
   onRemove?: (block: TimelineBlock) => Promise<string | null>;
   /** Delete several at once (a selection), as one edit; without it they go one by one through onRemove. */
@@ -718,7 +717,7 @@ export interface TimelineProps {
    * assetDropSpot) — the preview drew exactly it — with its edit mode onto a track (room made by planRoom). Null = done.
    */
   onDropAsset?: (file: ResourceDragItem, target: AssetDropTarget, atMs: number) => Promise<string | null>;
-  /** Several project files dragged together from the media pane: placed as one run from the landing, like files from the computer. */
+  /** Several dragged together (from the media pane, of the Library): placed one after another from the landing, like files from the computer. */
   onDropAssets?: (files: ResourceDragItem[], target: AssetDropTarget, atMs: number) => Promise<string | null>;
   /**
    * What goes on a clip or a cut rather than on a track (a drag's `apply`, lib/library): a look dropped on a clip (its
@@ -1074,6 +1073,7 @@ export const Timeline = React.memo(function Timeline({
   onScrubCommit,
   onSkimPreview,
   onSeek,
+  onStep,
   onRemove,
   onRemoveMany,
   onEditBlocks,
@@ -1280,15 +1280,10 @@ export const Timeline = React.memo(function Timeline({
   const [scrubbing, setScrubbing] = React.useState(false);
   const scrubCleanup = React.useRef<(() => void) | null>(null);
   React.useEffect(() => () => scrubCleanup.current?.(), []);
-  /**
-   * The line's own time while scrubbing (null = follow `timeMs`). The line follows every frame from this local state
-   * (only the timeline re-renders); the editor and the picture are told every SCRUB_TELL_MS.
-   */
+  /** The timeline's local time while scrubbing (null = follow `timeMs`). */
   const [scrubMs, setScrubMs] = React.useState<number | null>(null);
   /* a scrub moves the playhead itself each frame (see PlayheadTrack `moveRef`); scrubMs follows a few times a second */
   const playheadMove = React.useRef<((x: number) => void) | null>(null);
-  /** When the time was last told upward (see SCRUB_TELL_MS). */
-  const lastTold = React.useRef(0);
   /* select or split: a mode, because a rough cut is a dozen cuts in a row */
   const [selectedMode, setMode] = React.useState<TimelineMode>('select');
   const mode = onSplit ? selectedMode : 'select';
@@ -2011,39 +2006,27 @@ export const Timeline = React.memo(function Timeline({
       const raw = msAtClientX(clientX);
       return Math.min(totalMs, dragged && targets.length ? snapMs(raw, targets, pxPerMs).ms : raw);
     };
-    let at = timeAt(e.clientX);
-    setScrubMs(at);
-    onScrubPreview(at);
-    lastTold.current = performance.now();
-    let lastState = lastTold.current;
-    setScrubbing(true);
-    /* the line where the time is now, the scroll as it is now (an edge may be scrolling it) */
-    movePlayheadAt(at);
-    /* the scrub cursor holds for the whole drag (an !important class), or clips under the line take it */
-    document.body.classList.add('tl-scrubbing');
-    /* once per frame: the pointer sends far more moves than the screen draws */
-    let raf = 0;
-    let atX = e.clientX;
-    const flush = (): void => {
-      raf = 0;
-      at = timeAt(atX);
+    let atX = startX;
+    let lastState = performance.now();
+    const frames = scrubFrames(() => timeAt(atX), (at) => {
       /* the line every frame, outside React; what else shows the time here, a few times a second */
       movePlayheadAt(at);
       const now = performance.now();
       if (now - lastState >= SCRUB_STATE_MS) { lastState = now; setScrubMs(at); }
-      /* the editor and the picture every SCRUB_TELL_MS */
-      if (now - lastTold.current >= SCRUB_TELL_MS) {
-        lastTold.current = now;
-        onScrubPreview(at);
-      }
-    };
+    }, onScrubPreview);
+    setScrubMs(frames.initial);
+    onScrubPreview(frames.initial);
+    setScrubbing(true);
+    movePlayheadAt(frames.initial);
+    /* the scrub cursor holds for the whole drag (an !important class), or clips under the line take it */
+    document.body.classList.add('tl-scrubbing');
     /* auto-scroll at the edges, then recompute the time under the pointer */
-    const edge = edgeAutoScroll(scrollRef, () => { if (!raf) raf = requestAnimationFrame(flush); });
+    const edge = edgeAutoScroll(scrollRef, frames.queue);
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       atX = ev.clientX;
       dragged ||= Math.abs(atX - startX) >= DRAG_THRESHOLD_PX;
-      if (!raf) raf = requestAnimationFrame(flush);
+      frames.queue();
       edge.at(ev.clientX);
     };
     const cleanup = () => {
@@ -2052,22 +2035,24 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', finish);
       edge.stop();
-      if (raf) cancelAnimationFrame(raf);
+      frames.stop();
       document.body.classList.remove('tl-scrubbing');
       scrubCleanup.current = null;
     };
     const finish = () => {
+      const at = frames.finish();
       cleanup();
       setScrubbing(false);
       setScrubMs(null);
-      onScrubCommit(timeAt(atX));
+      onScrubCommit(at);
+      return at;
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       atX = ev.clientX;
       dragged ||= Math.abs(atX - startX) >= DRAG_THRESHOLD_PX;
-      finish();
-      warmPlayheadAt(atX, ev.clientY, timeAt(atX));
+      const at = finish();
+      warmPlayheadAt(atX, ev.clientY, at);
     };
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) finish(); };
     scrubCleanup.current = cleanup;
@@ -2690,7 +2675,7 @@ export const Timeline = React.memo(function Timeline({
       }
       if (action === 'paste') {
         /* keyframes copied last: on the one clip in hand, the earliest at the playhead (it on the clip) */
-        const one = picked.length === 1 ? picked[0]! : null;
+        const one = picked.length === 1 ? picked[0]! : oneInHandRef.current ? picked.find((b) => timeMsRef.current >= b.startMs && timeMsRef.current < b.endMs) ?? null : null;
         const into = one ? timeMsRef.current - one.startMs : -1;
         if (keysCopiedRef.current === 'motion' && one && motionKeysRef.current && into >= 0 && into <= one.endMs - one.startMs) {
           e.preventDefault();
@@ -2839,7 +2824,7 @@ export const Timeline = React.memo(function Timeline({
     }
     // A media-pane selection must fit as a whole, including the frames between its clips.
     const run = items && items.length > 1 ? items : null;
-    const landing = run ? { path: file.path, kind: file.kind, name: file.name, durationMs: assetRunMs(run, startMs) } : file;
+    const landing = run ? { path: file.path, kind: file.kind, name: `${file.name} +${run.length - 1}`, durationMs: assetRunMs(run, startMs) } : file;
     const spot = fixedSpot ?? assetDropSpot(landing, tracks, laneHit, startMs, editMode);
     const preview = assetDropPreview(landing, tracks, laneHit, startMs, editMode, spot);
     if (!preview || !spot) return null;
@@ -3122,19 +3107,14 @@ export const Timeline = React.memo(function Timeline({
     if (!playable) return;
     /* in whole frames, so the playhead lands on a frame (see stepFrames) */
     const step = e.shiftKey ? secondFrames(fps) : 1;
-    const next = e.key === 'ArrowLeft'
-      ? stepFrames(timeMsRef.current, -step)
-      : e.key === 'ArrowRight'
-        ? Math.min(totalMs, stepFrames(timeMsRef.current, step))
-        : e.key === 'Home'
-          ? 0
-          : e.key === 'End'
-            ? totalMs
-            : null;
-    if (next == null || e.altKey || e.metaKey || e.ctrlKey) return;
+    const frames = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : null;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? totalMs : null;
+    if ((frames == null && next == null) || e.altKey || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
-    onSeek(next);
-  }, [onSeek, playable, totalMs, fps]);
+    if (next != null) onSeek(next);
+    else if (onStep) onStep(frames!);
+    else onSeek(Math.max(0, Math.min(totalMs, stepFrames(timeMsRef.current, frames!))));
+  }, [onSeek, onStep, playable, totalMs, fps]);
 
   /* zoomed in, the playhead walks out of view: follow it while playing (only then — not while the user looks
      elsewhere). With a clock, PlayheadTrack does this every frame. */
@@ -3296,7 +3276,9 @@ export const Timeline = React.memo(function Timeline({
     const lit = selectedLanes.has(track.lane);
     const targeted = targetLane === track.lane;
     /* far from the view, only its place (the one being dragged keeps all of it) */
-    if (((laneIndex < nearFirst || laneIndex > nearLast) && !liftingHead) || track.folded) {
+    if (((laneIndex < nearFirst || laneIndex > nearLast) && !liftingHead) || track.folded
+      /* a row for what is tried from the Library: no track of the film yet, nothing to turn on or off */
+      || (track.docIndex == null && track.blocks.some((b) => b.tried === 'new'))) {
       return <div key={track.lane} style={{ marginTop: GAP, height: rowH(track), background: TL.trackHead }} />;
     }
     /* the hover title identifies the main track */
@@ -3759,12 +3741,16 @@ export const Timeline = React.memo(function Timeline({
      playhead on the clip in hand */
   const keysCopiedRef = React.useRef<'motion' | 'volume' | null>(null);
   pickedMotionKeyRef.current = pickedMotionKey;
+  /* one clip in hand: one block, or the two a transition cut a clip in, picked together (lib/whole-shot) */
+  const oneInHand = React.useMemo(() => selected.length === 1 || (selected.length > 1 && Boolean(wholeShot(allBlocks.filter((b) => selectedIds.has(b.id))))), [selected, selectedIds, allBlocks]);
+  const oneInHandRef = React.useRef(oneInHand);
+  oneInHandRef.current = oneInHand;
   const [motionKeyDrag, setMotionKeyDrag] = React.useState<{ block: string; fromMs: number; toMs: number } | null>(null);
   const [motionKeyMenu, setMotionKeyMenu] = React.useState<{ x: number; y: number; block: TimelineBlock; ms: number } | null>(null);
   /* the moment picked lets go when its clip is no longer the one in hand, or anything else is pressed */
   React.useEffect(() => {
-    if (pickedMotionKey && (selected.length !== 1 || selected[0] !== pickedMotionKey.block)) setPickedMotionKey(null);
-  }, [selected, pickedMotionKey]);
+    if (pickedMotionKey && (!oneInHand || !selected.includes(pickedMotionKey.block))) setPickedMotionKey(null);
+  }, [selected, oneInHand, pickedMotionKey]);
   React.useEffect(() => {
     if (!pickedMotionKey) return undefined;
     const press = (e: PointerEvent) => {
@@ -3942,6 +3928,7 @@ export const Timeline = React.memo(function Timeline({
             /* while dragging, drawn where the preview says (film.html only updates after the write); a clip the edit
                takes out is drawn faint where it is */
             const clipHeight = h - 2 * CLIP_INSET_Y;
+            if (block.tried === 'new') return null;
             if (block.generation) {
               const state = t(block.generation === 'running' ? 'plugin.cut.assetGeneration.running' : 'plugin.cut.assetGeneration.failed');
               return (
@@ -3995,7 +3982,7 @@ export const Timeline = React.memo(function Timeline({
                on the one clip in hand */
             const motionTip = motionKeyDrag?.block === block.id ? motionKeyDrag : null;
             const motionPicked = pickedMotionKey?.block === block.id ? pickedMotionKey.ms : null;
-            const marksLive = picked && selected.length === 1 && Boolean(motionKeys && block.loc) && !track.locked && mode === 'select';
+            const marksLive = picked && oneInHand && Boolean(motionKeys && block.loc) && !track.locked && mode === 'select';
             /* Speed on: its edges change its speed instead of trimming it */
             const speeding = speedOn && picked && !track.locked && canChangeSpeed(block);
             /* its fade handles and volume line: on the clip under the pointer, and on the one whose handle or line is
@@ -4050,6 +4037,10 @@ export const Timeline = React.memo(function Timeline({
             /* the source under the clip as drawn, for its waveform: a left trim moves the in point, a speed does not */
             const waveInMs = block.reverse ? reverseIn : trimFromMs + (headTrimMs != null ? headTrimMs * ownSpeed : !speedLive && endMs === block.endMs ? (startMs - block.startMs) * ownSpeed : 0);
             const waveDurMs = (endMs - startMs) * thumbSpeed;
+            /* a speed that changes: which ms of its file each moment of the clip as drawn shows */
+            const bent = !block.curve ? null : speedLive ? { ...block, startMs, endMs, speed: thumbSpeed } : block;
+            const bentFrom = speedLive ? 0 : headTrimMs ?? (endMs === block.endMs ? startMs - block.startMs : 0);
+            const bentAt = bent ? (ms: number) => sourceMsAt(bent, ms) : undefined;
             /* a compound clip, or another timeline held as one (`nested`: the word its mark says) */
             const nested = compoundFolder(block.src) ? null : nestedWord?.(block) ?? null;
             const compound = Boolean(compoundFolder(block.src)) || nested !== null;
@@ -4337,15 +4328,16 @@ export const Timeline = React.memo(function Timeline({
                 {strip?.size && visual && !textRow && !sticker && !laid && width > 8 ? (
                   <BlockThumbs
                     thumbs={strip}
-                    startMs={intoOrigin}
-                    endMs={intoOrigin + (endMs - startMs) * thumbSpeed}
-                    pxPerMs={pxPerMs / thumbSpeed}
+                    startMs={bentAt ? bentFrom : intoOrigin}
+                    endMs={bentAt ? bentFrom + endMs - startMs : intoOrigin + (endMs - startMs) * thumbSpeed}
+                    pxPerMs={bentAt ? pxPerMs : pxPerMs / thumbSpeed}
+                    sourceAt={bentAt}
                     topOffset={INFO_H}
                     height={previewH}
                     thumbWidthPx={THUMB_CELL_PX}
                     visiblePx={{ from: overHeads ? 0 : thumbWindow.from - left, to: thumbWindow.to - left }}
                     zoom={overHeads ? undefined : thumbZoom}
-                    reverse={block.reverse}
+                    reverse={block.reverse && !bentAt}
                   />
                 ) : poster && visual && !textRow && !sticker && !laid && width > 8 ? (
                   <span
@@ -4395,6 +4387,7 @@ export const Timeline = React.memo(function Timeline({
                         inMs={waveInMs}
                         durMs={waveDurMs}
                         reverse={block.reverse}
+                        sourceAt={bentAt && ((part) => bentAt(bentFrom + part * (endMs - startMs)))}
                       />
                     ) : null}
                   </span>
@@ -4427,6 +4420,7 @@ export const Timeline = React.memo(function Timeline({
                     visiblePx={{ from: winFrom, to: winTo }}
                     inMs={waveInMs}
                     durMs={waveDurMs}
+                    sourceAt={bentAt && ((part) => bentAt(bentFrom + part * (endMs - startMs)))}
                   />
                 ) : null}
                 </div>
@@ -4540,6 +4534,8 @@ export const Timeline = React.memo(function Timeline({
             clipElements.set(block.id, { pose, node });
             return overHeads ? floatOverHeads(node, left, laneIndex) : node;
           })}
+        {/* something of the Library tried on the film: where it would go */}
+        {track.triedAt || track.blocks.some((b) => b.tried) ? <TriedOnTimeline track={track} pxPerMs={pxPerMs} top={CLIP_INSET_Y} height={h - 2 * CLIP_INSET_Y} /> : null}
         {/* the transitions drawn on this row: over the frames they blend (under the clip's name), a shade with the
             transition's own shape (a dissolve's ramp, a dip's V, a crossfade's two curves), picked by a click, resized by
             its edges, its name at a zoom it fits */}
@@ -4638,7 +4634,7 @@ export const Timeline = React.memo(function Timeline({
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, keysOfBlock, keysDrag, pickedKey, startKey, startKeyLine, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
     nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, nestedWord, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
-    movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop, pickedMotionKey, motionKeyDrag, startMotionKey, motionKeys, headKey,
+    movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop, oneInHand, pickedMotionKey, motionKeyDrag, startMotionKey, motionKeys, headKey,
   ]);
 
   const tickMarks = React.useMemo(() => ticks.map(({ ms, label }) => {

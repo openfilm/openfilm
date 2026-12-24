@@ -11,6 +11,8 @@
  * Media pane: on `dragstart` call `setResourceDragData(e.dataTransfer, file)` (and `dragPicture(e)`), on `dragend`
  * `clearResourceDrag()`.
  */
+import type { Reference } from './references';
+
 export const RESOURCE_DRAG_TYPE = 'application/x-openfilm-resource';
 export const RESOURCE_DRAG_ITEMS_TYPE = 'application/x-openfilm-resource-items';
 
@@ -28,6 +30,22 @@ export function dragLocalMedia(data: Pick<DataTransfer, 'setData'>, paths: () =>
 
 export function localMediaOf(data: Pick<DataTransfer, 'getData'>) {
   return localMedia && data.getData(LOCAL_MEDIA_DRAG) === localMedia.token ? localMedia.paths : null;
+}
+
+// Something of the Library beside a film, let go of on what one writes to the AI: what it is said by there is asked for
+// only then (a file is brought into the project first), of the window the drag began in.
+export const SAID_DRAG = 'application/x-openfilm-said';
+let said: { token: string; references: () => Promise<Reference[] | null> } | null = null;
+
+/** `references`: null when what it is let go of for has begun already (a skill's own window). */
+export function dragSaid(data: Pick<DataTransfer, 'setData'>, references: () => Promise<Reference[] | null>) {
+  const token = crypto.randomUUID();
+  said = { token, references };
+  data.setData(SAID_DRAG, token);
+}
+
+export function saidOf(data: Pick<DataTransfer, 'getData'>) {
+  return said && data.getData(SAID_DRAG) === said.token ? said.references : null;
 }
 
 export function localMediaPaths(root: string, keys: readonly string[], saved: boolean): string[] {
@@ -71,7 +89,7 @@ export interface ResourceDragItem {
   fromProject?: string;
   /** Not a clip but what goes on one (a look, lib/library) or on a cut (a fade): dropped there, not on a track. */
   apply?: 'look' | 'fade';
-  /** A line of the library's words: what it says once put in (the timeline's preview of it says it too). */
+  /** Words of the library: what they say once put in (the timeline's preview says it too); '': a title made by a page of its own, saying what its tile says. */
   words?: string;
   /** A line of the library's words in a look of the person's own (a saved preset): its CSS variables. */
   vars?: Record<string, string>;
@@ -92,6 +110,7 @@ export function peekResourceDragItems(): readonly ResourceDragItem[] {
 export function clearResourceDrag(): void {
   liveResourceDrag = [];
   localMedia = null;
+  said = null;
 }
 
 export function setResourceDragData(
@@ -150,13 +169,14 @@ const dropPicture = (e?: Event) => {
  * At `dragstart`: the element dragged (`e.currentTarget`) follows the pointer as it was grabbed, a little see-through,
  * in place of the browser's picture.
  */
-export function dragPicture(e: { currentTarget: EventTarget; dataTransfer: DataTransfer; clientX: number; clientY: number }): void {
+/** `own`: a picture made for it (placed from the pointer) instead of a copy of the element. */
+export function dragPicture(e: { currentTarget: EventTarget; dataTransfer: DataTransfer; clientX: number; clientY: number }, own?: HTMLElement): void {
   const from = e.currentTarget as HTMLElement;
   if (!BLANK || !(from instanceof HTMLElement)) return;
   dropPicture();
   const box = from.getBoundingClientRect();
-  const copy = from.cloneNode(true) as HTMLElement;
-  copy.style.cssText = `position:absolute;left:${box.left - e.clientX}px;top:${box.top - e.clientY}px;width:${box.width}px;height:${box.height}px;margin:0`;
+  const copy = own ?? from.cloneNode(true) as HTMLElement;
+  if (!own) copy.style.cssText = `position:absolute;left:${box.left - e.clientX}px;top:${box.top - e.clientY}px;width:${box.width}px;height:${box.height}px;margin:0`;
   const holder = document.createElement('div');
   holder.setAttribute('aria-hidden', 'true');
   holder.style.cssText = `position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;opacity:.85;translate:${e.clientX}px ${e.clientY}px`;
@@ -238,7 +258,7 @@ function normalizeResourceDragItem(value: unknown): ResourceDragItem | null {
     ...(typeof item.saved === 'string' && item.saved ? { saved: item.saved } : {}),
     ...(typeof item.fromProject === 'string' && item.fromProject ? { fromProject: item.fromProject } : {}),
     ...(item.apply === 'look' || item.apply === 'fade' ? { apply: item.apply } : {}),
-    ...(typeof item.words === 'string' && item.words ? { words: item.words } : {}),
+    ...(typeof item.words === 'string' ? { words: item.words } : {}),
     ...(item.vars && typeof item.vars === 'object' && Object.values(item.vars).every((v) => typeof v === 'string') ? { vars: item.vars } : {}),
   };
 }

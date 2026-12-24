@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readManifest } from './plugin-manifest.mjs';
-import { asksOf, headersWith, placesIn, userConfigOf, valuesFor } from './user-config.mjs';
+import { asksOf, headersWith, placesIn, signInOf, userConfigOf, valuesFor } from './user-config.mjs';
 
 test('what a plugin asks for: its words in each language, where to get it, secret and needed unless it says not', () => {
   assert.deepEqual(userConfigOf({
@@ -21,6 +21,15 @@ test('what a plugin asks for: its words in each language, where to get it, secre
   assert.equal(userConfigOf(null), undefined);
   assert.equal(userConfigOf([]), undefined);
   assert.equal(userConfigOf({}), undefined);
+});
+
+test('how a connector is signed in to: not at all, for the permissions it names, by OpenFilm\'s document, or as its server says', () => {
+  assert.equal(signInOf(false), false);
+  assert.deepEqual(signInOf({ scopes: ['posts:read', 'posts:write', 'posts:read'] }), { scopes: ['posts:read', 'posts:write'] });
+  assert.deepEqual(signInOf({ document: true }), { document: true });
+  assert.deepEqual(signInOf({ document: true, scopes: ['forms:read'], other: 1 }), { scopes: ['forms:read'], document: true });
+  assert.deepEqual(signInOf({ scopes: ['https://service.example/auth/files', 'two words', 7, '', 'quote"d', 'x'.repeat(200)] }), { scopes: ['https://service.example/auth/files'] });
+  for (const other of [undefined, null, true, 'posts:read', [], ['posts:read'], {}, { scopes: [] }, { scopes: 'posts:read' }, { document: false }, { document: 'yes' }]) assert.equal(signInOf(other), undefined, JSON.stringify(other));
 });
 
 test('what a server asks for is what its headers put, declared or plainly by its name', () => {

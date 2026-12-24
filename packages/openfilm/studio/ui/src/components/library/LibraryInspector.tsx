@@ -1,43 +1,49 @@
-/**
- * The Library page's panel at its right (components/LibraryPage), as an asset manager's inspector is:
- *
- *   one file   itself large (a picture, a video or a sound to play), its name and star, its stars (0 to 5), its tags (a
- *              tag typed and Enter; one of the library's offered as it is typed), a note, the collections it is in
- *              (added to one from here), its facts, the films it is used in (each opened from there), and the ways
- *              to hand it to this film (add it, point at it in the chat, show it in the file manager);
- *   several    how many, a few of them, and what is done to all of them at once: tags (those all of them have, each
- *              taken off all; one typed added to all), stars, a star, a collection, added to this film.
- */
+/** Preview a library file, or edit ratings, tags and collection membership across a selection. */
 import * as React from 'react';
-import { AudioLines, BookmarkPlus, FileQuestion, FolderOpen, MoreHorizontal, Plus, Star, X } from 'lucide-react';
+import { AudioLines, Check, Expand, FileQuestion, FolderOpen, LayoutGrid, MoreHorizontal, Plus, Star, X } from 'lucide-react';
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { assetLibrary, type AssetUse } from '@/lib/asset-library';
 import { libraryMeta, type FileMeta, type LibraryShelf } from '@/lib/library-meta';
 import { openProject } from '@/lib/navigate';
-import { refreshSaved, savedActions, savedSources, starSaved } from '@/lib/saved';
-import { ownPacks, packTitle, useOwnPacks, type OwnPack } from '@/lib/own-packs';
-import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
+import { refreshSaved, savedActions, savedSources } from '@/lib/saved';
+import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Popover } from '../Popover';
+import { fileTint } from './fileTint';
+import './LibraryInspector.css';
 
-const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : bytes >= 1e3 ? `${Math.round(bytes / 1e3)} KB` : `${bytes} B`;
 const lengthOf = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-/** A file brought into this film (its own copy or link there): its path in the project. */
+/** Explicit additions bind the source to the project. Adding it again reuses the existing copy or link. */
 export async function takeIntoProject(projectId: string, file: WorkspaceResource): Promise<string | null> {
-  const taken = await api.takeSaved(projectId, file.path);
-  /* the Library page's "In this film" and the chat's Assets follow */
+  const taken = file.path.startsWith('saved/')
+    ? (await assetLibrary.add(projectId, file.path, 'copy')).taken
+    : await api.takeSaved(projectId, file.path);
+  /* Refresh project usage and the chat’s file list. */
   refreshSaved();
   return 'path' in taken ? taken.path : null;
 }
 
-/** Five stars: the one pressed sets them, the same one again none. */
+/** Click the current rating again to clear it. Arrow keys move within the group. */
 export function Stars({ value, onChange, label }: { value: number; onChange: (stars: number) => void; label: string }) {
+  const move = (e: React.KeyboardEvent<HTMLButtonElement>, n: number) => {
+    if (e.metaKey || e.altKey || e.ctrlKey) return;
+    const previous = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    const next = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    if (!previous && !next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const index = previous ? (n + 3) % 5 : n % 5;
+    e.currentTarget.parentElement?.querySelectorAll('button')[index]?.focus();
+    onChange(index + 1);
+  };
   return (
     <span className="library-stars" role="radiogroup" aria-label={label}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n}`} data-on={n <= value || undefined}
+          tabIndex={n === (value || 1) ? 0 : -1} onKeyDown={(e) => move(e, n)}
           onClick={() => onChange(value === n ? 0 : n)}>
           <Star size={16} strokeWidth={1.8} fill={n <= value ? 'currentColor' : 'none'} />
         </button>
@@ -73,7 +79,7 @@ export function TagEditor({ tags, known, onAdd, onRemove, inputRef }: {
   return (
     <div className="library-tags">
       {tags.map((tag) => (
-        <span key={tag} className="library-tag">{tag}<button type="button" aria-label={`${t('desktopNavigation.libDelete')} ${tag}`} onClick={() => onRemove(tag)}><X size={11} strokeWidth={2.4} /></button></span>
+        <span key={tag} className="library-tag" style={fileTint(tag)}>{tag}<button type="button" aria-label={`${t('desktopNavigation.libDelete')} ${tag}`} onClick={() => onRemove(tag)}><X size={11} strokeWidth={2.4} /></button></span>
       ))}
       <input ref={setRef} value={draft} placeholder={t('desktopNavigation.libTagPlaceholder')} aria-label={t('desktopNavigation.libTagsLabel')} maxLength={40}
         role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls={shown ? listId : undefined}
@@ -112,27 +118,20 @@ export function TagEditor({ tags, known, onAdd, onRemove, inputRef }: {
 }
 
 /** The menu of the collections made by hand, to add files to one (or a new one, named after). */
-export function collectionItems(shelf: LibraryShelf | null, paths: string[], newName: string, onMade: (id: string) => void): ContextMenuEntry[] {
+export function collectionItems(shelf: LibraryShelf | null, paths: string[], newName: string, onMade: (id: string) => void,
+  options?: { included: ReadonlySet<string>; onError: (reason: unknown) => void }): ContextMenuEntry[] {
   const own = (shelf?.collections ?? []).filter((c) => !c.rule && !c.pack);
   return [
-    ...own.map((c) => ({ id: c.id, label: c.name, onSelect: () => void libraryMeta.collection('add', { id: c.id, paths }) })),
+    ...own.map((c) => ({
+      id: c.id, label: c.name, checked: options?.included.has(c.id), disabled: options?.included.has(c.id),
+      onSelect: () => void libraryMeta.collection('add', { id: c.id, paths }).catch(options?.onError),
+    })),
     ...(own.length ? [{ id: 'sep-new', separator: true } as const] : []),
-    { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void libraryMeta.collection('create', { name: newName, paths }).then((made) => { if (made) onMade(made); }) },
+    { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void libraryMeta.collection('create', { name: newName, paths }).then((made) => { if (made) onMade(made); }, options?.onError) },
   ];
 }
 
-/** "Add to Assets": files of 文件 copied into a pack of the person's own (lib/own-packs; a new one, or one they have),
- * as the Community's packs hold their own files. */
-export function assetPackItems(packs: readonly OwnPack[], paths: string[], newName: string, lang: string, onDone: (pack: { id: string; path: string; kind: string }) => void): ContextMenuEntry[] {
-  const into = (pack: { id: string; path: string; kind: string }) => { void savedActions.transfer(paths, pack.path, 'copy').then(() => onDone(pack), () => {}); };
-  return [
-    ...packs.map((pack) => ({ id: pack.id, label: packTitle(pack, lang), onSelect: () => into(pack) })),
-    ...(packs.length ? [{ id: 'sep-new', separator: true } as const] : []),
-    { id: 'new', icon: <Plus size={14} />, label: newName, onSelect: () => void ownPacks.create(newName, 'media').then((made) => { if (made) into({ ...made, kind: 'media' }); }) },
-  ];
-}
-
-/** A file of the Library's right-click, wherever it is listed (its page, the chat's Assets): its stars, a collection. */
+/** Rating submenu for the file context menu in chat. */
 export function libraryFileItems(_shelf: LibraryShelf | null, paths: string[], words: { rating: string; none: string; collection: string; newName: string }, _onMade: (id: string) => void): ContextMenuEntry[] {
   return [
     { id: 'rating', icon: <Star size={14} />, label: words.rating,
@@ -140,10 +139,9 @@ export function libraryFileItems(_shelf: LibraryShelf | null, paths: string[], w
   ];
 }
 
-export function LibraryInspector({ files, meta, starred, shelf, projectId, inProject, tagFocus, onClose, onCollectionMade, onPackMade, auto }: {
+export function LibraryInspector({ files, meta, shelf, projectId, inProject, tagFocus, onClose, onPreview, previewing = false, onCollectionMade, auto }: {
   files: WorkspaceResource[];
   meta: Readonly<Record<string, FileMeta>>;
-  starred: ReadonlySet<string>;
   shelf: LibraryShelf | null;
   projectId: string | null;
   /** the library's files this film has taken already */
@@ -151,114 +149,262 @@ export function LibraryInspector({ files, meta, starred, shelf, projectId, inPro
   /** a number changed by "Add tags…": the tag field takes the focus */
   tagFocus: number;
   onClose: () => void;
+  onPreview?: (file: WorkspaceResource) => void;
+  /** In the single-file viewer, the thumbnail returns to the grid. */
+  previewing?: boolean;
   onCollectionMade: (id: string) => void;
-  /** files copied into a pack of the person's own (素材): its kind, shown */
-  onPackMade?: (kind: string) => void;
   /** whether a click opens this pane (its switch in its head) */
   auto?: { on: boolean; onToggle: () => void };
 }) {
   const t = useT();
-  const language = useLanguage();
-  const mine = useOwnPacks();
   const tagField = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { if (tagFocus) tagField.current?.focus(); }, [tagFocus]);
-  const [said, setSaid] = React.useState<string | null>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const report = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
   const paths = files.map((f) => f.path);
   const key = paths.join('\n');
-  React.useEffect(() => { setSaid(null); }, [key]);
+  React.useEffect(() => { setMenu(null); setError(null); }, [key]);
+
+  const file = files.length === 1 ? files[0] : undefined;
   const known = (shelf?.tags ?? []).map((tag) => tag.name);
+  // Start from one file's tags, even if the library contains thousands of different tags.
+  const common = (meta[paths[0]]?.tags ?? []).filter((tag) => paths.every((path) => meta[path]?.tags?.includes(tag)));
+  const ratings = new Set(paths.map((path) => meta[path]?.rating ?? 0));
+  const edit = (change: Parameters<typeof libraryMeta.edit>[1]) => {
+    setError(null);
+    void libraryMeta.edit(paths, change).catch(report);
+  };
+
+  // A partial membership can be completed from the menu, or removed from the chip.
+  const memberships = React.useMemo(() => {
+    const selected = new Set(files.map((f) => meta[f.path]?.id));
+    return (shelf?.collections ?? []).flatMap((c) => {
+      if (c.rule || c.pack || !c.ids) return [];
+      const count = c.ids.reduce((n, id) => n + Number(selected.has(id)), 0);
+      return count ? [{ id: c.id, name: c.name, count }] : [];
+    });
+  }, [files, meta, shelf]);
   const collectionMenu = (from: HTMLElement) => {
     const box = from.getBoundingClientRect();
-    setMenu({ x: box.left, y: box.bottom + 6, items: collectionItems(shelf, paths, t('desktopNavigation.libNewCollectionName'), onCollectionMade) });
+    const included = new Set(memberships.filter((c) => c.count === files.length).map((c) => c.id));
+    setError(null);
+    setMenu({ x: box.left, y: box.bottom + 6, items: collectionItems(shelf, paths, t('desktopNavigation.libNewCollectionName'), onCollectionMade, { included, onError: report }) });
   };
-  /* into 素材: a pack of the person's own */
-  const assetMenu = (from: HTMLElement) => {
-    const box = from.getBoundingClientRect();
-    setMenu({ x: box.left, y: box.bottom + 6, items: assetPackItems(mine, paths, t('desktopNavigation.libNewPackName'), language, (pack) => onPackMade?.(pack.kind)) });
-  };
-  const head = (title: string) => (
-    <div className="library-details-head">
-      <h2>{title}</h2>
-      {auto ? <AutoOpen on={auto.on} onToggle={auto.onToggle} /> : null}
-      <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
-    </div>
-  );
-
-  const menuEl = menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null;
-
-  /* several: what is done to all of them */
-  if (files.length > 1) {
-    const common = known.filter((tag) => files.every((f) => meta[f.path]?.tags?.includes(tag)));
-    const ratings = new Set(files.map((f) => meta[f.path]?.rating ?? 0));
-    const allStarred = files.every((f) => starred.has(f.path));
-    return (
-      <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="library-details">
-        {head(t('desktopNavigation.libPicked').replace('{n}', String(files.length)))}
-        <div className="library-details-scroll">
-          <section className="library-details-top">
+  return (
+    <aside data-library-details data-file-inspector aria-label={t('desktopNavigation.libDetails')} className="library-details">
+      <div className="library-details-head">
+        <h2>{files.length <= 1 ? t('desktopNavigation.libDetailsPane') : t('desktopNavigation.libSelected').replace('{n}', String(files.length))}</h2>
+        {auto ? <AutoOpen on={auto.on} onToggle={auto.onToggle} /> : null}
+        <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
+      </div>
+      {error ? <div role="alert" className="library-file-error">{error}<button type="button" aria-label={t('switcher.close')} onClick={() => setError(null)}><X size={14} /></button></div> : null}
+      {!files.length ? <div className="files-details-empty">
+        <p>{t('desktopNavigation.libPickToSee')}</p>
+      </div> : <div key={key} className="library-details-scroll">
+        <section className="library-details-top">
+          {file ? <FilePreview file={file} onPreview={onPreview} previewing={previewing} /> : <>
             <div className="library-mosaic">
-              {files.slice(0, 4).map((f) => <Thumb key={f.path} file={f} />)}
+              {files.slice(0, 4).map((f, i) => <Thumb key={f.path} file={f} more={i === 3 ? files.length - 4 : 0} />)}
             </div>
-            <div className="library-details-actions">
-              <button type="button" className="side-page-quiet" onClick={() => { for (const p of paths) void starSaved(p, !allStarred); }}>
-                <Star size={14} strokeWidth={1.8} fill={allStarred ? 'currentColor' : 'none'} aria-hidden />{t(allStarred ? 'desktopNavigation.libUnstarAll' : 'desktopNavigation.libStarAll')}
+            <dl className="library-details-facts">
+              <dt>{t('desktopNavigation.libSize')}</dt>
+              <dd>{sizeOf(files.reduce((sum, f) => sum + f.size, 0))}</dd>
+            </dl>
+          </>}
+          <div className="library-prop library-file-rating">
+            <span>{t('desktopNavigation.libRating')}</span>
+            <Stars value={ratings.size === 1 ? [...ratings][0] : 0} label={t('desktopNavigation.libRating')} onChange={(rating) => edit({ rating })} />
+            {ratings.size > 1 ? <span className="library-file-mixed">{t('desktopNavigation.libMixed')}</span> : null}
+          </div>
+        </section>
+        <section className="library-details-props">
+          <div className="library-prop">
+            <span>{t(file ? 'desktopNavigation.libTagsLabel' : 'desktopNavigation.libCommonTags')}</span>
+            <TagEditor tags={common} known={known} inputRef={tagField}
+              onAdd={(tag) => edit({ tags: { add: [tag] } })} onRemove={(tag) => edit({ tags: { remove: [tag] } })} />
+          </div>
+          <div className="library-prop library-file-groups">
+            <span>{t('desktopNavigation.libInCollections')}</span>
+            <div className="library-tags">
+              {memberships.map((c) => (
+                <span key={c.id} className="library-tag library-file-collection">
+                  {c.name}
+                  {c.count < files.length ? <small>{c.count}/{files.length}</small> : null}
+                  <button type="button" aria-label={`${t('desktopNavigation.libRemoveFromCollection')} ${c.name}`} title={t('desktopNavigation.libRemoveFromCollection')}
+                    onClick={() => { setError(null); void libraryMeta.collection('remove', { id: c.id, paths }).catch(report); }}>
+                    <X size={11} strokeWidth={2.4} />
+                  </button>
+                </span>
+              ))}
+              <button type="button" className="library-tag-add" aria-haspopup="menu" aria-label={t('desktopNavigation.libAddToCollection')} title={t('desktopNavigation.libAddToCollection')} onClick={(e) => collectionMenu(e.currentTarget)}>
+                <Plus size={14} strokeWidth={2} aria-hidden />{memberships.length ? null : t('desktopNavigation.libAddToCollection')}
               </button>
             </div>
-            {said ? <p role="status" className="library-details-said">{said}</p> : null}
-          </section>
-          <section className="library-details-props">
-            <div className="library-prop">
-              <span>{t('desktopNavigation.libRating')}</span>
-              <Stars value={ratings.size === 1 ? [...ratings][0]! : 0} label={t('desktopNavigation.libRating')} onChange={(rating) => void libraryMeta.edit(paths, { rating })} />
-            </div>
-            <div className="library-prop">
-              <span>{t('desktopNavigation.libTagsLabel')}</span>
-              <TagEditor tags={common} known={known} inputRef={tagField}
-                onAdd={(tag) => void libraryMeta.edit(paths, { tags: { add: [tag] } })} onRemove={(tag) => void libraryMeta.edit(paths, { tags: { remove: [tag] } })} />
-            </div>
-            <div className="library-prop">
-              <span>{t('desktopNavigation.libPackLabel')}</span>
-              <div className="library-tags">
-                <button type="button" className="library-tag-add" aria-haspopup="menu" onClick={(e) => assetMenu(e.currentTarget)}><Plus size={12} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddToAssets')}</button>
-              </div>
-            </div>
-          </section>
-        </div>
-        {menuEl}
-      </aside>
-    );
-  }
-
-  const file = files[0]!;
-  return <OneFile key={file.path} file={file} meta={meta[file.path]} starred={starred.has(file.path)} shelf={shelf} known={known} projectId={projectId} inProject={Boolean(inProject?.has(file.path))}
-    tagField={tagField} head={head} said={said} setSaid={setSaid} onCollectionMenu={collectionMenu} onAssetMenu={assetMenu} menu={menuEl} />;
+          </div>
+          {file ? <FileNote note={meta[file.path]?.note ?? ''} onSave={(note) => edit({ note })} /> : null}
+        </section>
+        {file ? <FileFacts file={file} projectId={projectId} inProject={Boolean(inProject?.has(file.path))} /> : null}
+      </div>}
+      {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
+    </aside>
+  );
 }
 
-function Thumb({ file }: { file: WorkspaceResource }) {
+function FileNote({ note, onSave }: { note: string; onSave: (value: string) => void }) {
+  const t = useT();
+  const [draft, setDraft] = React.useState(note);
+  React.useEffect(() => { setDraft(note); }, [note]);
+  return (
+    <label className="library-prop">
+      <span>{t('desktopNavigation.libNoteLabel')}</span>
+      <textarea className="library-note" value={draft} placeholder={t('desktopNavigation.libNotePlaceholder')} rows={2} maxLength={2000}
+        onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== note) onSave(draft); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.blur();
+          if (e.key === 'Escape') setDraft(note);
+        }} />
+    </label>
+  );
+}
+
+function Thumb({ file, more }: { file: WorkspaceResource; more: number }) {
   const poster = file.kind === 'image' ? savedSources.still?.(file) ?? savedSources.file(file) : savedSources.poster?.(file) ?? savedSources.pagePoster?.(file);
-  return <span className="library-thumb">{poster ? <img src={poster} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>;
+  return (
+    <span className="library-thumb" title={file.name}>
+      {poster ? <img src={poster} alt="" draggable={false} /> : file.kind === 'audio' ? <AudioLines size={18} aria-hidden /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}
+      {more > 0 ? <span>+{more}</span> : null}
+    </span>
+  );
 }
 
-function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projectId, inProject: _inProject, tagField, head, said, setSaid: _setSaid, onAssetMenu, menu }: {
-  file: WorkspaceResource; meta: FileMeta | undefined; starred: boolean; shelf: LibraryShelf | null; known: string[]; projectId: string | null; inProject: boolean;
-  tagField: React.RefObject<HTMLInputElement | null>; head: (title: string) => React.ReactNode; said: string | null; setSaid: (said: string | null) => void;
-  onCollectionMenu: (from: HTMLElement) => void; onAssetMenu: (from: HTMLElement) => void; menu: React.ReactNode;
+/** Estimate representative colors from the already decoded preview. A denied canvas read (e.g. a
+ * local image served on another origin) simply leaves out the palette. */
+function imagePalette(image: HTMLImageElement): string[] {
+  try {
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 40;
+    const ctx = sample.getContext('2d');
+    if (!ctx) return [];
+    ctx.drawImage(image, 0, 0, sample.width, sample.height);
+    const pixels = ctx.getImageData(0, 0, sample.width, sample.height).data;
+    const bins = new Map<number, { r: number; g: number; b: number; count: number }>();
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 160) continue;
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      const key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);
+      const bin = bins.get(key) ?? { r: 0, g: 0, b: 0, count: 0 };
+      bin.r += r; bin.g += g; bin.b += b; bin.count++;
+      bins.set(key, bin);
+    }
+    const colors: number[][] = [];
+    for (const bin of [...bins.values()].sort((a, b) => b.count - a.count)) {
+      const rgb = [bin.r, bin.g, bin.b].map((v) => Math.round(v / bin.count));
+      if (colors.some(([r, g, b]) => Math.hypot(r - rgb[0], g - rgb[1], b - rgb[2]) < 44)) continue;
+      colors.push(rgb);
+      if (colors.length >= 7) break;
+    }
+    const lightness = ([r, g, b]: number[]) => 0.21 * r + 0.72 * g + 0.07 * b;
+    return colors.sort((a, b) => lightness(a) - lightness(b))
+      .map((rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase());
+  } catch { return []; }
+}
+
+function Picture({ children, name, onOpen, previewing }: {
+  children: React.ReactNode; name: string; onOpen?: () => void; previewing: boolean;
 }) {
   const t = useT();
-  const language = useLanguage();
+  if (!onOpen) return <div className="library-details-picture">{children}</div>;
+  const action = previewing ? t('assetDrawer.closePreview') : `${t('chatHome.preview')} ${name}`;
+  return (
+    <button type="button" className="library-details-picture" aria-label={action} title={action} data-previewing={previewing || undefined} onClick={onOpen}>
+      {children}
+      <span aria-hidden className="library-picture-action">{previewing ? <LayoutGrid size={15} /> : <Expand size={15} />}</span>
+    </button>
+  );
+}
+
+function ImagePreview({ src, ...props }: { src: string; name: string; onOpen?: () => void; previewing: boolean }) {
+  const t = useT();
+  const [colors, setColors] = React.useState<string[]>([]);
+  const [copied, setCopied] = React.useState<string | null>(null);
+  const [manual, setManual] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(null), 1300);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = async (color: string) => {
+    try {
+      await navigator.clipboard.writeText(color);
+      setCopied(color);
+      setManual(null);
+    } catch { setManual(color); }
+  };
+  return <>
+    <Picture {...props}>
+      <img src={src} alt={props.name} onLoad={(e) => setColors(imagePalette(e.currentTarget))} />
+    </Picture>
+    {colors.length ? (
+      <div className="library-file-palette">
+        {colors.map((color) => {
+          const label = t('desktopNavigation.libCopyColor').replace('{color}', color);
+          return <button key={color} type="button" title={label} aria-label={label} onClick={() => void copy(color)}>
+            <span style={{ backgroundColor: color }}>{copied === color ? <Check size={13} strokeWidth={3} color="#fff" aria-hidden /> : null}</span>
+          </button>;
+        })}
+        <span role="status" className="sr-only">{copied ? `${t('article.copied')} ${copied}` : ''}</span>
+      </div>
+    ) : null}
+    {manual ? <output className="library-file-manual">{manual}</output> : null}
+  </>;
+}
+
+function FilePreview({ file, onPreview, previewing }: { file: WorkspaceResource; onPreview?: (file: WorkspaceResource) => void; previewing: boolean }) {
+  const t = useT();
+  const open = onPreview && (() => onPreview(file));
   const src = savedSources.file(file);
   const picture = savedSources.still?.(file) ?? src;
   const poster = savedSources.poster?.(file) ?? savedSources.pagePoster?.(file);
+  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
+  return <>
+    {file.kind === 'image' ? <ImagePreview key={picture} src={picture} name={file.name} onOpen={open} previewing={previewing} />
+      : previewing && open ? <Picture name={file.name} previewing onOpen={open}>
+        {poster ? <img src={poster} alt={file.name} /> : <Thumb file={file} more={0} />}
+      </Picture>
+      : file.kind === 'video' ? <div className="library-details-picture"><video key={src} src={src} poster={poster} controls /></div>
+      : file.kind === 'audio' ? <div className="library-details-picture library-file-audio">
+        <AudioLines size={30} strokeWidth={1.4} aria-hidden /><audio key={src} src={src} controls className="w-full" />
+      </div>
+      : poster ? <div className="library-details-picture"><img key={poster} src={poster} alt={file.name} /></div>
+      : <div className="library-details-file"><FileQuestion size={22} strokeWidth={1.5} aria-hidden /><span>{ext}</span></div>}
+    <div className="library-details-name">
+      <h3 title={file.name}>{file.name}</h3>
+      <button type="button" onClick={() => savedActions.reveal(file.path)} className="library-details-reveal"
+        aria-label={t('exportTray.reveal')} title={t('exportTray.reveal')}>
+        <FolderOpen size={16} strokeWidth={1.7} aria-hidden />
+      </button>
+    </div>
+  </>;
+}
+
+function FileFacts({ file, projectId, inProject }: { file: WorkspaceResource; projectId: string | null; inProject: boolean }) {
+  const t = useT();
+  const language = useLanguage();
   const word = file.kind === 'mg' ? 'page' : file.kind;
-  const [uses, setUses] = React.useState<AssetUse[] | null>(null);
-  const [note, setNote] = React.useState(meta?.note ?? '');
-  React.useEffect(() => { setNote(meta?.note ?? ''); }, [meta?.note]);
+  const [uses, setUses] = React.useState<AssetUse[] | null | undefined>(null);
+  const [adding, setAdding] = React.useState(false);
+  const [message, setMessage] = React.useState<string | null>(null);
+  // A binding can outlive a deleted project copy. Explicitly adding it again repairs the binding.
+  const present = uses?.find(use => use.id === projectId)?.present ?? inProject;
   React.useEffect(() => {
+    if (adding) return;
     let live = true;
-    void assetLibrary.usage(file.path).then((list) => { if (live) setUses(list); }, () => { if (live) setUses([]); });
+    void assetLibrary.usage(file.path).then((list) => { if (live) setUses(list); }, () => { if (live) setUses(undefined); });
     return () => { live = false; };
-  }, [file.path]);
+  }, [file.path, inProject, adding]);
   const facts: [string, string][] = [
     [t('desktopNavigation.libKind'), `${t(`media.filter_${word}`)}${file.name.includes('.') ? ` · ${file.name.split('.').pop()!.toUpperCase()}` : ''}`],
     ...(file.w && file.h ? [[t('desktopNavigation.libDimensions'), `${file.w} × ${file.h}`] as [string, string]] : []),
@@ -267,95 +413,50 @@ function OneFile({ file, meta, starred, shelf: _shelf, known, projectId: _projec
     [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
     [t('desktopNavigation.libWhere'), file.dir || '/'],
   ];
+  const addHere = async (id: string) => {
+    setAdding(true);
+    try {
+      await takeIntoProject(id, file);
+      setMessage(t('desktopNavigation.libAddedHere'));
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+    } finally { setAdding(false); }
+  };
 
-  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
-  const visual = file.kind === 'video' || file.kind === 'image' || file.kind === 'audio' || Boolean(poster);
-  return (
-    <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="library-details">
-      {head(t('desktopNavigation.libDetailsPane'))}
-      <div className="library-details-scroll">
-        <section className="library-details-top">
-          {/* its picture; a file of no picture, a small tile of its kind */}
-          {visual ? (
-            <div className="library-details-picture">
-              {file.kind === 'video' ? <video key={src} src={src} poster={poster} controls className="h-full w-full object-contain" />
-                : file.kind === 'image' ? <img key={src} src={picture} alt="" className="h-full w-full object-contain" />
-                : file.kind === 'audio' ? <div className="flex w-full flex-col items-center gap-4 px-4 text-[var(--text-muted)]"><AudioLines size={30} strokeWidth={1.4} aria-hidden /><audio key={src} src={src} controls className="w-full" /></div>
-                : <img key={poster} src={poster} alt="" className="h-full w-full object-contain" />}
-            </div>
-          ) : (
-            <div className="library-details-file"><FileQuestion size={22} strokeWidth={1.5} aria-hidden /><span>{ext}</span></div>
-          )}
-          <div className="library-details-name">
-            <h3>{file.name}</h3>
-            <button type="button" className="library-details-star" aria-pressed={starred} data-on={starred || undefined}
-              aria-label={t(starred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar')} title={t(starred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar')}
-              onClick={() => void starSaved(file.path, !starred)}>
-              <Star size={16} strokeWidth={1.8} fill={starred ? 'currentColor' : 'none'} />
-            </button>
-          </div>
-          <p className="library-details-sub">{[ext || t(`media.filter_${word}`), sizeOf(file.size), file.w && file.h ? `${file.w} × ${file.h}` : '', file.durationMs ? lengthOf(file.durationMs) : ''].filter(Boolean).join(' · ')}</p>
-
-          {said ? <p role="status" className="library-details-said">{said}</p> : null}
-        </section>
-        {/* what the person says of it, each a row: its name at the left */}
-        <section className="library-details-props">
-          <div className="library-prop">
-            <span>{t('desktopNavigation.libRating')}</span>
-            <Stars value={meta?.rating ?? 0} label={t('desktopNavigation.libRating')} onChange={(rating) => void libraryMeta.edit([file.path], { rating })} />
-          </div>
-          <div className="library-prop">
-            <span>{t('desktopNavigation.libTagsLabel')}</span>
-            <TagEditor tags={meta?.tags ?? []} known={known} inputRef={tagField}
-              onAdd={(tag) => void libraryMeta.edit([file.path], { tags: { add: [tag] } })} onRemove={(tag) => void libraryMeta.edit([file.path], { tags: { remove: [tag] } })} />
-          </div>
-          <div className="library-prop">
-            <span>{t('desktopNavigation.libNoteLabel')}</span>
-            <textarea className="library-note" value={note} placeholder={t('desktopNavigation.libNotePlaceholder')} rows={2} maxLength={2000}
-              onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (meta?.note ?? '')) void libraryMeta.edit([file.path], { note }); }}
-              onKeyDown={(e) => e.stopPropagation()} />
-          </div>
-          {/* 素材: copied into a pack of the person's own */}
-          <div className="library-prop">
-            <span>{t('desktopNavigation.libAssets')}</span>
-            <div className="library-tags">
-              <button type="button" className="library-tag-add" aria-haspopup="menu" onClick={(e) => onAssetMenu(e.currentTarget)}><Plus size={12} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libAddToAssets')}</button>
-            </div>
-          </div>
-        </section>
-        <section className="library-details-block">
-          <h4>{t('desktopNavigation.libInfo')}</h4>
-          <dl className="library-details-facts">
-            {facts.map(([name, value]) => <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}
-          </dl>
-        </section>
-        <section className="library-details-block library-details-uses" aria-label={t('desktopNavigation.libUsedIn')}>
-          <h4>{t('desktopNavigation.libUsedIn')}</h4>
-          {uses === null ? <p>…</p> : uses.length ? (
-            <ul>
-              {uses.map((use) => (
-                <li key={use.id}>
-                  <button type="button" onClick={() => openProject(use.id)}>
-                    <span>{use.name}</span>
-                    <small>{use.uses ? t(use.uses === 1 ? 'desktopNavigation.libUseOne' : 'desktopNavigation.libUses').replace('{n}', String(use.uses)) : t('desktopNavigation.libUseKept')}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : <p>{t('desktopNavigation.libUsedNone')}</p>}
-          <button type="button" onClick={() => savedActions.reveal(file.path)} className="library-details-reveal">
-            <FolderOpen size={14} strokeWidth={1.7} aria-hidden />{t('exportTray.reveal')}
-          </button>
-        </section>
-      </div>
-      {menu}
-    </aside>
-  );
+  return <>
+    <section className="library-details-block">
+      <h4>{t('desktopNavigation.libInfo')}</h4>
+      <dl className="library-details-facts">
+        {facts.map(([name, value]) => <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}
+      </dl>
+    </section>
+    <section className="library-details-block library-details-uses" aria-label={t('desktopNavigation.libUsedIn')}>
+      <h4>{t('desktopNavigation.libUsedIn')}</h4>
+      {uses === null ? <p>…</p> : !uses ? <p>{t('desktopNavigation.libOffline')}</p> : uses.length ? (
+        <ul>
+          {uses.map((use) => (
+            <li key={use.id}>
+              <button type="button" onClick={() => openProject(use.id)}>
+                <span>{use.name}</span>
+                <small>{!use.present ? t('desktopNavigation.libOffline') : use.uses ? t(use.uses === 1 ? 'desktopNavigation.libUseOne' : 'desktopNavigation.libUses').replace('{n}', String(use.uses)) : t('desktopNavigation.libUseKept')}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <p>{t('desktopNavigation.libUsedNone')}</p>}
+      {projectId && !file.bundle && !file.link?.missing && !present ? (
+        <button type="button" className="library-file-join" disabled={adding} onClick={() => void addHere(projectId)}>
+          <Plus size={14} aria-hidden />{t('desktopNavigation.libAddHere')}
+        </button>
+      ) : null}
+      {message ? <p role="status" className="library-details-said">{message}</p> : null}
+    </section>
+  </>;
 }
 
 /**
- * The details pane's options, under the … of its head (as a pane's options are in Finder's and VS Code's): whether a
- * click on a file or a thing opens the pane (ticked: the first click opens it; not: only its switch in the toolbar does).
+ * The details pane's options, under the … of its head: whether a click on a file or a thing opens the pane (ticked:
+ * the first click opens it; not: only its switch in the toolbar does).
  */
 export function AutoOpen({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   const t = useT();
@@ -370,79 +471,4 @@ export function AutoOpen({ on, onToggle }: { on: boolean; onToggle: () => void }
     {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" trigger={more} onClose={() => setMenu(null)}
       items={[{ id: 'auto-open', label: t('desktopNavigation.libAutoPreview'), checked: on, onSelect: onToggle }]} /> : null}
   </>;
-}
-
-/**
- * A file of a project's media picked on the Library's Projects (components/OtherProjectMedia): its picture or sound,
- * what it is, and what can be done with it from here: added to the film open (a copy made there), or saved to the
- * library (a copy in Saved). Nothing of it is the library's (no stars, tags or note): it stays its project's.
- */
-export function ProjectFileDetails({ file, sources, project, projectId, onClose, auto }: {
-  file: WorkspaceResource; sources: MediaSources;
-  /** the project it is in: its id and name */
-  project: { id: string; name: string };
-  /** the film open in this tab (null: none, or this same project) */
-  projectId: string | null;
-  onClose: () => void;
-  auto?: { on: boolean; onToggle: () => void };
-}) {
-  const t = useT();
-  const language = useLanguage();
-  const [said, setSaid] = React.useState<string | null>(null);
-  React.useEffect(() => { setSaid(null); }, [file.path]);
-  const src = sources.file(file);
-  const picture = sources.still?.(file) ?? src;
-  const poster = sources.poster?.(file);
-  const word = file.kind === 'mg' ? 'page' : file.kind;
-  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
-  const facts: [string, string][] = [
-    [t('desktopNavigation.libKind'), `${t(`media.filter_${word}`)}${ext ? ` · ${ext}` : ''}`],
-    ...(file.w && file.h ? [[t('desktopNavigation.libDimensions'), `${file.w} × ${file.h}`] as [string, string]] : []),
-    ...(file.durationMs ? [[t('desktopNavigation.libDuration'), lengthOf(file.durationMs)] as [string, string]] : []),
-    [t('desktopNavigation.libSize'), sizeOf(file.size)],
-    [t('desktopNavigation.libModified'), new Date(file.mtimeMs).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })],
-    [t('desktopNavigation.libWhere'), `${project.name} › ${file.dir ? `assets/${file.dir}` : 'assets'}`],
-  ];
-  const visual = file.kind === 'video' || file.kind === 'image' || file.kind === 'audio';
-  const add = projectId && projectId !== project.id ? () => {
-    void api.fromProject(projectId, project.id, file.path).then(() => { refreshSaved(); setSaid(t('desktopNavigation.libAddedHere')); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
-  } : null;
-  const keep = () => {
-    void api.save(project.id, { files: [{ path: file.path, name: file.name }] }).then(() => { refreshSaved(); setSaid(t('desktopNavigation.libSavedToLibrary')); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
-  };
-  return (
-    <aside data-library-details aria-label={t('desktopNavigation.libDetails')} className="library-details">
-      <div className="library-details-head">
-        <h2>{t('desktopNavigation.libDetailsPane')}</h2>
-        {auto ? <AutoOpen on={auto.on} onToggle={auto.onToggle} /> : null}
-        <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
-      </div>
-      <div className="library-details-scroll">
-        <section className="library-details-top">
-          {visual ? (
-            <div className="library-details-picture">
-              {file.kind === 'video' ? <video key={src} src={src} poster={poster} controls className="h-full w-full object-contain" />
-                : file.kind === 'image' ? <img key={src} src={picture} alt="" className="h-full w-full object-contain" />
-                : <div className="flex w-full flex-col items-center gap-4 px-4 text-[var(--text-muted)]"><AudioLines size={30} strokeWidth={1.4} aria-hidden /><audio key={src} src={src} controls className="w-full" /></div>}
-            </div>
-          ) : (
-            <div className="library-details-file"><FileQuestion size={22} strokeWidth={1.5} aria-hidden /><span>{ext}</span></div>
-          )}
-          <div className="library-details-name"><h3>{file.name}</h3></div>
-          <p className="library-details-sub">{[ext || t(`media.filter_${word}`), sizeOf(file.size), file.w && file.h ? `${file.w} × ${file.h}` : '', file.durationMs ? lengthOf(file.durationMs) : ''].filter(Boolean).join(' · ')}</p>
-          <div className="library-details-actions">
-            {add ? <button type="button" onClick={add}><Plus size={14} aria-hidden />{t('desktopNavigation.libAddHere')}</button> : null}
-            <button type="button" onClick={keep}><BookmarkPlus size={14} aria-hidden />{t('desktopNavigation.libSaveToLibrary')}</button>
-          </div>
-          {said ? <p role="status" className="library-details-said">{said}</p> : null}
-        </section>
-        <section className="library-details-block">
-          <h4>{t('desktopNavigation.libInfo')}</h4>
-          <dl className="library-details-facts">
-            {facts.map(([name, value]) => <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}
-          </dl>
-        </section>
-      </div>
-    </aside>
-  );
 }

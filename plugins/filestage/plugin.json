@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "filestage",
+  "description": "Reviews in Filestage: the agent sees where each approval stands, reads the feedback on the film, and sets up the next round.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/filestage",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 141,
+      "icon": "plug",
+      "title": {
+        "en": "Filestage",
+        "zh-CN": "Filestage",
+        "ja": "Filestage",
+        "ko": "Filestage",
+        "es": "Filestage"
+      },
+      "summary": {
+        "en": "Reviews in Filestage: the agent sees where each approval stands, reads the feedback on the film, and sets up the next round.",
+        "zh-CN": "用 Filestage 审片：智能体看每一步审批走到哪了，读大家对片子的意见，再安排下一轮。",
+        "ja": "Filestage でレビュー：承認がどこまで進んだかを見て、作品への意見を読み、次のラウンドを用意します。",
+        "ko": "Filestage로 검토: 승인이 어디까지 왔는지 보고, 영상에 달린 의견을 읽고, 다음 라운드를 준비합니다.",
+        "es": "Revisiones en Filestage: el agente ve cómo va cada aprobación, lee los comentarios del vídeo y prepara la siguiente ronda."
+      },
+      "details": {
+        "en": "When to use it: clients or colleagues approve your films in Filestage.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Who still has to approve this film on Filestage?\". The agent asks you before it changes anything in Filestage.",
+        "zh-CN": "什么时候用：客户或同事在 Filestage 里审你的片子。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「这条片子在 Filestage 上还差谁没审？」。智能体改动 Filestage 里的东西前会先问你。",
+        "ja": "使うとき：クライアントや同僚が Filestage で作品を承認しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Filestage でこの作品をまだ承認していないのは誰？」。Filestage の中を変える前には確認されます。",
+        "ko": "언제: 고객이나 동료가 Filestage에서 영상을 승인할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Filestage에서 이 영상을 아직 승인하지 않은 사람은 누구야?\". Filestage의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tus clientes o compañeros aprueban los vídeos en Filestage.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «¿Quién falta por aprobar este vídeo en Filestage?». El agente te pregunta antes de cambiar algo en Filestage."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "这条片子在 Filestage 上还差谁没审？",
+            "does": "看每一步的审批情况，列出还没点头的人。"
+          },
+          {
+            "say": "把这一轮的意见都读出来，照着改片子",
+            "does": "按时间点整理意见，逐条改。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Who still has to approve this film on Filestage?",
+            "does": "Looks at each step and lists the people who have not said yes."
+          },
+          {
+            "say": "Read all the feedback from this round and change the film",
+            "does": "Sorts it by time in the film and works through it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Filestage でこの作品をまだ承認していないのは誰？",
+            "does": "各ステップを見て、まだの人を挙げます。"
+          },
+          {
+            "say": "このラウンドの意見を全部読んで、作品を直して",
+            "does": "時間順に整理し、1 つずつ直します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Filestage에서 이 영상을 아직 승인하지 않은 사람은 누구야?",
+            "does": "단계마다 보고 아직 승인하지 않은 사람을 알려 줍니다."
+          },
+          {
+            "say": "이번 라운드의 의견을 모두 읽고 영상을 고쳐 줘",
+            "does": "시간 순서로 정리해 하나씩 고칩니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Quién falta por aprobar este vídeo en Filestage?",
+            "does": "Mira cada paso y lista a quienes aún no han dado el sí."
+          },
+          {
+            "say": "Lee todos los comentarios de esta ronda y cambia el vídeo",
+            "does": "Los ordena por el momento del vídeo y los resuelve uno a uno."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "eye",
+              "title": "审批进度",
+              "text": "谁点头了，谁还没。"
+            },
+            {
+              "icon": "message",
+              "title": "意见",
+              "text": "一次读全。"
+            },
+            {
+              "icon": "list",
+              "title": "审批流程",
+              "text": "先内部，再给客户。"
+            },
+            {
+              "icon": "share",
+              "title": "下一轮",
+              "text": "新版本接着审。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "eye",
+              "title": "Approvals",
+              "text": "Who said yes, who has not."
+            },
+            {
+              "icon": "message",
+              "title": "Feedback",
+              "text": "All of it, read at once."
+            },
+            {
+              "icon": "list",
+              "title": "Steps",
+              "text": "Your team first, then the client."
+            },
+            {
+              "icon": "share",
+              "title": "Next round",
+              "text": "The new version goes on."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "eye",
+              "title": "承認の状況",
+              "text": "誰が承認し、誰がまだか。"
+            },
+            {
+              "icon": "message",
+              "title": "意見",
+              "text": "まとめて読みます。"
+            },
+            {
+              "icon": "list",
+              "title": "ステップ",
+              "text": "まず社内、次にクライアント。"
+            },
+            {
+              "icon": "share",
+              "title": "次のラウンド",
+              "text": "新しい版で続けます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "eye",
+              "title": "승인 상황",
+              "text": "누가 했고 누가 남았는지."
+            },
+            {
+              "icon": "message",
+              "title": "의견",
+              "text": "한 번에 모두 읽기."
+            },
+            {
+              "icon": "list",
+              "title": "단계",
+              "text": "먼저 팀, 그다음 고객."
+            },
+            {
+              "icon": "share",
+              "title": "다음 라운드",
+              "text": "새 버전으로 이어서."
+            }
+          ],
+          "es": [
+            {
+              "icon": "eye",
+              "title": "Aprobaciones",
+              "text": "Quién ha dicho sí y quién no."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Todos, de una vez."
+            },
+            {
+              "icon": "list",
+              "title": "Pasos",
+              "text": "Primero tu equipo, luego el cliente."
+            },
+            {
+              "icon": "share",
+              "title": "Siguiente ronda",
+              "text": "Sigue con la nueva versión."
+            }
+          ]
+        }
+      },
+      "about": "reads review status and feedback in the person's Filestage and sets up reviews and approvals (Filestage's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Teams who get films approved in Filestage",
+        "zh-CN": "用 Filestage 走审批的团队",
+        "ja": "Filestage で承認を進めるチーム",
+        "ko": "Filestage로 승인받는 팀",
+        "es": "Equipos que aprueban vídeos en Filestage"
+      },
+      "on": false
+    }
+  }
+}

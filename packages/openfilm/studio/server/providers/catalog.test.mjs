@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogOf, defaultOf, keyOf, makerOf, wayOf } from './catalog.mjs';
+import { catalogOf, defaultOf, keyOf, makerOf, takesNoKey, wayOf } from './catalog.mjs';
 
 /* three services: OpenFilm's (credits, runs ElevenLabs' and fal's models), ElevenLabs with a key, and this computer */
 const openfilm = { id: 'openfilm', name: 'OpenFilm', env: '', verbs: ['tts', 'video'], models: {
@@ -48,6 +48,15 @@ test('what can run: none, credits, a free service, this computer', () => {
   const search = catalogOf(ALL, settings({ keys: { pexels: 'p' } }), 'image-search');
   assert.deepEqual(search.map((e) => [e.key, e.name, wayOf(e)?.pays]), [['pexels', 'Pexels', 'key']]);
   assert.deepEqual(catalogOf(ALL, settings(), 'asr').map((e) => [e.key, wayOf(e)?.pays]), [['local/whisper-small', 'free']]);
+});
+
+test('a service that takes no key at all: on this computer, or open to everyone; not one that only works without', () => {
+  const open = { id: 'collection', name: 'A collection', env: '', key: { hosts: [] }, keyless: true, verbs: ['image-search'], models: {} };
+  const free = { ...open, id: 'free', key: { hosts: ['api.example.com'] } };
+  assert.deepEqual([local, open, free, pexels].map(takesNoKey), [true, true, false, false]);
+  /* connected with nothing pasted, it is free */
+  assert.deepEqual(catalogOf([open], settings({ keys: { collection: '' } }), 'image-search')[0].ways.map((w) => [w.pays, w.ready]), [['free', true]]);
+  assert.equal(catalogOf([open], settings(), 'image-search')[0].ways[0].ready, false, 'nothing is asked of it before the person connects it');
 });
 
 test('with no choice: OpenFilm\'s recommended model, run with the person\'s own key when they have one', () => {

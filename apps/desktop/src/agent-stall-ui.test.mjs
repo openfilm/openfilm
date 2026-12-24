@@ -1,13 +1,19 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import shellConfig from '../shell/vite.config.ts';
 
+// Parallel chat fixtures optimize different entries. Share a cache only within this file.
+const cacheDir = mkdtempSync(new URL('../node_modules/.vite-agent-stall-', import.meta.url));
+after(() => rmSync(cacheDir, { recursive: true, force: true, maxRetries: 4 }));
+
 async function withChat(run) {
   const server = await createServer({
     ...shellConfig, configFile: false, root: fileURLToPath(new URL('..', import.meta.url)),
+    cacheDir,
     server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
     optimizeDeps: { entries: ['bench/stall-mount.tsx'] },
     plugins: [...shellConfig.plugins, {

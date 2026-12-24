@@ -1,0 +1,73 @@
+/* The Library's row among the places, and the list under it (components/LibraryNavigation): the sidebar's own colours
+   (globals.css --nav-*), the row as the places' (DesktopNavigation.module.css .place). */
+.hub { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.hub:hover, .hub:has(:focus-visible) { background: var(--nav-hover); }
+.hub[data-lit] { background: var(--nav-selected); }
+.hub[data-lit]:hover { background: var(--nav-selected-hover); }
+.hubName { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 32px 0 10px; border-radius: 8px; color: var(--text); text-align: start; }
+.hubName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hubName svg { color: var(--text-muted); }
+.hub[data-lit] .hubName svg { color: var(--accent); }
+
+/* folds and unfolds: comes as its row is pointed at, or reached by the keys */
+.fold { position: absolute; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); opacity: 0; }
+.hub:hover .fold, .fold:focus-visible { opacity: 1; }
+.fold:hover { background: var(--nav-action); color: var(--text); }
+.fold svg { transition: transform 240ms cubic-bezier(.32, .12, .12, 1); }
+.fold[aria-expanded='false'] svg { transform: rotate(-90deg); }
+
+/* the list, a step in, on a line from the middle of its row's mark (8 + 10 + 8 px in): the marks stand under the row's
+   name */
+.list { position: relative; margin-left: 28px; padding: 2px 0; }
+.list::before { content: ''; position: absolute; top: 3px; bottom: 8px; left: -10.5px; width: 1px; background: color-mix(in srgb, var(--text) 13%, transparent); }
+
+/* a class: its name, said quietly, which folds its rows */
+.name { display: flex; align-items: center; gap: 4px; width: 100%; height: 34px; padding: 13px 8px 5px; border-radius: 6px; color: var(--text-muted); font-size: 11px; line-height: 16px; text-align: start; white-space: nowrap; }
+.list > :first-child > .name { height: 26px; padding-top: 5px; }
+.name > span { overflow: hidden; text-overflow: ellipsis; }
+.name svg { flex: none; opacity: 0; transition: transform 200ms cubic-bezier(.32, .12, .12, 1), opacity .1s; }
+.name:hover { color: var(--text); }
+.name:is(:hover, :focus-visible, [aria-expanded='false']) svg { opacity: 1; }
+.name[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.name small { margin-left: auto; color: var(--text-faint); font-size: 11px; }
+
+/* a hair between two rows, as between the places: one lit beside one pointed at are two */
+.row { position: relative; display: flex; align-items: center; height: 28px; margin-bottom: 1px; border-radius: 8px; color: color-mix(in srgb, var(--text) 88%, transparent); scroll-margin: 8px; }
+.row:is(:hover, [data-asked]) { background: var(--nav-hover); color: var(--text); }
+.row[data-lit] { background: var(--nav-selected); color: var(--text); }
+.row[data-lit]:hover { background: var(--nav-selected-hover); }
+.rowName, .more { display: flex; flex: 1; align-items: center; gap: 9px; width: 100%; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; color: inherit; font-size: 13px; line-height: 20px; text-align: start; white-space: nowrap; }
+.row:is(:hover, :focus-within) .rowName { padding-right: 30px; }
+.rowName span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.rowName svg, .more svg { flex: none; width: 17px; color: var(--text-muted); }
+.row:hover .rowName svg { color: var(--text); }
+/* the one shown: its mark solid, in the app's colour */
+.row[data-lit] .rowName svg { color: var(--accent); }
+/* said when the library itself can not be reached: it gives way to the name where there is no room for both */
+.rowName small { flex: 0 1000 auto; overflow: hidden; min-width: 0; margin-left: auto; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; }
+
+/* puts the row away, or takes it out again: where it is pointed at */
+.eye { position: absolute; right: 3px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--text-muted); opacity: 0; }
+.row:hover .eye, .eye:focus-visible { opacity: 1; }
+.eye:hover { background: var(--nav-action); color: var(--text); }
+/* one put away, seen because More is open */
+.row[data-away]:not([data-lit]) :is(.rowName span, .rowName svg) { opacity: .5; }
+.row[data-away] .eye { opacity: .6; }
+.row[data-away]:hover :is(.rowName span, .rowName svg, .eye) { opacity: 1; }
+
+.more { color: var(--text-muted); }
+.more:hover { background: var(--nav-hover); color: var(--text); }
+.more small { margin-left: auto; color: var(--text-faint); font-size: 12px; }
+
+/* carried up or down: it is lifted, the others make room */
+[data-carrying] .row { transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
+[data-carrying] .row:not([data-lifted], [data-lit]) { background: none; }
+[data-carrying] .eye { opacity: 0 !important; }
+.row[data-lifted] { z-index: 3; background: var(--nav-lifted, color-mix(in srgb, var(--text) 14%, var(--bg-sidebar, var(--bg-panel)))); box-shadow: 0 6px 18px rgba(0, 0, 0, .3); color: var(--text); transition: none !important; }
+
+/* where what is dragged would go */
+.row[data-drop-over], .hub[data-drop-over] { background: var(--nav-selected); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+.hubName:focus-visible, .rowName:focus-visible, .more:focus-visible, .name:focus-visible { outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) { .fold svg, .name svg, [data-carrying] .row { transition: none; } }
+@media (hover: none) { .fold, .eye { opacity: 1; } }

@@ -5,6 +5,10 @@
  */
 const LIGHT_TO_HEAVY = ['off', 'none', 'disabled', 'minimal', 'low', 'medium', 'on', 'high', 'xhigh', 'max'];
 
+/** Display names shared by the chat and its own agent. The values sent to the provider stay unchanged. */
+/** @type {Readonly<Record<string, string>>} */
+export const EFFORT_NAMES = Object.freeze({ auto: 'Auto', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' });
+
 /**
  * The lightest of a model's efforts; null when none of them is one known here. `auto` (the service decides) and names
  * of an agent's own are not ranked.

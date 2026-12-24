@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "tencent-meeting": {
+      "type": "streamable-http",
+      "url": "https://mcp.meeting.tencent.com/mcp/wemeet-open/v1",
+      "headers": {
+        "X-Tencent-Meeting-Token": "${user_config.token}"
+      }
+    }
+  }
+}

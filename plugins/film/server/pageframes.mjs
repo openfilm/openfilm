@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { availableParallelism, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { FilmPage, FrameError, launch } from '../lib/host.mjs';
 import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory';
 import { FILM_FILE } from '../lib/film-doc.mjs';
@@ -31,7 +31,9 @@ import { writeProjectFacts } from 'openfilm/kernel/server/project-facts';
  * then for their frames, and one closed in between is opened again for them (the slow part). Four on a machine of
  * 8 GB, up to eight where there is memory for them; all are closed with the browser, a minute after the last picture.
  */
-const KEEP_PAGES = Math.max(4, Math.min(8, Math.floor(totalmem() / 2 ** 31)));
+// A headless checker draws pages serially within one job's CPU and memory limits.
+const isolated = process.env.OPENFILM_INSPECTOR === '1';
+const KEEP_PAGES = isolated ? 1 : Math.max(4, Math.min(8, Math.floor(totalmem() / 2 ** 31)));
 /** Where a poster is looked for, as shares of the page's length. */
 const POSTER_AT = [0.5, 0.4, 0.62, 0.3];
 /** `ms` for a film's first frame with something in it (a project's card, filmFirstFrame): see FIRST_AT. */
@@ -49,10 +51,10 @@ const POSTER_W = 480;
 const IDLE_MS = 60_000;
 /* a thumbnail's frame that goes this long without getting further is given up (the queue of frames must not wait on
    one page for ever; JOB_MS ends one that keeps getting further) */
-const FRAME_MS = 15_000;
+const FRAME_MS = isolated ? 35_000 : 15_000;
 /* a whole job (the page opened, its frames drawn) that takes longer closes the browser: whatever it waits on, the
    queue goes on (the editor's requests wait on these pictures, and a browser has few connections to Studio) */
-const JOB_MS = 45_000;
+const JOB_MS = isolated ? 110_000 : 45_000;
 const FAILED_KEPT_MS = 30_000;
 /** @type {Map<string, { error: unknown, at: number }>} frames that could not be drawn, by project and cache key */
 const failures = new Map();
@@ -385,7 +387,9 @@ export async function closePageFrames() {
  */
 function started() {
   if (browser) return browser;
-  const starting = launch().then((b) => {
+  // With no GPU, use Skia on the CPU for 2D instead of sending every stroke to SwiftShader.
+  // WebGL stays enabled so the checker executes the WebGL code paths as well.
+  const starting = launch(isolated ? { args: ['--disable-accelerated-2d-canvas', '--disable-gpu-rasterization'] } : {}).then((b) => {
     b.on('disconnected', () => {
       if (browser !== starting) return;
       browser = null;
@@ -472,15 +476,43 @@ async function clearShot(/** @type {FilmPage} */ page, /** @type {(page: FilmPag
   try { return await shot(page, { format: 'webp', quality: 80 }); } finally { await page.ground(false); }
 }
 
-/** The project's files a page and the pages in it loaded (as resource timing lists them), project relative. */
-async function loadedFiles(/** @type {FilmPage} */ page, /** @type {string} */ base) {
-  const prefix = new URL(base.endsWith('/') ? base : `${base}/`);
+/** Every address a page and the pages in it loaded (as resource timing lists them), the pages' own too. */
+async function loadedAddresses(/** @type {FilmPage} */ page) {
+  /** @type {Set<string>} */
   const urls = new Set();
   for (const frame of page.page.frames()) {
     urls.add(frame.url());
     const listed = await frame.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name)).catch(() => []);
     for (const u of listed) urls.add(u);
   }
+  return urls;
+}
+
+/**
+ * An address on the pages' server that is out of the film's folder (`base`), as a path from it (`../../assets/a.png`,
+ * from a timeline of the project around it): what one who made the film their own would not have. Null for one in
+ * the folder, another site's, or Studio's own (`__film/…`).
+ * @param {string} address @param {URL} prefix the folder's address, ending in `/`
+ */
+export function outOfFolder(address, prefix) {
+  let at;
+  try { at = new URL(address); } catch { return null; }
+  if (at.origin !== prefix.origin || at.pathname.startsWith(prefix.pathname)) return null;
+  let path;
+  try { path = decodeURIComponent(at.pathname); } catch { path = at.pathname; }
+  if (/(^|\/)__film\//.test(path)) return null;
+  let from = prefix.pathname;
+  try { from = decodeURIComponent(from); } catch { /* as it is */ }
+  return posix.relative(from, path) || null;
+}
+
+/** The project's files a page and the pages in it loaded (as resource timing lists them), project relative. */
+async function loadedFiles(/** @type {FilmPage} */ page, /** @type {string} */ base) {
+  return filesIn(await loadedAddresses(page), new URL(base.endsWith('/') ? base : `${base}/`));
+}
+
+/** Of `urls`, the files of the folder at `prefix` (its address, ending in `/`), folder relative. @param {Set<string>} urls @param {URL} prefix */
+function filesIn(urls, prefix) {
   const out = [];
   for (const u of urls) {
     let at;
@@ -612,7 +644,7 @@ const LOADS_STEP = 2;
 /** The most moments one page is drawn at for that, spread over all it plays. */
 const LOADS_MOST = 40;
 /** How long one page is drawn for that: what it loaded by then is what is said (JOB_MS ends a job that takes longer). */
-const LOADS_MS = 30_000;
+const LOADS_MS = isolated ? 85_000 : 30_000;
 
 /**
  * The moments (s, the page's own) a page is drawn at to learn what it loads: through each span it plays (from, to; to
@@ -638,12 +670,14 @@ export function loadMoments(spans, end) {
 /**
  * What a page loads as the film plays it (remix-check.mjs): opened anew, at `size` (its clip's) as its pictures are, and
  * drawn at loadMoments through the `spans` the film plays of it. `loaded`: the project's files it asked for and was
- * given; `missing`: those it asked for that are not there; `external`: the addresses it asked of other sites, without
- * their query (a signed one says nothing more of what it is); `partial`: drawn at fewer moments than asked, for the time
- * it took. A page that cannot be opened, or drawn at one of them, throws a PageFactsError with the files it missed.
+ * given; `missing`: those it asked for that are not there; `outside`: what it asked of the pages' server out of the
+ * film's folder (outOfFolder: a file of the project around a timeline, `../../assets/a.png`), there or not; `external`:
+ * the addresses it asked of other sites, without their query (a signed one says nothing more of what it is);
+ * `partial`: drawn at fewer moments than asked, for the time it took. A page that cannot be opened, or drawn at one of
+ * them, throws a PageFactsError with the files it missed.
  * @param {string} root @param {string} base @param {string} rel @param {[number, number | null][]} spans
  * @param {{ w: number, h: number } | null} [size]
- * @returns {Promise<{ loaded: string[], missing: string[], external: string[], partial: boolean }>}
+ * @returns {Promise<{ loaded: string[], missing: string[], outside: string[], external: string[], partial: boolean }>}
  */
 export async function pageLoads(root, base, rel, spans, size = null) {
   const file = inProject(root, rel);
@@ -664,7 +698,16 @@ export async function pageLoads(root, base, rel, spans, size = null) {
     return await withPage(pageUrl(base, rel), POSTER_W, `loads:${info.mtimeMs}:${info.size}`, size, async (page) => {
       /** @type {Set<string>} */ const loaded = new Set();
       /** @type {Set<string>} */ const missing = new Set();
+      /** @type {Set<string>} */ const outside = new Set();
+      /* what its frames say they loaded: the folder's files, and what was out of it */
+      const note = async () => {
+        const urls = await loadedAddresses(page);
+        for (const path of filesIn(urls, prefix)) loaded.add(path);
+        for (const u of urls) { const out = outOfFolder(u, prefix); if (out) outside.add(out); }
+      };
       const answered = (/** @type {import('playwright-core').Response} */ res) => {
+        const out = outOfFolder(res.url(), prefix);
+        if (out) { outside.add(out); return; }
         const path = own(res.url());
         if (path == null) return;
         if (res.status() === 404) missing.add(path);
@@ -676,24 +719,27 @@ export async function pageLoads(root, base, rel, spans, size = null) {
       try {
         /* what it loaded as it was opened, before anything here was listening: its frames say what they loaded, and
            the host what was not there */
-        for (const path of await loadedFiles(page, base)) loaded.add(path);
+        await note();
         const served = prefix.pathname.slice(1);
         for (const problem of /** @type {{ missingPath?: string }[]} */ (page.problems)) {
-          const path = problem.missingPath?.startsWith(served) ? problem.missingPath.slice(served.length) : null;
+          if (!problem.missingPath) continue;
+          const path = problem.missingPath.startsWith(served) ? problem.missingPath.slice(served.length) : null;
           if (path && !path.startsWith('__film/')) missing.add(path);
+          const out = path == null ? outOfFolder(new URL(`/${problem.missingPath}`, prefix).href, prefix) : null;
+          if (out) outside.add(out);
         }
         for (const t of loadMoments(spans, lengthOf(page))) {
           if (Date.now() - began > LOADS_MS) { partial = true; break; }
           await page.seek(t, { timeoutMs: FRAME_MS, preview: true });
           /* a page's frame let go as it goes on (a nested page past its clip) takes what it said with it: noted at each */
-          for (const path of await loadedFiles(page, base)) loaded.add(path);
+          await note();
         }
       } finally {
         page.page.off('response', answered);
       }
       for (const path of missing) loaded.delete(path);
       return {
-        loaded: [...loaded].filter((path) => !path.startsWith('.')).sort(), missing: [...missing].sort(),
+        loaded: [...loaded].filter((path) => !path.startsWith('.')).sort(), missing: [...missing].sort(), outside: [...outside].sort(),
         external: [...new Set([.../** @type {Set<string>} */ (page.externalRequests)].map(plain).filter(Boolean))].sort(), partial,
       };
     }, 'pictures', undefined, true);
@@ -863,7 +909,7 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
   /* on black, as the film shows a page with nothing below it (white, the browser's default, hid a white title) */
   const since = Date.now();
   const opening = (async () => {
-    const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: 15_000, readyMs: FRAME_MS });
+    const page = await FilmPage.open(await starting, origin, url, { scale: w / (size?.w ?? 1920), ...(size ? { size } : {}), black: true, pictureOnly, waitMs: FRAME_MS, readyMs: FRAME_MS });
     // A card has no use for the decoders of neighbouring shots.
     if ((pictureOnly || process.platform === 'win32') && url.endsWith(`/${FILM_PAGE}`)) {
       await page.page.evaluate(() => {

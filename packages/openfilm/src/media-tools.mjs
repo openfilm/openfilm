@@ -15,7 +15,9 @@ import { mkdtemp, open as openMedia, rm, stat, statfs } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import { probeByDisk, warmWindowsStorage, windowsStorage } from './windows-storage.mjs';
 import { fileOf } from './media-links.mjs';
-import { Bus, RATE, clipChain } from './sound-engine.mjs';
+import { Bus, RATE, chainReach, clipChain } from './sound-engine.mjs';
+import { writeCurvedSound } from './curved-sound.mjs';
+import { curveClock, curveProblem } from './speed-curve.mjs';
 import { renderSound, roundPcm16 } from './sound-render.mjs';
 
 export { warmWindowsStorage, windowsStorage };
@@ -119,14 +121,23 @@ export function checkSound(c) {
   if (!c || typeof c.src !== 'string' || !c.src) throw new Error(`sound ${c?.clip ?? '?'}: src must be a path in the film's folder`);
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   for (const key of ['at', 'from', 'to', 'volume', 'speed']) if (c[key] != null && !finite(c[key])) throw new Error(`sound ${c.src}: ${key} must be a number`);
-  if (c.reverse != null && typeof c.reverse !== 'boolean') throw new Error(`sound ${c.src}: reverse must be a boolean`);
+  for (const key of ['reverse', 'preservesPitch']) if (c[key] != null && typeof c[key] !== 'boolean') throw new Error(`sound ${c.src}: ${key} must be a boolean`);
   if (c.reverse && !finite(c.to)) throw new Error(`sound ${c.src}: reverse needs a source end`);
+  if (c.curve != null) {
+    const wrong = curveProblem(c.curve, 0, Infinity) ?? (finite(c.to) ? null : 'needs a source end');
+    if (wrong) throw new Error(`sound ${c.src}: its speed curve ${wrong}`);
+  }
   if (c.fade != null && !(Array.isArray(c.fade) && c.fade.length === 2 && c.fade.every(finite))) throw new Error(`sound ${c.src}: fade must be two numbers`);
   if (c.levels != null && !(Array.isArray(c.levels) && c.levels.every((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]) && p[1] >= 0
     && (p.length === 2 || (p.length === 3 && LEVEL_CURVES.includes(p[2]))))
     && c.levels.every((p, i) => i === 0 || p[0] > c.levels[i - 1][0]))) {
     throw new Error(`sound ${c.src}: levels must be [seconds into it, level] pairs in order of time, levels 0 or more, each with the curve to the next as a third when it has one (${LEVEL_CURVES.join(', ')})`);
   }
+  const plain = (v) => typeof v === 'string' || typeof v === 'boolean' || finite(v) || (Array.isArray(v) ? v.every(plain) : v != null && typeof v === 'object' && Object.values(v).every(plain));
+  if (c.chain != null && !(Array.isArray(c.chain) && c.chain.every((step) => step && typeof step.name === 'string' && plain(step)))) throw new Error(`sound ${c.src}: chain must be the processors it goes through, each { name, … } with plain settings`);
+  const cleanup = c.chain?.filter((step) => step.name === 'voice-clean') ?? [];
+  if (cleanup.length > 1 || cleanup.some(({ amount }) => !finite(amount) || amount < 0 || amount > 1)) throw new Error('invalid voice cleanup');
+  if (c.joined != null && !(Array.isArray(c.joined) && c.joined.length === 2 && c.joined.every((v) => finite(v) && v >= 0))) throw new Error(`sound ${c.src}: joined must be the seconds of it that go on before and after`);
   if (c.stream != null && !(Number.isInteger(c.stream) && c.stream >= 1)) throw new Error(`sound ${c.src}: stream must be which of the file's sounds, a whole number from 1`);
   return c;
 }
@@ -135,7 +146,10 @@ export function checkSound(c) {
  * The film's sounds that exist on disk, moved so that `from` is film time 0. A sound's fades (`fade: [in, out]`,
  * film seconds) and its volume over its time (`levels: [[seconds into it, level, curve?], …]`) go along as its ramps
  * (`fade`: `in`, `out`, `levels`): `length` its seconds on the film, `skip` how many of them were cut off its start by
- * `from`.
+ * `from`. One with a `chain` says `skip` too, and `joined` (how many seconds of the same sound, heard the same way, are
+ * right before it on the film and right after it): its processors are fed what is around it. One whose speed changes
+ * (`curve`, speed-curve.mjs) is given as it will be mixed, a sound as long as its clip that plays as it is, with nothing
+ * around it, and what it is made from (`bent`: mix makes it).
  */
 export function audioClips(root, entry, clips, from = 0) {
   return soundSources(root, entry, clips, from).filter((c) => hasAudio(c.file, c.stream));
@@ -148,6 +162,8 @@ export function soundSources(root, entry, clips, from) {
   const present = new Map();
   return (clips ?? []).map((c) => {
     checkSound(c);
+    const bent = c.curve ? { from: c.from ?? 0, to: c.to, speed: c.speed ?? 1, curve: c.curve, ...(c.reverse ? { reverse: true } : {}), ...(c.preservesPitch === false ? { preservesPitch: false } : {}) } : null;
+    if (bent) c = { ...c, from: 0, to: (bent.to - bent.from) / bent.speed, speed: 1, reverse: undefined, preservesPitch: undefined };
     const speed = c.speed ?? 1;
     const at = (c.at ?? 0) - from;
     const skip = Math.max(0, -at);
@@ -163,7 +179,9 @@ export function soundSources(root, entry, clips, from) {
     const file = resolved.get(c.src) ?? fileOf(root, entry, c.src);
     if (process.platform === 'win32') resolved.set(c.src, file);
     return { file, ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
-      ...(c.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) };
+      ...(c.role ? { role: c.role } : {}),
+      ...(bent ? { bent } : {}), ...(c.reverse ? { reverse: true } : {}), ...(c.preservesPitch === false && speed !== 1 ? { preservesPitch: false } : {}), ...(fade ? { fade } : {}),
+      ...(c.chain?.length ? { chain: c.chain, ...(skip > 0 ? { skip } : {}), ...(c.joined && !bent ? { joined: c.joined } : {}) } : {}) };
   })
     /* a sound is in the mix when at least one sample of it is left after `from`: one that ends there is left a few
        1e-17 s by rounding (0.3 - 0.1 is 0.19999999999999998), which is no sound, and no length ffmpeg reads */
@@ -363,14 +381,20 @@ function tempo(speed) {
   return out.join(',');
 }
 
-/** atempo can emit more samples than a clip lasts. Keep its result inside the same sample grid as its placement. */
-function clipTempo(c, index = 0) {
+/** Played `speed` times as fast as a tape is, its pitch with it: the same samples, so many more or fewer a second. */
+export const retuned = (/** @type {number} */ speed) => `aresample=${RATE},asetrate=${Math.max(1, Math.round(RATE * speed))},aresample=${RATE}`;
+
+/** atempo can emit more samples than a clip lasts. Keep its result inside the same sample grid as its placement.
+ * A clip whose pitch goes with its speed (`preservesPitch: false`) is no stretch at all. */
+export function clipTempo(c, index = 0) {
   if (c.speed == null || c.speed === 1) return '';
   const prepared = preparedTempo(c, index);
   if (prepared) return prepared;
-  const stages = tempo(c.speed);
+  const follows = c.preservesPitch === false;
+  const stages = follows ? retuned(c.speed) : tempo(c.speed);
   const stretch = stages ? ',' + stages : '';
   if (c.to == null) return stretch;
+  if (follows) return stretch + `,atrim=end_sample=${Math.max(0, Math.round((c.at + (c.to - (c.from ?? 0)) / c.speed) * RATE) - Math.round(c.at * RATE))}`;
   const start = Math.round(c.at * RATE);
   const end = Math.round((c.at + (c.to - (c.from ?? 0)) / c.speed) * RATE);
   // Flush atempo's analysis windows after a finite slowed cut. The mix still ends on its authored sample.
@@ -483,17 +507,65 @@ export function levelOf(levels, u) {
 /**
  * Mix clips into one track of `duration` seconds. `limit`: through the film's bus (src/sound-engine.mjs Bus, its peaks
  * caught under the delivery ceiling), as a film's sound is delivered and the preview hears it; without it, the sum as
- * it is (to be measured). ffmpeg mixes; the bus, and a clip's chain (`chain`, sound-engine.mjs clipChain: none has one
- * today), are the sound engine's, run in Node on the samples (src/sound-render.mjs).
+ * it is (to be measured). ffmpeg mixes the plain clips. The sound engine runs the bus and any clip processing
+ * such as voice cleanup on the samples in Node (src/sound-render.mjs).
  */
 export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a', '192k'], { limit = false, signal = undefined } = {}) {
   signal?.throwIfAborted();
-  // Bound the samples areverse buffers to the part the export actually uses.
+  const curved = await curvedSounds(clips, duration, signal);
+  try { await mixPlain(curved.clips, duration, file, codec, { limit, signal }); }
+  finally { if (curved.dir) rmSync(curved.dir, { recursive: true, force: true }); }
+}
+
+/**
+ * The sound of a part of a file whose speed changes, as the mix has it (its source's clock, its decoder), written as a
+ * WAV as long as its clip on the film; with `preservesPitch: false`, its pitch gone with its speed.
+ * @param {{ file: string, stream?: number, from: number, to: number, speed: number, curve: [number, number][], reverse?: boolean, preservesPitch?: false }} c
+ * @param {string} out @param {AbortSignal} [signal]
+ */
+export async function curvedSound(c, out, signal) {
+  const clock = (await sourceClocks([c], signal)).get(audioTrack(c.file, c.stream));
+  const lead = clock?.confirmed ? clock.lead : 0;
+  const channels = clock?.channels ?? audioChannels(c.file, c.stream);
+  const cut = { ...c, from: c.from + lead, to: c.to + lead, ...(clock?.rounded ? { roundedAac: true } : {}) };
+  const input = audioInput(cut);
+  const mono = channels === 1 ? ',pan=stereo|c0=c0|c1=c0' : '';
+  await writeCurvedSound({
+    args: [...input.seek, '-vn', '-i', c.file, '-map', `0:a:${soundIndex(c.stream)}`,
+      '-af', `${input.trim}${audioDirection(cut)}${mono},aresample=${RATE},aformat=channel_layouts=stereo`],
+    from: c.from, to: c.to, clock: curveClock(c.curve, c.from, c.to, c.speed), length: (c.to - c.from) / c.speed, reverse: c.reverse, tape: c.preservesPitch === false, out, signal,
+  });
+}
+
+/** The mix's clips with every one whose speed changes (`bent`) made into a sound that plays as it is, in `dir`. */
+async function curvedSounds(clips, duration, signal) {
+  const bent = clips.filter((c) => c.bent && c.at < duration);
+  if (!bent.length) return { clips, dir: null };
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-curved-'));
+  try {
+    /** one for all the clips that play the same part alike @type {Map<string, { of: any, file: string }>} */
+    const made = new Map();
+    const key = (c) => JSON.stringify([c.file, c.stream ?? 1, c.bent]);
+    for (const c of bent) if (!made.has(key(c))) made.set(key(c), { of: { file: c.file, stream: c.stream, ...c.bent }, file: join(dir, `${made.size}.wav`) });
+    const jobs = [...made.values()];
+    for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map((job) => curvedSound(job.of, job.file, signal)));
+    return { dir, clips: clips.map((c) => {
+      const { bent: was, stream: _stream, ...plain } = c;
+      return was ? { ...plain, file: made.get(key(c))?.file ?? c.file, channels: 2 } : c;
+    }) };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function mixPlain(clips, duration, file, codec, { limit, signal }) {
+  // Bound the samples areverse buffers to the part the export actually uses, and what a chain hears ahead of it.
   const used = clips.filter((c) => !c.reverse || c.at < duration);
   const clocks = await sourceClocks(used, signal);
   const channels = new Map();
-  const all = used.map((c) => {
-    const from = c.reverse ? Math.max(c.from, c.to - (duration - c.at) * (c.speed ?? 1)) : c.from;
+  const all = used.map(aroundChain).map((c) => {
+    const from = c.reverse ? Math.max(c.from, c.to - (duration - c.at + (c.around?.after ?? 0) / RATE) * (c.speed ?? 1)) : c.from;
     const track = audioTrack(c.file, c.stream);
     const clock = clocks.get(track);
     const lead = clock?.confirmed ? clock.lead : 0;
@@ -760,8 +832,26 @@ function audioInput(c) {
 }
 
 /**
- * A clip with a chain, for renderSound: its sound alone decoded by ffmpeg (cut, at its speed, on both sides, at the
- * mix's rate), its chain run on it, then its volume and fades (fadeFilter's ramps), from the same sample as mixGraph.
+ * A clip with a chain, with what its chain is given beside it (sound-engine.mjs chainReach) in its cut: its file's sound
+ * before and after it, none of it heard; of one played backwards, only what was cut off its start. `around` says what of
+ * the cut is the clip: `start` on the film and `length`, frames, from `before` frames into it.
+ */
+function aroundChain(c) {
+  if (!c.chain?.length) return c;
+  const frames = (/** @type {number} */ s) => Math.round(s * RATE);
+  const speed = c.speed ?? 1, skip = c.skip ?? 0, from = frames(skip), start = frames(c.at);
+  const length = c.to == null ? Infinity : Math.max(0, frames(c.at + (c.to - (c.from ?? 0)) / speed) - start);
+  const place = c.reverse ? 0 : Math.max(0, frames((c.from ?? 0) / speed - skip));
+  const reach = chainReach(c.chain, { place, from, length: from + length, joined: /** @type {[number, number]} */ ((c.joined ?? [0, 0]).map(frames)), stretched: speed !== 1 });
+  const before = (reach.before / RATE) * speed, after = c.reverse ? 0 : (reach.after / RATE) * speed;
+  return { ...c, at: c.at - reach.before / RATE, ...(c.reverse ? { to: c.to + before } : { from: Math.max(0, (c.from ?? 0) - before) }),
+    ...(c.reverse || c.to == null ? {} : { to: c.to + after }), around: { ...reach, start, length } };
+}
+
+/**
+ * A clip with a chain (as aroundChain has it), for renderSound: its sound alone decoded by ffmpeg (cut, at its speed, on
+ * both sides, at the mix's rate), its chain run on it, then its volume and fades (fadeFilter's ramps), from the same
+ * sample as mixGraph.
  * @returns {import('./sound-render.mjs').ChainClip}
  */
 function chainClip(c) {
@@ -777,7 +867,8 @@ function chainClip(c) {
     if (fade.out > 0) g *= Math.min(1, (fade.length - u) / fade.out);
     return Math.max(0, Math.min(1, g)) * levelOf(fade.levels, u);
   };
-  return { args, start: Math.round(c.at * RATE), chain: /** @type {import('./sound-engine.mjs').Processor} */ (clipChain(c.chain)),
+  const { start, length, before, at, film } = c.around;
+  return { args, start, length, warm: before, chain: /** @type {import('./sound-engine.mjs').ClipChain} */ (clipChain(c.chain, RATE, at, film)),
     gain: fade && (fade.in > 0 || fade.out > 0 || fade.levels?.length) ? (i) => c.volume * ramp(i / RATE + fade.skip) : () => c.volume };
 }
 

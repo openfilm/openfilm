@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "beautiful-ai",
+  "description": "Build decks with Beautiful.ai: the agent creates and edits presentations from templates, exports them and shares a link.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/beautiful-ai",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 80,
+      "icon": "plug",
+      "title": {
+        "en": "Beautiful.ai",
+        "zh-CN": "Beautiful.ai",
+        "ja": "Beautiful.ai",
+        "ko": "Beautiful.ai",
+        "es": "Beautiful.ai"
+      },
+      "summary": {
+        "en": "Build decks with Beautiful.ai: the agent creates and edits presentations from templates, exports them and shares a link.",
+        "zh-CN": "用 Beautiful.ai 做演示文稿：智能体用模板做、改演示文稿，导出，再分享链接。",
+        "ja": "Beautiful.ai でプレゼン資料：テンプレートから資料を作って編集し、書き出して共有リンクを作ります。",
+        "ko": "Beautiful.ai로 발표 자료: 템플릿으로 프레젠테이션을 만들고 고친 뒤 내보내고 링크로 공유합니다.",
+        "es": "Crea presentaciones con Beautiful.ai: el agente las crea y edita desde plantillas, las exporta y comparte un enlace."
+      },
+      "details": {
+        "en": "When to use it: you need a deck for a pitch, a brief or a talk.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Turn this video project plan into an eight-slide pitch\". The agent asks you before it changes anything in Beautiful.ai.",
+        "zh-CN": "什么时候用：你要做提案、简报或演讲用的演示文稿。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这个视频项目的方案做成八页的提案」。智能体改动 Beautiful.ai 里的东西前会先问你。",
+        "ja": "使うとき：提案やブリーフ、講演用の資料が必要なとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画企画を 8 枚の提案資料にして」。Beautiful.ai の中を変える前には確認されます。",
+        "ko": "언제: 제안, 브리프, 발표용 자료가 필요할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상 기획을 8장짜리 제안서로 만들어 줘\". Beautiful.ai의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: necesitas una presentación para una propuesta, un brief o una charla.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Convierte el plan de este proyecto de vídeo en una propuesta de ocho diapositivas». El agente te pregunta antes de cambiar algo en Beautiful.ai."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这个视频项目的方案做成八页的提案",
+            "does": "选好模板，做出八页，配上图片。"
+          },
+          {
+            "say": "导出 PDF，再给我一个分享链接",
+            "does": "导出 PDF，做好公开链接。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Turn this video project plan into an eight-slide pitch",
+            "does": "Picks a template, builds eight slides and adds pictures."
+          },
+          {
+            "say": "Export it as a PDF and give me a share link",
+            "does": "Exports a PDF and makes a public link."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画企画を 8 枚の提案資料にして",
+            "does": "テンプレートを選んで 8 枚作り、画像を入れます。"
+          },
+          {
+            "say": "PDF で書き出して共有リンクもちょうだい",
+            "does": "PDF に書き出し、公開リンクを作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상 기획을 8장짜리 제안서로 만들어 줘",
+            "does": "템플릿을 골라 8장을 만들고 이미지를 넣습니다."
+          },
+          {
+            "say": "PDF로 내보내고 공유 링크도 줘",
+            "does": "PDF로 내보내고 공개 링크를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Convierte el plan de este proyecto de vídeo en una propuesta de ocho diapositivas",
+            "does": "Elige una plantilla, crea ocho diapositivas y añade imágenes."
+          },
+          {
+            "say": "Expórtala en PDF y dame un enlace para compartir",
+            "does": "Exporta un PDF y crea un enlace público."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "模板",
+              "text": "从现成的模板开始。"
+            },
+            {
+              "icon": "image",
+              "title": "配图",
+              "text": "从图库里找图。"
+            },
+            {
+              "icon": "open",
+              "title": "导出",
+              "text": "PDF 或 PowerPoint。"
+            },
+            {
+              "icon": "share",
+              "title": "分享",
+              "text": "公开链接或加密码。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Templates",
+              "text": "Start from a ready design."
+            },
+            {
+              "icon": "image",
+              "title": "Pictures",
+              "text": "Found in its library."
+            },
+            {
+              "icon": "open",
+              "title": "Export",
+              "text": "PDF or PowerPoint."
+            },
+            {
+              "icon": "share",
+              "title": "Share",
+              "text": "A public or password link."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "テンプレート",
+              "text": "既成のデザインから。"
+            },
+            {
+              "icon": "image",
+              "title": "画像",
+              "text": "ライブラリから探す。"
+            },
+            {
+              "icon": "open",
+              "title": "書き出し",
+              "text": "PDF か PowerPoint。"
+            },
+            {
+              "icon": "share",
+              "title": "共有",
+              "text": "公開かパスワード付きリンク。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "템플릿",
+              "text": "준비된 디자인에서 시작."
+            },
+            {
+              "icon": "image",
+              "title": "이미지",
+              "text": "라이브러리에서 찾기."
+            },
+            {
+              "icon": "open",
+              "title": "내보내기",
+              "text": "PDF 또는 PowerPoint."
+            },
+            {
+              "icon": "share",
+              "title": "공유",
+              "text": "공개 또는 비밀번호 링크."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Plantillas",
+              "text": "Parte de un diseño listo."
+            },
+            {
+              "icon": "image",
+              "title": "Imágenes",
+              "text": "De su biblioteca."
+            },
+            {
+              "icon": "open",
+              "title": "Exporta",
+              "text": "PDF o PowerPoint."
+            },
+            {
+              "icon": "share",
+              "title": "Comparte",
+              "text": "Enlace público o con contraseña."
+            }
+          ]
+        }
+      },
+      "about": "creates, edits, exports and shares presentations from templates in the person's Beautiful.ai account (Beautiful.ai's own MCP server, v2)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and teams who pitch and present",
+        "zh-CN": "要提案和演讲的创作者和团队",
+        "ja": "提案やプレゼンをするクリエイターとチーム",
+        "ko": "제안하고 발표하는 크리에이터와 팀",
+        "es": "Creadores y equipos que presentan propuestas"
+      },
+      "on": false
+    }
+  }
+}

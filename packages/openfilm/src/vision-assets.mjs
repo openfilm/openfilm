@@ -137,9 +137,16 @@ const scripts = new Set([
   /* a page's or a still's grade, drawn as an SVG filter (timeline.mjs), and the parts of a grade's files by their names */
   'color/page-grade.mjs',
   'color/chain.mjs',
+  /* a grade whose numbers move (the film's color-motion.mjs), and how each number is said in a grade's files */
+  'color/moving.mjs',
+  'color/adjust.mjs',
+  'color/edit.mjs',
   /* a style attribute's declarations, which a grade's chain reads */
   'css-declarations.mjs',
 ]);
+/* ordinary video into a grade's working space, and out of it to the screen: what a grade that moves goes through where
+   the project has no file of its own for it */
+const transforms = new Set(['color/transforms/in-rec709.ctf', 'color/transforms/out-rec709.ctf']);
 const files = new Set([
   'vision_bundle.mjs',
   'wasm/vision_wasm_module_internal.js',
@@ -158,7 +165,7 @@ export function serveVision(req, res, path, headers = {}) {
   const index = path.lastIndexOf('/__film/');
   if (index < 0) return false;
   const name = path.slice(index + 8);
-  if (!scripts.has(name) && !name.startsWith('vision/')) return false;
+  if (!scripts.has(name) && !transforms.has(name) && !name.startsWith('vision/')) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' });
     res.end();
@@ -175,8 +182,8 @@ export function serveVision(req, res, path, headers = {}) {
       res.end();
     } else stream.pipe(res);
   };
-  if (scripts.has(name)) {
-    res.writeHead(200, { ...headers, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+  if (scripts.has(name) || transforms.has(name)) {
+    res.writeHead(200, { ...headers, 'content-type': scripts.has(name) ? 'text/javascript; charset=utf-8' : 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     res.end(req.method === 'HEAD' ? undefined : readFileSync(new URL(name, import.meta.url)));
     return true;
   }

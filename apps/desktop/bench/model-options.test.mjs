@@ -51,7 +51,10 @@ test('agent menus fetch efforts for the picked model, retain Default, and ignore
         assert.deepEqual(await page.evaluate(() => window.modelOptionsFixture.sent), [['model', 'reasoning'], [effortId, 'high'], ['prompt']], 'Cursor reasserts the model when the actual session no longer matches its cached state');
       }
       await page.evaluate(() => window.modelOptionsFixture.publish());
-      await page.getByRole('button', { name: 'Extra high', exact: true }).waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: 'Extra', exact: true }).click();
+      assert.equal(await page.evaluate(() => window.modelOptionsFixture.state().prefs[window.modelOptionsFixture.effortId]), 'xhigh');
+      assert.equal(await page.evaluate(() => window.modelOptionsFixture.state().summary.effort), 'Extra');
+      assert.match(await page.locator('[data-model-picker] button').first().textContent(), /Extra$/);
       await page.getByRole('button', { name: 'Default', exact: true }).click();
       assert.equal(await page.evaluate(() => {
         const fixture = window.modelOptionsFixture;

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tldraw",
+  "description": "A shared whiteboard in tldraw: the agent draws on your board while you watch, moves things around, and leaves comments.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/tldraw",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 169,
+      "icon": "plug",
+      "title": {
+        "en": "tldraw",
+        "zh-CN": "tldraw",
+        "ja": "tldraw",
+        "ko": "tldraw",
+        "es": "tldraw"
+      },
+      "summary": {
+        "en": "A shared whiteboard in tldraw: the agent draws on your board while you watch, moves things around, and leaves comments.",
+        "zh-CN": "在 tldraw 的白板上一起画：智能体在你的画板上画，你看着它动手，它还能挪动内容、写评论。",
+        "ja": "tldraw のホワイトボードを一緒に：エージェントがあなたの見ている前で描き、物を動かし、コメントも残します。",
+        "ko": "tldraw 화이트보드를 함께: 내가 보는 동안 에이전트가 보드에 그리고, 옮기고, 댓글도 남깁니다.",
+        "es": "Una pizarra compartida en tldraw: el agente dibuja en tu tablero mientras miras, mueve cosas y deja comentarios."
+      },
+      "details": {
+        "en": "When to use it: you want to sketch an idea together before filming it. A free account is enough. The agent gives you a link to the board: open it in your browser and leave it open while it draws.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Lay out the shots of this film on tldraw\". The agent asks you before it changes anything in tldraw.",
+        "zh-CN": "什么时候用：拍之前想一起把想法画出来。免费账号就够。智能体会给你画板的链接，在浏览器里打开，它画的时候别关。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 tldraw 上画出这条片子的镜头顺序」。智能体改动 tldraw 里的东西前会先问你。",
+        "ja": "使うとき：撮る前にアイデアを一緒に描いてみたいとき。無料アカウントで十分です。渡されたボードのリンクをブラウザで開き、描いている間は閉じないでください。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画のカットの順番を tldraw に描いて」。tldraw の中を変える前には確認されます。",
+        "ko": "언제: 찍기 전에 아이디어를 함께 그려 보고 싶을 때. 무료 계정이면 충분합니다. 에이전트가 준 보드 링크를 브라우저에서 열고, 그리는 동안 닫지 마세요.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 컷 순서를 tldraw에 그려 줘\". tldraw의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: quieres bocetar juntos una idea antes de grabarla. Basta una cuenta gratuita. El agente te da el enlace del tablero: ábrelo en el navegador y déjalo abierto mientras dibuja.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Pon en tldraw el orden de los planos de este vídeo». El agente te pregunta antes de cambiar algo en tldraw."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 tldraw 上画出这条片子的镜头顺序",
+            "does": "给你画板链接，打开后一格一格画出来。"
+          },
+          {
+            "say": "看看我画板上的想法，帮我理成三段",
+            "does": "读画板内容，分好组，写上小标题。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Lay out the shots of this film on tldraw",
+            "does": "Gives you the board's link and draws them one by one once it is open."
+          },
+          {
+            "say": "Look at the ideas on my board and sort them into three parts",
+            "does": "Reads the board, groups what is there and adds headings."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画のカットの順番を tldraw に描いて",
+            "does": "ボードのリンクを渡し、開いたら一つずつ描きます。"
+          },
+          {
+            "say": "ボードのアイデアを見て、3 つに整理して",
+            "does": "ボードを読み、まとめて見出しを付けます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상의 컷 순서를 tldraw에 그려 줘",
+            "does": "보드 링크를 주고, 열리면 하나씩 그립니다."
+          },
+          {
+            "say": "내 보드의 아이디어를 보고 세 부분으로 정리해 줘",
+            "does": "보드를 읽고 묶은 뒤 제목을 붙입니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Pon en tldraw el orden de los planos de este vídeo",
+            "does": "Te da el enlace del tablero y los dibuja uno a uno cuando lo abres."
+          },
+          {
+            "say": "Mira las ideas de mi tablero y ordénalas en tres partes",
+            "does": "Lee el tablero, agrupa lo que hay y pone títulos."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "pen",
+              "title": "现场画",
+              "text": "看着它一笔笔画。"
+            },
+            {
+              "icon": "layers",
+              "title": "整理",
+              "text": "把散乱的想法归好类。"
+            },
+            {
+              "icon": "image",
+              "title": "放图片",
+              "text": "参考图直接上白板。"
+            },
+            {
+              "icon": "message",
+              "title": "评论",
+              "text": "在旁边写意见。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Drawn live",
+              "text": "Watch it happen."
+            },
+            {
+              "icon": "layers",
+              "title": "Tidying up",
+              "text": "Loose ideas into groups."
+            },
+            {
+              "icon": "image",
+              "title": "Pictures",
+              "text": "References on the board."
+            },
+            {
+              "icon": "message",
+              "title": "Comments",
+              "text": "Notes beside the drawing."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "pen",
+              "title": "その場で描く",
+              "text": "描く様子が見える。"
+            },
+            {
+              "icon": "layers",
+              "title": "整理",
+              "text": "ばらばらの案をまとめる。"
+            },
+            {
+              "icon": "image",
+              "title": "画像",
+              "text": "参考画像もボードへ。"
+            },
+            {
+              "icon": "message",
+              "title": "コメント",
+              "text": "図のそばに意見を。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "pen",
+              "title": "실시간 그리기",
+              "text": "그리는 모습이 보입니다."
+            },
+            {
+              "icon": "layers",
+              "title": "정리",
+              "text": "흩어진 생각을 묶기."
+            },
+            {
+              "icon": "image",
+              "title": "이미지",
+              "text": "참고 이미지도 보드에."
+            },
+            {
+              "icon": "message",
+              "title": "댓글",
+              "text": "그림 옆에 의견을."
+            }
+          ],
+          "es": [
+            {
+              "icon": "pen",
+              "title": "En directo",
+              "text": "Lo ves dibujar."
+            },
+            {
+              "icon": "layers",
+              "title": "Orden",
+              "text": "Ideas sueltas en grupos."
+            },
+            {
+              "icon": "image",
+              "title": "Imágenes",
+              "text": "Referencias en el tablero."
+            },
+            {
+              "icon": "message",
+              "title": "Comentarios",
+              "text": "Notas junto al dibujo."
+            }
+          ]
+        }
+      },
+      "about": "draws and rearranges shapes on the person's tldraw boards while the board is open in their browser, adds pictures and comments (tldraw's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who think on a whiteboard",
+        "zh-CN": "习惯在白板上想事情的人",
+        "ja": "ホワイトボードで考える人",
+        "ko": "화이트보드로 생각하는 사람",
+        "es": "Quienes piensan en una pizarra"
+      },
+      "on": false
+    }
+  }
+}

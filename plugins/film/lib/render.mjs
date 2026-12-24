@@ -11,8 +11,8 @@ import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory'
 import { warmWindowsStorage } from 'openfilm/kernel/media-tools';
 import { pageRead } from './page-read.mjs';
 import { repeatMedia } from './repeat-media.mjs';
-import { encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
-import { drawingOf, FilmPage, GraphicsStuck, graphicsStuck, launch, measuredPages, PagePlanningTimeout, SOFTWARE_GL, watchPagePlanning } from './host.mjs';
+import { encodeGraph, encoderWait, FootageDecodeError, RepeatedEncoderStall } from './encoder-wait.mjs';
+import { drawingOf, FilmPage, GraphicsStuck, graphicsStuck, launch, measuredPages, observeCanvas, PagePlanningTimeout, SOFTWARE_GL, watchPagePlanning } from './host.mjs';
 import { windowsCommitAvailable } from './windows-memory.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
 import { asIsCopies, browserCopies, canPrepareAhead, cameraCaptureFrames, cameraCompositionCopies, RawPlaybackError, gradedCopies, gradeKey, gradeRange, lateMatrixCopy, partialCopy, playedAsIs, preparePreviewMatrix, readyPreviewMatrix, sweepSeek } from 'openfilm/kernel/seekable';
@@ -24,9 +24,9 @@ import { burned } from './burn.mjs';
 import { ranOutOfMemory } from './render-retry.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
-import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
+import { CHUNK_SECONDS, STUDIO_SHUTDOWN, alignRateWindows, checkedParts, chunkStore, chunksOf, plannedFor, settingsOf, signature } from './render-resume.mjs';
 import { alike, asShown, captionsAlone, framesIn, layersOf, repeatedPlans, settle, straight, straightPlan, straightRuns, straightStarts } from './direct.mjs';
-import { COMPOSE_INPUTS, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
+import { COMPOSE_INPUTS, amfCamera, blocksEveryRun, compose, composeFilm, composeFrames, composeInputs, composeParts, composePlan, composeWindow, continuousFootage, inputBoundedParts, pictureKeys, warmMain10 } from './compose.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 import { deliveryOutputs, encodeMetal, layerCoverage } from './metal.mjs';
@@ -94,6 +94,13 @@ const CHIP_BPP = 0.165;
 const mp4Delivery = (encoder, size, fps, quality) => mp4ChipDelivery(encoder,
   Math.min(120e6, Math.max(2e6, size.w * size.h * fps * CHIP_BPP)), { gop: fps * 2, quality });
 
+/** Match the actual even-sized delivery when starting a driver check before Chromium opens.
+ * @param {number} w @param {number} h @param {number} scale */
+function outputSize(w, h, scale) {
+  const even = (/** @type {number} */ n) => n - (n % 2);
+  return { w: even(Math.round(w * scale)), h: even(Math.round(h * scale)) };
+}
+
 /**
  * The container's picture through the graphics chip, when it has an encoder that works and takes the picture's size:
  * H.264 for an MP4, held to Studio's "high" quality when the chip holds one (else given its bitrate), a key frame
@@ -129,6 +136,13 @@ function moved(from, to) {
 
 /** The encoder a format's picture options name. @param {string[] | undefined} video */
 const encoderOf = (video = []) => video[video.indexOf('-c:v') + 1] ?? 'ffmpeg';
+
+/** Studio can also request a software Main 10 session with the VideoToolbox encoder name.
+ * @param {string[]} video */
+export function hardwareVideoToolbox(video) {
+  return /^(?:h264|hevc)_videotoolbox$/.test(encoderOf(video))
+    && !video.some(arg => ['-require_sw', '-allow_sw', '-alpha_quality'].includes(arg));
+}
 
 /**
  * An encode's error, said plainly when the encoder ran out of memory: each browser feeds an encoder of its own, so
@@ -279,10 +293,10 @@ async function renderPass(args, opts, requestSurface) {
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
-  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, /** @type {{ strength: number, crop: boolean } | null | undefined} */ steady = null) => {
+  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, /** @type {ReturnType<typeof import('./film-doc.mjs').treatOf> | undefined} */ treat = null) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
     const range = gradeRange(time);
-    const key = gradeKey(file, luts, !!opts.fine, range, steady ?? null);
+    const key = gradeKey(file, luts, !!opts.fine, range, treat ?? null);
     return key && graded.has(key) ? { key, from: gradeOrigins.get(key) ?? range?.from ?? 0 } : null;
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and
@@ -309,17 +323,29 @@ async function renderPass(args, opts, requestSurface) {
   const launchArgs = [];
   const ungraded = [];
   const startGrades = (grades, root, signal) => gradedCopies(grades, root, {
-    signal, fine: !!opts.fine, origins: gradeOrigins, commit: windowsCommitAvailable(), failed: ({ file, luts, steady }) => {
+    signal, fine: !!opts.fine, origins: gradeOrigins, commit: windowsCommitAvailable(), failed: ({ file, luts, treat }) => {
       ungraded.push(file);
-      const how = [...(luts.length ? [`graded by ${luts.map(shown).join(', ')}`] : []), ...(steady ? ['steadied'] : [])].join(' and ');
+      const how = [...(luts.length ? [`graded by ${luts.map(shown).join(', ')}`] : []), ...(treat?.steady ? ['steadied'] : []), ...(treat && Object.keys(treat).some((k) => k !== 'steady') ? ['with its picture processed'] : [])].join(' and ');
       console.error(`openfilm film render: ${shown(file)}: its copy ${how} could not be made, so it is drawn as it is`);
     },
   });
   let earlyGrades;
-  const onTimeline = (text, snapshot) => {
+  const onTimeline = (text, snapshot, stage) => {
     const pages = /<iframe\b/i.test(text);
     const footage = /<video\b/i.test(text);
     const canWarm = opts.compose !== false && opts.straight !== false && !opts.alpha && !opts.fine && !opts.signal?.aborted;
+    // A frozen film has already passed validation. Overlap the encoder trial
+    // and the decoder's pixel comparison with browser startup. Only their
+    // normal, shared caches survive. Recheck the actual size and any later
+    // driver failure when choosing the encoder below.
+    if (stage && !opts.format && opts.hardware !== false && !opts.alpha && !opts.signal?.aborted &&
+        (!opts.out || extname(opts.out).toLowerCase() === '.mp4')) {
+      const scale = opts.scale ?? (opts['4k'] ? 3840 / stage.w : 1);
+      const size = outputSize(stage.w, stage.h, scale);
+      if (Number.isFinite(size.w) && Number.isFinite(size.h)) void chipFormat('.mp4', size, fps).catch(() => {});
+    }
+    if (snapshot && canWarm && footage && !pages && samples === 1 && !opts.ranges)
+      void hardwareDecoding().catch(() => {});
     effects = /(?:clip-path|mask-image|mix-blend-mode|filter)\s*:/i.test(text);
     windowsGPU = canWarm && opts.metal !== false && (effects || (pages && footage && /\.mp4(?:[?#"'])/i.test(text)));
     // Use Dawn's built-in compiler and paint CSS on the seek thread.
@@ -357,6 +383,10 @@ async function renderPass(args, opts, requestSurface) {
     return { pageObserver };
   };
   const defaultMP4 = defaultAppleMP4(opts, samples);
+  // On Apple silicon, a frame of a full-stage 2D canvas page can be taken without waiting for two more paints
+  // (observeCanvas). The Windows planning above never runs there.
+  if (process.platform === 'darwin' && process.arch === 'arm64' && !pool && !opts.fine && !opts.keepsChange && !opts.alpha
+      && samples === 1 && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT && /<iframe\b/i.test(opts.timeline ?? '')) pageObserver = observeCanvas;
   try {
     probe = await open(target, { pageObserver, root: opts.root, timeline: opts.timeline, clipView: opts.clipView, renderRanges, pictureOnly, skipMissingAudio: opts.skipMissingAudio, swap, onSource, missed, grade, prepare: (file, query, source, referer) => prepareLate?.(file, query, source, referer), ...(pool ? { browser: lent[0] } : {}),
       // Dependency scans need the original request for the disk-backed edit.
@@ -411,7 +441,7 @@ async function renderPass(args, opts, requestSurface) {
   const film = isFilm ? entry : opts.root ? main : null;
   filmPath = film ? `/${decodeURI(film)}` : null;
   const source = film === main ? { timeline, renderRanges } : undefined;
-  /* the film's videos graded by LUTs (SPEC.md --of-lut) or steadied (--of-stabilize) get their graded copies, the ones the preview plays (a master
+  /* the film's videos graded by LUTs (SPEC.md --of-lut) or treated (--of-stabilize, --of-denoise…) get their graded copies, the ones the preview plays (a master
      export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
      from when the two are compared */
@@ -480,9 +510,8 @@ async function renderPass(args, opts, requestSurface) {
      The result says which (`clear`) */
   const clearFormat = alpha && opts.clear ? { ...container, ...opts.clear } : null;
   let clear = false;
-  const evenSize = (/** @type {number} */ n) => n - (n % 2);
   /* the size as it will be written, not as the maths says: the chip is asked about this one, and the summary names it */
-  const size = { w: evenSize(Math.round(meta.width * scale)), h: evenSize(Math.round(meta.height * scale)) };
+  const size = outputSize(meta.width, meta.height, scale);
   const chip = opts.format || opts.hardware === false ? null : await chipFormat(extname(out).toLowerCase(), size, fps);
   let format = chip ? { ...own, ...chip.format } : own;
   let encoder = chip?.encoder ?? encoderOf(own.video);
@@ -491,8 +520,9 @@ async function renderPass(args, opts, requestSurface) {
      chip's, and a master on the chip may be swapped to one (see keepsChange) */
   // Studio supplies its chosen encoder in opts.format. It still uses the
   // hardware memory budget even though Studio owns any software retry.
-  const appleHardware = process.platform === 'darwin' && process.arch === 'arm64' && !format.video.includes('-require_sw') && ['h264_videotoolbox', 'hevc_videotoolbox'].includes(encoder);
-  const hardware = onChip || appleHardware || (process.platform === 'win32' && /^(?:h264|hevc)_(?:nvenc|amf|qsv)$/.test(encoder));
+  const appleHardware = process.platform === 'darwin' && process.arch === 'arm64' && hardwareVideoToolbox(format.video);
+  const hardware = onChip || (process.platform === 'darwin' && hardwareVideoToolbox(format.video))
+    || (process.platform === 'win32' && /^(?:h264|hevc)_(?:nvenc|amf|qsv)$/.test(encoder));
   const lookahead = !own.copy && (!hardware || !!opts.keepsChange || /^lib(x26[45]|vpx|aom|svtav1)/.test(encoder));
   /* (`machine`: how it is read, for tests) */
   const budget = () => (opts.machine ?? machine)();
@@ -567,7 +597,7 @@ async function renderPass(args, opts, requestSurface) {
   // tab as the first painter when it is already at delivery size.
   const pagesOnly = canCompose && !grades.length && !plain.size && pageFilm(source?.timeline);
   const reuseProbe = pagesOnly && scale === 1 && !pool && !opts.keepsChange && !videos.size;
-  const eventPages = pageObserver && reuseProbe && !holdStill && !selection && !site.usedExternal() && source?.timeline
+  const eventPages = pageObserver === observePage && reuseProbe && !holdStill && !selection && !site.usedExternal() && source?.timeline
     ? await pageSourceType(root, entry, source.timeline, opts.signal) : false;
   // The Windows draft worker isolates one video in its own film. Its unsought metadata tab
   // can paint the same source once we know no playback or color replacement is needed.
@@ -586,7 +616,7 @@ async function renderPass(args, opts, requestSurface) {
     ? !software && plain.size && size.w % 4 === 0 && /^(h264|hevc)_(amf|qsv|nvenc)$/.test(encoder)
     : appleQuality;
   const metalDelivery = nativeEncoder && canCompose
-    && (windowsGPU || verifyDolbyPicture) && !verifyDolbyPicture?.burn && !pool && !selection && entry === main
+    && (windowsGPU || verifyDolbyPicture) && !verifyDolbyPicture?.burn && !pool && entry === main
     && !grades.length && !opts.keepsChange && !opts.fine && !opts.partSeconds && !opts.holdStill
     && extname(out).toLowerCase() === '.mp4'
     && nativeRaster && source?.timeline != null
@@ -636,7 +666,7 @@ async function renderPass(args, opts, requestSurface) {
   // Admit only its checked SDR stream, never substitute the camera master.
   const displaySources = new Set([...plain, ...graded.values()]);
   const readyGrades = !grades.length || (graded.size && !ungraded.length
-    && grades.every(g => !g.steady && g.luts.length && graded.has(gradeKey(g.file, g.luts, false, g.range))));
+    && grades.every(g => !g.treat && g.luts.length && graded.has(gradeKey(g.file, g.luts, false, g.range))));
   let surface = surfaceConfig({ encoder, format, size, rate, enabled: requestSurface
     && !metal && !eventPages && canCompose && !selection && !holdStill && !pool && !software
     && readyGrades && !opts.keepsChange && !opts.fine && !opts.clipView && !opts.draftVideo
@@ -787,7 +817,12 @@ async function renderPass(args, opts, requestSurface) {
   const composedPlans = new Map();
   /* the film's first composed second a part of its own: it needs the pictures of its first moments alone, and the
      export shows frames coming within seconds of its start, not once ten seconds' pictures are drawn */
-  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (run.a === f0 && run.b - run.a > 2 * second
+  // Starting a second AMF session for a few seconds of the same camera
+  // costs more than encoding the tail. FFmpeg still reports live progress.
+  const shortAMF = !opts.partSeconds && total > 2 * second && total <= 5 * second && size.w * size.h <= 1920 * 1080 &&
+    composing?.runs.length === 1 && composing.runs[0].composed && composing.film.layers.length === 1 &&
+    amfCamera(composing.film.layers[0], encoder);
+  const composedIn = (/** @type {{ a: number, b: number }} */ run) => (!shortAMF && run.a === f0 && run.b - run.a > 2 * second
     ? [{ a: run.a, b: run.a + second }, ...inChunks({ a: run.a + second, b: run.b })] : inChunks(run));
   /** @type {Map<{ a: number, b: number }, import('./direct.mjs').Plan>} the chunks read straight from footage */
   const plans = new Map();
@@ -880,7 +915,8 @@ async function renderPass(args, opts, requestSurface) {
     && !opts.fine && !selection && !alpha && !opts.keepsChange && sourceBudget(plain).fast;
   const workFrames = overlayGPU ? Math.max(framesToDraw, Math.floor(total / 2))
     : heavyDraw ? 2 * FRAMES_PER_WORKER : framesToDraw;
-  let workers = Math.max(1, Math.min(metal ? (size.w * size.h > 3e6 ? 2 : 4) : Infinity, browserCount(workFrames), workFrames, slots));
+  const workerCap = metal ? (size.w * size.h > 3e6 ? 2 : 4) : Infinity;
+  let workers = Math.max(1, Math.min(workerCap, browserCount(workFrames), workFrames, slots));
   if (overlayGPU && opts.workers == null && workers > 1) {
     const storage = sourceBudget(plain);
     workers = storage.limit === 1 ? 1 : Math.min(workers, browserLimit(workers, storage, gpuLoad, each));
@@ -890,7 +926,10 @@ async function renderPass(args, opts, requestSurface) {
     && !plans.size && !composedPlans.size && hardware && framesToDraw >= 480;
   /* Auto follows the memory while it draws (encodeAll). `most`: as many browsers as the rest of the computer takes */
   const follows = !pool && !metal && opts.workers == null;
-  let most = follows ? Math.min(defaultWorkers({ ...budget(), available: Infinity }, framesToDraw), slots) : workers;
+  // A mixed Metal render can spend nearly all its time drawing pages. Keep the same memory response
+  // while it does, within the compositor's lower limit. All-native jobs retain their own schedule.
+  const adaptiveMetal = !pool && !windowsGPU && opts.workers == null && metal?.chunks.some(c => c.mode === 'browser');
+  let most = follows || adaptiveMetal ? Math.min(workerCap, defaultWorkers({ ...budget(), available: Infinity }, framesToDraw), slots) : workers;
   /** @type {string[]} videos whose copy could not be made: drawn as they are, said as it happens and in the result */
   const uncopied = [];
   /* the videos get copies this browser plays: those it does not decode here (ProRes; HEVC without a chip for it), and
@@ -1072,9 +1111,9 @@ async function renderPass(args, opts, requestSurface) {
   // An isolated edit has a private staging directory. Keep its temporary
   // pictures beside their destination even when the project is on a NAS.
   const stagedLayer = draftLayer && opts.draftStaging === true;
+  const canReuse = () => !site.usedExternal() && !pageColorFailed;
   const store = chunkStore(stagedLayer ? dirname(out) : outDir(dir, 'render'), opts.resumeAs ?? out, extname(out), {
-    ephemeral: stagedLayer,
-    canReuse: () => !site.usedExternal() && !pageColorFailed,
+    ephemeral: stagedLayer, canReuse,
   });
   const discard = () => { if (opts.signal?.reason !== STUDIO_SHUTDOWN || site.usedExternal()) store.discard(); };
   if (opts.signal?.aborted) discard();
@@ -1089,6 +1128,7 @@ async function renderPass(args, opts, requestSurface) {
     duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
     // Older manifests could miss reads from an original or an external source.
     externalCheckpoint: 1, originalReads: 1,
+    ...(shortAMF ? { amfSingleWindow: 1 } : {}),
     ...(composing?.film.layers.some(l => l.cudaResident) ? { cudaResident: composing.film.layers.filter(l => l.cudaResident).map(l => l.id) } : {}),
     ...(directGrade ? { gradeDelivery: [2, directGrade.key, directGrade.device, directGrade.quality] } : {}),
     ...(main10 ? { main10: [1,hlg,chunks.map(c=>[c.a,c.b])] } : {}),
@@ -1119,7 +1159,8 @@ async function renderPass(args, opts, requestSurface) {
   /** frames composed here (compose.mjs) */
   let composedFrames = 0, gradeOverlayFrames = 0;
   const coverageByChunk = new Map();
-  let gpuFallbacks = 0, webgpuScaleFrames = 0;
+  let gpuFallbacks = 0, webgpuScaleFrames = 0, browserFrames = 0;
+  let videoToolboxJoin = false;
   let phonePeak = 0, phoneThrottled = 0, alternateFailures = 0, alternateProbes = 0;
   let balancedChunks = 0, drawingWaits = 0;
   let d3d11LayerFrames = 0;
@@ -1249,7 +1290,10 @@ async function renderPass(args, opts, requestSurface) {
   /* cancelled (`signal`): stop now, not once every browser has drawn the frame it is on; the finally closes them */
   const cancelled = opts.signal?.aborted ? Promise.reject(new Error('cancelled'))
     : new Promise((_, fail) => opts.signal?.addEventListener('abort', () => fail(new Error('cancelled')), { once: true }));
-  cancelled.catch(() => {});
+  // A probe owns a file until its child exits. Interrupt it on either kind
+  // of cancellation, but never race the probe itself against these promises.
+  const checks = new AbortController();
+  cancelled.catch(reason => checks.abort(reason));
   /** @type {import('playwright-core').Browser[]} */
   const browsers = [];
   let acceptingBrowsers = true;
@@ -1262,7 +1306,7 @@ async function renderPass(args, opts, requestSurface) {
   /** @type {(e: Error) => void} */
   let crash = () => {};
   const crashed = new Promise((_, fail) => { crash = fail; });
-  crashed.catch(() => {});
+  crashed.catch(reason => checks.abort(reason));
   /** @type {Map<import('playwright-core').Browser, () => void>} */
   const unwatch = new Map();
   const watch = (/** @type {import('playwright-core').Browser} */ b) => {
@@ -1408,23 +1452,41 @@ async function renderPass(args, opts, requestSurface) {
     const encodeAll = async (f, opaque) => {
       await store.start(settingsFor(f), planned);
       opts.onChunkRoute?.(null);
-      /** @type {typeof chunks} */
-      const left = [];
-      for (const c of chunks) {
-        // Mac checkpoints already validate each finalized file's identity in store.done.
-        if (!store.done(c) || (process.platform !== 'darwin' && await unlessCancelled(framesIn(store.file(c), opts.signal)) !== c.b - c.a)) {
-          left.push(c);
-          continue;
-        }
+      const lanes = () => {
+        if (process.platform !== 'win32') return 1;
+        const { cores, available } = budget();
+        return Math.max(1, Math.min(sourceBudget([store.folder]).limit, Math.floor(cores / 2), Math.floor(available / 2 ** 30)));
+      };
+      const valid = new Set();
+      // Mac checkpoints already validate each finalized file's identity in store.done.
+      const saved = await checkedParts(chunks, chunks.length > 1 ? lanes() : 1, async c => {
+        const file = store.file(c), count = c.b - c.a, signal = checks.signal;
+        if (process.platform !== 'darwin' && await framesIn(file, signal) !== count) return false;
+        if (!canReuse()) return false;
         if (cudaComposite || main10) {
-          try { acceptStream(await checkedCompositeHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal, hlg })); }
+          try { return await checkedCompositeHash(file, { size, rate, count, signal, hlg }); }
           catch (cause) { throw new CompositeError('unverified CUDA checkpoint', { cause }); }
         } else if (surface) {
-          try { acceptStream(await checkedSurfaceHash(store.file(c), { size, rate, count: c.b - c.a, signal: opts.signal })); }
+          try { return await checkedSurfaceHash(file, { size, rate, count, signal }); }
           catch { throw new SurfaceError('unverified AVC checkpoint'); }
         }
+        return true;
+      }, { ready: store.done, signal: checks.signal });
+      checks.signal.throwIfAborted();
+      for (const { chunk: c, result } of saved) {
+        if (!canReuse()) break;
+        if (!result) continue;
+        if (typeof result === 'string') {
+          try { acceptStream(result); }
+          catch (cause) {
+            if (cudaComposite || main10) throw new CompositeError('unverified CUDA checkpoint', { cause });
+            throw cause;
+          }
+        }
+        valid.add(c);
         opts.onChunkRoute?.({ from: c.a, to: c.b, route: 'checkpoint', reason: 'completed-chunk', state: 'reused', at: Date.now() });
       }
+      const left = chunks.filter(c => !valid.has(c));
       reused = chunks.length - left.length;
       done = total - left.reduce((n, c) => n + c.b - c.a, 0);
       drawn = 0;
@@ -1433,7 +1495,7 @@ async function renderPass(args, opts, requestSurface) {
       gradeOverlayFrames = 0;
       d3d11LayerFrames = 0;
       cudaLayerFrames = cudaTurnFrames = cudaScaleFrames = cudaResidentFrames = 0;
-      cudaReadCandidates = cudaReadPairs = webgpuScaleFrames = 0;
+      cudaReadCandidates = cudaReadPairs = webgpuScaleFrames = browserFrames = gpuFallbacks = 0;
       phonePeak = phoneThrottled = alternateFailures = alternateProbes = 0;
       balancedChunks = drawingWaits = 0;
       clock.pageEvents = clock.eventFrames = clock.regionFrames = clock.regionPixels = clock.sheets = 0;
@@ -1484,9 +1546,11 @@ async function renderPass(args, opts, requestSurface) {
         // it across independently encoded shots, including resumed chunks.
         if (parts.length > 1) {
           try {
-            for (const c of chunks) acceptStream(await checkedSurfaceHash(store.file(c),
-              { size, rate, count: c.b - c.a, signal: opts.signal }));
+            const hashes = await checkedParts(chunks, lanes(), c => checkedSurfaceHash(store.file(c),
+              { size, rate, count: c.b - c.a, signal: checks.signal }), { signal: checks.signal });
+            for (const { result } of hashes) acceptStream(result);
           } catch (error) {
+            checks.signal.throwIfAborted();
             opts.signal?.throwIfAborted();
             throw new GradeDeliveryError('grade stream mismatch', { cause: error });
           }
@@ -1629,6 +1693,8 @@ async function renderPass(args, opts, requestSurface) {
           try { await drawChunk(c); } finally { gate?.release(); }
           leaves = follows && crew > 1 && itsBrowser !== undefined && itsBrowser !== browser && memoryShort(budget());
         }
+        // A Metal worker calls draw for one chunk at a time. It is still working after that chunk.
+        if (metal) return behind;
         crew--;
         if (leaves) {
           left.unshift(...pending.splice(0));
@@ -1667,8 +1733,18 @@ async function renderPass(args, opts, requestSurface) {
         let overlays, painter, stage;
         let remaining = 0, reserved;
         const capture = c => overlays?.draw(c.a, c.b, c.b - c.a > 64);
+        let leaves = false;
+        const next = () => {
+          // Yield between complete jobs only. The first browser also owns the timeline probe.
+          if (adaptiveMetal && left.length && crew > 1 && engine !== browser && memoryShort(budget())) {
+            leaves = true;
+            drawWith(--crew);
+            return;
+          }
+          return left.shift();
+        };
         try {
-          for (let c = left.shift(); c && !stop.signal.aborted; c = reserved?.chunk ?? left.shift()) {
+          for (let c = left.shift(); c && !stop.signal.aborted; c = reserved?.chunk ?? next()) {
             const pending = reserved;
             reserved = undefined;
             const captured = pending && await pending.ink;
@@ -1738,7 +1814,7 @@ async function renderPass(args, opts, requestSurface) {
               }
               if (cudaComposite) throw new CompositeError('CUDA composition plan unavailable');
               if (made) unprogress(made);
-              if (windowsGPU) gpuFallbacks++;
+              gpuFallbacks++;
               finish?.('fallback');
             }
             refusedBy.set(c, c.mode === 'browser' ? 'stage-effects' : windowsGPU ? 'webgpu-fallback' : 'metal-fallback');
@@ -1751,8 +1827,14 @@ async function renderPass(args, opts, requestSurface) {
               pages.push(painter);
             }
             await draw(painter, [c])();
+            browserFrames += c.b - c.a;
           }
         } finally { await Promise.all([overlays?.close(), stage?.close(), reserved?.ink.catch(() => {})]); }
+        if (!leaves) { crew--; return; }
+        if (painter) pages.splice(pages.indexOf(painter), 1);
+        engines.splice(engines.indexOf(engine), 1);
+        unwatch.get(engine)?.();
+        engine.close().catch(() => {});
       };
       /** @type {{ a: number, b: number }[]} */
       const refused = [];
@@ -1928,30 +2010,34 @@ async function renderPass(args, opts, requestSurface) {
       const oneMore = async () => {
         joining = true;
         /* a browser more that does not start is no failure: the others draw on */
-        const tab = await launch({ args: launchArgs }).then(async (b) => {
+        const joined = await launch({ args: launchArgs }).then(async (b) => {
           if (!acceptingBrowsers) return void await b.close();
           browsers.push(b);
           try {
-            const opened = await openTab(b);
-            await readyTab(opened);
+            // drawWindow opens its own painter after the chunk's video copies are ready.
+            const opened = adaptiveMetal ? null : await openTab(b);
+            if (opened) await readyTab(opened);
             watch(b);
             engines.push(b);
-            if (stagger) opening.push(Promise.resolve(opened));
-            pages.push(opened);
-            return opened;
+            if (opened) {
+              if (stagger) opening.push(Promise.resolve(opened));
+              pages.push(opened);
+            }
+            return { browser: b, tab: opened };
           } catch { await b.close(); }
         }).catch(() => undefined).finally(() => { joining = false; });
-        if (!tab || !left.length || stop.signal.aborted) return;
+        if (!joined || !left.length || stop.signal.aborted) return;
         drawWith(++crew);
         gate?.join();
-        await draw(tab)();
+        if (adaptiveMetal) await drawWindow(joined.browser);
+        else await draw(joined.tab)();
       };
       /** @type {(e: unknown) => void} */
       let fail = () => {};
       const failing = new Promise((_, no) => { fail = no; });
       const growAfter = opts.growAfterMs ?? 10_000;
       const growFrom = Date.now() + growAfter;
-      const growing = follows && !balanced ? setInterval(() => {
+      const growing = (follows || adaptiveMetal) && !balanced ? setInterval(() => {
         if (joining || crew * 2 > most || Date.now() < growFrom) return;
         if (left.reduce((n, c) => n + c.b - c.a, 0) < FRAMES_PER_WORKER * (crew + 1) || !moreWorkers(crew, most, each, budget())) return;
         const run = oneMore();
@@ -2124,13 +2210,35 @@ async function renderPass(args, opts, requestSurface) {
       // FFmpeg resolves concat entries as URLs. A # or ? in an absolute list path
       // cuts off its directory, so open the list from inside the chunk folder.
       const video = parts.length > 1 ? ['-f', 'concat', '-safe', '0', '-i', 'list.txt'] : ['-i', parts[0]];
-      const joined = (/** @type {string[]} */ codec) => ffmpeg([...video, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : []), ...codec, ...after, out],
-        { signal: opts.signal, ...(parts.length > 1 ? { cwd: work } : {}) }).done;
-      if (over) opts.onPhase?.('encoding');
-      const again = over ? await joined([...ceiling.video, '-c:a', 'copy']).then(() => true, (e) => { if (opts.signal?.aborted) throw e; return false; }) : false;
-      if (!again) {
+      const joined = (/** @type {string[]} */ codec) => [...video, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : []), ...codec, ...after, out];
+      const how = { signal: opts.signal, ...(parts.length > 1 ? { cwd: work } : {}) };
+      let encoded = false;
+      if (over) {
+        opts.onPhase?.('encoding');
+        const rate = joined([...ceiling.video, '-c:a', 'copy']);
+        // The completed chunks already have the right geometry and colour. Keep their decoded surfaces
+        // on VideoToolbox through the bitrate pass. Require hardware frames and check the packet count
+        // before accepting the file. An unavailable device or incomplete encode uses the original pass.
+        if (process.platform === 'darwin' && process.arch === 'arm64' && nativeRaster && !alpha
+          && hardwareVideoToolbox(format.video) && hardwareVideoToolbox(ceiling.video)
+          && encoderOf(ceiling.video) === encoderOf(format.video) && !ceiling.video.includes('-pix_fmt')) {
+          try {
+            const chip = await hardwareDecoding();
+            if (chip[1] === 'videotoolbox') {
+              const input = [...chip, '-hwaccel_output_format', 'videotoolbox_vld'];
+              const direct = joined(['-pix_fmt', '+videotoolbox_vld', ...ceiling.video, '-c:a', 'copy']);
+              await encodeGraph([...input, ...direct], { ...how, timeoutMs: opts.encoderTimeoutMs });
+              videoToolboxJoin = await framesIn(out, opts.signal) === total;
+            }
+          } catch (error) {
+            if (opts.signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
+          }
+        }
+        encoded = videoToolboxJoin || await ffmpeg(rate, how).done.then(() => true, e => { if (opts.signal?.aborted) throw e; return false; });
+      }
+      if (!encoded) {
         opts.onPhase?.('muxing');
-        await joined(['-c', 'copy']);
+        await ffmpeg(joined(['-c', 'copy']), how).done;
       }
     }
     if (hlg) await checkHlgDelivery(out, {size,rate,count:total,signal:opts.signal});
@@ -2173,7 +2281,8 @@ async function renderPass(args, opts, requestSurface) {
     ...(heldFrames ? { heldFrames } : {}),
     /* how its browsers drew (their renderer and switches) and what drawing took: an export's log says it */
     gpu: { renderer, switches: drawingOf(browser) },
-    ...(main10 || directGrade || timing || clock.seeks || clock.overlayCaptures || d3d11LayerFrames || cudaLayerFrames || cudaReadCandidates || (metal && windowsGPU) ? { drawing: { ...timing,
+    ...(main10 || directGrade || timing || clock.seeks || clock.overlayCaptures || d3d11LayerFrames || cudaLayerFrames || cudaReadCandidates || metal || videoToolboxJoin ? { drawing: { ...timing,
+      ...(videoToolboxJoin ? { videoToolboxRateFrames: total } : {}),
       ...(main10 ? { cudaMain10Frames: composedFrames, deliveryTransfer: hlg ? 'hlg' : 'bt709' } : {}),
       ...(surface ? { ...surfaceLog, ...(d3d12 ? { surfaceD3D12: true } : {}) } : {}),
       ...(directGrade ? { gradeDevice: directGrade.device, gradeFrames: composedFrames, gradeOverlayFrames } : {}),
@@ -2192,6 +2301,7 @@ async function renderPass(args, opts, requestSurface) {
       ...(clock.seeks ? { seeks: clock.seeks, seekMs: Math.round(clock.seekMs), captures: clock.captures, captureMs: Math.round(clock.captureMs), keysMs: Math.round(clock.keysMs) } : {}),
       ...(cudaComposite ? { cudaCompositeFrames: composedFrames } :
         metal && windowsGPU ? { webgpuFrames: composedFrames, webgpuScaleFrames, webgpuFallbacks: gpuFallbacks } : {}),
+      ...(metal && !windowsGPU ? { metalFrames: composedFrames, metalFallbacks: gpuFallbacks, browserFrames } : {}),
     } } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
@@ -2423,7 +2533,7 @@ async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shut
   const alive = { at: Date.now() };
   let written = 0;
   const png = still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 };
-  const captureNext = process.platform === 'win32' && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT
+  const captureNext = (process.platform === 'win32' || film.captureCanvas) && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT
     && samples === 1 && !alpha && !opaque && !draftVideo;
   const at = (/** @type {number} */ t) => Math.min(Math.max(0, t), duration - 1e-4);
   /* each seek and capture timed, for the export's log (render's `drawing`) */

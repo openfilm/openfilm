@@ -1,0 +1,61 @@
+---
+name: jianying
+description: Jianying, CapCut's edition for China, on this computer through its own MCP program (`openfilm jianying …`). Its agent cuts footage in a Jianying project, with Jianying's effects, captions and music, on the person's Jianying credits. Read it before you give Jianying a task, export a video from it or look through its projects. Not for the film itself as a Jianying draft, which OpenFilm's Export makes.
+---
+
+# Jianying
+
+People call it `剪映`. You hand it a task in the person's own words. Jianying's agent does the editing, in Jianying, and you follow it and report. Jianying opens by itself when a tool needs it.
+
+`openfilm jianying` lists the tools, with Jianying's own rules for them (in Chinese). Run it first and keep to those rules; what follows is what is different here. `openfilm jianying <tool> --help` says what a tool takes.
+
+## When
+
+- The person asks for Jianying: its editing, effects, captions or music, or a project of theirs in it.
+- To go on with this film in Jianying, they need none of this: Export in OpenFilm makes a draft of it (`剪映` in the list of editors), and that uses no credits.
+- What you can do in film.html, do there. Offer Jianying only when they ask for it.
+
+## Before the first task
+
+1. Give the person the two notices in Jianying's rules, word for word, once in a conversation: what a task gives to Jianying and that it uses credits; and that this chat shows none of Jianying's cards or previews.
+2. They sign in and buy credits in Jianying itself. Never do either for them.
+3. Make one random UUID and use it as `hostConversationId` in every call of this conversation.
+
+## A task
+
+    openfilm jianying create_and_submit_task --json '{
+      "kind": "editor",
+      "requestId": "<a new UUID>",
+      "hostConversationId": "<this conversation's UUID>",
+      "user_request": "<what the person asked for, in their words>",
+      "attachments": [{ "path": "<the footage, an absolute path>" }]
+    }'
+
+- `kind` is always `editor`, Jianying's timeline. `hub` is a canvas shown in a browser inside the chat, which OpenFilm does not have: when only that will do, say so, and that they can make it in Jianying.
+- `user_request` is their words as they said them, several messages joined. A fact Jianying needs to understand them goes in `context`. Add no steps, settings or wishes of your own.
+- Files are on this computer, by absolute path, ten in one task at most. Save one from the web into the project first.
+- To work on a project they have: `list_projects --query "<its name>"`, then `open_and_submit_task` with its `projectId`. Only one they named, and ask when two fit.
+- To try the same task again, keep its `requestId`. When you are not sure it was taken, look with `get_task`; never send it twice.
+- Jianying puts its window beside the others the first time. When the person wants their windows left alone, add `"preserveWindowLayout": true`.
+
+## Following it
+
+- Call `get_task` with the same `kind` and `taskId`, after the wait its `heartbeat` says and with the arguments it gives back. A task takes minutes. Say in a line how it goes, and use no other tool to look at it meanwhile.
+- When it asks something, offers choices, or ends by naming what is missing, ask the person, then send their answer with `respond_interaction`. Spending credits, and anything it asks permission for, needs their clear yes at that moment.
+- A `cardPresentation` (sign-in, credits, an update) is a card this chat cannot show. Say what it is about, ask them to deal with it in Jianying's window, and go on from the same answer when they have.
+- Stop a task only when they ask: `cancel_task` with `"confirmed": true`. Tell them first that what is done stays and the credits spent do not come back.
+
+## Its video into the film
+
+    openfilm jianying export_video --json '{
+      "projectId": "<the project>", "requestId": "<a new UUID>", "confirmed": true,
+      "directory": "<the project folder>/assets", "title": "<a clear name>", "format": "MP4", "resolution": "1080P"
+    }'
+
+Export only when the person wants the video, and only with this tool. Follow its `heartbeat` until it names the file, and check that with `ffprobe`. `openfilm cut add assets/<name>.mp4` then adds it after the last clip; for another place, give it a clip there in film.html.
+
+## Care
+
+- Never write Jianying's draft files yourself, search the disk for them, or click in its window.
+- Leave its invitations and rewards (`claim_invite_reward`) alone.
+- When it fails, say what Jianying's answer says. Do not start the task over, or make it another way without asking.

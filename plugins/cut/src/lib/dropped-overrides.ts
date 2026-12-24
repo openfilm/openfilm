@@ -57,8 +57,8 @@ export function droppedOverrides(before: FilmDoc | null | undefined, after: Film
   return out;
 }
 
-/** The props of an edit that write a clip's overrides: them whole, its fades and its volume over time (its own entry), its motion. */
-const OVERRIDE_PROPS = new Set(['overrides', 'fade', 'volumeKeys', 'motion']);
+/** The props of an edit that write a clip's overrides: them whole, its fades, its volume over time and how its sound is changed (its own entry), its motion. */
+const OVERRIDE_PROPS = new Set(['overrides', 'fade', 'volumeKeys', 'audio', 'voiceClean', 'audioRepair', 'motion']);
 
 /**
  * The clips, by name, whose overrides the person changed in Studio: those the edits of `steps` (the person's, as the

@@ -1,5 +1,5 @@
-import { hasVideoEffects, videoEffects, hasBeauty } from './vision-config.mjs';
-import { adaptiveSide, PREVIEW_MODES, previewPlan, keyOnly, decodedPicture } from './vision-preview.mjs';
+import { BEAUTY_KEYS, BODY_KEYS, hasVideoEffects, videoEffects, hasBeauty, VISION_PROPERTIES } from './vision-config.mjs';
+import { adaptiveSide, analysisVariant, PREVIEW_MODES, previewPlan, keyOnly, decodedPicture, isStill, hasPicture, pictureSize } from './vision-preview.mjs';
 
 const states = new Map(), lanes = new Map(), pending = new Map(), identities = new Map();
 let nextId = 0, previewMode = 'auto', editorPreview = false;
@@ -38,7 +38,8 @@ function processFrame(frame, options, progress = () => {}, lane = 'interactive')
 }
 async function identity(c) {
   const src = c.el.currentSrc || c.el.src;
-  if (!src) return null;
+  /* a frame of a moving picture is a picture made in this page: no file of the project's */
+  if (!src || src.startsWith('blob:')) return null;
   if (!identities.has(src)) identities.set(src, fetch(src, { method: 'HEAD' }).then((r) => r.headers.get('x-openfilm-media-id'), () => null));
   return identities.get(src);
 }
@@ -73,30 +74,46 @@ const APPEARANCE = [
   'z-index',
   'backface-visibility',
 ];
+/** Where a clip's picture is, in the seconds its effects are asked by. */
+const timeOf = (c, s) => c.lastWant ?? c.el.currentTime ?? s?.pausedTime ?? 0;
 /**
- * A canvas drawn in a video clip's place: its look as the video's (APPEARANCE), shown while the clip is, just after it;
- * `before`, just before it (under it: a fill of its bars, video-fill.mjs), `fill`, its picture filling the box.
- * @param {{ el: HTMLElement, shown?: boolean }} c @param {HTMLCanvasElement|HTMLVideoElement} canvas @param {{ before?: boolean, fill?: boolean }} [o]
+ * A canvas drawn in a video clip's place: its look as the video's (APPEARANCE), in sight while the clip is, just after
+ * it; `before`, just before it (under it: a fill of its bars, video-fill.mjs), `fill`, its picture filling the box.
+ * A clip that is off already stays in sight until the next one is drawn (draw in timeline.mjs), and so does a picture
+ * of it that is finished meanwhile.
+ * `drawn`: what is on it is drawn from the video, by its numbers: it is shown as light as the footage (`c.lighter`, a
+ * filter; timeline.mjs lighten).
+ * @param {{ el: HTMLElement, lighter?: string }} c @param {HTMLCanvasElement|HTMLVideoElement} canvas
+ * @param {{ before?: boolean, fill?: boolean, drawn?: boolean }} [o]
  */
-export function followVideo(c, canvas, { before = false, fill = false } = {}) {
+export function followVideo(c, canvas, { before = false, fill = false, drawn = false } = {}) {
   const css = getComputedStyle(c.el);
   for (const key of APPEARANCE) {
-    const value = fill && key === 'object-fit' ? 'fill' : css.getPropertyValue(key);
+    const value = fill && key === 'object-fit' ? 'fill' : key === 'filter' && drawn ? asLight(c, css.filter) : css.getPropertyValue(key);
     if (canvas.style.getPropertyValue(key) !== value) canvas.style.setProperty(key, value);
   }
-  canvas.style.visibility = c.shown && c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
+  canvas.style.visibility = c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
   if (before ? canvas.nextElementSibling !== c.el : canvas.previousElementSibling !== c.el) {
     if (before) c.el.before(canvas); else c.el.after(canvas);
   }
 }
+/** The filter of what is drawn from clip `c`'s video, which has `filter`: as light as the footage first. @param {{ lighter?: string }} c @param {string} filter */
+export const asLight = (c, filter) => (!c.lighter ? filter : filter === 'none' ? c.lighter : `${c.lighter} ${filter}`);
 function sync(c, state) {
-  if (state.canvas) followVideo(c, state.canvas);
+  if (state.canvas) followVideo(c, state.canvas, { drawn: true });
 }
-export function videoEffectsOn(c) { const css = getComputedStyle(c.el); return hasVideoEffects(videoEffects((k) => css.getPropertyValue(k))); }
+/** What turns effects on: with none of these set, asked of every picture on screen for every frame, the rest is not read. */
+const DECIDING = ['cutout', ...BEAUTY_KEYS, ...BODY_KEYS].map((key) => VISION_PROPERTIES[key]);
+export function videoEffectsOn(c) {
+  const css = getComputedStyle(c.el);
+  return DECIDING.some((property) => css.getPropertyValue(property)) && hasVideoEffects(videoEffects((k) => css.getPropertyValue(k)));
+}
+/** The canvas clip `c`'s effects are drawn on; null without one. @returns {HTMLCanvasElement | null} */
+export const effectsPicture = (c) => states.get(c)?.canvas ?? null;
 export function videoEffectsState(c) {
   const s = states.get(c);
   return {
-    phase: s?.phase ?? 'idle', sourceTime: s?.profile === 'original' ? c.el.currentTime : s?.time ?? null, frames: s?.frames ?? 0,
+    phase: s?.phase ?? 'idle', sourceTime: s?.profile === 'original' ? timeOf(c, s) : s?.time ?? null, frames: s?.frames ?? 0,
     preview: s?.profile ?? null, needsDetail: s?.needsDetail ?? false, backend: s?.backend ?? null, processingMs: s?.ms ?? null, fps: s?.fps ?? null,
     cache: s?.cache ?? null, refining: Boolean(s?.refining), policy: previewMode, faceCount: s?.faceCount ?? 0,
     ...(s?.error ? { error: s.error } : {}), ...(s?.download ? { download: s.download } : {}),
@@ -106,10 +123,9 @@ export function videoEffectsState(c) {
 export function captureBeautyPortrait(c) {
   const s = states.get(c);
   if (!s || !s.faceCount || !s.faceBox) return { faceDetected: false, thumbnail: null };
-  const source = s.canvas ?? (c.el?.readyState >= 2 ? c.el : null);
+  const source = s.canvas ?? (c.el && hasPicture(c.el) ? c.el : null);
   if (!source) return { faceDetected: false, thumbnail: null };
-  const sw = source instanceof HTMLCanvasElement ? source.width : source.videoWidth;
-  const sh = source instanceof HTMLCanvasElement ? source.height : source.videoHeight;
+  const { w: sw, h: sh } = source instanceof HTMLCanvasElement ? { w: source.width, h: source.height } : pictureSize(source);
   if (!sw || !sh) return { faceDetected: false, thumbnail: null };
   const { cx, cy, w, h } = s.faceBox;
   const side = Math.min(sw, sh, Math.max(32, Math.max(w * sw, h * sh) * 1.75));
@@ -126,6 +142,10 @@ export function captureBeautyPortrait(c) {
   return { faceDetected: true, thumbnail };
 }
 function restoreVideo(c) { c.el?.removeAttribute('data-film-vision-source'); }
+/** Whether clip `c` has been worked on: its effects' picture, made or being made, is kept. */
+export const videoEffectsHeld = (c) => states.has(c);
+/** Whether clip `c` shows its effects' picture now. */
+export const videoEffectsShown = (c) => states.get(c)?.canvas?.style.visibility === 'visible';
 export function hideVideoEffects(c) { const s = states.get(c); if (s?.canvas) s.canvas.style.visibility = 'hidden'; }
 /** A rendered preview covers this source. Stop queued still work until the source is needed again. */
 export function suspendVideoEffects(c) {
@@ -145,63 +165,67 @@ export function setVideoPreview({ mode, editor } = {}) {
   if (typeof editor === 'boolean') editorPreview = editor;
   if (!PREVIEW_MODES.includes(mode) || mode === previewMode) return;
   previewMode = mode;
-  for (const [c, s] of states) { if (s.playing && s.lane === 'precise') s.job = null; s.generation++; s.requestKey = ''; s.lastPaused = ''; s.error = null; if (c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime, false, { lut: s.lut }); }
+  for (const [c, s] of states) { if (s.playing && s.lane === 'precise') s.job = null; s.generation++; s.requestKey = ''; s.lastPaused = ''; s.error = null; if (c.shown) void drawVideoEffects(c, timeOf(c, s), false, { lut: s.lut }); }
 }
 export async function clearVideoAnalysisCache() {
-  for (const s of states.values()) s.output = null;
+  for (const s of states.values()) { s.output = null; s.fine = s.known = null; }
   await Promise.all([...new Set(['interactive', ...lanes.keys()])].map((lane) => processFrame(null, { type: 'clear' }, undefined, lane)));
 }
 function ensureState(c) {
   let s = states.get(c);
-  if (!s) { s = { active: true, phase: 'loading', settings: '', generation: 0, job: null, desired: null, playing: false, side: 256, frames: 0 }; states.set(c, s); }
+  if (!s) { s = { active: true, phase: 'loading', settings: '', generation: 0, edit: 0, job: null, desired: null, playing: false, side: 256, frames: 0 }; states.set(c, s); }
   return s;
 }
 async function run(c, s, request) {
   let bitmap;
   const { settings, config, generation, exact, policy, draft } = request;
-  const lane = exact ? 'export' : draft ? 'interactive' : 'precise';
+  const lane = exact ? 'export' : draft ? 'interactive' : 'precise', still = isStill(c.el);
   s.lane = lane;
   try {
-    if (!s.active || s.generation !== generation || c.el.readyState < 2 || c.el.seeking) return;
+    if (!s.active || s.generation !== generation || !hasPicture(c.el)) return;
     // A draft LUT is local to this editor page. Never reuse an ungraded
     // mask for it or persist it as analysis of the source on disk.
     const lut = request.lut;
     const current = c.el.currentSrc || c.el.src;
     const sourceVersion = lut || keyOnly(settings) ? null : await identity(c);
     const stale = () => !s.active || s.generation !== generation ||
-      (!exact && (c.el.seeking || c.el.readyState < 2 || current !== (c.el.currentSrc || c.el.src)));
+      (!exact && (!hasPicture(c.el) || current !== (c.el.currentSrc || c.el.src)));
     if (stale()) return;
     const playing = draft || (!exact && s.playing);
     const pts = draft && s.playing && c.presented != null && Math.abs(c.el.currentTime - c.presented) < .15 ? c.presented : request.time;
-    const captureStamp = `${generation}:${pts.toFixed(6)}:${draft}`;
+    const captureStamp = `${generation}.${request.edit}:${pts.toFixed(6)}:${draft}`;
     if (!exact && !request.refresh && s.captureStamp === captureStamp && s.time === pts) return;
     s.captureStamp = captureStamp;
-    const plan = previewPlan(settings, { playing, exact, mode: policy, side: s.side });
-    const ratio = Math.min(1, plan.side / Math.max(c.el.videoWidth, c.el.videoHeight));
-    const resizeWidth = Math.max(1, Math.round(c.el.videoWidth * ratio)), resizeHeight = Math.max(1, Math.round(c.el.videoHeight * ratio));
-    const paused = !s.playing && c.el.paused;
+    const plan = previewPlan(settings, { playing, exact, mode: policy, side: s.side, still });
+    const size = pictureSize(c.el), ratio = Math.min(1, plan.side / Math.max(size.w, size.h));
+    const resizeWidth = Math.max(1, Math.round(size.w * ratio)), resizeHeight = Math.max(1, Math.round(size.h * ratio));
+    const paused = still || (!s.playing && c.el.paused);
     let frame, snapshot, picture, texture, graded;
-    try { if (globalThis.VideoFrame && (!lut || paused)) snapshot = new VideoFrame(c.el); } catch {}
+    try { if (!still && globalThis.VideoFrame && (!lut || paused)) snapshot = new VideoFrame(c.el); } catch {}
     try {
-      if (snapshot && paused) picture = decodedPicture(c.el, snapshot.timestamp);
+      if (still) picture = decodedPicture(c.el, 0);
+      else if (snapshot && paused) picture = decodedPicture(c.el, snapshot.timestamp);
       // Higher output frame rates, slow motion and holds can request the
       // same source picture repeatedly. Only reuse an exact canvas, never
       // a lower-resolution preview. sync still updates this tick's CSS.
-      if (exact && picture && s.profile === 'export' && s.output?.picture === picture && s.output.config === config &&
+      if (exact && picture && s.profile === 'export' && s.output?.picture === picture && s.output.config === config && s.output.grade === (lut?.revision ?? 0) &&
           s.canvas && s.canvas.width === resizeWidth && s.canvas.height === resizeHeight) {
         s.time = pts; s.ms = 0;
         c.el.setAttribute('data-film-vision-source', '');
         sync(c, s);
         return;
       }
-      // A worker has one source texture shared by every layer. Only a
-      // pure color key can skip the bitmap entirely; segmentation and
-      // retouching may need its pixels for a new analysis.
+      // A worker has one source texture shared by every layer. A picture that needs no analysis, or whose analysis
+      // the worker has already, is drawn anew from it: a slider then costs one draw, and no bitmap is made at all.
+      // Where the worker has let either go, it says so and is asked again with the pixels.
       if (picture) texture = `${picture.id}:${resizeWidth}x${resizeHeight}:${lut?.revision ?? 0}`;
-      if (!texture || !keyOnly(settings) || request.refresh || lanes.get(lane)?.texture !== texture) {
+      if (!texture || request.refresh || lanes.get(lane)?.texture !== texture
+        || (!keyOnly(settings) && s.known !== `${lane}\0${texture}\0${analysisVariant(plan.settings)}`)) {
         graded = lut?.capture(plan.side, picture);
         if (lut && !graded) texture = null;
-        frame = await (graded ?? createImageBitmap(snapshot ?? c.el, { resizeWidth, resizeHeight }));
+        /* a photo is made much smaller, and may be clear in places: its colors there are kept as they are */
+        const fine = still ? { resizeQuality: 'high', premultiplyAlpha: 'none' } : {};
+        frame = await (graded ?? createImageBitmap(snapshot ?? c.el, { resizeWidth, resizeHeight, ...fine }));
       }
     } finally { snapshot?.close(); }
     // Slider changes, playback jumps and source swaps may supersede a
@@ -209,12 +233,16 @@ async function run(c, s, request) {
     if (stale()) { frame?.close(); return; }
     const started = now();
     const result = await processFrame(frame, {
-      src: graded ? `${current}\0live:${lut.revision}` : c.src, time: pts, settings, exact, playing, policy, sourceVersion,
-      sourceSize: `${c.el.videoWidth}x${c.el.videoHeight}`, analysisSide: s.side, texture,
+      src: lut ? `${current}\0live:${lut.revision}` : c.src, time: pts, settings, exact, playing, policy, sourceVersion, still,
+      sourceSize: `${size.w}x${size.h}`, frameSize: `${resizeWidth}x${resizeHeight}`, analysisSide: s.side, texture, detail: request.fullKey,
     }, (status) => { if (s.active && s.generation === generation) { s.phase = status.phase; s.download = status.download; } }, lane);
     bitmap = result.bitmap;
-    if (stale() || s.settings !== config || s.bypassed) return;
-    if (result.meta?.needFrame && !request.refresh) return run(c, s, { ...request, refresh: true });
+    if (stale() || s.bypassed) return;
+    if (result.meta?.needFrame) return request.refresh ? undefined : run(c, s, { ...request, refresh: true });
+    /* A slider goes on while its picture is made. What it was a moment ago is drawn meanwhile: waiting for the picture
+       of where it is would show none until it stops. */
+    if (exact && s.settings !== config) return;
+    if (texture && result.meta?.texture === texture) s.known = `${lane}\0${texture}\0${analysisVariant(plan.settings)}`;
     if (!exact && !s.playing) {
       const same = request.scrubPicture
         ? request.scrubPicture(c.el) === request.time
@@ -228,7 +256,7 @@ async function run(c, s, request) {
     if (!exact && s.playing && draft && Math.abs(c.el.currentTime - pts) > .18) { hideVideoEffects(c); restoreVideo(c); s.profile = 'original'; return; }
     if (!s.canvas) {
       style ??= document.head.appendChild(document.createElement('style'));
-      style.textContent = 'video[data-film-vision-source]{visibility:hidden!important}';
+      style.textContent = '[data-film-vision-source]{visibility:hidden!important}';
       s.canvas = document.createElement('canvas'); s.canvas.setAttribute('data-film-vision', c.id); s.canvas.style.pointerEvents = 'none';
       s.canvas.addEventListener('contextlost', () => { s.output = null; });
     }
@@ -237,13 +265,14 @@ async function run(c, s, request) {
     const context = s.canvas.getContext('2d');
     context.globalCompositeOperation = 'copy'; context.drawImage(bitmap, 0, 0); context.globalCompositeOperation = 'source-over';
     c.el.setAttribute('data-film-vision-source', '');
-    if (exact && picture) s.output = { picture, config };
+    if (exact && picture) s.output = { picture, config, grade: lut?.revision ?? 0 };
     const completed = now();
     if (s.completed && s.playing) { const fps = 1000 / Math.max(1, completed - s.completed); s.fps = s.fps == null ? fps : s.fps * .8 + fps * .2; }
     s.completed = completed; s.frames++; s.time = pts; s.phase = 'ready'; s.error = null; s.download = null;
     s.profile = request.fullKey ? 'quality' : result.meta?.profile ?? (exact ? 'export' : draft ? 'draft' : 'quality');
     s.backend = result.meta?.backend; s.cache = result.meta?.cache; s.ms = Math.round(elapsed);
     s.faceCount = result.meta?.faceCount ?? 0; s.faceBox = result.meta?.faceBox ?? null;
+    if (!exact && !draft && !s.playing && !lut) s.fine = fineKey(c, pts, settings);
     sync(c, s);
   } catch (error) {
     if (error?.name === 'AbortError' || !s.active || s.generation !== generation) return;
@@ -251,8 +280,10 @@ async function run(c, s, request) {
     if (exact) throw new Error(`clip "${c.id}": ${s.error}`);
   } finally { bitmap?.close(); }
 }
+/** The picture and the analysis of it that a clip's precise picture was drawn from. */
+const fineKey = (c, pts, settings) => `${c.el.currentSrc || c.el.src}\0${pts.toFixed(6)}\0${analysisVariant(settings)}`;
 function pump(c, s) {
-  if (s.exactActive || s.job || !s.desired || !s.active || !c.shown) return;
+  if (s.exactActive || s.job || !s.desired || !s.active || !(c.shown || s.desired.ahead)) return;
   const request = s.desired; s.desired = null;
   const job = run(c, s, request).finally(() => { if (s.job === job) s.job = null; if (s.desired) queueMicrotask(() => pump(c, s)); });
   s.job = job;
@@ -268,14 +299,18 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   const s = ensureState(c), config = JSON.stringify(settings), playing = !exact && (context.playing ?? !c.el.paused);
   if (s.suspended) { s.suspended = false; s.requestKey = ''; s.lastPaused = ''; }
   if (!exact && s.exactActive) return;
-  const lut = exact ? null : context.lut ?? null;
+  /* a video's exact picture is of its graded copy; a still has none, and a color that moves is in no copy */
+  const still = isStill(c.el), lut = context.lut ?? null;
   const source = c.el.currentSrc || c.el.src;
   if (s.settings !== config || s.lut !== lut || s.source !== source) {
-    s.lut = lut; s.source = source;
     const model = `${settings.mode}:${settings.quality}`;
+    /* a control moved, on the same picture: what is being made of it is still worth showing (see run) */
+    const moved = s.model === model && s.lut === lut && s.source === source && !s.bypassed;
+    s.lut = lut; s.source = source;
     if (s.job && s.model !== model) rejectLane(s.lane, new DOMException('Video effects model changed.', 'AbortError'));
     s.needsDetail = (settings.cutout && [2, 4].includes(settings.mode)) || (hasBeauty(settings) && settings.quality >= .5);
-    s.settings = config; s.model = model; s.generation++; s.requestKey = ''; s.lastPaused = ''; s.error = null;
+    s.settings = config; s.model = model; s.edit++; if (!moved) s.generation++;
+    s.requestKey = ''; s.lastPaused = ''; s.error = null;
   }
   if (s.playing !== playing) { if (playing && s.lane === 'precise') s.job = null; s.generation++; s.playing = playing; s.requestKey = ''; s.lastPaused = ''; s.fps = null; s.completed = null; }
   s.bypassed = false;
@@ -290,11 +325,12 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   if (!playing) s.pausedTime = pts;
   s.lastRequested = pts;
   sync(c, s);
-  if (!exact && s.canvas && Math.abs((picture ?? time) - (s.time ?? time)) > .18) { hideVideoEffects(c); restoreVideo(c); }
-  if (c.el.readyState < 2 || c.el.seeking) { if (exact) throw new Error(`clip "${c.id}": its video frame is not decoded for processing`); return; }
+  /* a moving picture's last frame stands until this one is made */
+  if (!exact && !still && s.canvas && Math.abs((picture ?? time) - (s.time ?? time)) > .18) { hideVideoEffects(c); restoreVideo(c); }
+  if (!hasPicture(c.el)) { if (exact) throw new Error(`clip "${c.id}": its ${still ? 'picture' : 'video frame'} is not decoded for processing`); return; }
   const request = {
-    settings, config, lut, generation: s.generation, time: pts, exact, policy: previewMode, draft: playing && previewMode !== 'quality',
-    scrubPicture: picture != null ? context.scrubPicture : null,
+    settings, config, lut, generation: s.generation, edit: s.edit, time: pts, exact, policy: previewMode, draft: playing && previewMode !== 'quality',
+    scrubPicture: picture != null ? context.scrubPicture : null, ahead: Boolean(context.ahead),
   };
   if (exact) {
     s.exactActive = true; clearTimeout(s.stillTimer); s.desired = null; s.generation++;
@@ -302,16 +338,21 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
     finally { s.exactActive = false; s.refining = false; }
     return;
   }
-  const key = `${s.generation}:${pts.toFixed(6)}:${playing}`;
+  const key = `${s.generation}.${s.edit}:${pts.toFixed(6)}:${playing}`;
   if (key !== s.requestKey) {
     s.requestKey = key;
     // Paused scrubbing gets a lightweight frame first, followed by the selected precise effect.
     // Pure chroma key has no analysis pass. If the source already fits the
     // interactive texture, the second worker would repeat the same shader.
+    const { w, h } = pictureSize(c.el);
     const fullKey = !playing && keyOnly(settings) &&
-      Math.max(c.el.videoWidth, c.el.videoHeight) <= previewPlan(settings, { playing: true, mode: 'smooth' }).side;
-    s.desired = { ...request, fullKey, draft: playing ? previewMode !== 'quality' : true, policy: playing ? previewMode : 'smooth' };
-    if (fullKey) { clearTimeout(s.stillTimer); s.lastPaused = key; s.refining = false; }
+      Math.max(w, h) <= previewPlan(settings, { playing: true, mode: 'smooth' }).side;
+    // The precise picture of this moment is there already: a control moved on it is drawn from the same analysis, at
+    // once and as fine. A still about to come on has the time for its precise picture straight away.
+    const fine = !playing && !fullKey && (context.ahead || (!lut && s.fine === fineKey(c, pts, settings)));
+    s.desired = fine ? { ...request, draft: false }
+      : { ...request, fullKey, draft: playing ? previewMode !== 'quality' : true, policy: playing ? previewMode : 'smooth' };
+    if (fullKey || fine) { clearTimeout(s.stillTimer); s.lastPaused = key; s.refining = false; }
     pump(c, s);
   }
   if (!playing && s.lastPaused !== key) {
@@ -329,7 +370,7 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
     // starts the queued edit, but does not mean that edit is on the canvas.
     const queued = Boolean(s.desired);
     await s.job;
-    if (queued && s.requestKey === key && s.generation === request.generation && s.job) await s.job;
+    if (queued && s.requestKey === key && s.job) await s.job;
   }
 }
 window.addEventListener('pagehide', () => { for (const c of states.keys()) clearVideoEffects(c); rejectAll(new DOMException('The film was closed.', 'AbortError')); });

@@ -5,7 +5,8 @@
  *
  * A click on the curve's box adds a point there; a point is dragged, and taken out by a double-click or dragged off
  * the box. Curves that bend a value round its own (hue, saturation, luma gains) are drawn flat at "as it is", up and down
- * from it: a colorist's hue curves.
+ * from it: a colorist's hue curves. The others, and hue against hue, never go down (OpenColorIO takes no other, and the
+ * whole grade would be lost): a point goes no higher or lower than those beside it.
  */
 import * as React from 'react';
 import { evalCurve, fitCurve, HUE_CURVE_SPLINE } from 'openfilm/color';
@@ -112,6 +113,12 @@ export function CurveEditor({ kind, points, onPreview, onCommit, histogram }: {
   const near = (px: number, py: number) => pts.findIndex((p) => { const [bx, by] = toBox(p); return Math.hypot(bx - px, by - py) < 8; });
   const local = (e: React.PointerEvent) => { const r = box.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const sorted = (list: Points) => [...list].sort((a, b) => a[0] - b[0]);
+  /** The height point `i` can have between those beside it (hue against hue: round to the other end's). */
+  const level = (list: Points, i: number, y: number) => {
+    if (shown.flat && kind !== 'hueHue') return y;
+    const before = list[i - 1]?.[1] ?? (shown.flat ? list[list.length - 1]![1] - 1 : 0), after = list[i + 1]?.[1] ?? (shown.flat ? list[0]![1] + 1 : 1);
+    return Math.min(after, Math.max(before, y));
+  };
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const [px, py] = local(e);
@@ -120,6 +127,7 @@ export function CurveEditor({ kind, points, onPreview, onCommit, histogram }: {
     if (i < 0) {
       list = sorted([...list, fromBox(px, py)]);
       i = list.findIndex((p) => p[0] === fromBox(px, py)[0]);
+      list[i] = [list[i]![0], level(list, i, list[i]![1])];
     }
     drag.current = { i, pts: list };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -142,7 +150,7 @@ export function CurveEditor({ kind, points, onPreview, onCommit, histogram }: {
     const lo = d.i > 0 ? list[d.i - 1]![0] + 0.01 : 0, hi = d.i < list.length - 1 ? list[d.i + 1]![0] - 0.01 : 1;
     x = end ? list[d.i]![0] : Math.min(hi, Math.max(lo, x));
     if (kind === 'hueHue') y = x + (y - fromBox(px, py)[0]);
-    list[d.i] = [round(x), round(y)];
+    list[d.i] = [round(x), level(list, d.i, round(y))];
     setLive(list); onPreview(list);
   };
   const up = (e: React.PointerEvent) => {

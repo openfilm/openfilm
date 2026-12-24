@@ -1,0 +1,46 @@
+/* A video one wants a film like (Watched): on the stage of its dialog, which is dark in either theme, and in the drawer
+   of Chat's home, which is as light or dark as the page. */
+.film { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.film > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: inherit; opacity: .7; }
+.empty > svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { rotate: 1turn; } }
+
+.foot { display: flex; flex-direction: column; min-height: 116px; padding: 0 34px 24px; }
+.foot > p { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 14px; line-height: 20px; }
+.foot > p > b { font-weight: 600; }
+.foot > p > em { margin-left: auto; color: rgb(255 255 255 / .74); font-size: 13px; font-style: normal; font-variant-numeric: tabular-nums; }
+.foot > small { margin-top: 3px; color: rgb(255 255 255 / .74); font-size: 12.5px; line-height: 18px; }
+.foot > .why { align-items: flex-start; margin-top: 0; }
+.why > svg { flex: none; margin-top: 2px; }
+.inks { display: flex; gap: 5px; margin-left: auto; }
+.inks > i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / .28); }
+
+.nothing { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; gap: 8px; padding: 0 48px 24px; text-align: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+.nothing > svg { margin-bottom: 4px; opacity: .82; }
+.nothing > p { max-width: 360px; margin: 0; font-size: 15px; font-weight: 500; line-height: 23px; }
+.nothing > small { max-width: 320px; color: rgb(255 255 255 / .74); font-size: 13px; line-height: 20px; }
+
+/* its shots, each as wide as it is long */
+.reel { display: flex; gap: 2px; height: 46px; overflow: hidden; border-radius: 9px; }
+.reel[data-close] { gap: 1px; }
+.reel > * { position: relative; flex: 1 1 0; min-width: 2px; height: 100%; padding: 0; overflow: hidden; background: rgb(255 255 255 / .1); outline: none; }
+.reel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: come .24s ease both; }
+@keyframes come { from { opacity: 0; } }
+.reel > button::after { content: ''; position: absolute; inset: 0; background: #000; opacity: .34; transition: opacity .12s ease; }
+.reel > button:is(:hover, [data-now])::after { opacity: 0; }
+.reel > button[data-now] { box-shadow: 0 0 0 2px #fff; border-radius: 3px; z-index: 1; }
+
+/* in the drawer */
+.face, .face > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lines { display: flex; flex-direction: column; min-width: 0; }
+.lines > p { overflow: hidden; margin: 0; font-size: 13.5px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.lines > small { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-muted); font-size: 12.5px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.lines > small > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.lines > small[data-failed] { color: var(--text); }
+.lines > small > button { flex: none; height: 20px; margin: 0; padding: 0 6px; border-radius: 6px; color: var(--accent); font-weight: 500; }
+.lines > small > button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.lines > .reel { height: 24px; margin-top: 5px; border-radius: 6px; }
+.lines > .reel > * { background: color-mix(in srgb, var(--text) 9%, transparent); }
+
+@media (prefers-reduced-motion: reduce) { .empty > svg { animation-duration: 3s; } .reel img { animation: none; } }

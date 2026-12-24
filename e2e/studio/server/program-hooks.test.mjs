@@ -75,8 +75,8 @@ test('a plugin\'s server code answers merge, summary, made and notes; not let, o
   assert.deepEqual(await mergeFile('film.html', 'a\n', 'a\n', 'b\n', film), { text: 'b\n', clash: false });
   assert.equal((await mergeFile('film.html', 'a\nb\n', 'a\nc\n', 'x\nb\n', film))?.text, 'x\nc\n');
 
-  /* what it made: not asked of a project without the file it keeps that in (its `made`), as VS Code starts an
-     extension only for a folder holding its files */
+  /* what it made: not asked of a project without the file it keeps that in (its `made`): one it
+     never worked in never starts the host */
   assert.deepEqual((await madeByPlugins(film)).filter((m) => m.path.startsWith('boards/')), []);
   writeFileSync(join(film, 'boards', 'made.json'), '{}\n');
   assert.equal(holds(film, ['boards/made.json']), true);

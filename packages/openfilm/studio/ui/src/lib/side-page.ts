@@ -56,3 +56,20 @@ export function setSidePageShown(on: boolean, by: object = showing): void {
 export function useSidePageShown(): boolean {
   return React.useSyncExternalStore((listener) => { shownListeners.add(listener); return () => { shownListeners.delete(listener); }; }, () => shown);
 }
+
+/* The sidebar's New chat uses the project's own composer across the workspace. The editor and
+   chat have separate React roots in this window. Only the explicit request is full width, never
+   a blank conversation restored with a project. It does not change the saved panel layout. */
+let chatStart: string | null = null;
+const startListeners = new Set<() => void>();
+export function setChatStart(projectId: string | null): void {
+  if (projectId === chatStart) return;
+  chatStart = projectId;
+  for (const listener of startListeners) listener();
+}
+export function useChatStart(projectId: string): boolean {
+  return React.useSyncExternalStore((listener) => {
+    startListeners.add(listener);
+    return () => { startListeners.delete(listener); };
+  }, () => chatStart === projectId);
+}

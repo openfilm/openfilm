@@ -5,9 +5,11 @@
  * as a reference, the voice
  * the agent makes the voice-over in; its "Generate" previews words typed in SpeakDialog before an explicit action
  * puts them on the film at the playhead. A voice whose service is not connected says so; its "Connect" opens Services.
+ * Words of the film waiting to be read aloud (lib/speak-words) are told above the list; the voice picked for them has
+ * them written in its dialog.
  */
 import React from 'react';
-import { AudioLines, Loader2, Pause, Play, Plus, RotateCw, Square, Star, Trash2 } from 'lucide-react';
+import { AudioLines, Loader2, Pause, Play, Plus, RotateCw, Square, Star, Trash2, X } from 'lucide-react';
 import { useLanguage, useT, type Language } from '@/i18n';
 import { chat } from '@/studio';
 import { toggleFavorite, askHere, useLibraryHere, type HereState } from '@/lib/library';
@@ -20,6 +22,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { MenuSelect } from '../MenuSelect';
 import { isPrivateVoice, MY_VOICES, privateVoiceAccess, refreshPrivateVoice, removePrivateVoice, usePrivateVoices, type PrivateVoice } from '@/lib/private-voices';
 import { providerName } from '@/lib/providers';
+import { useWordsToSpeak, wordsSpoken } from '@/lib/speak-words';
 import {
   languageOf, sampleUrl, useLibraryVoices, useServices, voiceAccess, voiceKey, voiceLook, voiceRef,
   type LibraryVoice, type VoiceAccess, type VoiceService, type SpeakVoice,
@@ -63,6 +66,8 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
   const [gender, setGender] = React.useState<'' | 'm' | 'f' | 'pair'>('');
   const [choosing, setChoosing] = React.useState(false);
   const [speaking, setSpeaking] = React.useState<LibraryVoice | null>(null);
+  /* words of the film to be read aloud, by the voice picked here */
+  const words = useWordsToSpeak();
   const mine = usePrivateVoices();
   const [dialog, setDialog] = React.useState(false);
   const [removing, setRemoving] = React.useState<PrivateVoice | null>(null);
@@ -74,7 +79,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
 
   const byId = React.useMemo(() => new Map((library?.providers ?? []).map((s) => [s.id, s])), [library]);
   const shown = React.useMemo(() => (group === MY_VOICES ? mine.voices : group === STARRED
-    ? [...(library?.voices ?? []), ...mine.voices].filter((v) => favorites.includes(voiceKey(v)))
+    ? [...(library?.voices ?? []), ...(library?.legacy ?? []), ...mine.voices].filter((v) => favorites.includes(voiceKey(v)))
     : (library?.voices ?? []).filter((v) => !group || v.provider === group)), [library, group, favorites, mine.voices]);
   const accessOf = (v: LibraryVoice) => isPrivateVoice(v) ? privateVoiceAccess(v) : access[v.provider];
   const serviceOf = (v: LibraryVoice) => isPrivateVoice(v) ? mine.services.find((s) => s.id === v.provider) : byId.get(v.provider);
@@ -136,6 +141,17 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
   return (
     /* focused by a click in it, so Enter and Esc reach it */
     <div className="flex min-h-0 flex-1 flex-col outline-none" tabIndex={-1} onKeyDown={onKey}>
+      {words && speak ? (
+        <div data-words-to-speak="" role="status" className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-[var(--bg-field)] py-1.5 pl-2.5 pr-1.5">
+          <AudioLines size={14} className="shrink-0 text-[var(--accent)]" />
+          <span className="min-w-0 flex-1 text-[11.5px] text-[var(--text-muted)]">
+            <span className="block">{t('voiceSpeak.pickFor')}</span>
+            <span className="block truncate text-[12px] text-[var(--text)]" title={words.text}>{words.text.replace(/\s+/g, ' ')}</span>
+          </span>
+          <button type="button" aria-label={t('voiceSpeak.putAway')} title={t('voiceSpeak.putAway')} onClick={wordsSpoken}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={13} /></button>
+        </div>
+      ) : null}
       {group === MY_VOICES && mine.voices.length ? <div className="flex items-center gap-2 px-3 pb-2" data-my-voices-actions="">
         <button type="button" disabled={busy || mine.loading} onClick={() => openDialog()} className="flex h-7 items-center gap-1.5 rounded-lg bg-[var(--bg-field)] px-2.5 text-[12px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-50"><Plus size={13} />{t('myVoices.clone')}</button>
       </div> : null}
@@ -178,7 +194,7 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
               picked={picked === key} sounding={sounding === key} kept={favorites.includes(key)} languageName={languageName}
               here={isPrivateVoice(v) ? 'here' : loading ? 'fetching' : player.item?.id === key && player.error != null ? 'failed' : here}
               onPlay={() => play(v)} onUse={() => use(v)} onServices={onServices}
-              onSpeak={speak && accessOf(v) ? () => { player.pause(); setSpeaking(v); } : undefined}
+              onSpeak={speak && accessOf(v) ? () => { player.pause(); setSpeaking(v); } : undefined} waiting={words != null}
               onRefresh={isPrivateVoice(v) && v.available ? () => { void run(() => refreshPrivateVoice(v.uid)); } : undefined}
               onRemove={isPrivateVoice(v) ? () => setRemoving(v) : undefined}
             />
@@ -191,12 +207,13 @@ export function VoicesPane({ group, query, favorites, onServices, onAll, onMyVoi
           </button>
         ) : null}
       </div>
-      {choosing ? <PairPicker voices={(library?.voices ?? []).filter((v) => !v.pair && v.dialogue !== false && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
+      {choosing ? <PairPicker voices={[...(library?.voices ?? []), ...(library?.legacy ?? [])].filter((v) => !v.pair && v.dialogue !== false && v.provider === 'doubao' && accessOf(v))} languageName={languageName}
         onClose={() => setChoosing(false)} onPick={(pair) => { setChoosing(false); player.pause(); setSpeaking(pair); }} /> : null}
       <MiniPlayer target={previewBar} player={player} name={player.item?.voice.name ?? ''} />
       {speaking && speak && accessOf(speaking) ? (
         <SpeakDialog voice={speaking} service={serviceOf(speaking)?.name ?? speaking.provider} onClose={() => { setSpeaking(null); void mine.reload(); }}
-          onSpeak={(text) => speak(speaking, accessOf(speaking)!, text)} />
+          {...(words ? { words: words.text, onAdded: wordsSpoken } : {})}
+          onSpeak={(text) => speak(speaking, accessOf(speaking)!, text, words?.atMs)} />
       ) : null}
       {dialog ? <CloneVoiceDialog services={mine.services} projectId={projectId} onClose={() => { setDialog(false); void mine.reload(); }} onSaved={(v, useNow) => { setDialog(false); setLanguage(''); setGender(''); onMyVoices(); onPick(voiceKey(v)); if (useNow && speak) setSpeaking(v); }} /> : null}
       <ConfirmDialog open={!!removing} title={t('myVoices.remove')} description={t('myVoices.removeNote')} danger onCancel={() => setRemoving(null)} onConfirm={() => { if (removing) void run(async () => { await removePrivateVoice(removing.uid); setRemoving(null); player.close(); }); }} />
@@ -218,8 +235,10 @@ const SHADE_FIELD = 'bg-[linear-gradient(to_right,transparent,var(--bg-field)_36
 const SHADE_PANEL = 'bg-[linear-gradient(to_right,transparent,var(--bg-panel)_36px)]';
 const SHADE_HOVER = 'group-hover:bg-[linear-gradient(to_right,transparent,var(--bg-field)_36px),linear-gradient(to_right,transparent,var(--bg-panel)_36px)]';
 
-function VoiceRow({ voice, service, access, showService, picked, sounding, here, kept, languageName, onPlay, onUse, onServices, onSpeak, onRefresh, onRemove }: {
+function VoiceRow({ voice, service, access, showService, picked, sounding, here, kept, waiting, languageName, onPlay, onUse, onServices, onSpeak, onRefresh, onRemove }: {
   voice: LibraryVoice; service: VoiceService | undefined; access: VoiceAccess | undefined; showService: boolean;
+  /** Words wait to be read aloud: the button that reads them stands on every row. */
+  waiting: boolean;
   picked: boolean; sounding: boolean; here: HereState; kept: boolean; languageName: (code: string) => string;
   onPlay: () => void; onUse: () => void; onServices: () => void; onSpeak?: () => void;
   onRefresh?: () => void; onRemove?: () => void;
@@ -256,7 +275,7 @@ function VoiceRow({ voice, service, access, showService, picked, sounding, here,
       {/* what it offers, over the row's end under the pointer, the words fading out under the row's own color; else a
           star kept */}
       {/* a button shown at rest (to download, a picked row's "+", one's own voice's) has the words fade under it then too */}
-      <span className={`absolute inset-y-0 right-0 flex items-center gap-1.5 rounded-r-lg pl-10 pr-2 ${picked ? SHADE_FIELD : here !== 'here' || own ? SHADE_PANEL : ''} ${SHADE_HOVER}`}>
+      <span className={`absolute inset-y-0 right-0 flex items-center gap-1.5 rounded-r-lg pl-10 pr-2 ${picked ? SHADE_FIELD : here !== 'here' || own || (waiting && onSpeak) ? SHADE_PANEL : ''} ${SHADE_HOVER}`}>
         {own ? <>
           {state === 'creating' || state === 'training' ? <Loader2 size={12} className="animate-spin text-[var(--text-muted)]" /> : null}
           {onRefresh ? <button type="button" aria-label={t('myVoices.refresh')} disabled={state === 'creating'} onClick={(e) => { e.stopPropagation(); onRefresh(); }} className={`${PANEL_ROUND} text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-40`}><RotateCw size={12} /></button> : null}
@@ -274,7 +293,7 @@ function VoiceRow({ voice, service, access, showService, picked, sounding, here,
         </button>
         {access && onSpeak ? (
           <button type="button" data-voice-speak="" aria-label={t('voiceSpeak.open')} onClick={(e) => { e.stopPropagation(); onSpeak(); }}
-            className={`${PANEL_ROUND} ${ADD_HOVER} hidden text-[var(--text)] group-hover:grid`}>
+            className={`${PANEL_ROUND} ${ADD_HOVER} ${waiting ? 'grid' : 'hidden group-hover:grid'} text-[var(--text)]`}>
             <AudioLines size={12} strokeWidth={2.4} />
           </button>
         ) : null}

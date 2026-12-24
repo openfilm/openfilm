@@ -8,7 +8,7 @@
  * connection's speed, thrown away), then the chosen size's playlist, its init piece and first piece: 4.7–6.1 s.
  *
  * - No test piece (`testBandwidth: false`): the first size is chosen from how fast this computer's connection was
- *   last measured, kept here between films and visits (`rememberSpeed`), as YouTube starts at the size that played
+ *   last measured, kept here between films and visits (`rememberSpeed`), so a film starts at the size that played
  *   last time; on a first visit at 2.5 Mb/s (480p), then up as the pieces come.
  * - Read ahead (`warmStream`): a card the pointer rests on has its master, the size it would start in and that size's
  *   init piece read into the browser's cache (they are kept a year: a version of a film never changes), and its first

@@ -38,7 +38,7 @@ export function beautyVarsOf(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   /** @type {Record<string, string>} */
   const out = {};
-  for (const [key, value] of Object.entries(raw).slice(0, 40)) {
+  for (const [key, value] of Object.entries(raw).slice(0, 80)) {
     if (!BEAUTY_VAR.test(key) || typeof value !== 'string') continue;
     const trimmed = value.trim();
     if (BEAUTY_VALUE.test(trimmed)) out[key] = trimmed;

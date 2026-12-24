@@ -76,7 +76,7 @@
 .picks em { flex: none; color: var(--text-faint); font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; }
 .pickMark { flex: none; display: grid; place-items: center; }
 .pickWords { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.pickWords b { color: var(--text); font-size: 14px; font-weight: 550; }
+.pickWords b { color: var(--text); font-size: 14px; font-weight: 600; }
 .pickWords small { overflow: hidden; color: var(--text-faint); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 140px; border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--text) 22%, transparent); color: var(--text-muted); font-size: 14px; transition: border-color .12s, background .12s, color .12s; }
 .drop small { color: var(--text-faint); font-size: 12.5px; }

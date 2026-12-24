@@ -1,5 +1,5 @@
 /**
- * What the Mac app's Info.plist says of the network and of what it asks the person for, as Claude's desktop app says it.
+ * What the Mac app's Info.plist says of the network and of what it asks the person for.
  *
  *   · App Transport Security: the app's own system connections (Squirrel.Mac fetching an update, through NSURLSession)
  *     are encrypted, except to this computer and its network. electron-builder writes `NSAllowsArbitraryLoads: true`

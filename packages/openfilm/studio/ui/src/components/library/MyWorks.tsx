@@ -1,11 +1,11 @@
 /**
- * 作品管理: everything the person published to the Community, as a creator studio lists it (YouTube Studio's Content,
- * Bilibili's 稿件管理, the Unity publisher portal): one row a work (not a version), tabs by kind with how many each
- * has, how they stand as chips with their counts (none shown while empty), a table of its picture and name, how it
+ * 作品管理: everything the person published to the Community, as a creator studio lists it:
+ * one row a work (not a version), tabs by kind with how many each has, how they stand as chips with their counts (none
+ * shown while empty), a table of its picture and name, how it
  * stands, its version (a newer one's state under the live one), when it changed, how many got it, its likes and
  * comments; what one does with a row in its own column at its right as the pointer is over it (its details, its page
  * in the Community, more: a new version, its link, deleting it). Rows are ticked to be deleted together, the table's
- * head then saying how many and Delete. Deleting is for good, as YouTube's and Bilibili's is: said plainly, with a box
+ * head then saying how many and Delete. Deleting is for good: said plainly, with a box
  * to tick, before it is done (DeleteWorks). A row opened is the work's own page here: its numbers and facts, its
  * versions with how each review went, its comments, and what needs changing with why. Drafts kept on this computer are
  * rows too. Publishing starts from the Community's Publish (lib/community-share askPublishKind), its steps in a window
@@ -386,13 +386,12 @@ export function useGets(): (work: Work, look: WorkLook) => number | null {
   };
 }
 
-/* a work's plays, likes and comments as its page in the Community counts them (a pack shared as its things: its pack's) */
+/* a work's likes and comments as its page in the Community counts them (a pack shared as its things: its pack's) */
 function useCounted(work: Work, look: WorkLook) {
   const social = useSocial();
   const entry = (look.entry ?? work.entry)?.toLowerCase();
   const c = entry ? social.counts[entry] : undefined;
-  const plays = work.kind === 'film' && work.state === 'listed' ? c?.views ?? null : null;
-  return { ...work, likes: c?.likes ?? work.likes, comments: c?.comments ?? work.comments, plays };
+  return { ...work, likes: c?.likes ?? work.likes, comments: c?.comments ?? work.comments };
 }
 
 /** One work in the table: its tick, its picture and name, how it stands, its versions, when, how many got it, likes and comments; what to do in its own column. */
@@ -402,7 +401,6 @@ function WorkRow({ work: given, look, when, chosen, onChoose, onOpen, onDelete, 
 }) {
   const gets = useGets()(given, look);
   const t = useT();
-  const language = useLanguage();
   const work = useCounted(given, look);
   const again = useAgain(work, ownSkills, onShareSkill, look.entry ?? null);
   const stop = useStopped(work, again);
@@ -434,7 +432,6 @@ function WorkRow({ work: given, look, when, chosen, onChoose, onOpen, onDelete, 
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-medium text-[var(--text)]">{look.title}</span>
             <span className={`block truncate text-[12.5px] ${work.state === 'changes' ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>
-              {work.plays != null ? <span data-work-plays="">{t('film.viewCount').replace('{n}', work.plays.toLocaleString(language))} · </span> : null}
               {work.state === 'changes' && work.note ? reviewNote(work.note, t).summary : look.meta ?? t(`works.kind_${kindOf(work)}`)}
             </span>
           </span>
@@ -471,7 +468,7 @@ function IconButton({ label, onClick, expanded, children }: { label: string; onC
 }
 
 /**
- * Deleting works for good, said plainly before it is done, as YouTube Studio asks: which, that they go from the
+ * Deleting works for good, said plainly before it is done: which, that they go from the
  * Community, the person's page and their works, that their likes, comments and saves go with them, that what others
  * already got stays theirs; a box to tick that it cannot be undone; then each is deleted in turn (the Community's
  * `DELETE submissions/:id`, every version of it). What could not be is said, here when nothing went, else after.
@@ -547,8 +544,8 @@ function DeleteWorks({ works, look, onDone, onCancel }: {
 }
 
 /**
- * One work's own page in 作品管理, as YouTube Studio's page of one video is: the way back; a head card (its picture,
- * what sort it is, its name, how it stands, its version and when it changed; a new version, its page in the Community,
+ * One work's own page in 作品管理: the way back; a head card (its picture, what sort it is, its name, how it stands,
+ * its version and when it changed; a new version, its page in the Community,
  * more); what needs changing and why; then tabs: its overview (its numbers as a strip, its facts, the latest said on
  * it), its versions as a timeline with how each review went, its words in every language, and what was said on it, in
  * threads answered here.
@@ -658,7 +655,6 @@ function WorkPage({ work, look, when, ownSkills, onShareSkill, onBack, onDeleted
         {tab === 'overview' ? (
           <div className={studio.board}>
             <Metrics label={t('works.tab_overview')} items={[
-              ...(work.kind === 'film' && listed ? [{ key: 'plays', label: t('works.plays'), value: counted.plays }] : []),
               { key: 'likes', label: t('works.likes'), value: listed ? counted.likes : null },
               { key: 'comments', label: t('works.comments'), value: listed ? counted.comments : null, ...(listed && entry ? { go: () => setTab('comments') } : {}) },
               { key: 'gets', label: t('works.gets'), value: listed && gets != null ? gets : null },

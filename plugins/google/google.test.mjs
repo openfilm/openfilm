@@ -86,6 +86,13 @@ test('a picture: the ratio and size asked, the extension from what came back, tr
   assert.equal(result.files[0].path, 'assets/image/hero.jpg');
   assert.equal(result.index[0].w, 1280);
   assert.match(result.receipt.notes[0], /--transparent/);
+  assert.equal(seen.at(-1).url.pathname, '/v1beta/models/gemini-nano-banana-3:generateContent');
+  /* the drafts it sends while it thinks are not the picture it made */
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex');
+  const part = (data, thought) => ({ ...(thought ? { thought: true } : {}), inlineData: { mimeType: 'image/png', data: Buffer.from(data).toString('base64') } });
+  reply = () => [200, { candidates: [{ content: { parts: [part('draft 1', true), part('draft 2', true), part(png)] } }] }];
+  const made = await google.run('image', { out: 'final', prompt: 'a key' }, ctx());
+  assert.deepEqual(Buffer.from(made.files[0].bytes), png);
   reply = () => [200, { promptFeedback: { blockReason: 'SAFETY' } }];
   await assert.rejects(google.run('image', { out: 'x', prompt: 'y' }, ctx()), /no image \(SAFETY\)/);
 });
@@ -101,7 +108,7 @@ test('a picture from reference pictures: each sent inline after the prompt, as m
   assert.deepEqual(parts.slice(1).map((p) => Buffer.from(p.inline_data.data, 'base64').toString()), ['duck', 'cup', 'sun']);
 
   /* the canvas offers as many as each model takes */
-  assert.deepEqual(google.models.image.map((m) => [m.id, m.spec.refs]), [['gemini-3.1-flash-image', 14], ['gemini-3-pro-image', 14], ['gemini-3.1-flash-lite-image', 1]]);
+  assert.deepEqual(google.models.image.map((m) => [m.id, m.spec.refs]), [['gemini-nano-banana-3', 14], ['gemini-3-pro-image', 14], ['gemini-3.1-flash-lite-image', 1]]);
   const many = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`assets/image/r${i}.png`, Buffer.from('r')]));
   await assert.rejects(google.run('image', { out: 'x', prompt: 'y', ref: Object.keys(many) }, ctx(many)), /at most 14 pictures/);
   await assert.rejects(google.run('image', { out: 'x', prompt: 'y', ref: Object.keys(files) }, { ...ctx(files), model: 'gemini-3.1-flash-lite-image' }), /Flash-Lite Image is made from at most 1 picture\./);

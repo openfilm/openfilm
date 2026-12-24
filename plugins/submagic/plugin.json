@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "submagic",
+  "description": "Captioned shorts with Submagic: the agent adds animated captions, b-roll, zooms and a hook title, or cuts a YouTube video into clips.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/submagic",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 147,
+      "icon": "plug",
+      "title": {
+        "en": "Submagic",
+        "zh-CN": "Submagic",
+        "ja": "Submagic",
+        "ko": "Submagic",
+        "es": "Submagic"
+      },
+      "summary": {
+        "en": "Captioned shorts with Submagic: the agent adds animated captions, b-roll, zooms and a hook title, or cuts a YouTube video into clips.",
+        "zh-CN": "用 Submagic 做带字幕的短视频：智能体加上动态字幕、空镜、推拉和开头标题，或者把 YouTube 长视频剪成短片。",
+        "ja": "Submagic で字幕付きショート：動く字幕、差し込み映像、ズーム、冒頭タイトルを付けたり、YouTube の動画を短く切り出したりします。",
+        "ko": "Submagic으로 자막 숏폼 만들기: 움직이는 자막, 자료 화면, 줌, 첫 제목을 넣거나 YouTube 영상을 짧은 클립으로 자릅니다.",
+        "es": "Vídeos cortos con subtítulos en Submagic: el agente añade subtítulos animados, planos de recurso, zooms y un título inicial, o saca clips de un vídeo de YouTube."
+      },
+      "details": {
+        "en": "When to use it: you make talking shorts. For a file on this computer the agent gives you an upload page, and you pick the file there. Each video spends your plan's credits, and free ones carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Add animated captions and a strong hook title to this talking video\". It posts to your social accounts only if you ask for it. The agent asks you before it spends credits, posts or changes anything in Submagic.",
+        "zh-CN": "什么时候用：你做口播短视频。电脑上的文件，智能体会给你一个上传页面，由你自己选。每条视频花你套餐里的点数，免费版带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「给这条口播加上动态字幕和一个抓人的开头标题」。只有你要求时，它才会发到你的社媒账号。花点数、发布或改动 Submagic 里的东西前，智能体会先问你。",
+        "ja": "使うとき：話し手が映るショート動画を作るとき。このパソコンのファイルは、渡されるアップロードページで自分で選びます。1 本ごとにプランのクレジットを使い、無料版には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「このトーク動画に動く字幕と引きのある冒頭タイトルを付けて」。SNS への投稿は、頼んだときだけ行います。クレジットを使う前、投稿の前、Submagic の中を変える前には確認されます。",
+        "ko": "언제: 말하는 숏폼 영상을 만들 때. 이 컴퓨터의 파일은 에이전트가 주는 업로드 페이지에서 직접 고릅니다. 영상마다 요금제의 크레딧이 들고, 무료 요금제에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 말하는 영상에 움직이는 자막과 눈길 끄는 첫 제목을 넣어 줘\". 소셜 계정에 올리는 일은 요청할 때만 합니다. 크레딧을 쓰거나 게시하거나 Submagic의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: haces vídeos cortos hablando a cámara. Para un archivo de este ordenador, el agente te da una página y tú eliges el archivo. Cada vídeo gasta créditos de tu plan, y los gratuitos llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Ponle subtítulos animados y un buen título inicial a este vídeo hablado». Solo publica en tus redes si se lo pides. El agente te pregunta antes de gastar créditos, publicar o cambiar algo en Submagic."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "给这条口播加上动态字幕和一个抓人的开头标题",
+            "does": "给你上传页面，做好后把视频和链接给你。"
+          },
+          {
+            "say": "把这条 YouTube 长视频剪成几条短片",
+            "does": "让 Submagic 挑出精彩片段，加好字幕。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Add animated captions and a strong hook title to this talking video",
+            "does": "Gives you the upload page, then the finished video and its link."
+          },
+          {
+            "say": "Cut this long YouTube video into a few shorts",
+            "does": "Has Submagic pick the best moments and caption them."
+          }
+        ],
+        "ja": [
+          {
+            "say": "このトーク動画に動く字幕と引きのある冒頭タイトルを付けて",
+            "does": "アップロードページを渡し、完成した動画とリンクを返します。"
+          },
+          {
+            "say": "この長い YouTube 動画をショート数本に切り出して",
+            "does": "Submagic が見どころを選び、字幕も付けます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 말하는 영상에 움직이는 자막과 눈길 끄는 첫 제목을 넣어 줘",
+            "does": "업로드 페이지를 주고, 완성된 영상과 링크를 돌려줍니다."
+          },
+          {
+            "say": "이 긴 YouTube 영상을 짧은 영상 몇 개로 잘라 줘",
+            "does": "Submagic이 좋은 순간을 고르고 자막을 답니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Ponle subtítulos animados y un buen título inicial a este vídeo hablado",
+            "does": "Te da la página para subirlo y luego el vídeo terminado con su enlace."
+          },
+          {
+            "say": "Convierte este vídeo largo de YouTube en varios cortos",
+            "does": "Submagic elige los mejores momentos y los subtitula."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "captions",
+              "title": "动态字幕",
+              "text": "一百多种语言。"
+            },
+            {
+              "icon": "scissors",
+              "title": "更紧凑",
+              "text": "删掉沉默和说错的地方。"
+            },
+            {
+              "icon": "film",
+              "title": "长剪短",
+              "text": "从 YouTube 视频里挑片段。"
+            },
+            {
+              "icon": "send",
+              "title": "发布",
+              "text": "发到你连好的账号（Pro）。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "captions",
+              "title": "Animated captions",
+              "text": "In over 100 languages."
+            },
+            {
+              "icon": "scissors",
+              "title": "Tighter takes",
+              "text": "Silences and bad takes go."
+            },
+            {
+              "icon": "film",
+              "title": "Long to short",
+              "text": "Clips from a YouTube video."
+            },
+            {
+              "icon": "send",
+              "title": "Publishing",
+              "text": "To the accounts you linked (Pro)."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "captions",
+              "title": "動く字幕",
+              "text": "100 以上の言語で。"
+            },
+            {
+              "icon": "scissors",
+              "title": "間をつめる",
+              "text": "沈黙や言い間違いをカット。"
+            },
+            {
+              "icon": "film",
+              "title": "長尺から短尺へ",
+              "text": "YouTube 動画から切り出し。"
+            },
+            {
+              "icon": "send",
+              "title": "投稿",
+              "text": "連携したアカウントへ（Pro）。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "captions",
+              "title": "움직이는 자막",
+              "text": "100개가 넘는 언어."
+            },
+            {
+              "icon": "scissors",
+              "title": "군더더기 제거",
+              "text": "침묵과 잘못 말한 부분을 뺍니다."
+            },
+            {
+              "icon": "film",
+              "title": "긴 영상을 짧게",
+              "text": "YouTube 영상에서 클립을."
+            },
+            {
+              "icon": "send",
+              "title": "게시",
+              "text": "연결한 계정으로(Pro)."
+            }
+          ],
+          "es": [
+            {
+              "icon": "captions",
+              "title": "Subtítulos animados",
+              "text": "En más de 100 idiomas."
+            },
+            {
+              "icon": "scissors",
+              "title": "Más ritmo",
+              "text": "Fuera silencios y tomas malas."
+            },
+            {
+              "icon": "film",
+              "title": "De largo a corto",
+              "text": "Clips de un vídeo de YouTube."
+            },
+            {
+              "icon": "send",
+              "title": "Publicar",
+              "text": "En las cuentas que vinculaste (Pro)."
+            }
+          ]
+        }
+      },
+      "about": "captions talking videos, adds b-roll, zooms and hook titles, cuts clips from YouTube videos and posts to linked accounts, in the person's Submagic (Submagic's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators of talking shorts",
+        "zh-CN": "做口播短视频的创作者",
+        "ja": "トーク系ショートを作るクリエイター",
+        "ko": "말하는 숏폼을 만드는 크리에이터",
+        "es": "Creadores de vídeos cortos hablados"
+      },
+      "on": false
+    }
+  }
+}

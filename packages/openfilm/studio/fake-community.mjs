@@ -106,9 +106,10 @@ export function published(packs, starter = packs.map((p) => p.id)) {
 }
 
 /**
- * The Community served from this process (`state.pub` what it publishes, `state.down` when it does not answer): its
- * address as OPENFILM_COMMUNITY_LIBRARY_URL takes it (`…/community/v1`), and how to stop it.
- * @param {{ pub: ReturnType<typeof published>, down?: boolean }} state
+ * The Community served from this process (`state.pub` what it publishes, `state.down` when it does not answer,
+ * `state.send` what sends a file itself, in its own time: true when it does): its address as
+ * OPENFILM_COMMUNITY_LIBRARY_URL takes it (`…/community/v1`), and how to stop it.
+ * @param {{ pub: ReturnType<typeof published>, down?: boolean, send?: (body: string | Buffer, res: import('node:http').ServerResponse) => boolean }} state
  */
 export async function serveCommunity(state) {
   const server = createServer((req, res) => {
@@ -118,7 +119,7 @@ export async function serveCommunity(state) {
     const shard = /^\/v2\/shards\/([a-f0-9]{64})\.json$/.exec(url)?.[1];
     if (shard && state.pub.shards.has(shard)) return res.end(state.pub.shards.get(shard));
     const blob = /^\/v1\/blobs\/([a-f0-9]{64})$/.exec(url)?.[1];
-    if (blob && state.pub.blobs.has(blob)) return res.end(state.pub.blobs.get(blob));
+    if (blob && state.pub.blobs.has(blob)) return state.send?.(state.pub.blobs.get(blob) ?? '', res) ? undefined : res.end(state.pub.blobs.get(blob));
     if (url === '/v1/catalog.json') return res.end(JSON.stringify({ version: 1, items: [] }));
     return res.writeHead(404).end();
   });

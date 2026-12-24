@@ -1,0 +1,221 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "eraser",
+  "description": "Technical diagrams in Eraser: the agent draws architecture, flow and sequence diagrams and brings them back as PNG or SVG.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/eraser",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 167,
+      "icon": "plug",
+      "title": {
+        "en": "Eraser",
+        "zh-CN": "Eraser",
+        "ja": "Eraser",
+        "ko": "Eraser",
+        "es": "Eraser"
+      },
+      "summary": {
+        "en": "Technical diagrams in Eraser: the agent draws architecture, flow and sequence diagrams and brings them back as PNG or SVG.",
+        "zh-CN": "在 Eraser 里画技术图：智能体画架构图、流程图和时序图，导出成 PNG 或 SVG。",
+        "ja": "Eraser で技術図：構成図、フローチャート、シーケンス図を描き、PNG や SVG で持ち帰ります。",
+        "ko": "Eraser로 기술 도표 그리기: 아키텍처, 순서도, 시퀀스 다이어그램을 그려 PNG나 SVG로 가져옵니다.",
+        "es": "Diagramas técnicos en Eraser: el agente dibuja arquitecturas, flujos y secuencias y los trae en PNG o SVG."
+      },
+      "details": {
+        "en": "When to use it: your film explains how software works. A free account has 3 files and 3 AI credits, and its pictures carry a watermark.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw our system architecture and reveal it layer by layer\". The agent asks you before it spends credits or changes anything in Eraser.",
+        "zh-CN": "什么时候用：你的片子要讲清楚一套软件怎么运转。免费账号有 3 个文件和 3 个 AI 点数，导出的图带水印。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把我们的系统架构画成一张图，再一层层动起来」。花点数或改动 Eraser 里的东西前，智能体会先问你。",
+        "ja": "使うとき：ソフトウェアの仕組みを説明する動画のとき。無料アカウントはファイル 3 つと AI クレジット 3 つまでで、画像には透かしが入ります。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「システム構成を図にして、層ごとに順に見せて」。クレジットを使う前や Eraser の中を変える前には確認されます。",
+        "ko": "언제: 소프트웨어가 어떻게 돌아가는지 설명하는 영상을 만들 때. 무료 계정은 파일 3개와 AI 크레딧 3개까지이고, 그림에는 워터마크가 붙습니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"우리 시스템 구조를 그리고 층별로 하나씩 보여 줘\". 크레딧을 쓰거나 Eraser의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu vídeo explica cómo funciona un software. Una cuenta gratuita tiene 3 archivos y 3 créditos de IA, y sus imágenes llevan marca de agua.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja la arquitectura de nuestro sistema y muéstrala capa a capa». El agente te pregunta antes de gastar créditos o cambiar algo en Eraser."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把我们的系统架构画成一张图，再一层层动起来",
+            "does": "画好导出 SVG，做成逐步展开的动画。"
+          },
+          {
+            "say": "把登录流程画成时序图",
+            "does": "画好后给你图片和编辑链接。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Draw our system architecture and reveal it layer by layer",
+            "does": "Draws it, exports it as SVG and animates it step by step."
+          },
+          {
+            "say": "Make a sequence diagram of the sign-in flow",
+            "does": "Draws it and gives you the picture and a link to edit it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "システム構成を図にして、層ごとに順に見せて",
+            "does": "描いて SVG に書き出し、少しずつ現れるアニメーションにします。"
+          },
+          {
+            "say": "サインインの流れをシーケンス図にして",
+            "does": "描いて、画像と編集リンクを渡します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "우리 시스템 구조를 그리고 층별로 하나씩 보여 줘",
+            "does": "그려서 SVG로 내보내고 단계별로 나타나게 합니다."
+          },
+          {
+            "say": "로그인 과정을 시퀀스 다이어그램으로 그려 줘",
+            "does": "그려서 그림과 편집 링크를 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Dibuja la arquitectura de nuestro sistema y muéstrala capa a capa",
+            "does": "La dibuja, la exporta en SVG y la anima paso a paso."
+          },
+          {
+            "say": "Haz un diagrama de secuencia del inicio de sesión",
+            "does": "Lo dibuja y te da la imagen y un enlace para editarlo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "layers",
+              "title": "架构图",
+              "text": "服务和数据怎么连。"
+            },
+            {
+              "icon": "workflow",
+              "title": "流程和时序",
+              "text": "谁先谁后一目了然。"
+            },
+            {
+              "icon": "image",
+              "title": "PNG 和 SVG",
+              "text": "SVG 能拆开做动画。"
+            },
+            {
+              "icon": "open",
+              "title": "可以再改",
+              "text": "每张图都有编辑链接。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "layers",
+              "title": "Architecture",
+              "text": "How services and data join."
+            },
+            {
+              "icon": "workflow",
+              "title": "Flows and sequences",
+              "text": "What happens when."
+            },
+            {
+              "icon": "image",
+              "title": "PNG and SVG",
+              "text": "SVG parts can be animated."
+            },
+            {
+              "icon": "open",
+              "title": "Editable",
+              "text": "Each comes with a link."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "layers",
+              "title": "構成図",
+              "text": "サービスとデータのつながり。"
+            },
+            {
+              "icon": "workflow",
+              "title": "流れと順序",
+              "text": "何がいつ起きるか。"
+            },
+            {
+              "icon": "image",
+              "title": "PNG と SVG",
+              "text": "SVG なら部品ごとに動かせる。"
+            },
+            {
+              "icon": "open",
+              "title": "あとから編集",
+              "text": "図ごとにリンク付き。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "layers",
+              "title": "아키텍처",
+              "text": "서비스와 데이터의 연결."
+            },
+            {
+              "icon": "workflow",
+              "title": "흐름과 순서",
+              "text": "무엇이 언제 일어나는지."
+            },
+            {
+              "icon": "image",
+              "title": "PNG와 SVG",
+              "text": "SVG는 부분별로 움직일 수 있습니다."
+            },
+            {
+              "icon": "open",
+              "title": "다시 고치기",
+              "text": "그림마다 편집 링크."
+            }
+          ],
+          "es": [
+            {
+              "icon": "layers",
+              "title": "Arquitectura",
+              "text": "Cómo se unen servicios y datos."
+            },
+            {
+              "icon": "workflow",
+              "title": "Flujos y secuencias",
+              "text": "Qué pasa y cuándo."
+            },
+            {
+              "icon": "image",
+              "title": "PNG y SVG",
+              "text": "El SVG se anima por partes."
+            },
+            {
+              "icon": "open",
+              "title": "Editables",
+              "text": "Cada uno con su enlace."
+            }
+          ]
+        }
+      },
+      "about": "draws architecture, flow, sequence and data diagrams in the person's Eraser and exports them as PNG or SVG; its AI drawing spends credits (Eraser's own MCP server)",
+      "category": "picture",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Developers and makers of technical films",
+        "zh-CN": "开发者和做技术类视频的人",
+        "ja": "開発者や技術系の動画を作る人",
+        "ko": "개발자와 기술 영상을 만드는 사람",
+        "es": "Desarrolladores y autores de vídeos técnicos"
+      },
+      "signIn": {
+        "document": true
+      },
+      "on": false
+    }
+  }
+}

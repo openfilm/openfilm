@@ -1,0 +1,22 @@
+{
+  "name": "@openfilm/sound",
+  "private": true,
+  "type": "module",
+  "browser": "ui.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=120000 src/lib/*.test.ts server/*.test.mjs"
+  },
+  "peerDependencies": {
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0"
+  },
+  "devDependencies": {
+    "@openfilm/film": "workspace:*",
+    "@shiguredo/rnnoise-wasm": "2025.1.5",
+    "@types/react": "^19.3.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0"
+  }
+}

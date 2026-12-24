@@ -25,6 +25,7 @@
  * a short word such as "launch" or "explainer").
  */
 import { wordsOf } from './community-words.mjs';
+import { communityEvent } from '../../src/community-event.mjs';
 import { hostedAddress } from './fetch-hosted.mjs';
 import { mkdirSync, readFileSync, statSync, writeFileSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
@@ -58,7 +59,7 @@ let savedRaw = /** @type {unknown} */ (null);
  *   duration: number | null, url: string, category: string | null, segments: ExampleSegment[], owner: string, shared?: true,
  *   videoOnly?: true, contents?: { parts: string[], files: number | null, bytes: number | null },
  *   playback?: { master: string, preview?: string, frames?: { url: string, step: number, width: number, height: number, columns: number, count: number } },
- *   posterFile?: string, posterSha256?: string, look?: import('./community-pictures.mjs').PictureLook,
+ *   remixable?: boolean, posterFile?: string, posterSha256?: string, look?: import('./community-pictures.mjs').PictureLook,
  *   readme?: { text: string, whole: boolean, languages?: string[] } }} Example
  * `posterFile`: its poster's own address on the Community's media, beside its playback (posterFileOf)
  * `look`: its poster's look as the index carries it (indexLook), until Studio has drawn its own
@@ -68,7 +69,7 @@ let savedRaw = /** @type {unknown} */ (null);
  *   `contents`: what one shared so holds, as its page says before it is copied (the parts it was shared with, the edit
  *   always; how many files; how large)
  * @typedef {{ id: string, title: Record<string, string>, text: Record<string, string>, image: string | null,
- *   link: string | null, from: string, until: string | null }} News
+ *   link: string | null, from: string, until: string | null, popup?: 'modal' | 'corner' }} News
  * @typedef {{ kind: 'skill' | 'example' | 'pack' | 'asset', id: string }} FeaturedItem
  *   `id` as OpenFilm knows the thing: a skill's `owner/name`, an example's id here, a pack's `by/slug`, an asset's
  *   `category/slug`
@@ -187,6 +188,7 @@ export function readExamples(raw) {
       ...(look ? { look } : {}),
       duration: exampleSeconds(entry.duration),
       ...(videoOnly ? { url: '', videoOnly: /** @type {const} */ (true) } : { url: hostedAddress(owner, name, manifest) }),
+      ...(videoOnly || hosted.remixable === true ? {} : { remixable: false }),
       category: typeof entry.category === 'string' && /^[\w-]{1,30}$/.test(entry.category) ? entry.category : null,
       segments: segmentsOf(entry.segments),
       owner,
@@ -272,16 +274,27 @@ const words = (v, max) => {
  * @param {unknown} raw @param {string} [today]
  * @returns {News[]}
  */
-export function readNews(raw, today = new Date().toLocaleDateString('sv')) {
+export function readNews(raw, today) {
+  const localDay = today ?? new Date().toLocaleDateString('sv');
   const list = /** @type {any} */ (raw)?.news;
   if (!Array.isArray(list)) return [];
   /** @type {News[]} */
   const out = [];
-  for (const entry of list.slice(0, 20)) {
+  let ordinary = 0, events = 0;
+  for (const entry of list) {
+    if (ordinary >= 20 && events >= 20) break;
+    if (entry?.popup !== undefined) {
+      if (events >= 20) continue;
+      const event = communityEvent(entry, today);
+      // The inbox keeps the details. Only the freshly verified popup asks for its poster.
+      if (event) { out.push({ ...event, image: null }); events++; }
+      continue;
+    }
+    if (ordinary++ >= 20) continue;
     const title = words(entry?.title, 60);
     if (!title || typeof entry.id !== 'string' || !NAME.test(entry.id) || !DAY_RE.test(String(entry.from))) continue;
     const until = DAY_RE.test(String(entry.until)) ? String(entry.until) : null;
-    if (entry.from > today || (until && until < today)) continue;
+    if (entry.from > localDay || (until && until < localDay)) continue;
     const image = typeof entry.image === 'string' && /^https:\/\/\S+$/.test(entry.image) ? entry.image : null;
     const link = typeof entry.link === 'string' && (/^https:\/\/\S+$/.test(entry.link) || /^openfilm:\/\/community\/[a-z]+$/.test(entry.link)) ? entry.link : null;
     out.push({ id: entry.id, title, text: words(entry.text, 140) ?? {}, image, link, from: entry.from, until });

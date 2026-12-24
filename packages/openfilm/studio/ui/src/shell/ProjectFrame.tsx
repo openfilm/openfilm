@@ -15,11 +15,13 @@
  */
 import * as React from 'react';
 import { api, PROXY_PREFS_EVENT, projectEvents, type MediaMade, type MissingMedia } from '@/api';
+import { renameProjectError } from '@/lib/rename-error';
 import { useT } from '@/i18n';
 import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
 import { studioHost, type StudioCommand } from '@/lib/host';
-import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { claimantOf, linkOfCommand, parseLink, routeLink } from '@/lib/links';
+import { setAppMode, useChatHere } from '@/lib/app-mode';
 import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { holdMediaQueue, mediaFetch } from '@/lib/media-queue';
@@ -28,7 +30,7 @@ import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
 import { FrontContext } from '@/lib/page-front';
 import { communityTarget, takeHostCommands } from '@/lib/host-commands';
-import { useSidePageShown } from '@/lib/side-page';
+import { setChatStart, useChatStart, useSidePageShown } from '@/lib/side-page';
 import { recycleRefusalOf } from '@/lib/recycle';
 import { macHeic } from '../../../../src/media-kind.mjs';
 import { factsOfProbe, mediaListingOf, srcHitsAsset, usesStudioPoster, warmProjectMedia, type MediaListing, type MediaProxy, type MediaResult, type MediaSources, type WorkspaceResource } from '@/lib/workspace-resources';
@@ -206,6 +208,8 @@ export function useProjectFrame(projectId: string, front = true) {
       poster: (f) => (usesStudioPoster(f) ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
       still: (f) => (macHeic(f.path) ? `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}?v=${Math.round(f.mtimeMs)}` : undefined),
       wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
+      frame: (f, ms, width) => `${media('frame', f.path, Math.round(f.mtimeMs))}&ms=${Math.round(ms)}&w=${width}`,
+      probe: (f) => media('probe', f.path, Math.round(f.mtimeMs)),
       pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${filesTick}`),
       pageSurface: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}`,
     };
@@ -223,6 +227,9 @@ export function useProjectFrame(projectId: string, front = true) {
     let before: Record<string, MediaProxy> | null = null;
     const undecoded = new Set<string>();
     const listed = rawListing.files.filter(({ kind }) => kind === 'video');
+    const paths = new Set(listed.map(file => file.path));
+    const focusSources = new Map<string, string>();
+    let published: string | null = null;
     let follow: string | true = true;
     let busy = false, again = false, rescan = false, failures = 0;
     const reported = new Set<string>();
@@ -241,9 +248,20 @@ export function useProjectFrame(projectId: string, front = true) {
         if (!listedPath) try { path = decodeURIComponent(path); } catch { /* as written */ }
         if (listedPath || path) undecoded.add(listedPath ?? path);
       }
+      const focus = navigation.current.front ? wiringStore.get()?.proxyFocus?.().flatMap(([src, at]) => {
+        const path = src.replace(/^(?:\.\/)+/, '');
+        // Remember the film-relative name too. Its page resolves paths relative
+        // to film.html, which need not live in the project root.
+        const local = path.replace(/^(?:\.\.\/)+/, '');
+        const match = paths.has(path) ? path : paths.has(local) ? local : listed.find(file => srcHitsAsset(src, file.path))?.path;
+        if (!match) return [];
+        focusSources.set(match, src);
+        return [[match, at]];
+      }) ?? null : undefined;
       const answer = await fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded: [...undecoded], follow, focus }),
       }).then((r) => r.ok ? r.json() : null).catch(() => null) as {
+        windows?: { path: string; from: number; to: number }[];
         states?: Record<string, MediaProxy>; checks?: Record<string, PlayCheck>; follow?: string; more?: boolean; playing?: boolean;
       } | null;
       if (!alive) return;
@@ -255,6 +273,13 @@ export function useProjectFrame(projectId: string, front = true) {
       }
       failures = 0;
       follow = answer.follow ?? true;
+      const windows = (answer.windows ?? []).map(w => ({ ...w, path: focusSources.get(w.path) ?? w.path }));
+      const key = JSON.stringify(windows);
+      const wiring = navigation.current.front && wiringStore.get();
+      if (wiring && wiring.proxyWindows && published !== key) {
+        wiring.proxyWindows(windows);
+        published = key;
+      }
       undecoded.clear();
       const states = answer.states ?? {};
       const entries = Object.entries(states);
@@ -425,9 +450,18 @@ export function useProjectFrame(projectId: string, front = true) {
   const onNewFolder = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/folders`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }),
   })), [projectApi]);
+  /** Shown in the system's file manager ('': the project's own folder). */
   const reveal = React.useCallback((path: string, original?: boolean) => {
     void fetch(`${projectApi}/reveal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, ...(original ? { original } : {}) }) });
   }, [projectApi]);
+  /* the project under another name, from its own panel: its title and its folder follow; why not is said */
+  const renameProject = React.useCallback(async (name: string): Promise<boolean> => {
+    try {
+      const project = await api.rename(projectId, name);
+      setLoaded((l) => (l ? { ...l, project } : l));
+      return true;
+    } catch (e) { toast.showError(renameProjectError(e, name, t)); return false; }
+  }, [projectId, setLoaded, toast, t]);
   /* a file of the project the library does not list (an export kept outside assets/), as a link to it asks: opened
      by the server in the app the system plays it with, or shown in the file manager; said when it is gone (#540) */
   const openUnlisted = React.useCallback((path: string) => {
@@ -438,18 +472,25 @@ export function useProjectFrame(projectId: string, front = true) {
   /* ── the workbench shown (shell/workbenches) ── */
   /* whether the page's panels are being rearranged: the layout's, and the workbench shown stays the one it is meanwhile */
   const rearranging = React.useRef(false);
-  const [hideEditor, setHideEditor] = React.useState(false);
+  const [editorPutAway, setHideEditor] = React.useState(false);
   /* the project of the window's tab and its chat: one of its timelines shown, still that project (shell/top-bar), from
      before the page is read (lib/workbench-start useWindowProject) */
   const windowProjectId = useWindowProject(projectId, loaded && loaded.project.id === projectId ? (loaded.outer?.kind === 'timeline' ? loaded.outer.id : null) : undefined);
+  const startingChat = useChatStart(windowProjectId);
+  const hideEditor = editorPutAway || startingChat;
   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor, front, windowProjectId);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
   const projectSidebar = useHoverOpen();
   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
-  const layout = useLayout({ dockSidebar: projectSidebar.docked && !ownWindow(), keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, front,
+  const layout = useLayout({ dockSidebar: projectSidebar.docked && !ownWindow(), keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor, startingChat, front,
     where: loaded ? { page: projectId, window: loaded.outer?.kind === 'timeline' ? loaded.outer.id : projectId } : null });
   const chatOpen = layout.chat?.open;
+  React.useEffect(() => {
+    if (!front || !startingChat) return;
+    if (shown.inChat || !chatOpen) setChatStart(null);
+    else wiringStore.get()?.pause?.();
+  }, [front, startingChat, shown.inChat, chatOpen]);
   React.useEffect(() => { if (!chatOpen) setHideEditor(false); }, [chatOpen]);
   /* every workbench of the main window's gone into windows of their own: the chat alone in it, while it is open (the
      editor shown again, the new tab); one of them back while none is shown, the editor shown again with it */
@@ -471,9 +512,20 @@ export function useProjectFrame(projectId: string, front = true) {
      workbench on shows is pointed out in the library ── */
   /* what each workbench's plugin says it shows (its manifest's `opens`): a link opens a workbench not in the page yet */
   const plugins = usePlugins();
+  const chatBench = useChatHere();
   React.useEffect(() => {
-    declareOpens(plugins.flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
-  }, [plugins]);
+    declareOpens([...plugins, ...(chatBench ? [chatBench] : [])].flatMap((p) => (p.workbench && p.opens?.length ? [[p.workbench, p.opens] as const] : [])));
+  }, [plugins, chatBench]);
+  /* in Chat (lib/app-mode) the film is always there, an editor put away in Studio or not */
+  React.useEffect(() => { if (front && shown.inChat) setHideEditor(false); }, [front, shown.inChat]);
+  /* a link to what only an editor shows (the canvas's), opened in Chat: Studio, and there */
+  const inStudio = React.useRef<{ link: string; fromApp: boolean } | null>(null);
+  React.useEffect(() => {
+    const asked = inStudio.current;
+    if (shown.inChat || !asked) return;
+    inStudio.current = null;
+    openLink.current(asked.link, asked.fromApp);
+  }, [shown.inChat]);
   /* `fromApp`: the app's chat asked (every page of the project is asked: each shows what is shown in it, lib/workbench-windows),
      else something of the page's own */
   const openLink = React.useRef<(link: string, fromApp?: boolean) => void>(() => {});
@@ -485,6 +537,11 @@ export function useProjectFrame(projectId: string, front = true) {
     const rank = (name: string) => (name === nowShown ? 0 : name === showing ? 1 : 2);
     const route = routeLink(link, [...claims].sort(([a], [b]) => rank(a) - rank(b)), shown.workModes);
     if (!route) return;
+    if (shown.inChat && 'file' in route && claimantOf(route.file, claims, shown.studioModes)) {
+      inStudio.current = { link, fromApp };
+      setAppMode('studio');
+      return;
+    }
     /* an editor's own window shows what its workbench shows, and in front; the rest is the main window's (the files, the
        other workbenches), where one of its own links goes. The main window leaves what is shown in such a window to it */
     const own = ownWindow();
@@ -500,6 +557,7 @@ export function useProjectFrame(projectId: string, front = true) {
       if (listed) library.showFile(route.file); else openUnlisted(route.file);
       return;
     }
+    setChatStart(null);
     setHideEditor(false);
     if ((route.workbench !== showing && route.workbench !== nowShown) || shown.newWorkbenchTab === 'active') shown.showWorkbench(route.workbench);
     showIn(route.workbench, route.link);
@@ -519,6 +577,7 @@ export function useProjectFrame(projectId: string, front = true) {
     if (own && (command.type === 'set-editor-hidden' || command.type === 'show-workbench' || command.type === 'settings' || command.type === 'show-examples')) return;
     if (command.type === 'set-editor-hidden') {
       if (command.projectId !== projectId || (command.hidden && (!chatOpen || !shown.nowShown || rearranging.current))) return;
+      if (!command.hidden) setChatStart(null);
       if (!hideEditor && command.hidden) wiringStore.get()?.pause?.();
       setHideEditor(command.hidden);
       return;
@@ -530,6 +589,7 @@ export function useProjectFrame(projectId: string, front = true) {
       if (ours && shown.workModes.includes(command.workbench)) {
         /* one in a window of its own: that window in front, the main window as it is */
         if (!shownHere(windowProjectId, command.workbench)) { studioHost?.windows?.show(windowProjectId, command.workbench); return; }
+        setChatStart(null);
         setHideEditor(false);
         if (shown.nowShown !== command.workbench || shown.newWorkbenchTab === 'active') shown.showWorkbench(command.workbench);
       }
@@ -629,7 +689,7 @@ export function useProjectFrame(projectId: string, front = true) {
     loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
     filesTick, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
-    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal,
+    projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal, renameProject,
     projectSidebar,
     ...shown,
     ...layout,
@@ -704,6 +764,7 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
       {/* `data-project-shown`: the project is laid out (lib/navigate showProjectHere waits for it) */}
       <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }} data-project-shown={read && told && slots ? projectId : undefined}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* the lines between the panels are this ground */}
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
             <div style={pendingDisplay} inert={picking || state.editorHidden || covered || state.chatPending}>

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "huaban",
+  "description": "Your Huaban boards: the agent looks through the references you saved, sets the film's look by them, and pins new finds.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/huaban",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 136,
+      "icon": "plug",
+      "title": {
+        "en": "Huaban",
+        "zh-CN": "花瓣",
+        "ja": "Huaban",
+        "ko": "Huaban",
+        "es": "Huaban"
+      },
+      "summary": {
+        "en": "Your Huaban boards: the agent looks through the references you saved, sets the film's look by them, and pins new finds.",
+        "zh-CN": "用你的花瓣画板：智能体看你收集的参考图，照着定片子的风格，新找到的也能收进画板。",
+        "ja": "あなたの Huaban（花瓣）のボード：集めた参考画像を見て作品の雰囲気を決め、新しく見つけたものも保存します。",
+        "ko": "내 Huaban(花瓣) 보드: 모아 둔 참고 이미지를 보고 영상의 분위기를 정하고, 새로 찾은 것도 저장합니다.",
+        "es": "Tus tableros de Huaban: el agente mira las referencias que guardaste, define con ellas el estilo del vídeo y guarda las nuevas."
+      },
+      "details": {
+        "en": "When to use it: you keep your visual references on Huaban.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Look at my cyberpunk board on Huaban and set this film's colors by it\". The pictures there are other people's work: use them as references, and check the rights before one goes into a film. The agent asks you before it changes anything in Huaban.",
+        "zh-CN": "什么时候用：你在花瓣上收集参考图和灵感。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「看看我花瓣里那个赛博朋克画板，照着定这条片子的配色」。花瓣上的图是别人的作品，拿来当参考就好，要放进片子先确认版权。智能体改动花瓣里的东西前会先问你。",
+        "ja": "使うとき：参考画像を Huaban に集めているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Huaban のサイバーパンクのボードを見て、この作品の配色を決めて」。そこにある画像は他の人の作品です。参考にとどめ、作品に入れる前に権利を確かめてください。Huaban の中を変える前には確認されます。",
+        "ko": "언제: 참고 이미지를 Huaban에 모아 둘 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"내 Huaban의 사이버펑크 보드를 보고 이 영상의 색을 정해 줘\". 그곳의 이미지는 다른 사람의 작품입니다. 참고로만 쓰고, 영상에 넣기 전에 권리를 확인하세요. Huaban의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: guardas tus referencias visuales en Huaban.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Mira mi tablero cyberpunk de Huaban y define con él los colores de este vídeo». Las imágenes de allí son obra de otras personas: úsalas como referencia y comprueba los derechos antes de ponerlas en un vídeo. El agente te pregunta antes de cambiar algo en Huaban."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "看看我花瓣里那个赛博朋克画板，照着定这条片子的配色",
+            "does": "读你的画板，归纳出颜色和质感，用到片子上。"
+          },
+          {
+            "say": "建一个秋季新品的画板，把这几张参考图收进去",
+            "does": "在花瓣里建好画板，把图采集进去。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Look at my cyberpunk board on Huaban and set this film's colors by it",
+            "does": "Reads the board, sums up its colors and textures, and uses them in the film."
+          },
+          {
+            "say": "Make a board for the autumn launch and pin these references to it",
+            "does": "Makes the board on Huaban and saves the pictures there."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Huaban のサイバーパンクのボードを見て、この作品の配色を決めて",
+            "does": "ボードを読んで色と質感をまとめ、作品に使います。"
+          },
+          {
+            "say": "秋の新作用のボードを作って、この参考画像を入れて",
+            "does": "Huaban にボードを作り、画像を保存します。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "내 Huaban의 사이버펑크 보드를 보고 이 영상의 색을 정해 줘",
+            "does": "보드를 읽고 색과 질감을 정리해 영상에 씁니다."
+          },
+          {
+            "say": "가을 신제품 보드를 만들고 이 참고 이미지들을 넣어 줘",
+            "does": "Huaban에 보드를 만들고 이미지를 저장합니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Mira mi tablero cyberpunk de Huaban y define con él los colores de este vídeo",
+            "does": "Lee el tablero, resume sus colores y texturas y los usa en el vídeo."
+          },
+          {
+            "say": "Crea un tablero para el lanzamiento de otoño y guarda en él estas referencias",
+            "does": "Crea el tablero en Huaban y guarda las imágenes."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "eye",
+              "title": "看画板",
+              "text": "读懂你喜欢的风格。"
+            },
+            {
+              "icon": "palette",
+              "title": "定风格",
+              "text": "颜色和质感照着来。"
+            },
+            {
+              "icon": "folder",
+              "title": "收进画板",
+              "text": "新找到的存起来。"
+            },
+            {
+              "icon": "search",
+              "title": "找参考",
+              "text": "按词搜图。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "eye",
+              "title": "Read your boards",
+              "text": "See the style you like."
+            },
+            {
+              "icon": "palette",
+              "title": "Set the look",
+              "text": "Colors and textures to match."
+            },
+            {
+              "icon": "folder",
+              "title": "Pin to boards",
+              "text": "Keep new finds."
+            },
+            {
+              "icon": "search",
+              "title": "Find references",
+              "text": "Search pictures by words."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "eye",
+              "title": "ボードを読む",
+              "text": "好みの作風をつかむ。"
+            },
+            {
+              "icon": "palette",
+              "title": "雰囲気を決める",
+              "text": "色と質感をそろえる。"
+            },
+            {
+              "icon": "folder",
+              "title": "ボードに保存",
+              "text": "見つけたものをためる。"
+            },
+            {
+              "icon": "search",
+              "title": "参考を探す",
+              "text": "言葉で画像を検索。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "eye",
+              "title": "보드 읽기",
+              "text": "좋아하는 스타일을 파악."
+            },
+            {
+              "icon": "palette",
+              "title": "분위기 정하기",
+              "text": "색과 질감을 맞춥니다."
+            },
+            {
+              "icon": "folder",
+              "title": "보드에 저장",
+              "text": "새로 찾은 것을 모으기."
+            },
+            {
+              "icon": "search",
+              "title": "참고 찾기",
+              "text": "낱말로 이미지 검색."
+            }
+          ],
+          "es": [
+            {
+              "icon": "eye",
+              "title": "Lee tus tableros",
+              "text": "Entiende el estilo que te gusta."
+            },
+            {
+              "icon": "palette",
+              "title": "Define el estilo",
+              "text": "Colores y texturas a juego."
+            },
+            {
+              "icon": "folder",
+              "title": "Guarda en tableros",
+              "text": "Conserva lo nuevo."
+            },
+            {
+              "icon": "search",
+              "title": "Busca referencias",
+              "text": "Imágenes por palabras."
+            }
+          ]
+        }
+      },
+      "about": "reads and searches the person's Huaban (花瓣) boards and pins for references, and saves pins and boards; the pictures are other people's work (Huaban's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who collect references on Huaban",
+        "zh-CN": "在花瓣上攒参考图的创作者",
+        "ja": "Huaban で参考を集めるクリエイター",
+        "ko": "Huaban에 참고를 모으는 크리에이터",
+        "es": "Creadores que reúnen referencias en Huaban"
+      },
+      "on": false
+    }
+  }
+}

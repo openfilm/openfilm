@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mailerlite",
+  "description": "Your MailerLite newsletter for the agent: it drafts an issue around your film, looks after subscribers and forms, and reads the results.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mailerlite",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 183,
+      "icon": "plug",
+      "title": {
+        "en": "MailerLite",
+        "zh-CN": "MailerLite",
+        "ja": "MailerLite",
+        "ko": "MailerLite",
+        "es": "MailerLite"
+      },
+      "summary": {
+        "en": "Your MailerLite newsletter for the agent: it drafts an issue around your film, looks after subscribers and forms, and reads the results.",
+        "zh-CN": "让智能体用你的 MailerLite：围绕片子起草一期邮件，管理订阅者和表单，还能看效果。",
+        "ja": "MailerLite のメルマガをエージェントに：動画に合わせて 1 号を下書きし、購読者やフォームを整え、結果も読みます。",
+        "ko": "에이전트가 내 MailerLite 뉴스레터를 사용: 영상에 맞춰 한 호를 초안으로 쓰고, 구독자와 양식을 관리하고, 성과도 읽습니다.",
+        "es": "Tu boletín de MailerLite para el agente: prepara un número en torno a tu vídeo, cuida suscriptores y formularios y lee los resultados."
+      },
+      "details": {
+        "en": "When to use it: your newsletter runs on MailerLite. On a free plan it cannot send from here. You sign in again every 30 days, and MailerLite's page will warn that it has not checked this app.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Put this film in this week's newsletter\". On a paid plan it can send for real. The agent asks you before it sends or changes anything in MailerLite.",
+        "zh-CN": "什么时候用：你的邮件通讯用 MailerLite。免费版不能从这里发送。每 30 天要重新登录一次，登录页会提醒：MailerLite 没有审核过这个应用。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「把这条片子写进这周的邮件」。付费版能真的发出去。发送和改动 MailerLite 里的东西前，智能体都会先问你。",
+        "ja": "使うとき：メルマガを MailerLite で配信しているとき。無料プランではここから送信できません。サインインは 30 日ごとで、画面には MailerLite がこのアプリを確認していないという注意が出ます。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「今週のメルマガにこの動画を入れて」。有料プランでは実際に送信できます。送る前にも、MailerLite の中を変える前にも確認されます。",
+        "ko": "언제: 뉴스레터를 MailerLite로 보내고 있을 때. 무료 요금제에서는 여기서 보낼 수 없습니다. 30일마다 다시 로그인하며, 화면에는 MailerLite가 이 앱을 확인하지 않았다는 안내가 나옵니다.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이번 주 뉴스레터에 이 영상을 넣어 줘\". 유료 요금제에서는 실제로 보낼 수 있습니다. 보내기 전에도, MailerLite의 내용을 바꾸기 전에도 먼저 묻습니다.",
+        "es": "Cuándo: tu boletín funciona con MailerLite. Con un plan gratuito no se puede enviar desde aquí. Hay que iniciar sesión cada 30 días, y su página avisará de que MailerLite no ha revisado esta app.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Mete este vídeo en el boletín de esta semana». Con un plan de pago puede enviar de verdad. El agente te pregunta antes de enviar o cambiar algo en MailerLite."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "把这条片子写进这周的邮件",
+            "does": "写好一期，在 MailerLite 里存成草稿。"
+          },
+          {
+            "say": "这个月新增了多少订阅者？",
+            "does": "查数据告诉你。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Put this film in this week's newsletter",
+            "does": "Writes the issue and saves it as a draft in MailerLite."
+          },
+          {
+            "say": "How many new subscribers did I get this month?",
+            "does": "Looks it up and tells you."
+          }
+        ],
+        "ja": [
+          {
+            "say": "今週のメルマガにこの動画を入れて",
+            "does": "1 号分を書き、MailerLite に下書きで保存します。"
+          },
+          {
+            "say": "今月、購読者は何人増えた？",
+            "does": "数字を調べて伝えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이번 주 뉴스레터에 이 영상을 넣어 줘",
+            "does": "한 호를 써서 MailerLite에 초안으로 저장합니다."
+          },
+          {
+            "say": "이번 달에 구독자가 몇 명 늘었어?",
+            "does": "찾아보고 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Mete este vídeo en el boletín de esta semana",
+            "does": "Escribe el número y lo guarda como borrador en MailerLite."
+          },
+          {
+            "say": "¿Cuántos suscriptores nuevos tuve este mes?",
+            "does": "Lo mira y te lo dice."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "message",
+              "title": "一期邮件",
+              "text": "围绕片子写好。"
+            },
+            {
+              "icon": "list",
+              "title": "订阅者",
+              "text": "分组、加标签。"
+            },
+            {
+              "icon": "pen",
+              "title": "订阅表单",
+              "text": "让观众留下邮箱。"
+            },
+            {
+              "icon": "gauge",
+              "title": "看效果",
+              "text": "打开和点击。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "message",
+              "title": "An issue",
+              "text": "Written around your film."
+            },
+            {
+              "icon": "list",
+              "title": "Subscribers",
+              "text": "Grouped and kept in order."
+            },
+            {
+              "icon": "pen",
+              "title": "Sign-up forms",
+              "text": "So viewers can join."
+            },
+            {
+              "icon": "gauge",
+              "title": "Results",
+              "text": "Opens and clicks."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "message",
+              "title": "1 号分",
+              "text": "動画に合わせて書く。"
+            },
+            {
+              "icon": "list",
+              "title": "購読者",
+              "text": "グループ分けして整理。"
+            },
+            {
+              "icon": "pen",
+              "title": "登録フォーム",
+              "text": "見た人が登録できる。"
+            },
+            {
+              "icon": "gauge",
+              "title": "結果",
+              "text": "開封とクリック。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "message",
+              "title": "한 호",
+              "text": "영상에 맞춰 씁니다."
+            },
+            {
+              "icon": "list",
+              "title": "구독자",
+              "text": "그룹으로 정리."
+            },
+            {
+              "icon": "pen",
+              "title": "구독 양식",
+              "text": "시청자가 등록하도록."
+            },
+            {
+              "icon": "gauge",
+              "title": "성과",
+              "text": "열람과 클릭."
+            }
+          ],
+          "es": [
+            {
+              "icon": "message",
+              "title": "Un número",
+              "text": "Escrito en torno a tu vídeo."
+            },
+            {
+              "icon": "list",
+              "title": "Suscriptores",
+              "text": "En grupos y en orden."
+            },
+            {
+              "icon": "pen",
+              "title": "Formularios de alta",
+              "text": "Para que el público se una."
+            },
+            {
+              "icon": "gauge",
+              "title": "Resultados",
+              "text": "Aperturas y clics."
+            }
+          ]
+        }
+      },
+      "about": "drafts newsletters in the person's MailerLite, manages subscribers, groups and forms, reads results, and can send on paid plans (MailerLite's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators with a newsletter",
+        "zh-CN": "做邮件通讯的创作者",
+        "ja": "メルマガを出すクリエイター",
+        "ko": "뉴스레터를 내는 크리에이터",
+        "es": "Creadores con un boletín"
+      },
+      "on": false
+    }
+  }
+}

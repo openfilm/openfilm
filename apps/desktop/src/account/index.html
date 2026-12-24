@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="view.js"></script>
+  <title>OpenFilm</title>
+</head>
+<body>
+<main></main>
+<template id="landscape">
+<svg aria-hidden="true" class="etched" viewBox="0 0 380 133" preserveAspectRatio="xMaxYMid meet">
+    <defs>
+      <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0"><stop stop-color="var(--grain)" stop-opacity="0"/><stop offset=".34" stop-color="var(--grain)" stop-opacity=".32"/><stop offset=".7" stop-color="var(--grain)" stop-opacity=".68"/><stop offset="1" stop-color="var(--grain)" stop-opacity=".35"/></linearGradient>
+      <radialGradient id="haze"><stop stop-color="var(--grain)" stop-opacity=".24"/><stop offset="1" stop-color="var(--grain)" stop-opacity="0"/></radialGradient>
+      <linearGradient id="sun" x2="0" y2="1"><stop stop-color="var(--honey)"/><stop offset="1" stop-color="var(--grain)" stop-opacity=".44"/></linearGradient>
+      <linearGradient id="wash" x2="0" y2="1"><stop offset=".58" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+      <mask id="fade"><rect width="380" height="133" fill="url(#wash)"/></mask>
+    </defs>
+    <g mask="url(#fade)">
+      <ellipse cx="267" cy="63" rx="132" ry="99" fill="url(#haze)"/>
+      <g id="sky" fill="var(--honey)"></g>
+      <g id="hills" stroke-width=".78" fill="none" stroke="url(#trace)"></g>
+    </g>
+  </svg>
+</template>
+</body>
+</html>

@@ -1,15 +1,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { desktopInstaller, opener, startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
+import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
 import { libraryRoot } from '../../../packages/openfilm/studio/server/saved.mjs';
 import { filmHtml, readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
 
@@ -48,6 +49,9 @@ test('the favorites API keeps skill stars across reads and removes only the sele
     const removed = await api(path, { method: 'PUT', body: { ids: ids.slice(1) } });
     assert.deepEqual(await removed.json(), { ids: ids.slice(1) });
     assert.deepEqual(await (await api(path)).json(), { ids: ids.slice(1) });
+    /* told of a change alone, what another window starred meanwhile stays */
+    const changed = await api(path, { method: 'PUT', body: { on: [ids[0], ids[1]], off: ['text/text'] } });
+    assert.deepEqual(await changed.json(), { ids: [ids[1], ids[2], ids[0]] });
   } finally {
     await api(path, { method: 'PUT', body: previous });
   }
@@ -260,7 +264,8 @@ test('rename refreshes only its open pages, including writes still waiting to se
         assert.ok(events.some((e) => e.type === 'followed' && e.rev === ''), 'a forced refresh bypasses the editor’s unchanged-revision filter');
         assert.deepEqual(events.find((e) => e.type === 'project').project, renamed);
       }
-      assert.deepEqual(unaffected.events, [], 'a different open project never refreshes');
+      /* but for its own watcher's first word on it, that it has no film yet, which a busy Mac brings late */
+      assert.deepEqual(unaffected.events.filter((e) => !(e.type === 'followed' && e.missing)), [], 'a different open project never refreshes');
       const reconnected = await collect(`/api/projects/${project.id}/events`, (events) => events.some((e) => e.type === 'project'));
       assert.deepEqual(reconnected.find((e) => e.type === 'project').project, renamed, 'a page reconnecting after rename receives the current name and path');
       assert.equal((await fetch(`${before.folder}film.html`)).status, 200, 'the existing preview address resolves to the renamed folder');
@@ -639,7 +644,7 @@ test('a song kept as an .mp4 (a sound, no picture) is imported as the sound it i
   rmSync(made, { recursive: true, force: true });
 });
 
-test('history: the person commits versions; checking one out makes none and tells every page; a copy is a new project', async () => {
+test('history: the person commits versions; going back to one keeps what the folder held first and tells every page; a copy is a new project', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'History') } })).json();
   const history = (path = '', body, method = body ? 'POST' : 'GET') => api(`/api/projects/${project.id}/history${path}`, { method, ...(body ? { body } : {}) });
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [] }));
@@ -657,25 +662,85 @@ test('history: the person commits versions; checking one out makes none and tell
   /* the person's own stage, in Studio: one written from outside over it would be put back (person-edits.mjs) */
   await api(`/api/plugins/film/projects/${project.id}/edit`, { method: 'POST', body: { ops: [{ op: 'stage', w: 1, h: 1 }] } });
   const { commit: square } = await (await history('/save', { message: 'Square' })).json();
-  assert.deepEqual((await (await history(`/versions/${square}`)).json()).files, [{ path: 'film.html', change: 'modified' }]);
+  const changed = await (await history(`/versions/${square}`)).json();
+  assert.deepEqual([changed.files, changed.summary.stage], [[{ path: 'film.html', change: 'modified' }], true], 'what a version changed, as files and as the film');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1, h: 1 }, tracks: [{ clips: [{ id: 'a', src: 'a.html' }] }] }));
-  const dirty = await history('/checkout', { commit });
-  assert.equal(dirty.status, 409);
-  assert.equal((await dirty.json()).code, 'dirty');
   const moved = collect(`/api/projects/${project.id}/events`, (e) => e.some((x) => x.type === 'history' && x.moved));
-  const back = await (await history('/checkout', { commit, discard: true })).json();
-  assert.deepEqual(back.doc.stage, { w: 800, h: 450 });
+  const back = await (await history('/checkout', { commit })).json();
+  assert.deepEqual([back.doc.stage, back.missing, back.failed, back.kept], [{ w: 800, h: 450 }, [], [], []]);
   assert.ok(await moved, 'the pages read Studio\'s state of the film again');
   const after = await (await history()).json();
   assert.deepEqual([after.status.head, after.status.branch, after.status.changes], [commit, null, null]);
-  assert.deepEqual(after.versions.map((v) => v.name), ['Square', 'Wide'], 'no version of its own');
+  assert.deepEqual(after.versions.map((v) => [v.kind, v.name]), [['before-restore', ''], ['named', 'Square'], ['named', 'Wide']], 'what the folder held is a version of its own');
+  assert.equal(after.versions[0].commit, back.before);
+  assert.deepEqual([after.versions[1].told.files, after.versions[1].told.stage], [1, true], 'the list says what each changed');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 3, h: 3 }, tracks: [] }));
   const discarded = await (await history('/discard', {})).json();
   assert.deepEqual(discarded.doc.stage, { w: 800, h: 450 });
+  /* a version named later; one file of it alone; the room versions take */
+  assert.deepEqual(await (await history('/name', { commit: back.before, name: ' The  try with a scene ' })).json(), { commit: back.before, name: 'The try with a scene' });
+  assert.ok((await (await history()).json()).versions.some((v) => v.commit === back.before && v.name === 'The try with a scene' && v.kind === 'before-restore'));
+  const one = await (await history('/files', { commit: square, paths: ['film.html'] })).json();
+  assert.deepEqual([one.written, one.doc.stage], [['film.html'], { w: 1, h: 1 }]);
+  assert.equal((await (await history()).json()).status.head, commit, 'the version checked out stays so');
+  assert.equal((await (await history('/files', { commit: square, paths: ['../out.html'] })).json()).code, 'not-in-version');
+  assert.equal((await (await history('/files', { commit: square, paths: ['nowhere.html'] })).json()).code, 'not-in-version');
+  assert.equal((await history('/delete', { commits: [discarded.before] })).status, 200);
+  const size = await (await history('/size')).json();
+  assert.deepEqual([size.bytes > 0, size.keepDays, Object.keys(size.until)], [true, 30, [discarded.before]]);
+  assert.equal((await (await history('/empty', {})).json()).versions, 1);
+  assert.equal((await (await history('/recover', { commits: [discarded.before] })).json()).code, 'none', 'gone for good');
+  assert.equal((await (await history()).json()).deletedCount, 0);
   const copied = await (await history('/copy', { commit: square, name: 'History, square' })).json();
   assert.equal(copied.project.name, 'History, square');
   assert.match(readFileSync(join(copied.project.path, 'film.html'), 'utf8'), /width=1, height=1|"w":1|1x1|content="width=1/);
   assert.equal((await history('/restore', { commit })).status, 404, 'no restore that makes a version');
+});
+
+test('a full disk: what a version needs and what there is are said; one that cannot be saved on its own is told to the project\'s pages, until one is', { timeout: 60_000 }, async () => {
+  let working = [];
+  const app = await startStudio({ port: 0, openBrowser: () => {}, working: () => working });
+  const ask = (path, body, method = body ? 'POST' : 'GET') => fetch(`${app.origin}${path}`, { method, headers: { 'x-studio-key': app.key, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const own = { ...disk };
+  /** @type {WebSocket | undefined} */
+  let page;
+  try {
+    const { project } = await (await ask('/api/projects', { path: join(scratch, 'Full disk') })).json();
+    mkdirSync(join(project.path, 'assets'), { recursive: true });
+    writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 640, h: 360 }, tracks: [{ clips: [{ id: 'a', src: 'assets/take.mp4', time: [0, 1] }] }] }));
+    writeFileSync(join(project.path, 'assets', 'take.mp4'), 'a take');
+    truncateSync(join(project.path, 'assets', 'take.mp4'), 70 << 20);
+    Object.assign(disk, { clone: async () => { throw new Error('ENOTSUP'); }, clones: async () => false, big: Infinity, free: async () => 100e6 });
+    const history = `/api/projects/${project.id}/history`;
+    const full = await ask(`${history}/save`, { message: 'One' });
+    const said = await full.json();
+    assert.deepEqual([full.status, said.code, said.needs, said.free], [507, 'room', (70 << 20) + 500e6, 100e6], 'with what is always left free');
+    assert.deepEqual((await (await ask(history)).json()).versions, []);
+    /* the same, for one saved on its own: before an agent's turn */
+    const events = [];
+    page = new WebSocket(`${app.origin.replace(/^http/, 'ws')}/api/projects/${project.id}/events`, { headers: { 'x-studio-key': app.key } });
+    page.onmessage = (e) => events.push(JSON.parse(String(e.data)));
+    await new Promise((done, fail) => { page.onopen = done; page.onerror = fail; });
+    const heard = async (ok) => { for (let i = 0; !events.some((e) => e.type === 'history-auto' && e.ok === ok); i++) { assert.ok(i < 300, JSON.stringify(events.map((e) => e.type))); await new Promise((r) => setTimeout(r, 50)); } };
+    await ask('/api/prefs', { autoVersions: true }, 'PATCH');
+    assert.equal('autoFailed' in await (await ask(history)).json(), false);
+    /* that no agent is at work yet is seen first */
+    await new Promise((r) => setTimeout(r, 3_500));
+    working = [project.path];
+    await heard(false);
+    assert.equal(events.find((e) => e.type === 'history-auto').code, 'room');
+    assert.equal((await (await ask(history)).json()).autoFailed, 'room');
+    Object.assign(disk, { free: own.free });
+    working = [];
+    await heard(true);
+    const now = await (await ask(history)).json();
+    assert.deepEqual(['autoFailed' in now, now.versions.map((v) => v.kind)], [false, ['auto']]);
+  } finally {
+    Object.assign(disk, own);
+    page?.close();
+    await ask('/api/prefs', { autoVersions: false }, 'PATCH');
+    await app.close();
+  }
 });
 
 test('history previews play saved files and media on the film origin without changing the working project', async () => {
@@ -712,6 +777,22 @@ test('history previews play saved files and media on the film origin without cha
   assert.equal((await history('/versions/not-a-commit/preview')).status, 400);
   assert.equal((await history(`/versions/${'0'.repeat(40)}/preview`)).status, 404);
   assert.equal((await api(`/api/projects/${project.id}/history${previewPath}`, { key: null })).status, 401);
+});
+
+test('a project made from a version is whole when it is there, and none is left when it cannot be made', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Try another way') } })).json();
+  const history = (path = '', body) => api(`/api/projects/${project.id}/history${path}`, body ? { method: 'POST', body } : {});
+  const film = filmHtml({ stage: { w: 640, h: 360 }, tracks: [] });
+  writeFileSync(join(project.path, 'film.html'), film);
+  const { commit } = await (await history('/save', { message: 'One' })).json();
+  const listed = async () => (await (await api('/api/projects')).json()).projects.map((p) => p.name).filter((name) => name.startsWith('Try another way'));
+  assert.equal((await history('/copy', { commit: '0'.repeat(40), name: 'Try another way 2' })).status, 404);
+  assert.deepEqual(await listed(), ['Try another way']);
+  const made = await (await history('/copy', { commit, name: 'Try another way 2' })).json();
+  assert.deepEqual([made.missing, made.failed, made.project.name], [[], [], 'Try another way 2']);
+  assert.equal(readFileSync(join(made.project.path, 'film.html'), 'utf8'), film);
+  assert.deepEqual((await listed()).sort(), ['Try another way', 'Try another way 2']);
+  assert.deepEqual(readdirSync(dirname(made.project.path)).filter((name) => name.startsWith('.duplicate-')), [], 'nothing half made is left');
 });
 
 test('history deletion is selectable, authenticated, recoverable, and protects the version in use', async () => {

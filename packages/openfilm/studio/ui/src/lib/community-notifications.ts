@@ -127,9 +127,9 @@ async function readReviews(): Promise<void> {
 
 /* OpenFilm's news running now: the first time this computer reads them, the last two weeks' as new */
 async function readNews(): Promise<void> {
-  const list = await sourcesApi.news();
+  // Studio filters news through its last day. Events use UTC at both ends.
+  const running = await sourcesApi.news();
   const now = Date.now();
-  const running = list.filter((n) => (!n.until || Date.parse(n.until) > now));
   let seen = kept<string[]>(NEWS_KEY);
   if (!seen) { seen = running.filter((n) => now - Date.parse(n.from) > NEWS_NEW_MS).map((n) => n.id); keep(NEWS_KEY, seen); }
   store.news = running.map((n) => ({ id: `news:${n.id}`, kind: 'news', createdAt: n.from, read: seen!.includes(n.id), news: n }));

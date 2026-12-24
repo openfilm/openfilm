@@ -19,6 +19,8 @@
  *   ← { type: 'released', id }                       they have
  *   ← { type: 'account:read', id }                   read the Services account for the built-in agent
  *   → { type: 'account', id, account | error }       credentials, only on this private process channel
+ *   → { type: 'account:changed' }                    invalidate the desktop account view on every switch
+ *   → { type: 'account:removed', id }                stop work using a removed credential
  *   → { type: 'secrets:read' }                       as it starts: Studio's own key and its keys' vault
  *   ← { type: 'ffmpeg:setup', error }                 the pending desktop installation ended; null on success
  *   ← { type: 'secrets', preparingFfmpeg, key?, vault? }              (studio-secrets.mjs), on this channel only; none: keys plain
@@ -33,10 +35,10 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { startStudio, vaultSealer } from 'openfilm/server';
-import { desktopAccount } from 'openfilm/desktop-account';
+import { desktopAccount, onDesktopAccountChanged, onDesktopAccountRemoved } from 'openfilm/desktop-account';
 import { beginHeadlessInstallation, launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
-import { ffmpegInstallation, ffmpegOnPath } from './ffmpeg-runtime.mjs';
+import { ffmpegInstallation, ffmpegOnPath, probeFfmpeg } from './ffmpeg-runtime.mjs';
 import { nodeProgram } from 'openfilm/node-program';
 import { watchExportActivity } from './keep-awake.mjs';
 
@@ -46,6 +48,8 @@ process.on('uncaughtExceptionMonitor', (error, origin) => {
 
 const parent = process.parentPort;
 const send = (message) => parent.postMessage(message);
+onDesktopAccountChanged(() => send({ type: 'account:changed' }));
+onDesktopAccountRemoved(id => send({ type: 'account:removed', id }));
 
 const installation = ffmpegInstallation(() => {
   if (!ffmpegOnPath(process.env.PATH)) return false;
@@ -84,7 +88,7 @@ parent.on('message', ({ data }) => {
   if (data?.type === 'answer') asking.get(data.id)?.(data);
   if (data?.type === 'released') releasing.get(data.id)?.();
   if (data?.type === 'account:read') {
-    void desktopAccount({ fresh: data.fresh === true, strict: true }).then(
+    void desktopAccount({ fresh: data.fresh === true, overview: data.overview === true, strict: true }).then(
       (account) => send({ type: 'account', id: data.id, account }),
       () => send({ type: 'account', id: data.id, error: 'The OpenFilm account could not be read.' }),
     );
@@ -166,10 +170,11 @@ try {
   process.exit(1);
 }
 
-send({ type: 'ffmpeg', found: ffmpegOnPath(process.env.PATH) });
+const found = await probeFfmpeg(process.env.PATH);
+if (!stopping) send({ type: 'ffmpeg', found });
 
 /* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
-try {
+if (!stopping) try {
   const browser = await launch();
   finish?.(null);
   // The verified launch already released the exports.

@@ -1,0 +1,245 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "jianying",
+  "description": "Jianying on this computer for the agent: hands footage to Jianying's own agent to cut, opens your projects, and exports videos into the film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/jianying",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 120,
+      "icon": "plug",
+      "title": {
+        "en": "Jianying",
+        "zh-CN": "剪映",
+        "ja": "剪映",
+        "ko": "Jianying",
+        "es": "Jianying"
+      },
+      "summary": {
+        "en": "Jianying on this computer for the agent: hands footage to Jianying's own agent to cut, opens your projects, and exports videos into the film.",
+        "zh-CN": "让智能体用这台电脑上的剪映：把素材交给剪映的智能体去剪，打开你的草稿，导出的视频放进片子里。",
+        "ja": "このコンピュータの剪映をエージェントが使います：素材を剪映のエージェントに渡して編集し、プロジェクトを開き、書き出した動画を作品に入れます。",
+        "ko": "에이전트가 이 컴퓨터의 Jianying을 씁니다: 자료를 Jianying 에이전트에 맡겨 편집하고, 프로젝트를 열고, 내보낸 영상을 작품에 넣습니다.",
+        "es": "Jianying en este ordenador para el agente: pasa el material al agente de Jianying para que lo monte, abre tus proyectos y exporta vídeos a la película."
+      },
+      "details": {
+        "en": "When to use it: you want Jianying's own agent to cut footage, with Jianying's effects, captions and music, and to go on with the project there. To take this film itself into Jianying, export it as a draft instead.\nHow: Jianying 11.9.1 or later must be on this Mac or Windows PC, signed in to your account. Connect once, then just ask in the chat, for example \"Have Jianying cut the pauses out of this talk and add captions\". Jianying opens while it works. The agent asks you before each task and each change; tasks use your Jianying credits.",
+        "zh-CN": "什么时候用：想让剪映自己的智能体来剪素材，用剪映的特效、字幕和音乐，之后在剪映里接着改。只是想把这部片子放进剪映，在导出里选剪映草稿就行，不用连这个。\n怎么用：这台 Mac 或 Windows 电脑上要有剪映 11.9.1 或更新的版本，并且登录了你的账号。点一次「连接」，之后在对话里直接说，比如「让剪映把这段口播里的停顿剪掉，加上字幕」。它干活时会打开剪映。每次交任务、每次改动前智能体都会先问你；任务会用你的剪映积分。",
+        "ja": "使うとき：剪映自身のエージェントに、剪映のエフェクト・字幕・音楽で素材を編集させ、続きを剪映で直したいとき。この作品そのものを剪映に持っていくだけなら、書き出しで剪映の下書きを選んでください。\n使い方：この Mac または Windows PC に剪映 11.9.1 以降があり、アカウントにサインインしている必要があります。一度「接続」すれば、あとはチャットで頼むだけ。例：「剪映でこのトークの間を詰めて、字幕を付けて」。作業中は剪映が開きます。タスクや変更の前には毎回確認され、タスクにはあなたの剪映のポイントを使います。",
+        "ko": "언제: Jianying 자체 에이전트에게 Jianying의 효과, 자막, 음악으로 자료를 편집하게 하고, 그 프로젝트를 Jianying에서 이어 고치고 싶을 때. 이 작품을 그대로 Jianying으로 옮기려면 내보내기에서 剪映 초안을 고르세요.\n사용법: 이 Mac이나 Windows PC에 Jianying 11.9.1 이상이 있고 내 계정으로 로그인되어 있어야 합니다. 「연결」을 한 번 누르고 대화에서 바로 말하면 됩니다. 예: \"Jianying으로 이 토크에서 멈칫한 부분을 잘라 내고 자막을 넣어 줘\". 작업하는 동안 Jianying이 열립니다. 작업을 맡기거나 바꾸기 전에는 매번 묻고, 작업에는 내 Jianying 포인트가 쓰입니다.",
+        "es": "Cuándo: quieres que el propio agente de Jianying monte el material, con sus efectos, subtítulos y música, y seguir con el proyecto allí. Para llevar esta película tal cual a Jianying, expórtala como borrador.\nCómo: necesitas Jianying 11.9.1 o posterior en este Mac o PC con Windows, con tu sesión iniciada. Conecta una vez y pídelo en el chat, por ejemplo «Que Jianying quite las pausas de esta charla y ponga subtítulos». Jianying se abre mientras trabaja. El agente te pregunta antes de cada tarea y cada cambio; las tareas gastan tus créditos de Jianying."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "让剪映把这段口播里的停顿剪掉，加上字幕",
+            "does": "把素材和你的要求交给剪映的智能体，等它剪好，告诉你结果。"
+          },
+          {
+            "say": "把剪映里那个叫探店的草稿导出成 1080P，放到我们的时间线上",
+            "does": "找到这个草稿，导出到项目文件夹，再剪进片子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Have Jianying cut the pauses out of this talk and add captions",
+            "does": "Hands the footage and your words to Jianying's agent, follows it, and tells you the result."
+          },
+          {
+            "say": "Export my Jianying project called Cafe visit at 1080p and put it on our timeline",
+            "does": "Finds the project, exports it into the project folder, and cuts it in."
+          }
+        ],
+        "ja": [
+          {
+            "say": "剪映でこのトークの間を詰めて、字幕を付けて",
+            "does": "素材とあなたの言葉を剪映のエージェントに渡し、終わるのを待って結果を伝えます。"
+          },
+          {
+            "say": "剪映の「カフェ訪問」というプロジェクトを 1080p で書き出して、こちらのタイムラインに入れて",
+            "does": "プロジェクトを探し、フォルダに書き出してから入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Jianying으로 이 토크에서 멈칫한 부분을 잘라 내고 자막을 넣어 줘",
+            "does": "자료와 요청을 Jianying 에이전트에 맡기고, 끝나면 결과를 알려 줍니다."
+          },
+          {
+            "say": "Jianying의 카페 방문 프로젝트를 1080p로 내보내 우리 타임라인에 넣어 줘",
+            "does": "프로젝트를 찾아 폴더로 내보낸 뒤 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Que Jianying quite las pausas de esta charla y ponga subtítulos",
+            "does": "Pasa el material y tu petición al agente de Jianying, lo sigue y te cuenta el resultado."
+          },
+          {
+            "say": "Exporta a 1080p mi proyecto de Jianying llamado Visita al café y ponlo en nuestra línea de tiempo",
+            "does": "Busca el proyecto, lo exporta a la carpeta y lo monta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "scissors",
+              "title": "剪映来剪",
+              "text": "去停顿、粗剪、加字幕，剪映的智能体做。"
+            },
+            {
+              "icon": "folder",
+              "title": "你的草稿",
+              "text": "按名字找到，接着改。"
+            },
+            {
+              "icon": "film",
+              "title": "导出进片子",
+              "text": "成片放进项目，直接能上时间线。"
+            },
+            {
+              "icon": "message",
+              "title": "在这里看进度",
+              "text": "它问的事，在对话里回答。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "scissors",
+              "title": "Jianying does the cut",
+              "text": "Pauses out, rough cuts and captions, by its own agent."
+            },
+            {
+              "icon": "folder",
+              "title": "Your projects",
+              "text": "Found by name, to go on with."
+            },
+            {
+              "icon": "film",
+              "title": "Exports into the film",
+              "text": "Into your project, ready for the timeline."
+            },
+            {
+              "icon": "message",
+              "title": "Followed from here",
+              "text": "Its questions, answered in the chat."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "scissors",
+              "title": "剪映が編集",
+              "text": "間を詰める、粗編集、字幕を剪映のエージェントが。"
+            },
+            {
+              "icon": "folder",
+              "title": "あなたのプロジェクト",
+              "text": "名前で探して続きから。"
+            },
+            {
+              "icon": "film",
+              "title": "作品へ書き出し",
+              "text": "プロジェクトに入り、すぐ使えます。"
+            },
+            {
+              "icon": "message",
+              "title": "進み具合はここで",
+              "text": "質問にはチャットで答えるだけ。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "scissors",
+              "title": "Jianying이 편집",
+              "text": "멈칫한 부분 자르기, 가편집, 자막을 맡깁니다."
+            },
+            {
+              "icon": "folder",
+              "title": "내 프로젝트",
+              "text": "이름으로 찾아 이어서."
+            },
+            {
+              "icon": "film",
+              "title": "작품으로 내보내기",
+              "text": "프로젝트에 들어와 바로 쓸 수 있습니다."
+            },
+            {
+              "icon": "message",
+              "title": "진행은 여기서",
+              "text": "물어보는 것은 대화에서 답하면 됩니다."
+            }
+          ],
+          "es": [
+            {
+              "icon": "scissors",
+              "title": "Monta Jianying",
+              "text": "Sin pausas, primer montaje y subtítulos, con su agente."
+            },
+            {
+              "icon": "folder",
+              "title": "Tus proyectos",
+              "text": "Por su nombre, para seguir."
+            },
+            {
+              "icon": "film",
+              "title": "Exporta a la película",
+              "text": "En tu proyecto, listo para usar."
+            },
+            {
+              "icon": "message",
+              "title": "Se sigue desde aquí",
+              "text": "Sus preguntas, en el chat."
+            }
+          ]
+        }
+      },
+      "about": "Jianying (剪映) on this computer, through its own MCP program: its agent edits footage on the person's Jianying credits (local connector, macOS and Windows)",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who edit in Jianying",
+        "zh-CN": "用剪映剪片子的创作者",
+        "ja": "剪映で編集するクリエイター",
+        "ko": "Jianying으로 편집하는 크리에이터",
+        "es": "Creadores que montan en Jianying"
+      },
+      "on": false,
+      "local": {
+        "app": "剪映",
+        "find": {
+          "darwin": [
+            "/Applications/VideoFusion-macOS.app/Contents/MacOS/VideoFusion-macOS",
+            "/Applications/剪映专业版.app/Contents/MacOS/VideoFusion-macOS",
+            "~/Applications/VideoFusion-macOS.app/Contents/MacOS/VideoFusion-macOS",
+            "~/Applications/剪映专业版.app/Contents/MacOS/VideoFusion-macOS"
+          ]
+        },
+        "bundle": {
+          "id": "com.lemon.lvpro",
+          "program": "Contents/MacOS/VideoFusion-macOS"
+        },
+        "version": {
+          "min": "11.9.1"
+        },
+        "download": "https://www.jianying.com/",
+        "integrity": "sha512-C4di7bhrUQG8uewfYzhAiZiChQ6SfMm8Hari62FlE3X0OXJtCXT6lh2+Xo+Yyr+rcL18zwxQhsAlf+ujk+cRPA==",
+        "consent": {
+          "en": "The agent can then work in Jianying through Jianying's own MCP program: open Jianying, look through your projects, give its agent tasks and export videos. It asks you before each task and each change. A task uses your Jianying credits, and gives Jianying your request, the footage it needs, and details of your account and this computer.\n\nConnecting downloads that program from npm (@capcut/jianying-mcp). It also tells Jianying how it runs, with Jianying's id for this computer. Jianying's own user agreement applies.",
+          "zh-CN": "之后智能体能通过剪映自己的 MCP 程序在剪映里工作：打开剪映，查看你的草稿，把任务交给剪映的智能体，导出视频。每次交任务、每次改动前都会先问你。任务会用你的剪映积分，并把你的要求、用到的素材、账号和这台电脑的信息交给剪映。\n\n连接时会从 npm 下载这个程序（@capcut/jianying-mcp）。它还会把自己的运行情况和剪映的设备编号发给剪映。使用时遵守剪映自己的用户协议。",
+          "ja": "エージェントは剪映自身の MCP プログラムを通じて剪映で作業できるようになります：剪映を開き、プロジェクトを見て、剪映のエージェントにタスクを渡し、動画を書き出します。タスクや変更の前には毎回確認します。タスクにはあなたの剪映のポイントを使い、依頼の内容、必要な素材、アカウントとこのコンピュータの情報を剪映に渡します。\n\n接続すると、そのプログラムを npm からダウンロードします（@capcut/jianying-mcp）。プログラムは動作の状況を、剪映の端末 ID と一緒に剪映へ送ります。剪映の利用規約が適用されます。",
+          "ko": "이후 에이전트는 Jianying 자체 MCP 프로그램으로 Jianying에서 작업할 수 있습니다: Jianying을 열고, 프로젝트를 살펴보고, Jianying 에이전트에 작업을 맡기고, 영상을 내보냅니다. 작업을 맡기거나 바꾸기 전에는 매번 묻습니다. 작업에는 내 Jianying 포인트가 쓰이고, 요청 내용, 필요한 자료, 계정과 이 컴퓨터의 정보가 Jianying에 전달됩니다.\n\n연결하면 이 프로그램을 npm에서 내려받습니다(@capcut/jianying-mcp). 프로그램은 실행 상태를 Jianying의 기기 ID와 함께 Jianying에 보냅니다. Jianying의 이용 약관이 적용됩니다.",
+          "es": "El agente podrá trabajar en Jianying con el programa MCP propio de Jianying: abrirlo, mirar tus proyectos, dar tareas a su agente y exportar vídeos. Te pregunta antes de cada tarea y cada cambio. Una tarea gasta tus créditos de Jianying y le da a Jianying tu petición, el material necesario y datos de tu cuenta y de este ordenador.\n\nAl conectar se descarga ese programa de npm (@capcut/jianying-mcp). También informa a Jianying de cómo funciona, con el identificador que Jianying da a este ordenador. Se aplica el acuerdo de usuario de Jianying."
+        }
+      }
+    }
+  }
+}

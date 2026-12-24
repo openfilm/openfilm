@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readTutorials } from './examples.mjs';
+import { PLUGINS } from '../../src/plugins.mjs';
 import { workScore } from '../../src/community-match.mjs';
-import { postMatches } from './community-search.mjs';
+import { ownMatches, postMatches } from './community-search.mjs';
 
 const film = {
   id: 'pic.022', owner: 'pic', title: '022_建筑均衡器',
@@ -62,4 +63,17 @@ test('search finds public posts by title, tag or summary, including translations
   assert.deepEqual(postMatches('社区', posts), ['tutorial:mika/translated']);
   assert.deepEqual(postMatches('openfilm', posts, ['tutorial:sam/older', null, 'example:mika/rain', 'tutorial:mika/tag']),
     ['tutorial:sam/older', 'tutorial:mika/tag', 'tutorial:mika/intro', 'tutorial:mika/summary']);
+});
+
+test("OpenFilm's own plugins are found by their names, in any language: an editor, a connector to a server, one through a company's command line", () => {
+  assert.deepEqual(ownMatches('canvas', PLUGINS), ['plugin:canvas']);
+  assert.deepEqual(ownMatches('notion', PLUGINS), ['plugin:notion']);
+  assert.deepEqual(ownMatches('百度网盘', PLUGINS), ['plugin:baidu-netdisk']);
+  assert.deepEqual(ownMatches('wecom', PLUGINS), ['plugin:wecom']);
+  /* the whole name first, then those that begin with it, then those it is in */
+  assert.equal(ownMatches('Box', PLUGINS)[0], 'plugin:box');
+  /* a library and a service are in no list of the Community's */
+  assert.deepEqual(ownMatches('film', PLUGINS.filter((p) => p.library)), []);
+  assert.deepEqual(ownMatches('fal', PLUGINS.filter((p) => p.service)), []);
+  assert.deepEqual(ownMatches('  ', PLUGINS), []);
 });

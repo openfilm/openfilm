@@ -8,7 +8,10 @@
  *
  * Pure: the timeline draws a drag's line from here while the hand is on it, and writes it on release.
  */
-import { backwardsEase, clipVolumeKeys, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, levelAt, parseFilmDocLoc, type VolumeEase } from '@openfilm/film/page';
+import {
+  backwardsEase, clipVolumeKeys, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, levelAt, localMsOf, parseFilmDocLoc, sourceMsAt, speedAtMs,
+  type TimedClip, type VolumeEase,
+} from '@openfilm/film/page';
 import type { ClipEdit } from './film-clip-edits.ts';
 import { dbToVolume, VOLUME_MAX, volumeToDb } from './loudness.ts';
 
@@ -93,20 +96,16 @@ export function volumeKeysOf(clip: { overrides?: readonly unknown[] } | null | u
 }
 
 /** A clip as its points sit on it: where it is on the film, and the part of its file it plays. */
-export interface KeyedClip { startMs: number; endMs: number; inMs?: number; speed?: number; reverse?: boolean }
+export type KeyedClip = TimedClip;
 
 /** Milliseconds into the clip on the film where the second `s` of its file plays (backwards when reversed). */
 export function keyMs(clip: KeyedClip, s: number): number {
-  const speed = clip.speed ?? 1, inMs = clip.inMs ?? 0;
-  const ms = (s * 1000 - inMs) / speed;
-  return clip.reverse ? clip.endMs - clip.startMs - ms : ms;
+  return localMsOf(clip, s * 1000);
 }
 
 /** The second of its file the clip plays `ms` into it on the film (keyMs's inverse), to the millisecond. */
 export function keySec(clip: KeyedClip, ms: number): number {
-  const speed = clip.speed ?? 1, inMs = clip.inMs ?? 0;
-  const at = clip.reverse ? clip.endMs - clip.startMs - ms : ms;
-  return Math.round(inMs + at * speed) / 1000;
+  return Math.round(sourceMsAt(clip, ms)) / 1000;
 }
 
 /**
@@ -184,7 +183,7 @@ const level4 = (v: number) => Math.round(Math.max(0, v) * 1e4) / 1e4;
  */
 export function withKeyAt(keys: VolumeKeys | null | undefined, clip: KeyedClip, ms: number, level: number, frameMs: number): Point[] {
   const s = keySec(clip, ms);
-  const near = Math.max((frameMs / 2 / 1000) * (clip.speed ?? 1), 0.0005);
+  const near = Math.max((frameMs / 2 / 1000) * speedAtMs(clip, ms), 0.0005);
   /* one there already is changed: its curve stays */
   const was = (keys ?? []).find(([x]) => Math.abs(x - s) < near);
   const rest = (keys ?? []).filter(([x]) => Math.abs(x - s) >= near);
@@ -205,9 +204,9 @@ export function movedKey(keys: VolumeKeys, clip: KeyedClip, i: number, ms: numbe
   const shown = clipKeys(keys, clip);
   const at = shown.findIndex((k) => k.i === i);
   const lenMs = clip.endMs - clip.startMs;
-  const gap = 1 / (clip.speed ?? 1);
-  const lo = at > 0 ? shown[at - 1]!.ms + gap : 0;
-  const hi = at < shown.length - 1 ? shown[at + 1]!.ms - gap : lenMs;
+  const beside = (k: ClipKey, side: 1 | -1) => k.ms + side / speedAtMs(clip, k.ms);
+  const lo = at > 0 ? beside(shown[at - 1]!, 1) : 0;
+  const hi = at < shown.length - 1 ? beside(shown[at + 1]!, -1) : lenMs;
   const s = keySec(clip, Math.max(Math.min(lo, hi), Math.min(Math.max(lo, hi), ms)));
   const next = keys.map(([x, v, e], k) => (k === i ? point(s, level4(level), e) : point(x, v, e)));
   return next.sort((a, b) => a[0] - b[0]);

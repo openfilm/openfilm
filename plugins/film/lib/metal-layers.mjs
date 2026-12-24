@@ -109,7 +109,7 @@ function readLayers({ first, last, fps, end, scan, captions }) {
     const page = c.kind === 'page';
     const el = /** @type {HTMLElement} */ (c.el);
     const { row, span } = c;
-    if ((!page && c.kind !== 'video') || !el || c.node !== el || c.fade || row.reverse || row.overrides?.length
+    if ((!page && c.kind !== 'video') || !el || c.node !== el || c.fade || row.reverse || span.clock || row.overrides?.some((/** @type {{ at?: string }} */ o) => o.at !== undefined)
       || c.css !== (row.style ?? '') || el.style.getPropertyPriority('visibility')
       || !(span.speed > 0) || !(c.end > c.at) || typeof row.src !== 'string' || !row.src || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(row.src)
       || new URL(row.src, location.href).origin !== location.origin) return true;
@@ -143,6 +143,10 @@ function readLayers({ first, last, fps, end, scan, captions }) {
   /** @type {MetalLayer[][]} */
   const result = Array.from({ length: last - first }, () => []);
   const properties = ['offset', 'computedOffset', 'easing', 'composite', 'scale', 'opacity', 'clipPath'];
+  // An animation's keyframes, as the browser gives them, leave out the numbers of its own that it moves
+  // (an effect's, a finish's, a color's): their rules say those.
+  const numbers = new Set([...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+    .filter(rule => rule instanceof CSSKeyframesRule && /--[\w-]+\s*:/.test(rule.cssText)).map(rule => /** @type {CSSKeyframesRule} */ (rule).name));
   // Track zero paints last. Clips in one track paint in document order.
   for (const { c, a, b } of active.sort((x, y) => y.c.track - x.c.track)) {
     if (c.kind === 'sound') continue;
@@ -150,7 +154,7 @@ function readLayers({ first, last, fps, end, scan, captions }) {
     const el = /** @type {HTMLElement} */ (c.el);
     const { row, span } = c;
     const animations = el.getAnimations();
-    if (animations.some(a => !(a instanceof CSSAnimation) || a.playState !== 'paused' || a.currentTime == null
+    if (animations.some(a => !(a instanceof CSSAnimation) || numbers.has(a.animationName) || a.playState !== 'paused' || a.currentTime == null
       || a.timeline !== document.timeline || !(a.effect instanceof KeyframeEffect) || a.effect.target !== el || a.effect.pseudoElement
       || !a.effect.getKeyframes().every(k => Object.keys(k).every(p => properties.includes(p) && !(page && p === 'clipPath'))))) return null;
     const times = animations.map(a => a.currentTime);
@@ -159,7 +163,8 @@ function readLayers({ first, last, fps, end, scan, captions }) {
       // The host suppresses filters on hidden clips. Restore the visibility and paused clocks on every exit.
       el.style.visibility = 'visible';
       const css = getComputedStyle(el);
-      if ([...css].some(p => p.startsWith('--of-'))) return null;
+      /* a picture's finish is registered as a number (film-doc.mjs FINISH): every element has it, at 0 */
+      if ([...css].some(p => p.startsWith('--of-') && css.getPropertyValue(p) !== '0')) return null;
       if (css.visibility !== 'visible' || css.position !== 'absolute' || css.display !== 'block' || css.left !== '0px' || css.top !== '0px'
         || css.zIndex !== String(sections.length - c.track) || css.translate !== 'none' || css.rotate !== 'none'
         || css.perspective !== 'none' || css.backdropFilter !== 'none' || css.boxShadow !== 'none' || css.borderRadius !== '0px'

@@ -1,6 +1,6 @@
-/* A film's page (library/FilmPage), laid out as YouTube's watch page is (River, 2026-12-06: "对标youtube"), on its
-   measures: the film and all about it in a column as wide as lets the film be seen whole with its name and buttons
-   under it (YouTube's (100vh - 216px) × 16/9, here the window's bar and not YouTube's), what to watch next in a
+/* A film's page (library/FilmPage), laid out as a watch page (River, 2026-12-06):
+   the film and all about it in a column as wide as lets the film be seen whole with its name and buttons
+   under it ((100dvh - 212px) × 16/9, the window's bar in what is taken off), what to watch next in a
    column of 402 at its right (under it in a page narrower than 1000), 24 between and round them. In the window's own
    shades; the film and the pictures carry the colour. */
 
@@ -58,7 +58,7 @@
    faded, Show more under it */
 .about { margin-top: 14px; padding: 14px 16px 12px; border-radius: 12px; background: var(--bg-field); color: var(--text); }
 .about:empty { display: none; }
-/* folded with more under it: the whole box opens it, as YouTube's does */
+/* folded with more under it: the whole box opens it */
 .about[data-shut] { cursor: pointer; transition: background .15s ease; }
 .about[data-shut]:hover { background: var(--bg-hover); }
 .stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13.5px; line-height: 20px; }
@@ -98,7 +98,7 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 
 .comments { margin-top: 24px; }
 
-/* ---- beside it, as YouTube's: its chapters when opened (as tall as the film), then chips and what to watch next */
+/* ---- beside it: its chapters when opened (as tall as the film), then chips and what to watch next */
 .next { display: flex; flex-direction: column; }
 .nextChoices { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .nextChoice { display: inline-flex; align-items: center; height: 32px; max-width: 100%; padding: 0 12px; overflow: hidden; border-radius: 8px; background: var(--bg-field); color: var(--text); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; transition: background .15s ease; }

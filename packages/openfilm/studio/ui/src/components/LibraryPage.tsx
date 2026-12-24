@@ -1,69 +1,54 @@
 /**
- * The Library, the desktop sidebar's page (lib/side-page): the one home of everything the person keeps for all their
- * films, wherever it is (Saved on this computer, folders linked from another disk or a NAS), looked after here as the
- * asset managers creatives love are used (Eagle, Lightroom's library, Bridge, Resolve's Power Bins). Not the chat's
- * Assets (what this film is made with, at hand beside the chat): this is where material is gathered, put in order,
- * found, understood, kept tidy and handed to a film (internal/library-design.md).
- *
- *   down its left   its own places: All, Recently added, Starred, Unused (taken into no film yet); each kind across
- *                   every folder; the person's folders and those linked (a disk's mark, a dot when it cannot be
- *                   reached; reconnected from its menu), New folder and Link a folder; collections, gathered by hand
- *                   or smart (a rule, kept from the filters); tags; Duplicates; the Community's packs got; how many
- *                   files the library holds and how much they weigh;
- *   its head        the place's name, what it is, Get assets and Import;
- *   its toolbar     the search (names, tags and notes), Filter (kind, stars, shape, length, tags, starred: each shown
- *                   as a chip to take off, all kept as a smart collection), the order, tiles or a list, ⌘ + the wheel;
- *   its files       the media pane (components/MediaPool), picked as a file manager's; right-click: star, stars, add
- *                   to a collection, tags, add to this film;
- *   at its right    the file picked, or what is done to several at once (library/LibraryInspector).
+ * The Library, shared by the desktop page, a project chat and the home picker.
+ * Place keys drive the same tabs, file locations and deep links everywhere.
  */
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderOpen,
+  ArrowLeft, FolderX, Shapes, FileQuestion, Hash, Layers, ListFilter, Plus, Sparkles, Star, Trash2, Upload, X, PanelLeft, PanelRight, Info, FolderOpen, MoreHorizontal,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
-import { isPlugin } from '@/lib/project-plugins';
 import { useCurrentAccount } from '@/lib/community-profiles';
-import { libraryMeta, matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
+import { libraryMeta, matchesRule, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
-import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
+import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS } from '@/lib/own-packs';
 import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
-import type { MediaListing, MediaResult, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
+import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { Tooltip } from './Tooltip';
 import { AssetViewer, FileStage, ItemStage, viewedKey, viewedName, type Viewed } from './viewer/AssetViewer';
-import { mediaImportError, mediaImportMenu, mediaPickerTitle, type ImportMode } from './media-import-menu';
+import { mediaImportError, mediaPickerTitle, type ImportMode } from './media-import-menu';
 import { Toast, useToast } from './Toast';
 import { MEDIA_SORTS, MediaPool, type ImportProgress, type MediaPoolCommands, type MediaSort } from './MediaPool';
-import { assetPackItems, AutoOpen, LibraryInspector, ProjectFileDetails, takeIntoProject } from './library/LibraryInspector';
+import { FileReview, type Review } from './library/FileReview';
+import { FileTags } from './library/FileTags';
+import { LibraryFileNav } from './library/LibraryFileNav';
+import { collectionItems, AutoOpen, LibraryInspector, takeIntoProject } from './library/LibraryInspector';
 import { byOpenFilm, makerName, nameOf, toggleFavorite, useLibraryFavorites, useLibraryIndex } from '@/lib/library';
-import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
+import { LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
 import { openInAssets } from './library/LibraryKind';
-import { PluginsPane } from './library/PluginsPane';
-import { useLibraryArrangement } from './library/arrangement';
-import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
+import { LibraryTabs } from './library/LibraryTabs';
+import { PluginsPane } from './library/LazyPluginsPane';
 import { api } from '@/api';
-import { useOtherProjects } from '@/lib/other-projects';
-import { OtherProjectMedia } from './OtherProjectMedia';
-import { CategoryIcon } from './library/icons';
+import { asHeld, heldPath } from '@/lib/home-library';
+import type { HeldFile } from '@/lib/held-files';
+import { openSettings } from '@/studio';
+import { LibraryFileEmpty, fileImportItems, useFileImport } from './library/FileImport';
+import { FileControls, type FileLayout, initialLayout } from './library/FileControls';
+import { FILE_COLORS, useFileColors } from '@/lib/file-colors';
 import {
-  nextView, TILE_SIZES, SidePageBar, SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageViewSwitch,
-  useWheelZoom, ZOOM_KEY, type TileSize,
+  SidePageFrame, SidePageHead, SidePageMenuButton, SidePageSearch,
+  useWheelZoom, type TileSize,
 } from './SidePage';
 
 const PLACE_KEY = 'openfilm.library-page.spot';
-/* 文件's details pane switched on or off, kept on this computer */
-const DETAILS_KEY = 'openfilm.library-page.details';
-/** whether a click on a file or a thing opens the right-side preview (on unless the person turned it off) */
+/** Single-click inspection is opt-in; selecting a file normally leaves the gallery in place. */
 const AUTO_PREVIEW_KEY = 'openfilm.library-page.preview-auto';
 /* how wide the side and the details pane were dragged */
-const NAV_WIDTH_KEY = 'openfilm.library-page.side-width-2';
-const NAV_WIDTH = 200;
 const DETAILS_WIDTH_KEY = 'openfilm.library-page.details-width';
 
 /** A width kept on this computer (a pane's, as it was dragged). */
@@ -101,67 +86,80 @@ function PaneEdge({ value, onChange, min, max, fallback, invert = false, label }
   };
   return <div role="separator" aria-orientation="vertical" aria-label={label} title={label} className="library-edge" onPointerDown={start} onDoubleClick={() => onChange(fallback)} />;
 }
-/* the nav's three sections folded or not, kept on this computer */
-const FOLD_KEY = 'openfilm.library-page.folded';
 const TOOLS_KEY = 'openfilm.library-page.tools';
 /** 插件和技能's five sorts by their names, as the Community names its kinds (tools:<sort>). */
 const TOOL_SORT_TITLES: Readonly<Record<string, string>> = {
   editors: 'desktopNavigation.libEditors', connectors: 'desktopNavigation.libConnectors', skills: 'desktopNavigation.libSkills',
 };
-/** A place kept from before by where it is now: the services and the models went to Settings › Services. */
-const placeNow = (place: string) => (place === 'tools:services' || place === 'tools:models' ? 'tools' : place);
-/** The kinds shown across every folder, each a place of the page's own. */
-const KIND_PLACES = ['video', 'image', 'audio', 'page'] as const;
-type KindPlace = (typeof KIND_PLACES)[number];
-/** How many tags the side lists before "Show all". */
-const TAGS_SHOWN = 10;
-
-async function pick(title: string, folder: boolean): Promise<string[] | 'no-dialog'> {
-  if (folder && studioHost?.folders?.pick) { const path = await studioHost.folders.pick({ title }); return path ? [path] : []; }
-  if (!folder && studioHost?.folders?.pickFiles) return studioHost.folders.pickFiles({ title });
-  const res = await fetch(folder ? '/api/pick-folder' : '/api/pick-files', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }) });
-  if (res.status === 501) return 'no-dialog';
-  if (!res.ok) return [];
-  const answer = await res.json().catch(() => ({})) as { path?: unknown; paths?: unknown };
-  return folder ? (typeof answer.path === 'string' ? [answer.path] : []) : Array.isArray(answer.paths) ? answer.paths.map(String) : [];
-}
+// A stale sidebar bookmark must never change the contents of the global file library.
+const placeNow = (place: string) => {
+  if (['tools', 'tools:services', 'tools:models'].includes(place)) return 'tools:skills';
+  if (['recent', 'starred', 'packs', 'film', 'projects', 'project', 'cat:media'].includes(place)
+      || place.startsWith('project:') || place.startsWith('kind:') || inOwnPacks(place)) return 'all';
+  return place;
+};
 
 const sizeOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toUpperCase() : '');
 
 
-/** no files: a place that shows folders only (项目) */
-const NO_FILES: MediaListing = { dir: 'assets', files: [], dirs: [], pages: [] };
-const refused = async (): Promise<MediaResult> => 'failed';
+function UnavailableLibrary() {
+  const t = useT();
+  const [path, setPath] = React.useState('');
+  React.useEffect(() => {
+    let live = true;
+    void api.locations().then(({ saved }) => { if (live) setPath(saved.path); }, () => {});
+    return () => { live = false; };
+  }, []);
+  return <div className="files-unavailable" role="alert">
+    <FolderX size={34} strokeWidth={1.35} aria-hidden />
+    <strong>{t('desktopNavigation.libUnavailable')}</strong>
+    {path && <span dir="auto">{path}</span>}
+    <div>
+      <button type="button" onClick={refreshSaved} data-library-retry="">{t('desktopNavigation.libRetry')}</button>
+      <button type="button" onClick={() => openSettings('storage')}>{t('desktopNavigation.libStorage')}</button>
+    </div>
+  </div>;
+}
 
-export function LibraryPage({ projectId }: { projectId: string | null }) {
+type LibraryProps = {
+  projectId: string | null;
+  docked?: React.ComponentProps<typeof LibraryDrawer>;
+  home?: { held: readonly HeldFile[]; onPick: (files: readonly HeldFile[]) => void; onBrowse: () => void };
+};
+
+export function LibraryPage({ projectId, docked, home }: LibraryProps) {
+  const embedded = Boolean(docked || home);
+  const active = docked?.shown !== false;
+  const [draft, setDraft] = React.useState<HeldFile[]>([]);
+  const [savedRoot, setSavedRoot] = React.useState('');
+  React.useEffect(() => {
+    if (!home) return;
+    let live = true;
+    void api.locations().then(({ saved }) => { if (live) setSavedRoot(saved.path); }, () => {});
+    return () => { live = false; };
+  }, [Boolean(home)]);
   const t = useT();
   const toast = useToast();
   /* the Community's part is drawn afresh for another account in use */
   const account = useCurrentAccount();
-  const { ready, folders } = useLibraryPlaces();
-  const shelf = useLibraryShelf(true);
+  const { ready, folders, error: placesError } = useLibraryPlaces();
+  const shelf = useLibraryShelf(active);
   const starred = useStarredSaved();
-  /* the film one came from: what of the library it has taken (its own place, "In this film", and a mark on each) */
+  // Reuse a file the current project already has.
   const film = useProjectAssets(projectId);
-  /* the place shown: all, recent, starred, unused, duplicates, kind:<kind>, a folder (its saved/ path),
-     collection:<id> or smart:<id>, tag:<tag>; opened by Back or Forward (lib/side-history), the one it was on then */
-  const [opening] = React.useState(() => sideHistory.pending('library'));
-  const [spot, setSpot] = React.useState<string>(() => { if (opening?.place) return placeNow(opening.place); try { return placeNow(localStorage.getItem(PLACE_KEY) ?? 'all'); } catch { return 'all'; } });
+  const [opening] = React.useState(() => embedded ? undefined : sideHistory.pending('library'));
+  const [spot, setSpot] = React.useState<string>(() => { if (docked) return 'project'; if (home) return 'all'; if (opening?.place) return placeNow(opening.place); try { return placeNow(localStorage.getItem(PLACE_KEY) ?? 'all'); } catch { return 'all'; } });
   const folder = spot.startsWith(`${SAVED}/`) ? folders.find((f) => f.path === spot) ?? null : null;
-  const kindPlace = spot.startsWith('kind:') ? spot.slice(5) as KindPlace : null;
   const collection = spot.startsWith('collection:') || spot.startsWith('smart:') ? shelf?.collections.find((c) => c.id === spot.slice(spot.indexOf(':') + 1)) ?? null : null;
   const tag = spot.startsWith('tag:') ? spot.slice(4) : null;
-  /* a kind of the Library's things as the Assets has them (cat:<kind>, a chip of it after: the starred, a pack); the
-     media's packs too (cat:media:<pack>); its Tools (plugins and skills) and its packs, drawn as the Community's pane */
-  /* 素材 › a kind (cat:<kind>): the chat's Assets' own side for it, browsed */
   const kindSpot = spot.startsWith('cat:') ? { cat: spot.slice(4).split(':')[0] || 'media' } : null;
   /* 插件和技能 (tools, or one sort of them: tools:editors, tools:connectors, tools:skills) and the saved packs, drawn as
      the Community's pane draws them */
   const paneSpot = spot === 'tools' || spot.startsWith('tools:') ? 'tools' as const : null;
   const toolSort = spot.startsWith('tools:') ? spot.slice('tools:'.length) : null;
   const view = spot;
-  const [opened, setOpened] = React.useState<string | null>(null);
+  const [opened, setOpened] = React.useState<string | null>(opening?.item ?? null);
   /* the plugin's or skill's page opened: its name, after the place in the bar */
   const [openedTitle, setOpenedTitle] = React.useState<string | null>(null);
   /* 素材 › a kind: the head's 新建素材包 starts naming one in the side (LibraryDrawer) */
@@ -174,19 +172,18 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     const at = Math.max(0, list.findIndex((f) => f.path === file.path));
     setViewing({ list: (list.length ? list : [file]).map((f): Viewed => ({ kind: 'file', file: f, sources })), at });
   }, []);
-  /* a file of a project's media picked (项目), with how its files are reached: the details show it */
-  const [projectPicked, setProjectPicked] = React.useState<{ file: WorkspaceResource; sources: MediaSources } | null>(null);
-  const [detailsOn, setDetailsOn] = React.useState(() => { try { return localStorage.getItem(DETAILS_KEY) === '1'; } catch { return false; } });
-  const keepDetails = (on: boolean) => { setDetailsOn(on); try { localStorage.setItem(DETAILS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
+  const [review, setReview] = React.useState<Review | null>(null);
+  const [detailsOn, setDetailsOn] = React.useState(false);
+  const keepDetails = setDetailsOn;
   /* a click on a file or a thing opens the right-side preview, unless switched off in its head */
-  const [autoPreview, setAutoPreview] = React.useState(() => { try { return localStorage.getItem(AUTO_PREVIEW_KEY) !== '0'; } catch { return true; } });
+  const [autoPreview, setAutoPreview] = React.useState(() => { try { return localStorage.getItem(AUTO_PREVIEW_KEY) === '1'; } catch { return false; } });
   const auto = { on: autoPreview, onToggle: () => { const next = !autoPreview; setAutoPreview(next); try { localStorage.setItem(AUTO_PREVIEW_KEY, next ? '1' : '0'); } catch { /* private window */ } } };
   /* the details pane opened by a click comes a moment after it: coming in, it lays the tiles out again, and a double
      click's second press would land on another tile (the file opened never was); a file opened, it does not come */
   const autoDetails = React.useRef(0);
   const opened_ = (shown: boolean) => {
-    if (!shown || !autoPreview || detailsOn) return;
     window.clearTimeout(autoDetails.current);
+    if (!shown || !autoPreview || detailsOn || (files.current && files.current.clientWidth < 780)) return;
     autoDetails.current = window.setTimeout(() => keepDetails(true), 320);
   };
   React.useEffect(() => () => window.clearTimeout(autoDetails.current), []);
@@ -194,152 +191,282 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   const [assetShown, setAssetShown] = React.useState<Viewed | null>(null);
   const libraryFavorites = useLibraryFavorites();
   const libraryIndex = useLibraryIndex();
-  const [navWidth, setNavWidth] = useKeptWidth(NAV_WIDTH_KEY, NAV_WIDTH);
+  const projectTab = Boolean(docked && spot === 'project');
+  React.useLayoutEffect(() => {
+    if (projectTab && docked && docked.mediaScope !== 'project') docked.onMediaScope('project');
+  }, [projectTab, docked?.mediaScope]);
+  const fileBrowser = !projectTab && !paneSpot && !kindSpot;
   const [detailsWidth, setDetailsWidth] = useKeptWidth(DETAILS_WIDTH_KEY, 300);
-  const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[]; end?: boolean } | null>(null);
+  const [barMenu, setBarMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const command = (id: string, icon: React.ReactNode, label: string, off: boolean, run: (from: HTMLElement) => void) => (
     <Tooltip key={id} label={label} side="bottom"><button type="button" className="files-command" data-files-command={id} aria-label={label} disabled={off} onClick={(e) => run(e.currentTarget)}>{icon}</button></Tooltip>
   );
-  const ownAll = useOwnPacks();
   const language = useLanguage();
   const [browseScope, setBrowseScope] = React.useState('');
   const browseDismiss = React.useRef<() => boolean>(() => false);
   const browseActions = React.useMemo<LibraryActions>(() => ({ add: (item) => openInAssets(item.cat, item.group, item.kind), tryOut: () => {} }), []);
-  React.useEffect(() => { setOpened(null); setAssetShown(null); }, [spot]);
   /* a place that is gone (a folder renamed or taken away, a collection deleted): back to All */
   React.useEffect(() => {
     if (ready && spot.startsWith(`${SAVED}/`) && !folder) setSpot('all');
-    if (spot === 'film') setSpot('all');
-    if (spot === 'packs') setSpot('cat:media');
-    /* one of the person's own packs by its older place: under 素材 › 媒体 › 我的 */
-    if (spot.startsWith('collection:') && collection?.pack) setSpot('cat:media');
+    if (collection?.pack) setSpot('all');
     if (shelf && (spot.startsWith('collection:') || spot.startsWith('smart:')) && !collection) setSpot('all');
   }, [ready, shelf, spot, folder, collection]);
-  const [at, setAt] = React.useState('');
+  const [at, setAt] = React.useState(opening?.at && !inOwnPacksRel(opening.at) ? opening.at : '');
+  const [pending, setPending] = React.useState<{ id: string; rename: boolean } | null>(null);
+  const [createdId, setCreatedId] = React.useState<string | null>(null);
+  // Keep the folder tree beside the browser. A short chat column switches between the two in place.
+  const body = React.useRef<HTMLDivElement>(null);
+  const navTrigger = React.useRef<HTMLButtonElement>(null);
+  const [narrow, setNarrow] = React.useState(false);
+  const [wideFiles, setWideFiles] = React.useState(false);
+  const [directoryOpen, setDirectoryOpen] = React.useState(false);
+  const [sidebarHidden, setSidebarHidden] = React.useState(false);
+  const [navWidth, setNavWidth] = useKeptWidth('openfilm.files.nav-width', 212);
+  const showNav = fileBrowser && !placesError && (narrow ? directoryOpen : !sidebarHidden);
+  const directoryOnly = narrow && showNav;
+  React.useLayoutEffect(() => {
+    const node = body.current;
+    if (!node || !fileBrowser) return;
+    const main = node.querySelector<HTMLElement>(':scope > .library-main');
+    const measure = () => {
+      if (node.clientWidth) setNarrow(node.clientWidth < 680);
+      if (main?.clientWidth) setWideFiles(main.clientWidth > 730);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    if (main) observer.observe(main);
+    return () => observer.disconnect();
+  }, [fileBrowser]);
+  const toggleNav = () => narrow ? setDirectoryOpen(!directoryOpen) : setSidebarHidden(!sidebarHidden);
+  React.useEffect(() => {
+    if (!active || !directoryOnly) return;
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role=menu]') ||
+          (e.target as Element)?.closest?.('.library-nav-naming,.file-tree-filter,[role=dialog]:not([data-home-picker]),dialog')) return;
+      e.preventDefault(); e.stopPropagation();
+      setDirectoryOpen(false);
+      requestAnimationFrame(() => navTrigger.current?.focus());
+    };
+    document.addEventListener('keydown', dismiss, true);
+    return () => document.removeEventListener('keydown', dismiss, true);
+  }, [active, directoryOnly]);
+  const search = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (!active || !fileBrowser || viewing || review) return;
+    const find = (e: KeyboardEvent) => {
+      if (!e.defaultPrevented && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && search.current?.getClientRects().length && !search.current.closest('[inert]')) {
+        e.preventDefault(); e.stopPropagation(); search.current.focus(); search.current.select();
+      }
+    };
+    window.addEventListener('keydown', find, true);
+    return () => window.removeEventListener('keydown', find, true);
+  }, [fileBrowser, viewing, review, active]);
+  React.useEffect(() => {
+    if (!active || !fileBrowser || placesError) setReview(null);
+  }, [active, fileBrowser, placesError]);
   const [query, setQuery] = React.useState('');
   const [display, setDisplay] = React.useState<ResourceView>(readResourceView);
+  const [layout, setLayout] = React.useState<FileLayout>(initialLayout);
   const [picked, setPicked] = React.useState<WorkspaceResource | null>(null);
   const [selection, setSelection] = React.useState<WorkspaceResource[]>([]);
+  React.useEffect(() => {
+    if (selection.length > 1) opened_(true);
+  }, [selection]);
+  const ordered = React.useRef<readonly WorkspaceResource[]>([]);
   const [tagFocus, setTagFocus] = React.useState(0);
   const commands = React.useRef<MediaPoolCommands | null>(null);
   /* the order, kept on this computer; the filters, for the place shown (taken off as one goes elsewhere) */
   const [sort, setSortState] = React.useState<MediaSort>(() => {
     try { const kept = (JSON.parse(localStorage.getItem(TOOLS_KEY) ?? 'null') as { sort?: MediaSort } | null)?.sort; return kept && MEDIA_SORTS.includes(kept) ? kept : 'time'; } catch { return 'time'; }
   });
-  const setSort = (next: MediaSort) => { setSortState(next); try { localStorage.setItem(TOOLS_KEY, JSON.stringify({ sort: next })); } catch { /* private window */ } };
+  const [descending, setDescending] = React.useState(() => {
+    try { return (JSON.parse(localStorage.getItem(TOOLS_KEY) ?? 'null') as { descending?: boolean } | null)?.descending ?? (sort === 'time' || sort === 'duration'); }
+    catch { return sort === 'time' || sort === 'duration'; }
+  });
+  const setSort = (next: MediaSort, desc = next === 'time' || next === 'duration') => {
+    setSortState(next); setDescending(desc);
+    try { localStorage.setItem(TOOLS_KEY, JSON.stringify({ sort: next, descending: desc })); } catch { /* private window */ }
+  };
   const [filters, setFilters] = React.useState<LibraryRule>({});
   /* 插件和技能's filter: all of them, those on, those off */
   const [toolState, setToolState] = React.useState<'all' | 'on' | 'off'>('all');
-  const [gridSize, setGridSize] = React.useState<TileSize>(display === 'list' ? 'medium' : display);
-  React.useEffect(() => { if (display !== 'list') setGridSize(display); }, [display]);
+  const [zoom, setZoom] = useKeptWidth('openfilm.library-page.zoom', 180);
+  const gridSize: TileSize = zoom < 150 ? 'small' : zoom > 220 ? 'large' : 'medium';
   const files = React.useRef<HTMLDivElement>(null);
-  const [goTo, setGoTo] = React.useState<{ path: string; seq: number } | undefined>(() => (opening?.at ? { path: opening.at, seq: 1 } : undefined));
-  const go = (path: string) => setGoTo((old) => ({ path, seq: (old?.seq ?? 0) + 1 }));
-  /* what the listing reads: every file under the place for All, the kinds, a smart collection; the last ones added; the
-     starred; those taken into no film; the duplicates; a collection; a tag; a folder as it is. Searching a place of
-     every file is done here (names, tags and notes), a folder's by Studio (its names, however deep) */
-  const listingView = view === 'recent' || view === 'starred' || view === 'unused' || view === 'duplicates' ? view
-    : collection && !collection.rule ? `collection:${collection.id}` : spot.startsWith('tag:') ? spot : folder ? '' : 'all';
-  /* 全部文件: the library's folders and files, as an explorer has them (a folder opened in place, made here) */
+  const [goTo, setGoTo] = React.useState<{ path: string; seq: number } | undefined>(() => at ? { path: at, seq: 1 } : undefined);
+  const go = (path: string) => { setReview(null); setPicked(null); setSelection([]); setAt(path); setGoTo((old) => ({ path, seq: (old?.seq ?? 0) + 1 })); };
+  // Match file names, tags and notes locally. A folder search includes its descendants.
+  const listingView = view === 'unused' || view === 'duplicates' ? view
+    : collection && !collection.rule ? `collection:${collection.id}` : spot.startsWith('tag:') ? spot : folder ? '' : 'files';
   const browsing = Boolean(folder) || spot === 'all';
-  const listing = useSavedListing(ready, true, { base: folder ? relOf(folder.path) : '', at: browsing ? at : '', view: browsing ? '' : listingView, query: browsing ? query : '' });
+  const looking = Boolean(query.trim() || Object.keys(filters).length);
+  const overview = browsing && ((!at && !folder) || looking);
+  const listing = useSavedListing(active && fileBrowser && ready, true, {
+    base: folder ? relOf(folder.path) : '', at: browsing ? at : '', view: browsing ? (overview ? 'files' : '') : listingView,
+    probeAll: Boolean(filters.orientation || filters.duration || sort === 'duration'),
+  });
   /* a smart collection's rule is its filters, shown as chips to change and keep again */
   const smartLoaded = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (!spot.startsWith('smart:') || !collection?.rule || smartLoaded.current === spot) return;
     smartLoaded.current = spot;
-    setFilters(collection.rule);
+    const { query: savedSearch = '', ...rest } = collection.rule;
+    setFilters(rest);
+    setQuery(typeof savedSearch === 'string' ? savedSearch : '');
   }, [spot, collection]);
-  const rule: LibraryRule = { ...filters, ...(kindPlace ? { kind: kindPlace } : {}) };
-  const words = query.trim().toLowerCase();
+  const words = spot === 'tags' ? '' : query.trim().toLowerCase();
+  const smartRule = React.useMemo(() => ({ ...filters, ...(words ? { query: words } : {}) }), [filters, words]);
+  const searchable = (spot === 'all' && !at) || Boolean(collection?.rule);
+  const candidates = React.useMemo(() => {
+    if (!fileBrowser || !listing.ready) return [];
+    return listing.files.filter(file => {
+      if (inOwnPacks(file.path)) return false;
+      if (spot === 'unfiled' && relOf(file.path).includes('/')) return false;
+      const meta = listing.meta[file.path];
+      if (spot === 'untagged' && meta?.tags?.length) return false;
+      return matchesRule(file, meta, smartRule, starred);
+    });
+  }, [listing, smartRule, starred, fileBrowser, spot]);
+  const colors = useFileColors(candidates, active ? filters.color : undefined);
   const shown = React.useMemo(() => {
-    if (!listing.ready) return null;
-    const keep = listing.files.filter((file) => !inOwnPacks(file.path) && matchesRule(file, listing.meta[file.path], rule, starred)
-      && (spot !== 'film' || film.inProject.has(file.path))
-      && (browsing || !words || file.name.toLowerCase().includes(words) || searchWordsOf(listing.meta[file.path]).toLowerCase().includes(words)));
-    /* the person's own packs' folder is 素材's */
-    return { ...listing, files: keep, dirs: listing.dirs.filter((d) => !inOwnPacksRel(d)), made: (listing.made ?? []).filter((d) => !inOwnPacksRel(d)) };
-  }, [listing, JSON.stringify(rule), starred, words, browsing, spot, film]);
-  const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
+    if (!fileBrowser || !listing.ready) return null;
+    const files = filters.color ? candidates.filter(f => colors.matches.has(f.path)) : candidates;
+    return { ...listing, files, dirs: listing.dirs.filter(d => !inOwnPacksRel(d)), made: (listing.made ?? []).filter(d => !inOwnPacksRel(d)) };
+  }, [listing, fileBrowser, candidates, filters.color, colors.matches]);
+  const { mode, setMode, decide, dialog } = useFileImport(active && fileBrowser);
+  const onImport = React.useCallback((list: File[], into: string, progress: ImportProgress, choice: ImportMode = 'copy') =>
+    importIntoSaved(list, into, progress, t(choice === 'link' ? 'desktopNavigation.libLinkUnsupported' : 'assets.uploadFailed'), choice), [t]);
   const choose = (next: string) => {
-    setSpot(next); setAt(''); setQuery(''); setPicked(null); setProjectPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
+    window.clearTimeout(autoDetails.current);
+    setDirectoryOpen(false);
+    setReview(null);
+    if (docked && next === 'project') docked.onMediaScope('project');
+    setOpened(null); setOpenedTitle(null); setAssetShown(null); setBarMenu(null);
+    setPending(null); setCreatedId(null);
+    setSpot(next); setAt(''); setQuery(''); setPicked(null); setSelection([]); setGoTo(undefined); setFilters({}); setToolState('all'); smartLoaded.current = null;
+    if (next === 'all') go('');
+    if (next === spot && collection?.rule) {
+      const { query: savedSearch, ...rest } = collection.rule;
+      setFilters(rest); setQuery(typeof savedSearch === 'string' ? savedSearch : '');
+    }
+    if (embedded) return;
     try { localStorage.setItem(PLACE_KEY, next); } catch { /* private window */ }
   };
+  React.useLayoutEffect(() => {
+    if (docked?.mediaRequest != null) choose('project');
+  }, [docked?.mediaRequest]);
+  React.useLayoutEffect(() => {
+    const req = docked?.openRequest;
+    if (req) choose('cat:' + req.category);
+  }, [docked?.openRequest]);
   const show = (view: ResourceView) => { setDisplay(view); try { localStorage.setItem(RESOURCE_VIEW_KEY, view); } catch { /* private window */ } };
-  /* ⌘ and the scroll, or a pinch: four steps, the list the smallest */
+  /* A pinch and the slider share one scale. Below the smallest thumbnail is the list. */
   /* (listened to whenever the files are on the page: one opened on 素材 or 插件和技能 first has none to listen to yet) */
-  useWheelZoom(files, (bigger) => show(nextView(display, bigger)), ready && !kindSpot && !paneSpot && spot !== 'duplicates' && listing.ready);
+  useWheelZoom(files, (bigger) => {
+    if (display === 'list') { if (bigger) { setZoom(96); show('small'); } return; }
+    if (zoom <= 96 && !bigger) { show('list'); return; }
+    setZoom(Math.min(320, Math.max(96, zoom + (bigger ? 24 : -24))));
+  }, active && ready && fileBrowser && spot !== 'duplicates' && listing.ready);
   /* the files picked, while they are still listed */
-  const listed = new Set((shown?.files ?? []).map((f) => f.path));
-  const chosen = selection.length > 1 ? selection.filter((f) => listed.has(f.path)) : picked && listed.has(picked.path) ? [picked] : [];
+  const visibleFiles = React.useMemo(() => new Map(shown?.files.map(file => [file.path, file])), [shown]);
+  const listed = React.useMemo(() => new Set(visibleFiles.keys()), [visibleFiles]);
+  const selectedFiles = React.useMemo(() => (selection.length > 1 ? selection : picked ? [picked] : selection).flatMap(f => {
+    const current = visibleFiles.get(f.path);
+    return current ? [current] : [];
+  }), [visibleFiles, selection, picked]);
   const crumbs = browsing && at ? at.split('/') : [];
   /* a place under the packs' folder (kept from before): the top of 文件 instead */
   React.useEffect(() => { if (spot === 'all' && at && inOwnPacksRel(at)) setAt(''); }, [spot, at]);
-  React.useEffect(() => { sideHistory.here({ page: 'library', place: spot, at: folder ? at : '', ...(opened ? { item: opened } : {}) }); }, [spot, at, folder, opened]);
+  React.useEffect(() => { if (!embedded) sideHistory.here({ page: 'library', place: spot, at: browsing ? at : '', ...(opened ? { item: opened } : {}) }); }, [spot, at, browsing, opened]);
   const chooseRef = React.useRef<(next: string) => void>(() => {});
   chooseRef.current = (next: string) => { if (next !== spot) choose(next); };
-  React.useEffect(() => sideHistory.register('library', (to) => {
+  React.useEffect(() => embedded ? undefined : sideHistory.register('library', (to) => {
     if (to.page !== 'library') return;
-    if (to.place) chooseRef.current(to.place);
-    if (to.at) go(to.at);
+    if (to.place) chooseRef.current(placeNow(to.place));
+    if (to.place && placeNow(to.place) !== to.place) go('');
+    else if (to.at || to.place === 'all') go(to.at && !inOwnPacksRel(to.at) ? to.at : '');
     setOpened(to.item ?? null);
   }), []);
 
-  /* bringing things in: into the folder shown, else the first of the person's */
-  /* where what comes in goes: the folder open, else the first of the person's */
-  const intoFolder = folder ? (at ? `${folder.path}/${at}` : folder.path) : spot === 'all' && at ? `${SAVED}/${at}` : folders[0]?.path ?? SAVED;
-  const bringIn = async (mode: ImportMode, isFolder: boolean, connect = false) => {
+  // Distinguish removing a link from editing the files it points to.
+  const linked = React.useMemo(() => {
+    const map = new Map(folders.filter(f => f.link).map(f => [f.path, f.link]));
+    for (const [rel, link] of Object.entries(listing.linkedDirs ?? {})) map.set(rel.startsWith(SAVED + '/') ? rel : listing.dir + '/' + rel, link);
+    return map;
+  }, [folders, listing]);
+  const inExternal = (path: string) => [...linked.keys()].some(key => path.startsWith(key + '/'));
+  const readOnly = (path: string) => linked.has(path) || inExternal(path);
+
+  // The picker, context menu and drag-and-drop all target the visible directory.
+  const intoFolder = [folder?.path ?? SAVED, at].filter(Boolean).join('/');
+  const bringIn = async (isFolder: boolean, connect = false) => {
     try {
-      const paths = await pickFromComputer(t(connect ? 'desktopNavigation.libConnectDrive' : mediaPickerTitle(mode, isFolder)), isFolder);
-      if (paths === 'no-dialog') { toast.showError(t('media.noDialog')); return; }
+      const title = connect ? 'desktopNavigation.libConnectDrive' : mode !== 'ask' ? mediaPickerTitle(mode, isFolder)
+        : isFolder ? 'desktopNavigation.libChooseFolder' : 'desktopNavigation.libChooseFiles';
+      const paths = await pickFromComputer(t(title), isFolder);
+      if (paths === 'no-dialog') {
+        if (mode !== 'link' && !isFolder) commands.current?.chooseFiles();
+        else toast.showError(t(mode === 'link' || connect ? 'desktopNavigation.libLinkUnsupported' : 'media.noDialog'));
+        return;
+      }
       if (!paths.length) return;
-      const [landed] = await savedActions.bring(paths, connect ? SAVED : intoFolder, mode);
-      if (connect && landed) choose(landed);
+      // Connecting a drive explicitly creates a link, independently of the import preference.
+      const choice = connect ? 'link' : await decide(paths.map(path => path.split(/[\\/]/).pop() || path));
+      if (!choice) return;
+      const [landed] = await savedActions.bring(paths, connect ? SAVED : intoFolder, choice);
+      if (landed && (connect || isFolder)) { choose('all'); go(relOf(landed)); }
     } catch (error) { toast.showError(mediaImportError(t, error)); }
   };
-  const openImport = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    setBarMenu(barMenu?.end ? null : { x: r.right, y: r.bottom + 6, end: true, items: mediaImportMenu(t, 'library', bringIn) });
+  const dropIntoTree = async (files: File[], path: string) => {
+    const choice = await decide(files.map(f => f.name));
+    if (!choice) return;
+    try {
+      await onImport(files, path, () => {}, choice);
+      choose('all'); go(relOf(path));
+    } catch (error) { toast.showError(mediaImportError(t, error)); }
   };
+  const writable = browsing && !readOnly(intoFolder) && ready && !placesError;
+  const emptyLibrary = writable && !looking && !at && !folder && !shown?.files.length;
+  const imports = { mode, setMode, pick: bringIn };
 
   /* a collection just made from a menu: shown, its name to type */
-  const madeCollection = (id: string) => choose(`collection:${id}`);
+  const madeCollection = (id: string) => setPending({ id, rename: true });
+  React.useEffect(() => {
+    const made = pending && shelf?.collections.find(c => c.id === pending.id);
+    if (!pending || !made) return;
+    choose((made.rule ? 'smart:' : 'collection:') + made.id);
+    if (pending.rename) { setDirectoryOpen(narrow); setSidebarHidden(false); }
+    setCreatedId(pending.rename ? made.id : null);
+  }, [pending, shelf]);
+  const saveSmart = async () => {
+    if (collection?.rule) { await libraryMeta.collection('rule', { id: collection.id, rule: smartRule }); return; }
+    const id = await libraryMeta.collection('create', { name: t('desktopNavigation.libSmartCollection'), rule: smartRule });
+    if (id) madeCollection(id);
+  };
 
-  /* a folder of the files (its place under the top shown) by its saved/ path */
-  const savedOf = (rel: string) => (folder ? `${folder.path}/${rel}` : `${SAVED}/${rel}`);
-  /* right-click on files (and the folders picked with them): star, stars, a collection, tags, this film; out of the
-     collection shown. Folders alone: their star */
   const fileMenu = (list: WorkspaceResource[], dirs: readonly string[] = []): ContextMenuEntry[] => {
     const paths = list.map((f) => f.path);
-    const stars = [...paths, ...dirs.map(savedOf)];
-    const allStarred = stars.every((p) => starred.has(p));
+    if (!list.length) return [];
     const only = list.length === 1 && !dirs.length ? list[0]! : null;
-    const star: ContextMenuEntry = { id: 'star', icon: <Star size={14} />, label: t(allStarred ? 'desktopNavigation.libUnstar' : 'desktopNavigation.libStar'), onSelect: () => { for (const p of stars) void starSaved(p, !allStarred); } };
-    if (!list.length) return [{ id: 'sep-lib', separator: true }, star];
     return [
       { id: 'sep-lib', separator: true },
-      /* a place that only gathers (Recently added, Starred…): the way to the file where it is, as Finder's Show in Enclosing Folder */
-      ...(!browsing && only ? [{ id: 'show', icon: <FolderOpen size={14} />, label: t('desktopNavigation.libShowInFolder'), onSelect: () => {
+      ...((!browsing || overview) && only ? [{ id: 'show', icon: <FolderOpen size={14} />, label: t('desktopNavigation.libShowInFolder'), onSelect: () => {
         const rel = only.path.startsWith(`${SAVED}/`) ? only.path.slice(SAVED.length + 1) : only.path;
         choose('all'); go(rel.split('/').slice(0, -1).join('/')); setPicked(only);
       } }] : []),
-      star,
       { id: 'rating', icon: <Star size={14} fill="currentColor" />, label: t('desktopNavigation.libRating'),
         submenu: [5, 4, 3, 2, 1, 0].map((n) => ({ id: `r${n}`, label: n ? '★'.repeat(n) : t('desktopNavigation.libNoRating'), onSelect: () => void libraryMeta.edit(paths, { rating: n }) })) },
-      /* into 素材: a pack of the person's own (the files stay in 文件) */
-      { id: 'asset', icon: <Package size={14} />, label: t('desktopNavigation.libAddToAssets'), submenu: assetPackItems(ownAll, paths, t('desktopNavigation.libNewPackName'), language, (pack) => choose(`cat:${pack.kind}`)) },
-      ...(spot.startsWith('collection:') && collection ? [{ id: 'out', icon: <X size={14} />, label: t(collection.pack ? 'desktopNavigation.libRemoveFromPack' : 'desktopNavigation.libRemoveFromCollection'), onSelect: () => void libraryMeta.collection('remove', { id: collection.id, paths }) }] : []),
-      { id: 'tags', icon: <Hash size={14} />, label: t('desktopNavigation.libAddTags'), onSelect: () => { setSelection(list); if (list.length === 1) setPicked(list[0]!); setTagFocus((n) => n + 1); } },
-      ...(projectId ? [{ id: 'film', icon: <Plus size={14} />, label: t('desktopNavigation.libAddHere'), onSelect: () => { for (const f of list) void takeIntoProject(projectId, f).catch(() => {}); } }] : []),
+      { id: 'collection', icon: <Layers size={14} />, label: t('desktopNavigation.libAddToCollection'),
+        submenu: collectionItems(shelf, paths, t('desktopNavigation.libNewCollectionName'), madeCollection, {
+          included: new Set(shelf?.collections.filter(c => paths.every(path => c.ids?.includes(listing.meta[path]?.id ?? ''))).map(c => c.id)),
+          onError: e => toast.showError(mediaImportError(t, e)),
+        }) },
+      ...(spot.startsWith('collection:') && collection ? [{ id: 'out', icon: <X size={14} />, label: t('desktopNavigation.libRemoveFromCollection'), onSelect: () => void libraryMeta.collection('remove', { id: collection.id, paths }) }] : []),
+      { id: 'tags', icon: <Hash size={14} />, label: t('desktopNavigation.libAddTags'), onSelect: () => { keepDetails(true); setSelection(list); if (list.length === 1) setPicked(list[0]!); setTagFocus((n) => n + 1); } },
+      ...(projectId ? [{ id: 'film', icon: <Plus size={14} />, label: t('desktopNavigation.libAddHere'), onSelect: () => { for (const f of list) void takeIntoProject(projectId, f).catch(e => toast.showError(mediaImportError(t, e))); } }] : []),
     ];
   };
-  /* right-click on a folder: its star (none for the folder open, whose blank was right-clicked) */
-  const folderMenu = (rel: string): ContextMenuEntry[] => (rel && rel !== at ? fileMenu([], [rel]) : []);
-  /* 收藏's folders: those starred, before its files (as 全部文件 has its folders), each opened where it is; left out
-     by a search their names miss and by a filter of the files' own */
-  const starredFolders = React.useMemo(() => (spot === 'starred' && shown && !(rule.kind || rule.minRating || rule.tags?.length || rule.orientation || rule.duration)
-    ? shown.dirs.filter((rel) => starred.has(`${SAVED}/${rel}`) && (!words || rel.split('/').pop()!.toLowerCase().includes(words))) : undefined),
-  [spot, shown, starred, words, JSON.stringify(rule)]);
   /* the tiles' words: the kind, then the stars */
   const badge = (file: WorkspaceResource) => {
     const stars = shown?.meta[file.path]?.rating ?? 0;
@@ -348,46 +475,71 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
     return film.inProject.has(file.path) ? `${t('desktopNavigation.libFilm')} · ${said}` : said;
   };
 
-  /* 项目: every project a folder (`projects`); one of them, its media (`project:<id>`), looked at, its files copied out
-     by their right-click */
-  const projectsSpot = spot === 'projects';
-  const projectSpot = spot.startsWith('project:') ? spot.slice('project:'.length) : null;
-  const projects = useOtherProjects(null, projectsSpot || Boolean(projectSpot));
-  /* the place's name, said in the bar's way and as the head's title */
-  const placeName = projectsSpot ? t('desktopNavigation.libProjects') : projectSpot ? projects?.find((p) => p.id === projectSpot)?.name ?? '' : kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
-    : spot === 'packs' ? t('desktopNavigation.libAllPacks')
-    : paneSpot === 'tools' ? t(TOOL_SORT_TITLES[toolSort ?? ''] ?? 'desktopNavigation.libTools')
-    : folder ? folder.name : kindPlace ? t(`media.filter_${kindPlace}`) : collection ? collection.name : tag ? `#${tag}`
-    : spot === 'film' ? t('desktopNavigation.libInFilm') : spot === 'recent' ? t('desktopNavigation.libRecent') : spot === 'starred' ? t('desktopNavigation.libStarred') : spot === 'unused' ? t('desktopNavigation.libUnused')
-    : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
-  const note = projectsSpot ? t('desktopNavigation.libProjectsNote') : projectSpot ? t('desktopNavigation.libProjectNote') : kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace(/\{kind\}/g, t(`assetDrawer.cat_${kindSpot.cat}`)))
-    : spot === 'packs' ? t('desktopNavigation.libPacksNote')
-    : paneSpot ? t('desktopNavigation.libToolsNote')
-    : folder ? (folder.link ? t('desktopNavigation.libLinkedNote').replace('{where}', folder.link.to) : undefined)
-    : collection ? t(collection.rule ? 'desktopNavigation.libSmartNote' : 'desktopNavigation.libCollectionNote')
-    : tag ? t('desktopNavigation.libTagNote') : spot === 'film' ? t('desktopNavigation.libInFilmNote') : spot === 'recent' ? t('desktopNavigation.libRecentNote') : spot === 'starred' ? t('desktopNavigation.libStarredNote')
-    : spot === 'unused' ? t('desktopNavigation.libUnusedNote') : spot === 'duplicates' ? t('desktopNavigation.libDuplicatesNote') : kindPlace ? undefined : t('desktopNavigation.libraryNote');
+  const draftPaths = React.useMemo(() => new Set(draft.map(f => f.path)), [draft]);
+  const heldPaths = React.useMemo(() => new Set(home?.held.map(f => f.path)), [home?.held]);
+  const chosen = React.useMemo(() => {
+    if (!home) return selectedFiles;
+    if (!savedRoot || !draftPaths.size) return [];
+    return shown?.files.filter(f => draftPaths.has(heldPath(f, savedRoot, true) ?? '')) ?? [];
+  }, [home, savedRoot, draftPaths, shown, selectedFiles]);
+  const draftSelection = home && savedRoot ? {
+    check: (file: WorkspaceResource) => {
+      const path = heldPath(file, savedRoot, true);
+      return Boolean(path && (heldPaths.has(path) || draftPaths.has(path)));
+    },
+    onCheck: (file: WorkspaceResource, sources: MediaSources = savedSources) => {
+      const entry = asHeld(file, savedRoot, sources, true);
+      if (!entry || heldPaths.has(entry.path)) return;
+      setDraft(was => was.some(f => f.path === entry.path) ? was.filter(f => f.path !== entry.path) : [...was, entry]);
+    },
+  } : {};
+  // Keep the media grid mounted so closing a preview preserves the selection and scroll position.
+  const openReview = (file: WorkspaceResource) => {
+    window.clearTimeout(autoDetails.current);
+    const list = ordered.current;
+    const index = list.findIndex(item => item.path === file.path);
+    setReview({ list: index < 0 ? [file] : list, index: Math.max(0, index) });
+  };
+  const stepReview = (index: number) => {
+    if (!review) return;
+    setReview({ ...review, index });
+    if (!home) setPicked(review.list[index]!);
+  };
+  const focusAfterReview = React.useRef<string | undefined>(undefined);
+  const closeReview = () => {
+    focusAfterReview.current = review?.list[review.index]?.path;
+    setReview(null);
+  };
+  React.useLayoutEffect(() => {
+    const path = focusAfterReview.current;
+    if (review || !path) return;
+    focusAfterReview.current = undefined;
+    const card = files.current?.querySelector<HTMLElement>(`[data-media-path="${CSS.escape(path)}"]`);
+    if (card) { card.focus({ preventScroll: true }); card.scrollIntoView({ block: 'nearest' }); }
+    else files.current?.querySelector<HTMLElement>('[data-browser-scroll]')?.focus();
+  }, [review]);
+  // On small screens the inspector overlays the image. Only open it on an explicit request.
+  React.useLayoutEffect(() => {
+    if (!wideFiles) setReview(prev => prev?.details ? { ...prev, details: undefined } : prev);
+  }, [wideFiles]);
+  const inspectFiles = React.useMemo(() => review ? [review.list[review.index]!] : chosen, [review, chosen]);
+  // Keep an open inspector docked across folder changes. Reflowing on the first click
+  // would move the file out from under the second click of a double-click.
+  const canDock = wideFiles && spot !== 'tags' && spot !== 'duplicates' && Boolean(shown?.files.length);
+  const inspecting = review ? (review.details ?? wideFiles) : detailsOn && (canDock || chosen.length > 0);
+  React.useLayoutEffect(() => {
+    if (fileBrowser && !wideFiles && !chosen.length) setDetailsOn(false);
+  }, [fileBrowser, wideFiles, chosen.length]);
+  const placeName = kindSpot?.cat === 'media' ? t('desktopNavigation.libPacks') : kindSpot ? t(`assetDrawer.cat_${kindSpot.cat}`)
+    : paneSpot ? t(TOOL_SORT_TITLES[toolSort ?? ''] ?? 'desktopNavigation.libTools')
+    : folder ? folder.name : collection ? collection.name : tag ? `#${tag}`
+    : spot === 'unfiled' ? t('desktopNavigation.libUnfiled') : spot === 'untagged' ? t('desktopNavigation.libUntagged')
+    : spot === 'tags' ? t('desktopNavigation.libManageTags')
+    : spot === 'unused' ? t('desktopNavigation.libUnused') : spot === 'duplicates' ? t('desktopNavigation.libDuplicates') : t('desktopNavigation.libAllFiles');
+  const note = kindSpot ? (kindSpot.cat === 'voice' ? t('desktopNavigation.libVoiceNote') : kindSpot.cat === 'media' ? t('desktopNavigation.libMediaNote') : t('desktopNavigation.libKindNote').replace('{kind}', t(`assetDrawer.cat_${kindSpot.cat}`)))
+    : t('desktopNavigation.libToolsNote');
   /* 素材 › a kind › one of its packs (cat:<kind>:<group>): the pack's name after the kind's, the kind a way back to it */
-  const packGroup = kindSpot ? spot.split(':')[2] : undefined;
-  const packNames = packGroup ? libraryIndex?.groups[kindSpot!.cat as keyof typeof libraryIndex.groups]?.find((g) => g.id === packGroup)?.name : undefined;
-  const packName = packNames ? (packNames as Record<string, string | undefined>)[language] ?? packNames.en : null;
-  const way = <>
-    <button type="button" onClick={() => choose('all')}>{t('desktopNavigation.library')}</button>
-    <ChevronRight size={12} aria-hidden />
-    {projectSpot ? <><button type="button" onClick={() => choose('projects')}>{t('desktopNavigation.libProjects')}</button><ChevronRight size={12} aria-hidden /><span aria-current="page">{placeName}</span></>
-      : packName ? <><button type="button" onClick={() => choose(`cat:${kindSpot!.cat}`)}>{placeName}</button><ChevronRight size={12} aria-hidden /><span aria-current="page">{packName}</span></>
-      : crumbs.length || (paneSpot && opened) ? <button type="button" onClick={() => (opened ? setOpened(null) : go(''))}>{placeName}</button> : <span aria-current="page">{placeName}</span>}
-    {paneSpot && opened ? <><ChevronRight size={12} aria-hidden /><span aria-current="page">{openedTitle ?? '…'}</span></> : null}
-    {crumbs.map((name, index) => {
-      const path = crumbs.slice(0, index + 1).join('/');
-      return <React.Fragment key={path}>
-        <ChevronRight size={12} aria-hidden />
-        {index === crumbs.length - 1 ? <span aria-current="page">{name}</span> : <button type="button" onClick={() => go(path)}>{name}</button>}
-      </React.Fragment>;
-    })}
-  </>;
-  const empty = ready && listing.ready && !listing.files.length && !listing.dirs.length && spot === 'all' && !query.trim();
-
+  const packGroup = kindSpot ? spot.split(':').slice(2).join(':') || undefined : undefined;
   /* the filters: a menu of them; each one on, a chip to take off; all of them kept as a smart collection */
   const setRule = (next: Partial<LibraryRule>) => setFilters((was) => {
     const now = { ...was, ...next };
@@ -396,39 +548,63 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
   });
   const shapeWord = { landscape: t('desktopNavigation.libLandscape'), portrait: t('desktopNavigation.libPortrait'), square: t('desktopNavigation.libSquare') };
   const lengthWord = { short: t('desktopNavigation.libShort'), medium: t('desktopNavigation.libMedium'), long: t('desktopNavigation.libLong') };
-  const filterItems: ContextMenuEntry[] = [
-    ...(kindPlace ? [] : [{ id: 'kind', label: t('desktopNavigation.libKind'), submenu: ([undefined, 'video', 'image', 'audio', 'page', 'other'] as const).map((kind) => ({
-      id: kind ?? 'all', label: t(`media.filter_${kind ?? 'all'}`), checked: filters.kind === kind, onSelect: () => setRule({ kind }) })) }]),
-    { id: 'rating', label: t('desktopNavigation.libFilterRating'), submenu: [0, 1, 2, 3, 4, 5].map((n) => ({
-      id: `r${n}`, label: n ? t('desktopNavigation.libFilterAtLeast').replace('{n}', String(n)) : t('media.filter_all'), checked: (filters.minRating ?? 0) === n, onSelect: () => setRule({ minRating: n }) })) },
-    { id: 'shape', label: t('desktopNavigation.libFilterShape'), submenu: ([undefined, 'landscape', 'portrait', 'square'] as const).map((shape) => ({
-      id: shape ?? 'all', label: shape ? shapeWord[shape] : t('media.filter_all'), checked: filters.orientation === shape, onSelect: () => setRule({ orientation: shape }) })) },
-    { id: 'length', label: t('desktopNavigation.libFilterLength'), submenu: ([undefined, 'short', 'medium', 'long'] as const).map((length) => ({
-      id: length ?? 'all', label: length ? lengthWord[length] : t('media.filter_all'), checked: filters.duration === length, onSelect: () => setRule({ duration: length }) })) },
-    ...(shelf?.tags.length ? [{ id: 'tags', label: t('desktopNavigation.libFilterTags'), submenu: shelf.tags.slice(0, 40).map((one) => ({
-      id: one.name, label: `${one.name}  ${one.count}`, checked: Boolean(filters.tags?.includes(one.name)),
-      onSelect: () => setRule({ tags: filters.tags?.includes(one.name) ? filters.tags.filter((x) => x !== one.name) : [...(filters.tags ?? []), one.name] }) })) }] : []),
-    { id: 'starred', label: t('desktopNavigation.libFilterStarred'), checked: Boolean(filters.starred), onSelect: () => setRule({ starred: !filters.starred }) },
-  ];
   const chips: { key: string; label: string; off: () => void }[] = [
     ...(filters.kind ? [{ key: 'kind', label: t(`media.filter_${filters.kind}`), off: () => setRule({ kind: undefined }) }] : []),
     ...(filters.minRating ? [{ key: 'rating', label: t('desktopNavigation.libFilterAtLeast').replace('{n}', String(filters.minRating)), off: () => setRule({ minRating: 0 }) }] : []),
     ...(filters.orientation ? [{ key: 'shape', label: shapeWord[filters.orientation], off: () => setRule({ orientation: undefined }) }] : []),
     ...(filters.duration ? [{ key: 'length', label: lengthWord[filters.duration], off: () => setRule({ duration: undefined }) }] : []),
     ...(filters.tags ?? []).map((one) => ({ key: `tag:${one}`, label: `#${one}`, off: () => setRule({ tags: filters.tags?.filter((x) => x !== one) }) })),
-    ...(filters.starred ? [{ key: 'starred', label: t('desktopNavigation.libFilterStarred'), off: () => setRule({ starred: false }) }] : []),
+    ...(filters.color ? [{ key: 'color', label: t('desktopNavigation.libColors').split('|')[Object.keys(FILE_COLORS).indexOf(filters.color)] ?? t('desktopNavigation.libColor'), off: () => setRule({ color: undefined }) }] : []),
   ];
 
+  const selectionTools = chosen.length ? (
+    <div className="file-selection" role="toolbar" data-file-selection="" aria-label={t('desktopNavigation.libCommands')}>
+      {!home && <span>{t('desktopNavigation.libSelected').replace('{n}', String(chosen.length))}</span>}
+      {command('collect', <Layers size={16} />, t('desktopNavigation.libAddToCollection'), false, el => {
+        const r = el.getBoundingClientRect();
+        setBarMenu({ x: r.left, y: r.bottom, items: collectionItems(shelf, chosen.map(f => f.path), t('desktopNavigation.libNewCollectionName'), madeCollection) });
+      })}
+      {command('tag', <Hash size={16} />, t('desktopNavigation.libAddTags'), false, () => { keepDetails(true); setTagFocus(n => n + 1); })}
+      {command('info', <Info size={16} />, t('desktopNavigation.libDetailsPane'), false, () => keepDetails(!detailsOn))}
+      {command('actions', <MoreHorizontal size={17} />, t('desktopNavigation.libCommands'), false, el => {
+        const r = el.getBoundingClientRect();
+        setBarMenu({ x: r.left, y: r.bottom, items: fileMenu(chosen).slice(1) });
+      })}
+      {docked?.onReferFile && <button type="button" className="file-send" onClick={() => chosen.forEach(f => docked.onReferFile?.(f))}>{t('desktopNavigation.libRefer')}</button>}
+    </div>
+  ) : null;
+
   return (
-    <SidePageFrame kind="library" data={{ 'data-library-page': '' }}>
-      <SidePageBar><nav className="side-page-way" aria-label={t('projectBrowser.path')}>{way}</nav>
-      </SidePageBar>
-      <div className="library-body">
-        <LibraryNav spot={spot} onChoose={choose} mediaOn={false} shelf={shelf} width={navWidth} />
-        <PaneEdge value={navWidth} onChange={setNavWidth} min={168} max={380} fallback={NAV_WIDTH} label={t('desktopNavigation.libResize')} />
+    <SidePageFrame kind="library" data={{ 'data-library-page': '', 'data-library-surface': docked ? 'chat' : home ? 'home' : 'page',
+      ...(docked ? { 'data-studio-library': '' } : {}) }}>
+      <LibraryTabs projectId={projectId} project={Boolean(docked)} recording={docked?.recorder?.state === 'recording'}
+        active={projectTab ? 'project' : fileBrowser ? 'files' : kindSpot ? `cat:${kindSpot.cat}` : spot} onChoose={choose} />
+      {projectTab && docked ? <div data-project-media="" className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        style={{ '--drawer-under': `${docked.under ?? 0}px` } as React.CSSProperties}>
+        {docked.mediaScope === 'project' ? docked.media(null) : null}
+      </div> : (
+      <div className="library-body" ref={body} data-spot={spot} data-directory-only={directoryOnly || undefined} data-files-browser={fileBrowser ? '' : undefined}
+        style={docked && fileBrowser ? { '--drawer-under': `${docked.under ?? 0}px` } as React.CSSProperties : undefined}>
+        {showNav && <>
+          <div className="file-sidebar" style={{ width: directoryOnly ? '100%' : navWidth }}>
+            {directoryOnly && <button type="button" className="file-sidebar-back" data-files-command="navigation" onClick={toggleNav} aria-expanded="true">
+              <ArrowLeft size={15} />{crumbs.at(-1) ?? placeName}
+            </button>}
+            <LibraryFileNav spot={spot} onChoose={choose} shelf={shelf} onImport={dropIntoTree}
+              folders={folders} listed={listed} linked={linked} stats={listing.navStats} at={folder ? [relOf(folder.path), at].filter(Boolean).join('/') : browsing ? at : ''}
+              onFolder={path => { choose('all'); go(path); }}
+              move={folder || spot === 'duplicates' || !shown ? undefined : (paths, rel) => commands.current?.move(paths, rel)}
+              onConnect={() => void bringIn(true, true)} onError={message => toast.showError(message)}
+              createdId={createdId} onCreated={id => setPending({ id, rename: false })} />
+          </div>
+          {!directoryOnly && <PaneEdge value={navWidth} onChange={setNavWidth} min={168} max={320} fallback={212} label={t('desktopNavigation.libResize')} />}
+        </>}
         <div className="library-main">
-          {paneSpot && opened ? null : <SidePageHead title={<span>{crumbs.at(-1) ?? placeName}</span>} note={note}
-            actions={kindSpot?.cat === 'voice' ? null : kindSpot || spot === 'packs' ? (() => {
+          {paneSpot && opened && <button className="library-back" type="button" onClick={() => setOpened(null)}>
+            <ArrowLeft size={16} />{openedTitle ?? placeName}
+          </button>}
+          {fileBrowser || (paneSpot && opened) ? null : <SidePageHead title={<span>{placeName}</span>} note={note}
+            actions={kindSpot?.cat === 'voice' ? null : kindSpot ? (() => {
               /* Assets' kinds (every one but the voices): New asset pack the main thing, Get from the Community beside it */
               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
               return <>
@@ -438,7 +614,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
               </>;
             })() : paneSpot ? <>
-              {/* one's own, as Obsidian takes a plugin folder: a folder or a GitHub address, its kind read from what it is
+              {/* one's own: a folder or a GitHub address, its kind read from what it is
                   (a skill, a plugin, a connector's plugin; the desktop app's dialog, apps/desktop/chat AddSkill) */}
               {studioHost?.skills?.add ? (
                 <button type="button" className="side-page-quiet" data-library-import-code="" onClick={() => studioHost?.skills?.add?.()}>
@@ -448,17 +624,13 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
               <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
                 <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
               </button>
-            </> : !browsing ? null : (
-              <button type="button" data-library-import="" className="side-page-primary" aria-haspopup="menu"
-                aria-expanded={Boolean(barMenu?.end)} onClick={openImport}>
-                <Upload size={14} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libImport')}<ChevronDown size={14} aria-hidden />
-              </button>
-            )} />}
+            </> : null} />}
           {kindSpot ? (
             /* the chat's Assets for this kind, as it is in a film: each pack a line of its side, its parts under it */
             <div className="library-drawer library-drawer-row" data-library-drawer={kindSpot.cat} style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}>
               <div className="library-drawer-main">
-                <LibraryDrawer only={kindSpot.cat} browse newPackRef={newPack} onView={(list, at) => setViewing({ list, at })}
+                <LibraryDrawer key={spot} only={kindSpot.cat} browse={!docked} newPackRef={newPack}
+                  initialPack={packGroup} onView={(list, at) => setViewing({ list, at })}
                   onPicked={(item) => { setAssetShown({ kind: 'item', item }); opened_(true); }}
                   searchEnd={kindSpot.cat === 'voice' ? null : (
                     <Tooltip label={t('desktopNavigation.libDetailsPane')} side="bottom">
@@ -469,9 +641,9 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                   )}
                   media={() => <SavedPane scope={browseScope} onView={viewFiles} onPick={(file) => { setAssetShown({ kind: 'file', file, sources: savedSources }); opened_(true); }} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
                   onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
-                  dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
+                  dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} {...docked} />
               </div>
-              {detailsOn && kindSpot.cat !== 'voice' ? <>
+              {detailsOn && assetShown && kindSpot.cat !== 'voice' ? <>
                 <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} />
                 <aside className="library-details" aria-label={t('desktopNavigation.libDetailsPane')} data-asset-pane="">
                   <div className="library-details-head">
@@ -532,89 +704,61 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                   items={(['all', 'on', 'off'] as const).map((id) => ({ id, label: t(id === 'all' ? 'desktopNavigation.libShowAll' : id === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff'), checked: toolState === id, onSelect: () => setToolState(id) }))} />
               </div>}
               <div className="library-pane" data-library-pane={paneSpot}>
-                <PluginsPane key={account ?? ''} line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
+                <React.Suspense fallback={null}>
+                  <PluginsPane key={account ?? ''} line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
+                </React.Suspense>
               </div>
             </>
-          ) : empty ? (
-            /* nothing kept yet: the ways to start one's library */
-            <div className="library-start" data-library-start="">
-              <h2>{t('desktopNavigation.libEmptyTitle')}</h2>
-              <p>{t('desktopNavigation.libEmptyNote')}</p>
-              <div>
-                <button type="button" aria-haspopup="menu" onClick={openImport}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
-                <button type="button" onClick={() => void bringIn('link', true, true)}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
-                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
-              </div>
-            </div>
           ) : <>
-            {/* the toolbar, as every page's: the search at its left; at its right the filters, the order and the view (marks
-                only), a rule, then what is done here (a new folder) and the details pane's switch; a rule under it */}
-            <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
-              <SidePageSearch value={query} onChange={setQuery} placeholder={t('desktopNavigation.libSearchFiles')} />
-              <span className="side-page-fill" />
-              {/* the filters (and the two ways to tidy up: the unused, the duplicates), the order, the view: marks only */}
-              <SidePageMenuButton iconOnly icon={<ListFilter size={16} strokeWidth={1.8} aria-hidden />}
-                label={chips.length ? `${t('desktopNavigation.libFilter')} · ${chips.length}` : t('desktopNavigation.libFilter')}
-                data={chips.length || spot === 'unused' || spot === 'duplicates' ? { 'data-active': '', 'data-library-filter': String(chips.length) } : { 'data-library-filter': '0' }}
-                items={[...(spot === 'duplicates' ? [] : filterItems), { id: 'sep-tidy', separator: true },
-                  { id: 'unused', label: t('desktopNavigation.libUnused'), checked: spot === 'unused', onSelect: () => choose(spot === 'unused' ? 'all' : 'unused') },
-                  { id: 'duplicates', label: t('desktopNavigation.libDuplicates'), checked: spot === 'duplicates', onSelect: () => choose(spot === 'duplicates' ? 'all' : 'duplicates') }]} />
-              {spot === 'duplicates' ? null : (
-                <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />} label={`${t('desktopNavigation.libSortLabel')} · ${t(`media.sort_${sort}`)}`}
-                  items={MEDIA_SORTS.map((key) => ({ id: key, label: t(`media.sort_${key}`), checked: sort === key, onSelect: () => setSort(key) }))} />
-              )}
-              {spot === 'duplicates' ? null : (
-                <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />} label={t('desktopNavigation.libView')}
-                  items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => show(size) })),
-                    { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => show('list') }]} />
-              )}
-              <span className="side-page-tool-sep" aria-hidden />
-              {/* what is done here: a new folder (only where folders are: 全部文件, a folder); the details pane's switch */}
-              {browsing ? command('folder', <FolderPlus size={16} strokeWidth={1.7} />, t('assets.newFolder'), false, () => commands.current?.newFolder()) : null}
-              <Tooltip label={t('desktopNavigation.libDetailsPane')} side="bottom">
-                <button type="button" className="files-details-toggle" aria-pressed={detailsOn} aria-label={t('desktopNavigation.libDetailsPane')} onClick={() => keepDetails(!detailsOn)}>
-                  <PanelRight size={16} strokeWidth={1.7} aria-hidden />
-                </button>
-              </Tooltip>
-            </div>
-            <div className="files-body" style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}>
-              <div className="files-content">
-              {chips.length ? (
+            {!placesError && !review && <div className="files-commandbar" role="toolbar" aria-label={t('desktopNavigation.libCommands')}>
+              {!directoryOnly && <button type="button" className="files-command file-sidebar-toggle" data-files-command="navigation"
+                aria-expanded={showNav} ref={navTrigger} title={t('desktopNavigation.libFileSidebar')} aria-label={t('desktopNavigation.libFileSidebar')}
+                onClick={toggleNav}><PanelLeft size={16} strokeWidth={1.7} /></button>}
+              {at && browsing ? command('up', <ArrowLeft size={16} />, t('projects.folderUp'), false, () => go(crumbs.slice(0, -1).join('/')))
+                : spot !== 'all' && (tag || !showNav) ? command('up', <ArrowLeft size={16} />, t('projects.folderUp'), false, () => choose(tag ? 'tags' : 'all')) : null}
+              <h2 className="file-location" title={crumbs.join('/') || placeName}>{crumbs.at(-1) ?? placeName}</h2>
+              {!home && selectionTools}
+              <FileControls hasFiles={Boolean(shown?.files.length)}
+                search={search} query={query} setQuery={setQuery} tags={shelf?.tags ?? []}
+                filters={filters} setRule={setRule} clear={() => setFilters({})}
+                activeFilters={chips.length} spot={spot} choose={choose}
+                view={display === 'list' ? 'list' : layout} changeView={next => {
+                  if (next !== 'list') { setLayout(next); try { localStorage.setItem('openfilm.files.layout', next); } catch { /* private */ } }
+                  show(next === 'list' ? 'list' : gridSize);
+                }}
+                sort={sort} descending={descending} setSort={setSort} zoom={zoom} setZoom={setZoom}
+                imports={imports} showImport={writable && !emptyLibrary} active={active}
+              />
+            </div>}
+            <div className="files-body" data-inspecting={inspecting || undefined} style={{ '--details-w': `${detailsWidth}px` } as React.CSSProperties}
+              onKeyDown={event => {
+                if (review && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+                  event.preventDefault(); event.stopPropagation(); closeReview();
+                }
+              }}>
+              {review && <FileReview review={review} details={inspecting} onClose={closeReview} onStep={stepReview}
+                onDetails={() => setReview({ ...review, details: !inspecting })} />}
+              <div className="files-content" hidden={Boolean(review)} data-file-layout={display === 'list' ? 'list' : layout} style={{ '--library-size': zoom + 'px' } as React.CSSProperties}>
+              {!placesError && (chips.length || (words && searchable)) ? (
                 /* the filters on, each taken off by its ×; all of them kept as a smart collection */
                 <div className="library-chips" data-library-chips="">
-                  {chips.map((chip) => <span key={chip.key} className="library-chip">{chip.label}<button type="button" aria-label={t('desktopNavigation.libDelete')} onClick={chip.off}><X size={12} strokeWidth={2.4} /></button></span>)}
-                  <button type="button" className="library-chip-action" onClick={() => setFilters({})}>{t('desktopNavigation.libClearFilters')}</button>
+                  {shown && <span className="file-match-count" role="status">{colors.pending ? t('desktopNavigation.libFindingColor') : t('desktopNavigation.libFileCount').replace('{n}', String(shown.files.length))}</span>}
+                  {chips.map((chip) => <span key={chip.key} className="library-chip">{chip.key === 'color' && filters.color && <i style={{ background: FILE_COLORS[filters.color] }} />}{chip.label}<button type="button" aria-label={t('desktopNavigation.libDelete')} onClick={chip.off}><X size={12} strokeWidth={2.4} /></button></span>)}
+                  {!!chips.length && <button type="button" className="library-chip-action" onClick={() => setFilters({})}>{t('desktopNavigation.libClearFilters')}</button>}
+                  {searchable && <button type="button" className="library-chip-action file-smart" data-save-smart=""
+                    disabled={JSON.stringify(collection?.rule) === JSON.stringify(smartRule)}
+                    onClick={() => void saveSmart().catch(e => toast.showError(mediaImportError(t, e)))}>
+                    <Sparkles size={13} />{t(collection?.rule ? 'desktopNavigation.libSaveChanges' : 'desktopNavigation.libSaveSmart')}
+                  </button>}
                 </div>
               ) : null}
-              {words && studioHost?.ask ? (
-                /* what the words do not name: the agent in the chat looks at the library's pictures and finds it */
-                <div className="library-ask">
-                  <button type="button" onClick={() => { studioHost?.ask?.({ text: t('desktopNavigation.libAskFindText').replace('{q}', query.trim()), refs: [] }); sideHistory.leave(); }}>
-                    <Sparkles size={14} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libAskFind').replace('{q}', query.trim())}
-                  </button>
-                </div>
-              ) : null}
-              {spot === 'duplicates' ? (
+              {placesError ? <UnavailableLibrary />
+                : !ready ? <div className="file-retry" role="status">{t('projects.opening')}</div>
+                : listing.error ? <button className="file-retry" type="button" onClick={refreshSaved}>{t('desktopNavigation.libLoadFailed')}</button>
+                : spot === 'tags' ? <FileTags files={candidates} meta={listing.meta} query={query} rules={shelf?.collections}
+                    onChoose={choose} onError={message => toast.showError(message)} />
+                : spot === 'duplicates' ? (
                 <Duplicates listing={shown} />
-              ) : projectsSpot ? (
-                <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
-                  {/* every project a folder, opened as one (its media) */}
-                  <MediaPool key="library:projects" projectId="library:projects" rootName={placeName} scope="saved" listing={NO_FILES} sources={savedSources}
-                    onSelectFile={() => {}} onImport={refused} onMove={refused} onDelete={refused} onNewFolder={refused}
-                    browser={{ explorer: { title: placeName, onUp: () => {}, canUp: false }, flat: true, gathered: true, protectedPath: () => true, protectedEntry: () => true,
-                      gatheredFolders: (projects ?? []).map((p) => `${p.id}/${p.name.replace(/\//g, '∕')}`), openFolder: (rel: string) => choose(`project:${rel.split('/')[0]}`),
-                      display: { value: display, onChange: show }, control: { sort, filter: 'all', query: '' }, fixed: true,
-                      empty: { title: t('desktopNavigation.libNoProjects'), canImport: false } }} />
-                </div>
-              ) : projectSpot ? (
-                <div className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
-                  <OtherProjectMedia projectId={projectSpot} name={placeName} selectedPath={projectPicked?.file.path ?? null}
-                    onSelectFile={(file, sources) => { setProjectPicked(file ? { file, sources } : null); opened_(Boolean(file)); }}
-                    onOpen={viewFiles}
-                    {...(projectId && projectId !== projectSpot ? { onAdd: (file: WorkspaceResource) => { void api.fromProject(projectId, projectSpot, file.path).then(refreshSaved, () => {}); } } : {})}
-                    browser={{ explorer: { title: placeName, onUp: () => choose('projects'), canUp: true }, display: { value: display, onChange: show },
-                      control: { sort, filter: 'all', query: '' }, fixed: true }} />
-                </div>
               ) : (
                 <div ref={files} className="library-files flex min-h-0 min-w-0 flex-1 flex-col text-[12px]">
                   {ready ? (
@@ -625,39 +769,41 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       scope="saved"
                       listing={shown}
                       sources={savedSources}
-                      selectedPath={chosen.length === 1 ? chosen[0]!.path : null}
-                      onSelectFile={(file) => { setPicked(file); opened_(Boolean(file)); }}
+                      selectedPath={picked?.path ?? null}
+                      onSelectFile={(file) => { setPicked(file); docked?.onPickSaved?.(file); opened_(Boolean(file)); }}
+                      onAdd={docked?.onAddSaved} onReferFile={docked?.onReferFile} shown={active}
                       onFolderChange={setAt}
-                      onSearchChange={browsing ? setQuery : undefined}
                       onImport={onImport}
                       onMove={savedActions.move}
                       onDelete={savedActions.remove}
                       onNewFolder={savedActions.newFolder}
                       onReveal={savedActions.reveal}
-                      onPick={pick}
+                      onPick={pickFromComputer}
                       onBring={(paths, into, mode) => savedActions.bring(paths, into, mode)}
                       browser={{
                         explorer: { title: placeName, onUp: () => {}, canUp: at !== '' },
-                        /* a place that only gathers (最近添加, 星标…): nothing made in it, so no menu on its blank */
+                        /* A collection is a view, never a destination for a file move. */
                         ...(browsing ? {} : { flat: true, gathered: true }),
-                        ...(view === 'recent' ? { recent: true } : {}),
+                        descending,
                         display: { value: display, onChange: show },
-                        control: { sort, filter: 'all', query: browsing ? query : '' },
+                        control: { sort, filter: 'all', query: '' }, overview,
                         ...(goTo ? { folder: goTo } : {}),
                         transfer: savedActions.transfer,
-                        onOpen: (file: WorkspaceResource) => viewFiles(shown?.files ?? [], file),
+                        protectedPath: readOnly, protectedEntry: inExternal,
+                        isLinkEntry: path => linked.has(path) || Boolean(visibleFiles.get(path)?.link && !inExternal(path)),
+                        browseFolders: async rel => (await savedActions.folders(rel)).filter(path => !inOwnPacksRel(path) && !readOnly(SAVED + '/' + path)),
+                        ordered, onOpen: openReview,
                         commands,
                         menu: fileMenu,
-                        folderMenu,
-                        ...(starredFolders ? { gatheredFolders: starredFolders, openFolder: (rel: string) => { choose('all'); go(rel); } } : {}),
-                        onSelection: setSelection,
+                        onSelection: setSelection, ...draftSelection,
+                        emptyContent: !looking && writable ? <LibraryFileEmpty pick={bringIn} nested={Boolean(at || folder)} /> : undefined,
+                        importItems: fileImportItems(t, bringIn),
+                        dropMode: mode, prepareImport: decide,
                         badge,
                         /* the tiles keep their size as the side opens (a file picked) */
                         fixed: true,
-                        empty: spot === 'starred' ? { title: t('desktopNavigation.libEmptyStarred'), body: t('desktopNavigation.libEmptyStarredNote'), canImport: false }
-                          : spot === 'unused' ? { title: t('desktopNavigation.libEmptyUnused'), canImport: false }
-                          : spot === 'recent' ? { title: t('desktopNavigation.libEmptyRecent'), body: t('desktopNavigation.libEmptyRecentNote'), canImport: false }
-                          : browsing ? { title: t('desktopNavigation.libEmptyFiles'), body: t('desktopNavigation.libEmptyFilesNote') }
+                        empty: looking ? { title: t(colors.pending ? 'desktopNavigation.libFindingColor' : 'desktopNavigation.libNoResults'), canImport: false }
+                          : browsing ? { title: t('media.emptyFolder'), canImport: false }
                           : { title: t('desktopNavigation.libEmptyHere'), canImport: false },
                       }}
                     />
@@ -665,41 +811,31 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                 </div>
               )}
               </div>
-              {/* the details pane: only when its switch is on (the command bar's end); the file picked, or the way to */}
-              {detailsOn ? <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} /> : null}
-              {detailsOn ? (projectSpot && projectPicked ? (
-                <ProjectFileDetails file={projectPicked.file} sources={projectPicked.sources} project={{ id: projectSpot, name: placeName }} projectId={projectId}
-                  onClose={() => keepDetails(false)} auto={auto} />
-              ) : !projectSpot && chosen.length ? (
-                <LibraryInspector files={chosen} meta={listing.meta} starred={starred} shelf={shelf} projectId={projectId} inProject={film.inProject} tagFocus={tagFocus}
-                  onClose={() => keepDetails(false)} onCollectionMade={madeCollection} onPackMade={(kind) => choose(`cat:${kind}`)} auto={auto} />
-              ) : (
-                <aside className="library-details" aria-label={t('desktopNavigation.libDetailsPane')}>
-                  <div className="library-details-head">
-                    <h2>{t('desktopNavigation.libDetailsPane')}</h2>
-                    <AutoOpen on={auto.on} onToggle={auto.onToggle} />
-                    <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={() => keepDetails(false)}><X size={16} aria-hidden /></button>
-                  </div>
-                  <div className="files-details-empty"><PanelRight size={22} strokeWidth={1.4} aria-hidden /><p>{t('desktopNavigation.libPickToSee')}</p></div>
-                </aside>
-              )) : null}
-            </div>
-            {/* the status bar: how many, how many picked and how much they weigh; the two views at its end */}
-            <div className="files-status" role="status">
-              <span>{t('desktopNavigation.libItems').replace('{n}', (shown?.files.length ?? 0).toLocaleString())}</span>
-              {chosen.length ? <span>{t('desktopNavigation.libSelected').replace('{n}', String(chosen.length))} · {sizeOf(chosen.reduce((n, f) => n + (f.size || 0), 0))}</span> : null}
-              <span className="side-page-fill" />
-              <SidePageViewSwitch list={display === 'list'} onGrid={() => show(gridSize)} onList={() => show('list')}
-                gridLabel={`${t(`resourceCenter.view_${gridSize}`)} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`} listLabel={t('resourceCenter.view_list')} />
+              {inspecting ? <PaneEdge value={detailsWidth} onChange={setDetailsWidth} min={240} max={520} fallback={300} invert label={t('desktopNavigation.libResize')} /> : null}
+              {inspecting ? (
+                <LibraryInspector files={inspectFiles} previewing={Boolean(review)} meta={listing.meta} shelf={shelf} projectId={projectId} inProject={film.inProject} tagFocus={review ? 0 : tagFocus}
+                  onClose={() => review ? setReview({ ...review, details: false }) : keepDetails(false)}
+                  onPreview={review ? closeReview : openReview} onCollectionMade={madeCollection} auto={auto} />
+              ) : null}
             </div>
           </>}
         </div>
-      </div>
+      </div>)}
+      {home && <div className="file-draft-footer">
+        {draft.length ? <button type="button" onClick={() => { setDraft([]); }}>{t('works.clearSelection')}</button>
+          : <button type="button" onClick={home.onBrowse}>{t('chatHome.fromComputer')}</button>}
+        {selectionTools}
+        <button type="button" data-add-to-draft="" disabled={!draft.length} onClick={() => home.onPick(draft)}>
+          {t('assetDrawer.add')}{draft.length ? ` (${draft.length})` : ''}
+        </button>
+      </div>}
+      {dialog}
       <Toast toast={toast.current} />
-      {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} {...(barMenu.end ? { align: 'end' as const } : {})} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
+      {barMenu ? <ContextMenu x={barMenu.x} y={barMenu.y} items={barMenu.items} onClose={() => setBarMenu(null)} /> : null}
       {viewing ? (
         <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)}
           actions={(v) => {
+            if (fileBrowser) return null;
             const kept = v.kind === 'item' ? libraryFavorites.includes(v.item.id) : starred.has(v.file.path);
             return (
               <button type="button" aria-pressed={kept} aria-label={t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star')} title={t(kept ? 'assetDrawer.unstar' : 'assetDrawer.star')}
@@ -721,205 +857,37 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
 }
 
 /**
- * The Library's own places, down its left (see the page's head comment); each with its right-click (a folder: show
- * it, reconnect it, rename it; a collection: rename it, take it away).
- */
-/** How many of the person's plugins someone made (editors) and skills have a newer version in the Community. */
-function useUpdatesBySort(): { editors: number; skills: number } {
-  const [list, setList] = React.useState<SkillEntry[]>(() => seenSkills(null) ?? []);
-  React.useEffect(() => {
-    let live = true;
-    const stop = watchSkills(null, (next) => { if (live) setList(next); });
-    return () => { live = false; stop(); };
-  }, []);
-  const due = list.filter((k) => k.installed !== false && k.update && !k.revoked && !k.core);
-  return { editors: due.filter((k) => isPlugin(k)).length, skills: due.filter((k) => !isPlugin(k)).length };
-}
-
-/** A sort's updates in the side, as a count on the accent. */
-const UpdatesBadge = ({ n, label }: { n: number; label: string }) => (n
-  ? <small title={label} aria-label={label} data-library-updates={n} className="ml-auto rounded-full bg-[var(--accent)] px-1.5 text-[10.5px] font-semibold leading-[16px] tabular-nums text-[var(--on-accent,#fff)]">{n}</small>
-  : null);
-
-function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
-  spot: string; onChoose: (spot: string) => void; mediaOn: boolean; shelf: ReturnType<typeof useLibraryShelf>; width: number;
-}) {
-  const t = useT();
-  const updates = useUpdatesBySort();
-  const arranged = useLibraryArrangement();
-  /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
-  const arrangedAll = arrangedCategories(CATEGORIES, arranged);
-  /* a kind held and moved: its order is the chat's Assets' too (the media first, never moved) */
-  const [kindDrag, setKindDrag] = React.useState<{ id: string; dy: number; to: number } | null>(null);
-  /* the order just dropped, shown at once until the saved one comes back (else the kinds jump back, then over again) */
-  const [dropped, setDropped] = React.useState<string[] | null>(null);
-  const arrangedKey = JSON.stringify(arranged ?? null);
-  React.useEffect(() => { setDropped(null); }, [arrangedKey]);
-  const listed = arrangedAll.filter((c) => c.on && c.id !== 'captions' && c.id !== 'cover' && c.id !== 'coverPicture').map((c) => c.id);
-  const kinds = dropped ? [...listed].sort((a, b) => (a === FIRST_CATEGORY ? -1 : b === FIRST_CATEGORY ? 1 : (dropped.indexOf(a) + 1 || 999) - (dropped.indexOf(b) + 1 || 999))) : listed;
-  const kindsBox = React.useRef<HTMLDivElement>(null);
-  const kindDragged = React.useRef(false);
-  const holdKind = (e: React.PointerEvent<HTMLElement>, id: string) => {
-    if (e.button !== 0 || id === FIRST_CATEGORY) return;
-    const y0 = e.clientY;
-    let lastY = y0;
-    let started = false;
-    let measured: { ids: string[]; mids: number[]; from: number; size: number; y: number } | null = null;
-    let to = -1;
-    /* the lines as they are once the captions are among them: where each is, the one held among them */
-    const measure = () => {
-      const rows = [...(kindsBox.current?.querySelectorAll<HTMLElement>('[data-kind-row]') ?? [])].filter((r) => r.dataset.kindRow !== FIRST_CATEGORY);
-      const ids = rows.map((r) => r.dataset.kindRow!);
-      const boxes = rows.map((r) => r.getBoundingClientRect());
-      const from = ids.indexOf(id);
-      if (from < 0) return;
-      measured = { ids, mids: boxes.map((b) => b.top + b.height / 2), from, size: boxes[from]!.height + 1, y: lastY };
-      to = from;
-      setKindDrag({ id, dy: 0, to });
-    };
-    const move = (ev: PointerEvent) => {
-      lastY = ev.clientY;
-      if (!started) {
-        if (Math.abs(ev.clientY - y0) < 4) return;
-        started = true;
-        document.body.style.cursor = 'grabbing';
-        setKindDrag({ id, dy: 0, to: -1 });
-        requestAnimationFrame(measure);
-        return;
-      }
-      if (!measured) return;
-      const dy = ev.clientY - measured.y;
-      const middle = measured.mids[measured.from]! + dy;
-      to = measured.mids.filter((m, i) => i !== measured!.from && m < middle).length;
-      setKindDrag({ id, dy, to });
-    };
-    const end = (commit: boolean) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('keydown', escape, true);
-      if (!started) return;
-      document.body.style.cursor = '';
-      kindDragged.current = true;
-      window.setTimeout(() => { kindDragged.current = false; });
-      if (commit && measured && to >= 0 && to !== measured.from) {
-        const moved = measured.ids.filter((k) => k !== id);
-        moved.splice(to, 0, id);
-        /* every kind the arrangement holds, the moved ones in their new order, the others after the one before them */
-        const before = [...new Set([...(arranged?.order ?? []), ...arrangedAll.map((c) => c.id)])].filter((k) => k !== FIRST_CATEGORY);
-        const order = [...moved];
-        for (const k of before) {
-          if (order.includes(k)) continue;
-          const prior = before.slice(0, before.indexOf(k)).reverse().find((b) => order.includes(b));
-          order.splice(prior ? order.indexOf(prior) + 1 : 0, 0, k);
-        }
-        setDropped(moved);
-        void api.setPrefs({ libraryCategories: { order, off: arranged?.off ?? arrangedAll.filter((c) => !c.on).map((c) => c.id) } });
-      }
-      setKindDrag(null);
-    };
-    const up = () => end(true);
-    const cancel = () => end(false);
-    const escape = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && started) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
-    window.addEventListener('keydown', escape, true);
-  };
-  /* where a kind is drawn while one is held: the one held lifted under the pointer, those it passed a line over */
-  const kindShift = (id: string): React.CSSProperties | undefined => {
-    if (!kindDrag || kindDrag.to < 0 || id === FIRST_CATEGORY) return undefined;
-    const ids: string[] = kinds.filter((k) => k !== FIRST_CATEGORY);
-    const i = ids.indexOf(id);
-    const from = ids.indexOf(kindDrag.id);
-    const size = 33;
-    if (id === kindDrag.id) return { transform: `translateY(${kindDrag.dy}px) scale(1.02)`, position: 'relative', zIndex: 10, boxShadow: '0 8px 22px rgba(0,0,0,0.3)', borderRadius: 8, background: 'var(--bg-panel)' };
-    const by = from < kindDrag.to && i > from && i <= kindDrag.to ? -size : from > kindDrag.to && i >= kindDrag.to && i < from ? size : 0;
-    return { transform: `translateY(${by}px)`, transition: 'transform 160ms cubic-bezier(.2,.8,.2,1)' };
-  };
-  const [allTags, setAllTags] = React.useState(false);
-  const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
-  const mark = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
-  const item = (key: string, icon: React.ReactNode, label: string, o: { extra?: React.ReactNode; title?: string; menu?: ContextMenuEntry[]; on?: boolean } = {}) => (
-    <button key={key} type="button" className="library-nav-item" aria-current={(o.on ?? spot === key) ? 'page' : undefined} data-library-spot={key} title={o.title} onClick={() => onChoose(key)}
-      onContextMenu={o.menu ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items: o.menu! }); } : undefined}>
-      {icon}<span>{label}</span>{o.extra}
-    </button>
-  );
-  const tags = shelf?.tags ?? [];
-  /* a section of three (Files, Plugins and skills, Assets): its name folds it */
-  const [folded, setFolded] = React.useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; } });
-  const fold = (id: string) => setFolded((was) => { const next = { ...was, [id]: !was[id] }; try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* private window */ } return next; });
-  const section = (id: string, label: string, body: React.ReactNode) => (
-    <section className="library-nav-section" data-library-section={id}>
-      <button type="button" className="library-nav-section-head" aria-expanded={!folded[id]} onClick={() => fold(id)}>
-        <span>{label}</span><ChevronDown size={12} strokeWidth={2.2} aria-hidden />
-      </button>
-      {folded[id] ? null : body}
-    </section>
-  );
-  return (
-    <nav className="library-nav" aria-label={t('desktopNavigation.library')} style={{ width }} data-kind-dragging={kindDrag ? '' : undefined}>
-      {/* 文件: the person's files as a file manager has them: where they are, how they are gathered, what to tidy */}
-      {section('files', t('desktopNavigation.libFiles'), <>
-        <div className="library-nav-group">
-          {item('all', <LayoutGrid {...mark} />, t('desktopNavigation.libAllFiles'))}
-          {item('recent', <Clock {...mark} />, t('desktopNavigation.libRecent'))}
-          {item('starred', <Star {...mark} />, t('desktopNavigation.libStarred'))}
-          {/* 项目: every project's own media, each project a folder (its files stay in it) */}
-          {item('projects', <Folders {...mark} />, t('desktopNavigation.libProjects'), { on: spot === 'projects' || spot.startsWith('project:') })}
-        </div>
-        {tags.length ? <>
-          <h3>{t('desktopNavigation.libTags')}</h3>
-          <div className="library-nav-group">
-            {(allTags ? tags : tags.slice(0, TAGS_SHOWN)).map((one) => item(`tag:${one.name}`, <Hash {...mark} />, one.name, { extra: <small className="library-nav-count">{one.count}</small> }))}
-            {tags.length > TAGS_SHOWN ? <button type="button" className="library-nav-item library-nav-quiet" onClick={() => setAllTags(!allTags)}><span>{t(allTags ? 'desktopNavigation.libFewerTags' : 'desktopNavigation.libAllTags')}</span></button> : null}
-          </div>
-        </> : null}
-      </>)}
-      {/* 插件和技能: what the person has of them, by sort, in the Community's order: its two kinds of plugin (editors,
-          connectors), then skills; the services and the models on this computer are Settings' */}
-      {section('tools', t('desktopNavigation.libTools'), (
-        <div className="library-nav-group">
-          {item('tools:editors', <Blocks {...mark} />, t('desktopNavigation.libEditors'), { extra: <UpdatesBadge n={updates.editors} label={t('assetDrawer.updates')} /> })}
-          {item('tools:connectors', <Plug {...mark} />, t('desktopNavigation.libConnectors'))}
-          {item('tools:skills', <BookOpenText {...mark} />, t('desktopNavigation.libSkills'), { extra: <UpdatesBadge n={updates.skills} label={t('assetDrawer.updates')} /> })}
-        </div>
-      ))}
-      {/* 素材: the same kinds as the chat's Assets, in the person's order there; then the packs saved */}
-      {section('assets', t('desktopNavigation.libAssets'), (
-        <div className="library-nav-group" ref={kindsBox}>
-          {/* each kind with the mark the chat's Assets gives it; held and moved but the first (a grip on hover) */}
-          {kinds.map((id) => (
-            <div key={id} data-kind-row={id} data-kind-held={kindDrag?.id === id ? '' : undefined}
-              className={id === FIRST_CATEGORY ? 'library-kind-row' : 'library-kind-row library-kind-movable'} style={kindShift(id)}
-              onPointerDown={id === FIRST_CATEGORY ? undefined : (e) => holdKind(e, id)}
-              onClickCapture={(e) => { if (kindDragged.current) { e.preventDefault(); e.stopPropagation(); } }}
-              title={id === FIRST_CATEGORY ? undefined : t('assetDrawer.dragToSortPack')}>
-              {item(`cat:${id}`, <CategoryIcon id={id} on={false} size={16} />, t(`assetDrawer.cat_${id}`),
-                { on: spot === `cat:${id}` || spot.startsWith(`cat:${id}:`) || (id === 'media' && mediaOn), extra: id === FIRST_CATEGORY ? undefined : <GripVertical size={14} aria-hidden className="library-kind-grip" /> })}
-            </div>
-          ))}
-        </div>
-      ))}
-      {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
-    </nav>
-  );
-}
-
-/**
- * The duplicates: the files whose bytes are the same, a group each (their pictures, names, folders and sizes), one kept
+ * Duplicate sets are reviewed before any file is removed. One copy can be kept
  * and the others taken away at once (to the recycle bin), or one taken away.
  */
 function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>) | null }) {
   const t = useT();
+  const [removing, setRemoving] = React.useState<WorkspaceResource[]>([]);
+  const toast = useToast();
+  const remove = async () => {
+    setRemoving([]);
+    for (const file of removing) {
+      if (await savedActions.remove(file.path).catch(() => 'failed') !== 'ok') {
+        toast.showError(t('assets.deleteFailed'));
+        break;
+      }
+    }
+  };
   if (!listing) return <div className="library-dupes" />;
   const groups = new Map<string, WorkspaceResource[]>();
   for (const file of listing.files) { const key = listing.dupes[file.path]; if (key) groups.set(key, [...(groups.get(key) ?? []), file]); }
+  for (const [key, group] of groups) if (group.length < 2) groups.delete(key);
   if (!groups.size) return <div className="library-dupes"><p className="library-dupes-none">{t('desktopNavigation.libDupesNone')}</p></div>;
   const picture = (file: WorkspaceResource) => (file.kind === 'image' ? savedSources.still?.(file) ?? savedSources.file(file) : savedSources.poster?.(file) ?? savedSources.pagePoster?.(file));
   return (
     <div className="library-dupes" data-library-duplicates="">
+      <Toast toast={toast.current} />
+      <ConfirmDialog open={removing.length > 0} danger initialFocus="cancel" confirmLabel={t('assets.delete')}
+        title={removing.length > 1 ? t('media.deleteManyTitle').replace('{n}', String(removing.length)) : t('assets.deleteConfirmTitle')}
+        description={t(removing.length > 1 ? 'media.deleteManyConfirm' : 'assets.deleteConfirm')}
+        onConfirm={() => void remove()} onCancel={() => setRemoving([])}>
+        <ul className="file-delete-paths">{removing.map(f => <li key={f.path}>{relOf(f.path)}</li>)}</ul>
+      </ConfirmDialog>
       {[...groups].map(([key, list]) => (
         <section key={key} className="library-dupe">
           <h3>{list[0]!.name}<small>{sizeOf(list[0]!.size)} × {list.length}</small></h3>
@@ -930,8 +898,8 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
                 <div key={file.path} className="library-dupe-file">
                   <span className="library-thumb">{src ? <img src={src} alt="" draggable={false} /> : <FileQuestion size={18} strokeWidth={1.5} aria-hidden />}</span>
                   <span className="library-dupe-words"><b title={file.path}>{file.name}</b><small>{file.dir || '/'}</small></span>
-                  <button type="button" className="side-page-quiet" onClick={() => { for (const other of list) if (other.path !== file.path) void savedActions.remove(other.path); }}>{t('desktopNavigation.libKeepThis')}</button>
-                  <button type="button" className="side-page-icon" aria-label={t('desktopNavigation.libDeleteThis')} title={t('desktopNavigation.libDeleteThis')} onClick={() => void savedActions.remove(file.path)}><Trash2 size={15} strokeWidth={1.7} /></button>
+                  <button type="button" className="side-page-quiet" disabled={list.some(other => other.path !== file.path && other.link)} onClick={() => setRemoving(list.filter(other => other.path !== file.path))}>{t('desktopNavigation.libKeepThis')}</button>
+                  <button type="button" className="side-page-icon" aria-label={t('desktopNavigation.libDeleteThis')} title={t('desktopNavigation.libDeleteThis')} disabled={!!file.link} onClick={() => setRemoving([file])}><Trash2 size={15} strokeWidth={1.7} /></button>
                 </div>
               );
             })}

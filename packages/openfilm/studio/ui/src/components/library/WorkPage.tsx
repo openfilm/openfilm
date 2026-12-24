@@ -1,5 +1,5 @@
 /**
- * A work's page in the Community, one layout for every kind, as Figma's resource pages are: what it is at the left
+ * A work's page in the Community, one layout for every kind: what it is at the left
  * (its mark, its name, how many like and use it, whose it is, what to do with it) and it shown large at the right (a
  * film, its pictures, its things, its instructions); its tabs across under them; what the tab says beside its details
  * (whose, what it may do on this computer, its version, licence, how to share it, reporting it). Once its head is
@@ -8,7 +8,6 @@
  */
 import * as React from 'react';
 import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Play, ScrollText, UserRound, type LucideIcon } from 'lucide-react';
-import { SKILL_ICON } from '../feature-kinds';
 import { useLanguage, useT } from '@/i18n';
 import { setLiked, setSaved, useSocial } from '@/lib/community-social';
 import { useCommunityService } from '@/lib/community-service';
@@ -126,7 +125,7 @@ export function WorkMore({ items, label }: { items: readonly ContextMenuEntry[];
 }
 
 /**
- * Liking and saving it, as Figma's page has them beside its main button: the heart with how many like it, the
+ * Liking and saving it, beside its main button: the heart with how many like it, the
  * bookmark. Nothing for a service with no Community.
  */
 export function WorkSocial({ entry, compact = false }: { entry: string; /** the bar's: the heart alone */ compact?: boolean }) {
@@ -231,7 +230,7 @@ export function SideBlock({ title, children, data }: { title?: string; children:
 /** A details row: an icon (or a picture), its words, a quieter line under them; `more`, a list folded under it. */
 export interface SideRow { key: string; icon: LucideIcon | React.ReactNode; text: React.ReactNode; note?: React.ReactNode; more?: React.ReactNode; /** its mark green (nothing to worry about) or amber (something to know first) */ tone?: 'ok' | 'warn' | undefined }
 
-/** Rows of what it is, each an icon and its words, as Figma's details list "For Figma", "Restricted network access". */
+/** Rows of what it is, each an icon and its words. */
 export function SideRows({ rows }: { rows: ReadonlyArray<SideRow | null | false> }) {
   const shown = rows.filter((r): r is SideRow => Boolean(r));
   if (!shown.length) return null;
@@ -323,23 +322,6 @@ export function MediaGallery({ items, fallback, ratio = '16 / 10' }: { items: re
 /** A stage of its own size for what is not a gallery (a film's player, a pack's things): its frame alone. */
 export function MediaStage({ children, ratio = '16 / 10' }: { children: React.ReactNode; ratio?: string }) {
   return <div className={styles.stage} style={{ '--ratio': ratio } as React.CSSProperties}>{children}</div>;
-}
-
-/**
- * A skill's mark in a rounded tile: a piece of its cover filling it (`picture`), else the mark it names (`mark`, its
- * openfilm.json `icon`), else the one every skill has, a book of instructions.
- */
-export function SkillTile({ size = 48, picture, mark: Mark = SKILL_ICON }: { size?: number; picture?: string | undefined; mark?: LucideIcon | undefined }) {
-  const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => { setFailed(false); }, [picture]);
-  const shown = picture && !failed;
-  return (
-    <span aria-hidden data-skill-tile={shown ? 'picture' : ''} className="relative inline-grid shrink-0 place-items-center overflow-hidden text-[var(--text)]"
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.27), border: `${size >= 64 ? 1.5 : 1}px solid color-mix(in srgb, var(--text) ${shown ? 12 : 20}%, transparent)`, background: 'color-mix(in srgb, var(--text) 3%, var(--bg-panel, var(--bg-raised)))' }}>
-      {shown ? <img src={picture} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
-        : <Mark size={Math.round(size * 0.42)} strokeWidth={size >= 64 ? 1.6 : 1.8} />}
-    </span>
-  );
 }
 
 /** A skill's instructions as its picture, when it has none: a page of them under its name, fading at the foot. */

@@ -28,7 +28,9 @@ export function isNewer(candidate, current) {
 }
 
 /**
- * @param {{ updater: import('node:events').EventEmitter & Record<string, any>, nativeUpdater?: import('node:events').EventEmitter | null,
+ * @param {{ updater?: import('node:events').EventEmitter & Record<string, any>,
+ *           loadUpdater?: () => Promise<import('node:events').EventEmitter & Record<string, any>>,
+ *           nativeUpdater?: import('node:events').EventEmitter | null,
  *           version: string, channel?: 'stable' | 'beta', onChange: (state: object) => void,
  *           prepareRestart: () => Promise<{ ok: true } | { ok: false, error: string }>, install: () => Promise<void> | void,
  *           failedVersion?: string | null, manual?: boolean, now?: () => number }} options
@@ -38,55 +40,57 @@ export function isNewer(candidate, current) {
  * `manual`: notify-only mode (Linux `.deb`): never downloads packages, and `restart()` invokes `install` directly to
  * open the download page while keeping state at `available`.
  */
-export function createUpdateController({ updater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, failedVersion = null, manual = false, now = Date.now }) {
+export function createUpdateController({ updater, loadUpdater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, failedVersion = null, manual = false, now = Date.now }) {
   let state = { status: 'idle', version, channel, availableVersion: null, progress: 0, checkedAt: null, error: null, manual };
   /** the check under way, which a second asker waits on instead of starting another */
   let checking = null;
   let installing = false;
-  const publish = (patch) => { state = { ...state, ...patch }; onChange({ ...state }); };
-
-  updater.autoDownload = !manual;
-  updater.autoInstallOnAppQuit = !manual;
-  updater.autoRunAppAfterInstall = !manual;
-  updater.allowPrerelease = false;
-  updater.allowDowngrade = false;
-
-  updater.on('checking-for-update', () => publish({ status: 'checking', error: null }));
-  updater.on('update-available', (info) => {
-    const next = info?.version ?? null;
-    if (manual && !isNewer(next, version)) {
-      publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null });
-      return;
-    }
-    publish({ status: 'available', availableVersion: next, checkedAt: now(), error: null });
-  });
-  updater.on('update-not-available', () => publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null }));
-  updater.on('download-progress', (info) => {
-    if (state.status === 'staging' || state.status === 'ready' || installing) return;
-    publish({ status: 'downloading', progress: Math.max(0, Math.min(100, Number(info?.percent) || 0)) });
-  });
-
-  /* On macOS electron-updater's 'update-downloaded' only means the zip is here: Squirrel.Mac still has to fetch it from
-     electron-updater's local server, unpack and verify it. Offering Restart before then looks like a dead button. */
   let downloadedVersion = null;
-  updater.on('update-downloaded', (info) => {
-    /* a download cached from before, of this version or an older one, is not an update */
-    if (!isNewer(info?.version, version)) return;
-    downloadedVersion = info.version;
-    publish({ status: nativeUpdater ? 'staging' : 'ready', availableVersion: info.version, progress: 100, error: nativeUpdater ? null : failedBefore() });
-  });
-  nativeUpdater?.on('update-downloaded', () => {
-    if (downloadedVersion && !installing && state.status !== 'installing') publish({ status: 'ready', error: failedBefore() });
-  });
-  /** `install-failed` for the update the installer could not install last time, else nothing to say */
-  const failedBefore = () => (downloadedVersion && downloadedVersion === failedVersion ? 'install-failed' : null);
+  const publish = (patch) => { state = { ...state, ...patch }; onChange({ ...state }); };
 
   const fail = (error) => {
     if (installing) return;
     downloadedVersion = null;
     publish({ status: 'error', error: classifyUpdateError(error) });
   };
-  updater.on('error', fail);
+  function bind(updater) {
+    updater.autoDownload = !manual;
+    updater.autoInstallOnAppQuit = !manual;
+    updater.autoRunAppAfterInstall = !manual;
+    updater.allowPrerelease = false;
+    updater.allowDowngrade = false;
+
+    updater.on('checking-for-update', () => publish({ status: 'checking', error: null }));
+    updater.on('update-available', (info) => {
+      const next = info?.version ?? null;
+      if (manual && !isNewer(next, version)) {
+        publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null });
+        return;
+      }
+      publish({ status: 'available', availableVersion: next, checkedAt: now(), error: null });
+    });
+    updater.on('update-not-available', () => publish({ status: 'current', availableVersion: null, checkedAt: now(), error: null }));
+    updater.on('download-progress', (info) => {
+      if (state.status === 'staging' || state.status === 'ready' || installing) return;
+      publish({ status: 'downloading', progress: Math.max(0, Math.min(100, Number(info?.percent) || 0)) });
+    });
+
+    /* On macOS electron-updater's 'update-downloaded' only means the zip is here: Squirrel.Mac still has to fetch it from
+       electron-updater's local server, unpack and verify it. Offering Restart before then looks like a dead button. */
+    updater.on('update-downloaded', (info) => {
+      /* a download cached from before, of this version or an older one, is not an update */
+      if (!isNewer(info?.version, version)) return;
+      downloadedVersion = info.version;
+      publish({ status: nativeUpdater ? 'staging' : 'ready', availableVersion: info.version, progress: 100, error: nativeUpdater ? null : failedBefore() });
+    });
+    nativeUpdater?.on('update-downloaded', () => {
+      if (downloadedVersion && !installing && state.status !== 'installing') publish({ status: 'ready', error: failedBefore() });
+    });
+    /** `install-failed` for the update the installer could not install last time, else nothing to say */
+    const failedBefore = () => (downloadedVersion && downloadedVersion === failedVersion ? 'install-failed' : null);
+    updater.on('error', fail);
+  }
+  if (updater) bind(updater);
 
   return {
     snapshot: () => ({ ...state }),
@@ -99,6 +103,12 @@ export function createUpdateController({ updater, nativeUpdater = null, version,
     async check() {
       if (['downloading', 'staging', 'ready', 'installing'].includes(state.status)) return { ...state };
       checking ??= (async () => {
+        /* Load and subscribe once inside the check shared by the menu, settings and timer. */
+        if (!updater) {
+          const loaded = await loadUpdater();
+          bind(loaded);
+          updater = loaded;
+        }
         const result = await updater.checkForUpdates();
         /* The check resolves before its automatic download. That separate promise can reject after an error
            event too; consume it here so an offline update cannot become an unhandled main-process exception. */

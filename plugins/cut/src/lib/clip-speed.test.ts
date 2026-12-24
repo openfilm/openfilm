@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyDrag } from '@openfilm/film/page';
 import {
-  SPEED_STOPS, canChangeSpeed, edgeHeld, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedDragEdge, speedForLength,
+  SPEED_STOPS, canChangeSpeed, edgeHeld, exactSpeed, lengthAtSpeed, roundSpeed, sliderKeyPosition, speedAtPosition, speedDragEdge, speedForLength, speedLasting,
   speedPosition, speedRoomMs,
 } from './clip-speed.ts';
 
@@ -127,4 +127,15 @@ test('the slider\'s keys: the arrows a step (⇧ five), Page Up / Down a tenth, 
   assert.equal(sliderKeyPosition('a', 0.5), null);
   /* End is the fastest there is */
   assert.equal(speedAtPosition(sliderKeyPosition('End', 0.3)!, 0), 100);
+});
+
+test('several clips together: the speed they last so long at, never longer than asked', () => {
+  /* two of 6 s of source on one track, and one of 4 s on another */
+  const lengthAt = (speed: number) => Math.max(12_000 / speed, 4000 / speed);
+  assert.equal(speedLasting(lengthAt, 6000), 2);
+  assert.equal(speedLasting(lengthAt, 24_000), 0.5);
+  const odd = speedLasting(lengthAt, 4789);
+  assert.ok(lengthAt(odd) <= 4789 && lengthAt(odd - 0.0001) > 4789, `${odd}`);
+  assert.equal(speedLasting(lengthAt, 1), 100, 'no faster than a clip can be');
+  assert.equal(speedLasting(lengthAt, 1e9, 0.4), 0.4, 'nor slower than there is room for');
 });

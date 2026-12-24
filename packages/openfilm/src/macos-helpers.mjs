@@ -14,6 +14,7 @@ const sources = {
   'openfilm-camera': ['macos-camera.swift'],
   'openfilm-grade': ['metal-grade.swift', 'metal-grade-shader.swift'],
   'openfilm-metal': ['metal-render.swift', 'metal-reader.swift'],
+  'openfilm-see': ['macos-see.swift'],
 };
 /** @typedef {keyof typeof sources} Helper */
 /** @type {Map<string, Promise<string>>} */

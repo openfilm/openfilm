@@ -400,8 +400,8 @@ export function assetDropPreview(
   const durMs = dropDurMsOf(file);
   const startMs = Math.max(0, atMs);
   /* drawn as it will be: a line of words its words, a sticker as a sticker (the timeline's own looks for them) */
-  const look = file.words ? 'text' as const : file.saved?.startsWith('openfilm/stickers/') ? 'sticker' as const : undefined;
-  const base = { kind, blockKind, title: file.words ?? clipTitleOf(file), startMs, endMs: startMs + durMs, ...(look ? { look } : {}) };
+  const look = file.words != null ? 'text' as const : file.saved?.startsWith('openfilm/stickers/') ? 'sticker' as const : undefined;
+  const base = { kind, blockKind, title: file.words || clipTitleOf(file), startMs, endMs: startMs + durMs, ...(look ? { look } : {}) };
   if (spot.action === 'new-track') {
     return { ...base, laneIndex: spot.laneIndex, newTrack: true, docAt: spot.docAt, lane: null, error: null };
   }

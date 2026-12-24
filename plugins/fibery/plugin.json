@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fibery",
+  "description": "Your Fibery workspace for the agent: it finds and updates records, builds databases for your process, and makes reports.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/fibery",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 93,
+      "icon": "plug",
+      "title": {
+        "en": "Fibery",
+        "zh-CN": "Fibery",
+        "ja": "Fibery",
+        "ko": "Fibery",
+        "es": "Fibery"
+      },
+      "summary": {
+        "en": "Your Fibery workspace for the agent: it finds and updates records, builds databases for your process, and makes reports.",
+        "zh-CN": "让智能体用你的 Fibery 工作区：查找和更新记录，为你的流程搭数据库，做报表。",
+        "ja": "Fibery のワークスペースをエージェントに：レコードを探して更新し、業務に合わせたデータベースやレポートを作ります。",
+        "ko": "Fibery 워크스페이스를 에이전트에게: 레코드를 찾아 고치고, 업무에 맞춘 데이터베이스와 리포트를 만듭니다.",
+        "es": "Tu espacio de Fibery para el agente: busca y actualiza registros, crea bases de datos para tu proceso y hace informes."
+      },
+      "details": {
+        "en": "When to use it: your team tracks productions, clients or content plans in Fibery.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Mark the launch film as delivered in Fibery and leave a comment for the team\". The agent asks you before it changes anything in Fibery.",
+        "zh-CN": "什么时候用：你的团队在 Fibery 里跟进制作、客户或内容计划。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「在 Fibery 里把发布片标成已交付，给团队留个言」。智能体改动 Fibery 里的东西前会先问你。",
+        "ja": "使うとき：チームで制作やクライアント、コンテンツ計画を Fibery で管理しているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「Fibery で発表用の作品を納品済みにして、チームにコメントを残して」。Fibery の中を変える前には確認されます。",
+        "ko": "언제: 팀이 제작, 고객, 콘텐츠 계획을 Fibery에서 관리할 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"Fibery에서 런칭 영상을 납품 완료로 바꾸고 팀에 댓글을 남겨 줘\". Fibery의 내용을 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: tu equipo sigue producciones, clientes o planes de contenido en Fibery.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Marca el vídeo de lanzamiento como entregado en Fibery y deja un comentario al equipo». El agente te pregunta antes de cambiar algo en Fibery."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "在 Fibery 里把发布片标成已交付，给团队留个言",
+            "does": "更新这条记录的状态，加上评论。"
+          },
+          {
+            "say": "搭一个内容日历，包含视频、渠道和发布日期",
+            "does": "建好需要的数据库、字段和关联。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Mark the launch film as delivered in Fibery and leave a comment for the team",
+            "does": "Updates the record's status and adds the comment."
+          },
+          {
+            "say": "Set up a content calendar with videos, channels and publish dates",
+            "does": "Builds the databases, fields and relations for it."
+          }
+        ],
+        "ja": [
+          {
+            "say": "Fibery で発表用の作品を納品済みにして、チームにコメントを残して",
+            "does": "レコードのステータスを更新し、コメントを付けます。"
+          },
+          {
+            "say": "動画・チャンネル・公開日のコンテンツカレンダーを作って",
+            "does": "必要なデータベース・フィールド・関連を作ります。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "Fibery에서 런칭 영상을 납품 완료로 바꾸고 팀에 댓글을 남겨 줘",
+            "does": "레코드 상태를 바꾸고 댓글을 답니다."
+          },
+          {
+            "say": "영상, 채널, 공개일이 들어간 콘텐츠 캘린더를 만들어 줘",
+            "does": "필요한 데이터베이스, 필드, 관계를 만듭니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Marca el vídeo de lanzamiento como entregado en Fibery y deja un comentario al equipo",
+            "does": "Actualiza el estado del registro y añade el comentario."
+          },
+          {
+            "say": "Monta un calendario de contenidos con vídeos, canales y fechas de publicación",
+            "does": "Crea las bases de datos, campos y relaciones que hacen falta."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "list",
+              "title": "记录",
+              "text": "找、建、批量更新。"
+            },
+            {
+              "icon": "layers",
+              "title": "数据库",
+              "text": "用一句话搭起来。"
+            },
+            {
+              "icon": "gauge",
+              "title": "报表",
+              "text": "表格、图表、指标。"
+            },
+            {
+              "icon": "workflow",
+              "title": "自动化",
+              "text": "用大白话描述规则。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "list",
+              "title": "Records",
+              "text": "Find, create, bulk update."
+            },
+            {
+              "icon": "layers",
+              "title": "Databases",
+              "text": "Built from a sentence."
+            },
+            {
+              "icon": "gauge",
+              "title": "Reports",
+              "text": "Tables, charts, metrics."
+            },
+            {
+              "icon": "workflow",
+              "title": "Automations",
+              "text": "Rules in plain words."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "list",
+              "title": "レコード",
+              "text": "検索、作成、一括更新。"
+            },
+            {
+              "icon": "layers",
+              "title": "データベース",
+              "text": "一文から組み立て。"
+            },
+            {
+              "icon": "gauge",
+              "title": "レポート",
+              "text": "表、グラフ、指標。"
+            },
+            {
+              "icon": "workflow",
+              "title": "自動化",
+              "text": "ルールを普通の言葉で。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "list",
+              "title": "레코드",
+              "text": "찾기, 만들기, 일괄 수정."
+            },
+            {
+              "icon": "layers",
+              "title": "데이터베이스",
+              "text": "한 문장으로 구성."
+            },
+            {
+              "icon": "gauge",
+              "title": "리포트",
+              "text": "표, 차트, 지표."
+            },
+            {
+              "icon": "workflow",
+              "title": "자동화",
+              "text": "규칙을 쉬운 말로."
+            }
+          ],
+          "es": [
+            {
+              "icon": "list",
+              "title": "Registros",
+              "text": "Busca, crea, actualiza en bloque."
+            },
+            {
+              "icon": "layers",
+              "title": "Bases de datos",
+              "text": "Montadas con una frase."
+            },
+            {
+              "icon": "gauge",
+              "title": "Informes",
+              "text": "Tablas, gráficos, métricas."
+            },
+            {
+              "icon": "workflow",
+              "title": "Automatizaciones",
+              "text": "Reglas en palabras sencillas."
+            }
+          ]
+        }
+      },
+      "about": "finds and updates records, builds databases, reports and automations in the person's Fibery workspace (Fibery's own MCP server)",
+      "category": "tool",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Teams that run productions and content in Fibery",
+        "zh-CN": "在 Fibery 里管理制作和内容的团队",
+        "ja": "Fibery で制作やコンテンツを管理するチーム",
+        "ko": "Fibery에서 제작과 콘텐츠를 관리하는 팀",
+        "es": "Equipos que gestionan producciones y contenido en Fibery"
+      },
+      "on": false
+    }
+  }
+}

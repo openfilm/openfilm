@@ -356,6 +356,34 @@ test('renamed folders keep their listeners and original unsubscribe functions th
   }
 });
 
+if (process.platform === 'win32') test('a blocked parent rename restores the timeline watcher and notices edits during the pause', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-watch-parts-'));
+  const part = join(root, 'timelines', 'alternate');
+  mkdirSync(part, { recursive: true });
+  const film = join(part, 'film.html');
+  writeFileSync(film, 'initial');
+  const watchers = createWatchers({ follows: () => [filmFollow], scanMs: 600_000 });
+  const seen = [];
+  const stop = watchers.subscribe(part, e => seen.push(e));
+  try {
+    await caughtUp(part, seen);
+    const restore = watchers.pause([part]);
+    writeFileSync(film, 'during rename');
+    restore();
+    restore();
+    await until(() => seen.some(e => e.type === 'followed' && e.rev === revOf('during rename')));
+    writeFileSync(join(part, 'later.html'), 'after rename');
+    await until(() => seen.some(e => e.type === 'files' && e.paths?.includes('later.html')));
+    const cancelled = watchers.pause([part]);
+    stop();
+    cancelled();
+    assert.deepEqual(watchers.roots(), []);
+  } finally {
+    watchers.closeAll();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
 test('moving into an already watched path preserves both subscriptions', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'of-watch-merge-'));
   const from = join(scratch, 'before'), to = join(scratch, 'after');

@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mapbox",
+  "description": "Maps with Mapbox: the agent finds places, plans routes and draws map pictures with markers and paths for your film.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/mapbox",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 86,
+      "icon": "plug",
+      "title": {
+        "en": "Mapbox",
+        "zh-CN": "Mapbox",
+        "ja": "Mapbox",
+        "ko": "Mapbox",
+        "es": "Mapbox"
+      },
+      "summary": {
+        "en": "Maps with Mapbox: the agent finds places, plans routes and draws map pictures with markers and paths for your film.",
+        "zh-CN": "用 Mapbox 做地图：智能体找地点、规划路线，给片子画出带标记和路线的地图。",
+        "ja": "Mapbox で地図：場所を探してルートを引き、マーカーや経路入りの地図画像を作ります。",
+        "ko": "Mapbox로 지도: 장소를 찾고 경로를 짜서 표시와 경로가 들어간 지도 이미지를 만듭니다.",
+        "es": "Mapas con Mapbox: el agente encuentra lugares, traza rutas y dibuja mapas con marcadores y recorridos para tu vídeo."
+      },
+      "details": {
+        "en": "When to use it: your film shows where something is or the way a trip went.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Draw a map of our road trip from Lisbon to Porto with the stops marked\". It only reads maps and changes nothing. A map picture in a film must credit Mapbox and OpenStreetMap, and without a card on file Mapbox gives demo access with low limits.",
+        "zh-CN": "什么时候用：片子里要交代某个地方在哪，或者一段旅程怎么走的。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「画一张从里斯本到波尔图自驾的地图，标出停靠点」。它只读地图、不改任何东西。片子里的地图图片要注明 Mapbox 和 OpenStreetMap；没绑卡的账号是演示权限，用量很低。",
+        "ja": "使うとき：場所の位置や旅のルートを作品で見せたいとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「リスボンからポルトまでのドライブ旅行の地図を、立ち寄り先に印を付けて作って」。地図を読むだけで何も変えません。作品の地図画像には Mapbox と OpenStreetMap のクレジットが必要で、カード未登録のアカウントは上限の低いデモ利用になります。",
+        "ko": "언제: 어떤 곳의 위치나 여행 경로를 영상에서 보여 줄 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"리스본에서 포르투까지 자동차 여행 지도를 들른 곳을 표시해서 그려 줘\". 지도를 읽기만 하고 아무것도 바꾸지 않습니다. 영상의 지도 이미지에는 Mapbox와 OpenStreetMap 출처를 표시해야 하며, 카드를 등록하지 않은 계정은 한도가 낮은 데모 이용입니다.",
+        "es": "Cuándo: tu vídeo muestra dónde está algo o el camino de un viaje.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Dibuja un mapa de nuestro viaje en coche de Lisboa a Oporto con las paradas marcadas». Solo lee mapas y no cambia nada. Un mapa en un vídeo debe citar a Mapbox y OpenStreetMap, y sin una tarjeta registrada Mapbox da un acceso de prueba con límites bajos."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "画一张从里斯本到波尔图自驾的地图，标出停靠点",
+            "does": "找到各个地点，规划路线，做出带路线和标记的地图图片。"
+          },
+          {
+            "say": "从车站走到博物馆要多久",
+            "does": "规划步行路线，给出时间和距离。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Draw a map of our road trip from Lisbon to Porto with the stops marked",
+            "does": "Finds the places, plans the route and makes a map picture with the path and markers."
+          },
+          {
+            "say": "How long does it take to walk from the station to the museum",
+            "does": "Plans a walking route and gives the time and distance."
+          }
+        ],
+        "ja": [
+          {
+            "say": "リスボンからポルトまでのドライブ旅行の地図を、立ち寄り先に印を付けて作って",
+            "does": "場所を探してルートを引き、経路とマーカー入りの地図画像を作ります。"
+          },
+          {
+            "say": "駅から美術館まで歩くとどれくらい？",
+            "does": "徒歩ルートを出して、時間と距離を答えます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "리스본에서 포르투까지 자동차 여행 지도를 들른 곳을 표시해서 그려 줘",
+            "does": "장소를 찾고 경로를 짜서 경로와 표시가 들어간 지도 이미지를 만듭니다."
+          },
+          {
+            "say": "역에서 박물관까지 걸어서 얼마나 걸려?",
+            "does": "도보 경로를 짜서 시간과 거리를 알려 줍니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Dibuja un mapa de nuestro viaje en coche de Lisboa a Oporto con las paradas marcadas",
+            "does": "Busca los lugares, traza la ruta y hace un mapa con el recorrido y los marcadores."
+          },
+          {
+            "say": "¿Cuánto se tarda a pie de la estación al museo?",
+            "does": "Calcula una ruta a pie y te da el tiempo y la distancia."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "map-pin",
+              "title": "找地点",
+              "text": "地址、地标、店铺。"
+            },
+            {
+              "icon": "workflow",
+              "title": "路线",
+              "text": "开车、步行、骑车。"
+            },
+            {
+              "icon": "image",
+              "title": "地图图片",
+              "text": "带标记、路线和区域。"
+            },
+            {
+              "icon": "gauge",
+              "title": "时间和距离",
+              "text": "多远、多久都能算。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "map-pin",
+              "title": "Places",
+              "text": "Addresses, landmarks, shops."
+            },
+            {
+              "icon": "workflow",
+              "title": "Routes",
+              "text": "By car, on foot, by bike."
+            },
+            {
+              "icon": "image",
+              "title": "Map pictures",
+              "text": "Markers, paths and areas."
+            },
+            {
+              "icon": "gauge",
+              "title": "Time and distance",
+              "text": "How far, how long."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "map-pin",
+              "title": "場所",
+              "text": "住所、名所、お店。"
+            },
+            {
+              "icon": "workflow",
+              "title": "ルート",
+              "text": "車、徒歩、自転車。"
+            },
+            {
+              "icon": "image",
+              "title": "地図画像",
+              "text": "マーカー、経路、エリア。"
+            },
+            {
+              "icon": "gauge",
+              "title": "時間と距離",
+              "text": "どれだけ遠く、どれだけかかるか。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "map-pin",
+              "title": "장소",
+              "text": "주소, 명소, 가게."
+            },
+            {
+              "icon": "workflow",
+              "title": "경로",
+              "text": "자동차, 도보, 자전거."
+            },
+            {
+              "icon": "image",
+              "title": "지도 이미지",
+              "text": "표시, 경로, 구역."
+            },
+            {
+              "icon": "gauge",
+              "title": "시간과 거리",
+              "text": "얼마나 멀고 오래 걸리는지."
+            }
+          ],
+          "es": [
+            {
+              "icon": "map-pin",
+              "title": "Lugares",
+              "text": "Direcciones, monumentos, tiendas."
+            },
+            {
+              "icon": "workflow",
+              "title": "Rutas",
+              "text": "En coche, a pie, en bici."
+            },
+            {
+              "icon": "image",
+              "title": "Mapas en imagen",
+              "text": "Marcadores, recorridos y zonas."
+            },
+            {
+              "icon": "gauge",
+              "title": "Tiempo y distancia",
+              "text": "A qué distancia y cuánto se tarda."
+            }
+          ]
+        }
+      },
+      "about": "finds places, plans routes and draws map pictures with markers and paths from the person's Mapbox account; changes nothing (Mapbox's own MCP server)",
+      "category": "material",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who make travel, explainer and news films",
+        "zh-CN": "做旅行、科普和新闻片的创作者",
+        "ja": "旅行・解説・ニュースの作品を作るクリエイター",
+        "ko": "여행, 설명, 뉴스 영상을 만드는 크리에이터",
+        "es": "Creadores de vídeos de viajes, divulgación y noticias"
+      },
+      "on": false
+    }
+  }
+}

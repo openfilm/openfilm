@@ -39,6 +39,7 @@ import { $createPromptReferenceNode } from './PromptReferenceNode';
 import {
   buildMentionMenu,
   matchMentionTrigger,
+  scoreMentionItem,
   type MentionEntry,
   type MentionProvider,
   type MentionTriggerChar,
@@ -52,7 +53,7 @@ export interface MentionMenuConfig {
   /** The menu's accessible name (it is a listbox). */
   label: string;
   /** Load the project's entries when an @ query starts, even if it has no matches yet. */
-  onMention?: () => Promise<void>;
+  onMention?: () => void;
 }
 
 /** Lexical requires options to subclass MenuOption (it attaches a ref for scrolling). */
@@ -67,7 +68,7 @@ class MentionMenuOption extends MenuOption {
 
 export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuConfig) {
   const [editor] = useLexicalComposerContext();
-  const [query, setQuery] = React.useState('');
+  const [query, setQuery] = React.useState<string | null>(null);
   /* which character opened the menu: `@` points at things, `/` names a skill */
   const [char, setChar] = React.useState<MentionTriggerChar>('@');
   /* the characters some provider answers to */
@@ -76,7 +77,7 @@ export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuCo
   charsRef.current = chars;
 
   const options = React.useMemo(
-    () => buildMentionMenu(providers, query, char).map((entry) => new MentionMenuOption(entry)),
+    () => query == null ? [] : buildMentionMenu(providers, query, char).map((entry) => new MentionMenuOption(entry)),
     [providers, query, char],
   );
 
@@ -88,22 +89,26 @@ export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuCo
   providersRef.current = providers;
   const onMentionRef = React.useRef(onMention);
   onMentionRef.current = onMention;
-  const mentionAt = React.useRef<number | null>(null);
+  const mentionAt = React.useRef<string | null>(null);
   const pending = React.useRef<{ state: EditorState; query: string; matched: boolean } | null>(null);
-  const [loaded, setLoaded] = React.useState(0);
-  const handleQueryChange = React.useCallback((value: string | null) => setQuery(value ?? ''), []);
+
 
   const triggerFn = React.useCallback((text: string): MenuTextMatch | null => {
     const trigger = matchMentionTrigger(text, charsRef.current);
     if (trigger?.char !== '@') { mentionAt.current = null; pending.current = null; }
     if (!trigger) return null;
-    const matched = buildMentionMenu(providersRef.current, trigger.query, trigger.char).length > 0;
+    const matched = providersRef.current.some(provider => (provider.trigger ?? '@') === trigger.char
+      && (trigger.query || provider.emptyLimit !== 0)
+      && provider.items.some(item => scoreMentionItem(item, trigger.query) !== null));
     if (trigger.char === '@' && onMentionRef.current) {
-      if (mentionAt.current !== trigger.leadOffset) {
-        mentionAt.current = trigger.leadOffset;
-        pending.current = { state: editor.getEditorState(), query: trigger.query, matched };
-        void onMentionRef.current().then(() => setLoaded(n => n + 1));
-      } else if (pending.current) pending.current = { state: editor.getEditorState(), query: trigger.query, matched };
+      // Offsets are local to a text node. Two successive pills can both start at offset zero.
+      const selection = $getSelection();
+      const at = `${$isRangeSelection(selection) ? selection.anchor.key : ''}:${trigger.leadOffset}`;
+      pending.current = { state: editor.getEditorState(), query: trigger.query, matched };
+      if (mentionAt.current !== at) {
+        mentionAt.current = at;
+        onMentionRef.current();
+      }
     }
     /* No matches, no menu: an open menu takes the arrow keys, so an empty one would lock
        them while the user probably wants to move the caret. */
@@ -120,14 +125,23 @@ export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuCo
      Recheck the same caret only if the latest query gained or lost its first match. */
   React.useEffect(() => {
     const last = pending.current;
-    pending.current = null;
     if (!last || last.state !== editor.getEditorState() || !editor.getRootElement()?.matches(':focus')) return;
-    if (last.matched === (buildMentionMenu(providersRef.current, last.query, '@').length > 0)) return;
+    const found = providers.some(provider => (provider.trigger ?? '@') === '@'
+      && (last.query || provider.emptyLimit !== 0)
+      && provider.items.some(item => scoreMentionItem(item, last.query) !== null));
+    if (last.matched === found) return;
     editor.update(() => {
       const selection = $getSelection();
       if ($isRangeSelection(selection) && selection.isCollapsed()) $setSelection(selection.clone());
     });
-  }, [editor, loaded]);
+  }, [editor, providers]);
+
+  const onClose = React.useCallback(() => {
+    // Lexical also closes an empty menu while a source is still loading.
+    if (pending.current && !pending.current.matched) return;
+    mentionAt.current = null;
+    pending.current = null;
+  }, []);
 
   const onSelectOption = React.useCallback(
     (option: MentionMenuOption, nodeToReplace: TextNode | null, closeMenu: () => void) => {
@@ -168,8 +182,9 @@ export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuCo
   return (
     <LexicalTypeaheadMenuPlugin<MentionMenuOption>
       options={options}
-      onQueryChange={handleQueryChange}
+      onQueryChange={setQuery}
       onSelectOption={onSelectOption}
+      onClose={onClose}
       triggerFn={triggerFn}
       /* The menu must get Enter first: the composer's Enter-to-send is HIGH, so without
          CRITICAL, Enter with the menu open would send the unfinished message. */
@@ -180,7 +195,7 @@ export function MentionMenuPlugin({ providers, label, onMention }: MentionMenuCo
             <MentionMenu
               label={label}
               options={options}
-              query={query}
+              query={query ?? ''}
               search={providers.find((p) => p.id === options[0]?.entry.providerId && options.every((o) => o.entry.providerId === p.id))?.search}
               selectedIndex={selectedIndex}
               onPick={selectOptionAndCleanUp}
@@ -359,7 +374,7 @@ function MentionMenu({
         </div>
       );
     }
-    const Icon = item.icon === 'folder' ? Folder : item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
+    const Icon = item.icon === 'folder' ? Folder : item.icon === 'audio' ? Music : item.icon === 'image' ? ImageIcon : item.kind === 'file' ? fileIcon(item.label) : PILL_ICON[item.kind];
     if (option.entry.detailed) {
       /* a name over a line about it: the skill's tile, its name and where it comes from, then what it does */
       return (
@@ -381,8 +396,8 @@ function MentionMenu({
     return (
       <div {...common} className={`of-menu-item ${item.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
         {/* a line of the menu, its 24 px tile in place of the icon's box */}
-        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
-          <Icon size={13} />
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md ${selected && !item.disabled ? 'bg-[var(--bg-pressed)]' : 'bg-[var(--bg-field)]'}`}>
+          {item.image ? <img src={item.image} alt="" className="h-full w-full object-cover" /> : <Icon size={13} />}
         </span>
         {/* A disabled item keeps its full name and the hint shrinks instead. */}
         <span className={`truncate ${item.disabled || item.describes ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1'}`}>{item.label}</span>

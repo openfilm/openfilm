@@ -19,3 +19,17 @@ paths = ['''(^|/)packages/openfilm/library/(vectors|moved)\.json$''']
 [[allowlists]]
 description = "the libraries the engine suite vendors byte for byte from npm (the film library's test/engine/vendor, packages/openfilm/test/engine/vendor before the film left the kernel, each file's sha256 in vendor.json, checked by packages/openfilm/src/engine.test.mjs): minified code whose identifiers read as keys"
 paths = ['''(^|/)(plugins/film|packages/openfilm)/test/engine/vendor/[\w.-]+/(build|dist|lib)/[\w.-]+\.js$''']
+
+[[allowlists]]
+description = "the public half of the key the extension for Chrome and Edge is known by, which gives it the same id wherever it is loaded from a folder: a manifest says it for all to read, and what it begins with is how a public RSA key is written"
+condition = "AND"
+paths = ['''(^|/)apps/desktop/extension/manifest\.json$''']
+regexTarget = "secret"
+regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA''']
+
+[[allowlists]]
+description = "The mismatched card UUID in the Creator Studio test before its fixture was replaced (148375fd4)."
+condition = "AND"
+paths = ['''(^|/)packages/openfilm/studio/ui/src/components/social-flow\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^a4dc5160-bb01-4a45-a666-da229c0c1801$''']

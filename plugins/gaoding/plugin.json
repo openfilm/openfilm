@@ -1,0 +1,218 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "gaoding",
+  "description": "Design with Gaoding: the agent makes covers, posters and product pictures, cuts out backgrounds, and uses your Gaoding library.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/gaoding",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 135,
+      "icon": "plug",
+      "title": {
+        "en": "Gaoding",
+        "zh-CN": "稿定",
+        "ja": "Gaoding",
+        "ko": "Gaoding",
+        "es": "Gaoding"
+      },
+      "summary": {
+        "en": "Design with Gaoding: the agent makes covers, posters and product pictures, cuts out backgrounds, and uses your Gaoding library.",
+        "zh-CN": "用稿定做图：智能体做封面、海报和商品图，也能抠图，素材从你的稿定素材库里取、做好存回去。",
+        "ja": "Gaoding（稿定）でデザイン：カバー・ポスター・商品画像を作り、背景を切り抜き、あなたの素材ライブラリも使います。",
+        "ko": "Gaoding(稿定)으로 디자인: 표지, 포스터, 상품 이미지를 만들고 배경을 지우며, 내 자료함도 씁니다.",
+        "es": "Diseña con Gaoding: el agente crea portadas, carteles e imágenes de producto, recorta fondos y usa tu biblioteca de Gaoding."
+      },
+      "details": {
+        "en": "When to use it: you make covers, posters or shop pictures in Gaoding.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a Douyin cover for this video in Gaoding, with a big title\". Making pictures uses your Gaoding credits; the agent asks you before it makes or changes anything there.",
+        "zh-CN": "什么时候用：你平时用稿定做封面、海报和电商图。\n怎么用：点「连接」在浏览器里登录一次，之后在对话里直接说，比如「用稿定给这条视频做一张抖音封面，标题大一点」。做图会用你的稿豆；智能体生成或改动稿定里的东西前会先问你。",
+        "ja": "使うとき：Gaoding でカバーやポスター、EC の画像を作っているとき。\n使い方：「接続」でブラウザから一度サインインし、あとはチャットで頼むだけ。例：「この動画の Douyin 用カバーを Gaoding で、タイトル大きめに作って」。画像の生成にはあなたの Gaoding のクレジットを使います。生成や変更の前には確認されます。",
+        "ko": "언제: Gaoding으로 표지, 포스터, 쇼핑몰 이미지를 만들 때.\n사용법: 「연결」을 눌러 브라우저에서 한 번 로그인한 뒤 대화에서 바로 말하면 됩니다. 예: \"이 영상의 더우인 표지를 Gaoding으로, 제목을 크게 만들어 줘\". 이미지를 만들면 내 Gaoding 크레딧이 쓰입니다. 만들거나 바꾸기 전에는 먼저 묻습니다.",
+        "es": "Cuándo: haces portadas, carteles o imágenes de tienda en Gaoding.\nCómo: conecta e inicia sesión una vez en el navegador; luego pídelo en el chat, por ejemplo «Haz en Gaoding una portada de este vídeo para Douyin, con el título grande». Crear imágenes gasta tus créditos de Gaoding; el agente te pregunta antes de crear o cambiar algo allí."
+      },
+      "examples": {
+        "zh-CN": [
+          {
+            "say": "用稿定给这条视频做一张抖音封面，标题大一点",
+            "does": "按片子的内容出几张封面，你挑一张。"
+          },
+          {
+            "say": "把这几张商品图的背景抠掉，我要放进片子里",
+            "does": "用稿定抠图，好了直接放进片子。"
+          }
+        ],
+        "en": [
+          {
+            "say": "Make a Douyin cover for this video in Gaoding, with a big title",
+            "does": "Makes a few covers from the film for you to pick from."
+          },
+          {
+            "say": "Cut the background out of these product photos for the film",
+            "does": "Cuts them out with Gaoding and puts them in the film."
+          }
+        ],
+        "ja": [
+          {
+            "say": "この動画の Douyin 用カバーを Gaoding で、タイトル大きめに作って",
+            "does": "作品の内容からカバーを何枚か作り、選んでもらいます。"
+          },
+          {
+            "say": "この商品写真の背景を切り抜いて作品に使って",
+            "does": "Gaoding で切り抜き、作品に入れます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상의 더우인 표지를 Gaoding으로, 제목을 크게 만들어 줘",
+            "does": "영상 내용으로 표지를 몇 장 만들어 고르게 합니다."
+          },
+          {
+            "say": "이 상품 사진들의 배경을 지워서 영상에 넣어 줘",
+            "does": "Gaoding으로 배경을 지우고 영상에 넣습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "Haz en Gaoding una portada de este vídeo para Douyin, con el título grande",
+            "does": "Crea varias portadas a partir del vídeo para que elijas."
+          },
+          {
+            "say": "Quita el fondo de estas fotos de producto para el vídeo",
+            "does": "Las recorta con Gaoding y las pone en el vídeo."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "zh-CN": [
+            {
+              "icon": "image",
+              "title": "封面和海报",
+              "text": "按片子的内容来做。"
+            },
+            {
+              "icon": "crop",
+              "title": "抠图",
+              "text": "背景干净去掉。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "商品图",
+              "text": "给产品换个场景。"
+            },
+            {
+              "icon": "folder",
+              "title": "你的素材库",
+              "text": "找得到，也存得回去。"
+            }
+          ],
+          "en": [
+            {
+              "icon": "image",
+              "title": "Covers and posters",
+              "text": "Made from the film."
+            },
+            {
+              "icon": "crop",
+              "title": "Cut-outs",
+              "text": "Backgrounds cleanly gone."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Product pictures",
+              "text": "A new setting for a product."
+            },
+            {
+              "icon": "folder",
+              "title": "Your library",
+              "text": "Find assets and save them back."
+            }
+          ],
+          "ja": [
+            {
+              "icon": "image",
+              "title": "カバーとポスター",
+              "text": "作品の内容から作成。"
+            },
+            {
+              "icon": "crop",
+              "title": "切り抜き",
+              "text": "背景をきれいに除去。"
+            },
+            {
+              "icon": "sparkles",
+              "title": "商品画像",
+              "text": "商品に新しい場面を。"
+            },
+            {
+              "icon": "folder",
+              "title": "素材ライブラリ",
+              "text": "探して、保存もできます。"
+            }
+          ],
+          "ko": [
+            {
+              "icon": "image",
+              "title": "표지와 포스터",
+              "text": "영상 내용으로 제작."
+            },
+            {
+              "icon": "crop",
+              "title": "배경 지우기",
+              "text": "깔끔하게 오려 냅니다."
+            },
+            {
+              "icon": "sparkles",
+              "title": "상품 이미지",
+              "text": "상품에 새 배경을."
+            },
+            {
+              "icon": "folder",
+              "title": "내 자료함",
+              "text": "찾고 다시 저장하기."
+            }
+          ],
+          "es": [
+            {
+              "icon": "image",
+              "title": "Portadas y carteles",
+              "text": "A partir del vídeo."
+            },
+            {
+              "icon": "crop",
+              "title": "Recortes",
+              "text": "Fondos fuera, limpio."
+            },
+            {
+              "icon": "sparkles",
+              "title": "Imágenes de producto",
+              "text": "Un nuevo escenario."
+            },
+            {
+              "icon": "folder",
+              "title": "Tu biblioteca",
+              "text": "Busca recursos y guárdalos."
+            }
+          ]
+        }
+      },
+      "about": "makes covers, posters, product pictures and cut-outs on the person's Gaoding (稿定) credits, and searches, reads and saves to their library (Gaoding's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and shops who design in Gaoding",
+        "zh-CN": "用稿定做图的创作者和商家",
+        "ja": "Gaoding で画像を作るクリエイターとショップ",
+        "ko": "Gaoding으로 이미지를 만드는 크리에이터와 상점",
+        "es": "Creadores y tiendas que diseñan en Gaoding"
+      },
+      "on": false
+    }
+  }
+}
