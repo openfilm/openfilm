@@ -939,6 +939,7 @@ async function continueGroup() {
       !c.el.muted ||
       c.row.reverse ||
       c.span.speed !== 1 ||
+      c.span.clock ||
       !Number.isFinite(c.lastWant) ||
       (!lane.native && lane.decoder?.state !== "configured")
     )

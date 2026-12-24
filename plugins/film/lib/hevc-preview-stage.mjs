@@ -1410,6 +1410,7 @@ export function stagePreview({
           l.failed ||
           l.c.row.reverse ||
           l.c.span.speed !== 1 ||
+          l.c.span.clock ||
           !l.c.el.muted
       )
     )
