@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import type { Profile } from '@/lib/plugin-profile';
-import { inLanguage } from '../SkillPage';
+import { inLanguage } from '../PluginWords';
 
 /** A measure of five, as marks: so many lit, the rest dim. */
 export function Meter({ value, mark }: { value: number; mark: 'dot' | 'bolt' }) {

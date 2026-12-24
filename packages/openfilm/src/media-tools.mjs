@@ -119,6 +119,8 @@ export function checkSound(c) {
   if (!c || typeof c.src !== 'string' || !c.src) throw new Error(`sound ${c?.clip ?? '?'}: src must be a path in the film's folder`);
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   for (const key of ['at', 'from', 'to', 'volume', 'speed']) if (c[key] != null && !finite(c[key])) throw new Error(`sound ${c.src}: ${key} must be a number`);
+  if (c.chain != null && !(Array.isArray(c.chain) && c.chain.length <= 1 && c.chain.every((step) =>
+    step?.name === 'voice-clean' && finite(step.amount) && step.amount >= 0 && step.amount <= 1))) throw new Error('invalid voice cleanup');
   if (c.reverse != null && typeof c.reverse !== 'boolean') throw new Error(`sound ${c.src}: reverse must be a boolean`);
   if (c.reverse && !finite(c.to)) throw new Error(`sound ${c.src}: reverse needs a source end`);
   if (c.fade != null && !(Array.isArray(c.fade) && c.fade.length === 2 && c.fade.every(finite))) throw new Error(`sound ${c.src}: fade must be two numbers`);
@@ -163,6 +165,7 @@ export function soundSources(root, entry, clips, from) {
     const file = resolved.get(c.src) ?? fileOf(root, entry, c.src);
     if (process.platform === 'win32') resolved.set(c.src, file);
     return { file, ...stream, at: Math.max(0, at), from: start, to, volume: c.volume ?? 1, speed,
+      ...(c.role ? { role: c.role } : {}), ...(c.chain?.length ? { chain: c.chain } : {}),
       ...(c.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}) };
   })
     /* a sound is in the mix when at least one sample of it is left after `from`: one that ends there is left a few
@@ -483,8 +486,8 @@ export function levelOf(levels, u) {
 /**
  * Mix clips into one track of `duration` seconds. `limit`: through the film's bus (src/sound-engine.mjs Bus, its peaks
  * caught under the delivery ceiling), as a film's sound is delivered and the preview hears it; without it, the sum as
- * it is (to be measured). ffmpeg mixes; the bus, and a clip's chain (`chain`, sound-engine.mjs clipChain: none has one
- * today), are the sound engine's, run in Node on the samples (src/sound-render.mjs).
+ * it is (to be measured). ffmpeg mixes the plain clips. The sound engine runs the bus and any clip processing
+ * such as voice cleanup on the samples in Node (src/sound-render.mjs).
  */
 export async function mix(clips, duration, file, codec = ['-c:a', 'aac', '-b:a', '192k'], { limit = false, signal = undefined } = {}) {
   signal?.throwIfAborted();

@@ -23,11 +23,14 @@ import { closePlugins, EXAMPLE_PAGE, openPlugins, PLUGIN_CATEGORIES, showPlugins
 import { CATEGORIES } from '@/lib/plugin-profile';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { LargeDialog, LargeDialogGroup, LargeDialogPlace, LargeDialogSearch } from './LargeDialog';
-import { PluginsPane, QuickSearch } from './library/PluginsPane';
 import { CommunityFrame, StoreTools, usePublishItems, type CommunityMenuItem } from './CommunityFrame';
 import { homeKinds, type HomeMain, type HomeMore } from '@/lib/community-featured';
 import { useCommunityIndexEra, watchCommunity } from '@/lib/community-live';
 import { seenFeatured, sourcesApi } from '@/lib/project-sources';
+
+/* Keep the window's command and history listeners live, even before the first visit to the Community. */
+const PluginsPane = React.lazy(() => import('./library/PluginsPane').then((m) => ({ default: m.PluginsPane })));
+const QuickSearch = React.lazy(() => import('./library/PluginsPane').then((m) => ({ default: m.QuickSearch })));
 
 /* the side's marks: thin lines in the text's own colour, as a file browser's side draws its places */
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
@@ -108,9 +111,9 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     setStoreQuery(value);
     if (value.trim() && ((storePlace === 'skills' && sub) || line.startsWith('kind:'))) showPluginsLine(storePlace as PluginsLine);
   };
-  const pane = <PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
+  const pane = <React.Suspense fallback={null}><PluginsPane key={account ?? ''} line={line} sub={sub ?? null} query={committed} onQuery={(value) => { setQuery(value); setCommitted(value); }} projectId={projectId} opened={page} onOpen={showPluginsPage} onPageTitle={setPageTitle} onWorkTitle={setWorkTitle}
     searchResults={results} {...(storeWord ? { storeSearch: { value: storeQuery, onChange: onStoreSearch, placeholder: t(storeWord) } } : {})}
-    {...(onWorkbenchOn ? { onWorkbenchOn } : {})} onShowWorkbench={onShowWorkbench} />;
+    {...(onWorkbenchOn ? { onWorkbenchOn } : {})} onShowWorkbench={onShowWorkbench} /></React.Suspense>;
   const onSearch = (value: string) => { setQuery(value); setMenuOpen(Boolean(value.trim())); if (!value.trim()) setCommitted(''); };
   /* everything that matches, on a page of its own */
   const commit = () => {
@@ -208,8 +211,8 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
           {pane}
         </CommunityFrame>
         {/* what is typed, found as it is typed, under the field */}
-        {menuOpen && query.trim() ? <QuickSearch anchor={searchAnchor} results={results} projectId={projectId} onSeeAll={commit}
-          onClose={(picked) => { setMenuOpen(false); if (picked) leaveSearch(); }} /> : null}
+        {menuOpen && query.trim() ? <React.Suspense fallback={null}><QuickSearch anchor={searchAnchor} results={results} projectId={projectId} onSeeAll={commit}
+          onClose={(picked) => { setMenuOpen(false); if (picked) leaveSearch(); }} /></React.Suspense> : null}
         {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} /> : null}
       </LargeDialog>, host);
   }

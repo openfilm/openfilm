@@ -8,7 +8,7 @@
  * workbench, and its switch is the skill's.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { inPersonsOrder, usePlugins, useWorkbenchOrder, type Plugin } from './plugins.ts';
+import { inPersonsOrder, pluginHere, usePlugins, useWorkbenchOrder, type Plugin } from './plugins.ts';
 import { seenSkills, watchSkills, type SkillEntry } from './project-sources.ts';
 
 /**
@@ -59,5 +59,5 @@ export function usePluginsOf(projectId: string | null): readonly Plugin[] {
     const stop = watchSkills(projectId, (list) => { if (live) setSkills(list); });
     return () => { live = false; stop(); };
   }, [projectId]);
-  return useMemo(() => inPersonsOrder([...plugins, ...skillPlugins(skills)], order), [plugins, skills, order]);
+  return useMemo(() => inPersonsOrder([...plugins, ...skillPlugins(skills).filter(pluginHere)], order), [plugins, skills, order]);
 }

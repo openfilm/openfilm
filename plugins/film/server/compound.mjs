@@ -9,7 +9,7 @@
  *
  * Pure (no files, no DOM): Studio works its edits out with it, the server and tests run it as it is.
  */
-import { clipIdFor, kindOf, SPEED_MAX, SPEED_MIN } from '../lib/film-doc.mjs';
+import { clipIdFor, kindOf, mapClipSources, SPEED_MAX, SPEED_MIN } from '../lib/film-doc.mjs';
 import { animationsOf, retimedStyle } from '../lib/clip-motion.mjs';
 import { beforeMark } from '../lib/text-scan.mjs';
 
@@ -100,8 +100,7 @@ export function compoundOf(value, ids, ends, folder) {
     ...(value.stage ? { stage: { ...value.stage } } : {}),
     tracks: tracks.map((t) => ({
       clips: picked.filter((p) => p.t === t).map(({ clip }) => {
-        const moved = /** @type {Clip} */ (structuredClone(clip));
-        moved.src = srcInto(clip.src, folder);
+        const moved = mapClipSources(/** @type {Clip} */ (structuredClone(clip)), src => srcInto(src, folder));
         const when = round(startOf(clip) - at);
         if (when) moved.at = when; else delete moved.at;
         for (const name of playedBy(clip)) if (value.keyframes?.[name] != null) keyframes[name] = value.keyframes[name];
@@ -180,8 +179,7 @@ export function dissolvedOf(value, id, film, folder, durations) {
       /* outside the part the clip plays: not in the film */
       if (start >= to || end <= from) continue;
       /** @type {Clip} */
-      const clip = /** @type {Clip} */ (structuredClone(inner));
-      clip.src = srcOutOf(inner.src, folder);
+      const clip = mapClipSources(/** @type {Clip} */ (structuredClone(inner)), src => srcOutOf(src, folder));
       /* cut where the clip's part starts and ends (in the file's own seconds) */
       const lo = Math.max(start, from);
       const hi = Math.min(end, to);

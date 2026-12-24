@@ -8,9 +8,10 @@
 import React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import { spokenName } from '@/lib/film-pages';
-import { GithubMarkdown } from './GithubMarkdown';
 import { DocSection } from './DocSections';
 import styles from './Readme.module.css';
+
+const GithubMarkdown = React.lazy(() => import('./GithubMarkdown').then((m) => ({ default: m.GithubMarkdown })));
 
 export type ReadmeRead = { readme: { path: string; text: string; language?: string } | null; languages?: string[] };
 
@@ -67,7 +68,7 @@ export function ReadmeSection({ id, title, heading, read, file, onShown }: {
         </p>
       ) : null}
       <div className={styles.readme} data-readme="">
-        <GithubMarkdown text={readme.text} file={picture} title={title} />
+        <React.Suspense fallback={null}><GithubMarkdown text={readme.text} file={picture} title={title} /></React.Suspense>
       </div>
     </>
   );

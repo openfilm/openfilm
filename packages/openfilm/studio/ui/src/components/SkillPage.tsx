@@ -11,6 +11,7 @@
  */
 import React from 'react';
 import { AppIcon } from './AppIcon';
+import { SkillTile } from './SkillTile';
 import {
   AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Film, Flag, Folder, FolderInput, GitBranch, Github, Globe, ImagePlus, Layers, Monitor, Music, PenLine, PictureInPicture2, Presentation, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
 } from 'lucide-react';
@@ -22,7 +23,8 @@ import { authorOf, communityOf, makerOf, ownerOf, seenSkills, SourceError, sourc
 import { categoryOfSkill } from '@/lib/plugin-profile';
 import { installError } from '@/lib/install-error';
 import { ConfirmDialog } from './ConfirmDialog';
-import { Toast, useToast } from './Toast';
+import { hostOf, useScriptsConsent } from './scripts-consent';
+import { inLanguage, useSkillWords } from './PluginWords';
 import { ProfileStrip } from './library/PluginProfile';
 import { DocAgent, DocHighlights, DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
 import { ReadmeSection } from './library/Readme';
@@ -32,7 +34,7 @@ import { CommentsSection } from './library/WorkComments';
 import { useIsMine } from '@/lib/community-profiles';
 import { skillEntry, useSocial } from '@/lib/community-social';
 import { ReportDialog } from './library/ReportDialog';
-import { compactCount, HostList, InstructionsPaper, MediaGallery, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
+import { compactCount, HostList, InstructionsPaper, MediaGallery, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
 import { MakerMark } from './library/CommunityHome';
 import type { ContextMenuEntry } from './ContextMenu';
 import { showPluginsLine } from '@/lib/plugins-window';
@@ -52,19 +54,6 @@ export const byOrder = (a: SkillEntry, b: SkillEntry) => {
   if (ca !== cb) return ca ? 1 : -1;
   return ca ? 0 : (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name);
 };
-/** words in the language shown, else its family's, else English, else any */
-export const inLanguage = (words: Record<string, string> | undefined, lang: string) =>
-  (words ? words[lang] ?? words[lang.split('-')[0]!] ?? words.en ?? Object.values(words)[0] : undefined);
-
-/** A skill as people see it: its title and summary in the language shown, else its name and the agent's description. */
-export function useSkillWords() {
-  const lang = useLanguage();
-  return (skill: SkillEntry) => ({
-    title: inLanguage(skill.shown?.title, lang) ?? skill.name,
-    summary: inLanguage(skill.shown?.summary, lang) ?? skill.description,
-  });
-}
-
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
@@ -690,44 +679,6 @@ function ProjectSkillReview({ skill, projectId, onAllowed, onMove, moving = fals
     </section>
   );
 }
-
-/**
- * Before one made by someone other than OpenFilm, that brings scripts, is installed: said plainly that its scripts run
- * on this computer with the agent's access, by whom it is made, and asked. `ask(skill, go)` runs `go` at once when there
- * is nothing to ask; `dialog` is put in the page.
- */
-export function useScriptsConsent() {
-  const t = useT();
-  const [asking, setAsking] = React.useState<{ skill: SkillEntry; go: () => void } | null>(null);
-  const toast = useToast();
-  /* anything another community index lists (not reviewed by OpenFilm) asks always; else someone else's that runs code
-     (scripts, a program), reaches the network or spends */
-  const ask = (skill: SkillEntry, go: () => void) => {
-    /* (asked before it is installed: one of Discover's says it has a page, `page`, its address `surface` once installed) */
-    const reaches = Boolean((skill.surface || skill.page) && skill.network?.domains?.length);
-    if (skill.from || (ownerOf(skill) !== 'openfilm' && (skill.scripts > 0 || skill.program || reaches || skill.spend))) setAsking({ skill, go }); else go();
-  };
-  const unofficial = asking?.skill.from;
-  const hosts = asking?.skill.surface || asking?.skill.page ? asking.skill.network?.domains ?? [] : [];
-  const scriptsNote = [
-    asking && asking.skill.scripts > 0 ? t('gallery.scriptsConsentNote').replace('{n}', String(asking.skill.scripts)) : '',
-    asking?.skill.program ? t('gallery.addsProgram') : '',
-    hosts.length ? t('gallery.addsNetwork').replace('{hosts}', hosts.join(', ')) : '',
-    asking?.skill.spend ? t('work.spends') : '',
-  ].filter(Boolean).join(' ');
-  const dialog = (
-    <ConfirmDialog open={asking != null}
-      title={t(unofficial ? 'gallery.unofficialTitle' : 'gallery.scriptsConsentTitle').replace('{maker}', asking ? makerOf(asking.skill) : '')}
-      description={unofficial ? `${t('gallery.unofficialNote').replace('{host}', hostOf(unofficial))}${scriptsNote ? ` ${scriptsNote}` : ''}` : scriptsNote}
-      confirmLabel={t('gallery.scriptsConsentGo')}
-      onCancel={() => setAsking(null)} onConfirm={() => { const go = asking?.go; setAsking(null); go?.(); }} />
-  );
-  /* `told`: a notice at the window's foot (installed: where it now is, with the way to it) */
-  return { ask, dialog: <>{dialog}<Toast toast={toast.current} /></>, told: toast.show };
-}
-
-/** Where an index is, as a person reads it: its host, or the file's name. */
-export const hostOf = (address: string) => { try { return new URL(address).host; } catch { return address.split('/').pop() ?? address; } };
 
 /**
  * How far a community item is vouched for, as a small mark: OpenFilm's own; listed by OpenFilm's community (reviewed: its

@@ -409,7 +409,10 @@ test('fades are checked: seconds 0 or more, one entry of the clip\'s own, in + o
   assert.equal(v([{ fade: [0, 0] }]), '');
   assert.match(v([{ fade: [-1, 0] }]), /fade has to be \[in, out\]: seconds, 0 or more/);
   assert.match(v([{ fade: [1] }]), /fade has to be \[in, out\]/);
-  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade and volume only: unrecognised field: style/);
+  assert.match(v([{ fade: [1, 0], style: { opacity: 0.5 } }]), /holds fade, volume, voiceClean and audioRepair only: unrecognised field: style/);
+  assert.equal(v([{ voiceClean: 0.35, fade: [0, 1], volume: [[0, 0.8]] }]), '');
+  for (const voiceClean of [-1, 1.2, '0.4', null]) assert.match(v([{ voiceClean }]), /voiceClean must be a number/);
+  assert.match(problems(film({ src: 'p.html', time: [0, 3], overrides: [{ at: '#t', voiceClean: 0.5 }] })), /unrecognised field: voiceClean/);
   assert.match(v([{ fade: [1.5, 1] }]), /fade \[1\.5, 1\] is longer than the clip \(2 s\)/);
   /* the length is on the film: at speed 2 a clip of 2 source seconds lasts 1 */
   assert.match(v([{ fade: [0.6, 0.6] }], { speed: 2 }), /longer than the clip \(1 s\)/);

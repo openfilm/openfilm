@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { limiterHistory } from 'openfilm/kernel/sound-engine';
 import { Player, anchorTime, bufferTime, decodePlan, decodes, EASE_STEP, LONG_SOUND, easedLead, fadeSteps, fileTime, joinAt, JUMP, nextSoundFetch, playbackParts, soundClockMoves, soundKey, soundsDue, stretchRate } from './player.ts';
-import { levelAt, mediaPlays, type VolumeEase } from '../../lib/film-doc.mjs';
+import { clipLevels, levelAt, mediaPlays, type VolumeEase, type VolumePoint } from '../../lib/film-doc.mjs';
 
 test('a sound\'s fades as ramps: where it is now, then each corner after it', () => {
   /* 4 s long, 1 s in, 2 s out */
@@ -338,7 +338,7 @@ function audioClock(t: TestContext) {
   const scheduled: number[][] = [];
   const levels: number[][] = [];
   const node = () => ({ connect: (dest: unknown) => dest, disconnect() {}, gain: {
-    setValueAtTime: (...args: number[]) => levels.push(args), linearRampToValueAtTime() {},
+    setValueAtTime: (...args: number[]) => levels.push(args), linearRampToValueAtTime() {}, cancelScheduledValues() {},
   } });
   let clock: Context;
   class Context extends EventTarget {
@@ -460,7 +460,7 @@ test('long WAV beds keep their original fade and schedule adjacent windows witho
     fetched.push(new URL(url).searchParams.get('sound-tempo')!);
     return new Response(new Uint8Array([1]), { headers: { 'x-sound-tempo': '1', 'x-sound-length': '0.4' } });
   });
-  const bed = { src: 'city.WAV', at: 5, from: 2.5, to: 288.5, speed: 1, volume: 0.8, fade: [4, 5] as [number, number] };
+  const bed = { clip: 'city', src: 'city.WAV', at: 5, from: 2.5, to: 288.5, speed: 1, volume: 0.8, fade: [4, 5] as [number, number] };
   const parts = playbackParts(bed, 1);
   assert.equal(parts.length, 24);
   assert.equal(parts.at(-1)!.to, bed.to);
@@ -478,6 +478,11 @@ test('long WAV beds keep their original fade and schedule adjacent windows witho
     player.play();
     assert.deepEqual(scheduled, [[5.03, 11.5, 0.5], [5.53, 0, 12]]);
     assert.deepEqual(levels, [[0.8, 5.03], [0.8, 5.53]], 'no new fade across windows');
+    player.previewAudio(new Map([['city', { volume: 0.3 }]]));
+    assert.deepEqual(levels.slice(-2), [[0.3, 5.03], [0.3, 5.53]], 'a draft follows the original fade across adjacent windows');
+    player.previewAudio(null);
+    assert.deepEqual(levels.slice(-2), [[0.8, 5.03], [0.8, 5.53]]);
+    assert.equal(scheduled.length, 2, 'audition and undo keep both scheduled sources');
     assert.ok(fetched.includes('14.500000,26.500000,1.000000'));
     assert.equal(fetched.length, 3, 'only the current and nearby parts decoded');
   } finally { player.close(); }
@@ -501,4 +506,56 @@ test('an interrupted device rejoins on the current film clock once, and never af
     changeState('running');
     assert.equal(scheduled.length, 2);
   } finally { player.close(); }
+});
+
+test('listening to a draft keeps the clock, sources, source-time curves and the original film', () => {
+  const player = new Player();
+  const events: [string, number, number?][][] = [];
+  const ctx = {
+    currentTime: 5,
+    createGain() {
+      const log: (typeof events)[number] = [];
+      events.push(log);
+      return {
+        connect() {},
+        gain: {
+          value: 1,
+          cancelScheduledValues: (t: number) => log.push(['clear', t]),
+          linearRampToValueAtTime: (v: number, t: number) => log.push(['ramp', v, t]),
+          setValueAtTime: (v: number, t: number) => log.push(['set', v, t]),
+        },
+      };
+    },
+  };
+  const source = { connect: (node: AudioNode) => node } as AudioNode;
+  const face = { clip: 'face', src: 'talk.mp4', at: 1, volume: 1, reverse: true as const, speed: 2, from: 10, to: 18 };
+  const bed = { clip: 'bed', src: 'music.wav', at: 8, volume: 0.8, speed: 1, from: 1, to: 11 };
+  const original = structuredClone([face, bed]);
+  const heard = { t: 2, at: 4 };
+  player['ctx'] = ctx as unknown as AudioContext;
+  player['heardLine'] = heard;
+  player.playing = true;
+  const at = (t: number) => t + 2;
+  player['connectSound'](source, null, face, 2, 4, at);
+  player['connectSound'](source, null, bed, 8, 10, at);
+  const volumeKeys: VolumePoint[] = [[10, 0.1, 'ease-in'], [14, 0.3], [18, 0.2]];
+  player.previewAudio(new Map([
+    ['face', { volume: 1.4, volumeKeys }], ['bed', { volume: 0.25 }],
+  ]));
+  const levels = clipLevels({ reverse: true, overrides: [{ volume: volumeKeys }] }, face);
+  assert.deepEqual(events[0]!.slice(1, 3), [['clear', 5], ['set', 1, 5]]);
+  assert.equal(events[0]![3]![0], 'ramp');
+  assert.ok(Math.abs(events[0]![3]![1] - 1.4 * levelAt(levels, 2.02)) < 1e-10);
+  assert.equal(events[0]![3]![2], 5.02);
+  assert.deepEqual(events[1]!.slice(-2), [['clear', 5], ['set', 0.25, 10]], 'a future clip keeps its start');
+  /* A sound that finishes decoding while the draft is on starts at the draft level. */
+  player['connectSound'](source, null, bed, 8, 10, at);
+  assert.deepEqual(events[2], [['set', 0.25, 10]]);
+  player.previewAudio(null);
+  assert.deepEqual(events[0]!.slice(-2), [['set', 1, 5], ['ramp', 1, 5.02]]);
+  assert.deepEqual(events[1]!.at(-1), ['set', 0.8, 10]);
+  assert.equal(player['heardLine'], heard);
+  assert.deepEqual([face, bed], original);
+  player['stopNodes']();
+  assert.equal(player['scheduled'].size, 0);
 });

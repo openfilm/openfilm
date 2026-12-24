@@ -190,8 +190,10 @@ const importsPlugins = kernelAll.filter((f) => importsOf(f).some((spec) => PACKA
 const IDS = [...new Set(pluginFolders.map((id) => manifestOf(id).workbench).filter((w) => typeof w === 'string' && !['color', 'stage', 'browser'].includes(w)))];
 const NAMED = new RegExp(`['"\`](${IDS.map(escape).join('|')})['"\`]`, 'g');
 const EVERYDAY = /clipboard|copy|paste|\baction\b|\bplace\b|createElement\(|\blocalName\b|mod\+x/i;
+/* The profile's banner and avatar fields, and its profile/avatar endpoint, predate the Avatar workbench. */
+const PROFILE_PHOTO = /(?:['"]banner['"]\s*[,|]\s*|['"]profile['"]\s*&&\s*parts\[2\]\s*===\s*)['"]avatar['"]/g;
 const namesWorkbench = kernelAll.filter((f) => !f.includes(`${sep}i18n${sep}`)).flatMap((f) => {
-  const n = bare(f).split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].length), 0);
+  const n = bare(f).replace(PROFILE_PHOTO, '').split('\n').reduce((sum, line) => sum + (EVERYDAY.test(line) ? 0 : [...line.matchAll(NAMED)].length), 0);
   return n ? [{ file: rel(f), n }] : [];
 }).sort((a, b) => b.n - a.n);
 /* the kernel's tests reaching a plugin's files by path, or its routes by its id: they are the plugin's tests, or the

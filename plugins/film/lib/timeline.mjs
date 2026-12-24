@@ -2,7 +2,7 @@
 // in host.mjs); the file's own elements are the clips: an <iframe> a web page, a <video>, an <img> a still, an
 // <audio> a sound for the mix. Where each plays and sits is what film-doc.mjs reads in the file, the same reading
 // Studio plays and exports by; how each looks is the file's own CSS. Track 0, the first <section>, is on top.
-import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, steadyOf } from './film-doc.mjs';
+import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, MediaTrimError, registerEffects, audioRepairOf, clipAudio, clipEnd, clipFade, clipLevels, clipOutsideRanges, clipSpan, clipSpeed, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lastMediaSeek, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, steadyOf } from './film-doc.mjs';
 import { macHeic } from './media-kind.mjs';
 import { scrubWindows } from './scrub-window.mjs';
 import { override, restore } from './overrides.mjs';
@@ -3020,7 +3020,18 @@ const MIX_RATE = 48000;
  * seconds. `levels`: a sound's volume over its time, `[seconds into it on the film, level, curve to the next?]` (film-doc
  * clipLevels), on top of its volume and fades.
  */
-function hear() {
+async function hear() {
+  /* Each repair covers the source's full clock and contains one stream. A deleted WAV must leave the original
+     audible. Split clips share a single check. The picture, duration and trim always come from the original. */
+  const repairs = new Set();
+  for (const c of clips) {
+    const repair = c.volume > 0 && audioRepairOf(c.row);
+    if (repair) repairs.add(repair.src);
+  }
+  if (repairs.size) await Promise.all([...repairs].map(async src => {
+    const res = await fetch(url(src), { method: 'HEAD', cache: 'no-store', headers: { 'x-openfilm-repair': 'optional' } }).catch(() => null);
+    if (!res?.ok) repairs.delete(src);
+  }));
   sounds.length = 0;
   for (const c of clips) {
     if (c.inner && c.volume > 0) {
@@ -3042,13 +3053,16 @@ function hear() {
         const levels = s.levels?.map(([u, v, ease]) => (ease ? [here(u - (lo - s.at)), v, ease] : [here(u - (lo - s.at)), v]));
         sounds.push({ clip: `${c.id}/${s.clip}`, src: s.src, ...(s.audioOnly ? { audioOnly: true } : {}), ...(s.stream ? { stream: s.stream } : {}), at: c.at + (lo - from) / k,
           from: sourceFrom, to: sourceTo, volume: s.volume * c.volume, speed: s.speed * k,
+          ...(s.role ? { role: s.role } : {}), ...(s.chain ? { chain: s.chain } : {}),
           ...(s.reverse ? { reverse: true } : {}), ...(fade[0] || fade[1] ? { fade } : {}), ...(levels?.length ? { levels } : {}) });
       }
       continue;
     }
     if (c.volume <= 0 || (c.kind !== 'sound' && c.kind !== 'video')) continue;
     /* `stream`: which of its file's sounds (film.html's #track=); the first without one, as a video's own */
-    sounds.push({ clip: c.id, src: url(c.row.src).pathname, ...(c.kind === 'sound' ? { audioOnly: true } : {}), ...(c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
+    const wav = audioRepairOf(c.row)?.src;
+    const repaired = wav && repairs.has(wav);
+    sounds.push({ clip: c.id, ...clipAudio(c.row), src: url(repaired ? wav : c.row.src).pathname, ...(c.kind === 'sound' || repaired ? { audioOnly: true } : {}), ...(!repaired && c.row.stream > 1 ? { stream: c.row.stream } : {}), at: c.at, from: c.span.from, to: c.span.to, volume: c.volume, speed: c.span.speed,
       ...(c.row.reverse ? { reverse: true } : {}), ...(c.fade ? { fade: c.fade } : {}), ...(c.levels ? { levels: c.levels } : {}) });
   }
 }
@@ -3201,7 +3215,7 @@ const loading = (async () => {
   setClips(await loadAll(doc.tracks.flatMap((track, ti) => track.clips.map((row, ci) => ({ row, track, ti, el: elements[ti][ci] })))));
   alignPictureCuts(clips);
   await captionsRead;
-  hear();
+  await hear();
   camera();
 })();
 /* a film that cannot load (a clip with no length, a missing file) is the host's to report, once, when it awaits
@@ -4253,7 +4267,7 @@ async function change(value, look) {
     c.node.remove();
   }
   setClips(records);
-  hear();
+  await hear();
   camera();
   window.__filmEditor.stage.updated?.();
   return true;

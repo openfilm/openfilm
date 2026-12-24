@@ -2,6 +2,9 @@ import React from 'react';
 import { studioHost } from '../../lib/host';
 import type { SettingsPlace } from './SettingsModal';
 
+/** Listen for Settings at launch. Load its panels and build the search index only when opened. */
+export const SettingsModal = React.lazy(() => import('./SettingsModal').then((m) => ({ default: m.SettingsModal })));
+
 /** Asked of any page by `openSettings` (studio/index.ts) where no project's frame is there to open them (the home). */
 export const OPEN_SETTINGS_EVENT = 'openfilm:open-settings';
 

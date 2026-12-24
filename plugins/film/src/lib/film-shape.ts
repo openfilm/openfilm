@@ -168,9 +168,10 @@ export function filmShape(
         const of = media.get(clip.src)?.sounds;
         sounds.push({
           ...shared,
-          kind: filmAudioRoleOf(clip.src),
+          kind: filmAudioRoleOf(clip.src, clip.attrs),
           src: clip.src,
           ...(stream || (of && of > 1) ? { stream: stream ?? 1, ...(of && of > 1 ? { streams: of } : {}) } : {}),
+          ...(clip.reverse ? { reverse: true } : {}),
           anchor,
           ...(sourceDurMs != null ? { sourceDurMs } : {}),
           ...(inMs ? { inMs } : {}),

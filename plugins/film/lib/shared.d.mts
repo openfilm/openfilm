@@ -1,8 +1,8 @@
 /** A sound's fades in the mix: `in` / `out` film seconds of ramp, `length` its film seconds, `skip` seconds cut off its start. */
 export interface MixFade { in: number; out: number; length: number; skip: number }
-/** `chain`: what its sound goes through before its volume and fades (src/sound-engine.mjs clipChain); none today. */
+/** `chain`: what its sound goes through before its volume and fades (src/sound-engine.mjs clipChain). */
 /** `stream`: which of the file's sounds, from 1 (film.html's #track=); the first without one. */
-export interface MixClip { file: string; stream?: number; at: number; from: number; to?: number; volume: number; speed?: number; reverse?: boolean; fade?: MixFade; channels?: number; chain?: import('openfilm/kernel/sound-engine').Step[] }
+export interface MixClip { file: string; role?: 'music' | 'voice' | 'sfx' | 'footage'; stream?: number; at: number; from: number; to?: number; volume: number; speed?: number; reverse?: boolean; fade?: MixFade; channels?: number; chain?: import('openfilm/kernel/sound-engine').Step[] }
 export declare function audioClips(root: string, entry: string, clips: Array<{ src: string; stream?: number; at?: number; from?: number; to?: number; volume?: number; speed?: number; reverse?: boolean; fade?: readonly [number, number] }> | undefined, from?: number): MixClip[];
 /** ffmpeg's index of a file's `stream`th sound (from 1): 0 for the first. */
 export declare function soundIndex(stream: number | undefined): number;

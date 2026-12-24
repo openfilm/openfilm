@@ -38,13 +38,13 @@ import { ChatHome } from '@/components/chat-home/ChatHome';
 import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
-import { LibraryPage } from '@/components/library-page/LibraryPage';
 import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
 import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
-import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
+import { PLUGIN_ICONS } from '@/components/WorkbenchMark';
+import { usePluginWords } from '@/components/PluginWords';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
 import { closePluginSettings, openPluginSettings, usePluginSettingsOpen } from '@/lib/plugin-settings';
@@ -53,8 +53,7 @@ import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { ProjectTabs } from '@/components/ProjectTabs';
 import tabStyles from '@/components/ProjectTabs.module.css';
 import { ProjectTitle } from '@/components/ProjectTitle';
-import { SettingsModal } from '@/components/settings/SettingsModal';
-import { useSettings } from '@/components/settings/use-settings';
+import { SettingsModal, useSettings } from '@/components/settings/use-settings';
 import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
@@ -64,6 +63,8 @@ import type { useProjectFrame } from './ProjectFrame';
 import { useWiring, useWiringsOf } from './frame';
 import { useHistoryWindow } from './history';
 import { LayoutMenu } from './layout';
+
+const LibraryPage = React.lazy(() => import('@/components/library-page/LibraryPage').then((m) => ({ default: m.LibraryPage })));
 
 /** A button of the top bar: the layout's menu, and a workbench's own beside it. */
 export const TOP_BTN =
@@ -654,7 +655,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
       event.preventDefault();
       showPage(null);
     }}>{page === 'home' && <ChatHome />}
-    {page === 'library' && <LibraryPage projectId={frame.projectId || null} />}
+    {page === 'library' && <React.Suspense fallback={null}><LibraryPage projectId={frame.projectId || null} /></React.Suspense>}
     {page === 'chats' && chatsOf && <ArchivedChats key={chatsOf} projectId={chatsOf} onLeave={() => showPage(null)} />}</div>;
   return <>
     <div aria-hidden style={{ gridArea: 'bar', height: DESKTOP_TITLEBAR_HEIGHT }} />
@@ -689,7 +690,7 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   return (
     <>
       {host ? createPortal(projects, host) : projects}
-      <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
+      {settingsOpen !== null && <React.Suspense fallback={null}><SettingsModal open section={settingsOpen} onClose={() => setSettingsOpen(null)} /></React.Suspense>}
     </>
   );
 }

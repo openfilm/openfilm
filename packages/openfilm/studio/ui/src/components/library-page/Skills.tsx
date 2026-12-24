@@ -11,8 +11,8 @@ import { SKILL_KINDS, skillsOn } from '@/lib/library-skills';
 import { openPlugins } from '@/lib/plugins-window';
 import { isPlugin } from '@/lib/project-plugins';
 import { seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
-import { PluginsPane } from '../library/PluginsPane';
-import { SkillMark, useSkillWords } from '../SkillPage';
+import { SkillTile as SkillMark } from '../SkillTile';
+import { useSkillWords } from '../PluginWords';
 import { queryCell, useDesk } from './desk';
 import { Frame, Section } from './Frame';
 import { useStarredOf } from './Own';
@@ -22,6 +22,8 @@ import { teach } from './skill-dialog';
 import { SkillTile } from './SkillTile';
 import css from './tiles.module.css';
 import { skillThing, type ThingOf } from './things';
+
+const PluginsPane = React.lazy(() => import('../library/PluginsPane').then((m) => ({ default: m.PluginsPane })));
 
 type Skill = ThingOf<'skill'>;
 const idOf = (thing: Skill): string => `skill:${thing.skill.id}`;
@@ -85,7 +87,7 @@ function OwnSkills({ skills }: { skills: readonly SkillEntry[] }) {
     <div className={css.boxes}>{skills.map((skill) => {
       const { title, summary } = words(skill);
       return <button key={skill.uid} type="button" className={`${css.box} ${css.voice}`} style={{ textAlign: 'start', opacity: skill.off ? 0.55 : undefined }} title={summary} onClick={() => { openedCell.current = skill.uid; go({ kind: 'skill', at: OWN_SKILLS }); }}>
-        <SkillMark skill={skill} size={36} /><span className={css.words}><b>{title}</b><small>{summary}</small></span>
+        <SkillMark size={36} /><span className={css.words}><b>{title}</b><small>{summary}</small></span>
       </button>;
     })}</div>
   );
@@ -108,7 +110,11 @@ export function ToolsPage({ sort }: { sort: keyof typeof SORTS }) {
   return (
     <Frame at={`tools:${sort}:${opened ?? ''}`} title={t(name)} say={say && !opened ? t(say) : undefined} order={NONE}
       back={opened ? { label: t(name), onBack: () => setOpened(null) } : sort === 'skills' ? { label: t('libraryKinds.skill'), onBack: () => go({ kind: 'skill', at: '' }) } : undefined}>
-      <div className={page.pane} data-library-pane="tools"><PluginsPane line="tools" sub={sort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare /></div>
+      <div className={page.pane} data-library-pane="tools">
+        <React.Suspense fallback={null}>
+          <PluginsPane line="tools" sub={sort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare />
+        </React.Suspense>
+      </div>
     </Frame>
   );
 }

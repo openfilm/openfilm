@@ -13,7 +13,7 @@ import { openSettings } from '@/studio';
 import type { Plugin } from '@/lib/plugins';
 import { usePartsBy } from '@/studio/parts';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
-import { inLanguage } from '../SkillPage';
+import { inLanguage } from '../PluginWords';
 import { PluginKeys, useHasKeys } from './PluginKeys';
 import { SettingsPage } from './ui';
 

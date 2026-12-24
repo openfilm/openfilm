@@ -2,7 +2,7 @@
 
 A plugin teaches OpenFilm one more kind of work. It is a folder: what an agent is taught (a skill), and what shows
 outside the conversation (a workbench in Studio, actions). The plugins that come with OpenFilm are the folders beside
-this file: Cut (`cut`) and Canvas (`canvas`), on from the start; Screening (`screening`), what the app's Chat shows of a
+this file: Cut (`cut`), Canvas (`canvas`), Avatar (`avatar`) and Sound (`sound`), on from the start; Screening (`screening`), what the app's Chat shows of a
 project, with nothing to turn on; the Browser (`browser`), which the person installs from its page (it comes with the
 app, so nothing is downloaded); the connectors, an `mcp.json` each, to services' own MCP servers (Dropbox, Frame.io,
 Notion, Adobe, Canva, Vimeo, Figma, Miro, Gamma, Airtable, monday.com, ClickUp, Linear, Atlassian, Todoist, Granola,
@@ -26,6 +26,10 @@ OpenAI, Google, fal.ai and the others, a `service` each: below), every one of wh
 the same way as anyone's; OpenFilm's other plugins reach people as anyone's do, through the Community.
 
 Only in the conversation, it is a skill; also outside it, a plugin.
+
+## Desktop and browser editions
+
+Build new editors for the desktop app. Avatar is a desktop editor alongside Cut and Canvas. The browser edition stays at the 1.0 editor set of Cut and Canvas. Leave `web` out of new editor manifests. Studio filters the available editors before listing or loading them, preserving the app's plugin and startup preferences.
 
 ## The folder
 
@@ -735,7 +739,7 @@ put in the page then, and kept there for the project), and one without takes the
 | `"start": true` | A project opens on it when none was chosen there (the first on that says so, in the person's order; else the first on), and its element is put in the page with the page, not when first shown | Cut |
 | `"view": "<workbench>"` | It is a view of that workbench: drawn by that one's element (one element for both; a `browser` module that names the same `openfilm/workbench/<name>`), in an arrangement of its own (its `blocks`), and shown as that one to the rest of the page (`shown`, a link to a file both open) | Motion and Color, views of the edit |
 | `"kept": true` | Its element is put in a box of its own over the panes once the project has opened and the page is idle, and kept there, hidden, while another workbench is shown: showing it never loads it again, and the panes stay laid out under it. Its `blocks` (one main block) place the box. While it is shown, the library's "+" puts files into it (its `provide`'s `add`) | the canvas |
-| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | Cut and the canvas |
+| `"web": true` | Studio in a browser offers it too; without it, only the desktop app does | Cut, Canvas and Sound |
 | `"chat": true` | It is what the app's Chat shows of a project, beside the conversation: the film, and a way to point at what to change. Studio's bar has no tab for it, no list offers it and nothing turns it on or off; it is on while the libraries it `requires` are. OpenFilm's own only: the first that says so | Screening |
 | `"fixedLayout": true` | Its blocks stay where it declares them, never rearranged by hand: its layout menu offers them as declared, laid out for vertical films (the main block a full-height column), and the saved layouts; none for one block alone. Its panels still show, hide and resize | the canvas |
 | `"history": true` | While it is shown, the top bar has the project's Version history: the editor whose work the versions keep | Cut |
@@ -1005,6 +1009,12 @@ changes clips' properties as Cut does (`{ clip, prop, value }`, the film's own p
 went wrong, said for the person, or null. `cut.seek(ms)` moves the playhead. Outside these components, `cut.state()`
 and `cut.subscribe(listener)` read Cut, and `useCut()` follows it in React. A plugin changes the film only so, in the
 film's own terms, so the film plays and renders the same once the plugin is off or gone.
+
+Use `scope: 'film'` on an inspector section to keep its tab available with an empty selection. Its `CutState.audio`
+lists placed sounds, including a video's own audio, with source trims, playback direction, mute and lock state.
+`cut.play(ms?)`, `cut.pause()` and `CutState.playing` control and follow the transport. To audition a mix, pass
+an array of `volume`, `volumeKeys` and `voiceClean` changes to `cut.previewAudio(changes)`. Each call replaces the
+previous preview. Clear it with `cut.previewAudio(null)` when the panel closes. Only `cut.edit` saves the changes.
 
 The third is a view of Cut: a workbench whose manifest says `"view": "cut"` is drawn by Cut's element in an
 arrangement of its own, its blocks Cut's (`cut:viewer`, `cut:timeline`, `cut:inspector`) and its own. It draws its own

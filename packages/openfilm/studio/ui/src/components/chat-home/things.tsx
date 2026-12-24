@@ -8,8 +8,7 @@
 import * as React from 'react';
 import { useLanguage, useT, type Language } from '@/i18n';
 import type { Keep, Keeps, KeptKind, ThingId } from '@/lib/home-page';
-import { useSkillWords } from '../SkillPage';
-import { usePluginWords } from '../library/PluginsPane';
+import { usePluginWords, useSkillWords } from '../PluginWords';
 import { AppIcon } from '../AppIcon';
 import { triesFor } from '@/lib/home-tries';
 import { categoryOfPlugin, categoryOfSkill, type Category } from '@/lib/plugin-profile';

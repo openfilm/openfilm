@@ -1,0 +1,23 @@
+{
+  "name": "@openfilm/avatar",
+  "private": true,
+  "type": "module",
+  "browser": "ui.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 src/lib/*.test.ts"
+  },
+  "peerDependencies": {
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

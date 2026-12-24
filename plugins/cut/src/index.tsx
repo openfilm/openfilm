@@ -16,7 +16,7 @@ import { ConversationScope } from 'openfilm/studio/react';
 /* Cut's own words (i18n/), said as `plugin.cut.…` */
 addPluginWords('cut', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 
-export { cut, useCut, type CutChange, type CutClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
+export { cut, useCut, type CutChange, type CutClip, type CutAudioClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
 
 export default class CutWorkbench extends HTMLElement {
   #root: Root | null = null;

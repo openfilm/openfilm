@@ -31,7 +31,7 @@ import { asksOf, linkIn, madeOf, pickedFirst, siteOf, type Picked } from '@/lib/
 import { seasonOf } from '@/lib/season';
 import { sideHistory } from '@/lib/side-history';
 import { startOn } from '@/lib/workbench-start';
-import { useScriptsConsent } from '../SkillPage';
+import { useScriptsConsent } from '../scripts-consent';
 import { SidePageFrame } from '../SidePage';
 import { Toast, useToast } from '../Toast';
 import { Tooltip } from '../Tooltip';

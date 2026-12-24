@@ -113,7 +113,7 @@ import { exactRate, ffmpegRate } from '../lib/rate.mjs';
 import { isLoudness, LOUDNESS_RANGE, toLoudness } from '../lib/loudness.mjs';
 import { selectionClips } from '../lib/render-ranges.mjs';
 import { filmVideos } from '../lib/film-videos.mjs';
-import { FILM_FILE, clipFade, clipLevels, filmHtml, fittedFade, frameCutRate, kindOf, lutsOf, pictureLutsOf, pictureRect, readFilmFile, steadyOf } from '../lib/film-doc.mjs';
+import { FILM_FILE, audioRepairOf, clipAudio, clipFade, clipLevels, filmHtml, fittedFade, frameCutRate, kindOf, lutsOf, mapClipSources, pictureLutsOf, pictureRect, readFilmFile, steadyOf } from '../lib/film-doc.mjs';
 import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -1166,7 +1166,7 @@ async function filmElsewhere(root, dir, value, timeline = '', privateRate) {
   const head = urls(timeline.replace(/(<link\b[^>]*\bhref\s*=\s*)(["'])([^"']*)\2/gi, (_, a, q, /** @type {string} */ path) => `${a}${q}${back(path)}${q}`));
   const moved = { ...value, tracks: value.tracks.map((t) => ({ ...t,
     ...(t.captions ? { captions: { ...t.captions, src: back(t.captions.src) } } : {}),
-    clips: t.clips.map((c) => ({ ...c, src: back(c.src), ...(typeof c.style === 'string' ? { style: urls(c.style) } : {}) })) })) };
+    clips: t.clips.map((c) => ({ ...mapClipSources(c, back), ...(typeof c.style === 'string' ? { style: urls(c.style) } : {}) })) })) };
   // Keep the editor's element for the first HTML response, before CSS runs. Only the
   // internal timing readers (including the timeline's unhosted fetch) need the extra precision.
   const clipView = privateRate ? filmHtml(moved, head) : undefined;
@@ -2537,7 +2537,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (ask.mix !== false) plan.push({ suffix: ' - mix', clips, mix: true });
       if (ask.stems) {
         for (const role of STEMS) {
-          const part = clips.filter((c) => soundStem(relative(root, c.file).split(sep).join('/')) === role);
+          const part = clips.filter((c) => (c.role ?? soundStem(relative(root, c.file).split(sep).join('/'))) === role);
           if (part.length) plan.push({ suffix: ` - ${role}`, clips: part });
         }
       }
@@ -3168,18 +3168,21 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               ...(c.animationTiming ? { animationTiming: c.animationTiming } : {}) });
           }
           if (kind === 'sound' || kind === 'video') {
-            const f = await factsOf(path);
+            const repair = audioRepairOf(row);
+            const repaired = repair && inProject(root, repair.src);
+            const audio = repaired && existsSync(repaired) ? repaired : path;
+            const f = await factsOf(audio);
             /* another of its file's sounds than the first (film.html's #track=): taken out of it into a file of its
                own, which every editor plays (none picks a stream of a file the same way) */
-            const stream = /** @type {{ stream?: number }} */ (row).stream ?? 1;
+            const stream = audio === path ? row.stream ?? 1 : 1;
             const own = stream > 1 && f.hasAudio ? await soundOfFile(path, stream, join(scratch, 'sounds'), signal) : null;
             /* its volume over its time, at seconds into it on the film */
             const levels = clipLevels(row, { from: c.from, to: c.to, speed: c.speed });
             if (f.hasAudio) {
-              sounds.push({ id: row.id, src: own ? `${row.src}#track=${stream}` : row.src, path: own ?? path, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
-                enabled: heard, role: soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
+              sounds.push({ id: row.id, src: own ? `${row.src}#track=${stream}` : repair && audio !== path ? repair.src : row.src, path: own ?? audio, at: c.at, from: c.from, to: c.to, speed: c.speed, volume,
+                enabled: heard, role: soundStem(row.src), ...clipAudio(row), track: ti, sourceRow: sourceRows.get(row.id), facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
-                ...(kind === 'video' ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
+                ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
             }
           } else if (kind === 'page' && (((xmeml || otio) && compoundFolder(row.src)) || timelineOfSrc(row.src, film.folder) !== null)) {
             /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
@@ -3208,7 +3211,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               const own = stream > 1 ? await soundOfFile(source, stream, join(scratch, 'sounds'), signal) : null;
               sounds.push({ id: sound.clip, src: own ? `${src}#track=${stream}` : src, path: own ?? source,
                 at: sound.at, from: sound.from, to: sound.to, speed: sound.speed, volume: sound.volume, enabled: heard,
-                role: soundStem(src), track: ti, facts: own ? await factsOf(own) : f,
+                role: sound.role ?? soundStem(src), ...(sound.chain ? { chain: sound.chain } : {}), track: ti, facts: own ? await factsOf(own) : f,
                 ...(own ? { extracted: `${basename(src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
                 ...(sound.reverse ? { reverse: true } : {}), ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}),
                 ...(within !== undefined ? { within } : {}) });
@@ -3303,7 +3306,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             if (!part.length) continue;
             if (signal.aborted) throw new Error('cancelled');
             const file = join(scratch, `${role}.wav`);
-            await mix(part.map((x) => ({ file: x.path, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
+            await mix(part.map((x) => ({ file: x.path, chain: x.chain, at: x.at, from: x.from, to: x.to, volume: x.volume, speed: x.speed, reverse: x.reverse,
               ...(x.fade || x.levels?.length ? { fade: { in: x.fade?.[0] ?? 0, out: x.fade?.[1] ?? 0, length: (x.to - x.from) / x.speed, skip: 0,
                 ...(x.levels?.length ? { levels: x.levels } : {}) } } : {}) })),
               duration || 0.001, file, SOUND_CODECS.wav);
@@ -3364,7 +3367,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           const p = t.pictures.find((x) => x.id === job.clip);
           if (!track || !row || !p) continue;
           const key = JSON.stringify({ head: movedFilmText(t.head, t.folder, ''), stage: t.doc.stage, muted: Boolean(track.muted),
-            row: { ...row, src: srcOutOf(row.src, t.folder), at: undefined }, native: t.byId.get(job.clip)?.native ?? null,
+            row: { ...mapClipSources(row, src => srcOutOf(src, t.folder)), at: undefined }, native: t.byId.get(job.clip)?.native ?? null,
             picture: { kind: p.kind, from: p.from, to: p.to, speed: p.speed, reverse: p.reverse, timing: p.animationTiming, motion: p.draftMotion },
             job, frames: file.durationFrames, video: file.video, audio: file.audio });
           const first = drawnAs.get(key);

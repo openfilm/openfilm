@@ -12,10 +12,10 @@
  * shown in front, the others behind it (lib/page-front), mounted one at a time once the one in front is laid out, so
  * going from one to another is instant and each keeps what it had.
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, listen, studioConnection } from './api';
 import { useT } from './i18n';
-import { ProjectPage } from './components/ProjectPage';
+import { afterPaintIdle } from './lib/after-paint-idle';
 import { BrandLoadingScreen } from './components/BrandLoadingScreen';
 import { ProjectsPopover } from './components/ProjectsLibrary';
 import { DesktopHome } from './shell/desktop-home';
@@ -29,6 +29,7 @@ import { useLibraries } from './lib/plugins';
 import { activatePlugin } from './components/surfaces';
 import { heardFromStudio } from '@/lib/community-live';
 
+const ProjectPage = lazy(() => import('./components/ProjectPage').then((m) => ({ default: m.ProjectPage })));
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
 
 export function App() {
@@ -38,17 +39,24 @@ export function App() {
   const [path, setPath] = useState(location.pathname);
 
   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
-  useEffect(() => { sourcesApi.preload(); }, []);
+  useEffect(() => afterPaintIdle(() => sourcesApi.preload()), []);
   /* the libraries on (what plugins build on: the film's): each one's page module activated as the page opens, so what
      it fills of the editor (studio/parts: a film's version played in the history, the player's settings…) is there */
+  const id = projectIn(path);
+  const inProject = id != null;
   const libraries = useLibraries();
   const librariesOn = JSON.stringify(libraries.flatMap((p) => (p.on && p.element ? [[p.id, p.element]] : [])));
   useEffect(() => {
-    for (const [plugin, url] of JSON.parse(librariesOn) as [string, string][]) {
-      void activatePlugin(plugin, url).catch((e: unknown) => { console.warn(`The ${plugin} library's page module did not load: ${url}`, e); });
-    }
-  }, [librariesOn]);
-  const id = projectIn(path);
+    const activate = () => {
+      for (const [plugin, url] of JSON.parse(librariesOn) as [string, string][]) {
+        void activatePlugin(plugin, url).catch((e: unknown) => { console.warn(`The ${plugin} library's page module did not load: ${url}`, e); });
+      }
+    };
+    /* Home needs the contributions for Settings, but not to paint the launcher. */
+    if (!inProject) return afterPaintIdle(activate);
+    activate();
+    return undefined;
+  }, [librariesOn, inProject]);
   const projectsPage = path === '/projects';
 
   useEffect(() => {
@@ -108,7 +116,7 @@ export function App() {
     return () => clearInterval(timer);
   }, [pending, shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const page = id ? <>{shownPages.map((pid) => <ProjectPage key={pid} projectId={pid} front={pid === id} />)}</>
+  const page = id ? <Suspense fallback={<BrandLoadingScreen labelKey="projects.opening" />}>{shownPages.map((pid) => <ProjectPage key={pid} projectId={pid} front={pid === id} />)}</Suspense>
     : tabs ? <DesktopHome />
     : !projectsPage && !none ? <BrandLoadingScreen labelKey="projects.opening" />
       : (

@@ -901,6 +901,8 @@ export class FilmPage {
       if (networkUse?.pngs && r.status() === 200 && r.request().resourceType() === 'image'
           && r.url().startsWith(origin + '/') && /\.png$/i.test(r.url()) && pngs.size < 128) pngs.add(r.url());
       if (r.status() < 400 || r.url().endsWith('/favicon.ico')) return;
+      // Optional repairs have an original sound to fall back to. A missing original is still fatal.
+      if (r.request().method() === 'HEAD' && r.request().headers()['x-openfilm-repair'] === 'optional') return;
       let missingPath;
       if (r.status() === 404 && r.url().startsWith(origin + '/')) {
         try { missingPath = decodeURIComponent(new URL(r.url()).pathname.slice(1)); } catch { /* malformed URL escape */ }

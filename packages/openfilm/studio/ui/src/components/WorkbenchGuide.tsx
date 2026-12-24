@@ -12,8 +12,7 @@ import { useLanguage, useT } from '@/i18n';
 import { useKeyHint } from '@/lib/keymap-store';
 import type { Plugin } from '@/lib/plugins';
 import { workbenchKey } from './ModeSwitcher';
-import { inLanguage } from './SkillPage';
-import { PluginDetails, usePluginWords } from './library/PluginsPane';
+import { inLanguage, PluginDetails, usePluginWords } from './PluginWords';
 import { WorkbenchMark } from './WorkbenchMark';
 import { editorHelps, type EditorHelp } from '@/studio/hub';
 
