@@ -285,8 +285,8 @@ export function fcpxmlDocument(timelines, opts = {}) {
     const fontSize = 48 * Math.min(width, height) / height;
     // FCPXML stores twice the Blur value shown in FCP’s text inspector.
     const shadowBlurRadius = decimal(fontSize * 0.22 * 2);
-    for (const { cue, cues: together, end } of filmSubtitleSequence(subtitleCues)) {
-      const span = frameSpan(cue.startMs / 1000, end / 1000, rate);
+    for (const { startMs, durMs, cues: together } of filmSubtitleSequence(subtitleCues)) {
+      const span = frameSpan(startMs / 1000, (startMs + durMs) / 1000, rate);
       if (span.end <= span.start) continue;
       const { parent, offset } = connectionAt(primary, span.start);
       if (titleCount === 0) titleEffect.push(`    <effect id="subtitle-title" name="Basic Title" uid="${BASIC_TITLE}"/>`);

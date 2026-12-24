@@ -655,26 +655,10 @@ function baseName(project, ask) {
  * @param {Cue[]} cues
  */
 function mergedSidecarCues(cues) {
-  const events = cues.flatMap((c, index) => [
-    { at: c.startMs, index, start: true },
-    { at: c.startMs + c.durMs, index, start: false },
-  ]).sort((a, b) => a.at - b.at);
-  /** @type {Set<number>} */
-  const active = new Set();
-  /** @type {Cue[]} */
-  const result = [];
-  let from = 0;
-  for (const { at, index, start } of events) {
-    if (at > from && active.size) {
-      const text = [...active].sort((i, j) => (cues[i].captionTrack?.index ?? 0) - (cues[j].captionTrack?.index ?? 0) || i - j)
-        .map(i => cues[i].text.trim()).join('\n');
-      result.push({ startMs: from, durMs: at - from, text });
-    }
-    if (start) active.add(index);
-    else active.delete(index);
-    from = at;
-  }
-  return result;
+  const ordered = [...cues].sort((a, b) => (a.captionTrack?.index ?? 0) - (b.captionTrack?.index ?? 0));
+  return filmSubtitleSequence(ordered, { allTracks: true }).map(({ startMs, durMs, cues: lines }) => ({
+    startMs, durMs, text: lines.map(c => c.text.trim()).join('\n'),
+  }));
 }
 
 /* ── checking what was asked ────────────────────────────────────────────── */
@@ -3232,9 +3216,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (clipless && (fcp || app)) {
         // A subtitle-only edit still has a timeline when this editor receives the words themselves.
         // Follow the target's caption frame rounding, including the draft's one-frame minimum.
-        const spans = fcp ? filmSubtitleSequence(cues) : cues.map((cue) => ({ cue, end: cue.startMs + cue.durMs }));
-        for (const { cue, end } of spans) {
-          const span = app ? draftCaptionSpan(cue, rate) : frameSpan(cue.startMs / 1000, end / 1000, rate);
+        const spans = fcp ? filmSubtitleSequence(cues) : cues;
+        for (const cue of spans) {
+          const span = app ? draftCaptionSpan(cue, rate) : frameSpan(cue.startMs / 1000, (cue.startMs + cue.durMs) / 1000, rate);
           if (span && span.end > span.start) captionFrames = Math.max(captionFrames, span.end);
         }
       }

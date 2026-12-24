@@ -830,26 +830,37 @@ function srtStamp(ms) {
     + `:${pad(Math.floor((total % 60_000) / 1000))},${pad(total % 1000, 3)}`;
 }
 
+/** @param {FilmSubtitleCue} cue */
+const hasLine = (cue) => cue.durMs > 0 && !!cue.text.trim();
+
 /**
- * Sorted, empty lines dropped, lines that start together kept as one (`cues`, `cue` the first of them), and an
- * overlapping line cut short where the next begins (files have no "two at once": players disagree on overlaps). Cut, not
- * dropped: the dropped line was really said.
+ * One interval per set of visible lines. Each line ends at its own end, even when a range cut
+ * gives several lines the same start. A later start takes over unless exporting all visible tracks.
  * @param {readonly FilmSubtitleCue[]} cues
+ * @param {{ allTracks?: boolean }} [options]
  */
-export function filmSubtitleSequence(cues) {
-  const sorted = [...cues].filter((c) => c.text.trim() && c.durMs > 0).sort((a, b) => a.startMs - b.startMs);
-  /** @type {{ cue: FilmSubtitleCue, cues: FilmSubtitleCue[], end: number }[]} */
+export function filmSubtitleSequence(cues, { allTracks = false } = {}) {
+  const events = cues.flatMap((c, index) => hasLine(c) ? [
+    { at: c.startMs, index, start: true },
+    { at: c.startMs + c.durMs, index, start: false },
+  ] : []).sort((a, b) => a.at - b.at);
+  /** @type {Set<number>} */
+  const active = new Set();
+  /** @type {{ startMs: number, durMs: number, cues: FilmSubtitleCue[] }[]} */
   const out = [];
-  for (const cue of sorted) {
-    const last = out.at(-1);
-    const end = cue.startMs + cue.durMs;
-    if (last?.cue.startMs === cue.startMs) {
-      last.cues.push(cue);
-      last.end = Math.max(last.end, end);
-      continue;
+  let from = 0, lastStart = -Infinity;
+  for (const { at, index, start } of events) {
+    if (!start && !active.has(index)) continue; // already cut by a later line
+    if (at > from && active.size) {
+      const lines = [...active].sort((i, j) => i - j).map(i => cues[i]);
+      out.push({ startMs: from, durMs: at - from, cues: lines });
     }
-    if (last && last.end > cue.startMs) last.end = cue.startMs;
-    out.push({ cue, cues: [cue], end });
+    if (start) {
+      if (!allTracks && at !== lastStart) active.clear();
+      lastStart = at;
+      active.add(index);
+    } else active.delete(index);
+    from = at;
   }
   return out;
 }
@@ -860,9 +871,9 @@ export function filmSubtitleSequence(cues) {
  * @param {readonly FilmSubtitleCue[]} cues
  */
 export function filmSubtitleSrt(cues) {
-  const blocks = filmSubtitleSequence(cues).map(({ cue, cues: together, end }, i) => {
+  const blocks = filmSubtitleSequence(cues).map(({ startMs, durMs, cues: together }, i) => {
     const lines = together.map((c) => (c.speaker ? `${c.speaker}:${c.text}` : c.text).trim());
-    return `${i + 1}\n${srtStamp(cue.startMs)} --> ${srtStamp(end)}\n${lines.join('\n')}`;
+    return `${i + 1}\n${srtStamp(startMs)} --> ${srtStamp(startMs + durMs)}\n${lines.join('\n')}`;
   });
   return blocks.length ? `${blocks.join('\n\n')}\n` : '';
 }
@@ -872,12 +883,12 @@ const escapeVtt = (/** @type {string} */ s) => s.replace(/&/g, '&amp;').replace(
 
 /** A WebVTT file; the speaker as `<v name>`, VTT's own voice tag (closed unless it is the whole cue). @param {readonly FilmSubtitleCue[]} cues */
 export function filmSubtitleVtt(cues) {
-  const blocks = filmSubtitleSequence(cues).map(({ cue, cues: together, end }) => {
+  const blocks = filmSubtitleSequence(cues).map(({ startMs, durMs, cues: together }) => {
     const lines = together.map((c) => {
       const text = escapeVtt(c.text.trim());
       return c.speaker ? `<v ${escapeVtt(c.speaker)}>${text}${together.length > 1 ? '</v>' : ''}` : text;
     });
-    return `${srtStamp(cue.startMs).replace(',', '.')} --> ${srtStamp(end).replace(',', '.')}\n${lines.join('\n')}`;
+    return `${srtStamp(startMs).replace(',', '.')} --> ${srtStamp(startMs + durMs).replace(',', '.')}\n${lines.join('\n')}`;
   });
   return blocks.length ? `WEBVTT\n\n${blocks.join('\n\n')}\n` : '';
 }
@@ -889,7 +900,8 @@ export function filmSubtitleTranscript(cues, timecodes = false) {
   const lines = [];
   /** @type {string | undefined} */
   let lastSpeaker;
-  for (const cue of filmSubtitleSequence(cues).flatMap((c) => c.cues)) {
+  // Timed exports may repeat a continuing line across intervals. A transcript lists each source line once.
+  for (const cue of cues.filter(hasLine).sort((a, b) => a.startMs - b.startMs)) {
     if (lines.length && cue.speaker !== lastSpeaker) lines.push('');
     const stamp = timecodes ? `[${srtStamp(cue.startMs).replace(',', '.')}] ` : '';
     const speaker = cue.speaker && cue.speaker !== lastSpeaker ? `${cue.speaker}:` : '';
