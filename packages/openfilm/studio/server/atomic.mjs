@@ -15,7 +15,7 @@ const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 export const tempPath = (/** @type {string} */ path) => `${path}.${randomBytes(6).toString('hex')}.tmp`;
 
 /** A file operation retried for about five seconds while a Windows sharing violation is transient. */
-async function whenFree(/** @type {() => Promise<void>} */ operation) {
+export async function whenFree(/** @type {() => Promise<void> | void} */ operation) {
   for (let attempt = 0; ; attempt++) {
     try { return await operation(); }
     catch (e) {

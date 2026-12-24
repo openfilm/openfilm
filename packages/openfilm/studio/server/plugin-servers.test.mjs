@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -50,7 +51,11 @@ const { startStudio } = await import('./server.mjs');
 /** @type {Awaited<ReturnType<typeof startStudio>>} */
 let studio;
 before(async () => { studio = await startStudio({ port: 0, openBrowser: () => {} }); });
-after(async () => { await studio.close(); rmSync(scratch, { recursive: true, force: true }); });
+after(async () => {
+  await studio.close();
+  // The plugin host's working directory stays locked on Windows until the child exits.
+  await rm(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
+});
 
 const api = (/** @type {string} */ path, { method = 'GET', body, key = studio.key, headers = {} } = /** @type {{ method?: string, body?: unknown, key?: string | null, headers?: Record<string, string> }} */ ({})) => fetch(`${studio.origin}${path}`, {
   method,

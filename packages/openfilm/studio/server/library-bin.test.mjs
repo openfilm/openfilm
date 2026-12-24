@@ -17,6 +17,7 @@ const { addLibraryAsset, assetCatalog, catalogListing, editAssets, moveAssetCata
 const { readColors, readShelf, shelfMoved, writeColors, writeShelf } = await import('./library-places.mjs');
 const { createProject } = await import('./projects.mjs');
 const { binFollows, deleteForGood, KEPT_DAYS, libraryBin, putBack, sweepBin, throwAway } = await import('./library-bin.mjs');
+const { linkPresence } = await import('./library-links.mjs');
 /* what is kept beside the files may be written a moment longer */
 test.after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
@@ -197,6 +198,16 @@ test('of a folder added from the computer: what is in it is kept as well, and th
   assert.equal(await readlink(join(lib, 'Shoot')), join(disk, 'Shoot'));
   assert.deepEqual(readShelf(), ['saved/Shoot', 'saved/Mine']);
   assert.ok((await all()).folders.includes('saved/Shoot'));
+});
+
+test('an absent target on an available Windows drive differs from a disconnected drive or sleeping share', async () => {
+  for (const root of ['C:\\', '\\\\nas\\share']) {
+    const file = root.endsWith('\\') ? root + 'clip.mp4' : root + '\\clip.mp4';
+    assert.equal(await linkPresence(file, async path => path === root), 'gone');
+    assert.equal(await linkPresence(file, async () => false), 'away');
+    assert.equal(await linkPresence(file, async path => path === root ? true : null), 'away');
+    assert.equal(await linkPresence(file, async () => true), 'present');
+  }
 });
 
 test('big footage left on its disk: only the way to it is thrown away', async () => {

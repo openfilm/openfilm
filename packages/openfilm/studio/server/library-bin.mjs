@@ -26,7 +26,7 @@ import { writeAtomic } from './atomic.mjs';
 import { FileError, inside, isWordsOf, kindOf, moveFile } from './files.mjs';
 import { keptFacts } from './library-facts.mjs';
 import { carry, copyThere, elsewhere, filmsKeepTheirs, keptAt, named, notOurs, shownAt, upOf } from './library-files.mjs';
-import { diskOf, isThere } from './library-links.mjs';
+import { isThere, linkPresence } from './library-links.mjs';
 import { defaultPlace, shelfBack, shelfRemoved, shelfThrown } from './library-places.mjs';
 import { mediaFacts } from './media-facts.mjs';
 import { libraryBundleEntry, libraryPath, libraryRel } from './saved.mjs';
@@ -121,8 +121,9 @@ async function weigh(dir) {
 async function told(path, abs, entry) {
   if (entry.isSymbolicLink()) {
     const to = resolve(dirname(abs), await readlink(abs));
-    const info = await isThere(to) ? await stat(abs).catch(() => null) : null;
-    if (info ? info.isDirectory() : await seenFolder(path) || !diskOf(to)) return { kind: 'link', size: 0 };
+    const presence = await linkPresence(to);
+    const info = presence === 'present' ? await stat(abs).catch(() => null) : null;
+    if (info ? info.isDirectory() : await seenFolder(path) || presence === 'gone') return { kind: 'link', size: 0 };
     const [seen] = await seenUnder(path);
     const size = info?.size ?? seen?.size ?? 0;
     return { kind: 'file', size, looks: await looksOf(path, abs, { kind: kindOf(path), size, mtime: Math.round(info?.mtimeMs ?? seen?.mtime ?? entry.mtimeMs) }) };

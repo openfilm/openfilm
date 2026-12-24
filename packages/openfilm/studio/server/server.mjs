@@ -19,7 +19,7 @@ import { createReadStream, existsSync, mkdirSync, openSync, readFileSync, realpa
 import { basename, dirname, extname, isAbsolute, join, normalize, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
-import { writingFor, writingSession } from './atomic.mjs';
+import { whenFree, writingFor, writingSession } from './atomic.mjs';
 import { pipeline } from 'node:stream';
 import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -2861,8 +2861,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* a share cut off now is begun again when Studio next starts, not let go as one that failed */
     holdShares();
     if (resuming) clearTimeout(resuming);
-    /* the file is ours unless a later Studio has written its own (with the same key: it is the machine's) */
-    if (advertise && advertised()?.pid === process.pid) rmSync(runFile(), { force: true });
+    /* Defender or an indexer may have run.json open on Windows. A stale file must not prevent shutdown.
+       Check ownership again on each retry, as a newer Studio can take over while this one closes. */
+    const file = runFile();
+    const removed = advertise && whenFree(() => {
+      const run = JSON.parse(readFileSync(file, 'utf8'));
+      if (run?.pid === process.pid && run.origin === origin) rmSync(file, { force: true });
+    }).catch((e) => { if (e.code !== 'ENOENT') console.warn('Could not remove Studio run.json:', e); });
     /* what the plugins run stops (plugin-hooks.mjs `close`: a running export cleans up after itself while the rest
        closes, its half-made files gone before Studio) */
     const plugins = closePlugins();
@@ -2890,6 +2895,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* a picture being drawn ends (ffmpeg killed) and its file is gone: on Windows a file a program reads cannot be removed */
     await picturesStopped;
     await Promise.allSettled(keptReads.map((write) => write()));
+    await removed;
   }
   return studio;
 }
@@ -2997,11 +3003,6 @@ export const homeTag = () => createHash('sha256').update(studioHome()).digest('h
 
 /** Where the Studio running on this machine says it listens (see `advertise`). */
 export const runFile = () => join(studioHome(), 'run.json');
-
-/** @returns {{ pid: number, origin: string, pagesOrigin: string, key: string } | null} */
-function advertised() {
-  try { return JSON.parse(readFileSync(runFile(), 'utf8')); } catch { return null; }
-}
 
 /* the editor, built (`npm run build:ui`) into studio/ui/dist and shipped with the package */
 const EDITOR_DIR = fileURLToPath(new URL('../ui/dist/', import.meta.url));
