@@ -39,6 +39,22 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'mika' } } }));
     await page.route('**/api/community/mine', r => r.fulfill({ json: { signedIn: true, works: [] } }));
     await page.route('**/api/examples', r => r.fulfill({ json: { examples: [] } }));
+    let available = false, used = false;
+    await page.route('**/projects/*/community', async r => {
+      const response = await r.fetch();
+      const info = await response.json();
+      if (available) {
+        const video = { name: 'Test.mp4', bytes: 42, at: new Date().toISOString() };
+        info.render = { ...video, stale: !used };
+        info.exported = [{ ...video, stale: false, id: 'ready' }];
+      }
+      await r.fulfill({ response, json: info });
+    });
+    await page.route('**/community/render/use', r => {
+      assert.deepEqual(r.request().postDataJSON(), { export: 'ready' });
+      used = true;
+      return r.fulfill({ json: {} });
+    });
     const requests = [];
     await page.route('**/community/share', r => {
       if (r.request().method() !== 'POST') return r.continue();
@@ -70,13 +86,27 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     await repair.locator('[data-film-video-fallback]').click();
     assert.equal(await agree.isChecked(), false);
     await agree.check();
-    await form.locator('[data-film-publish-go]').click();
+    const publish = form.locator('[data-film-publish-go]');
+    const videoMode = form.locator('[data-film-mode="video"]');
+    assert.equal(await publish.isDisabled(), true, 'the missing page cannot be rendered for video-only publishing');
+    await form.locator('[data-film-check="render"][data-state="problem"]').waitFor();
+    available = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const use = videoMode.locator('[data-film-render-use]');
+    await use.waitFor();
+    assert.equal(await publish.isDisabled(), true, 'a stale render still needs a replacement');
+    await use.click();
+    await form.locator('[data-film-check="render"][data-state="ok"]').waitFor();
+    assert.equal(used, true);
+    await publish.click();
     await form.locator('[role="alert"]').first().waitFor();
     assert.equal(requests.length, 1);
     assert.equal(requests[0].videoOnly, true);
+    assert.equal(requests[0].makeRender, undefined);
     assert.deepEqual(requests[0].parts, []);
     assert.deepEqual(requests[0].chapters, []);
-    await form.locator('[data-film-mode="video"] button').first().click();
+    available = false;
+    await videoMode.locator('button').first().click();
     assert.equal(await agree.isChecked(), false);
     await writeFile(join(root, 'existing.html'), '<p>Existing page</p>');
     await repair.locator('[data-film-relink]').click();

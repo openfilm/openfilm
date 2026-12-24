@@ -402,6 +402,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
   const renderAt = render ? Date.parse(render.at) || 0 : 0;
   /* the newest video exported of the film as it is now, when its render is not (none, or the film changed since) */
   const exported = (!render || render.stale) && filmShare?.use ? (film?.exported ?? []).find((x) => !x.stale) ?? null : null;
+  // The video-only fallback is offered for missing sources. It needs an existing, current video.
+  const needsVideo = playbackOnly && (!render || render.stale);
   const renderUrl = render && folder ? `${folder}${render.name.split('/').map(encodeURIComponent).join('/')}?of-original=1&v=${renderAt}` : null;
   /* shared before as this film, and the Community lists it with the parts chosen and every file of them as they are
      here, byte for byte: Publish sends what is written of it alone, its video kept as listed, and says so (community-film.mjs
@@ -549,6 +551,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       ? { id: 'remix', state: 'busy' as const, text: t('filmPublish.checkRemixChecking') }
       : { id: 'remix', state: 'ok' as const, text: t('filmPublish.checkRemixOk') }] : []),
     ...(!projectId ? [] : [putting !== null ? { id: 'render', state: 'wait' as const, text: t('publish.renderPutting').replace('{n}', String(Math.round(putting * 100))) }
+      : needsVideo ? { id: 'render', state: 'problem' as const, text: t(exported ? 'publish.renderUseExport' : 'filmPublish.videoRequired'),
+        go: () => form.current?.querySelector('[data-film-mode="video"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
       : { id: 'render', state: 'ok' as const, text: t(sameVideo ? 'filmPublish.checkVideoKept' : render && !render.stale ? 'publish.checkRender' : 'publish.checkRenderLater') }]),
   ];
   const left = checks.filter((c) => c.state !== 'ok' && c.state !== 'busy').length;
@@ -578,7 +582,9 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
       ...(editing && d.poster ? { poster: d.poster } : {}),
     };
     /* its words alone, its video kept as listed; else all of the project, its render made first when it is not current */
-    const asked = projectId ? filmShare.share(projectId, { ...written, parts, ...(playbackOnly ? { videoOnly: true } : {}), ...(!render || render.stale ? { makeRender: true } : {}) }) : filmShare.edit!(written);
+    const asked = projectId ? filmShare.share(projectId, {
+      ...written, parts, ...(playbackOnly ? { videoOnly: true } : !render || render.stale ? { makeRender: true } : {}),
+    }) : filmShare.edit!(written);
     sharing.start(asked, () => {
       clearDraft(draftKey);
       if (owner) keepSent(owner, name, sent);
@@ -682,7 +688,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, o
             <div className={styles.banner} data-film-mode="video">
               <span>{t('filmPublish.onlyVideo')}</span>
               <button type="button" onClick={() => changeMode(false)}>{t('filmPublish.withProject')}</button>
-              {exported ? <button type="button" disabled={making} onClick={() => void useVideo({ export: exported.id })}>{t('publish.renderUseExport')}</button> : null}
+              {exported ? <button type="button" data-film-render-use="" disabled={making} onClick={() => void useVideo({ export: exported.id })}>{t('publish.renderUseExport')}</button>
+                : needsVideo ? <p role="alert" className={styles.warn}>{t('filmPublish.videoRequired')}</p> : null}
               {useError ? <p role="alert" className={styles.warn}>{useError}</p> : null}
             </div>
           ) : film?.problem ? (
