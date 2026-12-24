@@ -160,15 +160,19 @@ export function playerMisses(c, want, nudge) {
   return leading(lane.index, i);
 }
 
+/** Whether pictures can be decoded here, beside a clip's own player. */
+export const decodesPreviews = () =>
+  typeof VideoDecoder === "function" &&
+  typeof MediaStreamTrackGenerator === "function" &&
+  typeof VideoFrame === "function" &&
+  !(navigator.deviceMemory && navigator.deviceMemory < 8);
+
 export function indexPreview(c, signal) {
   if (
     signal.aborted ||
-    typeof VideoDecoder !== "function" ||
-    typeof MediaStreamTrackGenerator !== "function" ||
-    typeof VideoFrame !== "function" ||
+    !decodesPreviews() ||
     !c.el.requestVideoFrameCallback ||
     !c.el.muted ||
-    (navigator.deviceMemory && navigator.deviceMemory < 8) ||
     c.gradedSrc ||
     c.el.videoWidth * c.el.videoHeight < 3840 * 2160
   )

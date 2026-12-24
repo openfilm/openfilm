@@ -17,10 +17,11 @@
  *                                             its timeline, a page with the host's script put in); else it is sent as it is
  *   missed(asked)                             is told of a file asked for and not there, or refused (a link out of it)
  * `headers` go on every answer. The handler returns false for an address that is not the folder's: its caller answers
- * that (403). With `parallelMedia`, Windows path checks in flight answer their own 403. With `everyPicture`, a page's
- * <video> is sent what its player needs to show every picture of its file (open-gop.mjs), which takes it longer around a
- * key frame: for a page drawn one picture at a time, not one a person drags through. A script that reads the file always
- * has it as it is.
+ * that (403). With `parallelMedia`, Windows path checks in flight answer their own 403. With `everyPicture` (true, or
+ * what says so of a video and its address), a page's <video> is sent what its player needs to show every picture of its
+ * file (open-gop.mjs), which takes it longer around a key frame. A page a person drags through asks where that is: the
+ * video's own address, with the header `x-openfilm-ask: seeks`, answers `{ each, slow }` (open-gop.mjs Played), or null
+ * where a player is quick everywhere. A script that reads the file always has it as it is.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
@@ -47,13 +48,14 @@ export const within = (folder, path) => path === folder || path.startsWith(folde
 /**
  * @typedef {import('node:http').IncomingMessage} Req
  * @typedef {import('node:http').ServerResponse} Res
+ * @typedef {boolean | ((video: import('./open-gop.mjs').Played, query: URLSearchParams | undefined) => boolean)} EveryPicture
  * @typedef {{ asked: string, linked: string | null, req: Req, res: Res, query: URLSearchParams | undefined }} OwnAsked
  * @typedef {{ file: string, asked: string, rel: string, query: URLSearchParams | undefined, req: Req, res: Res, headers: Record<string, string> }} PageAsked
  * @typedef {{
  *   headers?: Record<string, string>,
  *   parallelMedia?: boolean,
  *   pageIdentity?: boolean,
- *   everyPicture?: boolean,
+ *   everyPicture?: EveryPicture,
  *   own?: (asked: OwnAsked) => boolean,
  *   prepare?: (asked: string, query: URLSearchParams | undefined, source: string, response: Res) => Promise<void> | undefined,
  *   swap?: (asked: string, query: URLSearchParams | undefined, source: string, referer: string | undefined) => string | null | undefined,
@@ -151,9 +153,14 @@ export function folderServer(root, { headers: extraHeaders = {}, parallelMedia =
     /* a page as its host serves it (with what it puts in), else as it is */
     if (type.startsWith('text/html') && page?.({ file, asked, rel, query, req, res, headers })) return true;
     /* the browser says who asks: a page's player, not a script that reads bytes where the file has them */
-    if (everyPicture && req.headers['sec-fetch-dest'] === 'video' && (type === TYPES['.mp4'] || type === TYPES['.mov'])) {
-      asPlayed(file, stat).then((played) => { if (!res.destroyed) sendBytes(req, res, headers, file, stat.size, played); })
-        .catch(() => res.destroy());
+    const seeks = req.headers['x-openfilm-ask'] === 'seeks', movie = type === TYPES['.mp4'] || type === TYPES['.mov'];
+    if (seeks || (everyPicture && movie && req.headers['sec-fetch-dest'] === 'video')) {
+      Promise.resolve(everyPicture && movie ? asPlayed(file, stat) : null).then((video) => {
+        const played = video && (everyPicture === true || (typeof everyPicture === 'function' && everyPicture(video, query))) ? video : null;
+        if (res.destroyed) return;
+        if (seeks) res.writeHead(200, { ...headers, 'content-type': TYPES['.json'] }).end(JSON.stringify(played && { each: played.each, slow: played.slow }));
+        else sendBytes(req, res, headers, file, stat.size, played);
+      }).catch(() => res.destroy());
     } else sendBytes(req, res, headers, file, stat.size);
     return true;
   }
@@ -163,7 +170,7 @@ export function folderServer(root, { headers: extraHeaders = {}, parallelMedia =
 /**
  * A file's bytes, those the request asks for.
  * @param {Req} req @param {Res} res @param {Record<string, string>} headers @param {string} file @param {number} length
- * @param {import('./open-gop.mjs').Played | null} [played] what is sent in the file's place
+ * @param {import('./open-gop.mjs').Sent | null} [played] what is sent in the file's place
  */
 function sendBytes(req, res, headers, file, length, played = null) {
   const size = played?.size ?? length;

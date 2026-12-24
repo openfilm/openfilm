@@ -11,9 +11,8 @@
  * index that comes before them is sent after them instead, where a longer one moves nothing. Nothing is written, and
  * what a script reads is the file as it is.
  *
- * Asked for a picture around such a key frame, a player then decodes a group more. A page drawn one picture at a time is
- * sent its videos so (folder-server.mjs `everyPicture`); the preview is not: dragging through 4K was up to a fifth
- * slower.
+ * Asked for a picture around such a key frame, a player then decodes a group more: dragged through, 4K was up to a fifth
+ * slower. So whoever drags is told where that is (`slow`), and passes over it (the film's timeline, passedOver).
  *
  * Not for a file in fragments (`moof`): its index is in pieces, and Chromium reads no such table for them.
  */
@@ -22,7 +21,13 @@ import { open } from 'node:fs/promises';
 
 /** @typedef {{ type: string, at: number, body: number, end: number }} Box  from its size (`at`) to its `end` */
 /** @typedef {(type: string) => Box | undefined} Tables  a track's tables, by their names */
-/** @typedef {{ size: number, parts: (Buffer | [number, number])[] }} Played  what is sent, in order: the file from one place up to another, or bytes in place of its own */
+/** @typedef {{ size: number, parts: (Buffer | [number, number])[] }} Sent  in order: the file from one place up to another, or bytes in place of its own */
+/**
+ * What a player is sent, and what it is of: the pictures' size and light, how long one lasts (seconds, on average), and
+ * where a player sought decodes a group more (`slow`, in seconds as it counts them): from the first picture shown before
+ * a key frame that opens a group up to the first it starts at that key frame for.
+ * @typedef {Sent & { width: number, height: number, hlg: boolean, each: number, slow: [number, number][] }} Played
+ */
 
 const HEVC = new Set(['hvc1', 'hev1', 'dvh1', 'dvhe']);
 /** The type of a key frame that may open a group (CRA), among HEVC's pieces: those under 32 are pictures. */
@@ -58,7 +63,7 @@ export function asPlayed(file, stat) {
 
 /**
  * The bytes from `start` through `end` of what is sent for `file`.
- * @param {string} file @param {Played} played @param {number} start @param {number} end
+ * @param {string} file @param {Sent} played @param {number} start @param {number} end
  */
 export async function* readPlayed(file, { parts }, start, end) {
   let at = 0;
@@ -92,7 +97,7 @@ async function read(file, size) {
     if (!way) return null;
 
     const stbl = /** @type {Box} */ (way.at(-1)), table = tablesOf(index, stbl);
-    const { early, count } = keysShownLate(index, stbl, table);
+    const { early, spans, count, length } = keysShownLate(index, stbl, table);
     if (!early.length) return null;
     const every = Math.ceil(early.length / LOOKED_AT), prefix = lengthBytes(index, way);
     const types = await Promise.all(early.filter((_, n) => n % every === 0).map(async (i) => {
@@ -114,7 +119,7 @@ async function read(file, size) {
       if (!box) return null;
       p += box.end;
     }
-    return withTable(size, at, moov, way, syncGroup(early, count), before);
+    return { ...withTable(size, at, moov, way, syncGroup(early, count), before), ...pictureOf(index, way), ...onClock(index, moov, way, length / count, spans) };
   } finally {
     await handle.close();
   }
@@ -159,6 +164,36 @@ function entryOf(b, way) {
   return stsd ? boxOf(b, stsd.body + 8, stsd.end) : null;
 }
 
+/** How large a track's pictures are, and whether their light is HLG's. @param {Buffer} b @param {Box[]} way */
+function pictureOf(b, way) {
+  const entry = /** @type {Box} */ (entryOf(b, way)), color = boxes(b, entry, entry.body + 78).find((x) => x.type === 'colr');
+  return { width: b.readUInt16BE(entry.body + 24), height: b.readUInt16BE(entry.body + 26), hlg: Boolean(color) && b.readUInt16BE(/** @type {Box} */ (color).body + 6) === 18 };
+}
+
+/** How many of a header's units of time are a second. @param {Buffer} b @param {Box} parent @param {string} type */
+function scaleOf(b, parent, type) {
+  const header = boxes(b, parent).find((x) => x.type === type);
+  return header ? b.readUInt32BE(header.body + (b[header.body] === 1 ? 20 : 12)) : 0;
+}
+
+/**
+ * How long a picture of a track lasts and the times `spans`, in seconds as a player counts them: from where the track's
+ * list of edits starts to show it, after the nothing it may show first. No times where that list says more than this.
+ * @param {Buffer} b @param {Box} moov @param {Box[]} way @param {number} each @param {[number, number][]} spans
+ * @returns {{ each: number, slow: [number, number][] }}
+ */
+function onClock(b, moov, [trak, mdia], each, spans) {
+  const scale = scaleOf(b, mdia, 'mdhd');
+  const edts = boxes(b, trak).find((x) => x.type === 'edts'), elst = edts && boxes(b, edts).find((x) => x.type === 'elst');
+  const edits = [];
+  if (elst) for (let n = Math.min(3, b.readUInt32BE(elst.body + 4)), p = elst.body + 8, long = b[elst.body] === 1; n > 0; n--, p += long ? 20 : 12) {
+    edits.push(long ? { lasts: Number(b.readBigUInt64BE(p)), from: Number(b.readBigInt64BE(p + 8)) } : { lasts: b.readUInt32BE(p), from: b.readInt32BE(p + 4) });
+  }
+  const nothing = edits[0]?.from === -1 ? /** @type {{ lasts: number }} */ (edits.shift()).lasts / scaleOf(b, moov, 'mvhd') : 0, from = edits[0]?.from ?? 0;
+  if (!scale || !Number.isFinite(nothing) || edits.length > 1) return { each: 0, slow: [] };
+  return { each: each / scale, slow: spans.map(([a, z]) => [(a - from) / scale + nothing, (z - from) / scale + nothing]) };
+}
+
 /** How many bytes say the length of each piece of a picture. @param {Buffer} b @param {Box[]} way */
 function lengthBytes(b, way) {
   const entry = /** @type {Box} */ (entryOf(b, way));
@@ -167,12 +202,13 @@ function lengthBytes(b, way) {
 }
 
 /**
- * How many pictures the track has, and which of its key frames (their places in the order of the file, from 0) are
- * shown after a picture stored behind them. None when the file names those that open a group itself.
+ * How many pictures the track has and how long they last together, and which of its key frames (their places in the order
+ * of the file, from 0) are shown after a picture stored behind them, with the time around each where a player sought
+ * decodes a group more (`spans`, as the track counts). None when the file names those that open a group itself.
  * @param {Buffer} b @param {Box} stbl @param {Tables} table
  */
 function keysShownLate(b, stbl, table) {
-  const none = { early: [], count: 0 };
+  const none = { early: [], spans: [], count: 0, length: 0 };
   const sizes = table('stsz'), steps = table('stts'), shifts = table('ctts'), sync = table('stss');
   if (!sizes || !steps || !shifts || !sync) return none;
   const count = b.readUInt32BE(sizes.body + 8), keys = new Set();
@@ -197,8 +233,22 @@ function keysShownLate(b, stbl, table) {
   }
   /* a picture is shown at its place in the file's order, `step` after the one before it, and so much later (`shift`) */
   const step = runs(b, steps), shift = runs(b, shifts);
-  const early = [...keys].sort((x, y) => x - y).filter((i) => i > 0 && i + 1 < count && shift(i) > step(i) + shift(i + 1));
-  return { early, count };
+  /* a player's reader takes the time asked for as much earlier as the first picture is shown after the earliest place its
+     tables give one, and only then compares it with when the key frame is shown */
+  let lowest = 0;
+  for (let n = b.readUInt32BE(shifts.body + 4), p = shifts.body + 12; n > 0; n--, p += 8) lowest = Math.min(lowest, b.readInt32BE(p));
+  const lag = b.readInt32BE(shifts.body + 12) - lowest;
+  const early = [], spans = /** @type {[number, number][]} */ ([]);
+  let at = 0, time = 0;
+  const to = (/** @type {number} */ i) => { for (; at < i; at++) time += step(at); return time; };
+  for (const i of [...keys].sort((x, y) => x - y)) {
+    if (i < 1 || i + 1 >= count) continue;
+    const shown = to(i) + shift(i);
+    let first = shown;
+    for (let j = i + 1, then; j < count && (then = to(j) + shift(j)) < shown; j++) first = Math.min(first, then);
+    if (first < shown) { early.push(i); spans.push([first, shown + lag]); }
+  }
+  return { early, spans, count, length: to(count) };
 }
 
 /** A table that says one value for a run of pictures, read for one picture after another. @param {Buffer} b @param {Box} box */
@@ -267,10 +317,10 @@ function syncGroup(early, count) {
 /**
  * The file with `table` put in at the end of a track's tables, every box around it as much longer.
  * @param {number} size @param {number} at where the index is in the file @param {Box} moov @param {Box[]} way
- * @param {Buffer} table @param {boolean} before whether the index comes before pictures @returns {Played}
+ * @param {Buffer} table @param {boolean} before whether the index comes before pictures @returns {Sent}
  */
 function withTable(size, at, moov, way, table, before) {
-  /** @type {Played['parts']} */
+  /** @type {Sent['parts']} */
   const parts = [];
   let from = 0;
   const keep = (/** @type {number} */ to) => { if (to > from) parts.push([from, to]); from = to; };

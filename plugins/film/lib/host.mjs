@@ -146,8 +146,9 @@ const PAGE_INJECT = `<script>${HOST_FLAG}</script>`;
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found. `film`: the film `timeline` and `renderRanges` are of, in the folder
  * (its own film.html; a timeline's of it, `timelines/<name>/film.html`, served with the project its files are named from).
- * `everyPicture`: a <video> can show every picture of its file (folder-server.mjs), as a page drawn exactly has to.
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string, referer?: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, clipView?: { file: string, html: string }, renderRanges?: [number, number][], noFilm?: string, film?: string, parallelMedia?: boolean, everyPicture?: boolean }} [options]
+ * `everyPicture`: a <video> can show every picture of its file (folder-server.mjs), as a page drawn exactly has to, and
+ * Studio's preview at rest; or which videos, by what they are and how they are asked for.
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, prepare?: (file: string, query: URLSearchParams | undefined, source: string, referer?: string) => Promise<void> | undefined, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, clipView?: { file: string, html: string }, renderRanges?: [number, number][], noFilm?: string, film?: string, parallelMedia?: boolean, everyPicture?: import('openfilm/kernel/folder-server').EveryPicture }} [options]
  */
 export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, prepare, swap, onSource, missed, grade, timeline, clipView, renderRanges, noFilm, film: mainFilm = FILM_FILE, parallelMedia = false, everyPicture = false } = {}) {
   root = resolve(root);
@@ -515,7 +516,8 @@ function stillPng(bytes) {
 
 export async function serve(root, { port = 0, prepare, swap, onSource, missed, grade, timeline, clipView, renderRanges, skipMissingAudio, pictureOnly, film, everyPicture = true } = {}) {
   // The private render server also serves nested timelines and fresh composition / Metal workers.
-  // Its pages are drawn a picture at a time. A bench of the live preview turns `everyPicture` off, as Studio serves it.
+  // Its pages are drawn a picture at a time. The benches of the live preview turn `everyPicture` off, as Studio does for
+  // footage whose pictures the preview decodes itself (server/film-pages.mjs).
   const mode = pictureOnly ? 'pictureOnly' : skipMissingAudio ? 'skipMissingAudio' : null;
   const timelineInject = mode ? `<script>${HOST_FLAG}window.filmHost.${mode}=true;</script>` : undefined;
   const files = folderFiles(root, { prepare, swap, onSource, missed, grade, timeline, clipView, renderRanges, film, timelineInject, parallelMedia: process.platform === 'win32', everyPicture });

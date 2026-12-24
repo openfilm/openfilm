@@ -9,7 +9,7 @@ import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, rea
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, gradeForEffects, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 import { clearFill, drawFill, fillLook, fillShown, fillsBlurred, hideFill } from './video-fill.mjs';
-import { clearKept, pointerClock, cuePreviews, previewStats, needsPlayerCue, rollPreviews, holdPreview, indexing, indexPreview, invalidateComposite, lastPicture, leavePreview, linger, lingers, outdated, parked, passed, pending, playerMisses, previewable, previewKept, previewSurface, resumePlayer, seekingNative, seekPreviews, settlePreviews, showPreview, unlinger } from './hevc-preview.mjs';
+import { clearKept, pointerClock, cuePreviews, decodesPreviews, previewStats, needsPlayerCue, rollPreviews, holdPreview, indexing, indexPreview, invalidateComposite, lastPicture, leavePreview, linger, lingers, outdated, parked, passed, pending, playerMisses, previewable, previewKept, previewSurface, resumePlayer, seekingNative, seekPreviews, settlePreviews, showPreview, unlinger } from './hevc-preview.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -1006,6 +1006,54 @@ function step(c, want) {
   c.lastWant = want;
   if (!v.seeking && Math.abs(v.currentTime - want) > 1 / 30) v.currentTime = want;
 }
+/*
+ * A player sought right before a key frame that opens a group of pictures (HEVC), or to the first few from it on, has a
+ * group more to decode (openfilm/kernel/open-gop). A still moment takes that time, as it shows its own picture. A drag
+ * takes it once the last picture has stood a moment (UNHURRIED_MS), and as it hurries on while it goes by less than half
+ * that stretch at a time. Faster, it is given the first picture after the stretch, which a player has as soon as any
+ * other, until it is past it: no slower there than elsewhere, and never a step back. Where it rests, the moment is drawn
+ * again, exactly (see watch). A film or a page in the film, drawn a still moment at a time whoever watches, is told that
+ * a drag hurries over it (`filmHost.passing`), and says whether it showed another picture (`filmHost.standsIn`).
+ */
+const UNHURRIED_MS = 50;
+/** How long a seek under way may take to arrive before the next moment of a key held down is sought. */
+const ARRIVE_MS = 120;
+/** What the host of an editor's preview says of seeking the video `href` (folder-server.mjs): where it is slow, or null for nowhere. */
+async function askSeeks(href, signal) {
+  if (EXACT_HOST || !window.filmHost?.studioPreview || new URL(href, location.href).origin !== location.origin) return null;
+  try {
+    const r = await fetch(href, { headers: { 'x-openfilm-ask': 'seeks' }, cache: 'no-store', signal });
+    if (r.ok && r.headers.get('content-type')?.startsWith('application/json')) return await r.json();
+    void r.body?.cancel();
+  } catch { /* its file let go, or not to be had: its player says so itself */ }
+  return null;
+}
+/**
+ * Where a video that a drag hurries over at `want` is sought, last sought as asked at `last`; `seeks` is what the host
+ * says of it (askSeeks), and it plays its file from the second `from` and shows it up to `end`.
+ */
+function passedOver(seeks, want, last, end = Infinity, from = 0) {
+  if (!seeks) return want;
+  const { each, slow } = seeks, at = want - from + (window.filmHost?.seekNudge ?? 0);
+  let lo = 0, hi = slow.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (slow[mid][1] <= at) lo = mid + 1; else hi = mid; }
+  const [a, z] = slow[lo] ?? [Infinity, Infinity];
+  if (at < a - SAME_TIME || Math.abs(want - last) <= (z - a) / 2 + SAME_TIME) return want;
+  /* inside that picture, for each moment at a place of its own: a seek to where a player is shows nothing new, and who
+     waits to see it would wait in vain */
+  const to = z + from + each * (1 + (at - a) / (z - a)) / 4;
+  return to < end ? to : want;
+}
+/** Where a clip's video is sought for its source second `want`; `passing`: a drag hurries over it. */
+function seekFor(c, want, passing) {
+  /* a seek still under way gives way to this one, its picture never seen; a film in the film lets it arrive first */
+  const last = c.el.seeking && !INSIDE ? NaN : c.soughtAt;
+  const to = passing ? passedOver(c.seeks, want, last, c.span.to, c.el.__filmFrom) : want;
+  c.standsIn = to !== want;
+  if (c.standsIn) window.filmHost.standsIn = true;
+  else c.soughtAt = want;
+  return to;
+}
 /** Reverse playback and a forward clip's trimmed end both require explicit frame seeks. */
 function playClip(c, t, play) {
   const v = c.el;
@@ -1317,7 +1365,7 @@ function steerFootage(win) {
     get() { const f = footage.get(this); return f?.rolling ? f.want : own.get.call(this); },
     set(value) {
       const how = footageAsked(this, Number(value), own, win);
-      if (how === 'seek') { own.set.call(this, value); return; }
+      if (how === 'seek') { own.set.call(this, footagePassed(this, Number(value), win)); return; }
       if (how === 'drop') return;
       /* the page waits for its seek as for any (SPEC §4): it lands at once, said as a seek is */
       const f = footage.get(this);
@@ -1326,6 +1374,38 @@ function steerFootage(win) {
       soon(() => this.dispatchEvent(new win.Event('seeked')));
     },
   });
+}
+
+/** Where a page's video asked for at `want` is sought: there, or where it is quicker as a drag hurries over it (see passedOver). */
+function footagePassed(v, want, win) {
+  const f = footageFrame ? footage.get(v) : null, src = v.currentSrc;
+  /* a film in the film does it for its own (see seekFor) */
+  if (!f || win.__filmEditor) return want;
+  if (f.src !== src) {
+    f.src = src;
+    f.seeks = null;
+    if (src) void askSeeks(src).then((seeks) => { if (f.src === src) f.seeks = seeks; });
+  }
+  /* asked twice in a frame, the page makes sure of its picture */
+  const to = win.filmHost?.passing && f.passed !== f.seq ? passedOver(f.seeks, want, v.seeking ? NaN : f.soughtAt) : want;
+  f.passed = f.seq;
+  if (to !== want) win.filmHost.standsIn = true;
+  else f.soughtAt = want;
+  return to;
+}
+
+/**
+ * The seeks under way of a page's videos arrive before the page is asked for the next frame, where the host says that
+ * seeking them can take a while (see passedOver). What the page asks for as they do, it asks for the frame before: that
+ * must not pass for the next frame's. False once `stale` says that a later one has been asked for.
+ */
+async function footageArrives(win, stale) {
+  const frame = footageFrame, under = [...win.document.querySelectorAll('video')].filter((v) => v.seeking && footage.get(v)?.seeks);
+  if (!under.length) return true;
+  for (const v of under) footage.get(v).seq = frame;
+  await Promise.all(under.map((v) => sought(v, ARRIVE_MS)));
+  for (const v of under) if (footage.get(v).seq === frame) footage.get(v).seq = 0;
+  return !stale();
 }
 
 /**
@@ -1623,6 +1703,8 @@ function clipHref(c) {
      on the same file, then let the next load choose again (Studio's film-pages.mjs). */
   if (!EXACT_HOST && window.filmHost?.studioPreview && href.origin === location.origin && href.protocol === location.protocol) {
     href.searchParams.set('of-load', crypto.randomUUID());
+    /* its pictures may be decoded beside its player (hevc-preview.mjs), which then needs no more than its file */
+    if (window.filmHost.reuseWakeFrame && !INSIDE && decodesPreviews()) href.searchParams.set('of-native', '1');
   }
   return href.href;
 }
@@ -1667,6 +1749,8 @@ function wake(c, from = null, gradedCopy = null) {
        immediately after loading can leave its first frame visible. */
     v.src = href;
     if (from > 0) v.currentTime = from;
+    c.seeks = null;
+    void askSeeks(href, signal).then((seeks) => { if (!signal.aborted) c.seeks = seeks; });
   };
   /* graded by LUTs: its file once the host says where its graded copy is (see gradeOf); while an editor shows a grade
      not written yet (c.draft), its own file, drawn through that grade (gradeLive) */
@@ -1781,6 +1865,8 @@ function pageWeight(c) {
  * An editor's preview is no such host: it keeps its pages as it always did.
  */
 const EXACT_HOST = Boolean(/** @type {any} */ (window).__filmExact);
+/** Whether the film is a clip of another one, which asks it for still moments whether it plays or stands. */
+const INSIDE = (() => { try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
 const frozenMain = EXACT_HOST && window === window.top && typeof window.filmHost?.frozenTimeline === 'string';
 const pageFacts = frozenMain && window.__filmPageFacts ? new Map(window.__filmPageFacts.map(f => [f.id, f])) : null;
 const RECOVER_PREVIEW = SKIP_MISSING && !EXACT_HOST;
@@ -2129,6 +2215,8 @@ let warmTimer = 0;
 let warmBusy = false;
 /** when a frame was last drawn for a person watching (real clock) */
 let watchedAt = 0;
+/** since when the picture in sight has been the one asked for, NaN while another is being drawn */
+let standsSince = NaN;
 function warmSoon() {
   if (warmTimer) return;
   warmTimer = setTimeout(() => { warmTimer = 0; void warm(); }, WARM_IDLE_MS);
@@ -3127,6 +3215,9 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   const playing = live && play != null;
   /* a drag passing over this moment: drawn with what is there, the pages not open left out (see dwell) */
   const scrub = live && !playing && Boolean(how?.scrub);
+  /* hurrying over it: a film in the film is told by the one it is in (see passedOver) */
+  const passing = live ? !playing && Boolean(how?.moving) && !(realNow() - standsSince >= UNHURRIED_MS) : Boolean(window.filmHost?.passing);
+  if (live) standsSince = NaN;
   if (live) { watchedAt = realNow(); warmSoon(); }
   if (!playing) stopRolling();
   clearTimeout(settleNear);
@@ -3186,7 +3277,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
       const pending = [];
       for (const c of videoClips) if (activeAt(c, t) && !soundOnly(c.el)) {
         if (surfaces?.has(c)) continue;
-        const want = pictureSourceAt(c, t);
+        const want = seekFor(c, pictureSourceAt(c, t), passing);
         (prepared ??= new Map()).set(c, want);
         pending.push(glance(c, want, true));
       }
@@ -3203,7 +3294,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
     for (const c of pictureClips) {
       if (!(c.seen || c.shown || (c.kind === 'video' && c.awake) || activeAt(c, t))) continue;
       if (live && c.kind === 'video' && !c.seen && activeAt(c, t)) arrivals.add(c);
-      const drawing = drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling, prepared?.get(c), surfaces?.get(c), rolling?.has(c));
+      const drawing = drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling, prepared?.get(c), surfaces?.get(c), rolling?.has(c), passing);
       parts.push(drawing);
       if (c.kind === 'video') videos.push(drawing);
     }
@@ -3247,6 +3338,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
       const held = partial && !clips.some((c) => c.shown && c.kind !== 'sound' && (c.kind !== 'page' || c.child));
       if (held) unlinger(going.flatMap((c) => (c.kind === 'page' ? [c.el] : [])));
       if (complete) {
+        standsSince = realNow();
         /* one on its way out has the rest of its time first */
         const waits = behind && comes();
         const off = going.filter((c) => !c.shown && !(held && c.kind === 'page') && !(waits && pending(previewSurface(c))));
@@ -3277,22 +3369,29 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   }
 }
 
+/** Whether a clip on at t shows a picture of its video beside the one of t (see passedOver, and leading in hevc-preview.mjs). */
+const standsIn = (c, t) => c.seen && activeAt(c, t) && (c.kind === 'page' ? Boolean(c.win?.filmHost?.standsIn)
+  : c.standsIn || playerMisses(c, pictureSourceAt(c, t), window.filmHost?.seekNudge ?? 0));
 /** How long a still moment waits to be said drawn for files that are being read: mostly a few milliseconds. */
 const READ_WAIT = 60;
+/** how many still moments are being drawn, those given up for the next one too until they have ended */
+let stills = 0;
 /**
  * Draw the film at t for a person watching (see draw). A shot that has just come on is drawn by its own player, which
  * cannot show every picture of its file (see leading in hevc-preview.mjs). A still moment on such a one is drawn once
  * more, by the preview, which has the clips in sight then: at once, so that it is said to be drawn when it is right,
  * or, where their files take longer to read, as soon as they are. In a drag that is only where it rests, however long
- * the draw took.
+ * the draw took, and so is a moment it passed over (see passedOver). A still moment asked for before the last one is
+ * drawn (an arrow key or J held down) is one of those too.
  */
 async function watch(t, play = null, how = null) {
+  const still = play == null && !how;
+  if (still && stills && t !== shownT) how = { moving: true };
+  if (still) stills++;
   const drawing = draw(t, true, play, how), turn = watched;
-  const said = await drawing;
+  const said = await drawing.finally(() => { if (still) stills--; });
   if (said !== true || play != null || renderOn || document.hidden) return said;
-  const nudge = window.filmHost?.seekNudge ?? 0;
-  const missed = () => turn === watched && shownT === t
-    && videoClips.some((c) => c.seen && activeAt(c, t) && playerMisses(c, pictureSourceAt(c, t), nudge));
+  const missed = () => turn === watched && shownT === t && pictureClips.some((c) => (c.kind === 'video' || c.kind === 'page') && standsIn(c, t));
   const waits = videoClips.flatMap((c) => (c.seen && activeAt(c, t) && indexing(c)) || []);
   if (!waits.length || (!how?.moving
     && await Promise.race([Promise.all(waits).then(() => true), new Promise((r) => setTimeout(r, READ_WAIT))]))) {
@@ -3332,7 +3431,7 @@ function hideDrawn(c) {
 }
 
 /** One clip's part of a frame (see draw): a page coming on while watched is put in `coming`, a picture going off in `going`. */
-async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW, prepared = undefined, surfaceTime = undefined, rolling = false) {
+async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW, prepared = undefined, surfaceTime = undefined, rolling = false, passing = false) {
   if (c.kind === 'sound') return;
   let on = activeAt(c, t);
   if (on && t < c.at) t = c.at;
@@ -3429,7 +3528,13 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       drawFill(c, stage);
       return;
     }
-    const want = pictureSourceAt(c, t);
+    /* a key held down asks on while its last seek is under way: that one arrives first, as a drag's does, or none of
+       those that take a while would be seen */
+    if (live && passing && !scrub && c.seeks && c.el.seeking) {
+      await sought(c.el, ARRIVE_MS);
+      if (turn !== watched) return false;
+    }
+    const want = prepared ?? seekFor(c, pictureSourceAt(c, t), passing && surfaceTime === undefined);
     c.held = false;
     if (live) {
       if (surfaceTime === want) {
@@ -3487,8 +3592,11 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   }
   const { child, win } = c;
   const stale = () => live && (turn !== watched || !c.shown || c.child !== child);
+  /* a key held down: the seeks of its own videos arrive first too */
+  if (live && passing && !scrub && !await footageArrives(win, stale)) return false;
   const local = sourceAt(c.span, t - c.at, c.row, c.native);
   win.filmHost?.time?.(local, sampling.sample);
+  if (win.filmHost) Object.assign(win.filmHost, { passing, standsIn: false });
   if (child.frameReadsOverrides) override(c, c.preview ?? c.overrides);
   /* a page's error says which clip and which of its own seconds (and samples), not only the film's t */
   try { await child.frame(local, { ...sampling }); }
@@ -3497,6 +3605,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     const of = sampling.samples > 1 ? ` (sample ${sampling.sample} of ${sampling.samples})` : '';
     throw pageDrawError(c, e, `clip "${c.id}" (${c.src}) at its ${Number(local.toFixed(3))}s${of}: ${e?.message ?? e}`);
   }
+  if (win.filmHost?.standsIn) window.filmHost.standsIn = true;
   if (stale()) return false;
   win.filmHost?.settle?.(local);
   if (!live) { c.follows = await mediaShown(win.document, steady); c.exactAt = serial; }

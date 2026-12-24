@@ -48,6 +48,10 @@ export function pageSource({ editorOrigin, policy }) {
     ? JSON.stringify([root, file, source, query.toString()]) : '';
   return {
     files: (root) => folderFiles(root, {
+      /* a still moment shows its own picture, right before a key frame too, and the timeline passes quickly over where
+         that takes long (timeline.mjs passedOver). Not of a video whose pictures the preview decodes itself
+         (`of-native`: hevc-preview.mjs): it has them at rest, and Play would wait longer for the player */
+      everyPicture: (video, query) => !(query?.has('of-native') && video.hlg && video.width * video.height >= 3840 * 2160),
       inject: `<script>${HOST_FLAG}${GL_COUNT}${PAGE_SCALE}</script>${scripts(BRIDGE)}`,
       timelineInject: `<script>${HOST_FLAG}window.filmHost.studioPreview=true;</script>${scripts(BRIDGE, STAGE)}`,
       staleRevisionPage: `<!doctype html>${scripts("parent.postMessage({ source: 'openfilm-film', type: 'revision-stale' }, __EDITOR__);")}`,

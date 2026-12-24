@@ -25,8 +25,10 @@ const groups = (key, before) => SHOWN.map((_, i) => (i === 0 ? CLOSED : KEYS.inc
 /**
  * A movie of pictures a few bytes long, in chunks of four and of five with sound between them; its tables name them as
  * a camera's do. `front`: its index before them. `long`: 64-bit boxes and places. `stbl`: more tables. `keys`: `stss`.
+ * `early`: how many pictures sooner than their place in the file each is shown. `edits`: how long, from where. `light`:
+ * how it is said to be lit. A picture lasts a tenth of a second.
  */
-function movie({ types = groups(OPEN, NEEDS), shown = SHOWN, keys = KEYS, entry = 'hvc1', front = false, long = false, stbl = [], after = [] } = {}) {
+function movie({ types = groups(OPEN, NEEDS), shown = SHOWN, keys = KEYS, entry = 'hvc1', front = false, long = false, stbl = [], after = [], early = 0, edits = null, light = null } = {}) {
   const make = long ? longBox : box;
   const piece = (type, n) => { const body = Buffer.concat([Buffer.from([type << 1, 1]), Buffer.alloc(3 + n % 5, n + 1)]); return Buffer.concat([u32(body.length), body]); };
   /* a mark, the parameters and a message before a key frame, a mark before the others */
@@ -36,17 +38,21 @@ function movie({ types = groups(OPEN, NEEDS), shown = SHOWN, keys = KEYS, entry 
   const data = make('mdat', ...chunks.flatMap((c) => [c, sound]));
   const places = (at) => { const of = { pictures: [], sound: [] }; let p = at + (long ? 16 : 8); for (const c of chunks) { of.pictures.push(p); of.sound.push(p += c.length); p += sound.length; } return of; };
   const offsets = (list) => (long ? box('co64', u32(0, list.length), ...list.map((n) => u32(0, n))) : table('stco', ...list.map((n) => [n])));
-  const track = (type, tables) => make('trak', box('tkhd', Buffer.alloc(84)), make('mdia', box('mdhd', Buffer.alloc(24)), make('minf', box('vmhd', Buffer.alloc(12)), make('stbl', type, ...tables))));
+  const track = (type, tables, ...more) => make('trak', box('tkhd', Buffer.alloc(84)), ...more, make('mdia', box('mdhd', u32(0, 0, 0, 100, 0, 0)), make('minf', box('vmhd', Buffer.alloc(12)), make('stbl', type, ...tables))));
+  const edit = ([lasts, from]) => (long ? u32(0, lasts, from < 0 ? -1 : 0, from, 65536) : u32(lasts, from, 65536));
   const index = (at) => {
     const of = places(at), hvcC = Buffer.alloc(23);
     hvcC[21] = 3; // four bytes say how long a piece is
-    return make('moov', box('mvhd', Buffer.alloc(100)),
+    const about = Buffer.alloc(78);
+    about.writeUInt16BE(1920, 24);
+    about.writeUInt16BE(1080, 26);
+    return make('moov', box('mvhd', u32(0, 0, 0, 1000), Buffer.alloc(84)),
       track(box('stsd', u32(0, 1), box('mp4a', Buffer.alloc(28))), [table('stts', [chunks.length, 1024]), box('stsz', u32(0, sound.length, chunks.length)), table('stsc', [1, 1, 1]), offsets(of.sound)]),
-      track(box('stsd', u32(0, 1), box(entry, Buffer.alloc(78), box('hvcC', hvcC))), [
+      track(box('stsd', u32(0, 1), box(entry, about, box('hvcC', hvcC), ...(light ? [box('colr', Buffer.from('nclx'), Buffer.from([0, 9, 0, light, 0, 9, 0]))] : []))), [
         table('stts', [types.length, 10]), table('stss', ...keys.map((k) => [k + 1])),
-        table('ctts', ...shown.map((s, i) => [1, 10 * (s - i + 1)])),
+        table('ctts', ...shown.map((s, i) => [1, 10 * (s - i + 1 - early)])),
         table('stsc', [1, 4, 1], [3, 5, 1], [5, 1, 1]), box('stsz', u32(0, 0, pictures.length), u32(...pictures.map((p) => p.length))),
-        offsets(of.pictures), ...stbl]),
+        offsets(of.pictures), ...stbl], ...(edits ? [box('edts', box('elst', u32(long ? 1 << 24 : 0, edits.length), ...edits.map(edit)))] : [])),
       box('udta', Buffer.from('after the tracks')));
   };
   const type = box('ftyp', Buffer.from('isom'), u32(0)), last = after.length ? Buffer.concat(after) : Buffer.alloc(0);
@@ -141,6 +147,25 @@ test('key frames named apart from the first one are told too: in a table of thei
   }
 });
 
+test('whoever drags is told where a player decodes a group more, by the clock it is sought on', async (t) => {
+  const dir = folder(t);
+  /* from the first picture shown before each such key frame (7 and 13) to the one after it: a player counts them all as
+     one picture late, as the first in the file is, which the files with a list of edits take back */
+  const told = async (options) => { const { each, slow } = await played(save(dir, movie(options))); return [each, slow.map((span) => span.map((s) => Math.round(s * 1e6) / 1e6))]; };
+  const from = (s) => [0.1, [[0.7 + s, 1 + s], [1.3 + s, 1.6 + s]].map((span) => span.map((x) => Math.round(x * 1e6) / 1e6))];
+  assert.deepEqual(await told(), from(0.1));
+  assert.deepEqual(await told({ early: 1 }), from(0), 'the first picture shown at its place');
+  for (const long of [false, true]) {
+    assert.deepEqual(await told({ long, edits: [[1900, 10]] }), from(0));
+    assert.deepEqual(await told({ long, edits: [[1200, 80]] }), from(-0.7), 'the start of it cut off');
+    assert.deepEqual(await told({ long, edits: [[500, -1], [1900, 10]] }), from(0.5), 'nothing shown first');
+    assert.deepEqual((await told({ long, edits: [[500, 10], [500, 90]] }))[1], [], 'more than one part of it: nothing is said');
+  }
+  const { width, height, hlg } = await played(save(dir, movie()));
+  assert.deepEqual([width, height, hlg], [1920, 1080, false]);
+  assert.deepEqual([(await played(save(dir, movie({ light: 18 })))).hlg, (await played(save(dir, movie({ light: 16 })))).hlg], [true, false]);
+});
+
 test('a file a player shows every picture of is sent as it is', async (t) => {
   const dir = folder(t), closed = SHOWN.map((_, i) => i);
   for (const [name, bytes] of Object.entries({
@@ -197,7 +222,7 @@ test('a changed file is read again, and one that could not be opened is asked fo
 
 /** A folder served to a page drawn one picture at a time, or as `options` say, and what it answers. */
 async function site(t, dir, options = { everyPicture: true }) {
-  const files = folderServer(dir, options), server = createServer((req, res) => { if (!files(req, res, new URL(req.url, 'http://local').pathname)) res.writeHead(403).end(); });
+  const files = folderServer(dir, options), server = createServer((req, res) => { const { pathname, searchParams } = new URL(req.url, 'http://local'); if (!files(req, res, pathname, searchParams)) res.writeHead(403).end(); });
   const port = await listenLocal(server);
   t.after(() => new Promise((done) => { server.close(done); server.closeAllConnections(); }));
   const ask = (path, headers = {}, method = 'GET') => new Promise((done, fail) => {
@@ -233,9 +258,30 @@ test('a <video> drawn one picture at a time is sent the file its player needs, i
     }
   }
   assert.deepEqual((await ask('/words.txt', video)).body, bytes, 'by its name no video');
-  const preview = await site(t, dir, {});
-  assert.deepEqual((await preview.ask('/camera.mov', video)).body, bytes, 'a page a person drags through has the file as it is');
+  const plain = await site(t, dir, {});
+  assert.deepEqual((await plain.ask('/camera.mov', video)).body, bytes, 'unless it is asked for, the file is sent as it is');
   assert.deepEqual((await ask('/closed.mp4', video)).body, readFileSync(join(dir, 'closed.mp4')));
+});
+
+test('a page asks where a video is slow to seek at its own address, and is never sent the file for it', async (t) => {
+  const dir = folder(t), about = { 'x-openfilm-ask': 'seeks' };
+  for (const name of ['camera.mov', 'phone.mp4', 'words.txt']) writeFileSync(join(dir, name), movie());
+  writeFileSync(join(dir, 'closed.mp4'), movie({ types: groups(CLOSED, OWN) }));
+  const { each, slow } = await played(join(dir, 'camera.mov')), said = { each, slow };
+  const answers = async ({ ask }, paths = ['/camera.mov', '/phone.mp4', '/closed.mp4', '/words.txt']) => Promise.all(paths.map(async (path) => {
+    const { status, headers, body } = await ask(path, about);
+    assert.deepEqual([status, headers['content-type']], [200, 'application/json'], path);
+    return JSON.parse(body);
+  }));
+  assert.equal(slow.length, 2);
+  assert.deepEqual(await answers(await site(t, dir)), [said, said, null, null]);
+  assert.deepEqual(await answers(await site(t, dir, {})), [null, null, null, null], 'where the file is sent as it is');
+  /* a host may say so of some videos, by what they are and how they are asked for */
+  const asked = [], some = await site(t, dir, { everyPicture: (video, query) => { asked.push([video.width, video.height, video.hlg]); return !query?.has('own'); } });
+  assert.deepEqual(await answers(some, ['/camera.mov', '/camera.mov?own', '/closed.mp4']), [said, null, null]);
+  const sizes = await Promise.all(['/camera.mov', '/camera.mov?own'].map(async (path) => (await some.ask(path, { 'sec-fetch-dest': 'video' })).body.length));
+  assert.deepEqual(sizes, [(await played(join(dir, 'camera.mov'))).size, movie().length]);
+  assert.deepEqual(asked, Array(4).fill([1920, 1080, false]));
 });
 
 test('a player that leaves closes the file it was reading', { timeout: 10_000 }, async (t) => {
