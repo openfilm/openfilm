@@ -6,9 +6,49 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cudaProxyGraph, deferOptionalProxies, dragProxy, proxyScan, scrubWindow, ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, proxyVideoOptions, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 import { proxyQueue } from './proxy-queue.mjs';
+import { regularProxyClock } from './proxies.mjs';
 import { renameWithRetry } from '../../src/media-tools.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+
+test('only exact constant-rate clocks can reuse a zero-anchored drag window', () => {
+  const times = Array.from({ length: 1035 }, (_, i) => i * 1000);
+  assert.equal(regularProxyClock(times, 30, 34.5, '1/30000'), true);
+  assert.equal(regularProxyClock(times, 30, 34.516, '1/30000'), false);
+  assert.equal(regularProxyClock(times, 30000 / 1001, 34.5, '1/30000'), false);
+  for (const index of [0, 299, 300, 539, 540, 1034])
+    assert.equal(regularProxyClock(times.with(index, times[index] + 1), 30, 34.5, '1/30000'), false);
+});
+
+test('a finished playhead proxy preserves the full source clock and key frames at both joins',
+  { skip: process.platform !== 'win32' || !hasFfmpeg, timeout: 60_000 }, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'of-join-'));
+    t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+    const rel = 'assets/footage.mp4';
+    mkdirSync(join(root, 'assets'));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=2048x1080:r=15:d=31',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '30', join(root, rel)]);
+    const scan = proxyScan(root, [rel], { on: true, height: 540 }, new Map([[rel, null]]));
+    let early = false;
+    for (;;) {
+      const { states, windows } = await scan([], true, [[rel, 14]]);
+      assert.notEqual(states[rel].state, 'failed');
+      if (states[rel].state === 'ready') break;
+      if (windows.length) early = true;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.ok(early);
+    const probe = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+      '-show_data_hash', 'sha256', '-show_entries', 'packet=pts_time,flags,data_hash', '-of', 'json', file])).packets;
+    const full = probe(readyProxy(root, rel, 540));
+    const window = probe(dragProxy(root, rel, 540, 11, 17));
+    assert.deepEqual(full.map(p => Number(p.pts_time)).sort((a,b) => a-b),
+      Array.from({ length: 465 }, (_, i) => Math.round(i * 1e6 / 15) / 1e6));
+    if (window.length === 120 && full[150].data_hash === window[0].data_hash) {
+      assert.ok(full[150].flags.includes('K') && full[270].flags.includes('K'));
+      assert.deepEqual(full.slice(150,270).map(p => p.data_hash), window.map(p => p.data_hash));
+    }
+  });
 
 test('short low-delay GOPs are confined to small interactive proxies', () => {
   const size = { w: 720, h: 1280 };
