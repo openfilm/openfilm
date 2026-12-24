@@ -7,7 +7,7 @@ nvidia-cuda-runtime-cu12==12.8.90
 nvidia-cudnn-cu12==9.8.0.87
 nvidia-cufft-cu12==11.3.3.83
 nvidia-nvjitlink-cu12==12.9.86
-onnx==1.19.1
+onnx==1.22.0
 onnxruntime-gpu==1.23.2
 opencv-python-headless==4.11.0.86
 scikit-image==0.26.0
