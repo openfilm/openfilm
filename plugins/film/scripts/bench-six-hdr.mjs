@@ -9,6 +9,7 @@
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native release
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native revisit dragReverse dragHandoff
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native drag60Long dragVarLong
+// node bench-six-hdr.mjs PROJECT NEW.json --desktop --native soak  (three minutes, no reload)
 // node bench-six-hdr.mjs PROJECT NEW.json --desktop --native stepJoin
 // node bench-six-hdr.mjs LONG_PROJECT NEW.json --desktop --native paged  (make-six-hdr --long)
 // node bench-six-hdr.mjs PROJECT NEW.json [--baseline=path/to/timeline.mjs] shots
@@ -97,6 +98,10 @@ const cases = args
   .filter((a) => a !== "--desktop" && a !== "--native")
   .filter((a) => !/^--(baseline|preview|playback|surfaces|packets)=/.test(a));
 if (!cases.length) cases.push("play", "drag60", "seek");
+const soak = cases.includes("soak");
+if (soak && (!native || cases.length !== 1))
+  throw Error("Run soak separately with --desktop --native");
+const memory = [];
 if (cases.includes("release") && !effects)
   throw Error("Release requires --desktop --native with GPU effects enabled");
 if (cases.includes("shots") && cases.length !== 1)
@@ -141,6 +146,7 @@ try {
     const env = {
       ...process.env,
       OPENFILM_BENCH_NATIVE: native ? "1" : "0",
+      OPENFILM_BENCH_SOAK: soak ? "1" : "0",
       OPENFILM_BENCH_SITE: site.url,
     };
     delete env.ELECTRON_RUN_AS_NODE;
@@ -168,6 +174,10 @@ try {
     const url = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error("Desktop timeout")), 10000);
       createInterface({ input: electron.stderr }).on("line", (line) => {
+        if (soak && line.startsWith("OF_MEMORY ")) {
+          memory.push(JSON.parse(line.slice(10)));
+          return;
+        }
         const m = line.match(
           /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[^\s]+)/
         );
@@ -341,10 +351,24 @@ try {
           // No following shot can take over once the test navigates away.
           clearKept();
         })
-        .catch(() => {});
-      await page.waitForTimeout(100);
+        .catch((error) => {
+          if (soak) throw error;
+        });
+      await page.waitForTimeout(soak ? 4600 : 100);
+      if (soak) {
+        const invalid = (r) => !r?.checked || r.wrongPts || r.invalidHdr || r.unavailable;
+        if (memory.length < 80 || result.submitted !== 10800 || result.missing ||
+            invalid(result.accuracy) || invalid(result.final) ||
+            !result.release?.exact || !result.previewStats?.composedGroups)
+          throw Error("Incomplete soak or incorrect picture");
+        result.memory = memory.slice();
+      }
       await session.detach();
       await page.goto("about:blank");
+      if (soak) {
+        await page.waitForTimeout(6500);
+        result.afterUnload = memory.slice(result.memory.length);
+      }
       page.removeAllListeners("pageerror");
       page.removeAllListeners("response");
       page.removeAllListeners("console");
@@ -440,7 +464,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
   const nudge = window.filmHost.seekNudge ?? 0;
   const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const surface = (c) => editor.previewSurface?.(c) ?? c.el;
-  const longDrag = kind === "drag60Long" || kind === "dragVarLong";
+  const longDrag = kind === "drag60Long" || kind === "dragVarLong" || kind === "soak";
   const handoff = kind === "dragHandoff";
   const reverse = kind === "dragReverse" || handoff;
   const dragging =
@@ -1032,7 +1056,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
     };
     // Keep the same cut and decoder state for five uninterrupted passes.
     // Trace the eased path backwards on alternate passes to avoid a jump.
-    const count = reverse ? 60 : longDrag ? 900 : 180;
+    const count = reverse ? 60 : kind === "soak" ? 10800 : longDrag ? 900 : 180;
     for (let i = 0; i < count; i++) {
       // A live video stream can move Chromium to a 30 Hz presentation
       // cadence. Drive an independent 60 Hz input trace for a fair A/B.
@@ -1046,7 +1070,7 @@ async function exercise({ kind, tracks, duration, desktop }) {
       const ms = i === count - 1 ? count * (1000 / 60) : releasedAt - start;
       target = reverse
         ? duration * (0.5 + 0.48 * Math.cos((Math.PI * (i + 1)) / count))
-        : kind === "dragVarLong"
+        : kind === "dragVarLong" || kind === "soak"
         ? variable(Math.min(ms % 6000, 6000 - (ms % 6000)))
         : kind === "dragVar"
         ? variable(i === 179 ? 3000 : releasedAt - start)
