@@ -4,7 +4,7 @@ import { open, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { sampleRevision } from './avc-samples.mjs';
-import { hevcPreviewIndex, SEEK_PAGE } from './hevc-preview-index.mjs';
+import { hevcPreviewIndexes, SEEK_PAGE } from './hevc-preview-index.mjs';
 
 const MAX_FILES = 12;
 const MAX_PACKETS = 100_000;
@@ -146,7 +146,7 @@ async function gather(file, table, steps, from, to, len, signal) {
   }
 }
 
-export function previewPackets(build = hevcPreviewIndex) {
+export function previewPackets(build = hevcPreviewIndexes()) {
   const tables = new Map();
   const indexing = new Map();
   const queue = new Set();
@@ -180,6 +180,9 @@ export function previewPackets(build = hevcPreviewIndex) {
     const segment = index?.segment;
     const key = pageKey(file, segment?.bucket);
     forget(key);
+    // A fallback catalog never grants packet access. Avoid allocating a
+    // throwaway compact read table for up to 65,536 unproven rows.
+    if (index?.paged) return false;
     if (typeof file !== 'string' || !isAbsolute(file) || !/\.(mov|mp4|m4v)$/i.test(file) || /^[\\/]{2}[?.][\\/]/.test(file))
       return false;
     let table;

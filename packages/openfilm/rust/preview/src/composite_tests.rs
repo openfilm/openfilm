@@ -459,7 +459,7 @@ fn original_six() -> Result<()> {
         let path = Path::new(&root).join(format!("assets/cam{i:02}.mov"));
         let mut decoder = Decoder::new(&gpu.device, WIDTH, HEIGHT)?;
         let packet = first_frame(&path, false);
-        inputs.push(decoder.decode(&[(0, &packet)], 0)?);
+        inputs.push((decoder.decode(&[(0, &packet)], 0)?, decoder.views(true)));
         decoders.push(decoder);
         images.push(first_frame(&path, true));
     }
@@ -513,6 +513,68 @@ fn original_six() -> Result<()> {
         assert_eq!(over, 0);
         assert!(above > 0, "highlight clipping");
     }
+    // Only each corresponding live decoder may keep its own ring.
+    for (decoder, (_, views)) in decoders.iter_mut().zip(inputs) {
+        let ring = Arc::downgrade(&views.unwrap().0);
+        assert!(ring.upgrade().is_some());
+        assert!(decoder.views(false).is_none());
+        assert!(ring.upgrade().is_none());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Windows hardware with shader-readable P010"]
+fn plane_views_follow_texture_identity_and_abandon_churning_pools() -> Result<()> {
+    let gpu = Gpu::new()?;
+    let create = || {
+        gpu.texture(&D3D11_TEXTURE2D_DESC {
+            Width: 128,
+            Height: 128,
+            MipLevels: 1,
+            ArraySize: 1,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Format: DXGI_FORMAT_P010,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            ..Default::default()
+        })
+    };
+    let ample = || Some(4 << 30);
+    let cache = DecoderViews::default();
+    let first = create()?;
+    let pair = cache.direct(&gpu, &first, ample)?;
+    assert_eq!(
+        pair,
+        cache.direct(&gpu, &first, || panic!("expected a hit"))?
+    );
+    for _ in 0..9 {
+        assert_ne!(pair, cache.direct(&gpu, &create()?, ample)?);
+    }
+    assert_eq!(cache.0.lock().unwrap().entries.len(), 10);
+    cache.direct(&gpu, &create()?, ample)?;
+    cache.direct(&gpu, &first, || panic!("disabled"))?;
+    assert!(cache.0.lock().unwrap().entries.is_empty());
+    for pressure in [None, Some(0)] {
+        let cache = DecoderViews::default();
+        cache.direct(&gpu, &first, ample)?;
+        cache.direct(&gpu, &create()?, || pressure)?;
+        assert!(cache.0.lock().unwrap().entries.is_empty());
+    }
+    // Simulate a stream change while the previous callback is creating
+    // a view. The view remains usable but the old ring stays empty.
+    let cache = DecoderViews::default();
+    cache.direct(&gpu, &first, ample)?;
+    let pending = cache.clone();
+    pending.direct(&gpu, &create()?, || {
+        assert!(cache.0.try_lock().is_ok());
+        cache.invalidate();
+        ample()
+    })?;
+    pending.direct(&gpu, &first, || panic!("retired ring reactivated"))?;
+    assert!(pending.0.lock().unwrap().entries.is_empty());
     Ok(())
 }
 
@@ -567,8 +629,8 @@ fn padded_array_direct_and_copy() -> Result<()> {
                 .CreateTexture2D(&desc, Some(slices.as_ptr()), Some(&mut source))?
         };
         let source = source.unwrap();
-        let inputs = [(source.clone(), 1)];
-        let invalid = [(source.clone(), 2)];
+        let inputs = [((source.clone(), 1), Some(DecoderViews::default()))];
+        let invalid = [((source.clone(), 2), Some(DecoderViews::default()))];
         let before = comp.serial;
         let mut other = None;
         comp.queue(&gpu, &inputs, &layers, &mut slot)?;
@@ -586,6 +648,17 @@ fn padded_array_direct_and_copy() -> Result<()> {
         assert_eq!(comp.serial, before + 1);
         comp.finish(&gpu)?;
         comp.finish(&gpu)?;
+        assert!(
+            inputs[0]
+                .1
+                .as_ref()
+                .unwrap()
+                .0
+                .lock()
+                .unwrap()
+                .entries
+                .is_empty()
+        );
         assert_eq!(comp.serial, before + 2);
         let second = received(other.as_mut().unwrap())?;
         assert_eq!(&second[..4], &[0x3800, 0x3800, 0x3800, 0x3c00]);
@@ -605,7 +678,12 @@ fn padded_array_direct_and_copy() -> Result<()> {
         for index in [7, 8, 13, 18, 63] {
             identity[0].0[index] = 1.;
         }
-        comp.queue(&gpu, &[(source.clone(), 0)], &identity, &mut slot)?;
+        comp.queue(
+            &gpu,
+            &[((source.clone(), 0), inputs[0].1.clone())],
+            &identity,
+            &mut slot,
+        )?;
         let target = comp.checkpoint()?;
         comp.finish(&gpu)?;
         // A delayed publisher sees the final fence's higher serial.

@@ -523,6 +523,26 @@ function checkTrack(info, drag) {
   );
 }
 
+// Neighboring proofs overlap by at least a GOP boundary. Carry only owned
+// compressed bytes at the same global ordinal, not a seek list, native
+// source identity or stream cursor. Each read still verifies the revision.
+function retainOverlap(table, prior, budget) {
+  if (!prior?.segment || !prior.window.size || !table.segment || table.identity !== prior.identity ||
+      table.segment.total !== prior.segment.total || table.bytes !== prior.bytes ||
+      !Number.isSafeInteger(table.bytes) || !table.config.equals(prior.config)) return;
+  const first = Math.max(table.first, prior.first);
+  const end = Math.min(table.first + table.packets.length, prior.first + prior.packets.length);
+  for (let i = first; i < end; i++) {
+    const old = prior.packets[i - prior.first], p = table.packets[i - table.first];
+    const bytes = prior.window.get(old);
+    if (!bytes || !p || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset + p.size > table.bytes ||
+        p.offset !== old.offset || p.pts !== old.pts || p.size !== bytes.length) continue;
+    table.window.set(p, bytes);
+    table.held += bytes.length;
+  }
+  while (table.held > budget) evictSample(table, false);
+}
+
 async function packets(info, base, cache, signal, stream, previous, drag, budget) {
   const { of, identity, index: frame, refs = [] } = info;
   let table = cache.get(of);
@@ -532,6 +552,7 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
     cache.delete(of);
     cache.set(of, table);
   } else {
+    const prior = table;
     const url = new URL("__film/hevc-index", base);
     url.searchParams.set("of", of);
     url.searchParams.set("frame", String(frame));
@@ -563,7 +584,10 @@ async function packets(info, base, cache, signal, stream, previous, drag, budget
     table.window = new Map();
     table.held = 0;
     table.lastPts = table.uses = undefined;
-    if (cache.size >= 6 && !cache.has(of)) cache.delete(cache.keys().next().value);
+    retainOverlap(table, prior, budget);
+    // Replacing a page should promote this camera just like a cache hit.
+    cache.delete(of);
+    if (cache.size >= 6) cache.delete(cache.keys().next().value);
     cache.set(of, table);
   }
   table.budget = budget;
@@ -832,7 +856,7 @@ function helper(executable) {
     released++;
     waiter?.check();
   }
-  function waitForSlots({ since, n, composite }, signal, seek) {
+  function waitForSlots({ since = released, n, composite, speculative }, signal, seek) {
     signal.throwIfAborted();
     check(!closed && !waiter);
     const fits = () => inUse + n <= SURFACE_SLOTS &&
@@ -846,7 +870,11 @@ function helper(executable) {
     if (seek && fits()) return delay(10, undefined, { signal });
     return new Promise((resolve, reject) => {
       const abort = () => stop(signal.reason);
-      const timer = setTimeout(() => stop(Error("HEVC surface release timeout")), seek ? 50 : 320);
+      // Before fetching a burst, allow already closed VideoFrames to return
+      // their leases. An unclaimed burst must never spend the BUSY budget.
+      const timer = speculative
+        ? setTimeout(() => stop(), 4)
+        : setTimeout(() => stop(Error("HEVC surface release timeout")), seek ? 50 : 320);
       function stop(error) {
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
@@ -930,7 +958,6 @@ export function createNativePreview({ sharedTexture }) {
         }
         return end - first.offset <= MAX;
       });
-    burst = null;
     const drag = follow || (scene && !stream && tracks[0].refs?.length > 2);
     for (const track of tracks) {
       checkTrack(track, drag);
@@ -959,8 +986,16 @@ export function createNativePreview({ sharedTexture }) {
       const engine = worker;
       // Let the editor select the exact picture before reading a burst
       // that cannot fit. Rust remains authoritative for all submissions.
-      if (scene && !stream && engine.partialCapacity(1 + (tracks[0].refs?.length ?? 0)))
-        return 'pressure';
+      const n = 1 + (tracks[0].refs?.length ?? 0);
+      if (scene && !stream && engine.partialCapacity(n)) {
+        await engine.waitForSlots({ n, composite: true, speculative: true }, controller.signal, true);
+        controller.signal.throwIfAborted();
+        check(!closed && frame.url === base.href);
+        if (engine.partialCapacity(n)) return 'pressure';
+      }
+      // A declined burst never changed the decoder's reference pictures.
+      // Its exact retry can still reuse the previous verified chains.
+      burst = null;
       const budget = seekBudget(tables, tracks, stream);
       const data = await Promise.all(
         tracks.map((t, i) => packets(t, base, tables, controller.signal, stream, previous?.[i], drag, budget))

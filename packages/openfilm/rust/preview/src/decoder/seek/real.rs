@@ -1061,6 +1061,7 @@ fn split_cross_gop_p010() -> std::result::Result<(), Box<dyn std::error::Error>>
             let (send, part) = mpsc::channel();
             primary.send.send(crate::Work {
                 job,
+                composed: false,
                 lane: 0,
                 offset: 0,
                 helper: Some(send),
@@ -1077,7 +1078,7 @@ fn split_cross_gop_p010() -> std::result::Result<(), Box<dyn std::error::Error>>
                 let crate::Arrival {
                     lane,
                     slot: i,
-                    picture: (texture, slice),
+                    picture: ((texture, slice), _),
                 } = picture?;
                 assert_eq!(lane, 0);
                 assert!(!seen[i]);
