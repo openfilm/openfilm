@@ -15,7 +15,7 @@
  * What each kind of media is made with (`defaultOf`): the model the person chose (Settings, or "Set as default"), run
  * the first ready way unless they chose the way too (`pin`); else OpenFilm's recommended model for it (the first its
  * service lists), else the first model that can run. A chosen model that cannot run now stays chosen: it is shown as
- * such, never swapped for another model.
+ * such, never swapped for another model. So is a service that no longer makes the kind.
  *
  *   catalogOf(providers, settings, 'video')   → [{ key, name, maker, ways: [{ via, model, pays, ready }], recommended? }]
  *   defaultOf(providers, settings, 'video')   → { key, via, model, chosen } | { off: true } | null (via null: it cannot run now)
@@ -132,6 +132,8 @@ export function defaultOf(providers, settings, verb, catalog = catalogOf(provide
       const way = wayOf(entry, pinned ? provider.id : null);
       return { key, via: way?.via ?? null, model: way?.model ?? (pinned ? entry.ways.find((w) => w.via === provider.id)?.model : entry.ways[0]?.model) ?? '', chosen: true };
     }
+    /* the service makes this kind no more, or has nothing on for it now: still the person's choice, not another's credits */
+    return { key, via: null, model: '', chosen: true };
   }
   const pick = catalog.find((e) => e.recommended && wayOf(e)) ?? catalog.find((e) => wayOf(e));
   const way = pick && wayOf(pick);

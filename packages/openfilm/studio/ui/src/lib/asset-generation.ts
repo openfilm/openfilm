@@ -1,7 +1,7 @@
 import type { ModelSpec } from './make';
 import type { HostWritingModel } from './host';
 import type { ProviderVerb, ProvidersState } from './providers';
-import { modelsOf, resolvePick, wayOf, type CatalogModel, type Pick } from './models.ts';
+import { madeWithOf, modelsOf, resolvePick, wayOf, type CatalogModel, type Pick } from './models.ts';
 import type { ResourceDragItem } from './resource-drag';
 
 export const GENERATABLE = ['media', 'voice', 'captions', 'template', 'sound', 'music', 'text', 'sticker', 'filter', 'effect', 'transition'] as const;
@@ -32,12 +32,15 @@ export function generationFits(kind: GenerationKind, entry: CatalogModel | { spe
 
 /**
  * What the pane makes with: the model it picked (`pick`), else what the kind is made with now, else the first model that
- * fits and can run; as a run sends it (who runs it, its id there), its name and what it makes. null: none can run.
+ * fits and can run; as a run sends it (who runs it, its id there), its name and what it makes. null: none can run, or
+ * the one the person chose for the kind cannot now, and another waits to be picked.
  */
 export function generationModel(state: ProvidersState | null, kind: GenerationKind, pick: Pick | null): GenerationModel | null {
   const verb = GENERATION_VERBS[kind];
   if (!verb) return null;
   const shown = resolvePick(state, verb, pick);
+  const now = madeWithOf(state, verb);
+  if ((!shown || shown.following) && now && 'chosen' in now && now.chosen && !now.via) return null;
   const entry = shown?.way && generationFits(kind, shown.entry) ? shown.entry : modelsOf(state, verb).find((e) => wayOf(e) && generationFits(kind, e));
   const way = entry && (shown?.entry === entry ? shown.way : wayOf(entry));
   return entry && way ? { via: way.via, ...(way.model ? { model: way.model } : {}), name: entry.name, ...(way.spec ? { spec: way.spec } : {}) } : null;
